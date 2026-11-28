@@ -338,7 +338,7 @@ For each `next`, before anything runs, in this order. Each rule is checked over 
 5. The program's path, every input and output path, every file a `${tool:NAME}/PATH` argument places, and `cwd` pass the path check (protocol/path-check.md): `bad-path`. In `${tool:NAME}/PATH` each segment of `PATH` holds only ASCII letters, digits, `.`, `_` and `-` (`bad-path` otherwise), so a tool argument cannot carry a value after its file, as `lib/x=/etc/passwd` would. An argument holding NUL is not path-checked here; it is left to rule 10.
 6. Arguments by allowlist: an argument containing any of `/`, `\`, `~`, `@`, `$`, `%`, `..`, or a character outside printable ASCII must be, exactly and whole, one of the run's input paths or one `${tool:NAME}/PATH`: `bad-path`. An argument that is not a string, or contains NUL, is left to rule 10.
 7. A run description has no `env` field, whatever its value: `env-not-allowed`.
-8. No output has the path of an input of the run or of the check, with ASCII letters compared without regard to case: `output-overwrites-input`.
+8. No output has the path of an input of the run or of the check. A directory output also cannot contain such an input. Compare ASCII letters without regard to case and descendants by whole path components: `output-overwrites-input`.
 9. Every input of the run is one of the check's inputs (`input-not-in-key`), with the same identity (`identity-mismatch`).
 10. Every argument is a string without NUL: `bad-arguments`.
 11. The run's inputs include every file the obligation names: `missing-input`.
@@ -409,6 +409,8 @@ Steps 1 to 9 are the status command's, with these additions to step 1: `ledger` 
 14. **Report.** The ledgers are read again, as in step 8, and the output is made as the status command makes it, from what is now in them, with `counts`: `{"obligations", "reused", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "not_checkable"}`, where `obligations` counts the obligations the providers listed (a rejected name not listed is not one), `not_checkable` the length of `not_checkable` (a name both listed and rejected counts there too), `reused` and `checked` add up to the obligations, and the verdicts and `refused` add up to `checked`. A refusal here (a ledger that has become unreadable or corrupt during the run) comes after step 13: the verdicts appended stay recorded.
 
 A run with nothing to check starts no provider session for checks and no executor.
+
+For a declared directory, the report's retained tree must match its complete [directory listing](../protocol/README.md#directory-outputs) before the report reaches the provider. The directory cases pair a complete tree with a copy whose file bytes differ, and an absent optional tree with an absent required tree. In both cases the invalid report ends its check in error and adds no evidence. The valid report still reaches its provider.
 
 ## Two kernels compared
 

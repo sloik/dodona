@@ -2822,7 +2822,7 @@ mod run_input {
                     Fate::Report(r) => r,
                 };
                 // Read as the host checks read a report, before the provider sees it.
-                if let Some(v) = host::report_fault(&o.run, Some(&report)) {
+                if let Some(v) = host::report_fault(&o.run, Some(&report), root) {
                     let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null };
                     ended[o.plan] = Some((e, o.check.runs));
                     continue;

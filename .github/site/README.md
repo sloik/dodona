@@ -20,6 +20,8 @@ The local executor measures the runtime's Node version, operating system and arc
 
 The child environment contains a limited set of runtime variables, including the Windows system root under the upper-case key Python uses. The executor tests also check that ambient Node options are excluded and include the captured test output when a pass or timeout is missing.
 
+The local executor retains each declared output directory under a short path in its output area. It measures the complete tree before and after copying, including empty subdirectories. Missing optional directories are omitted. Missing required directories or a changed copy cancel the report, and the captured test output remains available.
+
 Executor reports use the measured digest for a fixed pin and the site's floor key when the measured version meets that floor. The fake-queue tests check that a mismatched request cannot change either reported key.
 
 The driver applies the provider's individual wall limit when supplied. It records a timeout before continuing to the next case. The executor reports it only after the queue has confirmed completion of the batch. Partial kept artifacts are discarded and the case output remains available for diagnosis.

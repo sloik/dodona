@@ -78,6 +78,31 @@ def measure(program: str) -> Runtime | None:
     return Runtime(str(executable), digest, version, platform)
 
 
+def retain_directories(outputs: list[dict], work: pathlib.Path, kept: pathlib.Path, name: str) -> list[dict]:
+    wanted = [output for output in outputs if output.get("directory") is True]
+    if not wanted:
+        return []
+    destination = pathlib.Path(tempfile.mkdtemp(prefix=f"{name}-outputs-", dir=kept))
+    reports = []
+    try:
+        for output in wanted:
+            rel = output["path"]
+            measured = host.measure_output_directory(work, rel, optional=output.get("optional") is True)
+            if measured is None:
+                continue
+            stored = destination / f"d{len(reports) + 1}"
+            shutil.copytree(work / rel, stored, symlinks=True)
+            if host.measure_output_directory(destination, stored.name) != measured:
+                raise host.Refused("changed-output-directory")
+            reports.append({"path": rel, "stored": stored.relative_to(ROOT).as_posix(), "directory": True, **measured})
+    except (host.Refused, OSError):
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
+    if not reports:
+        destination.rmdir()
+    return reports
+
+
 def main() -> int:
     site = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
     batch = json.loads(sys.stdin.buffer.read().decode("utf-8"))
@@ -138,12 +163,18 @@ def main() -> int:
                                               timeout=wall / 1000 if isinstance(wall, int) and wall > 0 else None,
                                               env=child_environment())
                         captured.write_bytes(done.stdout + done.stderr)
-                        report.update(end="exited", exit_status=done.returncode)
                     except subprocess.TimeoutExpired as err:
                         captured.write_bytes((err.stdout or b"") + (err.stderr or b""))
                         report["end"] = "timed-out"
                     except OSError:
                         report["end"] = "unavailable"
+                    else:
+                        try:
+                            outputs = retain_directories(run.get("outputs", []), work, kept, name)
+                        except (host.Refused, OSError):
+                            report["end"] = "cancelled"
+                        else:
+                            report.update(end="exited", exit_status=done.returncode, outputs=outputs)
         report["captured_output"] = {"path": captured.relative_to(ROOT).as_posix(), "identity": identity(captured)}
         reports.append({"run_key": key, "report": report})
     sys.stdout.buffer.write(json.dumps({"ended": True, "reports": reports}).encode("utf-8") + b"\n")

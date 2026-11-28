@@ -12,6 +12,8 @@ use crate::path;
 use crate::proc::{self, Tree};
 use crate::session::{answer_fault, hello};
 use crate::wire::{self, Log, Peer};
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File, Metadata};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -164,6 +166,11 @@ pub fn described(run: &Value) -> bool {
         && matches!(run.opt("args"), Some(Value::Array(_)))
         && objects_with(run.opt("inputs"), &["path", "identity"])
         && objects_with(run.opt("outputs"), &["path"])
+        && run.get("outputs").array().iter().all(|output| {
+            ["directory", "optional"]
+                .iter()
+                .all(|key| output.opt(key).is_none_or(|v| matches!(v, Value::Bool(_))))
+        })
         && objects_with(run.opt("tools"), &["name", "digest"])
         && is_object(run.opt("platform"))
         && run.opt("cwd").is_none_or(|c| matches!(c, Value::String(_)))
@@ -253,6 +260,20 @@ pub fn run_fault(g: &Given, runs: usize, run: &Value) -> Option<&'static str> {
     if outputs.iter().any(over) {
         return Some("output-overwrites-input");
     }
+    for output in run.get("outputs").array() {
+        if !matches!(output.opt("directory"), Some(Value::Bool(true))) {
+            continue;
+        }
+        let prefix = output.get("path").str().to_ascii_lowercase() + "/";
+        if inputs
+            .iter()
+            .copied()
+            .chain(g.inputs.iter().map(|(name, _)| name.as_str()))
+            .any(|input| input.to_ascii_lowercase().starts_with(&prefix))
+        {
+            return Some("output-overwrites-input");
+        }
+    }
     // 9. Every input is in the key, with the identity it has there.
     let entries = run.get("inputs").array();
     let keyed = |e: &Value| {
@@ -309,9 +330,140 @@ fn tool_pairs(v: Option<&Value>) -> Option<Vec<(String, String)>> {
     Some(pairs)
 }
 
+// Inspect a held path without following links, including Windows reparse points.
+fn output_metadata(path: &Path) -> Option<Metadata> {
+    let metadata = fs::symlink_metadata(path).ok()?;
+    if metadata.file_type().is_symlink() {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return None;
+        }
+    }
+    Some(metadata)
+}
+
+fn directory_entries(root: &Path, stored: &str, count: usize) -> Option<Value> {
+    if !passes(stored) {
+        return None;
+    }
+    let mut directory = root.to_path_buf();
+    for part in stored.split('/') {
+        directory.push(part);
+        if !output_metadata(&directory)?.is_dir() {
+            return None;
+        }
+    }
+    let mut pending = vec![String::new()];
+    let mut entries = Vec::new();
+    let mut folded = HashSet::new();
+    while let Some(parent) = pending.pop() {
+        for child in fs::read_dir(directory.join(&parent)).ok()? {
+            if entries.len() == count {
+                return None;
+            }
+            let child = child.ok()?;
+            let name = child.file_name().into_string().ok()?;
+            let relative = if parent.is_empty() {
+                name
+            } else {
+                format!("{parent}/{name}")
+            };
+            if !passes(&relative) || !folded.insert(crate::unicode::fold(&relative)) {
+                return None;
+            }
+            let mut entry = vec![("path", json::string(&relative))];
+            let path = child.path();
+            let status = output_metadata(&path)?;
+            if status.is_dir() {
+                entry.push(("kind", json::string("directory")));
+                pending.push(relative);
+            } else if status.is_file() {
+                let file = File::open(path).ok()?;
+                if !file.metadata().ok()?.is_file() {
+                    return None;
+                }
+                let digest = canonical::sha256_reader(file).ok()?;
+                entry.push(("kind", json::string("file")));
+                entry.push(("identity", json::string(&format!("sha256:{digest}"))));
+            } else {
+                return None;
+            }
+            entries.push(json::object(entry));
+        }
+    }
+    entries.sort_by(|a, b| json::key_order(a.get("path").str(), b.get("path").str()));
+    Some(Value::Array(entries))
+}
+
+fn valid_output_directories(root: &Path, run: &Value, report: &Value) -> bool {
+    let mut expected = HashMap::new();
+    if let Some(Value::Array(outputs)) = run.opt("outputs") {
+        for output in outputs {
+            if matches!(output.opt("directory"), Some(Value::Bool(true))) {
+                let name = output.text("path").unwrap_or_default();
+                let optional = matches!(output.opt("optional"), Some(Value::Bool(true)));
+                if expected.insert(name, optional).is_some() {
+                    return false;
+                }
+            }
+        }
+    }
+    let outputs = match report.opt("outputs") {
+        Some(Value::Array(outputs)) => outputs.as_slice(),
+        None => &[],
+        _ => return expected.is_empty(),
+    };
+    let mut checked = HashSet::new();
+    for item in outputs {
+        let Value::Object(fields) = item else {
+            if !expected.is_empty() {
+                return false;
+            }
+            continue;
+        };
+        let name = item.text("path").unwrap_or_default();
+        let declared = expected.contains_key(name);
+        if !matches!(item.opt("directory"), Some(Value::Bool(true))) {
+            if declared || item.opt("directory").is_some() {
+                return false;
+            }
+            continue;
+        }
+        if !declared || !checked.insert(name) || fields.len() != 5 {
+            return false;
+        }
+        let (Some(stored), Some(Value::Array(reported))) =
+            (item.text("stored"), item.opt("entries"))
+        else {
+            return false;
+        };
+        let Some(entries) = directory_entries(root, stored, reported.len()) else {
+            return false;
+        };
+        if !same(Some(&entries), item.opt("entries")) {
+            return false;
+        }
+        let measured = canonical::identity(&json::object(vec![
+            ("directory", Value::Number(1)),
+            ("entries", entries),
+        ]));
+        if item.text("identity") != Some(&measured) {
+            return false;
+        }
+    }
+    expected
+        .into_iter()
+        .all(|(name, optional)| optional || checked.contains(name))
+}
+
 /// The verdict that ends the check when an executor's report is not a run that
 /// exited as described; None when the provider is to be given the report.
-pub fn report_fault(run: &Value, report: Option<&Value>) -> Option<&'static str> {
+pub fn report_fault(run: &Value, report: Option<&Value>, root: &Path) -> Option<&'static str> {
     let report = match report {
         Some(r @ Value::Object(_)) => r,
         _ => return Some("error"),
@@ -328,6 +480,9 @@ pub fn report_fault(run: &Value, report: Option<&Value>) -> Option<&'static str>
     if tool_pairs(report.opt("tools_ran")).is_none()
         || tool_pairs(report.opt("tools_ran")) != tool_pairs(run.opt("tools"))
     {
+        return Some("error");
+    }
+    if !valid_output_directories(root, run, report) {
         return Some("error");
     }
     None
@@ -677,7 +832,7 @@ fn drive(
             Ok(report) => report,
             Err(why) => return Ok(Outcome::Fatal(why)),
         };
-        if let Some(verdict) = report_fault(run, report.as_ref()) {
+        if let Some(verdict) = report_fault(run, report.as_ref(), Path::new(&asked.root)) {
             return Ok(Outcome::Verdict(verdict.to_owned()));
         }
         id += 1;
@@ -1006,6 +1161,7 @@ mod tests {
     #[test]
     fn reports() {
         let run = good();
+        let root = Path::new(".");
         let report = |end: &str, platform: &str, tools: &str| {
             v(&format!(
                 r#"{{"end":"{end}","platform":{platform},"tools_ran":{tools}}}"#
@@ -1013,28 +1169,31 @@ mod tests {
         };
         let p = r#"{"os":"linux","arch":"aarch64"}"#;
         let t = format!(r#"[{{"name":"checker","digest":"{C}"}}]"#);
-        assert_eq!(report_fault(&run, Some(&report("exited", p, &t))), None);
-        assert_eq!(report_fault(&run, None), Some("error"));
         assert_eq!(
-            report_fault(&run, Some(&report("unavailable", p, &t))),
+            report_fault(&run, Some(&report("exited", p, &t)), root),
+            None
+        );
+        assert_eq!(report_fault(&run, None, root), Some("error"));
+        assert_eq!(
+            report_fault(&run, Some(&report("unavailable", p, &t)), root),
             Some("unavailable")
         );
         assert_eq!(
-            report_fault(&run, Some(&report("timed-out", p, &t))),
+            report_fault(&run, Some(&report("timed-out", p, &t)), root),
             Some("error")
         );
         let other = r#"{"os":"macos","arch":"x86_64"}"#;
         assert_eq!(
-            report_fault(&run, Some(&report("exited", other, &t))),
+            report_fault(&run, Some(&report("exited", other, &t)), root),
             Some("error")
         );
         assert_eq!(
-            report_fault(&run, Some(&report("exited", p, "[]"))),
+            report_fault(&run, Some(&report("exited", p, "[]")), root),
             Some("error")
         );
         let digest = format!(r#"[{{"name":"checker","digest":"{A}"}}]"#);
         assert_eq!(
-            report_fault(&run, Some(&report("exited", p, &digest))),
+            report_fault(&run, Some(&report("exited", p, &digest)), root),
             Some("error")
         );
     }

@@ -45,6 +45,8 @@ The `run` command uses the status command's project snapshot, keeps only checkin
 
 The tree scenario runner validates parent links before answering any step. It counts hard gates through each subtree and forgets every descendant when a branch is removed.
 
+The single-check and project hosts share the [directory output check](../protocol/README.md#directory-outputs). It enumerates the retained tree and hashes each file before passing its report to the provider. A mismatch ends the check in error.
+
 A site can set `batch_wait_floor_ms` in the run request to extend the wait for the executor. The kernel applies the 24-hour cap and preserves the run limits supplied by the provider.
 
 Each status report validates the preimage of an evidence record once, then applies the existing obligation, writer, platform and key rules to select records for each obligation. The unit suite checks both the bounded validation work and the rejected-record count.

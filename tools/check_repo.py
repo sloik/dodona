@@ -8,6 +8,7 @@ Exit status is 0 only if every check passed.
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import copy
 import errno
@@ -2322,6 +2323,25 @@ def gap_site_executor_keeps_system_root() -> None:
         problems.append("site executor child environment failed: " + result.stderr.strip())
 
 
+def gap_site_directory_outputs_are_exercised() -> None:
+    """The executor once discarded a directory that the run declared and produced."""
+    tests = ROOT / ".github" / "site" / "test_local_executor.py"
+    methods = {node.name for node in ast.walk(ast.parse(tests.read_text(encoding="utf-8")))
+               if isinstance(node, ast.FunctionDef)}
+    for name in ("test_a_declared_directory_is_retained_with_its_complete_listing",
+                 "test_missing_required_directory_cancels_the_report",
+                 "test_reference_checks_the_retained_directory_before_interpretation"):
+        if name not in methods:
+            problems.append(f"site directory output check missing: {name}")
+    cases = json.loads((ROOT / "conformance/project/run-cases.json").read_text(encoding="utf-8"))["cases"]
+    names = {case["name"] for case in cases}
+    for name in ("a complete retained directory reaches the provider and changed bytes do not",
+                 "an absent optional directory is accepted but an absent required one is an error",
+                 "a directory output cannot contain a keyed input"):
+        if name not in names:
+            problems.append(f"project directory output case missing: {name}")
+
+
 def gap_provider_cases_match_the_provider() -> None:
     """A case naming a mode the provider does not have would silently test the well-behaved path."""
     cases = json.loads((ROOT / "conformance" / "provider" / "cases.json").read_text(encoding="utf-8"))["cases"]
@@ -2394,6 +2414,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_site_executor_keeps_system_root,
+               gap_site_directory_outputs_are_exercised,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist,

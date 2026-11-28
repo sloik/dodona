@@ -9,10 +9,13 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
 const processes = require('./processes');
 const strictJson = require('./strict-json');
 const { plain } = require('./plain');
 const { identityOf } = require('./identity');
+const { checkPath } = require('./paths');
+const { caselessKey } = require('./unicode');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
 const rules = require('./host-rules');
 const { ECHO } = require('./session');
@@ -63,20 +66,20 @@ function isRegularFile(root, relative) {
 
 // The identity of a regular file's bytes under the root, or null. Opened without
 // following a link and without waiting, and looked at again once open.
-function fileIdentity(root, relative) {
+function fileIdentity(root, relative, maximumBytes = MAX_ATTACHMENT_BYTES) {
   const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
   let handle;
   try {
     handle = fs.openSync(path.join(root, relative), flags);
     const status = fs.fstatSync(handle);
-    if (!status.isFile() || status.size > MAX_ATTACHMENT_BYTES) return null;
+    if (!status.isFile() || status.size > maximumBytes) return null;
     const hash = crypto.createHash('sha256');
     const buffer = Buffer.alloc(65536);
     let read;
     let total = 0;
     while ((read = fs.readSync(handle, buffer, 0, buffer.length, null)) > 0) {
       total += read;
-      if (total > MAX_ATTACHMENT_BYTES) return null;
+      if (total > maximumBytes) return null;
       hash.update(buffer.subarray(0, read));
     }
     return `sha256:${hash.digest('hex')}`;
@@ -108,14 +111,88 @@ function sameTools(ran, described) {
   return Array.isArray(ran) && identityOf(pairs(ran)) === identityOf(pairs(described));
 }
 
+// Measure the retained tree, including empty subdirectories, with its portable paths.
+function directoryEntries(root, stored, count) {
+  if (typeof stored !== 'string' || !checkPath(Buffer.from(stored)).accepted) return null;
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  try {
+    let directory = root;
+    for (const part of stored.split('/')) {
+      directory = path.join(directory, part);
+      if (!fs.lstatSync(directory).isDirectory()) return null;
+    }
+    const pending = [''];
+    const entries = [];
+    const folded = new Set();
+    while (pending.length > 0) {
+      const parent = pending.pop();
+      for (const bytes of fs.readdirSync(path.join(directory, parent), { encoding: 'buffer' })) {
+        if (entries.length === count) return null;
+        const name = decoder.decode(bytes);
+        const relative = parent === '' ? name : `${parent}/${name}`;
+        if (!checkPath(Buffer.from(relative)).accepted) return null;
+        const key = caselessKey(relative);
+        if (folded.has(key)) return null;
+        folded.add(key);
+        const status = fs.lstatSync(path.join(directory, relative));
+        if (status.isDirectory()) {
+          entries.push({ path: relative, kind: 'directory' });
+          pending.push(relative);
+        } else if (status.isFile()) {
+          const identity = fileIdentity(directory, relative, Infinity);
+          if (identity === null) return null;
+          entries.push({ path: relative, kind: 'file', identity });
+        } else {
+          return null;
+        }
+      }
+    }
+    return entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  } catch (error) {
+    return null;
+  }
+}
+
+function validOutputDirectories(root, run, report) {
+  const expected = new Map();
+  for (const output of run.outputs ?? []) {
+    if (output.directory !== true) continue;
+    if (expected.has(output.path)) return false;
+    expected.set(output.path, output.optional === true);
+  }
+  const outputs = Object.hasOwn(report, 'outputs') ? report.outputs : [];
+  if (!Array.isArray(outputs)) return expected.size === 0;
+
+  const checked = new Set();
+  for (const item of outputs) {
+    if (!isObject(item)) {
+      if (expected.size > 0) return false;
+      continue;
+    }
+    const named = expected.has(item.path);
+    if (item.directory !== true) {
+      if (named || Object.hasOwn(item, 'directory')) return false;
+      continue;
+    }
+    if (!named || checked.has(item.path)
+      || Object.keys(item).length !== 5 || !Array.isArray(item.entries)) return false;
+    const entries = directoryEntries(root, item.stored, item.entries.length);
+    if (entries === null || !isDeepStrictEqual(entries, item.entries)
+      || identityOf({ directory: 1, entries }) !== item.identity) return false;
+    checked.add(item.path);
+  }
+  return [...expected].every(([name, optional]) => optional || checked.has(name));
+}
+
 // How a report ends the check, or null if the run exited as it was described and the
 // provider is to be told. `report` is null when the executor gave none that can be read.
-function reportEnding(report, run) {
+function reportEnding(report, run, root) {
   if (!isObject(report)) return verdict('error');
   if (report.end === 'unavailable') return verdict('unavailable');
   if (report.end !== 'exited') return verdict('error');
   if (identityOf(report.platform === undefined ? null : report.platform) !== identityOf(run.platform)) return verdict('error');
   if (!sameTools(report.tools_ran, run.tools)) return verdict('error');
+  if (!validOutputDirectories(root, run, report)) return verdict('error');
   return null;
 }
 
@@ -214,7 +291,7 @@ async function converse(wire, request) {
     check.runs += 1;
     const number = check.runs;
     const report = await execute(request.executor, request.root, { number, run_key: runKey(checkKey, number, body.next), run: body.next });
-    const ending = reportEnding(report, body.next);
+    const ending = reportEnding(report, body.next, request.root);
     if (ending !== null) return ending;
     sent += 1;
     const resultSent = await send({ type: 'request', id: String(sent), deadline_ms: deadline, capability: 'obligation.check',

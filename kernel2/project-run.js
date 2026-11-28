@@ -458,7 +458,7 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0) {
     const given = batchReports(runs, await execute({ runs }, batchWait(runs, floorMs)));
     for (let at = 0; at < waiting.length; at += 1) {
       const record = waiting[at];
-      const ending = given[at].verdict !== undefined ? { verdict: given[at].verdict } : reportEnding(given[at].report, record.step.run);
+      const ending = given[at].verdict !== undefined ? { verdict: given[at].verdict } : reportEnding(given[at].report, record.step.run, root);
       if (ending !== null) {
         record.end = { outcome: ending.verdict };
         continue;

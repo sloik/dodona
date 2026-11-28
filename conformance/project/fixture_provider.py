@@ -5,7 +5,7 @@
 ANSWERS.json holds `manifest` (the manifest to send; its echo is copied from hello unless
 `wrong_echo` is true), `checks` (for obligation.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
 the report's exit status is 0, failed otherwise), `strength_rank`, `no_tools_in_run`, `late_ms`, `edit_input` (a file changed while the check runs), `final_at_start`,
-`strength_class`, `tool_digest`, `missing_input`, `neither_or_both`, `break_at_result` (a reason: the answer to a run's
+`strength_class`, `tool_digest`, `missing_input`, `outputs`, `neither_or_both`, `break_at_result` (a reason: the answer to a run's
 report breaks the session that way), `bad_input_identity`, `extra_input`, `run_platform`, `wall_ms`, `wrong_id_at_result`),
 and, as before, 
 `wrong_echo` is true) and, for each capability, the body to answer with; under `raw`, for a
@@ -83,7 +83,8 @@ def describe_run(script: dict, start: dict) -> dict:
     if plan.get("extra_input"):
         inputs.append({"path": "m/zz.txt", "identity": "sha256:" + "2" * 64})  # a file the start did not give
     platform = dict(start["platform"], os="other") if plan.get("run_platform") else start["platform"]
-    return {"program": {"tool": "checker", "path": "bin/check"}, "args": [], "inputs": inputs, "outputs": [],
+    return {"program": {"tool": "checker", "path": "bin/check"}, "args": [], "inputs": inputs,
+            "outputs": plan.get("outputs", []),
             "tools": tools, "platform": platform, "limits": {"wall_ms": plan.get("wall_ms", 10000)}}
 
 

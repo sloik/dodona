@@ -103,6 +103,8 @@ function hasShape(run) {
     && Array.isArray(run.args)
     && isListOf(run.inputs, ['path', 'identity'])
     && isListOf(run.outputs, ['path'])
+    && run.outputs.every((output) => ['directory', 'optional']
+      .every((key) => !Object.hasOwn(output, key) || typeof output[key] === 'boolean'))
     && isListOf(run.tools, ['name', 'digest'])
     && isObject(run.platform)
     && (!('cwd' in run) || isString(run.cwd))
@@ -188,6 +190,11 @@ function runProblem(description, check) {
   if ('env' in run) return 'env-not-allowed';
   const taken = new Set([...runInputs, ...check.inputs.keys()].map(asciiLower));
   if (outputs.some((output) => taken.has(asciiLower(output.path)))) return 'output-overwrites-input';
+  for (const output of outputs) {
+    if (output.directory !== true) continue;
+    const prefix = asciiLower(output.path) + '/';
+    if ([...taken].some((input) => input.startsWith(prefix))) return 'output-overwrites-input';
+  }
   if (inputs.some((input) => !check.inputs.has(input.path))) return 'input-not-in-key';
   if (inputs.some((input) => check.inputs.get(input.path) !== input.identity)) return 'identity-mismatch';
   if (!args.every((argument) => isString(argument) && !argument.includes('\u0000'))) return 'bad-arguments';

@@ -41,6 +41,7 @@ import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -279,6 +280,8 @@ def description_has_its_shape(run) -> bool:
     program = run.get("program")
     return (isinstance(program, dict) and isinstance(program.get("tool"), str) and isinstance(program.get("path"), str)
             and isinstance(run.get("args"), list) and objects(run.get("inputs"), "path", "identity") and objects(run.get("outputs"), "path")
+            and all(all(key not in output or type(output[key]) is bool for key in ("directory", "optional"))
+                    for output in run["outputs"])
             and objects(run.get("tools"), "name", "digest") and isinstance(run.get("platform"), dict)
             and ("cwd" not in run or isinstance(run["cwd"], str))
             and ("limits" not in run or (isinstance(run["limits"], dict) and all(type(v) is int for v in run["limits"].values()))))
@@ -324,6 +327,83 @@ def rehash(item: dict, root: pathlib.Path) -> None:
     path = root / item["path"]
     if not path.is_file() or "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() != item.get("identity"):
         raise Refused("identity-mismatch")
+
+
+def measure_output_directory(root: pathlib.Path, relative: str, *, optional: bool = False) -> dict | None:
+    """Measure a complete directory, including empty subdirectories."""
+    if not isinstance(relative, str) or pathcheck.check(relative.encode("utf-8", errors="surrogatepass")) is not None:
+        raise Refused("bad-output-directory")
+    directory = root
+    try:
+        for part in relative.split("/"):
+            directory /= part
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                raise Refused("bad-output-directory")
+    except FileNotFoundError as err:
+        if optional:
+            return None
+        raise Refused("missing-output-directory") from err
+    except OSError as err:
+        raise Refused("bad-output-directory") from err
+
+    entries = {}
+    pending = [directory]
+    try:
+        while pending:
+            for child in pending.pop().iterdir():
+                path = child.relative_to(directory).as_posix()
+                info = child.lstat()
+                if (pathcheck.check(path.encode("utf-8", errors="surrogatepass")) is not None
+                        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                    raise Refused("bad-output-directory")
+                if stat.S_ISDIR(info.st_mode):
+                    entries[path] = {"path": path, "kind": "directory"}
+                    pending.append(child)
+                elif stat.S_ISREG(info.st_mode):
+                    with child.open("rb") as stream:
+                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                    entries[path] = {"path": path, "kind": "file", "identity": "sha256:" + digest}
+                else:
+                    raise Refused("bad-output-directory")
+    except OSError as err:
+        raise Refused("bad-output-directory") from err
+    if pathcheck.collisions(list(entries)):
+        raise Refused("bad-output-directory")
+    ordered = [entries[path] for path in canonical.sort_set(list(entries))]
+    return {"entries": ordered, "identity": canonical.identity({"directory": 1, "entries": ordered})}
+
+
+def check_output_directories(run: dict, report: dict, root: pathlib.Path) -> None:
+    declared = [item for item in run.get("outputs", []) if item.get("directory") is True]
+    expected = {item["path"]: item.get("optional") is True for item in declared}
+    if len(expected) != len(declared):
+        raise Refused("run-output-mismatch")
+    outputs = report.get("outputs", [])
+    if not isinstance(outputs, list):
+        if expected:
+            raise Refused("run-output-mismatch")
+        return
+
+    checked = set()
+    for item in outputs:
+        if not isinstance(item, dict):
+            if expected:
+                raise Refused("run-output-mismatch")
+            continue
+        path = item.get("path")
+        named = isinstance(path, str) and path in expected
+        if item.get("directory") is not True:
+            if named or "directory" in item:
+                raise Refused("run-output-mismatch")
+            continue
+        if not named or path in checked or set(item) != {"path", "stored", "identity", "directory", "entries"}:
+            raise Refused("run-output-mismatch")
+        if measure_output_directory(root, item["stored"]) != {"entries": item["entries"], "identity": item["identity"]}:
+            raise Refused("run-output-mismatch")
+        checked.add(path)
+    if any(not optional and path not in checked for path, optional in expected.items()):
+        raise Refused("run-output-mismatch")
 
 
 def ascii_lower(text: str) -> str:
@@ -372,8 +452,10 @@ def check_run_description(run: dict, manifest: dict, known_inputs: dict[str, str
     if "env" in run:
         raise Refused("env-not-allowed")  # a variable can change what a program loads; any env field is refused, whatever its value
     taken = {ascii_lower(p) for p in inputs | set(known_inputs)}
-    if any(ascii_lower(f["path"]) in taken for f in run["outputs"]):
-        raise Refused("output-overwrites-input")  # compared without regard to case: a disk may ignore it
+    for output in run["outputs"]:
+        path = ascii_lower(output["path"])
+        if path in taken or (output.get("directory") is True and any(p.startswith(path + "/") for p in taken)):
+            raise Refused("output-overwrites-input")
     if any(item["path"] not in known_inputs for item in run.get("inputs", [])):
         raise Refused("input-not-in-key")
     if any(known_inputs[item["path"]] is not None and item.get("identity") != known_inputs[item["path"]] for item in run.get("inputs", [])):
@@ -452,6 +534,10 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
                      if isinstance(ran, list) and all(isinstance(t, dict) for t in ran) else None)
         if report.get("platform") != body["next"].get("platform") or ran_tools != asked_tools:
             return {"final": {"verdict": "error", "reason": "run-report-mismatch"}, "runs": runs, "run_keys": keys}
+        try:
+            check_output_directories(body["next"], report, root)
+        except Refused:
+            return {"final": {"verdict": "error", "reason": "run-output-mismatch"}, "runs": runs, "run_keys": keys}
         body = session.ask("obligation.check", {"op": "run.result", "check": check_id, "run": runs, "report": report})
 
 

@@ -51,6 +51,44 @@
         }
       }
     },
+    "directory_ref": {
+      "type": "object",
+      "description": "A declared run output directory retained in the project workspace.",
+      "required": ["path", "stored", "identity", "directory", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"$ref": "common.schema.json#/$defs/relpath"},
+        "stored": {"$ref": "common.schema.json#/$defs/relpath"},
+        "identity": {"$ref": "common.schema.json#/$defs/identity"},
+        "directory": {"const": true},
+        "entries": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["path", "kind"],
+                "additionalProperties": false,
+                "properties": {
+                  "path": {"$ref": "common.schema.json#/$defs/relpath"},
+                  "kind": {"const": "directory"}
+                }
+              },
+              {
+                "type": "object",
+                "required": ["path", "kind", "identity"],
+                "additionalProperties": false,
+                "properties": {
+                  "path": {"$ref": "common.schema.json#/$defs/relpath"},
+                  "kind": {"const": "file"},
+                  "identity": {"$ref": "common.schema.json#/$defs/identity"}
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
     "tool_tree": {
       "type": "object",
       "description": "A pinned tool tree made available to the request.",
@@ -519,9 +557,12 @@
         "outputs": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/file_ref"
+            "oneOf": [
+              {"$ref": "#/$defs/file_ref"},
+              {"$ref": "#/$defs/directory_ref"}
+            ]
           },
-          "description": "The declared output files that exist, by relative path and identity."
+          "description": "Regular file references and complete declarations of retained output directories."
         }
       },
       "if": {
