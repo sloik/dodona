@@ -885,6 +885,10 @@
    "name": "a failed verdict is recorded",
    "why": "A failed check is recorded as failed, and the project fails.",
    "expect": {
+    "run_receipts": {
+     "o1": 1,
+     "o2": 1
+    },
     "recorded": {
      "o1": "passed",
      "o2": "failed"
@@ -1094,6 +1098,7 @@
   },
   {
    "files": {
+    "captured.txt": "retained output from the run fixture\n",
     "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n",
     "m/a.txt": "a\n",
     "m/b.txt": "b\n",
@@ -1260,9 +1265,19 @@
     }
    ],
    "owner_ledger": null,
+   "executor": {
+    "captured_output": {
+     "path": "captured.txt",
+     "identity": "sha256:a4448a5ba5e8decf7e7926a1ac0dc73366b001c41e03be01e8168ef828189e52"
+    }
+   },
    "name": "a check with two runs takes two batches",
    "why": "o1 asks for a second run, which goes in a later batch.",
    "expect": {
+    "run_receipts": {
+     "o1": 2,
+     "o2": 1
+    },
     "batches": 2,
     "recorded": {
      "o1": "passed",

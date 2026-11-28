@@ -298,7 +298,7 @@ def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], li
     elif case["run"] == "report-over-line-limit" and results:
         problems.append("the provider received an oversized run result")
     elif results:
-        problems.append("the provider was asked to interpret a run that did not exit")
+        problems.append("the provider was asked to interpret a report the host should have withheld")
     if "distinct_run_keys" in case and len({g.get("run_key") for g in started}) != case["distinct_run_keys"]:
         problems.append(f"expected {case['distinct_run_keys']} runs each under its own key")
     return problems, unfinished

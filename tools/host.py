@@ -440,6 +440,23 @@ class DirectoryReader:
         return {"entries": entries, "identity": canonical.identity({"directory": 1, "entries": entries})}
 
 
+def check_captured_output(report: dict, root: pathlib.Path) -> None:
+    """Verify the bytes the executor names before the provider sees the report."""
+    if "captured_output" not in report:
+        return
+    capture = report["captured_output"]
+    if not isinstance(capture, dict) or not isinstance(capture.get("path"), str) or not isinstance(capture.get("identity"), str):
+        raise Refused("bad-report-capture")
+    relative = capture["path"]
+    if pathcheck.check(relative.encode("utf-8", errors="surrogatepass")) is not None or not plain_file(root, relative):
+        raise Refused("bad-path")
+    limit = 64 * 1024 * 1024
+    with (root / relative).open("rb") as captured:
+        contents = captured.read(limit + 1)
+    if len(contents) > limit or "sha256:" + hashlib.sha256(contents).hexdigest() != capture["identity"]:
+        raise Refused("identity-mismatch")
+
+
 def check_output_directories(run: dict, report: dict, reader: DirectoryReader | None) -> None:
     declared = [item for item in run.get("outputs", []) if item.get("directory") is True]
     expected = {item["path"]: item.get("optional") is True for item in declared}
@@ -608,7 +625,8 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
             return {"final": {"verdict": "error", "reason": "run-report-mismatch"}, "runs": runs, "run_keys": keys}
         try:
             check_output_directories(body["next"], report, reader)
-        except Refused:
+            check_captured_output(report, root)
+        except (Refused, OSError):
             return {"final": {"verdict": "error", "reason": "run-output-mismatch"}, "runs": runs, "run_keys": keys}
         body = session.ask("obligation.check", {"op": "run.result", "check": check_id, "run": runs, "report": report})
 

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import platform
@@ -16,6 +17,7 @@ import tempfile
 SITE = pathlib.Path(__file__).resolve().parent
 ROOT = SITE.parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import canonical  # noqa: E402
 import host  # noqa: E402
 
 PROJECT = """[project]
@@ -67,7 +69,14 @@ def exercise(root: pathlib.Path, runner: list[str], readers: tuple[list[str], li
     run_request = dict(status_request, ledger="checks.ledger",
                        executor=[sys.executable, str(SITE / "local_executor.py"), str(config)])
     command = runner + ["run"]
-    first = ask(command, run_request)
+    trace = "node-transcript.json"
+    first = ask(command, dict(run_request, transcript=trace))
+    trace_messages = [row["message"] for row in json.loads((root / trace).read_text(encoding="utf-8"))
+                      if row["to"] == "provider" and row["message"].get("capability") == "obligation.check"]
+    starts = {message["id"]: message["body"]["obligation"]["name"] for message in trace_messages
+              if message["body"]["op"] == "start"}
+    reports = {starts[message["body"]["check"]]: message["body"]["report"] for message in trace_messages
+               if message["body"]["op"] == "run.result"}
     assert first.get("counts") == {"obligations": 3, "reused": 0, "checked": 3, "refused": 0, "not_checkable": 0,
                                    "passed": 1, "failed": 1, "error": 1, "unavailable": 0, "unsupported": 0}, first
     ledger = root / "checks.ledger"
@@ -79,6 +88,13 @@ def exercise(root: pathlib.Path, runner: list[str], readers: tuple[list[str], li
         assert entry["kind"] == "evidence", entry
         assert entry["body"]["strength"] == {"class": "test", "rank": "sampled"}, entry
         assert entry["body"]["level"] == "sampled", entry
+        assert entry["body"]["preimage"]["inputs"]["tools"] == [{"name": tool["name"], "digest": tool["digest"]}], entry
+        report = reports[entry["body"]["obligation"]]
+        source = report["captured_output"]
+        measured = "sha256:" + hashlib.sha256((root / source["path"]).read_bytes()).hexdigest()
+        receipt, = entry["body"]["runs"]
+        assert receipt["number"] == 1 and receipt["report"] == canonical.identity(report), entry
+        assert receipt["output"] == source["identity"] == measured, entry
 
     statuses = dict(expected, **{named["skipped"]: "unknown"})
     for reader in readers:

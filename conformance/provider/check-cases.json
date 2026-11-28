@@ -11,6 +11,24 @@
     },
     {
       "mode": "well-behaved",
+      "run": "wrong-captured-digest",
+      "outcome": "verdict",
+      "verdict": "error",
+      "asked_to_interpret": false,
+      "why": "The executor's capture digest must match the bytes in the project.",
+      "runs": 1
+    },
+    {
+      "mode": "well-behaved",
+      "run": "missing-captured-file",
+      "outcome": "verdict",
+      "verdict": "error",
+      "asked_to_interpret": false,
+      "why": "A completed run with a capture reference must provide the captured bytes.",
+      "runs": 1
+    },
+    {
+      "mode": "well-behaved",
       "run": "timed-out",
       "outcome": "verdict",
       "verdict": "error",

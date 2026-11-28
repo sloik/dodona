@@ -4,6 +4,8 @@ A small first kernel, written from [the conformance kit](../conformance/README.m
 
 It uses the standard library only. Unsafe operating-system calls in `proc.rs` end a process group on Unix or a job object on Windows. On Windows, `project_status.rs` queries the volume and file number of an open file.
 
+Native evidence records the submitted key and canonical digest of each accepted run report in order. It includes the measured capture digest when a report names one. Retained ledgers without these receipts remain readable.
+
 ## Commands
 
 The kernel reads one JSON value on standard input, takes the command as its one argument, and prints one JSON object.

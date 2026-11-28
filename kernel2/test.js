@@ -699,7 +699,7 @@ process.stdin.on('data', (d) => { text += d; });
 process.stdin.on('end', () => {
   const asked = JSON.parse(text);
   process.stdout.write(JSON.stringify({ handle: 'h', end: 'exited', exit_status: Number(process.argv[1]), platform: asked.run.platform,
-    isolation: 'best-effort', outputs: [], tools_ran: asked.run.tools, captured_output: { path: 'a.txt', identity: 'x' } }) + '\\n');
+    isolation: 'best-effort', outputs: [], tools_ran: asked.run.tools, captured_output: { path: 'a.txt', identity: asked.run.inputs[0].identity } }) + '\\n');
 });`;
 
 const KERNEL = path.join(__dirname, 'dodona-kernel2.js');

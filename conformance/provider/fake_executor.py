@@ -7,6 +7,7 @@ and reads one report from standard output. How the run ends is taken from DODONA
 
 - `exited`: a report as protocol/messages.schema.json describes it, for the platform and tools
   the run described, exit status 0, and a captured output that is a real file in the project;
+- `wrong-captured-digest`, `missing-captured-file`: an exited report whose captured bytes do not match or are absent;
 - `other-platform`, `other-tool`: the same, but on another platform, or with another tool digest;
 - `report-with-a-fraction`: an exited report whose exit status is written `0.0`, which strict reading refuses;
 - `fails`: exits with status 1 and prints nothing; `silent`: exits 0 and prints nothing;
@@ -74,6 +75,12 @@ if END == "tools-ran-with-a-number":
     report["tools_ran"] = report["tools_ran"] + [5]
 if END == "tools-ran-null":
     report["tools_ran"] = None
+if END == "wrong-captured-digest":
+    report["end"] = "exited"
+    report["captured_output"]["identity"] = "sha256:" + "0" * 64
+if END == "missing-captured-file":
+    report["end"] = "exited"
+    report["captured_output"]["path"] = "absent-capture.txt"
 if END in ("report-near-line-limit", "report-at-line-limit", "report-over-line-limit"):
     report["end"] = "exited"
     report["handle"] = ""
