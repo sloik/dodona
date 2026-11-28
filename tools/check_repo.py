@@ -569,6 +569,16 @@ def gap_an_intent_reads_one_way_only() -> None:
                 problems.append(f"tools/intents.py reads an intent with {name} without refusing it")
             except intents.Unreadable:
                 pass
+        for name, changed in (
+            ("an inline touches value", sample.replace("\ntouches:\n  - everything", "\ntouches: everything", 1)),
+            ("a path list outside touches", sample.replace("\nparent: ", "\n  - forgotten/source.py\nparent: ", 1)),
+        ):
+            path.write_text(changed, encoding="utf-8")
+            try:
+                intents.read(path)
+                problems.append(f"tools/intents.py accepts {name}")
+            except intents.Unreadable:
+                pass
         for field, bad in (("words", "Runs</td><td>hard</td></tr><tr><td colspan=4>"), ("checks", ["a|b"]), ("checked_by", "*emphasis*")):
             items = json.loads(fields["criteria"])
             items[0][field] = bad

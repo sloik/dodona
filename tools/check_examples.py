@@ -1,4 +1,4 @@
-"""Validate the schemas, guide examples, policy, project criteria and draft lock fixtures.
+"""Validate the schemas, guide examples, policy, project intent files and draft lock fixtures.
 
     python tools/check_examples.py
     python tools/check_examples.py --evidence-ledger PATH
@@ -9,7 +9,7 @@ the standard library. It runs in CI with a pinned version. Without the package
 it says so and fails: a check that silently does nothing is not a check.
 Status controls exercise the policy identity requirement and absence of evidence or acts.
 
-Exit status is 0 only if the schemas, examples, policy and project criteria validate.
+Exit status is 0 only if the schemas, examples, policy and project intent files validate.
 The evidence-strength, status-policy, project criteria and draft lock controls
 must also give the expected results.
 """
@@ -32,7 +32,7 @@ import tomllib
 from host import Refused, check_run_description, strict_load
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-INTENT_CRITERIA_SCHEMA = "project-intent-criteria.schema.json"
+INTENT_SCHEMA = "project-intent.schema.json"
 
 
 def protocol_schemas(root: pathlib.Path = ROOT) -> tuple[dict, object]:
@@ -55,33 +55,39 @@ def protocol_validator(filename: str):
     return Draft202012Validator(schema, registry=registry)
 
 
-def check_intent_criteria(validator) -> tuple[int, list[str]]:
-    """Check the decoded criteria value separately from the Markdown reader's criteria rules."""
+def check_project_intents(validator) -> tuple[int, list[str]]:
+    """Check the decoded front matter against the schema after the source reader judges it."""
     import intents
 
     problems = []
-    paths = sorted((ROOT / "intents").glob("[0-9]*.md"))
+    paths = sorted([*(ROOT / "intents").glob("[0-9]*.md"), *(ROOT / "examples").glob("**/intents/[0-9]*.md")])
     if not paths:
         problems.append("no project intent files found")
     for path in paths:
         name = path.relative_to(ROOT)
         try:
-            front, _ = intents.front(path.read_text(encoding="utf-8"))
-            criteria = json.loads(front["criteria"])
-        except (intents.Unreadable, KeyError, json.JSONDecodeError, OSError) as err:
-            problems.append(f"{name}: could not decode criteria: {err}")
+            front, criteria, _ = intents.read(path)
+            decoded = dict(front, id=json.loads(front["id"]), parent=json.loads(front.get("parent", '""')), criteria=criteria)
+        except (intents.Unreadable, OSError) as err:
+            problems.append(f"{name}: could not decode the intent file: {err}")
             continue
-        for err in validator.iter_errors(criteria):
-            problems.append(f"{name}: criteria{err.json_path[1:]}: {err.message}")
+        for err in validator.iter_errors(decoded):
+            problems.append(f"{name}: {err.json_path}: {err.message}")
 
     deferred = {"id": "1", "words": "Replay the sample", "gate": "deferred", "condition": "the sample is replayed"}
     valid_deferred = dict(deferred, limit_days=90)
-    if not validator.is_valid([valid_deferred]):
-        problems.append("project intent criteria schema refuses a deferred criterion with a valid observation and limit")
-    if validator.is_valid([deferred]):
-        problems.append("project intent criteria schema accepts a deferred criterion without limit_days")
-    if validator.is_valid([dict(valid_deferred, id="abc")]):
-        problems.append("project intent criteria schema accepts a criterion ID with letters")
+    valid = {"id": "0001", "parent": "", "criteria": [valid_deferred], "touches": ["source/"]}
+    if not validator.is_valid(valid):
+        problems.append("project intent schema refuses valid front matter with a deferred criterion")
+    for label, changed in (
+        ("a letter in the intent ID", {"id": "00a1"}),
+        ("an inline value for touches", {"touches": "source/"}),
+        ("an unknown top-level field", {"oth": "unknown"}),
+        ("a deferred criterion without limit_days", {"criteria": [deferred]}),
+        ("a letter in a criterion ID", {"criteria": [dict(valid_deferred, id="abc")]}),
+    ):
+        if validator.is_valid(dict(valid, **changed)):
+            problems.append(f"project intent schema accepts {label}")
     return len(paths), problems
 
 
@@ -498,11 +504,11 @@ def main() -> int:
     stage0_evidence = jsonschema.Draft202012Validator(schemas["stage0-evidence.schema.json"], registry=registry)
     problems.extend(native_evidence_problems(native_evidence, stage0_evidence))
     intent_files = 0
-    if INTENT_CRITERIA_SCHEMA not in schemas:
-        problems.append(f"{INTENT_CRITERIA_SCHEMA}: missing schema")
+    if INTENT_SCHEMA not in schemas:
+        problems.append(f"{INTENT_SCHEMA}: missing schema")
     else:
-        criteria = jsonschema.Draft202012Validator(schemas[INTENT_CRITERIA_SCHEMA], registry=registry)
-        intent_files, intent_problems = check_intent_criteria(criteria)
+        intent_schema = jsonschema.Draft202012Validator(schemas[INTENT_SCHEMA], registry=registry)
+        intent_files, intent_problems = check_project_intents(intent_schema)
         problems.extend(intent_problems)
     for line in problems:
         print("PROBLEM", line)

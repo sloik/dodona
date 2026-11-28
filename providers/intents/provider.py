@@ -3,7 +3,7 @@
 It speaks the provider protocol on standard input and output. Asked for the intents among the
 files it is given, it reads each with intents_md.py, which refuses a file that could be read more
 than one way, and answers each intent with its whole text, its owner and worker, its children and
-its criteria. Each criterion names the obligations that check it: the obligations the request
+its touched paths and criteria. Each criterion names the obligations that check it: the obligations the request
 lists whose names its `checks` patterns match. So the kernel matches no patterns.
 
     python providers/intents/provider.py
@@ -32,18 +32,6 @@ def read():
     return json.loads(line.decode("utf-8")) if line else None
 
 
-def touches_of(text: str) -> list[str]:
-    """The items listed under `touches:` in the front matter."""
-    head = text[4:].split("\n---\n", 1)[0].splitlines()
-    found, inside = [], False
-    for line in head:
-        if re.fullmatch(r"[a-z_]+:.*", line):
-            inside = line == "touches:"
-        elif inside and line.startswith("  - "):
-            found.append(line[4:])
-    return sorted(set(found))
-
-
 def index(body: dict) -> dict:
     obligations = sorted({(o["binding"], o["name"]) for o in body.get("obligations", [])})
     intents, rejected, parents = [], [], {}
@@ -70,7 +58,7 @@ def index(body: dict) -> dict:
                 criterion["condition"], criterion["limit_days"] = item["condition"], item["limit_days"]
             criteria.append(criterion)
         intent = {"name": ident, "file": path, "statement": fields.get("title", ""), "text": text,
-                  "owner": {"id": fields.get("owner", "")}, "criteria": criteria, "children": [], "touches": touches_of(text)}
+                  "owner": {"id": fields.get("owner", "")}, "criteria": criteria, "children": [], "touches": fields.get("touches", [])}
         if fields.get("worker"):
             intent["worker"] = {"id": fields["worker"]}
         intents.append(intent)
