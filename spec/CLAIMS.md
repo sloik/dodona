@@ -147,7 +147,7 @@ Bounds: one obligation, which can or cannot be checked, fixed from the start; at
 
 | # | Claim | Decision | Check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Each of five defects planted in the first kernel made between 1,515 and 34,020 states disagree (an earlier run, [review](../docs/reviews/2026-11-17-kit-and-seed.md)); not repeated for this record | **checked**, run 25 |
+| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Each of five defects planted in the first kernel made between 1,515 and 34,020 states disagree (an earlier run, [review](../docs/reviews/2026-11-17-kit-and-seed.md)); not repeated for this record | **checked**, run 46 |
 
 Run 21 records the current comparison. Runs 9 and 11 through 20 record earlier input bundles. The comparison ties the code to the models for all states within the bounds of the dump models, which are smaller than the main ones: for evidence, two obligations, one run in flight and at most three records; for intents, two criteria and one exception. It says nothing about what the models do not cover.
 
@@ -834,3 +834,7 @@ The wrong-key mutation ran a test on artifact 1 after a build with the current c
 ### Run 25 — retained states after applying native tree verdicts
 
 Both kernels agreed on all 71,744 evidence states and 78,894 intent states after changing the native project verdict. The comparisons reused the retained dumps with their Run 23 hashes and used newly built source. They were self checks. The bounded state sets contain evidence and standalone intent states. The project and kernel conformance fixtures exercise the new tree verdicts. [Comparison record](runs/run-25/every-state/).
+
+### Run 46 — retained states after validating directory outputs
+
+Both kernels agreed on all 71,744 evidence states and 78,894 intent states after adding directory output validation. These self comparisons replayed the retained model dumps. The native project run cases separately judge directory outputs, including a changed retained file which a planted bypass sent to the provider. [Comparison record](runs/run-46/every-state/) · [Retained model workflow](https://github.com/sloik/dodona/actions/runs/45930407855).
