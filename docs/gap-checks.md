@@ -247,7 +247,7 @@ More checks run as their own tools in CI, because they need to build or install 
 
 | Tool | The gap behind it |
 |---|---|
-| `tools/check_examples.py` | Validates the provider guide examples, project intent criteria and offline lock fixtures. The controls exercise deferred limits, criterion IDs and platform pin uniqueness |
+| `tools/check_examples.py` | Validates the provider guide examples, project intent files and offline lock fixtures. The worked amendment must fit both its standalone schema and the provider result. Missing reason and a claimed separation field are refused. The controls exercise deferred limits, criterion IDs and platform pin uniqueness |
 | `tools/kit_adequacy.py` | A kit that no defective kernel fails proves nothing. Each planted defect must be rejected |
 | `tools/path_differential.py` | Two implementations of the path check written from one document could disagree unnoticed |
 | `tools/run_check_cases.py` | The rules a schema cannot express were prose. A checker that breaks each one in turn must be refused by the host, and nothing recorded as passed. It judges any host command from what the provider and the executor record: runs, run keys, hello's protocol, limits and echo, every request's capability, the start request, the reports passed back, compared type for type, and the closing shutdown. A host written to forge those records is beyond it |

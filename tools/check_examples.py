@@ -396,7 +396,7 @@ def wire_example_coverage(schema: dict, capabilities: set[str], examples: list[d
     return problems
 
 
-def check_provider_guide(guide: str, messages, common: dict) -> tuple[int, list[str]]:
+def check_provider_guide(guide: str, messages, common: dict, *, amendment=None) -> tuple[int, list[str]]:
     """Accept only schema-valid worked examples for every declared body form."""
     examples, problems = wire_examples(guide)
     valid = []
@@ -410,6 +410,8 @@ def check_provider_guide(guide: str, messages, common: dict) -> tuple[int, list[
     problems.extend(wire_example_coverage(messages.schema, kinds, valid,
                                           lambda choice, body: messages.evolve(schema=choice).is_valid(body)))
     problems.extend(worked_run_problems(valid))
+    if amendment is not None:
+        problems.extend(amendment_example_problems(valid, messages, amendment))
     return len(examples), problems
 
 
@@ -457,6 +459,29 @@ def provider_guide_controls(guide: str, messages, common: dict) -> list[str]:
     return []
 
 
+def amendment_example_problems(guide: list[dict], messages, amendment) -> list[str]:
+    """Judge the recorded delta both directly and inside the worked provider result."""
+    results = [message for message in guide if message["type"] == "result" and message["capability"] == "intent.index"]
+    example = next((message for message in results if message["body"]["amendments"]), None)
+    if example is None:
+        return ["docs/writing-a-provider.md: no intent.index result with a worked amendment"]
+
+    record = example["body"]["amendments"][0]
+    problems = []
+    if not any(not message["body"]["amendments"] for message in results):
+        problems.append("docs/writing-a-provider.md: no intent.index result with an empty amendment list")
+    if not amendment.is_valid(record):
+        problems.append("docs/writing-a-provider.md: worked amendment refused by the standalone project schema")
+
+    no_reason = {key: value for key, value in record.items() if key != "reason"}
+    for label, damaged in (("missing reason", no_reason), ("supplied separation", dict(record, separation="apart"))):
+        changed = deepcopy(example)
+        changed["body"]["amendments"][0] = damaged
+        if amendment.is_valid(damaged) or messages.is_valid(changed):
+            problems.append(f"project amendment with {label} was accepted")
+    return problems
+
+
 def main() -> int:
     cli = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     cli.add_argument("--evidence-ledger", type=pathlib.Path, metavar="PATH",
@@ -489,7 +514,8 @@ def main() -> int:
     messages = jsonschema.Draft202012Validator(schemas["messages.schema.json"], registry=registry)
     problems.extend(executor_recovery_problems(messages))
     guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
-    examples, guide_problems = check_provider_guide(guide, messages, schemas["common.schema.json"])
+    amendment = jsonschema.Draft202012Validator(schemas["project-amendment.schema.json"], registry=registry)
+    examples, guide_problems = check_provider_guide(guide, messages, schemas["common.schema.json"], amendment=amendment)
     problems.extend(guide_problems)
     problems.extend(provider_guide_controls(guide, messages, schemas["common.schema.json"]))
     lock_schema = jsonschema.Draft202012Validator(schemas["lock.schema.json"], registry=registry)
