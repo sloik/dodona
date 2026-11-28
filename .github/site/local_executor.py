@@ -15,6 +15,8 @@ standard input, and it answers on one line `{"ended": true, "reports": [{"run_ke
 - Each tool the run asks for is reported as asked only when this machine's copy meets the site's pin (a version at
   or above the floor); otherwise with the digest measured, so the kernel finds a tool other than the one asked for
   and the check ends in error, never with a verdict.
+- A site can instead supply an exact staged Node tree. The selected lock pin is measured before probing or
+  running the staged program. Only the verified snapshot is launched.
 """
 from __future__ import annotations
 
@@ -33,6 +35,7 @@ from typing import NamedTuple
 ROOT = pathlib.Path.cwd()
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
 import host  # noqa: E402
+from resolve_staged_lock import has_fields, measured_pin, platform_key, portable_path  # noqa: E402
 
 KEPT = pathlib.Path("out") / "local-runs"
 
@@ -121,44 +124,90 @@ def retain_directories(outputs: list[dict], work: pathlib.Path, kept: pathlib.Pa
             shutil.rmtree(destination)
 
 
-def main() -> int:
-    site = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-    reader = [str(pathlib.Path(sys.argv[2]).absolute())] if len(sys.argv) > 2 else None
-    batch = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+def locked_node(settings: dict, directory: pathlib.Path, snapshot: pathlib.Path) -> tuple[Runtime, dict]:
+    if (not has_fields(settings, "path", "tree", "platform") or not portable_path(settings["path"])
+            or not portable_path(settings["tree"])):
+        raise host.Refused("bad-lock-binding: expected relative lock and staged tree paths")
+    platform = settings["platform"]
+    platform_key(platform)
+    lock = json.loads((directory / settings["path"]).read_text(encoding="utf-8"))
+    if not isinstance(lock, dict) or lock.get("lock") != "0.2" or not isinstance(lock.get("entries"), list):
+        raise host.Refused("bad-lock-binding: expected a generated 0.2 lock")
+    tools = [item for item in lock["entries"] if isinstance(item, dict) and item.get("name") == "node"]
+    if len(tools) != 1:
+        raise host.Refused("bad-lock-binding: expected one Node tool in the lock")
+    node = tools[0]
+    version = node.get("version")
+    if (node.get("kind") != "tool" or node.get("requires") != [] or not isinstance(node.get("platforms"), list)
+            or not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version)):
+        raise host.Refused("bad-lock-binding: expected an exact Node tool without separate dependencies")
+    variants = [pin for pin in node["platforms"] if isinstance(pin, dict) and pin.get("platform") == platform]
+    if len(variants) != 1 or not has_fields(variants[0], "platform", "digest", "entry", "upstream"):
+        raise host.Refused("bad-lock-binding: expected one Node pin for the exact platform")
+    selected = variants[0]
+    staged = {key: value for key, value in selected.items() if key != "digest"}
+    staged["tree"] = settings["tree"]
+    if measured_pin(directory, staged) != selected:
+        raise host.Refused("locked-tree-digest-mismatch: Node")
+
+    tree = snapshot / "node"
+    tree.mkdir()
+    executable = tree / selected["entry"]
+    shutil.copy2(directory / settings["tree"] / selected["entry"], executable)
+    if measured_pin(snapshot, dict(staged, tree=tree.name)) != selected:
+        raise host.Refused("locked-tree-digest-mismatch: Node snapshot")
+    runtime = measure(str(executable))
+    if runtime is None or runtime.version != version or runtime.platform != platform:
+        raise host.Refused("locked-runtime-mismatch: Node")
+    return runtime, selected
+
+
+def floor_tools(site: dict) -> tuple[dict[str, Runtime], dict[str, str]]:
     pinned = {pin["name"]: pin for pin in site["pins"]}
     here = {name: runtime for name, program in site["programs"].items() if (runtime := measure(program))}
     measured = {pinned[name]["file"]: runtime.digest for name, runtime in here.items() if name in pinned}
     versions = {pinned[name]["file"]: runtime.version for name, runtime in here.items() if name in pinned}
     unmeasured, mismatched = host.tool_faults({n: pinned[n] for n in here if n in pinned}, measured, versions)
     floor_keys = {name: "sha256:" + host.floor_digest(pin) for name, pin in pinned.items()}
+    digests = {name: "sha256:" + runtime.digest for name, runtime in here.items()}
+    for name in (floor_keys.keys() & here.keys()) - set(unmeasured) - set(mismatched):
+        digests[name] = floor_keys[name]
+    return here, digests
+
+
+def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
+                 locked_platform: dict | None = None, *, reader: list[str] | None) -> int:
     kept = ROOT / KEPT
     kept.mkdir(parents=True, exist_ok=True)
     reports = []
     for item in batch["runs"]:
         run, key = item["run"], item["run_key"]
         name = f"r{item['number']}-{key.removeprefix('sha256:')[:16]}"
-        tool = (run.get("program") or {}).get("tool")
+        program = run.get("program") or {}
+        tool = program.get("tool")
         runtime = here.get(tool)
         request_platform = run.get("platform")
         matches = (runtime is not None and isinstance(request_platform, dict) and {"os", "arch"} <= request_platform.keys()
                    and all(field in runtime.platform and runtime.platform[field] == value
                            for field, value in request_platform.items()))
+        if locked_platform is not None:
+            matches = matches and request_platform == locked_platform
         reported_platform = request_platform if matches or runtime is None else runtime.platform
         ran = []
-        for asked in run.get("tools", []):
+        requested_tools = run.get("tools", [])
+        for asked in requested_tools:
             tool_name = asked.get("name")
-            if tool_name not in here:
-                continue
-            digest = "sha256:" + here[tool_name].digest
-            if tool_name in floor_keys and tool_name not in unmeasured and tool_name not in mismatched:
-                digest = floor_keys[tool_name]
-            ran.append({"name": tool_name, "digest": digest})
+            if tool_name in digests:
+                ran.append({"name": tool_name, "digest": digests[tool_name]})
         report = {"handle": name, "platform": reported_platform, "tools_ran": ran, "isolation": "best-effort", "outputs": []}
         captured = kept / f"{name}.txt"
         captured.write_bytes(b"")
         if not matches:
             report["end"] = "unavailable"
-        elif ran != run.get("tools", []):
+        elif ran != requested_tools or (locked_platform is not None
+                                         and (len(ran) != 1 or program.get("path") != "bin/node")):
+            report["end"] = "cancelled"
+        elif locked_platform is not None and identity(pathlib.Path(runtime.executable)) != "sha256:" + runtime.digest:
             report["end"] = "cancelled"
         else:
             with tempfile.TemporaryDirectory(prefix="dodona-local-") as tmp:
@@ -199,6 +248,24 @@ def main() -> int:
         reports.append({"run_key": key, "report": report})
     sys.stdout.buffer.write(json.dumps({"ended": True, "reports": reports}).encode("utf-8") + b"\n")
     return 0
+
+
+def main() -> int:
+    config = pathlib.Path(sys.argv[1]).resolve()
+    site = json.loads(config.read_text(encoding="utf-8"))
+    reader = [str(pathlib.Path(sys.argv[2]).absolute())] if len(sys.argv) > 2 else None
+    batch = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    if "node_lock" in site:
+        try:
+            if "pins" in site or "programs" in site:
+                raise host.Refused("bad-lock-binding: choose one Node pin mode")
+            with tempfile.TemporaryDirectory(prefix="dodona-locked-node-") as folder:
+                runtime, selected = locked_node(site["node_lock"], config.parent, pathlib.Path(folder))
+                return answer_batch(batch, {"node": runtime}, {"node": selected["digest"]}, selected["platform"], reader=reader)
+        except (host.Refused, OSError, ValueError) as err:
+            print(f"lock binding refused: {err}", file=sys.stderr)
+            return 1
+    return answer_batch(batch, *floor_tools(site), reader=reader)
 
 
 if __name__ == "__main__":

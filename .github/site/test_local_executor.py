@@ -9,18 +9,20 @@ import hashlib
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from local_executor import child_environment
+from local_executor import child_environment, measure
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 import host  # noqa: E402
 import canonical  # noqa: E402
+from resolve_staged_lock import resolve  # noqa: E402
 
 READER = HERE.parents[1] / "kernel" / "target" / "output-reader" / "debug" / (
     "dodona-output-reader.exe" if sys.platform == "win32" else "dodona-output-reader"
@@ -48,6 +50,28 @@ test('writes a tree with a linked entry', () => {
 }
 
 
+def locked_site(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, dict, str]:
+    runtime = measure("node")
+    assert runtime is not None
+    tree = root / "staged-node"
+    tree.mkdir()
+    entry = pathlib.Path(runtime.executable).name
+    artifact = tree / entry
+    shutil.copy2(runtime.executable, artifact)
+    release = {"entries": [{"kind": "tool", "name": "node", "version": runtime.version, "requires": [],
+                            "platforms": [{"platform": runtime.platform, "tree": tree.name, "entry": entry,
+                                           "upstream": {"source": "https://example.invalid/fixture/node",
+                                                        "published_digest": "sha256:" + runtime.digest}}]}]}
+    lock_file = root / "lock.json"
+    lock = resolve(release, root, lock_file)
+    lock_file.write_text(json.dumps(lock), encoding="utf-8")
+    site = root / "site.json"
+    site.write_text(json.dumps({"node_lock": {"path": lock_file.name, "tree": tree.name,
+                                              "platform": runtime.platform}}), encoding="utf-8")
+    pin, = lock["entries"][0]["platforms"]
+    return site, artifact, pin, runtime.version
+
+
 class LocalExecutor(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -72,13 +96,16 @@ class LocalExecutor(unittest.TestCase):
                 "inputs": [{"path": path, "identity": identity}], "outputs": [],
                 "limits": {"wall_ms": wall}, "platform": self.platform, "cwd": ".", "tools": self.node}
 
-    def answer(self, *runs, site=None, reader=READER):
+    def batch(self, *runs, site=None, reader=READER):
         batch = {"runs": [{"number": i + 1, "run_key": f"sha256:{i:064x}", "run": r} for i, r in enumerate(runs)]}
         command = [sys.executable, str(HERE / "local_executor.py"), str(site or HERE / "local-executor.json")]
         if reader is not None:
             command.append(str(reader))
-        done = subprocess.run(command,
+        return subprocess.run(command,
                               cwd=self.project, input=json.dumps(batch).encode("utf-8"), capture_output=True, timeout=25)
+
+    def answer(self, *runs, site=None, reader=READER):
+        done = self.batch(*runs, site=site, reader=reader)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(done.stdout.count(b"\n"), 1)
         return [r["report"] for r in json.loads(done.stdout)["reports"]]
@@ -208,6 +235,47 @@ class LocalExecutor(unittest.TestCase):
         stored = self.project / directory["stored"]
         (stored / "nested" / "report.txt").write_bytes(b"changed")
         check({"verdict": "error", "reason": "run-output-mismatch"}, 1)
+    def test_a_locked_tree_runs_with_its_measured_digest(self):
+        site, _, pin, _ = locked_site(pathlib.Path(self.tmp.name))
+        tool = [{"name": "node", "digest": pin["digest"]}]
+        run = dict(self.run_of(), platform=pin["platform"], tools=tool)
+        wrong_arch = "x86_64" if pin["platform"]["arch"] == "aarch64" else "aarch64"
+        wrong_platform = dict(pin["platform"], arch=wrong_arch)
+        wrong_program = {"tool": "node", "path": "bin/other"}
+        normal, refused, wrong_path = self.answer(run, dict(run, platform=wrong_platform),
+                                                   dict(run, program=wrong_program), site=site)
+        self.assertEqual((normal["end"], normal.get("exit_status")), ("exited", 0), self.captured(normal))
+        self.assertIn("ok 1 - passes", self.captured(normal))
+        self.assertEqual(normal["tools_ran"], tool)
+        self.assertEqual(refused["end"], "unavailable")
+        self.assertEqual(self.captured(refused), "")
+        self.assertEqual(wrong_path["end"], "cancelled")
+        self.assertEqual(self.captured(wrong_path), "")
+
+    def test_a_locked_tree_refuses_extra_or_changed_bytes(self):
+        site, artifact, pin, _ = locked_site(pathlib.Path(self.tmp.name))
+        run = dict(self.run_of(), platform=pin["platform"], tools=[{"name": "node", "digest": pin["digest"]}])
+        lock_file = site.with_name("lock.json")
+        original = lock_file.read_bytes()
+        lock = json.loads(original)
+        invalid_digest = "sha256:" + "0" * 64
+        lock["entries"][0]["platforms"][0]["digest"] = invalid_digest
+        lock_file.write_text(json.dumps(lock), encoding="utf-8")
+        refused = self.batch(dict(run, tools=[{"name": "node", "digest": invalid_digest}]), site=site)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(b"locked-tree-digest-mismatch", refused.stderr)
+        lock_file.write_bytes(original)
+        extra = artifact.with_name("extra.txt")
+        extra.write_text("unlisted", encoding="utf-8")
+        refused = self.batch(run, site=site)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(b"unexpected-tree-contents", refused.stderr)
+        extra.unlink()
+        artifact.write_bytes(b"changed fixture bytes")
+        refused = self.batch(run, site=site)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(b"published-digest-mismatch", refused.stderr)
+        self.assertFalse((self.project / "out").exists())
 
 
 class ChildEnvironment(unittest.TestCase):
