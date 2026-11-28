@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 from unittest.mock import Mock, patch
 
 from local_executor import child_environment, measure
@@ -32,6 +33,13 @@ IMPORT = "const test = require('node:test');\n"
 TESTS = {
     "a": IMPORT + "test('passes', () => {});\n",
     "slow": IMPORT + "test('slow', async () => { await new Promise(r => setTimeout(r, 5000)); });\n",
+    "archive": IMPORT + """const { readFileSync } = require('node:fs');
+const { dirname, join } = require('node:path');
+const { strictEqual } = require('node:assert');
+test('reads from the complete pinned runtime snapshot', () => {
+  strictEqual(readFileSync(join(dirname(process.execPath), 'support', 'version.txt'), 'utf8'), 'archive fixture');
+});
+""",
     "directory": IMPORT + """const { mkdirSync, writeFileSync } = require('node:fs');
 test('writes a directory', () => {
   mkdirSync('generated/empty', { recursive: true });
@@ -50,7 +58,7 @@ test('writes a tree with a linked entry', () => {
 }
 
 
-def locked_site(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, dict, str]:
+def locked_site(root: pathlib.Path, *, archived: bool = False) -> tuple[pathlib.Path, pathlib.Path, dict, str]:
     runtime = measure("node")
     assert runtime is not None
     tree = root / "staged-node"
@@ -62,6 +70,20 @@ def locked_site(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, dict, s
                             "platforms": [{"platform": runtime.platform, "tree": tree.name, "entry": entry,
                                            "upstream": {"source": "https://example.invalid/fixture/node",
                                                         "published_digest": "sha256:" + runtime.digest}}]}]}
+    if archived:
+        support = tree / "support/version.txt"
+        support.parent.mkdir()
+        support.write_bytes(b"archive fixture")
+        support.chmod(0o644)
+        archive = root / "runtime.zip"
+        with ZipFile(archive, "w") as packed:
+            packed.write(artifact, "release/" + entry)
+            packed.write(support, "release/support/version.txt")
+        with archive.open("rb") as stream:
+            digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+        [release_pin] = release["entries"][0]["platforms"]
+        release_pin["archive"] = {"path": archive.name, "root": "release", "programs": [entry]}
+        release_pin["upstream"] = {"source": "https://example.invalid/fixture/runtime.zip", "published_digest": digest}
     lock_file = root / "lock.json"
     lock = resolve(release, root, lock_file)
     lock_file.write_text(json.dumps(lock), encoding="utf-8")
@@ -251,6 +273,70 @@ class LocalExecutor(unittest.TestCase):
         self.assertEqual(self.captured(refused), "")
         self.assertEqual(wrong_path["end"], "cancelled")
         self.assertEqual(self.captured(wrong_path), "")
+
+    def test_archive_locked_node_runs_from_its_complete_verified_snapshot(self):
+        with tempfile.TemporaryDirectory(prefix="dodona-archive-lock-") as folder:
+            site, executable, pin, _ = locked_site(pathlib.Path(folder), archived=True)
+            run = dict(self.run_of(test="archive"), platform=pin["platform"], tools=[{"name": "node", "digest": pin["digest"]}])
+            report, = self.answer(run, site=site)
+            self.assertEqual((report["end"], report.get("exit_status")), ("exited", 0), self.captured(report))
+            self.assertIn("ok 1 - reads from the complete pinned runtime snapshot", self.captured(report))
+            self.assertEqual(report["tools_ran"], run["tools"])
+            lock_file = site.with_name("lock.json")
+            original = lock_file.read_bytes()
+            lock = json.loads(original)
+            lock["entries"][0]["platforms"][0]["upstream"]["published_digest"] = "invalid"
+            lock_file.write_text(json.dumps(lock), encoding="utf-8")
+            refused = self.batch(run, site=site)
+            self.assertEqual(refused.returncode, 1, refused.stderr)
+            self.assertIn(b"expected a published SHA-256 identity", refused.stderr)
+            self.assertEqual(refused.stdout, b"")
+            lock_file.write_bytes(original)
+            (executable.parent / "support/version.txt").write_bytes(b"changed support file")
+            refused = self.batch(run, site=site)
+            self.assertEqual(refused.returncode, 1, refused.stderr)
+            self.assertIn(b"locked-tree-digest-mismatch", refused.stderr)
+            self.assertEqual(refused.stdout, b"")
+
+    def test_tar_member_node_preserves_archive_provenance_before_running(self):
+        import tarfile
+
+        root = pathlib.Path(self.tmp.name)
+        site, executable, _, version = locked_site(root)
+        member_name = "release/bin/node"
+        archive = root / "runtime.tar"
+        with tarfile.open(archive, "w") as packed, executable.open("rb") as program:
+            member = packed.gettarinfo(str(executable), member_name)
+            member.mode |= 0o100
+            packed.addfile(member, program)
+
+        settings = json.loads(site.read_text(encoding="utf-8"))
+        settings["node_lock"]["archive"] = archive.name
+        platform = settings["node_lock"]["platform"]
+        site.write_text(json.dumps(settings), encoding="utf-8")
+        with archive.open("rb") as data:
+            digest = "sha256:" + hashlib.file_digest(data, "sha256").hexdigest()
+        lock = site.with_name("lock.json")
+        pin = {
+            "platform": platform, "entry": executable.name, "tree": executable.parent.name,
+            "archive": {"path": archive.name, "member": member_name},
+            "upstream": {"source": "https://example.invalid/runtime.tar", "published_digest": digest},
+        }
+        release = {"entries": [{"kind": "tool", "name": "node", "version": version, "requires": [], "platforms": [pin]}]}
+        generated = resolve(release, root, lock)
+        lock.write_text(json.dumps(generated), encoding="utf-8")
+        selected, = generated["entries"][0]["platforms"]
+        run = dict(self.run_of(), platform=platform, tools=[{"name": "node", "digest": selected["digest"]}])
+        result, = self.answer(run, site=site)
+        self.assertEqual((result["end"], result.get("exit_status")), ("exited", 0), self.captured(result))
+        self.assertEqual(result["tools_ran"], run["tools"])
+
+        with archive.open("r+b") as data:
+            data.write(b"different archive")
+        refused = self.batch(run, site=site)
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn(b"published-digest-mismatch: TAR", refused.stderr)
+        self.assertEqual(refused.stdout, b"")
 
     def test_a_locked_tree_refuses_extra_or_changed_bytes(self):
         site, artifact, pin, _ = locked_site(pathlib.Path(self.tmp.name))

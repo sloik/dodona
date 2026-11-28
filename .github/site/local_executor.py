@@ -34,8 +34,12 @@ from typing import NamedTuple
 
 ROOT = pathlib.Path.cwd()
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
+import canonical  # noqa: E402
 import host  # noqa: E402
-from resolve_staged_lock import has_fields, measured_pin, platform_key, portable_path  # noqa: E402
+import tooltree  # noqa: E402
+from resolve_staged_lock import (  # noqa: E402
+    has_fields, measured_pin, platform_key, portable_path, published_identity, staged_archive_listing,
+)
 
 KEPT = pathlib.Path("out") / "local-runs"
 
@@ -124,10 +128,21 @@ def retain_directories(outputs: list[dict], work: pathlib.Path, kept: pathlib.Pa
             shutil.rmtree(destination)
 
 
+def node_tree_matches(directory: pathlib.Path, tree: str, selected: dict, programs: set[str] | None) -> bool:
+    if programs is not None:
+        entries = staged_archive_listing(directory, tree, programs)
+        return programs <= entries.keys() and tooltree.digest(list(entries.values())) == selected["digest"]
+    staged = {key: value for key, value in selected.items() if key != "digest"}
+    staged["tree"] = tree
+    return measured_pin(directory, staged) == selected
+
+
 def locked_node(settings: dict, directory: pathlib.Path, snapshot: pathlib.Path) -> tuple[Runtime, dict]:
-    if (not has_fields(settings, "path", "tree", "platform") or not portable_path(settings["path"])
-            or not portable_path(settings["tree"])):
-        raise host.Refused("bad-lock-binding: expected relative lock and staged tree paths")
+    settings_fields = ("path", "tree", "platform")
+    has_archive = has_fields(settings, *settings_fields, "archive")
+    if (not (has_archive or has_fields(settings, *settings_fields)) or not portable_path(settings["path"])
+            or not portable_path(settings["tree"]) or (has_archive and not portable_path(settings["archive"]))):
+        raise host.Refused("bad-lock-binding: expected relative lock, staged tree and publisher archive paths")
     platform = settings["platform"]
     platform_key(platform)
     lock = json.loads((directory / settings["path"]).read_text(encoding="utf-8"))
@@ -142,19 +157,47 @@ def locked_node(settings: dict, directory: pathlib.Path, snapshot: pathlib.Path)
             or not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version)):
         raise host.Refused("bad-lock-binding: expected an exact Node tool without separate dependencies")
     variants = [pin for pin in node["platforms"] if isinstance(pin, dict) and pin.get("platform") == platform]
-    if len(variants) != 1 or not has_fields(variants[0], "platform", "digest", "entry", "upstream"):
+    if len(variants) != 1:
         raise host.Refused("bad-lock-binding: expected one Node pin for the exact platform")
     selected = variants[0]
-    staged = {key: value for key, value in selected.items() if key != "digest"}
-    staged["tree"] = settings["tree"]
-    if measured_pin(directory, staged) != selected:
+    base_fields = ("platform", "digest", "entry", "upstream")
+    archive_tree = has_fields(selected, *base_fields, "programs")
+    archive_member = has_fields(selected, *base_fields, "archive_member")
+    if not (archive_tree or archive_member or has_fields(selected, *base_fields)):
+        raise host.Refused("bad-lock-binding: expected a generated Node pin")
+    if has_archive != archive_member:
+        raise host.Refused("bad-lock-binding: a TAR member pin requires its publisher archive")
+    programs = None
+    if archive_member:
+        entry = selected["entry"]
+        if not portable_path(entry):
+            raise host.Refused("bad-lock-binding: expected an exact Node entry")
+        staged = {"platform": platform, "tree": settings["tree"], "entry": entry, "upstream": selected["upstream"],
+                  "archive": {"path": settings["archive"], "member": selected["archive_member"]}}
+        if measured_pin(directory, staged) != selected:
+            raise host.Refused("locked-tree-digest-mismatch: Node")
+        programs = {entry}
+    elif archive_tree:
+        published_identity(selected["upstream"])
+        declared = selected["programs"]
+        if (not isinstance(declared, list) or not all(portable_path(path) for path in declared)
+                or canonical.sort_set(declared) != declared or len(set(declared)) != len(declared)
+                or selected["entry"] not in declared):
+            raise host.Refused("bad-lock-binding: expected canonical Node program paths")
+        programs = set(declared)
+
+    source = directory / settings["tree"]
+    if not archive_member and not node_tree_matches(directory, settings["tree"], selected, programs):
         raise host.Refused("locked-tree-digest-mismatch: Node")
 
     tree = snapshot / "node"
-    tree.mkdir()
     executable = tree / selected["entry"]
-    shutil.copy2(directory / settings["tree"] / selected["entry"], executable)
-    if measured_pin(snapshot, dict(staged, tree=tree.name)) != selected:
+    if programs is not None:
+        shutil.copytree(source, tree, symlinks=True)
+    else:
+        tree.mkdir()
+        shutil.copy2(source / selected["entry"], executable)
+    if not node_tree_matches(snapshot, tree.name, selected, programs):
         raise host.Refused("locked-tree-digest-mismatch: Node snapshot")
     runtime = measure(str(executable))
     if runtime is None or runtime.version != version or runtime.platform != platform:
@@ -262,7 +305,7 @@ def main() -> int:
             with tempfile.TemporaryDirectory(prefix="dodona-locked-node-") as folder:
                 runtime, selected = locked_node(site["node_lock"], config.parent, pathlib.Path(folder))
                 return answer_batch(batch, {"node": runtime}, {"node": selected["digest"]}, selected["platform"], reader=reader)
-        except (host.Refused, OSError, ValueError) as err:
+        except (host.Refused, tooltree.Unusable, OSError, ValueError) as err:
             print(f"lock binding refused: {err}", file=sys.stderr)
             return 1
     return answer_batch(batch, *floor_tools(site), reader=reader)

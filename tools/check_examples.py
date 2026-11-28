@@ -22,7 +22,9 @@ import json
 import pathlib
 import subprocess
 import sys
+import tarfile
 import tempfile
+from zipfile import ZipFile
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -92,6 +94,10 @@ def lock_platform_problems(lock: dict) -> list[str]:
             if platform in seen:
                 problems.append(f"{entry['kind']} {entry['name']}: repeated platform {platform}")
             seen.add(platform)
+            programs = pin.get("programs")
+            if programs is not None and (pin.get("entry") not in programs
+                                         or programs != sorted(programs, key=lambda name: name.encode("utf-16-be"))):
+                problems.append(f"{entry['kind']} {entry['name']}: invalid archive program list")
     return problems
 
 
@@ -144,7 +150,7 @@ def check_lock_platform_fixtures(validator=None) -> list[str]:
 
 
 def check_generated_staged_lock(validator) -> list[str]:
-    """Validate a lock produced by resolving one staged release."""
+    """Validate a lock produced from a staged executable and a staged archive."""
     with tempfile.TemporaryDirectory() as folder:
         root = pathlib.Path(folder)
         stage = root / "stage"
@@ -156,10 +162,33 @@ def check_generated_staged_lock(validator) -> list[str]:
         pin = {"platform": {"os": "windows", "arch": "x86_64"}, "tree": "stage", "entry": artifact.name,
                "upstream": {"source": "https://example.invalid/runtime.exe",
                             "published_digest": "sha256:" + hashlib.sha256(content).hexdigest()}}
+        package = root / "package"
+        package.mkdir()
+        (package / artifact.name).write_bytes(content)
+        (package / artifact.name).chmod(0o755)
+        (package / "guide.txt").write_bytes(b"sample guide")
+        (package / "guide.txt").chmod(0o644)
+        archive = root / "package.zip"
+        with ZipFile(archive, "w") as release:
+            for member in package.iterdir():
+                release.write(member, "release/" + member.name)
+        archive_pin = dict(pin, tree=package.name, archive={"path": archive.name, "root": "release", "programs": [artifact.name]},
+                           upstream={"source": "https://example.invalid/package.zip",
+                                     "published_digest": "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()})
+        tar = root / "runtime.tar"
+        member_name = "release/bin/runtime"
+        with tarfile.open(tar, "w") as release, artifact.open("rb") as program:
+            member = release.gettarinfo(str(artifact), member_name)
+            member.mode |= 0o100
+            release.addfile(member, program)
+        tar_pin = dict(pin, archive={"path": tar.name, "member": member_name},
+                       upstream={"source": "https://example.invalid/runtime.tar",
+                                 "published_digest": "sha256:" + hashlib.sha256(tar.read_bytes()).hexdigest()})
         source, output = root / "release.json", root / "lock.json"
-        source.write_text(json.dumps({"entries": [{
-            "kind": "tool", "name": "runtime", "version": "1.0", "requires": [], "platforms": [pin],
-        }]}), encoding="utf-8")
+        source.write_text(json.dumps({"entries": [
+            {"kind": "tool", "name": name, "version": "1.0", "requires": [], "platforms": [selected]}
+            for name, selected in (("runtime", pin), ("package", archive_pin), ("member", tar_pin))
+        ]}), encoding="utf-8")
         try:
             result = subprocess.run([sys.executable, str(ROOT / "tools/resolve_staged_lock.py"), str(source), str(output)],
                                     capture_output=True, text=True, timeout=10)
@@ -169,7 +198,20 @@ def check_generated_staged_lock(validator) -> list[str]:
         except (OSError, ValueError, subprocess.TimeoutExpired) as err:
             return [f"staged lock fixture could not be read: {err}"]
     schema_problems = [f"generated staged lock: {err.message}" for err in validator.iter_errors(lock)]
-    return schema_problems or lock_platform_problems(lock)
+    if schema_problems:
+        return schema_problems
+    member_entry, = (entry for entry in lock["entries"] if entry["name"] == "member")
+    member_pin, = member_entry["platforms"]
+    if member_pin.get("archive_member") != member_name:
+        return ["generated staged lock: missing TAR member provenance"]
+    controls = {
+        "no entry": {key: value for key, value in member_pin.items() if key != "entry"},
+        "both archive profiles": dict(member_pin, programs=[member_pin["entry"]]),
+    }
+    for label, candidate in controls.items():
+        if validator.is_valid({"lock": "0.2", "entries": [dict(member_entry, platforms=[candidate])]}):
+            schema_problems.append(f"generated staged lock: schema accepts TAR member with {label}")
+    return schema_problems + lock_platform_problems(lock)
 
 
 def evidence_strength_problems(validator) -> list[str]:

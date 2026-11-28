@@ -2373,7 +2373,9 @@ def gap_site_locked_node_has_execution_controls() -> None:
     methods = {node.name for node in ast.walk(ast.parse(tests.read_text(encoding="utf-8")))
                if isinstance(node, ast.FunctionDef)}
     for name in ("test_a_locked_tree_runs_with_its_measured_digest",
-                 "test_a_locked_tree_refuses_extra_or_changed_bytes"):
+                 "test_a_locked_tree_refuses_extra_or_changed_bytes",
+                 "test_archive_locked_node_runs_from_its_complete_verified_snapshot",
+                 "test_tar_member_node_preserves_archive_provenance_before_running"):
         if name not in methods:
             problems.append(f"site Node lock check missing: {name}")
 
@@ -5116,6 +5118,126 @@ class StagedLockTests(unittest.TestCase):
         if baseline is not None:
             command.extend(("--preserve", str(baseline)))
         return subprocess.run(command, capture_output=True, text=True, timeout=10)
+
+    def archive_entry(self):
+        from zipfile import ZipFile
+
+        tree = self.root / "staged" / "package"
+        archive = self.root / "publisher.zip"
+        programs = ["bin/program.exe"]
+        files = {"bin/program.exe": b"an exact program", "doc/guide.txt": b"the publisher guide"}
+        with ZipFile(archive, "w") as release:
+            for name, content in reversed(list(files.items())):
+                release.writestr("release/" + name, content)
+                output = tree / name
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(content)
+                output.chmod(0o755 if name in programs else 0o644)
+        pin = {"platform": {"os": "windows", "arch": "x86_64"}, "tree": "staged/package", "entry": programs[0],
+               "archive": {"path": archive.name, "root": "release", "programs": programs},
+               "upstream": {"source": "https://fixture.invalid/publisher.zip",
+                            "published_digest": "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()}}
+        return {"kind": "tool", "name": "package", "version": "1.2.3", "requires": [], "platforms": [pin]}
+
+    def test_tar_member_pins_one_regular_program_from_verified_publisher_bytes(self):
+        from tarfile import SYMTYPE, TarInfo, open as open_tar
+
+        entry = self.entry("runtime")
+        pin, = entry["platforms"]
+        staged = self.root / pin["tree"] / pin["entry"]
+        archive = self.root / "publisher.tar.xz"
+        member_name = "release/bin/runtime"
+        pin["archive"] = {"path": archive.name, "member": member_name}
+
+        def pack(*kinds):
+            with open_tar(archive, "w:xz") as bundle:
+                other = TarInfo("release/bin/other")
+                other.type, other.linkname = SYMTYPE, "runtime"
+                bundle.addfile(other)
+                for kind in kinds:
+                    member = TarInfo(member_name)
+                    member.mode = 0o755
+                    if kind == "regular":
+                        data = b"runtime"
+                        member.size = len(data)
+                        bundle.addfile(member, io.BytesIO(data))
+                    else:
+                        member.type, member.linkname = SYMTYPE, "../program"
+                        bundle.addfile(member)
+            pin["upstream"]["published_digest"] = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+
+        pack("regular")
+        run = self.resolve([entry])
+        self.assertEqual(run.returncode, 0, run.stderr)
+        saved = self.lock.read_bytes()
+        locked, = json.loads(saved)["entries"][0]["platforms"]
+        self.assertEqual(locked["archive_member"], member_name)
+        self.assertNotIn("programs", locked)
+        self.assertEqual(locked["upstream"], pin["upstream"])
+        alias = self.file_alias(archive)
+        original_archive = archive.read_bytes()
+        refusal = self.resolve([entry], output=alias)
+        self.assertEqual(refusal.returncode, 1, refusal.stderr)
+        self.assertIn("output-is-archive", refusal.stderr)
+        self.assertEqual(archive.read_bytes(), original_archive)
+        self.assertEqual(alias.read_bytes(), original_archive)
+        staged.write_bytes(b"changed")
+        self.assertIn("staged-tree-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), saved)
+        staged.write_bytes(b"runtime")
+        pin["upstream"]["published_digest"] = "sha256:" + "f" * 64
+        self.assertIn("published-digest-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), saved)
+        for kinds, reason in (((), "missing-archive-member"), (("link",), "not-a-regular-archive-program"),
+                              (("regular", "regular"), "repeated-archive-member")):
+            with self.subTest(kinds=kinds):
+                pack(*kinds)
+                self.assertIn(reason, self.resolve([entry]).stderr)
+                self.assertEqual(self.lock.read_bytes(), saved)
+
+    def test_archive_lock_identifies_the_complete_staged_tree(self):
+        entry = self.archive_entry()
+        result = self.resolve([entry])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        locked, = json.loads(self.lock.read_bytes())["entries"][0]["platforms"]
+        sourced, = entry["platforms"]
+        self.assertEqual(locked, {"platform": sourced["platform"], "entry": "bin/program.exe",
+                                  "programs": ["bin/program.exe"], "upstream": sourced["upstream"],
+                                  "digest": "sha256:6830ff537c64ba1bcf3cc6b485655e1bc2be6b887e5e541b585e63e802f0028d"})
+
+    def test_lock_cannot_replace_an_aliased_publisher_archive(self):
+        entry = self.archive_entry()
+        path = self.root / entry["platforms"][0]["archive"]["path"]
+        original = path.read_bytes()
+        alias = self.file_alias(path)
+        refused = self.resolve([entry], output=alias)
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn("output-is-archive", refused.stderr)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(alias.read_bytes(), original)
+
+    def test_an_archive_or_staged_tree_mismatch_leaves_the_previous_lock(self):
+        entry = self.archive_entry()
+        source = entry["platforms"][0]
+        tree = self.root / source["tree"]
+        existing = b"previous lock"
+        self.lock.write_bytes(existing)
+        bounded_file = tree / "doc/guide.txt"
+        original = bounded_file.read_bytes()
+        bounded_file.write_bytes(b"changed support bytes")
+        self.assertIn("staged-tree-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), existing)
+        bounded_file.unlink()
+        self.assertIn("staged-tree-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), existing)
+        bounded_file.write_bytes(original)
+        (tree / "extra.txt").write_bytes(b"extra")
+        self.assertIn("staged-tree-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), existing)
+        (tree / "extra.txt").unlink()
+        source["upstream"]["published_digest"] = "sha256:" + "f" * 64
+        self.assertIn("published-digest-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), existing)
 
     def test_measured_pins_are_sorted_and_contain_the_exact_transitive_requirements(self):
         provider = self.entry("checker", kind="provider", requires=("host",))

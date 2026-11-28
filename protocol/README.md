@@ -101,7 +101,7 @@ A tool is pinned as a whole tree. How the digest of a tree is computed, and whic
 
 A draft lock entry lists one pin for each exact platform it covers. The offline fixtures check the full platform object, including whether `libc` or `emulated_on` is present. The platform schema requires `emulated_on` to differ from `arch`. [Draft lock schema](lock.schema.json).
 
-The Stage-0 generator writes draft locks from staged single-file releases. Each pin records both the publisher's checksum and the canonical tree digest. The schema check validates a lock produced by the generator. [Configuration example](../docs/configuration.md#generate-a-draft-lock-from-staged-releases).
+The Stage-0 generator writes draft locks from a publisher executable, a verified ZIP matching a complete staged tree, or a verified TAR member that constitutes a single-program tree. The TAR pin records `archive_member` alongside the publisher checksum and canonical tree digest. The schema check validates locks with each pin form produced by the generator. [Configuration example](../docs/configuration.md#generate-a-draft-lock-from-staged-releases).
 
 ### Directory outputs
 
