@@ -1226,7 +1226,8 @@
       "model_case": "(host checks)",
       "file": "host-rules.js",
       "find": "  if (!hasShape(description)) return 'bad-description';\n",
-      "replace": ""
+      "replace": "",
+      "witness": "run_check_cases: outputs-not-a-list (exited) [ff17dacbd21c5e71]"
     },
     {
       "name": "host rule 2: missing tools are read as none",
@@ -1240,7 +1241,8 @@
       "model_case": "(host checks)",
       "file": "host-rules.js",
       "find": "    && isListOf(run.outputs, ['path'])",
-      "replace": "    && (isObject(run.outputs) || isListOf(run.outputs, ['path']))"
+      "replace": "    && (isObject(run.outputs) || isListOf(run.outputs, ['path']))",
+      "witness": "run_check_cases: outputs-not-a-list (exited) [ff17dacbd21c5e71]"
     },
     {
       "name": "host rule 2: inputs that are not a list are read as none",
@@ -1533,8 +1535,9 @@
       "name": "check: a provider process is left running",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "    await Promise.race([child.exited, processes.pause(1000)]);\n    await processes.endTree(child);\n",
-      "replace": "    child.kill();\n"
+      "find": "      wire.post({ type: 'shutdown' });\n      wire.close();\n      await Promise.race([child.exited, processes.pause(1000)]);\n      await processes.endTree(child);\n",
+      "replace": "      wire.post({ type: 'shutdown' });\n      wire.close();\n      child.kill();\n",
+      "witness": "run_check_cases: leaves-a-child (exited) [2d37ea838d7e6ea4]"
     },
     {
       "name": "session: a provider process is left running",

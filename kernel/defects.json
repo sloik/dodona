@@ -1022,7 +1022,8 @@
       "model_case": null,
       "file": "src/host.rs",
       "find": "        && objects_with(run.opt(\"outputs\"), &[\"path\"])\n",
-      "replace": ""
+      "replace": "",
+      "witness": "host-check-judge: outputs-not-a-list (exited) [ff17dacbd21c5e71]"
     },
     {
       "name": "host rule 3: platform of a run not compared",

@@ -39,11 +39,13 @@ import hashlib
 import json
 import os
 import pathlib
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 
 # An integer of any length is read whole, so that a long one is not-an-integer, never refused as malformed.
@@ -65,6 +67,7 @@ PLATFORM = {"os": "linux", "arch": "aarch64", "libc": "gnu"}
 PATHLIKE = re.compile(r"[/\\~@$%]|\.\.|[^\x20-\x7e]")  # look-alikes of / and .. are outside printable ASCII
 TOOL_FILE = re.compile(r"\$\{tool:([A-Za-z0-9._-]+)\}/([A-Za-z0-9._/-]+)")
 TOOL_NAME = re.compile(r"\$\{tool:([^}]*)\}")  # every mention of a tool in an argument, with or without a file after it
+MAX_LINE = 1 << 20
 MAX_RUNS = 8  # a check may ask for this many runs and no more
 
 
@@ -89,11 +92,11 @@ class Session:
         deadline_s = self.deadline_ms / 1000
         self.transcript, self.deadline_s, self.next_id = transcript, deadline_s, 0
         log = {"bytes": 0, "kept": b"", "truncated": False}
-        threading.Thread(target=provider_host.read_lines, args=(self.tree.proc.stdout, 1048576, self.lines), daemon=True).start()
+        threading.Thread(target=provider_host.read_lines, args=(self.tree.proc.stdout, MAX_LINE, self.lines), daemon=True).start()
         threading.Thread(target=provider_host.drain, args=(self.tree.proc.stderr, 65536, log), daemon=True).start()
         echo = "héllo ☃ \u0001\u001f end"
         try:
-            self.send({"type": "hello", "protocol": ["0.2"], "limits": {"max_line_bytes": 1048576, "deadline_ms": self.deadline_ms}, "echo": echo})
+            self.send({"type": "hello", "protocol": ["0.2"], "limits": {"max_line_bytes": MAX_LINE, "deadline_ms": self.deadline_ms}, "echo": echo})
             answer = self.receive()
             if answer.get("type") != "manifest" or answer.get("echo") != echo:
                 raise Refused("bad-manifest")
@@ -115,11 +118,14 @@ class Session:
             os.chdir(here)
 
     def send(self, message: dict) -> None:
-        self.transcript.append({"to": "provider", "message": message})
         try:
-            data = json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n"
+            line = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         except UnicodeEncodeError:
             raise Refused("encoding") from None  # a lone surrogate the provider sent cannot be passed on
+        if message.get("body", {}).get("op") == "run.result" and len(line) > MAX_LINE:
+            raise Refused("too-long")
+        self.transcript.append({"to": "provider", "message": message})
+        data = line + b"\n"
         import threading
         failed: list = []
 
@@ -279,6 +285,8 @@ def description_has_its_shape(run) -> bool:
     program = run.get("program")
     return (isinstance(program, dict) and isinstance(program.get("tool"), str) and isinstance(program.get("path"), str)
             and isinstance(run.get("args"), list) and objects(run.get("inputs"), "path", "identity") and objects(run.get("outputs"), "path")
+            and all(all(key not in output or type(output[key]) is bool for key in ("directory", "optional"))
+                    for output in run["outputs"])
             and objects(run.get("tools"), "name", "digest") and isinstance(run.get("platform"), dict)
             and ("cwd" not in run or isinstance(run["cwd"], str))
             and ("limits" not in run or (isinstance(run["limits"], dict) and all(type(v) is int for v in run["limits"].values()))))
@@ -324,6 +332,144 @@ def rehash(item: dict, root: pathlib.Path) -> None:
     path = root / item["path"]
     if not path.is_file() or "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() != item.get("identity"):
         raise Refused("identity-mismatch")
+
+
+class DirectoryReader:
+    """The configured backend holds its roots from readiness until the caller closes it."""
+
+    def __init__(self, command: list[str], root: pathlib.Path, *, retain: pathlib.Path | None = None):
+        argv = command if retain is None else [*command, "retain", str(retain)]
+        self.tree = provider_host.Tree(argv, cwd=root, new_group=retain is None)
+        self.lines: queue.Queue = queue.Queue()
+        self.log = {"bytes": 0, "kept": b"", "truncated": False}
+        self.retain = retain is not None
+        self.closed = False
+        self.next_id = 0
+        self.reading = threading.Thread(target=provider_host.read_lines,
+                                        args=(self.tree.proc.stdout, 8 << 20, self.lines), daemon=True)
+        self.logging = threading.Thread(target=provider_host.drain,
+                                        args=(self.tree.proc.stderr, 4096, self.log), daemon=True)
+        self.reading.start()
+        self.logging.start()
+        try:
+            if self.receive() != {"type": "ready"}:
+                raise Refused("output-reader-not-ready")
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        self.tree.end()
+        self.reading.join(timeout=1)
+        self.logging.join(timeout=1)
+        for stream in (self.tree.proc.stdin, self.tree.proc.stdout, self.tree.proc.stderr):
+            stream.close()
+
+    def receive(self):
+        try:
+            kind, raw = self.lines.get(timeout=30)
+        except queue.Empty as err:
+            raise Refused("output-reader-deadline") from err
+        if kind != "line" or raw.startswith(b"\xef\xbb\xbf") or raw.endswith(b"\r"):
+            raise Refused("bad-output-reader-reply")
+        try:
+            return strict_load(raw)
+        except Refused as err:
+            raise Refused("bad-output-reader-reply") from err
+
+    def measure(self, path: str, *, optional: bool = False) -> dict | None:
+        if not isinstance(path, str) or pathcheck.check(path.encode("utf-8", errors="surrogatepass")) is not None:
+            raise Refused("bad-output-directory")
+        if self.closed:
+            raise Refused("output-reader-closed")
+        self.next_id += 1
+        request = {"type": "measure", "id": self.next_id, "path": path, "optional": optional}
+        line = json.dumps(request, ensure_ascii=False).encode("utf-8") + b"\n"
+        try:
+            self.tree.proc.stdin.write(line)
+            self.tree.proc.stdin.flush()
+            answer = self.receive()
+            if not isinstance(answer, dict) or type(answer.get("id")) is not int or answer["id"] != self.next_id:
+                raise Refused("output-reader-mismatched-reply")
+        except (OSError, ValueError) as err:
+            self.close()
+            raise Refused("output-reader-closed") from err
+        except Refused:
+            self.close()
+            raise
+        if self.retain:
+            try:
+                if self.tree.proc.wait(timeout=5) != 0:
+                    raise Refused("output-reader-failed")
+            except subprocess.TimeoutExpired as err:
+                raise Refused("output-reader-deadline") from err
+        if optional and answer == {"type": "absent", "id": self.next_id}:
+            return None
+        if answer == {"type": "error", "id": self.next_id}:
+            raise Refused("bad-output-directory")
+        if (set(answer) != {"type", "id", "entries"} or answer["type"] != "measured"
+                or not isinstance(answer["entries"], list)):
+            self.close()
+            raise Refused("bad-output-reader-reply")
+        entries = answer["entries"]
+        paths = []
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                raise Refused("bad-output-directory")
+            relative = entry["path"]
+            if pathcheck.check(relative.encode("utf-8", errors="surrogatepass")) is not None:
+                raise Refused("bad-output-directory")
+            if entry.get("kind") == "file":
+                if (set(entry) != {"path", "kind", "identity"} or not isinstance(entry["identity"], str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}", entry["identity"]) is None):
+                    raise Refused("bad-output-directory")
+            elif entry.get("kind") != "directory" or set(entry) != {"path", "kind"}:
+                raise Refused("bad-output-directory")
+            paths.append(relative)
+        if len(set(paths)) != len(paths) or paths != canonical.sort_set(paths) or pathcheck.collisions(paths):
+            raise Refused("bad-output-directory")
+        return {"entries": entries, "identity": canonical.identity({"directory": 1, "entries": entries})}
+
+
+def check_output_directories(run: dict, report: dict, reader: DirectoryReader | None) -> None:
+    declared = [item for item in run.get("outputs", []) if item.get("directory") is True]
+    expected = {item["path"]: item.get("optional") is True for item in declared}
+    if len(expected) != len(declared) or (expected and reader is None):
+        raise Refused("run-output-mismatch")
+    outputs = report.get("outputs", [])
+    if not isinstance(outputs, list):
+        if expected:
+            raise Refused("run-output-mismatch")
+        return
+
+    checked = set()
+    for item in outputs:
+        if not isinstance(item, dict):
+            if expected:
+                raise Refused("run-output-mismatch")
+            continue
+        path = item.get("path")
+        named = isinstance(path, str) and path in expected
+        if item.get("directory") is not True:
+            if named or "directory" in item:
+                raise Refused("run-output-mismatch")
+            continue
+        if not named or path in checked or set(item) != {"path", "stored", "identity", "directory", "entries"}:
+            raise Refused("run-output-mismatch")
+        if reader is None or reader.measure(item["stored"]) != {"entries": item["entries"], "identity": item["identity"]}:
+            raise Refused("run-output-mismatch")
+        checked.add(path)
+    if any(not optional and path not in checked for path, optional in expected.items()):
+        raise Refused("run-output-mismatch")
 
 
 def ascii_lower(text: str) -> str:
@@ -372,8 +518,15 @@ def check_run_description(run: dict, manifest: dict, known_inputs: dict[str, str
     if "env" in run:
         raise Refused("env-not-allowed")  # a variable can change what a program loads; any env field is refused, whatever its value
     taken = {ascii_lower(p) for p in inputs | set(known_inputs)}
-    if any(ascii_lower(f["path"]) in taken for f in run["outputs"]):
-        raise Refused("output-overwrites-input")  # compared without regard to case: a disk may ignore it
+    for output in run["outputs"]:
+        path = ascii_lower(output["path"])
+        if path in taken:
+            raise Refused("output-overwrites-input")
+        if output.get("directory") is True:
+            folded = pathcheck.fold(output["path"])
+            if any(key == folded or key.startswith(folded + "/")
+                   for key in map(pathcheck.fold, inputs | set(known_inputs))):
+                raise Refused("output-overwrites-input")
     if any(item["path"] not in known_inputs for item in run.get("inputs", [])):
         raise Refused("input-not-in-key")
     if any(known_inputs[item["path"]] is not None and item.get("identity") != known_inputs[item["path"]] for item in run.get("inputs", [])):
@@ -410,7 +563,8 @@ def check_final(final: dict, manifest: dict, capability: str, runs_done: int, ro
             raise Refused("strength-class-mismatch")  # a test is not a proof, whatever its rank
 
 
-def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], platform: dict, root: pathlib.Path = ROOT):
+def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], platform: dict,
+                root: pathlib.Path = ROOT, *, reader: DirectoryReader | None = None):
     """Take one obligation through start, runs and final, one run at a time: a generator that yields
     `(number, description, run_key)` for each run it needs and is sent the executor's report for it, and returns
     `{"final", "runs", "run_keys"}` (with `"unavailable": True` when the executor said so). Refused as the host
@@ -452,13 +606,18 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
                      if isinstance(ran, list) and all(isinstance(t, dict) for t in ran) else None)
         if report.get("platform") != body["next"].get("platform") or ran_tools != asked_tools:
             return {"final": {"verdict": "error", "reason": "run-report-mismatch"}, "runs": runs, "run_keys": keys}
+        try:
+            check_output_directories(body["next"], report, reader)
+        except Refused:
+            return {"final": {"verdict": "error", "reason": "run-output-mismatch"}, "runs": runs, "run_keys": keys}
         body = session.ask("obligation.check", {"op": "run.result", "check": check_id, "run": runs, "report": report})
 
 
-def drive_check(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], report_for, root: pathlib.Path = ROOT) -> dict:
+def drive_check(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], report_for,
+                root: pathlib.Path = ROOT, *, reader: DirectoryReader | None = None) -> dict:
     """Take one obligation through start, runs and final. `report_for(run_number, description)` returns
     the executor's report for a run, or None if there is none yet, in which case the description is returned."""
-    steps = check_steps(session, obligation, inputs, tools, PLATFORM, root)
+    steps = check_steps(session, obligation, inputs, tools, PLATFORM, root, reader=reader)
     try:
         number, description, key = next(steps)
         while True:
@@ -955,6 +1114,9 @@ def check(args) -> int:
               and isinstance(asked.get("tools"), list)
               and all(isinstance(t, dict) and isinstance(t.get("name"), str) and isinstance(t.get("digest"), str) for t in asked["tools"])
               and isinstance(asked.get("platform"), dict) and type(asked.get("deadline_ms")) is int and asked["deadline_ms"] > 0)
+    command = asked.get("output_reader")
+    if "output_reader" in asked and (not strings(command) or not command or any("\x00" in word for word in command)):
+        shaped = False
     if not shaped:
         print(json.dumps({"outcome": "refused", "reason": "bad-input"}))  # before the provider is started
         return 0
@@ -966,16 +1128,26 @@ def check(args) -> int:
         print(json.dumps({"outcome": "refused", "reason": "unknown-file"}))  # before the provider is started
         return 0
     session = None
+    reader = None
     try:
+        if command is not None:
+            try:
+                reader = DirectoryReader(command, root)
+            except OSError as err:
+                raise Refused("output-reader-not-ready") from err
         session = Session(asked["provider"], root, [], deadline_ms=asked.get("deadline_ms", 60000))
-        driven = drive_check(session, asked["obligation"], asked["inputs"], asked["tools"], report_for, root)
+        driven = drive_check(session, asked["obligation"], asked["inputs"], asked["tools"], report_for, root, reader=reader)
         verdict = "unavailable" if driven.get("unavailable") else driven["final"]["verdict"]
         answer = {"outcome": "verdict", "verdict": verdict}
     except Refused as err:
         answer = {"outcome": "refused", "reason": str(err)}
     finally:
-        if session is not None:
-            session.close()
+        try:
+            if session is not None:
+                session.close()
+        finally:
+            if reader is not None:
+                reader.close()
     print(json.dumps(answer))
     return 0
 

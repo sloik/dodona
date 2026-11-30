@@ -26,16 +26,19 @@ jobs:
             system: macos
             python: python3
             rust_kernel: kernel/target/release/dodona-kernel
+            output_reader: kernel/target/output-reader/debug/dodona-output-reader
           - os: ubuntu-26.04
             system: linux
             python: python3
             rust_kernel: kernel/target/release/dodona-kernel
+            output_reader: kernel/target/output-reader/debug/dodona-output-reader
           # The file's own name: a case started in the project's folder turns the command's paths absolute only if
           # they name a file, and on Windows the built file ends in .exe.
           - os: windows-2025
             system: windows
             python: python
             rust_kernel: kernel/target/release/dodona-kernel.exe
+            output_reader: kernel/target/output-reader/debug/dodona-output-reader.exe
     runs-on: ${{ matrix.os }}
     # The run itself takes seconds. The allowance is for waiting on a hosted
     # machine, which for macOS can be long.
@@ -77,6 +80,8 @@ jobs:
       - name: Build the seed kernel
         id: build_seed
         run: cargo build --release --locked --manifest-path kernel/Cargo.toml
+      - name: Check held directory output reads
+        run: cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader
       - name: Judge the reference status command with the project cases (decision 0034)
         run: ${{ matrix.python }} tools/run_status_cases.py --kernel kernel/target/release/dodona-kernel -- ${{ matrix.python }} tools/project_status.py --kernel kernel/target/release/dodona-kernel
       - name: Kernel unit tests
@@ -153,19 +158,19 @@ jobs:
       # report is recomputed by the second kernel, so the kernel that ran the project does not grade it.
       - name: Judge the reference run command with the run cases (decision 0034)
         if: ${{ !cancelled() && steps.build_seed.outcome == 'success' }}
-        run: ${{ matrix.python }} tools/run_run_cases.py --jobs 2 --kernel node kernel2/dodona-kernel2.js --status "${{ matrix.python }} tools/project_status.py --kernel ${{ matrix.rust_kernel }}" -- ${{ matrix.python }} tools/project_run.py --kernel ${{ matrix.rust_kernel }}
+        run: ${{ matrix.python }} tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --jobs 2 --kernel node kernel2/dodona-kernel2.js --status "${{ matrix.python }} tools/project_status.py --kernel ${{ matrix.rust_kernel }}" -- ${{ matrix.python }} tools/project_run.py --kernel ${{ matrix.rust_kernel }}
       - name: Judge the first kernel's run command with the project cases
         if: ${{ !cancelled() && steps.build_seed.outcome == 'success' }}
-        run: ${{ matrix.python }} tools/run_run_cases.py --jobs 2 --kernel node kernel2/dodona-kernel2.js --status "${{ matrix.rust_kernel }} status" -- ${{ matrix.rust_kernel }} run
+        run: ${{ matrix.python }} tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --jobs 2 --kernel node kernel2/dodona-kernel2.js --status "${{ matrix.rust_kernel }} status" -- ${{ matrix.rust_kernel }} run
       - name: Judge the second kernel's run command with the project cases
         if: ${{ !cancelled() && steps.build_seed.outcome == 'success' }}
-        run: ${{ matrix.python }} tools/run_run_cases.py --jobs 2 --kernel ${{ matrix.rust_kernel }} --status "node kernel2/dodona-kernel2.js status" -- node kernel2/dodona-kernel2.js run
+        run: ${{ matrix.python }} tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --jobs 2 --kernel ${{ matrix.rust_kernel }} --status "node kernel2/dodona-kernel2.js status" -- node kernel2/dodona-kernel2.js run
       - name: Validate the first kernel's newly written evidence
         if: ${{ !cancelled() && matrix.os == 'ubuntu-26.04' && steps.build_seed.outcome == 'success' }}
-        run: .venv-examples/bin/python tools/run_run_cases.py --record-schema-check --jobs 2 --kernel node kernel2/dodona-kernel2.js --status "${{ matrix.rust_kernel }} status" -- ${{ matrix.rust_kernel }} run
+        run: .venv-examples/bin/python tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --record-schema-check --jobs 2 --kernel node kernel2/dodona-kernel2.js --status "${{ matrix.rust_kernel }} status" -- ${{ matrix.rust_kernel }} run
       - name: Validate the second kernel's newly written evidence
         if: ${{ !cancelled() && matrix.os == 'ubuntu-26.04' && steps.build_seed.outcome == 'success' }}
-        run: .venv-examples/bin/python tools/run_run_cases.py --record-schema-check --jobs 2 --kernel ${{ matrix.rust_kernel }} --status "node kernel2/dodona-kernel2.js status" -- node kernel2/dodona-kernel2.js run
+        run: .venv-examples/bin/python tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --record-schema-check --jobs 2 --kernel ${{ matrix.rust_kernel }} --status "node kernel2/dodona-kernel2.js status" -- node kernel2/dodona-kernel2.js run
       - name: Check the second kernel's run module
         run: node --test kernel2/test-run.js
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -194,7 +199,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Plant the Rust defects assigned to this shard
-        run: python3 -u tools/kit_adequacy.py --shard ${{ strategy.job-index }} ${{ strategy.job-total }}
+        env:
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+        run: python3 -u tools/kit_adequacy.py --shard "$SHARD_INDEX" "$SHARD_TOTAL"
 
   planted-defects-rust:
     name: planted defects (first kernel)
@@ -224,7 +232,10 @@ jobs:
       - name: Build the first kernel for the second kernel's status judge
         run: cargo build --release --locked --manifest-path kernel/Cargo.toml
       - name: Plant the JavaScript defects assigned to this shard
-        run: node kernel2/plant.js --shard ${{ strategy.job-index }} ${{ strategy.job-total }}
+        env:
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+        run: node kernel2/plant.js --shard "$SHARD_INDEX" "$SHARD_TOTAL"
 
   planted-defects-js:
     name: planted defects (second kernel)

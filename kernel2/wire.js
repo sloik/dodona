@@ -162,15 +162,19 @@ class Wire {
   }
 
   // Sends one message. Resolves to null once the provider has taken it all, or to
-  // `deadline` if it has not by `until`. A provider that has gone is left to reading.
-  async send(message, until = Infinity) {
+  // `deadline` if it has not by `until`, or `too-long` before writing an oversized
+  // run result. A provider that has gone is left to reading.
+  async send(message, until = Infinity, onWrite = null) {
     if (this.closed) return null;
     let accepted;
     try {
-      accepted = this.child.stdin.write(`${JSON.stringify(message)}\n`);
+      const line = JSON.stringify(message);
+      if (message.body?.op === 'run.result' && Buffer.byteLength(line) > this.maxLine) return 'too-long';
+      accepted = this.child.stdin.write(`${line}\n`);
     } catch (error) {
       return null;
     }
+    onWrite?.();
     if (accepted || this.child.stdin.destroyed) return null;
     const drained = await new Promise((resolve) => {
       const done = (value) => {

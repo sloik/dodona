@@ -9,10 +9,13 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
 const processes = require('./processes');
 const strictJson = require('./strict-json');
 const { plain } = require('./plain');
 const { identityOf } = require('./identity');
+const { checkPath } = require('./paths');
+const { caselessKey } = require('./unicode');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
 const rules = require('./host-rules');
 const { ECHO } = require('./session');
@@ -63,20 +66,20 @@ function isRegularFile(root, relative) {
 
 // The identity of a regular file's bytes under the root, or null. Opened without
 // following a link and without waiting, and looked at again once open.
-function fileIdentity(root, relative) {
+function fileIdentity(root, relative, maximumBytes = MAX_ATTACHMENT_BYTES) {
   const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
   let handle;
   try {
     handle = fs.openSync(path.join(root, relative), flags);
     const status = fs.fstatSync(handle);
-    if (!status.isFile() || status.size > MAX_ATTACHMENT_BYTES) return null;
+    if (!status.isFile() || status.size > maximumBytes) return null;
     const hash = crypto.createHash('sha256');
     const buffer = Buffer.alloc(65536);
     let read;
     let total = 0;
     while ((read = fs.readSync(handle, buffer, 0, buffer.length, null)) > 0) {
       total += read;
-      if (total > MAX_ATTACHMENT_BYTES) return null;
+      if (total > maximumBytes) return null;
       hash.update(buffer.subarray(0, read));
     }
     return `sha256:${hash.digest('hex')}`;
@@ -108,14 +111,109 @@ function sameTools(ran, described) {
   return Array.isArray(ran) && identityOf(pairs(ran)) === identityOf(pairs(described));
 }
 
+// The supplied command announces readiness only after it has opened its root.
+async function openOutputReader(command, root) {
+  let child;
+  try {
+    child = processes.start(command, root);
+  } catch (error) {
+    return null;
+  }
+  const wire = new Wire(child, { maxLine: 8 * 1048576, maxLog: 4096, strict: true });
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    wire.close();
+    await Promise.race([child.exited, processes.pause(1000)]);
+    await processes.endTree(child);
+  };
+  const ready = await wire.next(performance.now() + 30000);
+  if (!isDeepStrictEqual(ready.message, { type: 'ready' })) {
+    await close();
+    return null;
+  }
+  let nextId = 0;
+  const measure = async (stored) => {
+    if (closed || typeof stored !== 'string' || !checkPath(Buffer.from(stored)).accepted) return null;
+    const until = performance.now() + 30000;
+    nextId += 1;
+    if (await wire.send({ type: 'measure', id: nextId, path: stored }, until) !== null) {
+      await close();
+      return null;
+    }
+    const { message } = await wire.next(until);
+    if (message?.id !== nextId) {
+      await close();
+      return null;
+    }
+    if (message.type === 'error' && Object.keys(message).length === 2) return null;
+    if (message.type !== 'measured' || Object.keys(message).length !== 3 || !Array.isArray(message.entries)) {
+      await close();
+      return null;
+    }
+    const folded = new Set();
+    let last = null;
+    for (const entry of message.entries) {
+      if (!isObject(entry) || typeof entry.path !== 'string' || !checkPath(Buffer.from(entry.path)).accepted
+        || (last !== null && last >= entry.path)) return null;
+      const key = caselessKey(entry.path);
+      if (folded.has(key)) return null;
+      folded.add(key);
+      last = entry.path;
+      const size = Object.keys(entry).length;
+      if (entry.kind === 'directory' && size === 2) continue;
+      if (entry.kind !== 'file' || size !== 3 || typeof entry.identity !== 'string' || entry.identity.length !== 71
+        || !/^sha256:[0-9a-f]{64}$/.test(entry.identity)) return null;
+    }
+    return message.entries;
+  };
+  return { measure, close };
+}
+
+async function validOutputDirectories(run, report, reader) {
+  const expected = new Map();
+  // The run-description rule requires a list before dispatch.
+  const declared = Array.isArray(run.outputs) ? run.outputs : [];
+  for (const output of declared) {
+    if (output.directory !== true) continue;
+    if (expected.has(output.path)) return false;
+    expected.set(output.path, output.optional === true);
+  }
+  if (expected.size > 0 && reader === null) return false;
+  const outputs = Object.hasOwn(report, 'outputs') ? report.outputs : [];
+  if (!Array.isArray(outputs)) return expected.size === 0;
+
+  const checked = new Set();
+  for (const item of outputs) {
+    if (!isObject(item)) {
+      if (expected.size > 0) return false;
+      continue;
+    }
+    const named = expected.has(item.path);
+    if (item.directory !== true) {
+      if (named || Object.hasOwn(item, 'directory')) return false;
+      continue;
+    }
+    if (!named || checked.has(item.path)
+      || Object.keys(item).length !== 5 || !Array.isArray(item.entries)) return false;
+    const entries = reader === null ? null : await reader.measure(item.stored);
+    if (entries === null || !isDeepStrictEqual(entries, item.entries)
+      || identityOf({ directory: 1, entries }) !== item.identity) return false;
+    checked.add(item.path);
+  }
+  return [...expected].every(([name, optional]) => optional || checked.has(name));
+}
+
 // How a report ends the check, or null if the run exited as it was described and the
 // provider is to be told. `report` is null when the executor gave none that can be read.
-function reportEnding(report, run) {
+async function reportEnding(report, run, reader = null) {
   if (!isObject(report)) return verdict('error');
   if (report.end === 'unavailable') return verdict('unavailable');
   if (report.end !== 'exited') return verdict('error');
   if (identityOf(report.platform === undefined ? null : report.platform) !== identityOf(run.platform)) return verdict('error');
   if (!sameTools(report.tools_ran, run.tools)) return verdict('error');
+  if (!await validOutputDirectories(run, report, reader)) return verdict('error');
   return null;
 }
 
@@ -169,7 +267,7 @@ async function execute(executor, root, asked) {
   return readReport(Buffer.concat(chunks));
 }
 
-async function converse(wire, request) {
+async function converse(wire, request, reader) {
   const deadline = request.deadline_ms;
   const waitFor = () => wire.next(performance.now() + deadline);
   const send = (message) => wire.send(message, performance.now() + deadline);
@@ -214,7 +312,7 @@ async function converse(wire, request) {
     check.runs += 1;
     const number = check.runs;
     const report = await execute(request.executor, request.root, { number, run_key: runKey(checkKey, number, body.next), run: body.next });
-    const ending = reportEnding(report, body.next);
+    const ending = await reportEnding(report, body.next, reader);
     if (ending !== null) return ending;
     sent += 1;
     const resultSent = await send({ type: 'request', id: String(sent), deadline_ms: deadline, capability: 'obligation.check',
@@ -228,16 +326,22 @@ async function runCheck(request) {
   if (badInput !== null) return refused(badInput);
   const given = new Set(request.inputs.map((input) => input.path));
   if (!namedFiles(request.obligation).every((file) => given.has(file))) return refused('unknown-file');
-  const child = processes.start(request.provider, request.root);
-  const wire = new Wire(child, { maxLine: MAX_LINE_BYTES, maxLog: MAX_LOG_BYTES, strict: true });
+  const reader = request.output_reader === undefined ? null : await openOutputReader(request.output_reader, request.root);
+  if (request.output_reader !== undefined && reader === null) return refused('output-reader-not-ready');
   try {
-    return await converse(wire, request);
+    const child = processes.start(request.provider, request.root);
+    const wire = new Wire(child, { maxLine: MAX_LINE_BYTES, maxLog: MAX_LOG_BYTES, strict: true });
+    try {
+      return await converse(wire, request, reader);
+    } finally {
+      wire.post({ type: 'shutdown' });
+      wire.close();
+      await Promise.race([child.exited, processes.pause(1000)]);
+      await processes.endTree(child);
+    }
   } finally {
-    wire.post({ type: 'shutdown' });
-    wire.close();
-    await Promise.race([child.exited, processes.pause(1000)]);
-    await processes.endTree(child);
+    if (reader !== null) await reader.close();
   }
 }
 
-module.exports = { runCheck, runKey, reportEnding, answerProblem, readReport, isRegularFile, executorWait, fileIdentity, namedFiles };
+module.exports = { runCheck, runKey, reportEnding, openOutputReader, answerProblem, readReport, isRegularFile, executorWait, fileIdentity, namedFiles };

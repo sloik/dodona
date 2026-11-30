@@ -268,12 +268,15 @@ def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], li
     echo = hellos[0].get("echo") if hellos else None
     if hellos and not (isinstance(echo, str) and any(ord(c) > 127 for c in echo) and any(ord(c) < 32 for c in echo)):
         problems.append("hello's echo did not hold both a non-ASCII and a control character")
+    limit = None
     if hellos:
         envelope = hellos[0].get("hello") or {}
         limits = envelope.get("limits")
         if not (same(envelope.get("protocol"), ["0.2"]) and isinstance(limits, dict)
                 and all(type(limits.get(k)) is int for k in ("max_line_bytes", "deadline_ms"))):
             problems.append("hello did not offer protocol 0.2 with its limits")
+        else:
+            limit = limits["max_line_bytes"]
     if any(m.get("capability") != "obligation.check" for m in got_msgs if m["got"] in ("start", "run.result")):
         problems.append("a request was sent for another capability than obligation.check")
     if hellos and case["mode"] not in CANNOT_SEE_SHUTDOWN and got_msgs[-1]["got"] != "shutdown":
@@ -283,10 +286,17 @@ def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], li
         n = m.get("run")
         if type(n) is not int or not 1 <= n <= len(printed) or not same(m.get("report"), printed[n - 1]):
             problems.append(f"run {n!r} was passed back with a report other than the one the executor printed")
-    if case["run"] in ("exited", "leaves-a-child", "slow"):
+    sizes = {"report-near-line-limit": -1, "report-at-line-limit": 0}
+    if case["run"] in sizes and type(limit) is int:
+        want_bytes = limit + sizes[case["run"]]
+        if any(m["line_bytes"] != want_bytes for m in results):
+            problems.append(f"the frame boundary control did not send exactly {want_bytes} bytes")
+    if case["run"] in ("exited", "leaves-a-child", "slow", *sizes):
         for n in range(1, len(started) + 1):
             if not any(type(m.get("run")) is int and m.get("run") == n and start_ids and m.get("check") == start_ids[0] for m in results):
                 problems.append(f"run {n} exited and was not passed back to the provider under the start request's id")
+    elif case["run"] == "report-over-line-limit" and results:
+        problems.append("the provider received an oversized run result")
     elif results:
         problems.append("the provider was asked to interpret a run that did not exit")
     if "distinct_run_keys" in case and len({g.get("run_key") for g in started}) != case["distinct_run_keys"]:

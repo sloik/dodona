@@ -1,6 +1,6 @@
 """Judge a command that runs a project's checks and reports its status (decision 0034).
 
-    python tools/run_run_cases.py --kernel KERNEL... --status "STATUS COMMAND" [--jobs N] [--record-schema-check] -- RUN COMMAND...
+    python tools/run_run_cases.py --kernel KERNEL... --status "STATUS COMMAND" [--jobs N] [--record-schema-check] [--output-reader PATH] -- RUN COMMAND...
 
 Each case in conformance/project/run-cases.json is a small project, set up afresh, with a provider that enumerates
 and takes checks as the case scripts them (conformance/project/fixture_provider.py) and an executor that answers
@@ -16,6 +16,7 @@ reference, tools/project_run.py, run on their own copies. Most of what is judged
 - what it judged, the ledger it wrote and what it asked its providers must equal the reference's;
 - the report must be what KERNEL's `scenario` command gives for what it judged (KERNEL other than the one judged).
 
+Cases that produce directories require --output-reader to name the built backend.
 With --record-schema-check, evidence newly appended to the ledger also has to match the native record schema.
 """
 from __future__ import annotations
@@ -46,7 +47,23 @@ COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "poli
 COUNT_KEYS = ("obligations", "reused", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "not_checkable")
 
 
-def set_up(case: dict, site: dict, where: pathlib.Path) -> tuple[bytes, bytes, pathlib.Path, pathlib.Path]:
+def large_directory_report(root: pathlib.Path, count: int) -> dict:
+    """Materialize ordinary files and compute the report independently of the reader."""
+    stored = "out/retained/large"
+    where = root / stored
+    where.mkdir(parents=True)
+    content = b"fixture output\n"
+    digest = "sha256:" + hashlib.sha256(content).hexdigest()
+    entries = []
+    for number in range(count):
+        name = f"{number:06d}-" + "a" * 89
+        (where / name).write_bytes(content)
+        entries.append({"path": name, "kind": "file", "identity": digest})
+    return {"directory": True, "path": "generated", "stored": stored, "entries": entries,
+            "identity": canonical.identity({"directory": 1, "entries": entries})}
+
+
+def set_up(case: dict, site: dict, where: pathlib.Path, *, output_reader: pathlib.Path | None = None) -> tuple[bytes, bytes, pathlib.Path, pathlib.Path]:
     """The project as the status judge sets it up, with the run's ledger and executor added; returns the run's input
     and the status command's input (the same, without them)."""
     preimages = rsc._preimages(case, site) if "$" in json.dumps(case["ledgers"]) + json.dumps(case.get("owner_ledger")) else {}
@@ -54,17 +71,28 @@ def set_up(case: dict, site: dict, where: pathlib.Path) -> tuple[bytes, bytes, p
     asked = json.loads(stdin)
     status_input = json.dumps(asked, ensure_ascii=False).encode("utf-8")
     script, record = aux / "executor.json", aux / "executor.record.jsonl"
-    script.write_text(json.dumps(case.get("executor", {})), encoding="utf-8")
+    executor = case.get("executor", {})
+    if "large_directory" in case:
+        fixture = case["large_directory"]
+        output = large_directory_report(root, fixture["files"])
+        executor = {"outputs_by_input": {fixture["input"]: [output]}}
+    script.write_text(json.dumps(executor), encoding="utf-8")
     asked["ledger"] = case.get("run_ledger", "l/run.ledger")
     if asked["ledger"] not in asked["ledgers"] and not case.get("run_ledger_unlisted"):
         asked["ledgers"].append(asked["ledger"])
     asked["executor"] = [sys.executable, str(EXECUTOR), str(script), str(record)]
+    if case.get("reader_with_old_id"):
+        asked["output_reader"] = [sys.executable, str(EXECUTOR), "--reader-with-old-id", str(script)]
+    elif case.get("use_output_reader"):
+        if output_reader is None or not output_reader.is_file():
+            raise Unfinished("the fixture requires the built directory output reader")
+        asked["output_reader"] = [str(output_reader.resolve())]
     for path, value in case.get("run_input_edit", []):
         here = asked
         for key in path[:-1]:
             here = here[key]
         here[path[-1]] = value
-    status_input = json.dumps({k: v for k, v in asked.items() if k not in ("ledger", "executor")}, ensure_ascii=False).encode("utf-8")
+    status_input = json.dumps({k: v for k, v in asked.items() if k not in ("ledger", "executor", "output_reader")}, ensure_ascii=False).encode("utf-8")
     return json.dumps(asked, ensure_ascii=False).encode("utf-8"), status_input, root, aux
 
 
@@ -137,9 +165,9 @@ def provider_records(aux: pathlib.Path) -> list[dict]:
 
 
 def run_case(command: list[str], status: list[str], case: dict, site: dict, role: str,
-             capture_evidence: bool = False) -> dict:
+             capture_evidence: bool = False, *, output_reader: pathlib.Path | None = None) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
-        stdin, status_input, root, aux = set_up(case, site, pathlib.Path(tmp))
+        stdin, status_input, root, aux = set_up(case, site, pathlib.Path(tmp), output_reader=output_reader)
         try:
             prior = ledger_entries(root, json.loads(stdin)["ledger"]) if capture_evidence else None
             before = tree_digest(root)
@@ -221,6 +249,21 @@ def run_key_problems(got: dict) -> list[str]:
     return []
 
 
+def directory_frame_problems(case: dict, got: dict) -> list[str]:
+    if "large_directory" not in case:
+        return []
+    frames = [message["body"] for message in got["provider_records"] if message.get("type") == "request"
+              and isinstance(message.get("body"), dict) and message["body"].get("op") == "run.result"]
+    if case["expect"].get("refused") == "too-long":
+        return ["the provider was sent the oversized directory result"] if frames else []
+    if len(frames) != 1:
+        return ["the provider did not receive exactly one near-limit directory report"]
+    outputs = frames[0].get("report", {}).get("outputs", [])
+    if len(outputs) != 1 or len(outputs[0].get("entries", [])) != case["large_directory"]["files"]:
+        return ["the provider did not receive the complete directory manifest"]
+    return []
+
+
 def observations(case: dict, got: dict) -> list[str]:
     """Check what both the candidate and the reference must actually do."""
     expect, first, problems = case["expect"], got["first"], []
@@ -299,10 +342,15 @@ def reference_report(case: dict, ref: dict, kernel: list[str]) -> dict:
 
 
 def judge(case: dict, site: dict, command: list[str], status: list[str], kernel: list[str],
-          schema_validator=None) -> list[str]:
-    got = run_case(command, status, case, site, "run command", capture_evidence=schema_validator is not None)
-    ref = run_case(REFERENCE + ["--kernel"] + kernel, REFERENCE_STATUS + ["--kernel"] + kernel, case, site, "reference run")
-    expect, problems = case["expect"], []
+          schema_validator=None, *, output_reader: pathlib.Path | None = None) -> list[str]:
+    got = run_case(command, status, case, site, "run command",
+                   capture_evidence=schema_validator is not None, output_reader=output_reader)
+    ref = run_case(REFERENCE + ["--kernel"] + kernel, REFERENCE_STATUS + ["--kernel"] + kernel, case, site, "reference run",
+                   output_reader=output_reader)
+    expect, problems = case["expect"], directory_frame_problems(case, got)
+    wrong_reference = directory_frame_problems(case, ref)
+    if wrong_reference:
+        raise Unfinished("; ".join(wrong_reference))
     first = got["first"]
     if schema_validator is not None:
         evidence = got["appended_evidence"]
@@ -358,6 +406,7 @@ def main() -> int:
     ap.add_argument("--kernel", nargs="+", required=True)
     ap.add_argument("--status", required=True, help="the status command of the same kernel, as one string split as a shell would")
     ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--output-reader", type=pathlib.Path, help="the native directory output reader for cases that need it")
     ap.add_argument("--record-schema-check", action="store_true",
                     help="validate evidence newly appended by the run command")
     ap.add_argument("command", nargs=argparse.REMAINDER)
@@ -368,7 +417,7 @@ def main() -> int:
 
     def one(case: dict) -> list[str] | Exception:
         try:
-            return judge(case, spec["site"], command, status, kernel, schema_validator=schema_validator)
+            return judge(case, spec["site"], command, status, kernel, schema_validator=schema_validator, output_reader=args.output_reader)
         except Exception as err:  # fixture and process failures need a result too
             return err
 

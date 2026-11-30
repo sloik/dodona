@@ -7,23 +7,44 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from local_executor import child_environment
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 import host  # noqa: E402
+import canonical  # noqa: E402
+
+READER = HERE.parents[1] / "kernel" / "target" / "output-reader" / "debug" / (
+    "dodona-output-reader.exe" if sys.platform == "win32" else "dodona-output-reader"
+)
 
 IMPORT = "const test = require('node:test');\n"
 TESTS = {
     "a": IMPORT + "test('passes', () => {});\n",
     "slow": IMPORT + "test('slow', async () => { await new Promise(r => setTimeout(r, 5000)); });\n",
+    "directory": IMPORT + """const { mkdirSync, writeFileSync } = require('node:fs');
+test('writes a directory', () => {
+  mkdirSync('generated/empty', { recursive: true });
+  mkdirSync('generated/nested');
+  writeFileSync('generated/nested/report.txt', 'directory fixture');
+});
+""",
+    "linked": IMPORT + """const { mkdirSync, symlinkSync, writeFileSync } = require('node:fs');
+const { resolve } = require('node:path');
+test('writes a tree with a linked entry', () => {
+  mkdirSync('generated/ordinary', { recursive: true });
+  writeFileSync('generated/ordinary/file', 'directory fixture');
+  symlinkSync(resolve('generated/ordinary'), 'generated/linked', 'junction');
+});
+""",
 }
 
 
@@ -51,9 +72,12 @@ class LocalExecutor(unittest.TestCase):
                 "inputs": [{"path": path, "identity": identity}], "outputs": [],
                 "limits": {"wall_ms": wall}, "platform": self.platform, "cwd": ".", "tools": self.node}
 
-    def answer(self, *runs, site=None):
+    def answer(self, *runs, site=None, reader=READER):
         batch = {"runs": [{"number": i + 1, "run_key": f"sha256:{i:064x}", "run": r} for i, r in enumerate(runs)]}
-        done = subprocess.run([sys.executable, str(HERE / "local_executor.py"), str(site or HERE / "local-executor.json")],
+        command = [sys.executable, str(HERE / "local_executor.py"), str(site or HERE / "local-executor.json")]
+        if reader is not None:
+            command.append(str(reader))
+        done = subprocess.run(command,
                               cwd=self.project, input=json.dumps(batch).encode("utf-8"), capture_output=True, timeout=25)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(done.stdout.count(b"\n"), 1)
@@ -109,6 +133,81 @@ class LocalExecutor(unittest.TestCase):
     def test_a_run_past_its_limit_ends_timed_out(self):
         report, = self.answer(self.run_of(test="slow", wall=1500))
         self.assertEqual(report["end"], "timed-out", self.captured(report))
+
+    def test_a_declared_directory_is_retained_with_its_complete_listing(self):
+        outputs = [{"path": "generated", "directory": True}]
+        report, = self.answer(dict(self.run_of(test="directory"), outputs=outputs))
+        self.assertEqual((report["end"], report.get("exit_status")), ("exited", 0), self.captured(report))
+        self.assertEqual(len(report["outputs"]), 1, report)
+        [directory] = report["outputs"]
+        expected = [
+            {"path": "empty", "kind": "directory"},
+            {"path": "nested", "kind": "directory"},
+            {"path": "nested/report.txt", "kind": "file",
+             "identity": "sha256:" + hashlib.sha256(b"directory fixture").hexdigest()},
+        ]
+        self.assertEqual(directory["path"], "generated")
+        self.assertIs(directory["directory"], True)
+        self.assertEqual(directory["entries"], expected)
+        self.assertEqual(directory["identity"], canonical.identity({"directory": 1, "entries": expected}))
+        stored = self.project / directory["stored"]
+        self.assertTrue((stored / "empty").is_dir())
+        self.assertEqual((stored / "nested" / "report.txt").read_bytes(), b"directory fixture")
+
+    def test_missing_required_directory_cancels_the_report(self):
+        missing = {"path": "absent", "directory": True}
+        normal, optional = self.answer(dict(self.run_of(), outputs=[missing]),
+                                       dict(self.run_of(), outputs=[dict(missing, optional=True)]))
+        self.assertEqual((normal["end"], normal["outputs"]), ("cancelled", []))
+        self.assertEqual((optional["end"], optional.get("exit_status"), optional["outputs"]), ("exited", 0, []))
+
+    def test_a_linked_directory_entry_cancels_the_report(self):
+        run = dict(self.run_of(test="linked"), outputs=[{"path": "generated", "directory": True}])
+        report, = self.answer(run)
+        self.assertIn("ok 1 - writes a tree with a linked entry", self.captured(report))
+        self.assertEqual((report["end"], report["outputs"]), ("cancelled", []))
+        self.assertEqual(list((self.project / "out" / "local-runs").glob("*-outputs-*")), [])
+
+    @unittest.skipIf(sys.platform == "win32", "Windows retains children in the inherited job")
+    def test_a_retainer_inherits_the_executor_process_group(self):
+        destination = self.project / "retained"
+        destination.mkdir()
+        with host.DirectoryReader([str(READER)], self.project, retain=destination) as reader:
+            self.assertEqual(os.getpgid(reader.tree.proc.pid), os.getpgrp())
+
+    def test_a_directory_run_requires_a_backend_before_starting_the_tool(self):
+        run = dict(self.run_of(test="directory"), outputs=[{"path": "generated", "directory": True}])
+        report, = self.answer(run, reader=None)
+        self.assertEqual((report["end"], report["outputs"]), ("cancelled", []))
+        self.assertEqual(self.captured(report), "")
+
+    def test_reference_checks_the_retained_directory_before_interpretation(self):
+        run = dict(self.run_of(test="directory"), outputs=[{"path": "generated", "directory": True}])
+        run.pop("cwd")  # The host's default is the executor work root.
+        reader = host.DirectoryReader([str(READER)], self.project)
+        self.addCleanup(reader.close)
+        report, = self.answer(run)
+        final = {"verdict": "passed", "strength": {"class": "test", "rank": "sampled"}}
+
+        def check(expected, calls):
+            session = Mock()
+            session.manifest = {"tools": [{"name": "node"}], "capabilities": [
+                {"capability": "obligation.check", "strength": final["strength"]},
+            ]}
+            session.last_request = "start"
+            session.ask.side_effect = [{"next": run}, {"final": final}]
+            step = host.check_steps(session, {}, run["inputs"], self.node, run["platform"], self.project, reader=reader)
+            next(step)
+            with self.assertRaises(StopIteration) as ended:
+                step.send(report)
+            self.assertEqual(ended.exception.value["final"], expected)
+            self.assertEqual(session.ask.call_count, calls)
+
+        check(final, 2)
+        [directory] = report["outputs"]
+        stored = self.project / directory["stored"]
+        (stored / "nested" / "report.txt").write_bytes(b"changed")
+        check({"verdict": "error", "reason": "run-output-mismatch"}, 1)
 
 
 class ChildEnvironment(unittest.TestCase):

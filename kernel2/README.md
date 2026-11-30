@@ -24,6 +24,8 @@ Each command reads standard input and prints one JSON object, except `session`, 
 
 The provider and the executor are commands the kernel is given; it names no tool. To end every process a provider or an executor started, the kernel starts each in a process group of its own on Linux and macOS and ends the group. On Windows, where Node can make no job object, it reads the process table (`Get-CimInstance Win32_Process`) before ending anything, ends the tree with `taskkill /T` while the command still holds its id, and then ends what the table showed below it, since a process keeps its parent's id after the parent has exited. A process counts as below another only if it was created after it, so a reused id cannot bring in an unrelated process. If the table cannot be read within 30 seconds, the command fails rather than end less.
 
+For directory outputs, `check` and `run` start the supplied `output_reader` command before any provider. The reader holds the project root and remeasures the retained tree. The kernel checks the portable entry list and tree identity against the executor report. The host checks a complete `run.result` frame against the advertised UTF-8 byte limit before any bytes are sent. The run transcript records the frame only after it has been admitted for writing.
+
 ## Judging it
 
 From the repository root:
@@ -45,6 +47,8 @@ The `run` command uses the status command's project snapshot, keeps only checkin
 
 The tree scenario runner validates parent links before answering any step. It counts hard gates through each subtree and forgets every descendant when a branch is removed.
 
+The single-check and project hosts share the [directory output check](../protocol/README.md#directory-outputs). It enumerates the retained tree and hashes each file before passing its report to the provider. A mismatch ends the check in error.
+
 A site can set `batch_wait_floor_ms` in the run request to extend the wait for the executor. The kernel applies the 24-hour cap and preserves the run limits supplied by the provider.
 
 Each status report validates the preimage of an evidence record once, then applies the existing obligation, writer, platform and key rules to select records for each obligation. The unit suite checks both the bounded validation work and the rejected-record count.
@@ -57,7 +61,7 @@ The status judge uses the first kernel's `scenario` command to recompute the rep
 
 The repository checker detects missing source anchors from `defects.json`. For example, the cross-platform assurance defect changes the evidence supplied to the level calculation while keeping the literal obligation name as an own property.
 
-A defect with a `witness` must produce a repeated rejection from that exact judge and case. The validation witnesses cover a held ledger lock, a provider deadline and project status input. A different named rejection leaves the defect uncaught.
+A defect with a `witness` must produce a repeated rejection from that exact judge and case. The validation witnesses cover a held ledger lock, a provider deadline and project status input. A different named rejection leaves the defect uncaught. The host witnesses also require a completed mismatch when run-description validation is removed and when the provider child survives shutdown. The cleanup mutation anchors on the provider shutdown sequence because the directory reader has its own cleanup.
 
 ## Unicode
 

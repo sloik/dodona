@@ -8,7 +8,7 @@ exited on the run's platform with the run's tools. SCRIPT.json's `mode` breaks t
 `exit-1`, `missing-report`, `extra-report`, `repeated-report`, `unavailable`, `crlf`, `wrong-platform`, `exit-status-1`
 (every run exited with status 1), `exit-by-input` (a run reading m/c.txt exited with 1), `timed-out-end`,
 `slow` (answers after six seconds), `wrong-arch` (the run's OS on another architecture), `fraction` (a report holding
-1.5), `ended-one` (`ended` is 1, not true), `repeated-key` (`ended` given twice), `no-line-feed`, `tools-ran-empty`, `tools-ran-null-name`, `tools-ran-other-digest`, `non-object-report`, `bom`, `trailing` (a second line after the answer). It runs nothing.
+1.5), `ended-one` (`ended` is 1, not true), `repeated-key` (`ended` given twice), `no-line-feed`, `tools-ran-empty`, `tools-ran-null-name`, `tools-ran-other-digest`, `non-object-report`, `bom`, `trailing` (a second line after the answer). An `outputs_by_input` mapping supplies the report's output list by the first matching input path. It runs nothing.
 """
 from __future__ import annotations
 
@@ -17,7 +17,25 @@ import time
 import sys
 
 
+def scripted_reader(script: dict) -> int:
+    """The reply from an older request must never stand in for the next measurement."""
+    entries = script["outputs_by_input"]["m/b.txt"][0]["entries"]
+    def reply(message):
+        sys.stdout.buffer.write(json.dumps(message).encode("utf-8") + b"\n")
+        sys.stdout.buffer.flush()
+
+    reply({"type": "ready"})
+    for number, line in enumerate(sys.stdin, 1):
+        request = json.loads(line)
+        ident = request["id"] if number > 1 else request["id"] - 1
+        reply({"type": "measured", "id": ident, "entries": entries})
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1] == "--reader-with-old-id":
+        with open(sys.argv[2], encoding="utf-8") as source:
+            return scripted_reader(json.load(source))
     script = json.loads(open(sys.argv[1], encoding="utf-8").read())
     asked = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     with open(sys.argv[2], "a", encoding="utf-8") as record:
@@ -27,13 +45,15 @@ def main() -> int:
     for item in asked["runs"]:
         run = item["run"]
         names = [i["path"] for i in run.get("inputs", [])]
+        scripted_outputs = script.get("outputs_by_input", {})
+        outputs = next((scripted_outputs[name] for name in names if name in scripted_outputs), [])
         failing = mode == "exit-status-1" or (mode == "exit-by-input" and "m/c.txt" in names)
         report = {"end": {"unavailable": "unavailable", "timed-out-end": "timed-out"}.get(mode, "exited"), "exit_status": 1 if failing else 0,
                   "platform": {"os": "other", "arch": "x"} if mode == "wrong-platform" else
                   dict(run["platform"], arch="other-arch") if mode == "wrong-arch" else run["platform"],
                   "tools_ran": [] if mode == "tools-ran-empty" else
                   [dict(t, name=None) for t in run["tools"]] + run["tools"] if mode == "tools-ran-null-name" else
-                  [dict(t, digest="sha256:" + "e" * 64) for t in run["tools"]] if mode == "tools-ran-other-digest" else run["tools"], "isolation": "best-effort", "outputs": []}
+                  [dict(t, digest="sha256:" + "e" * 64) for t in run["tools"]] if mode == "tools-ran-other-digest" else run["tools"], "isolation": "best-effort", "outputs": outputs}
         reports.append({"run_key": item["run_key"], "report": report})
     if mode == "missing-report" and reports:
         reports.pop(0)

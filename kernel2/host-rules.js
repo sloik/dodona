@@ -5,6 +5,7 @@
 // contract's order, and the first broken gives the reason.
 
 const { checkPath } = require('./paths');
+const { caselessKey } = require('./unicode');
 const { identityOf } = require('./identity');
 
 const MAX_RUNS = 8;
@@ -63,6 +64,8 @@ function passesPathCheck(path) {
 function inputProblem(request) {
   if (!isObject(request)) return 'bad-input';
   if (!isString(request.root) || !isArgv(request.provider) || !isArgv(request.executor)) return 'bad-input';
+  if (Object.hasOwn(request, 'output_reader') && (!isArgv(request.output_reader)
+    || request.output_reader.some((word) => word.includes('\u0000')))) return 'bad-input';
   const obligation = request.obligation;
   if (!isObject(obligation) || !Array.isArray(obligation.specified_by) || !obligation.specified_by.every(isString)
     || !Array.isArray(obligation.targets) || !obligation.targets.every(isString)) return 'bad-input';
@@ -103,6 +106,8 @@ function hasShape(run) {
     && Array.isArray(run.args)
     && isListOf(run.inputs, ['path', 'identity'])
     && isListOf(run.outputs, ['path'])
+    && list(run.outputs).every((output) => ['directory', 'optional']
+      .every((key) => !Object.hasOwn(output, key) || typeof output[key] === 'boolean'))
     && isListOf(run.tools, ['name', 'digest'])
     && isObject(run.platform)
     && (!('cwd' in run) || isString(run.cwd))
@@ -188,6 +193,14 @@ function runProblem(description, check) {
   if ('env' in run) return 'env-not-allowed';
   const taken = new Set([...runInputs, ...check.inputs.keys()].map(asciiLower));
   if (outputs.some((output) => taken.has(asciiLower(output.path)))) return 'output-overwrites-input';
+  for (const output of outputs) {
+    if (output.directory !== true) continue;
+    const path = caselessKey(output.path);
+    if ([...runInputs, ...check.inputs.keys()].some((input) => {
+      const key = caselessKey(input);
+      return key === path || key.startsWith(path + '/');
+    })) return 'output-overwrites-input';
+  }
   if (inputs.some((input) => !check.inputs.has(input.path))) return 'input-not-in-key';
   if (inputs.some((input) => check.inputs.get(input.path) !== input.identity)) return 'identity-mismatch';
   if (!args.every((argument) => isString(argument) && !argument.includes('\u0000'))) return 'bad-arguments';

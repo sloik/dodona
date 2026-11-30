@@ -8,6 +8,7 @@ Exit status is 0 only if every check passed.
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import copy
 import errno
@@ -1824,6 +1825,19 @@ def gap_js_planted_defect_anchors_exist() -> None:
     check_planted_defect_anchors("kernel2")
 
 
+def gap_js_provider_cleanup_plant_targets_shutdown() -> None:
+    """The provider cleanup mutation must leave a provider child, not change reader cleanup."""
+    kernel = ROOT / "kernel2"
+    defects = json.loads((kernel / "defects.json").read_text(encoding="utf-8"))["defects"]
+    name = "check: a provider process is left running"
+    plants = [defect for defect in defects if defect["name"] == name and defect["file"] == "check.js"]
+    source = (kernel / "check.js").read_text(encoding="utf-8")
+    provider = source.partition("\nasync function runCheck(")[2]
+    if len(plants) != 1 or source.count(plants[0]["find"]) != 1 or plants[0]["find"] not in provider:
+        problems.append("the JavaScript provider cleanup mutation must target the provider shutdown")
+
+
+
 def gap_rust_planted_defect_anchors_exist() -> None:
     """Every listed Rust defect needs source text its runner can replace."""
     check_planted_defect_anchors("kernel")
@@ -2229,9 +2243,9 @@ def gap_native_evidence_schema_is_exercised() -> None:
             if set(stage0.get("required", [])) != fields | {"executor", "summary", "unpinned_tools"}:
                 problems.append("the stage-0 evidence schema must describe its distinct written fields")
     commands = {
-        '.venv-examples/bin/python tools/run_run_cases.py --record-schema-check --jobs 2 --kernel node kernel2/dodona-kernel2.js '
+        '.venv-examples/bin/python tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --record-schema-check --jobs 2 --kernel node kernel2/dodona-kernel2.js '
         '--status "${{ matrix.rust_kernel }} status" -- ${{ matrix.rust_kernel }} run',
-        '.venv-examples/bin/python tools/run_run_cases.py --record-schema-check --jobs 2 --kernel ${{ matrix.rust_kernel }} '
+        '.venv-examples/bin/python tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --record-schema-check --jobs 2 --kernel ${{ matrix.rust_kernel }} '
         '--status "node kernel2/dodona-kernel2.js status" -- node kernel2/dodona-kernel2.js run',
     }
     if commands - linux_schema_check_commands():
@@ -2322,6 +2336,74 @@ def gap_site_executor_keeps_system_root() -> None:
         problems.append("site executor child environment failed: " + result.stderr.strip())
 
 
+def gap_site_directory_outputs_are_exercised() -> None:
+    """The executor once discarded a directory that the run declared and produced."""
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    command = "cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader"
+    if command not in run_blocks(workflow).splitlines():
+        problems.append("checks.yml: missing platform test for the directory output reader")
+    tests = ROOT / ".github" / "site" / "test_local_executor.py"
+    methods = {node.name for node in ast.walk(ast.parse(tests.read_text(encoding="utf-8")))
+               if isinstance(node, ast.FunctionDef)}
+    for name in ("test_a_declared_directory_is_retained_with_its_complete_listing",
+                 "test_missing_required_directory_cancels_the_report",
+                 "test_reference_checks_the_retained_directory_before_interpretation"):
+        if name not in methods:
+            problems.append(f"site directory output check missing: {name}")
+    cases = json.loads((ROOT / "conformance/project/run-cases.json").read_text(encoding="utf-8"))["cases"]
+    names = {case["name"] for case in cases}
+    for name in ("a complete retained directory reaches the provider and changed bytes do not",
+                 "an absent optional directory is accepted but an absent required one is an error",
+                 "a directory output cannot contain a keyed input",
+                 "a caseless directory output cannot contain a keyed input",
+                 "a near-limit directory manifest reaches the provider",
+                 "an oversized directory manifest is refused without forwarding",
+                 "a valid retained directory is not forwarded without a reader",
+                 "a reader reply with an old id stops directory interpretation on that reader"):
+        if name not in names:
+            problems.append(f"project directory output case missing: {name}")
+
+
+def gap_directory_reader_fixture_uses_lf() -> None:
+    """The independent directory-reader fixture must send the same frames on a text-translating platform."""
+    fixture = ROOT / "conformance/project/fake_batch_executor.py"
+    case = {"outputs_by_input": {"m/b.txt": [{"entries": []}]}}
+    start = ('import runpy, sys; sys.stdout.reconfigure(newline="\\r\\n"); '
+             'sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")')
+    with tempfile.TemporaryDirectory() as directory:
+        plan = pathlib.Path(directory) / "reader.json"
+        plan.write_text(json.dumps(case), encoding="utf-8")
+        sent = b'{"type":"measure","id":1,"path":"out/retained"}\n'
+        try:
+            reply = subprocess.run([sys.executable, "-c", start, str(fixture), "--reader-with-old-id", str(plan)],
+                                   cwd=ROOT, input=sent, capture_output=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as err:
+            problems.append(f"directory reader fixture could not finish: {err}")
+            return
+    expected = [{"type": "ready"}, {"type": "measured", "id": 0, "entries": []}]
+    try:
+        received = [json.loads(line) for line in reply.stdout.splitlines()]
+    except ValueError:
+        received = None
+    if reply.returncode != 0 or reply.stderr or b"\r" in reply.stdout or not reply.stdout.endswith(b"\n") or received != expected:
+        problems.append("directory reader fixture must write complete LF-only byte frames even on translated stdout")
+
+
+def gap_provider_run_result_line_limit() -> None:
+    """The provider once received an oversized frame even though its report fit by itself."""
+    cases = json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]
+    by_ending = {case["run"]: case for case in cases}
+    near = by_ending.get("report-near-line-limit", {})
+    exact = by_ending.get("report-at-line-limit", {})
+    over = by_ending.get("report-over-line-limit", {})
+    if (near.get("outcome"), near.get("verdict"), near.get("runs")) != ("verdict", "passed", 1):
+        problems.append("host check is missing a passing near-limit run result")
+    if (exact.get("outcome"), exact.get("verdict"), exact.get("runs")) != ("verdict", "passed", 1):
+        problems.append("host check is missing a passing exact-limit run result")
+    if (over.get("outcome"), over.get("reason"), over.get("runs")) != ("refused", "too-long", 1):
+        problems.append("host check is missing a refused over-limit run result")
+
+
 def gap_provider_cases_match_the_provider() -> None:
     """A case naming a mode the provider does not have would silently test the well-behaved path."""
     cases = json.loads((ROOT / "conformance" / "provider" / "cases.json").read_text(encoding="utf-8"))["cases"]
@@ -2394,9 +2476,10 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_site_executor_keeps_system_root,
+               gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
-              gap_js_planted_defect_anchors_exist,
+              gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result,
               gap_site_driver_applies_case_timeouts,
@@ -2808,7 +2891,7 @@ class KitAdequacyTests(unittest.TestCase):
             return self.at_status(self.case_report(0, [], project=True), *results)
 
     def host_check_report(self, code, rejected, *, unfinished=0, **fields):
-        report = {"cases": 132, "judged": 129, "skipped": 3, "matched": 129 - len(rejected) - unfinished,
+        report = {"cases": 135, "judged": 132, "skipped": 3, "matched": 132 - len(rejected) - unfinished,
                   "unfinished": unfinished, "rejected": rejected, "all_matched": not rejected and not unfinished}
         report.update(fields)
         return self.result(code, "".join(f"MISMATCH {name}: detail\n" for name in rejected) + json.dumps(report) + "\n")
@@ -4434,7 +4517,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 132)
+        self.assertEqual(len(cases), 135)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.

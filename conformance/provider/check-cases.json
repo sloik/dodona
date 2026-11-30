@@ -746,6 +746,30 @@
     },
     {
       "mode": "well-behaved",
+      "run": "report-near-line-limit",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "A complete encoded provider frame just below the limit reaches its provider."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "report-at-line-limit",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "An exact-limit compact UTF-8 provider frame reaches the provider in every host."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "report-over-line-limit",
+      "outcome": "refused",
+      "reason": "too-long",
+      "runs": 1,
+      "why": "The report fits alone, but its encoded provider request exceeds the advertised limit and is never sent."
+    },
+    {
+      "mode": "well-behaved",
       "run": "report-with-a-fraction",
       "outcome": "verdict",
       "verdict": "error",

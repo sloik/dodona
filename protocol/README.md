@@ -45,6 +45,10 @@ Verifiers, builders and conformance checkers never start tools ([decision 0007](
 3. For `next`, the kernel submits the run to the configured executor, waits for it by handle, and sends the provider the exit status and the output files.
 4. Back to step 2.
 
+A directory result uses the held-root contract from [decision 0040](../decisions/0040-directory-output-reads-use-held-roots.md). For `check` and project `run`, `output_reader` supplies the exact backend command as an argument list. The host opens the retained-output root before it starts a provider and rejects an unmeasured directory.
+
+A complete run-result request must fit the byte limit announced in `hello`, excluding its terminating line feed. Hosts encode the frame as compact UTF-8 JSON. The host refuses an oversized frame as `too-long` before writing it.
+
 Every run in the loop is recorded in the evidence. A provider may add declared inputs only before the first run is submitted, because the evidence key is fixed at that point. Every later run in the same check may name only tools and inputs already in the key; anything else ends the check in `error`.
 
 A **run description** (see [messages.schema.json](messages.schema.json)) names: the program as an exact file inside a pinned tool tree, the argument list, the input files, the declared outputs, limits, the target platform, and the tool digests expected. The executor's final report names the platform and tool digests it actually ran; any difference is an `error`.
@@ -93,9 +97,15 @@ Validating a message against its schema is a first filter. The kernel also holds
 
 ## Tool trees
 
-A tool is pinned as a whole tree. How the digest of a tree is computed, and which trees have none, is in [tool-tree-digest.md](tool-tree-digest.md), with vectors. A check request may carry the listing of a tool tree, and a run may declare a directory as an output. The stage-0 host passes neither yet.
+A tool is pinned as a whole tree. How the digest of a tree is computed, and which trees have none, is in [tool-tree-digest.md](tool-tree-digest.md), with vectors. A check request may carry the listing of a tool tree. The stage-0 host's tool descriptors currently carry the digest alone.
 
 A draft lock entry lists one pin for each exact platform it covers. The offline fixtures check the full platform object, including whether `libc` or `emulated_on` is present. [Draft lock schema](lock.schema.json).
+
+### Directory outputs
+
+A run can declare `"directory": true` on an output rooted at its relative `path` in the staged run. A report for it gives the declared path, the workspace-relative `stored` location, `directory: true`, the complete `entries` list and its `identity`. Entries give their path relative to that directory. An entry of kind `file` also gives the identity of its bytes. Kind `directory` names a subdirectory, including an empty one. A directory with no entries has an empty listing. The identity is the canonical identity of `{"directory": 1, "entries": LIST}` with entries sorted by the canonical path order. The portable path check and collision rule apply. Links and other file kinds have no directory-output identity.
+
+An optional directory may be absent. A missing required directory, changed tree, duplicate directory result or result for an undeclared directory is a run error. The host measures the stored tree before forwarding it to the provider. The local executor retains the fully measured tree in its output area.
 
 ## The ledger
 
