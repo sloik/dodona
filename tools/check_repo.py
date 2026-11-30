@@ -2325,6 +2325,10 @@ def gap_site_executor_keeps_system_root() -> None:
 
 def gap_site_directory_outputs_are_exercised() -> None:
     """The executor once discarded a directory that the run declared and produced."""
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    command = "cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader"
+    if command not in run_blocks(workflow).splitlines():
+        problems.append("checks.yml: missing platform test for the directory output reader")
     tests = ROOT / ".github" / "site" / "test_local_executor.py"
     methods = {node.name for node in ast.walk(ast.parse(tests.read_text(encoding="utf-8")))
                if isinstance(node, ast.FunctionDef)}

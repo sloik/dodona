@@ -44,6 +44,15 @@ JSON from a provider or an executor is read by `jsonread.rs`, without recursion,
 
 The host's own input, the manifest, the numbered rules for a run and the rules for a final are pure functions in `host.rs` (`read_input`, `manifest`, `run_fault`, `final_verdict`), each rule on its own line in the contract's order. The executor is started in `root` as the root of a process tree of its own, ended when it returns, and waited for the run's `wall_ms` and a minute more, at most 24 hours; its report is its first line, ended by a line feed alone. After `shutdown` a provider has a second to exit and is then ended, its answer standing. On Windows a process that cannot be put in a job of its own, or let run once it is in it, is ended and the command fails: nothing runs unconfined. Where the contract leaves a choice: a check reads lines of at most 1 MiB; a manifest that declares no strength for `obligation.check` has no ceiling, so any `passed` or `failed` is above it; a check whose input is not JSON at all is refused as `bad-input`, like one that is JSON but not an object.
 
+
+### Directory output backend
+
+The site can build the separate native output reader with `cargo build --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader`. The seed crate keeps its standard-library-only build. The reader opens the source root from its working directory. With `retain DIRECTORY` it also opens a fresh destination before emitting `{"type":"ready"}`. The site waits for that message before launching a tool that can write under the source root.
+
+Each request is one JSON line with `type` set to `measure`, a relative `path`, and an optional boolean `optional`. Replies are `measured` with ordered entry paths, kinds and file identities, `absent` for an optional missing directory, or `error`. In retention mode the reader exits after one request. The caller publishes the destination only after a complete success. The backend enforces a 4 KiB input frame, 16,384 entries and 64 MiB of file content per tree. The host still checks the portable manifest and the complete provider frame separately.
+
+The reader's tests exercise the held-directory boundary and the child process handshake. Integration into the host and executor is tracked by [decision 0040](../decisions/0040-directory-output-reads-use-held-roots.md).
+
 ## A project's status
 
 The native report uses the policy hard-gate floor at each root. Every child needs one hard gate in its own subtree. The report includes the root, counts and floor behind a child's verdict. A failed hard check in a required subtree fails the project. An undefined descendant leaves a project doubt. [Tree floor decision](../decisions/0030-the-hard-gate-floor-is-counted-over-the-tree.md).
