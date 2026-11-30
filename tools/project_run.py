@@ -52,6 +52,8 @@ def check_run_input(asked) -> None:
     executor = asked.get("executor")
     if not ps.command_ok(executor):
         raise Stop("bad-input", "executor must be a non-empty list of strings, none holding a NUL")
+    if "output_reader" in asked and not ps.command_ok(asked["output_reader"]):
+        raise Stop("bad-input", "output_reader must be a non-empty list of strings, none holding a NUL")
     if "batch_wait_floor_ms" in asked:
         floor = asked["batch_wait_floor_ms"]
         if type(floor) is not int or not 1 <= floor <= 86_400_000:
@@ -202,15 +204,25 @@ def run(asked) -> dict:
     check_run_input(asked)
     ps.ENUMERATED.clear()
     ps.KEEP_OPEN = {}
+    reader = None
     try:
-        return run_with_sessions(asked)
+        if isinstance(asked, dict) and "output_reader" in asked and isinstance(asked.get("root"), str):
+            try:
+                reader = host.DirectoryReader(asked["output_reader"], pathlib.Path(asked["root"]))
+            except (OSError, host.Refused) as err:
+                raise Stop("output-reader-not-ready", "the configured backend did not open the project root") from err
+        return run_with_sessions(asked, reader)
     finally:
-        for sess in ps.KEEP_OPEN.values():
-            sess.close()
-        ps.KEEP_OPEN = None
+        try:
+            for sess in ps.KEEP_OPEN.values():
+                sess.close()
+        finally:
+            ps.KEEP_OPEN = None
+            if reader is not None:
+                reader.close()
 
 
-def run_with_sessions(asked) -> dict:
+def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
     out = ps.run(asked)  # steps 1 to 9, and the status command's view; step 5's checking sessions stay open
     root, site = pathlib.Path(asked["root"]), asked["site"]
     judged = out["judged"]
@@ -235,7 +247,7 @@ def run_with_sessions(asked) -> dict:
         item = {k: v for k, v in ps.ENUMERATED[name]["item"].items() if k != "inputs"}
         uses = {t.get("name") for t in sess.manifest.get("tools", []) if isinstance(t, dict)}  # the tools it says it uses
         gen = host.check_steps(sess, dict(item, binding=binding["name"]), ps.ENUMERATED[name]["inputs"],
-                               [dict(t) for t in site["tools"] if t["name"] in uses], site["platform"], root)
+                               [dict(t) for t in site["tools"] if t["name"] in uses], site["platform"], root, reader=reader)
         advance(name, lambda gen=gen: next(gen), steps, waiting, finals, gen)
     # Step 12: batches until no check waits for a run.
     while waiting:

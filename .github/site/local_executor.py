@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack, contextmanager
 from typing import NamedTuple
 
 ROOT = pathlib.Path.cwd()
@@ -78,33 +79,48 @@ def measure(program: str) -> Runtime | None:
     return Runtime(str(executable), digest, version, platform)
 
 
-def retain_directories(outputs: list[dict], work: pathlib.Path, kept: pathlib.Path, name: str) -> list[dict]:
+@contextmanager
+def retain_directories(outputs: list[dict], work: pathlib.Path, kept: pathlib.Path, name: str,
+                       command: list[str] | None):
     wanted = [output for output in outputs if output.get("directory") is True]
     if not wanted:
-        return []
+        yield lambda: []
+        return
+    if not command:
+        raise host.Refused("output-reader-not-configured")
     destination = pathlib.Path(tempfile.mkdtemp(prefix=f"{name}-outputs-", dir=kept))
-    reports = []
+    reports: list[dict] = []
+    published = False
     try:
-        for output in wanted:
-            rel = output["path"]
-            measured = host.measure_output_directory(work, rel, optional=output.get("optional") is True)
-            if measured is None:
-                continue
-            stored = destination / f"d{len(reports) + 1}"
-            shutil.copytree(work / rel, stored, symlinks=True)
-            if host.measure_output_directory(destination, stored.name) != measured:
-                raise host.Refused("changed-output-directory")
-            reports.append({"path": rel, "stored": stored.relative_to(ROOT).as_posix(), "directory": True, **measured})
-    except (host.Refused, OSError):
-        shutil.rmtree(destination, ignore_errors=True)
-        raise
-    if not reports:
-        destination.rmdir()
-    return reports
+        with ExitStack() as stack:
+            prepared = []
+            for i, output in enumerate(wanted, 1):
+                stored = destination / f"d{i}"
+                stored.mkdir()
+                reader = stack.enter_context(host.DirectoryReader(command, work, retain=stored.absolute()))
+                prepared.append((output, stored, reader))
+
+            def capture():
+                for output, stored, reader in prepared:
+                    relative = output["path"]
+                    measured = reader.measure(relative, optional=output.get("optional") is True)
+                    if measured is None:
+                        stored.rmdir()
+                        continue
+                    reports.append({"path": relative, "stored": stored.relative_to(ROOT).as_posix(),
+                                    "directory": True, **measured})
+                return reports
+
+            yield capture
+        published = bool(reports)
+    finally:
+        if not published:
+            shutil.rmtree(destination)
 
 
 def main() -> int:
     site = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+    reader = [str(pathlib.Path(sys.argv[2]).absolute())] if len(sys.argv) > 2 else None
     batch = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     pinned = {pin["name"]: pin for pin in site["pins"]}
     here = {name: runtime for name, program in site["programs"].items() if (runtime := measure(program))}
@@ -159,22 +175,23 @@ def main() -> int:
                     wall = (run.get("limits") or {}).get("wall_ms")
                     argv = [runtime.executable, *run.get("args", [])]
                     try:
-                        done = subprocess.run(argv, cwd=work / run.get("cwd", "."), capture_output=True,
-                                              timeout=wall / 1000 if isinstance(wall, int) and wall > 0 else None,
-                                              env=child_environment())
-                        captured.write_bytes(done.stdout + done.stderr)
-                    except subprocess.TimeoutExpired as err:
-                        captured.write_bytes((err.stdout or b"") + (err.stderr or b""))
-                        report["end"] = "timed-out"
-                    except OSError:
-                        report["end"] = "unavailable"
-                    else:
-                        try:
-                            outputs = retain_directories(run.get("outputs", []), work, kept, name)
-                        except (host.Refused, OSError):
-                            report["end"] = "cancelled"
-                        else:
+                        with retain_directories(run.get("outputs", []), work, kept, name, reader) as capture:
+                            try:
+                                done = subprocess.run(argv, cwd=work / run.get("cwd", "."), capture_output=True,
+                                                      timeout=wall / 1000 if isinstance(wall, int) and wall > 0 else None,
+                                                      env=child_environment())
+                                captured.write_bytes(done.stdout + done.stderr)
+                            except subprocess.TimeoutExpired as err:
+                                captured.write_bytes((err.stdout or b"") + (err.stderr or b""))
+                                report["end"] = "timed-out"
+                            except OSError:
+                                report["end"] = "unavailable"
+                            else:
+                                outputs = capture()
+                        if "end" not in report:
                             report.update(end="exited", exit_status=done.returncode, outputs=outputs)
+                    except (host.Refused, OSError):
+                        report["end"] = "cancelled"
         report["captured_output"] = {"path": captured.relative_to(ROOT).as_posix(), "identity": identity(captured)}
         reports.append({"run_key": key, "report": report})
     sys.stdout.buffer.write(json.dumps({"ended": True, "reports": reports}).encode("utf-8") + b"\n")

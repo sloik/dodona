@@ -20,7 +20,7 @@ The local executor measures the runtime's Node version, operating system and arc
 
 The child environment contains a limited set of runtime variables, including the Windows system root under the upper-case key Python uses. The executor tests also check that ambient Node options are excluded and include the captured test output when a pass or timeout is missing.
 
-The local executor retains each declared output directory under a short path in its output area. It measures the complete tree before and after copying, including empty subdirectories. Missing optional directories are omitted. Missing required directories or a changed copy cancel the report, and the captured test output remains available.
+For a directory-producing run, pass the built native output reader as the local executor's argument after its site configuration. The site fixture uses the binary built by the repository matrix. Before starting the tool, the reader opens the run's source root and each fresh retention destination. After the tool exits it copies through those held roots and hashes exactly the retained stream, including entries for empty subdirectories. Missing optional directories are omitted. Missing required directories, a failed backend or invalid output cancel the report. An unavailable backend prevents starting a run that declares a directory. The reference host opens a separate reader on the project before the execution and checks the retained bytes before forwarding the report.
 
 Executor reports use the measured digest for a fixed pin and the site's floor key when the measured version meets that floor. The fake-queue tests check that a mismatched request cannot change either reported key.
 

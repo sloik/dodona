@@ -39,12 +39,13 @@ import hashlib
 import json
 import os
 import pathlib
+import queue
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 
 # An integer of any length is read whole, so that a long one is not-an-integer, never refused as malformed.
@@ -333,55 +334,99 @@ def rehash(item: dict, root: pathlib.Path) -> None:
         raise Refused("identity-mismatch")
 
 
-def measure_output_directory(root: pathlib.Path, relative: str, *, optional: bool = False) -> dict | None:
-    """Measure a complete directory, including empty subdirectories."""
-    if not isinstance(relative, str) or pathcheck.check(relative.encode("utf-8", errors="surrogatepass")) is not None:
-        raise Refused("bad-output-directory")
-    directory = root
-    try:
-        for part in relative.split("/"):
-            directory /= part
-            info = directory.lstat()
-            if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                raise Refused("bad-output-directory")
-    except FileNotFoundError as err:
-        if optional:
+class DirectoryReader:
+    """The configured backend holds its roots from readiness until the caller closes it."""
+
+    def __init__(self, command: list[str], root: pathlib.Path, *, retain: pathlib.Path | None = None):
+        argv = command if retain is None else [*command, "retain", str(retain)]
+        self.tree = provider_host.Tree(argv, cwd=root)
+        self.lines: queue.Queue = queue.Queue()
+        self.log = {"bytes": 0, "kept": b"", "truncated": False}
+        self.retain = retain is not None
+        self.reading = threading.Thread(target=provider_host.read_lines,
+                                        args=(self.tree.proc.stdout, 8 << 20, self.lines), daemon=True)
+        self.logging = threading.Thread(target=provider_host.drain,
+                                        args=(self.tree.proc.stderr, 4096, self.log), daemon=True)
+        self.reading.start()
+        self.logging.start()
+        try:
+            if self.receive() != {"type": "ready"}:
+                raise Refused("output-reader-not-ready")
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        self.tree.end()
+        self.reading.join(timeout=1)
+        self.logging.join(timeout=1)
+        for stream in (self.tree.proc.stdin, self.tree.proc.stdout, self.tree.proc.stderr):
+            stream.close()
+
+    def receive(self):
+        try:
+            kind, raw = self.lines.get(timeout=30)
+        except queue.Empty as err:
+            raise Refused("output-reader-deadline") from err
+        if kind != "line" or raw.startswith(b"\xef\xbb\xbf") or raw.endswith(b"\r"):
+            raise Refused("bad-output-reader-reply")
+        try:
+            return strict_load(raw)
+        except Refused as err:
+            raise Refused("bad-output-reader-reply") from err
+
+    def measure(self, path: str, *, optional: bool = False) -> dict | None:
+        if not isinstance(path, str) or pathcheck.check(path.encode("utf-8", errors="surrogatepass")) is not None:
+            raise Refused("bad-output-directory")
+        line = json.dumps({"type": "measure", "path": path, "optional": optional}, ensure_ascii=False).encode("utf-8") + b"\n"
+        try:
+            self.tree.proc.stdin.write(line)
+            self.tree.proc.stdin.flush()
+        except (OSError, ValueError) as err:
+            raise Refused("output-reader-closed") from err
+        answer = self.receive()
+        if self.retain:
+            try:
+                if self.tree.proc.wait(timeout=5) != 0:
+                    raise Refused("output-reader-failed")
+            except subprocess.TimeoutExpired as err:
+                raise Refused("output-reader-deadline") from err
+        if optional and answer == {"type": "absent"}:
             return None
-        raise Refused("missing-output-directory") from err
-    except OSError as err:
-        raise Refused("bad-output-directory") from err
-
-    entries = {}
-    pending = [directory]
-    try:
-        while pending:
-            for child in pending.pop().iterdir():
-                path = child.relative_to(directory).as_posix()
-                info = child.lstat()
-                if (pathcheck.check(path.encode("utf-8", errors="surrogatepass")) is not None
-                        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        if not isinstance(answer, dict) or set(answer) != {"type", "entries"} or answer["type"] != "measured":
+            raise Refused("bad-output-directory")
+        entries = answer["entries"]
+        if not isinstance(entries, list):
+            raise Refused("bad-output-directory")
+        paths = []
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                raise Refused("bad-output-directory")
+            relative = entry["path"]
+            if pathcheck.check(relative.encode("utf-8", errors="surrogatepass")) is not None:
+                raise Refused("bad-output-directory")
+            if entry.get("kind") == "file":
+                if (set(entry) != {"path", "kind", "identity"} or not isinstance(entry["identity"], str)
+                        or re.fullmatch(r"sha256:[0-9a-f]{64}", entry["identity"]) is None):
                     raise Refused("bad-output-directory")
-                if stat.S_ISDIR(info.st_mode):
-                    entries[path] = {"path": path, "kind": "directory"}
-                    pending.append(child)
-                elif stat.S_ISREG(info.st_mode):
-                    with child.open("rb") as stream:
-                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                    entries[path] = {"path": path, "kind": "file", "identity": "sha256:" + digest}
-                else:
-                    raise Refused("bad-output-directory")
-    except OSError as err:
-        raise Refused("bad-output-directory") from err
-    if pathcheck.collisions(list(entries)):
-        raise Refused("bad-output-directory")
-    ordered = [entries[path] for path in canonical.sort_set(list(entries))]
-    return {"entries": ordered, "identity": canonical.identity({"directory": 1, "entries": ordered})}
+            elif entry.get("kind") != "directory" or set(entry) != {"path", "kind"}:
+                raise Refused("bad-output-directory")
+            paths.append(relative)
+        if len(set(paths)) != len(paths) or paths != canonical.sort_set(paths) or pathcheck.collisions(paths):
+            raise Refused("bad-output-directory")
+        return {"entries": entries, "identity": canonical.identity({"directory": 1, "entries": entries})}
 
 
-def check_output_directories(run: dict, report: dict, root: pathlib.Path) -> None:
+def check_output_directories(run: dict, report: dict, reader: DirectoryReader | None) -> None:
     declared = [item for item in run.get("outputs", []) if item.get("directory") is True]
     expected = {item["path"]: item.get("optional") is True for item in declared}
-    if len(expected) != len(declared):
+    if len(expected) != len(declared) or (expected and reader is None):
         raise Refused("run-output-mismatch")
     outputs = report.get("outputs", [])
     if not isinstance(outputs, list):
@@ -403,7 +448,7 @@ def check_output_directories(run: dict, report: dict, root: pathlib.Path) -> Non
             continue
         if not named or path in checked or set(item) != {"path", "stored", "identity", "directory", "entries"}:
             raise Refused("run-output-mismatch")
-        if measure_output_directory(root, item["stored"]) != {"entries": item["entries"], "identity": item["identity"]}:
+        if reader is None or reader.measure(item["stored"]) != {"entries": item["entries"], "identity": item["identity"]}:
             raise Refused("run-output-mismatch")
         checked.add(path)
     if any(not optional and path not in checked for path, optional in expected.items()):
@@ -501,7 +546,8 @@ def check_final(final: dict, manifest: dict, capability: str, runs_done: int, ro
             raise Refused("strength-class-mismatch")  # a test is not a proof, whatever its rank
 
 
-def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], platform: dict, root: pathlib.Path = ROOT):
+def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], platform: dict,
+                root: pathlib.Path = ROOT, *, reader: DirectoryReader | None = None):
     """Take one obligation through start, runs and final, one run at a time: a generator that yields
     `(number, description, run_key)` for each run it needs and is sent the executor's report for it, and returns
     `{"final", "runs", "run_keys"}` (with `"unavailable": True` when the executor said so). Refused as the host
@@ -544,16 +590,17 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
         if report.get("platform") != body["next"].get("platform") or ran_tools != asked_tools:
             return {"final": {"verdict": "error", "reason": "run-report-mismatch"}, "runs": runs, "run_keys": keys}
         try:
-            check_output_directories(body["next"], report, root)
+            check_output_directories(body["next"], report, reader)
         except Refused:
             return {"final": {"verdict": "error", "reason": "run-output-mismatch"}, "runs": runs, "run_keys": keys}
         body = session.ask("obligation.check", {"op": "run.result", "check": check_id, "run": runs, "report": report})
 
 
-def drive_check(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], report_for, root: pathlib.Path = ROOT) -> dict:
+def drive_check(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], report_for,
+                root: pathlib.Path = ROOT, *, reader: DirectoryReader | None = None) -> dict:
     """Take one obligation through start, runs and final. `report_for(run_number, description)` returns
     the executor's report for a run, or None if there is none yet, in which case the description is returned."""
-    steps = check_steps(session, obligation, inputs, tools, PLATFORM, root)
+    steps = check_steps(session, obligation, inputs, tools, PLATFORM, root, reader=reader)
     try:
         number, description, key = next(steps)
         while True:
@@ -1050,6 +1097,9 @@ def check(args) -> int:
               and isinstance(asked.get("tools"), list)
               and all(isinstance(t, dict) and isinstance(t.get("name"), str) and isinstance(t.get("digest"), str) for t in asked["tools"])
               and isinstance(asked.get("platform"), dict) and type(asked.get("deadline_ms")) is int and asked["deadline_ms"] > 0)
+    command = asked.get("output_reader")
+    if "output_reader" in asked and (not strings(command) or not command or any("\x00" in word for word in command)):
+        shaped = False
     if not shaped:
         print(json.dumps({"outcome": "refused", "reason": "bad-input"}))  # before the provider is started
         return 0
@@ -1061,16 +1111,26 @@ def check(args) -> int:
         print(json.dumps({"outcome": "refused", "reason": "unknown-file"}))  # before the provider is started
         return 0
     session = None
+    reader = None
     try:
+        if command is not None:
+            try:
+                reader = DirectoryReader(command, root)
+            except OSError as err:
+                raise Refused("output-reader-not-ready") from err
         session = Session(asked["provider"], root, [], deadline_ms=asked.get("deadline_ms", 60000))
-        driven = drive_check(session, asked["obligation"], asked["inputs"], asked["tools"], report_for, root)
+        driven = drive_check(session, asked["obligation"], asked["inputs"], asked["tools"], report_for, root, reader=reader)
         verdict = "unavailable" if driven.get("unavailable") else driven["final"]["verdict"]
         answer = {"outcome": "verdict", "verdict": verdict}
     except Refused as err:
         answer = {"outcome": "refused", "reason": str(err)}
     finally:
-        if session is not None:
-            session.close()
+        try:
+            if session is not None:
+                session.close()
+        finally:
+            if reader is not None:
+                reader.close()
     print(json.dumps(answer))
     return 0
 
