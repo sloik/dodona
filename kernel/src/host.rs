@@ -152,6 +152,14 @@ fn tool_file_passes(file: &str) -> bool {
         })
 }
 
+/// Output entries for semantic checks. Rule 2 separately requires a list.
+fn run_outputs(run: &Value) -> &[Value] {
+    match run.opt("outputs") {
+        Some(Value::Array(outputs)) => outputs,
+        _ => &[],
+    }
+}
+
 /// Rule 2: whether a run description has its shape. `env` is left to rule 7.
 pub fn described(run: &Value) -> bool {
     let program = run.opt("program");
@@ -165,7 +173,7 @@ pub fn described(run: &Value) -> bool {
         && matches!(run.opt("args"), Some(Value::Array(_)))
         && objects_with(run.opt("inputs"), &["path", "identity"])
         && objects_with(run.opt("outputs"), &["path"])
-        && run.get("outputs").array().iter().all(|output| {
+        && run_outputs(run).iter().all(|output| {
             ["directory", "optional"]
                 .iter()
                 .all(|key| output.opt(key).is_none_or(|v| matches!(v, Value::Bool(_))))
@@ -259,7 +267,7 @@ pub fn run_fault(g: &Given, runs: usize, run: &Value) -> Option<&'static str> {
     if outputs.iter().any(over) {
         return Some("output-overwrites-input");
     }
-    for output in run.get("outputs").array() {
+    for output in run_outputs(run) {
         if !matches!(output.opt("directory"), Some(Value::Bool(true))) {
             continue;
         }
