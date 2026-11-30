@@ -2351,6 +2351,31 @@ def gap_site_directory_outputs_are_exercised() -> None:
             problems.append(f"project directory output case missing: {name}")
 
 
+def gap_directory_reader_fixture_uses_lf() -> None:
+    """The independent directory-reader fixture must send the same frames on a text-translating platform."""
+    fixture = ROOT / "conformance/project/fake_batch_executor.py"
+    case = {"outputs_by_input": {"m/b.txt": [{"entries": []}]}}
+    start = ('import runpy, sys; sys.stdout.reconfigure(newline="\\r\\n"); '
+             'sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")')
+    with tempfile.TemporaryDirectory() as directory:
+        plan = pathlib.Path(directory) / "reader.json"
+        plan.write_text(json.dumps(case), encoding="utf-8")
+        sent = b'{"type":"measure","id":1,"path":"out/retained"}\n'
+        try:
+            reply = subprocess.run([sys.executable, "-c", start, str(fixture), "--reader-with-old-id", str(plan)],
+                                   cwd=ROOT, input=sent, capture_output=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as err:
+            problems.append(f"directory reader fixture could not finish: {err}")
+            return
+    expected = [{"type": "ready"}, {"type": "measured", "id": 0, "entries": []}]
+    try:
+        received = [json.loads(line) for line in reply.stdout.splitlines()]
+    except ValueError:
+        received = None
+    if reply.returncode != 0 or reply.stderr or b"\r" in reply.stdout or not reply.stdout.endswith(b"\n") or received != expected:
+        problems.append("directory reader fixture must write complete LF-only byte frames even on translated stdout")
+
+
 def gap_provider_run_result_line_limit() -> None:
     """The provider once received an oversized frame even though its report fit by itself."""
     cases = json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]
@@ -2438,7 +2463,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_site_executor_keeps_system_root,
-               gap_site_directory_outputs_are_exercised, gap_provider_run_result_line_limit,
+               gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist,

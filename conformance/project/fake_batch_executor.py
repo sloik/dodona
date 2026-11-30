@@ -20,11 +20,15 @@ import sys
 def scripted_reader(script: dict) -> int:
     """The reply from an older request must never stand in for the next measurement."""
     entries = script["outputs_by_input"]["m/b.txt"][0]["entries"]
-    print(json.dumps({"type": "ready"}), flush=True)
+    def reply(message):
+        sys.stdout.buffer.write(json.dumps(message).encode("utf-8") + b"\n")
+        sys.stdout.buffer.flush()
+
+    reply({"type": "ready"})
     for number, line in enumerate(sys.stdin, 1):
         request = json.loads(line)
         ident = request["id"] if number > 1 else request["id"] - 1
-        print(json.dumps({"type": "measured", "id": ident, "entries": entries}), flush=True)
+        reply({"type": "measured", "id": ident, "entries": entries})
     return 0
 
 
