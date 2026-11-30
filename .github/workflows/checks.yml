@@ -199,7 +199,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Plant the Rust defects assigned to this shard
-        run: python3 -u tools/kit_adequacy.py --shard ${{ strategy.job-index }} ${{ strategy.job-total }}
+        env:
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+        run: python3 -u tools/kit_adequacy.py --shard "$SHARD_INDEX" "$SHARD_TOTAL"
 
   planted-defects-rust:
     name: planted defects (first kernel)
@@ -229,7 +232,10 @@ jobs:
       - name: Build the first kernel for the second kernel's status judge
         run: cargo build --release --locked --manifest-path kernel/Cargo.toml
       - name: Plant the JavaScript defects assigned to this shard
-        run: node kernel2/plant.js --shard ${{ strategy.job-index }} ${{ strategy.job-total }}
+        env:
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+        run: node kernel2/plant.js --shard "$SHARD_INDEX" "$SHARD_TOTAL"
 
   planted-defects-js:
     name: planted defects (second kernel)
