@@ -1,6 +1,5 @@
 use crate::json::{self, Value};
 use std::cmp::Ordering;
-use std::io::{self, Read};
 
 pub fn answer(input: &[u8]) -> Value {
     match json::parse(input) {
@@ -31,62 +30,9 @@ pub fn unhex(s: &str) -> Option<Vec<u8>> {
         .collect()
 }
 pub fn sha256(input: &[u8]) -> String {
-    hex_digest(digest(input))
+    digest(input).iter().map(|b| format!("{b:02x}")).collect()
 }
-
-/// The SHA-256 of a stream, with memory independent of its length.
-pub fn sha256_reader(input: impl Read) -> io::Result<String> {
-    digest_reader(input).map(hex_digest)
-}
-
-fn hex_digest(bytes: [u8; 32]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 pub fn digest(input: &[u8]) -> [u8; 32] {
-    digest_reader(input).expect("reading a byte slice cannot fail")
-}
-
-fn digest_reader(mut input: impl Read) -> io::Result<[u8; 32]> {
-    let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-        0x5be0cd19,
-    ];
-    let mut pending = [0u8; 8192];
-    let mut used = 0;
-    let mut len = 0u64;
-    loop {
-        let read = match input.read(&mut pending[used..]) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(err) => return Err(err),
-        };
-        len = len.wrapping_add(read as u64);
-        used += read;
-        let (blocks, tail) = pending[..used].as_chunks::<64>();
-        for block in blocks {
-            compress(&mut h, block);
-        }
-        let remaining = tail.len();
-        pending.copy_within(used - remaining..used, 0);
-        used = remaining;
-    }
-    let padded = if used < 56 { 64 } else { 128 };
-    pending[used..padded].fill(0);
-    pending[used] = 0x80;
-    pending[padded - 8..padded].copy_from_slice(&len.wrapping_mul(8).to_be_bytes());
-    for block in pending[..padded].as_chunks::<64>().0 {
-        compress(&mut h, block);
-    }
-    let mut out = [0u8; 32];
-    for (i, v) in h.iter().enumerate() {
-        out[i * 4..i * 4 + 4].copy_from_slice(&v.to_be_bytes());
-    }
-    Ok(out)
-}
-
-fn compress(h: &mut [u32; 8], chunk: &[u8; 64]) {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
         0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
@@ -99,41 +45,59 @@ fn compress(h: &mut [u32; 8], chunk: &[u8; 64]) {
         0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
         0xc67178f2,
     ];
-    let mut w = [0u32; 64];
-    for (i, &part) in chunk.as_chunks::<4>().0.iter().enumerate() {
-        w[i] = u32::from_be_bytes(part)
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let mut data = input.to_vec();
+    let bits = (data.len() as u64).wrapping_mul(8);
+    data.push(0x80);
+    while data.len() % 64 != 56 {
+        data.push(0)
     }
-    for i in 16..64 {
-        let a = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-        let b = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-        w[i] = w[i - 16]
-            .wrapping_add(a)
-            .wrapping_add(w[i - 7])
-            .wrapping_add(b);
+    data.extend(bits.to_be_bytes());
+    for chunk in data.as_chunks::<64>().0 {
+        let mut w = [0u32; 64];
+        for (i, &part) in chunk.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(part)
+        }
+        for i in 16..64 {
+            let a = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let b = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(a)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(b);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut z] = h;
+        for i in 0..64 {
+            let s = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ (!e & g);
+            let t = z
+                .wrapping_add(s)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            z = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t);
+            d = c;
+            c = b;
+            b = a;
+            a = t.wrapping_add(s0).wrapping_add(maj);
+        }
+        for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, z]) {
+            *x = x.wrapping_add(y)
+        }
     }
-    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut z] = *h;
-    for i in 0..64 {
-        let s = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-        let ch = (e & f) ^ (!e & g);
-        let t = z
-            .wrapping_add(s)
-            .wrapping_add(ch)
-            .wrapping_add(K[i])
-            .wrapping_add(w[i]);
-        let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-        let maj = (a & b) ^ (a & c) ^ (b & c);
-        z = g;
-        g = f;
-        f = e;
-        e = d.wrapping_add(t);
-        d = c;
-        c = b;
-        b = a;
-        a = t.wrapping_add(s0).wrapping_add(maj);
+    let mut out = [0u8; 32];
+    for (i, v) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&v.to_be_bytes());
     }
-    for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, z]) {
-        *x = x.wrapping_add(y)
-    }
+    out
 }
 #[cfg(test)]
 mod tests {
@@ -148,22 +112,6 @@ mod tests {
             sha256(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-    }
-    #[test]
-    fn streamed_hash_survives_short_reads_and_two_padding_blocks() {
-        struct ShortReads<R>(R);
-
-        impl<R: Read> Read for ShortReads<R> {
-            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-                let count = out.len().min(17);
-                self.0.read(&mut out[..count])
-            }
-        }
-
-        let bytes = vec![b'a'; 10040];
-        let expected = "5b14bd644599435cebd765ced87f4b35b434ed657f4af39dbfde2d5daadfa0e4";
-        assert_eq!(sha256(&bytes), expected);
-        assert_eq!(sha256_reader(ShortReads(&bytes[..])).unwrap(), expected);
     }
 }
 

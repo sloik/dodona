@@ -14,7 +14,7 @@ const { compareUnits } = require('./canonical');
 const { identityOf } = require('./identity');
 const rules = require('./host-rules');
 const {
-  answerProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, readReport,
+  answerProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport,
 } = require('./check');
 const processes = require('./processes');
 const crypto = require('node:crypto');
@@ -120,6 +120,10 @@ function checkRunInput(asked) {
   // A command none of whose words holds a NUL, which no program's arguments can carry.
   if (!Array.isArray(executor) || executor.length === 0 || !executor.every((word) => isString(word) && !word.includes('\u0000'))) {
     refuse('executor is not a non-empty list of strings without NUL');
+  }
+  if (Object.hasOwn(asked, 'output_reader') && (!Array.isArray(asked.output_reader) || asked.output_reader.length === 0
+    || !asked.output_reader.every((word) => isString(word) && !word.includes('\u0000')))) {
+    refuse('output_reader is not a non-empty list of strings without NUL');
   }
   if (Object.hasOwn(asked, 'batch_wait_floor_ms')) {
     const floor = asked.batch_wait_floor_ms;
@@ -439,7 +443,7 @@ async function executeBatch(executor, root, batch, waitMs, { start = processes.s
 // next batch. Returns, in the order of the plan, each check's end: `{binding, name,
 // outcome}` with `outcome` a verdict or `refused`, and for a provider's final its
 // `strength` as given. A session that breaks refuses the whole run (a Stop is thrown).
-async function checkAll(sessions, plan, root, execute, floorMs = 0) {
+async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = null) {
   const open = [];
   for (const planned of plan.check) {
     const { check, step } = await startCheck(sessions, planned, root);
@@ -458,7 +462,7 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0) {
     const given = batchReports(runs, await execute({ runs }, batchWait(runs, floorMs)));
     for (let at = 0; at < waiting.length; at += 1) {
       const record = waiting[at];
-      const ending = given[at].verdict !== undefined ? { verdict: given[at].verdict } : reportEnding(given[at].report, record.step.run, root);
+      const ending = given[at].verdict !== undefined ? { verdict: given[at].verdict } : await reportEnding(given[at].report, record.step.run, reader);
       if (ending !== null) {
         record.end = { outcome: ending.verdict };
         continue;
@@ -602,20 +606,30 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
   const run = execute || ((batch, wait) => executeBatch(asked.executor, asked.root, batch, wait));
   const transcript = Object.hasOwn(asked ?? {}, 'transcript') ? [] : null;
   const record = transcript === null ? null : (to, message) => transcript.push({ to, message });
-  const { snapshot, plan, sessions } = await planStage(asked, record);
-  let outcomes;
-  try {
-    const ends = await checkAll(sessions, plan, asked.root, run, asked.batch_wait_floor_ms);
-    outcomes = recordVerdicts(asked, sessions, snapshot, ends, { waitMs, io, release });
-  } catch (failure) {
-    const refusal = await afterClosing(failure, sessions);
-    throw refusal;
+  let reader = null;
+  if (Object.hasOwn(asked ?? {}, 'output_reader')) {
+    preflight(asked);
+    reader = await openOutputReader(asked.output_reader, asked.root);
+    if (reader === null) throw new Stop('output-reader-not-ready', 'the configured backend did not open the project root');
   }
-  await closeSessions(sessions);
-  const counts = countsOf(plan, outcomes);
-  const output = { ...reportOf(asked, rereadOf(asked, snapshot)), counts };
-  if (transcript !== null) writeTranscript(asked.root, asked.transcript, transcript);
-  return output;
+  try {
+    const { snapshot, plan, sessions } = await planStage(asked, record);
+    let outcomes;
+    try {
+      const ends = await checkAll(sessions, plan, asked.root, run, asked.batch_wait_floor_ms, reader);
+      outcomes = recordVerdicts(asked, sessions, snapshot, ends, { waitMs, io, release });
+    } catch (failure) {
+      const refusal = await afterClosing(failure, sessions);
+      throw refusal;
+    }
+    await closeSessions(sessions);
+    const counts = countsOf(plan, outcomes);
+    const output = { ...reportOf(asked, rereadOf(asked, snapshot)), counts };
+    if (transcript !== null) writeTranscript(asked.root, asked.transcript, transcript);
+    return output;
+  } finally {
+    if (reader !== null) await reader.close();
+  }
 }
 
 // The transcript as a new file: its place judged again as at step 1, then created only if

@@ -37,10 +37,11 @@ test('writes a directory', () => {
 });
 """,
     "linked": IMPORT + """const { mkdirSync, symlinkSync, writeFileSync } = require('node:fs');
+const { resolve } = require('node:path');
 test('writes a tree with a linked entry', () => {
-  mkdirSync('generated');
-  writeFileSync('generated/ordinary', 'directory fixture');
-  symlinkSync('ordinary', 'generated/linked');
+  mkdirSync('generated/ordinary', { recursive: true });
+  writeFileSync('generated/ordinary/file', 'directory fixture');
+  symlinkSync(resolve('generated/ordinary'), 'generated/linked', 'junction');
 });
 """,
 }
@@ -159,7 +160,6 @@ class LocalExecutor(unittest.TestCase):
         self.assertEqual((normal["end"], normal["outputs"]), ("cancelled", []))
         self.assertEqual((optional["end"], optional.get("exit_status"), optional["outputs"]), ("exited", 0, []))
 
-    @unittest.skipIf(sys.platform == "win32", "creating a symbolic link requires a Windows privilege")
     def test_a_linked_directory_entry_cancels_the_report(self):
         run = dict(self.run_of(test="linked"), outputs=[{"path": "generated", "directory": True}])
         report, = self.answer(run)

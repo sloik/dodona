@@ -64,6 +64,8 @@ function passesPathCheck(path) {
 function inputProblem(request) {
   if (!isObject(request)) return 'bad-input';
   if (!isString(request.root) || !isArgv(request.provider) || !isArgv(request.executor)) return 'bad-input';
+  if (Object.hasOwn(request, 'output_reader') && (!isArgv(request.output_reader)
+    || request.output_reader.some((word) => word.includes('\u0000')))) return 'bad-input';
   const obligation = request.obligation;
   if (!isObject(obligation) || !Array.isArray(obligation.specified_by) || !obligation.specified_by.every(isString)
     || !Array.isArray(obligation.targets) || !obligation.targets.every(isString)) return 'bad-input';

@@ -2230,9 +2230,9 @@ def gap_native_evidence_schema_is_exercised() -> None:
             if set(stage0.get("required", [])) != fields | {"executor", "summary", "unpinned_tools"}:
                 problems.append("the stage-0 evidence schema must describe its distinct written fields")
     commands = {
-        '.venv-examples/bin/python tools/run_run_cases.py --record-schema-check --jobs 2 --kernel node kernel2/dodona-kernel2.js '
+        '.venv-examples/bin/python tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --record-schema-check --jobs 2 --kernel node kernel2/dodona-kernel2.js '
         '--status "${{ matrix.rust_kernel }} status" -- ${{ matrix.rust_kernel }} run',
-        '.venv-examples/bin/python tools/run_run_cases.py --record-schema-check --jobs 2 --kernel ${{ matrix.rust_kernel }} '
+        '.venv-examples/bin/python tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --record-schema-check --jobs 2 --kernel ${{ matrix.rust_kernel }} '
         '--status "node kernel2/dodona-kernel2.js status" -- node kernel2/dodona-kernel2.js run',
     }
     if commands - linux_schema_check_commands():
@@ -2342,7 +2342,10 @@ def gap_site_directory_outputs_are_exercised() -> None:
     for name in ("a complete retained directory reaches the provider and changed bytes do not",
                  "an absent optional directory is accepted but an absent required one is an error",
                  "a directory output cannot contain a keyed input",
-                 "a caseless directory output cannot contain a keyed input"):
+                 "a caseless directory output cannot contain a keyed input",
+                 "a near-limit directory manifest reaches the provider",
+                 "an oversized directory manifest is refused without forwarding",
+                 "a valid retained directory is not forwarded without a reader"):
         if name not in names:
             problems.append(f"project directory output case missing: {name}")
 

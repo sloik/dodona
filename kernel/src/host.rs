@@ -13,7 +13,6 @@ use crate::proc::{self, Tree};
 use crate::session::{answer_fault, hello};
 use crate::wire::{self, Log, Peer};
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File, Metadata};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -334,77 +333,79 @@ fn tool_pairs(v: Option<&Value>) -> Option<Vec<(String, String)>> {
     Some(pairs)
 }
 
-// Inspect a held path without following links, including Windows reparse points.
-fn output_metadata(path: &Path) -> Option<Metadata> {
-    let metadata = fs::symlink_metadata(path).ok()?;
-    if metadata.file_type().is_symlink() {
-        return None;
+/// A site-configured reader whose project root is held before work starts.
+pub struct DirectoryReader(Peer, Log);
+
+impl DirectoryReader {
+    pub fn start(command: &[String], root: &Path) -> Result<Self, &'static str> {
+        let (program, args) = command.split_first().ok_or("output-reader-not-ready")?;
+        let mut tree = Tree::spawn(
+            Command::new(program)
+                .args(args)
+                .current_dir(root)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        ).map_err(|_| "output-reader-not-ready")?;
+        let log = Log::drain(tree.child.stderr.take().expect("piped"), 4096);
+        let mut reader = Self(Peer::new(tree, 8 << 20, true), log);
+        let until = Instant::now() + Duration::from_secs(30);
+        let ready = json::object(vec![("type", json::string("ready"))]);
+        if !same(reader.0.read(until).ok().as_ref(), Some(&ready)) {
+            return Err("output-reader-not-ready");
+        }
+        Ok(reader)
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+
+    fn measure(&mut self, stored: &str) -> Option<Value> {
+        if !passes(stored) {
             return None;
         }
-    }
-    Some(metadata)
-}
-
-fn directory_entries(root: &Path, stored: &str, count: usize) -> Option<Value> {
-    if !passes(stored) {
-        return None;
-    }
-    let mut directory = root.to_path_buf();
-    for part in stored.split('/') {
-        directory.push(part);
-        if !output_metadata(&directory)?.is_dir() {
+        let request = json::object(vec![
+            ("type", json::string("measure")),
+            ("path", json::string(stored)),
+        ]);
+        let until = Instant::now() + Duration::from_secs(30);
+        self.0.send(&request, until).ok()?;
+        let reply = self.0.read(until).ok()?;
+        let Value::Object(fields) = &reply else { return None };
+        if fields.len() != 2 || reply.text("type") != Some("measured") {
             return None;
         }
-    }
-    let mut pending = vec![String::new()];
-    let mut entries = Vec::new();
-    let mut folded = HashSet::new();
-    while let Some(parent) = pending.pop() {
-        for child in fs::read_dir(directory.join(&parent)).ok()? {
-            if entries.len() == count {
+        let Some(Value::Array(entries)) = reply.opt("entries") else { return None };
+        let mut folded = HashSet::new();
+        let mut prior = None;
+        for entry in entries {
+            let Value::Object(fields) = entry else { return None };
+            let path = entry.text("path")?;
+            if !passes(path) || !folded.insert(crate::unicode::fold(path))
+                || prior.is_some_and(|p| json::key_order(p, path).is_ge())
+            {
                 return None;
             }
-            let child = child.ok()?;
-            let name = child.file_name().into_string().ok()?;
-            let relative = if parent.is_empty() {
-                name
-            } else {
-                format!("{parent}/{name}")
-            };
-            if !passes(&relative) || !folded.insert(crate::unicode::fold(&relative)) {
-                return None;
+            match entry.text("kind")? {
+                "directory" if fields.len() == 2 => (),
+                "file" if fields.len() == 3 && entry.text("identity").is_some_and(|id| {
+                    id.strip_prefix("sha256:").is_some_and(|digest| {
+                        digest.len() == 64 && digest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                    })
+                }) => (),
+                _ => return None,
             }
-            let mut entry = vec![("path", json::string(&relative))];
-            let path = child.path();
-            let status = output_metadata(&path)?;
-            if status.is_dir() {
-                entry.push(("kind", json::string("directory")));
-                pending.push(relative);
-            } else if status.is_file() {
-                let file = File::open(path).ok()?;
-                if !file.metadata().ok()?.is_file() {
-                    return None;
-                }
-                let digest = canonical::sha256_reader(file).ok()?;
-                entry.push(("kind", json::string("file")));
-                entry.push(("identity", json::string(&format!("sha256:{digest}"))));
-            } else {
-                return None;
-            }
-            entries.push(json::object(entry));
+            prior = Some(path);
         }
+        reply.opt("entries").cloned()
     }
-    entries.sort_by(|a, b| json::key_order(a.get("path").str(), b.get("path").str()));
-    Some(Value::Array(entries))
 }
 
-fn valid_output_directories(root: &Path, run: &Value, report: &Value) -> bool {
+impl Drop for DirectoryReader {
+    fn drop(&mut self) {
+        self.0.end();
+        self.1.settle();
+    }
+}
+
+fn valid_output_directories(run: &Value, report: &Value, mut reader: Option<&mut DirectoryReader>) -> bool {
     let mut expected = HashMap::new();
     if let Some(Value::Array(outputs)) = run.opt("outputs") {
         for output in outputs {
@@ -416,6 +417,9 @@ fn valid_output_directories(root: &Path, run: &Value, report: &Value) -> bool {
                 }
             }
         }
+    }
+    if !expected.is_empty() && reader.is_none() {
+        return false;
     }
     let outputs = match report.opt("outputs") {
         Some(Value::Array(outputs)) => outputs.as_slice(),
@@ -441,12 +445,12 @@ fn valid_output_directories(root: &Path, run: &Value, report: &Value) -> bool {
         if !declared || !checked.insert(name) || fields.len() != 5 {
             return false;
         }
-        let (Some(stored), Some(Value::Array(reported))) =
+        let (Some(stored), Some(Value::Array(_))) =
             (item.text("stored"), item.opt("entries"))
         else {
             return false;
         };
-        let Some(entries) = directory_entries(root, stored, reported.len()) else {
+        let Some(entries) = reader.as_deref_mut().and_then(|r| r.measure(stored)) else {
             return false;
         };
         if !same(Some(&entries), item.opt("entries")) {
@@ -467,7 +471,7 @@ fn valid_output_directories(root: &Path, run: &Value, report: &Value) -> bool {
 
 /// The verdict that ends the check when an executor's report is not a run that
 /// exited as described; None when the provider is to be given the report.
-pub fn report_fault(run: &Value, report: Option<&Value>, root: &Path) -> Option<&'static str> {
+pub fn report_fault(run: &Value, report: Option<&Value>, reader: Option<&mut DirectoryReader>) -> Option<&'static str> {
     let report = match report {
         Some(r @ Value::Object(_)) => r,
         _ => return Some("error"),
@@ -486,7 +490,7 @@ pub fn report_fault(run: &Value, report: Option<&Value>, root: &Path) -> Option<
     {
         return Some("error");
     }
-    if !valid_output_directories(root, run, report) {
+    if !valid_output_directories(run, report, reader) {
         return Some("error");
     }
     None
@@ -705,6 +709,7 @@ struct Asked {
     root: String,
     provider: Vec<String>,
     executor: Vec<String>,
+    output_reader: Option<Vec<String>>,
     obligation: Value,
     inputs: Value,
     tools: Value,
@@ -743,6 +748,11 @@ fn read_input(v: &Value) -> Option<(Asked, Given)> {
         root: v.text("root")?.to_owned(),
         provider: command("provider")?,
         executor: command("executor")?,
+        output_reader: if v.opt("output_reader").is_some() {
+            Some(command("output_reader").filter(|c| !c.iter().any(|a| a.contains('\0')))?)
+        } else {
+            None
+        },
         obligation: obligation.clone(),
         inputs: v.get("inputs").clone(),
         tools: v.opt("tools")?.clone(),
@@ -774,6 +784,7 @@ fn drive(
     asked: &Asked,
     g: &mut Given,
     runs: &mut usize,
+    mut reader: Option<&mut DirectoryReader>,
 ) -> Result<Outcome, &'static str> {
     let wait = Duration::from_millis(asked.deadline_ms);
     peer.send(&hello(MAX_LINE, asked.deadline_ms), Instant::now() + wait)?;
@@ -836,7 +847,7 @@ fn drive(
             Ok(report) => report,
             Err(why) => return Ok(Outcome::Fatal(why)),
         };
-        if let Some(verdict) = report_fault(run, report.as_ref(), Path::new(&asked.root)) {
+        if let Some(verdict) = report_fault(run, report.as_ref(), reader.as_deref_mut()) {
             return Ok(Outcome::Verdict(verdict.to_owned()));
         }
         id += 1;
@@ -886,6 +897,12 @@ pub fn check(v: &Value) -> Result<Value, String> {
 
 /// Start the provider, take the check through it, and end every process it started.
 fn host(asked: &Asked, g: &mut Given, runs: &mut usize) -> Outcome {
+    let mut reader = match asked.output_reader.as_deref()
+        .map(|c| DirectoryReader::start(c, Path::new(&asked.root))).transpose()
+    {
+        Ok(r) => r,
+        Err(reason) => return Outcome::Refused(reason),
+    };
     let tree = Tree::spawn(
         Command::new(&asked.provider[0])
             .args(&asked.provider[1..])
@@ -901,7 +918,7 @@ fn host(asked: &Asked, g: &mut Given, runs: &mut usize) -> Outcome {
     };
     let log = Log::drain(tree.child.stderr.take().expect("piped"), 65536);
     let mut peer = Peer::new(tree, MAX_LINE, true);
-    let outcome = drive(&mut peer, asked, g, runs).unwrap_or_else(Outcome::Refused);
+    let outcome = drive(&mut peer, asked, g, runs, reader.as_mut()).unwrap_or_else(Outcome::Refused);
     let _ = peer.shutdown(Instant::now() + Duration::from_secs(1));
     peer.end();
     log.settle();
@@ -1165,7 +1182,6 @@ mod tests {
     #[test]
     fn reports() {
         let run = good();
-        let root = Path::new(".");
         let report = |end: &str, platform: &str, tools: &str| {
             v(&format!(
                 r#"{{"end":"{end}","platform":{platform},"tools_ran":{tools}}}"#
@@ -1174,30 +1190,30 @@ mod tests {
         let p = r#"{"os":"linux","arch":"aarch64"}"#;
         let t = format!(r#"[{{"name":"checker","digest":"{C}"}}]"#);
         assert_eq!(
-            report_fault(&run, Some(&report("exited", p, &t)), root),
+            report_fault(&run, Some(&report("exited", p, &t)), None),
             None
         );
-        assert_eq!(report_fault(&run, None, root), Some("error"));
+        assert_eq!(report_fault(&run, None, None), Some("error"));
         assert_eq!(
-            report_fault(&run, Some(&report("unavailable", p, &t)), root),
+            report_fault(&run, Some(&report("unavailable", p, &t)), None),
             Some("unavailable")
         );
         assert_eq!(
-            report_fault(&run, Some(&report("timed-out", p, &t)), root),
+            report_fault(&run, Some(&report("timed-out", p, &t)), None),
             Some("error")
         );
         let other = r#"{"os":"macos","arch":"x86_64"}"#;
         assert_eq!(
-            report_fault(&run, Some(&report("exited", other, &t)), root),
+            report_fault(&run, Some(&report("exited", other, &t)), None),
             Some("error")
         );
         assert_eq!(
-            report_fault(&run, Some(&report("exited", p, "[]")), root),
+            report_fault(&run, Some(&report("exited", p, "[]")), None),
             Some("error")
         );
         let digest = format!(r#"[{{"name":"checker","digest":"{A}"}}]"#);
         assert_eq!(
-            report_fault(&run, Some(&report("exited", p, &digest)), root),
+            report_fault(&run, Some(&report("exited", p, &digest)), None),
             Some("error")
         );
     }

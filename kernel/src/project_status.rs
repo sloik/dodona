@@ -2262,6 +2262,7 @@ mod run_input {
         /// The ledger verdicts are appended to: one of `status.ledgers`.
         pub(super) ledger: String,
         pub(super) executor: Vec<String>,
+        pub(super) output_reader: Option<Vec<String>>,
         pub(super) transcript: Option<String>,
         pub(super) batch_wait_floor: Duration,
     }
@@ -2311,6 +2312,13 @@ mod run_input {
         let executor = match strings(v.opt("executor")) {
             Some(e) if !e.is_empty() && !e.iter().any(|a| a.contains('\0')) => e,
             _ => return bad("executor must be a non-empty list of strings, none holding a NUL"),
+        };
+        let output_reader = match v.opt("output_reader") {
+            None => None,
+            Some(given) => match strings(Some(given)) {
+                Some(c) if !c.is_empty() && !c.iter().any(|a| a.contains('\0')) => Some(c),
+                _ => return bad("output_reader must be a non-empty list of strings, none holding a NUL"),
+            },
         };
         let batch_wait_floor = match v.opt("batch_wait_floor_ms") {
             None => Duration::ZERO,
@@ -2387,6 +2395,7 @@ mod run_input {
             status,
             ledger,
             executor,
+            output_reader,
             transcript,
             batch_wait_floor,
         })
@@ -2439,8 +2448,11 @@ mod run_input {
     /// when each is shut down is part of what a transcript records. They are
     /// closed when the snapshot is dropped, at the end of the run or on a
     /// refusal. Not served: nothing after step 10 is done.
-    pub(super) fn prepare(raw: &[u8]) -> Step<(RunInput, Snapshot, Plan)> {
+    pub(super) fn prepare(raw: &[u8]) -> Step<(RunInput, Snapshot, Plan, Option<host::DirectoryReader>)> {
         let mut input = read(raw)?;
+        let reader = input.output_reader.as_deref()
+            .map(|command| host::DirectoryReader::start(command, &input.status.root)).transpose()
+            .or_else(|reason| stop(reason, "the configured backend did not open the project root"))?;
         // Every session from here notes its messages, if a transcript is kept.
         if input.transcript.is_some() {
             input.status.recorder = Some(Recorder::default());
@@ -2451,7 +2463,7 @@ mod run_input {
             &snapshot.obligations.not_checkable,
             &snapshot.report,
         );
-        Ok((input, snapshot, plan))
+        Ok((input, snapshot, plan, reader))
     }
 
     // Step 11. Checks, up to where a run is handed to the executor.
@@ -2770,6 +2782,7 @@ mod run_input {
         executor: &mut dyn Executor,
         root: &Path,
         batch_wait_floor: Duration,
+        mut reader: Option<&mut host::DirectoryReader>,
     ) -> Result<Vec<Finished>, &'static str> {
         let mut ended: Vec<Option<(Ended, usize)>> = to_check.iter().map(|_| None).collect();
         let mut open: Vec<Open> = Vec::new();
@@ -2822,7 +2835,7 @@ mod run_input {
                     Fate::Report(r) => r,
                 };
                 // Read as the host checks read a report, before the provider sees it.
-                if let Some(v) = host::report_fault(&o.run, Some(&report), root) {
+                if let Some(v) = host::report_fault(&o.run, Some(&report), reader.as_deref_mut()) {
                     let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null };
                     ended[o.plan] = Some((e, o.check.runs));
                     continue;
@@ -3273,10 +3286,11 @@ mod run_input {
         lanes: &mut [Lane],
         executor: &mut dyn Executor,
         identity_of: &mut dyn FnMut(&str) -> Option<String>,
+        reader: Option<&mut host::DirectoryReader>,
     ) -> Step<Vec<Finished>> {
         let input = &run.status;
         let root = input.root.as_path();
-        let mut finished = schedule(lanes, &plan.to_check, checks, executor, root, run.batch_wait_floor)
+        let mut finished = schedule(lanes, &plan.to_check, checks, executor, root, run.batch_wait_floor, reader)
             .or_else(|reason| stop(reason, "a session broke during the checks: nothing is recorded"))?;
         let bodies = evidence(&mut finished, checks, &input.platform, &input.writer, identity_of);
         if !bodies.is_empty() && !still_permitted(root, &run.ledger, &input.owner_ledger) {
@@ -3338,6 +3352,7 @@ mod run_input {
         mut snapshot: Snapshot,
         plan: &Plan,
         executor: &mut dyn Executor,
+        reader: Option<&mut host::DirectoryReader>,
     ) -> Step<Value> {
         let root = run.status.root.clone();
         let finished = {
@@ -3354,7 +3369,7 @@ mod run_input {
                 })
                 .collect();
             let mut now = reread(&root);
-            finish(run, plan, &snapshot.obligations.checks, &mut lanes, executor, &mut now)?
+            finish(run, plan, &snapshot.obligations.checks, &mut lanes, executor, &mut now, reader)?
         };
         let counts = counts(plan, &finished);
         let snapshot = rejudge(&run.status, snapshot)?;
@@ -3399,12 +3414,12 @@ mod run_input {
     /// A whole run with the site's executor, writing the transcript when the
     /// input names one: what `run_answer` answers.
     pub(super) fn run_native(raw: &[u8]) -> Step<Value> {
-        let (run, snapshot, plan) = prepare(raw)?;
+        let (run, snapshot, plan, mut reader) = prepare(raw)?;
         let mut executor = Native {
             command: &run.executor,
             root: &run.status.root,
         };
-        complete(&run, snapshot, &plan, &mut executor)
+        complete(&run, snapshot, &plan, &mut executor, reader.as_mut())
     }
 
     #[cfg(test)]
@@ -4484,6 +4499,7 @@ mod run_input {
                     &mut executor,
                     Path::new("."),
                     floor,
+                    None,
                 ).unwrap();
                 assert_eq!(executor.waits, [expected]);
                 let sent_run = executor.sent[0].get("runs").array()[0].get("run");
@@ -4500,7 +4516,7 @@ mod run_input {
             let checks = [checkable("a", "o1"), checkable("b", "o2")];
             let done = {
                 let mut lanes = vec![lane("a", &mut a), lane("b", &mut b)];
-                schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO).unwrap()
+                schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO, None).unwrap()
             };
             // Batch 1 holds both first runs, a's before b's; batch 2 only a's second.
             assert_eq!(ex.sent.len(), 2);
@@ -4568,7 +4584,7 @@ mod run_input {
             let checks = [checkable("a", "o1"), checkable("b", "o2")];
             let done = {
                 let mut lanes = vec![lane("a", &mut a), lane("b", &mut b)];
-                schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO).unwrap()
+                schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO, None).unwrap()
             };
             assert_eq!(verdict(&done[0]), ("passed", Some("bounded")));
             assert_eq!((verdict(&done[1]), done[1].runs), (("error", None), 1));
@@ -4588,7 +4604,7 @@ mod run_input {
                 let mut off = lane("noffer", &mut not_offered);
                 off.offers_check = false;
                 let mut lanes = vec![off, lane("a", &mut a)];
-                schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO).unwrap()
+                schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO, None).unwrap()
             };
             assert_eq!(verdict(&done[0]), ("not-offered", None));
             assert_eq!(verdict(&done[1]), ("not-offered", None));
@@ -4607,7 +4623,7 @@ mod run_input {
             let checks = [checkable("a", "o1"), checkable("b", "o2")];
             let got = {
                 let mut lanes = vec![lane("a", &mut a), lane("b", &mut b)];
-                schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO).map(|_| ())
+                schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO, None).map(|_| ())
             };
             assert_eq!(got, Err("wrong-id"));
             // Nothing more is sent once a session has broken: b never gets its report.
@@ -4621,7 +4637,7 @@ mod run_input {
             let mut ex = FakeExecutor::new(vec![]);
             let done = {
                 let mut lanes = vec![lane("a", &mut a)];
-                schedule(&mut lanes, &[pair("a", "o1")], &[checkable("a", "o1")], &mut ex, Path::new("."), Duration::ZERO).unwrap()
+                schedule(&mut lanes, &[pair("a", "o1")], &[checkable("a", "o1")], &mut ex, Path::new("."), Duration::ZERO, None).unwrap()
             };
             assert_eq!(ex.sent.len(), 8);
             assert_eq!((verdict(&done[0]), done[0].runs), (("too-many-runs", None), 8));
@@ -4679,7 +4695,7 @@ mod run_input {
             let (mut a, mut b) = two_sessions();
             let mut ex = FakeExecutor::new(vec![]);
             let mut lanes = vec![lane("a", &mut a), lane("b", &mut b)];
-            let done = finish(run, &plan, &checks, &mut lanes, &mut ex, identity_of);
+            let done = finish(run, &plan, &checks, &mut lanes, &mut ex, identity_of, None);
             (done, plan)
         }
         fn unchanged(path: &str) -> Option<String> {

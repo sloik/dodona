@@ -51,7 +51,7 @@ The site can build the separate native output reader with `cargo build --locked 
 
 Each request is one JSON line with `type` set to `measure`, a relative `path`, and an optional boolean `optional`. Replies are `measured` with ordered entry paths, kinds and file identities, `absent` for an optional missing directory, or `error`. In retention mode the reader exits after one request. The caller publishes the destination only after a complete success. The backend enforces a 4 KiB input frame, 16,384 entries and 64 MiB of file content per tree. The host still checks the portable manifest and the complete provider frame separately.
 
-The reader's tests exercise the held-directory boundary and the child process handshake. Integration into the host and executor is tracked by [decision 0040](../decisions/0040-directory-output-reads-use-held-roots.md).
+The kernel starts the configured `output_reader` before any provider and verifies the returned entry list against the executor's report. The reader tests exercise the held-directory boundary and the child process handshake. The site and host contract follows [decision 0040](../decisions/0040-directory-output-reads-use-held-roots.md).
 
 ## A project's status
 

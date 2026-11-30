@@ -645,15 +645,15 @@ test('a final is checked in the contract order', () => {
   assert.equal(hostRules.finalProblem({ verdict: 'passed', strength: { rank: 'bounded' } }, ran), 'strength-class-mismatch');
 });
 
-test('a report ends the check unless the run exited as described', () => {
+test('a report ends the check unless the run exited as described', async () => {
   const run = aRun();
   const report = { end: 'exited', platform: PLATFORM, tools_ran: run.tools };
-  assert.equal(reportEnding(report, run), null);
-  assert.deepEqual(reportEnding(null, run), { outcome: 'verdict', verdict: 'error' });
-  assert.deepEqual(reportEnding({ ...report, end: 'cancelled' }, run), { outcome: 'verdict', verdict: 'error' });
-  assert.deepEqual(reportEnding({ ...report, end: 'unavailable' }, run), { outcome: 'verdict', verdict: 'unavailable' });
-  assert.deepEqual(reportEnding({ ...report, platform: { os: 'linux', arch: 'aarch64' } }, run), { outcome: 'verdict', verdict: 'error' });
-  assert.deepEqual(reportEnding({ ...report, tools_ran: [] }, run), { outcome: 'verdict', verdict: 'error' });
+  assert.equal(await reportEnding(report, run), null);
+  assert.deepEqual(await reportEnding(null, run), { outcome: 'verdict', verdict: 'error' });
+  assert.deepEqual(await reportEnding({ ...report, end: 'cancelled' }, run), { outcome: 'verdict', verdict: 'error' });
+  assert.deepEqual(await reportEnding({ ...report, end: 'unavailable' }, run), { outcome: 'verdict', verdict: 'unavailable' });
+  assert.deepEqual(await reportEnding({ ...report, platform: { os: 'linux', arch: 'aarch64' } }, run), { outcome: 'verdict', verdict: 'error' });
+  assert.deepEqual(await reportEnding({ ...report, tools_ran: [] }, run), { outcome: 'verdict', verdict: 'error' });
 });
 
 test('each run has its own key, which includes its number', () => {
