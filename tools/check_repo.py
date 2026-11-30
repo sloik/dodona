@@ -1825,6 +1825,19 @@ def gap_js_planted_defect_anchors_exist() -> None:
     check_planted_defect_anchors("kernel2")
 
 
+def gap_js_provider_cleanup_plant_targets_shutdown() -> None:
+    """The provider cleanup mutation must leave a provider child, not change reader cleanup."""
+    kernel = ROOT / "kernel2"
+    defects = json.loads((kernel / "defects.json").read_text(encoding="utf-8"))["defects"]
+    name = "check: a provider process is left running"
+    plants = [defect for defect in defects if defect["name"] == name and defect["file"] == "check.js"]
+    source = (kernel / "check.js").read_text(encoding="utf-8")
+    provider = source.partition("\nasync function runCheck(")[2]
+    if len(plants) != 1 or source.count(plants[0]["find"]) != 1 or plants[0]["find"] not in provider:
+        problems.append("the JavaScript provider cleanup mutation must target the provider shutdown")
+
+
+
 def gap_rust_planted_defect_anchors_exist() -> None:
     """Every listed Rust defect needs source text its runner can replace."""
     check_planted_defect_anchors("kernel")
@@ -2466,7 +2479,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
-              gap_js_planted_defect_anchors_exist,
+              gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result,
               gap_site_driver_applies_case_timeouts,

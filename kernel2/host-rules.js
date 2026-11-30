@@ -106,7 +106,7 @@ function hasShape(run) {
     && Array.isArray(run.args)
     && isListOf(run.inputs, ['path', 'identity'])
     && isListOf(run.outputs, ['path'])
-    && run.outputs.every((output) => ['directory', 'optional']
+    && list(run.outputs).every((output) => ['directory', 'optional']
       .every((key) => !Object.hasOwn(output, key) || typeof output[key] === 'boolean'))
     && isListOf(run.tools, ['name', 'digest'])
     && isObject(run.platform)

@@ -61,7 +61,7 @@ The status judge uses the first kernel's `scenario` command to recompute the rep
 
 The repository checker detects missing source anchors from `defects.json`. For example, the cross-platform assurance defect changes the evidence supplied to the level calculation while keeping the literal obligation name as an own property.
 
-A defect with a `witness` must produce a repeated rejection from that exact judge and case. The validation witnesses cover a held ledger lock, a provider deadline and project status input. A different named rejection leaves the defect uncaught.
+A defect with a `witness` must produce a repeated rejection from that exact judge and case. The validation witnesses cover a held ledger lock, a provider deadline and project status input. A different named rejection leaves the defect uncaught. The host witnesses also require a completed mismatch when run-description validation is removed and when the provider child survives shutdown. The cleanup mutation anchors on the provider shutdown sequence because the directory reader has its own cleanup.
 
 ## Unicode
 

@@ -173,7 +173,9 @@ async function openOutputReader(command, root) {
 
 async function validOutputDirectories(run, report, reader) {
   const expected = new Map();
-  for (const output of run.outputs ?? []) {
+  // The run-description rule requires a list before dispatch.
+  const declared = Array.isArray(run.outputs) ? run.outputs : [];
+  for (const output of declared) {
     if (output.directory !== true) continue;
     if (expected.has(output.path)) return false;
     expected.set(output.path, output.optional === true);
