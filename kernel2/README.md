@@ -24,6 +24,8 @@ Each command reads standard input and prints one JSON object, except `session`, 
 
 The provider and the executor are commands the kernel is given; it names no tool. To end every process a provider or an executor started, the kernel starts each in a process group of its own on Linux and macOS and ends the group. On Windows, where Node can make no job object, it reads the process table (`Get-CimInstance Win32_Process`) before ending anything, ends the tree with `taskkill /T` while the command still holds its id, and then ends what the table showed below it, since a process keeps its parent's id after the parent has exited. A process counts as below another only if it was created after it, so a reused id cannot bring in an unrelated process. If the table cannot be read within 30 seconds, the command fails rather than end less.
 
+The host checks a complete `run.result` frame against the advertised UTF-8 byte limit before any bytes are sent. The run transcript records the frame only after it has been admitted for writing.
+
 ## Judging it
 
 From the repository root:

@@ -19488,6 +19488,204 @@
      "refused": 1
     }
    }
+  },
+  {
+   "files": {
+    "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m\u00e4/*.txt\"]\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n",
+    "m\u00e4/a.txt": "a\n",
+    "m\u00e4/b.txt": "b\n",
+    "m\u00e4/c.txt": "c\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [
+        {
+         "name": "checker",
+         "constraint": "=1"
+        }
+       ],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m\u00e4/a.txt"
+         ],
+         "targets": [
+          "m\u00e4/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m\u00e4/a.txt",
+          "m\u00e4/b.txt"
+         ]
+        },
+        {
+         "name": "o2",
+         "kind": "check",
+         "specified_by": [
+          "m\u00e4/a.txt"
+         ],
+         "targets": [
+          "m\u00e4/c.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 2
+         },
+         "inputs": [
+          "m\u00e4/a.txt",
+          "m\u00e4/c.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      },
+      "checks": {
+       "o1": {
+        "outputs": [
+         {
+          "path": "M\u00c4",
+          "directory": true,
+          "optional": true
+         }
+        ]
+       },
+       "o2": {
+        "outputs": [
+         {
+          "path": "m\u00e4re",
+          "directory": true,
+          "optional": true
+         }
+        ]
+       }
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            },
+            {
+             "binding": "checks",
+             "obligation": "o2"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "absent": true
+    }
+   ],
+   "owner_ledger": null,
+   "name": "a caseless directory output cannot contain a keyed input",
+   "why": "A Unicode case alias overlaps a keyed input. A sibling sharing its string prefix remains valid.",
+   "expect": {
+    "recorded": {
+     "o2": "passed"
+    },
+    "counts": {
+     "obligations": 2,
+     "not_checkable": 0,
+     "reused": 0,
+     "checked": 2,
+     "passed": 1,
+     "refused": 1
+    }
+   }
   }
  ]
 }

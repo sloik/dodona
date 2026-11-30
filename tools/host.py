@@ -66,6 +66,7 @@ PLATFORM = {"os": "linux", "arch": "aarch64", "libc": "gnu"}
 PATHLIKE = re.compile(r"[/\\~@$%]|\.\.|[^\x20-\x7e]")  # look-alikes of / and .. are outside printable ASCII
 TOOL_FILE = re.compile(r"\$\{tool:([A-Za-z0-9._-]+)\}/([A-Za-z0-9._/-]+)")
 TOOL_NAME = re.compile(r"\$\{tool:([^}]*)\}")  # every mention of a tool in an argument, with or without a file after it
+MAX_LINE = 1 << 20
 MAX_RUNS = 8  # a check may ask for this many runs and no more
 
 
@@ -90,11 +91,11 @@ class Session:
         deadline_s = self.deadline_ms / 1000
         self.transcript, self.deadline_s, self.next_id = transcript, deadline_s, 0
         log = {"bytes": 0, "kept": b"", "truncated": False}
-        threading.Thread(target=provider_host.read_lines, args=(self.tree.proc.stdout, 1048576, self.lines), daemon=True).start()
+        threading.Thread(target=provider_host.read_lines, args=(self.tree.proc.stdout, MAX_LINE, self.lines), daemon=True).start()
         threading.Thread(target=provider_host.drain, args=(self.tree.proc.stderr, 65536, log), daemon=True).start()
         echo = "héllo ☃ \u0001\u001f end"
         try:
-            self.send({"type": "hello", "protocol": ["0.2"], "limits": {"max_line_bytes": 1048576, "deadline_ms": self.deadline_ms}, "echo": echo})
+            self.send({"type": "hello", "protocol": ["0.2"], "limits": {"max_line_bytes": MAX_LINE, "deadline_ms": self.deadline_ms}, "echo": echo})
             answer = self.receive()
             if answer.get("type") != "manifest" or answer.get("echo") != echo:
                 raise Refused("bad-manifest")
@@ -116,11 +117,14 @@ class Session:
             os.chdir(here)
 
     def send(self, message: dict) -> None:
-        self.transcript.append({"to": "provider", "message": message})
         try:
-            data = json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n"
+            line = json.dumps(message, ensure_ascii=False).encode("utf-8")
         except UnicodeEncodeError:
             raise Refused("encoding") from None  # a lone surrogate the provider sent cannot be passed on
+        if message.get("body", {}).get("op") == "run.result" and len(line) > MAX_LINE:
+            raise Refused("too-long")
+        self.transcript.append({"to": "provider", "message": message})
+        data = line + b"\n"
         import threading
         failed: list = []
 
@@ -454,8 +458,13 @@ def check_run_description(run: dict, manifest: dict, known_inputs: dict[str, str
     taken = {ascii_lower(p) for p in inputs | set(known_inputs)}
     for output in run["outputs"]:
         path = ascii_lower(output["path"])
-        if path in taken or (output.get("directory") is True and any(p.startswith(path + "/") for p in taken)):
+        if path in taken:
             raise Refused("output-overwrites-input")
+        if output.get("directory") is True:
+            folded = pathcheck.fold(output["path"])
+            if any(key == folded or key.startswith(folded + "/")
+                   for key in map(pathcheck.fold, inputs | set(known_inputs))):
+                raise Refused("output-overwrites-input")
     if any(item["path"] not in known_inputs for item in run.get("inputs", [])):
         raise Refused("input-not-in-key")
     if any(known_inputs[item["path"]] is not None and item.get("identity") != known_inputs[item["path"]] for item in run.get("inputs", [])):

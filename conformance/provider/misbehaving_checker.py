@@ -46,6 +46,7 @@ def read():
             entry["body"] = {k: body.get(k) for k in ("obligation", "inputs", "tools", "platform")}
         if body.get("op") == "run.result":
             entry["report"] = body.get("report")
+            entry["line_bytes"] = len(line.removesuffix(b"\n"))
         if message.get("type") == "hello":
             entry["echo"] = message.get("echo")
             entry["hello"] = {k: message.get(k) for k in ("protocol", "limits")}

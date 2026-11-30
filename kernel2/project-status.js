@@ -415,8 +415,8 @@ function recordOn(wire, record) {
   const post = wire.post.bind(wire);
   const next = wire.next.bind(wire);
   wire.send = (message, until) => {
-    if (writable()) record('provider', copy(message));
-    return send(message, until);
+    const onWrite = writable() ? () => record('provider', copy(message)) : null;
+    return send(message, until, onWrite);
   };
   wire.post = (message) => {
     if (writable()) record('provider', copy(message));

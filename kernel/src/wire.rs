@@ -147,6 +147,7 @@ pub struct Peer {
     pub tree: Tree,
     writer: Option<Writer>,
     rx: Receiver<Event>,
+    max_line: usize,
     closed: bool,
     strict: bool,
     /// Whether a `shutdown` message was written whole by `shutdown`.
@@ -190,6 +191,7 @@ impl Peer {
             tree,
             writer,
             rx: lines(stdout, max_line),
+            max_line,
             closed: false,
             strict,
             said_shutdown: false,
@@ -213,6 +215,11 @@ impl Peer {
     pub fn send(&mut self, v: &Value, until: Instant) -> Result<(), &'static str> {
         let w = self.writer.as_mut().ok_or("closed")?;
         let mut text = json::encode(v).into_bytes();
+        if v.opt("body").and_then(|body| body.text("op")) == Some("run.result")
+            && text.len() > self.max_line
+        {
+            return Err("too-long");
+        }
         text.push(b'\n');
         w.tx.send(text).map_err(|_| "closed")?;
         w.behind += 1;

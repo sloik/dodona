@@ -5,6 +5,7 @@
 // contract's order, and the first broken gives the reason.
 
 const { checkPath } = require('./paths');
+const { caselessKey } = require('./unicode');
 const { identityOf } = require('./identity');
 
 const MAX_RUNS = 8;
@@ -192,8 +193,11 @@ function runProblem(description, check) {
   if (outputs.some((output) => taken.has(asciiLower(output.path)))) return 'output-overwrites-input';
   for (const output of outputs) {
     if (output.directory !== true) continue;
-    const prefix = asciiLower(output.path) + '/';
-    if ([...taken].some((input) => input.startsWith(prefix))) return 'output-overwrites-input';
+    const path = caselessKey(output.path);
+    if ([...runInputs, ...check.inputs.keys()].some((input) => {
+      const key = caselessKey(input);
+      return key === path || key.startsWith(path + '/');
+    })) return 'output-overwrites-input';
   }
   if (inputs.some((input) => !check.inputs.has(input.path))) return 'input-not-in-key';
   if (inputs.some((input) => check.inputs.get(input.path) !== input.identity)) return 'identity-mismatch';

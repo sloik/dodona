@@ -264,12 +264,16 @@ pub fn run_fault(g: &Given, runs: usize, run: &Value) -> Option<&'static str> {
         if !matches!(output.opt("directory"), Some(Value::Bool(true))) {
             continue;
         }
-        let prefix = output.get("path").str().to_ascii_lowercase() + "/";
+        let path = crate::unicode::fold(output.get("path").str());
+        let prefix = format!("{path}/");
         if inputs
             .iter()
             .copied()
             .chain(g.inputs.iter().map(|(name, _)| name.as_str()))
-            .any(|input| input.to_ascii_lowercase().starts_with(&prefix))
+            .any(|input| {
+                let input = crate::unicode::fold(input);
+                input == path || input.starts_with(&prefix)
+            })
         {
             return Some("output-overwrites-input");
         }

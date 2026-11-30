@@ -20,6 +20,8 @@ and reads one report from standard output. How the run ends is taken from DODONA
   report (the full 60-second margin is not judged: it would cost a minute on every run of the kit);
 - `tools-ran-with-a-number`, `tools-ran-null`: an exited report whose `tools_ran` holds a number beside the
   run's tools, or is null;
+- `report-near-line-limit`, `report-over-line-limit`: an exited report sized so its enclosing
+  provider frame fits just below the line limit or exceeds it, respectively;
 - `report-crlf`, `report-after-blank-line`: an exited report ended by a carriage return and line feed, or
   after an empty line, which strict reading refuses;
 - anything else: a complete report with that `end`, which the host must treat as a run that did not finish.
@@ -72,7 +74,16 @@ if END == "tools-ran-with-a-number":
     report["tools_ran"] = report["tools_ran"] + [5]
 if END == "tools-ran-null":
     report["tools_ran"] = None
-text = json.dumps(report)
+if END in ("report-near-line-limit", "report-over-line-limit"):
+    report["end"] = "exited"
+    report["handle"] = ""
+    # The larger executor report fits by itself. The provider request envelope pushes it over.
+    space = 1024 if END == "report-near-line-limit" else 40
+    padding = (1 << 20) - space - len(json.dumps(report, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    report["handle"] = "é" * (padding // 2) + "h" * (padding % 2)
+    text = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+else:
+    text = json.dumps(report)
 if END == "report-with-a-fraction":
     text = text.replace('"exit_status": 0', '"exit_status": 0.0')  # read strictly, a report like this is no report
 with open(os.environ["DODONA_EXECUTOR_RECORD"], "a", encoding="utf-8") as log:

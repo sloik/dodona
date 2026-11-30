@@ -2337,9 +2337,22 @@ def gap_site_directory_outputs_are_exercised() -> None:
     names = {case["name"] for case in cases}
     for name in ("a complete retained directory reaches the provider and changed bytes do not",
                  "an absent optional directory is accepted but an absent required one is an error",
-                 "a directory output cannot contain a keyed input"):
+                 "a directory output cannot contain a keyed input",
+                 "a caseless directory output cannot contain a keyed input"):
         if name not in names:
             problems.append(f"project directory output case missing: {name}")
+
+
+def gap_provider_run_result_line_limit() -> None:
+    """The provider once received an oversized frame even though its report fit by itself."""
+    cases = json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]
+    by_ending = {case["run"]: case for case in cases}
+    near = by_ending.get("report-near-line-limit", {})
+    over = by_ending.get("report-over-line-limit", {})
+    if (near.get("outcome"), near.get("verdict"), near.get("runs")) != ("verdict", "passed", 1):
+        problems.append("host check is missing a passing near-limit run result")
+    if (over.get("outcome"), over.get("reason"), over.get("runs")) != ("refused", "too-long", 1):
+        problems.append("host check is missing a refused over-limit run result")
 
 
 def gap_provider_cases_match_the_provider() -> None:
@@ -2414,7 +2427,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_site_executor_keeps_system_root,
-               gap_site_directory_outputs_are_exercised,
+               gap_site_directory_outputs_are_exercised, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist,
@@ -2829,7 +2842,7 @@ class KitAdequacyTests(unittest.TestCase):
             return self.at_status(self.case_report(0, [], project=True), *results)
 
     def host_check_report(self, code, rejected, *, unfinished=0, **fields):
-        report = {"cases": 132, "judged": 129, "skipped": 3, "matched": 129 - len(rejected) - unfinished,
+        report = {"cases": 134, "judged": 131, "skipped": 3, "matched": 131 - len(rejected) - unfinished,
                   "unfinished": unfinished, "rejected": rejected, "all_matched": not rejected and not unfinished}
         report.update(fields)
         return self.result(code, "".join(f"MISMATCH {name}: detail\n" for name in rejected) + json.dumps(report) + "\n")
@@ -4455,7 +4468,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 132)
+        self.assertEqual(len(cases), 134)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
