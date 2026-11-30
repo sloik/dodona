@@ -38,9 +38,13 @@ WINDOWS = sys.platform == "win32"
 class Tree:
     """Starts a process so that it, and everything it starts, can be ended together."""
 
-    def __init__(self, argv: list[str], *, cwd=None):
+    def __init__(self, argv: list[str], *, cwd=None, new_group=True):
         self.job = None
-        if WINDOWS:
+        self.new_group = new_group
+        if not new_group:
+            self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, cwd=cwd)
+        elif WINDOWS:
             import ctypes
             from ctypes import wintypes
             k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -63,7 +67,13 @@ class Tree:
                                          stderr=subprocess.PIPE, cwd=cwd, start_new_session=True)
 
     def end(self) -> None:
-        if WINDOWS:
+        if not self.new_group:
+            if self.proc.poll() is None:
+                try:
+                    self.proc.kill()
+                except ProcessLookupError:
+                    pass
+        elif WINDOWS:
             self._k32.TerminateJobObject(self.job, 1)
             self._k32.CloseHandle(self.job)
         else:

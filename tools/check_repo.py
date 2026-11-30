@@ -2345,7 +2345,8 @@ def gap_site_directory_outputs_are_exercised() -> None:
                  "a caseless directory output cannot contain a keyed input",
                  "a near-limit directory manifest reaches the provider",
                  "an oversized directory manifest is refused without forwarding",
-                 "a valid retained directory is not forwarded without a reader"):
+                 "a valid retained directory is not forwarded without a reader",
+                 "a reader reply with an old id stops directory interpretation on that reader"):
         if name not in names:
             problems.append(f"project directory output case missing: {name}")
 
@@ -2355,9 +2356,12 @@ def gap_provider_run_result_line_limit() -> None:
     cases = json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]
     by_ending = {case["run"]: case for case in cases}
     near = by_ending.get("report-near-line-limit", {})
+    exact = by_ending.get("report-at-line-limit", {})
     over = by_ending.get("report-over-line-limit", {})
     if (near.get("outcome"), near.get("verdict"), near.get("runs")) != ("verdict", "passed", 1):
         problems.append("host check is missing a passing near-limit run result")
+    if (exact.get("outcome"), exact.get("verdict"), exact.get("runs")) != ("verdict", "passed", 1):
+        problems.append("host check is missing a passing exact-limit run result")
     if (over.get("outcome"), over.get("reason"), over.get("runs")) != ("refused", "too-long", 1):
         problems.append("host check is missing a refused over-limit run result")
 
@@ -2849,7 +2853,7 @@ class KitAdequacyTests(unittest.TestCase):
             return self.at_status(self.case_report(0, [], project=True), *results)
 
     def host_check_report(self, code, rejected, *, unfinished=0, **fields):
-        report = {"cases": 134, "judged": 131, "skipped": 3, "matched": 131 - len(rejected) - unfinished,
+        report = {"cases": 135, "judged": 132, "skipped": 3, "matched": 132 - len(rejected) - unfinished,
                   "unfinished": unfinished, "rejected": rejected, "all_matched": not rejected and not unfinished}
         report.update(fields)
         return self.result(code, "".join(f"MISMATCH {name}: detail\n" for name in rejected) + json.dumps(report) + "\n")
@@ -4475,7 +4479,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 134)
+        self.assertEqual(len(cases), 135)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.

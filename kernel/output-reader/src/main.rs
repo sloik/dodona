@@ -14,6 +14,7 @@ const MAX_BYTES: u64 = 64 << 20;
 struct Request {
     #[serde(rename = "type")]
     kind: RequestKind,
+    id: u64,
     path: String,
     #[serde(default)]
     optional: bool,
@@ -44,9 +45,9 @@ enum RequestKind {
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Reply {
     Ready,
-    Absent,
-    Measured { entries: Vec<Entry> },
-    Error,
+    Absent { id: u64 },
+    Measured { id: u64, entries: Vec<Entry> },
+    Error { id: u64 },
 }
 
 struct Measure<'root> {
@@ -120,6 +121,7 @@ fn serve(
         }
         let Request {
             kind: RequestKind::Measure,
+            id,
             path,
             optional,
         } = serde_json::from_slice(&line)?;
@@ -132,16 +134,17 @@ fn serve(
             bytes: MAX_BYTES,
         };
         let reply = match visit(&source, &path, optional, budget, &mut measure) {
-            Ok(false) => Reply::Absent,
+            Ok(false) => Reply::Absent { id },
             Ok(true) => {
                 measure
                     .entries
                     .sort_by(|a, b| a.path().encode_utf16().cmp(b.path().encode_utf16()));
                 Reply::Measured {
+                    id,
                     entries: measure.entries,
                 }
             }
-            Err(_) => Reply::Error,
+            Err(_) => Reply::Error { id },
         };
         send(&mut output, &reply)?;
         if keep.is_some() {

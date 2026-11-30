@@ -754,6 +754,14 @@
     },
     {
       "mode": "well-behaved",
+      "run": "report-at-line-limit",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "runs": 1,
+      "why": "An exact-limit compact UTF-8 provider frame reaches the provider in every host."
+    },
+    {
+      "mode": "well-behaved",
       "run": "report-over-line-limit",
       "outcome": "refused",
       "reason": "too-long",

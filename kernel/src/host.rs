@@ -334,7 +334,11 @@ fn tool_pairs(v: Option<&Value>) -> Option<Vec<(String, String)>> {
 }
 
 /// A site-configured reader whose project root is held before work starts.
-pub struct DirectoryReader(Peer, Log);
+pub struct DirectoryReader {
+    peer: Peer,
+    log: Log,
+    next_id: i64,
+}
 
 impl DirectoryReader {
     pub fn start(command: &[String], root: &Path) -> Result<Self, &'static str> {
@@ -348,10 +352,10 @@ impl DirectoryReader {
                 .stderr(Stdio::piped()),
         ).map_err(|_| "output-reader-not-ready")?;
         let log = Log::drain(tree.child.stderr.take().expect("piped"), 4096);
-        let mut reader = Self(Peer::new(tree, 8 << 20, true), log);
+        let mut reader = Self { peer: Peer::new(tree, 8 << 20, true), log, next_id: 0 };
         let until = Instant::now() + Duration::from_secs(30);
         let ready = json::object(vec![("type", json::string("ready"))]);
-        if !same(reader.0.read(until).ok().as_ref(), Some(&ready)) {
+        if !same(reader.peer.read(until).ok().as_ref(), Some(&ready)) {
             return Err("output-reader-not-ready");
         }
         Ok(reader)
@@ -361,18 +365,32 @@ impl DirectoryReader {
         if !passes(stored) {
             return None;
         }
+        self.next_id = self.next_id.checked_add(1)?;
+        let id = Value::Number(self.next_id);
         let request = json::object(vec![
             ("type", json::string("measure")),
+            ("id", id.clone()),
             ("path", json::string(stored)),
         ]);
         let until = Instant::now() + Duration::from_secs(30);
-        self.0.send(&request, until).ok()?;
-        let reply = self.0.read(until).ok()?;
+        let reply = match self.peer.send(&request, until).and_then(|_| self.peer.read(until)) {
+            Ok(reply) if same(reply.opt("id"), Some(&id)) => reply,
+            _ => {
+                self.peer.end();
+                return None;
+            }
+        };
         let Value::Object(fields) = &reply else { return None };
-        if fields.len() != 2 || reply.text("type") != Some("measured") {
+        if fields.len() == 2 && reply.text("type") == Some("error") {
             return None;
         }
-        let Some(Value::Array(entries)) = reply.opt("entries") else { return None };
+        let entries = match reply.opt("entries") {
+            Some(Value::Array(entries)) if fields.len() == 3 && reply.text("type") == Some("measured") => entries,
+            _ => {
+                self.peer.end();
+                return None;
+            }
+        };
         let mut folded = HashSet::new();
         let mut prior = None;
         for entry in entries {
@@ -400,8 +418,8 @@ impl DirectoryReader {
 
 impl Drop for DirectoryReader {
     fn drop(&mut self) {
-        self.0.end();
-        self.1.settle();
+        self.peer.end();
+        self.log.settle();
     }
 }
 

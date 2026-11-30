@@ -88,7 +88,8 @@ def retain_directories(outputs: list[dict], work: pathlib.Path, kept: pathlib.Pa
         return
     if not command:
         raise host.Refused("output-reader-not-configured")
-    destination = pathlib.Path(tempfile.mkdtemp(prefix=f"{name}-outputs-", dir=kept))
+    destination = pathlib.Path(tempfile.mkdtemp(prefix=f".pending-{name}-outputs-", dir=kept))
+    published_root = destination.with_name(destination.name.removeprefix(".pending-"))
     reports: list[dict] = []
     published = False
     try:
@@ -107,12 +108,14 @@ def retain_directories(outputs: list[dict], work: pathlib.Path, kept: pathlib.Pa
                     if measured is None:
                         stored.rmdir()
                         continue
-                    reports.append({"path": relative, "stored": stored.relative_to(ROOT).as_posix(),
+                    reports.append({"path": relative, "stored": (published_root / stored.name).relative_to(ROOT).as_posix(),
                                     "directory": True, **measured})
                 return reports
 
             yield capture
-        published = bool(reports)
+        if reports:
+            destination.rename(published_root)
+            published = True
     finally:
         if not published:
             shutil.rmtree(destination)

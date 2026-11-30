@@ -47,7 +47,7 @@ Verifiers, builders and conformance checkers never start tools ([decision 0007](
 
 A directory result uses the held-root contract from [decision 0040](../decisions/0040-directory-output-reads-use-held-roots.md). For `check` and project `run`, `output_reader` supplies the exact backend command as an argument list. The host opens the retained-output root before it starts a provider and rejects an unmeasured directory.
 
-A complete run-result request must fit the byte limit announced in `hello`, excluding its terminating line feed. The host refuses an oversized frame as `too-long` before writing it.
+A complete run-result request must fit the byte limit announced in `hello`, excluding its terminating line feed. Hosts encode the frame as compact UTF-8 JSON. The host refuses an oversized frame as `too-long` before writing it.
 
 Every run in the loop is recorded in the evidence. A provider may add declared inputs only before the first run is submitted, because the evidence key is fixed at that point. Every later run in the same check may name only tools and inputs already in the key; anything else ends the check in `error`.
 

@@ -17,7 +17,21 @@ import time
 import sys
 
 
+def scripted_reader(script: dict) -> int:
+    """The reply from an older request must never stand in for the next measurement."""
+    entries = script["outputs_by_input"]["m/b.txt"][0]["entries"]
+    print(json.dumps({"type": "ready"}), flush=True)
+    for number, line in enumerate(sys.stdin, 1):
+        request = json.loads(line)
+        ident = request["id"] if number > 1 else request["id"] - 1
+        print(json.dumps({"type": "measured", "id": ident, "entries": entries}), flush=True)
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1] == "--reader-with-old-id":
+        with open(sys.argv[2], encoding="utf-8") as source:
+            return scripted_reader(json.load(source))
     script = json.loads(open(sys.argv[1], encoding="utf-8").read())
     asked = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     with open(sys.argv[2], "a", encoding="utf-8") as record:

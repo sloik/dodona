@@ -286,10 +286,12 @@ def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], li
         n = m.get("run")
         if type(n) is not int or not 1 <= n <= len(printed) or not same(m.get("report"), printed[n - 1]):
             problems.append(f"run {n!r} was passed back with a report other than the one the executor printed")
-    if case["run"] == "report-near-line-limit" and results and type(limit) is int:
-        if any(not limit - 1024 <= m["line_bytes"] <= limit for m in results):
-            problems.append("the near-limit control did not send a frame within 1024 bytes of the byte limit")
-    if case["run"] in ("exited", "leaves-a-child", "slow", "report-near-line-limit"):
+    sizes = {"report-near-line-limit": -1, "report-at-line-limit": 0}
+    if case["run"] in sizes and type(limit) is int:
+        want_bytes = limit + sizes[case["run"]]
+        if any(m["line_bytes"] != want_bytes for m in results):
+            problems.append(f"the frame boundary control did not send exactly {want_bytes} bytes")
+    if case["run"] in ("exited", "leaves-a-child", "slow", *sizes):
         for n in range(1, len(started) + 1):
             if not any(type(m.get("run")) is int and m.get("run") == n and start_ids and m.get("check") == start_ids[0] for m in results):
                 problems.append(f"run {n} exited and was not passed back to the provider under the start request's id")

@@ -1,7 +1,22 @@
 //! A held-directory boundary for measuring and copying a tree.
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
 use cap_std::fs::{Dir, File, Metadata, OpenOptions};
+#[cfg(not(windows))]
+use std::ffi::OsString;
 use std::io::{self, ErrorKind, Read};
+
+#[cfg(windows)]
+mod windows_names;
+#[cfg(windows)]
+use windows_names::each_name;
+
+#[cfg(not(windows))]
+fn each_name(dir: &Dir, mut visit: impl FnMut(OsString) -> io::Result<()>) -> io::Result<()> {
+    for entry in dir.entries()? {
+        visit(entry?.file_name())?;
+    }
+    Ok(())
+}
 
 const MAX_PATH_BYTES: usize = 200;
 const MAX_COMPONENT_BYTES: usize = 100;
@@ -26,9 +41,10 @@ pub struct Retainer<'a> {
 
 impl<'a> Retainer<'a> {
     pub fn new(root: &'a Dir) -> io::Result<Self> {
-        if is_indirect(&root.dir_metadata()?) || root.entries()?.next().transpose()?.is_some() {
-            return Err(invalid("retention directory is indirect or not empty"));
+        if is_indirect(&root.dir_metadata()?) {
+            return Err(invalid("indirect retention directory"));
         }
+        each_name(root, |_| Err(invalid("retention directory is not empty")))?;
         Ok(Self { root })
     }
 
@@ -107,13 +123,12 @@ fn walk(
     budget: &mut Budget,
     observer: &mut impl Observer,
 ) -> io::Result<()> {
-    for item in directory.entries()? {
+    each_name(directory, |item| {
         budget.entries = budget
             .entries
             .checked_sub(1)
             .ok_or_else(|| invalid("entry limit"))?;
-        let name = item?
-            .file_name()
+        let name = item
             .into_string()
             .map_err(|_| invalid("invalid file name"))?;
         if !valid_component(&name) {
@@ -140,8 +155,8 @@ fn walk(
         } else {
             return Err(invalid("unsupported output entry"));
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 fn open_directory(parent: &Dir, name: &str) -> io::Result<Dir> {

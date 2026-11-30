@@ -81,7 +81,9 @@ def set_up(case: dict, site: dict, where: pathlib.Path, *, output_reader: pathli
     if asked["ledger"] not in asked["ledgers"] and not case.get("run_ledger_unlisted"):
         asked["ledgers"].append(asked["ledger"])
     asked["executor"] = [sys.executable, str(EXECUTOR), str(script), str(record)]
-    if case.get("use_output_reader"):
+    if case.get("reader_with_old_id"):
+        asked["output_reader"] = [sys.executable, str(EXECUTOR), "--reader-with-old-id", str(script)]
+    elif case.get("use_output_reader"):
         if output_reader is None or not output_reader.is_file():
             raise Unfinished("the fixture requires the built directory output reader")
         asked["output_reader"] = [str(output_reader.resolve())]

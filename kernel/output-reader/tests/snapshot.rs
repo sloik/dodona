@@ -245,13 +245,13 @@ fn transport_binds_roots_then_retains_and_measures_output() -> io::Result<()> {
     writeln!(
         retainer.stdin.take().expect("piped input"),
         "{}",
-        json!({"type": "measure", "path": "result"})
+        json!({"type": "measure", "id": 1, "path": "result"})
     )?;
     let result = read_message(&mut response)?;
     assert!(retainer.wait()?.success());
     assert_eq!(
         result,
-        json!({"type": "measured", "entries": [
+        json!({"type": "measured", "id": 1, "entries": [
             {"kind": "directory", "path": "sub"},
             {"kind": "directory", "path": "sub/empty"},
             {"kind": "file", "path": "sub/text", "identity": format!("sha256:{:x}", Sha256::digest(bytes))},
@@ -259,21 +259,40 @@ fn transport_binds_roots_then_retains_and_measures_output() -> io::Result<()> {
         ]})
     );
     let mut request = observer.stdin.take().expect("piped input");
-    writeln!(request, "{}", json!({"type": "measure", "path": "kept"}))?;
-    assert_eq!(read_message(&mut observed)?, result);
-    fs::write(kept.join("sub/text"), b"ordinary local edit\n")?;
-    writeln!(request, "{}", json!({"type": "measure", "path": "kept"}))?;
-    let changed = read_message(&mut observed)?;
-    assert_eq!(changed["type"], "measured");
-    assert_ne!(changed, result);
     writeln!(
         request,
         "{}",
-        json!({"type": "measure", "path": "missing", "optional": true})
+        json!({"type": "measure", "id": 1, "path": "kept"})
     )?;
-    assert_eq!(read_message(&mut observed)?, json!({"type": "absent"}));
-    writeln!(request, "{}", json!({"type": "measure", "path": "missing"}))?;
-    assert_eq!(read_message(&mut observed)?, json!({"type": "error"}));
+    assert_eq!(read_message(&mut observed)?, result);
+    fs::write(kept.join("sub/text"), b"ordinary local edit\n")?;
+    writeln!(
+        request,
+        "{}",
+        json!({"type": "measure", "id": 2, "path": "kept"})
+    )?;
+    let changed = read_message(&mut observed)?;
+    assert_eq!(changed["type"], "measured");
+    assert_eq!(changed["id"], 2);
+    assert_ne!(changed["entries"], result["entries"]);
+    writeln!(
+        request,
+        "{}",
+        json!({"type": "measure", "id": 3, "path": "missing", "optional": true})
+    )?;
+    assert_eq!(
+        read_message(&mut observed)?,
+        json!({"type": "absent", "id": 3})
+    );
+    writeln!(
+        request,
+        "{}",
+        json!({"type": "measure", "id": 4, "path": "missing"})
+    )?;
+    assert_eq!(
+        read_message(&mut observed)?,
+        json!({"type": "error", "id": 4})
+    );
     drop(request);
     assert!(observer.wait()?.success());
     Ok(())

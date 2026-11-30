@@ -20020,6 +20020,182 @@
      ]
     }
    }
+  },
+  {
+   "files": {
+    "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]\n\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/c.txt": "c\n",
+    "code/check.py": "print(1)\n",
+    "out/retained/good/nested/result.txt": "fixture bytes\n",
+    "out/retained/stale/nested/result.txt": "different bytes\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [
+        {
+         "name": "checker",
+         "constraint": "=1"
+        }
+       ],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        },
+        {
+         "name": "o2",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/c.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 2
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/c.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      },
+      "checks": {
+       "o1": {
+        "outputs": [
+         {
+          "path": "generated",
+          "directory": true
+         }
+        ]
+       },
+       "o2": {
+        "outputs": [
+         {
+          "path": "generated",
+          "directory": true
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [],
+    "min_hard_gates": 1,
+    "floors": {},
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "absent": true
+    }
+   ],
+   "name": "a reader reply with an old id stops directory interpretation on that reader",
+   "why": "The first reply has the right entries but an old id. The second directory is also withheld after that transport failure.",
+   "expect": {
+    "batches": 1,
+    "recorded": {},
+    "counts": {
+     "error": 2,
+     "passed": 0
+    },
+    "status": {
+     "obligations": {
+      "o1": "unknown",
+      "o2": "unknown"
+     }
+    }
+   },
+   "executor": {
+    "outputs_by_input": {
+     "m/b.txt": [
+      {
+       "path": "generated",
+       "directory": true,
+       "entries": [
+        {
+         "path": "nested",
+         "kind": "directory"
+        },
+        {
+         "path": "nested/result.txt",
+         "kind": "file",
+         "identity": "sha256:eac2a5a0837a324061f4b038b4c0af8c011bf9c47b595cda9459fd9c90651623"
+        }
+       ],
+       "identity": "sha256:e3e509a8f80fea1799e204f5742dd8310629345fadc4e574e7fdbc8d94afa521",
+       "stored": "out/retained/good"
+      }
+     ],
+     "m/c.txt": [
+      {
+       "path": "generated",
+       "directory": true,
+       "entries": [
+        {
+         "path": "nested",
+         "kind": "directory"
+        },
+        {
+         "path": "nested/result.txt",
+         "kind": "file",
+         "identity": "sha256:eac2a5a0837a324061f4b038b4c0af8c011bf9c47b595cda9459fd9c90651623"
+        }
+       ],
+       "identity": "sha256:e3e509a8f80fea1799e204f5742dd8310629345fadc4e574e7fdbc8d94afa521",
+       "stored": "out/retained/good"
+      }
+     ]
+    }
+   },
+   "reader_with_old_id": true
   }
  ]
 }

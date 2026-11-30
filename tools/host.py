@@ -119,7 +119,7 @@ class Session:
 
     def send(self, message: dict) -> None:
         try:
-            line = json.dumps(message, ensure_ascii=False).encode("utf-8")
+            line = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         except UnicodeEncodeError:
             raise Refused("encoding") from None  # a lone surrogate the provider sent cannot be passed on
         if message.get("body", {}).get("op") == "run.result" and len(line) > MAX_LINE:
@@ -339,10 +339,12 @@ class DirectoryReader:
 
     def __init__(self, command: list[str], root: pathlib.Path, *, retain: pathlib.Path | None = None):
         argv = command if retain is None else [*command, "retain", str(retain)]
-        self.tree = provider_host.Tree(argv, cwd=root)
+        self.tree = provider_host.Tree(argv, cwd=root, new_group=retain is None)
         self.lines: queue.Queue = queue.Queue()
         self.log = {"bytes": 0, "kept": b"", "truncated": False}
         self.retain = retain is not None
+        self.closed = False
+        self.next_id = 0
         self.reading = threading.Thread(target=provider_host.read_lines,
                                         args=(self.tree.proc.stdout, 8 << 20, self.lines), daemon=True)
         self.logging = threading.Thread(target=provider_host.drain,
@@ -363,6 +365,9 @@ class DirectoryReader:
         self.close()
 
     def close(self):
+        if self.closed:
+            return
+        self.closed = True
         self.tree.end()
         self.reading.join(timeout=1)
         self.logging.join(timeout=1)
@@ -384,26 +389,38 @@ class DirectoryReader:
     def measure(self, path: str, *, optional: bool = False) -> dict | None:
         if not isinstance(path, str) or pathcheck.check(path.encode("utf-8", errors="surrogatepass")) is not None:
             raise Refused("bad-output-directory")
-        line = json.dumps({"type": "measure", "path": path, "optional": optional}, ensure_ascii=False).encode("utf-8") + b"\n"
+        if self.closed:
+            raise Refused("output-reader-closed")
+        self.next_id += 1
+        request = {"type": "measure", "id": self.next_id, "path": path, "optional": optional}
+        line = json.dumps(request, ensure_ascii=False).encode("utf-8") + b"\n"
         try:
             self.tree.proc.stdin.write(line)
             self.tree.proc.stdin.flush()
+            answer = self.receive()
+            if not isinstance(answer, dict) or type(answer.get("id")) is not int or answer["id"] != self.next_id:
+                raise Refused("output-reader-mismatched-reply")
         except (OSError, ValueError) as err:
+            self.close()
             raise Refused("output-reader-closed") from err
-        answer = self.receive()
+        except Refused:
+            self.close()
+            raise
         if self.retain:
             try:
                 if self.tree.proc.wait(timeout=5) != 0:
                     raise Refused("output-reader-failed")
             except subprocess.TimeoutExpired as err:
                 raise Refused("output-reader-deadline") from err
-        if optional and answer == {"type": "absent"}:
+        if optional and answer == {"type": "absent", "id": self.next_id}:
             return None
-        if not isinstance(answer, dict) or set(answer) != {"type", "entries"} or answer["type"] != "measured":
+        if answer == {"type": "error", "id": self.next_id}:
             raise Refused("bad-output-directory")
+        if (set(answer) != {"type", "id", "entries"} or answer["type"] != "measured"
+                or not isinstance(answer["entries"], list)):
+            self.close()
+            raise Refused("bad-output-reader-reply")
         entries = answer["entries"]
-        if not isinstance(entries, list):
-            raise Refused("bad-output-directory")
         paths = []
         for entry in entries:
             if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):

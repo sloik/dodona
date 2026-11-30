@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -166,6 +167,13 @@ class LocalExecutor(unittest.TestCase):
         self.assertIn("ok 1 - writes a tree with a linked entry", self.captured(report))
         self.assertEqual((report["end"], report["outputs"]), ("cancelled", []))
         self.assertEqual(list((self.project / "out" / "local-runs").glob("*-outputs-*")), [])
+
+    @unittest.skipIf(sys.platform == "win32", "Windows retains children in the inherited job")
+    def test_a_retainer_inherits_the_executor_process_group(self):
+        destination = self.project / "retained"
+        destination.mkdir()
+        with host.DirectoryReader([str(READER)], self.project, retain=destination) as reader:
+            self.assertEqual(os.getpgid(reader.tree.proc.pid), os.getpgrp())
 
     def test_a_directory_run_requires_a_backend_before_starting_the_tool(self):
         run = dict(self.run_of(test="directory"), outputs=[{"path": "generated", "directory": True}])

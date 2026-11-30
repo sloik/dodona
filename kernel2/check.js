@@ -120,7 +120,10 @@ async function openOutputReader(command, root) {
     return null;
   }
   const wire = new Wire(child, { maxLine: 8 * 1048576, maxLog: 4096, strict: true });
+  let closed = false;
   const close = async () => {
+    if (closed) return;
+    closed = true;
     wire.close();
     await Promise.race([child.exited, processes.pause(1000)]);
     await processes.endTree(child);
@@ -130,12 +133,25 @@ async function openOutputReader(command, root) {
     await close();
     return null;
   }
+  let nextId = 0;
   const measure = async (stored) => {
-    if (typeof stored !== 'string' || !checkPath(Buffer.from(stored)).accepted) return null;
+    if (closed || typeof stored !== 'string' || !checkPath(Buffer.from(stored)).accepted) return null;
     const until = performance.now() + 30000;
-    if (await wire.send({ type: 'measure', path: stored }, until) !== null) return null;
+    nextId += 1;
+    if (await wire.send({ type: 'measure', id: nextId, path: stored }, until) !== null) {
+      await close();
+      return null;
+    }
     const { message } = await wire.next(until);
-    if (message?.type !== 'measured' || Object.keys(message).length !== 2 || !Array.isArray(message.entries)) return null;
+    if (message?.id !== nextId) {
+      await close();
+      return null;
+    }
+    if (message.type === 'error' && Object.keys(message).length === 2) return null;
+    if (message.type !== 'measured' || Object.keys(message).length !== 3 || !Array.isArray(message.entries)) {
+      await close();
+      return null;
+    }
     const folded = new Set();
     let last = null;
     for (const entry of message.entries) {
