@@ -286,6 +286,14 @@ class LocalExecutor(unittest.TestCase):
         self.assertEqual(report["tools_ran"], tools)
         self.assert_retained_directory(report)
 
+    def test_locked_node_probe_uses_the_run_environment(self):
+        site, _, pin, _ = locked_site(pathlib.Path(self.tmp.name))
+        tools = [{"name": "node", "digest": pin["digest"]}]
+        run = dict(self.run_of(), platform=pin["platform"], tools=tools)
+        with patch.dict(os.environ, {"NODE_OPTIONS": "--input-type=module"}):
+            report, = self.answer(run, site=site)
+        self.assertEqual((report["end"], report.get("exit_status")), ("exited", 0), self.captured(report))
+
     def test_archive_locked_node_runs_from_its_complete_verified_snapshot(self):
         with tempfile.TemporaryDirectory(prefix="dodona-archive-lock-") as folder:
             site, executable, pin, _ = locked_site(pathlib.Path(folder), archived=True)

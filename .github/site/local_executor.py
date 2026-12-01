@@ -71,7 +71,8 @@ def measure(program: str) -> Runtime | None:
              "glibc: process.report?.getReport().header.glibcVersionRuntime})")
     try:
         digest = hashlib.sha256(executable.read_bytes()).hexdigest()
-        result = subprocess.run([str(executable), "-p", probe], capture_output=True, timeout=60, check=True)
+        result = subprocess.run([str(executable), "-p", probe], capture_output=True, timeout=60, check=True,
+                                env=child_environment())
         fields = json.loads(result.stdout)
         os_name = {"darwin": "macos", "linux": "linux", "win32": "windows"}[fields["os"]]
         arch = {"arm64": "aarch64", "x64": "x86_64"}[fields["arch"]]
