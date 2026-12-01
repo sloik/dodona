@@ -643,7 +643,7 @@ def compare(before_all: dict, after_all: dict, messages: str) -> tuple[list[dict
         b, a = before.get(name), after.get(name)
         ratcheted = bool((b and b["ratchet"]) or (a and a["ratchet"]))
         row = {"name": name, "before": b["value"] if b else None, "now": a["value"] if a else None,
-               "ratchet": ratcheted, "lost": []}
+               "ratchet": ratcheted, "lost": [], "source": (a or b).get("source")}
         problem = None
         if b and b["ratchet"] and a is None:
             problem, row["lost"] = "gone, was ratcheted", _taken(b, None)
@@ -703,7 +703,17 @@ def table(metrics: list[dict], markdown: bool) -> str:
     return _ascii("\n".join(lines))
 
 
-def comparison(title: str, rows, malformed, unused, failed, markdown: bool, judged: list[str] | None = None) -> str:
+def comparison_advice(row: dict) -> str:
+    name = row["name"]
+    source = row.get("source")
+    location = f" in {printable(source)}" if isinstance(source, str) else ""
+    return (f"Review {name}{location}. Restore the listed items if their removal was accidental. "
+            f"For an intentional removal, record a reason in a commit and request independent owner review. "
+            f"A commit-message example is Metrics-down: {name}: this item was replaced as part of the documented change.")
+
+
+def comparison(title: str, rows, malformed, unused, failed, markdown: bool, judged: list[str] | None = None,
+               *, reproduce: str | None = None) -> str:
     """The table, what was taken away, the explanations, and one result line. `failed` is whether a ratcheted
     item was taken away; `judged` lists changes to how changes are judged, each a failure of its own."""
     lines = [title, ""]
@@ -733,6 +743,18 @@ def comparison(title: str, rows, malformed, unused, failed, markdown: bool, judg
     if judged:
         lines += ["", "Changes to how changes are judged:"] + [bullet + esc(printable(x)) for x in judged]
     reasons = (["a ratcheted item was taken away"] if failed else []) + (["the change changes how changes are judged"] if judged else [])
+    if reasons:
+        lines += ["", "### Metrics gate next steps" if markdown else "Metrics gate next steps"]
+        for row in rows:
+            if row["verdict"].startswith("FAIL:"):
+                lines.append(bullet + esc(comparison_advice(row)))
+        if judged:
+            lines.append(bullet + "Ask the independent owner to review the exact change to the metrics judge.")
+        if reproduce:
+            lines += ["", "Reproduce from the candidate checkout with the trusted main worktree beside it.",
+                      "", "    " + reproduce]
+        lines += ["", "Metric sources and review rules are in docs/metrics.md."]
+
     lines += ["", f"Result: FAILED, {' and '.join(reasons)}. An explanation does not change this; the owner decides "
                   "whether to merge over it." if reasons else "Result: no ratcheted item was taken away, and how changes are "
                   "judged is unchanged." if judged is not None else "Result: no ratcheted item was taken away."]
@@ -1520,6 +1542,8 @@ def main(argv: list[str] | None = None) -> int:
 
 def complain(message: str) -> None:
     print(_ascii(printable(message)), file=sys.stderr)
+    print("Next step. Check that the input files or requested revisions named above are available and readable, then rerun the same command. "
+          "See docs/metrics.md for the required formats.", file=sys.stderr)
 
 
 def run(args) -> int:
@@ -1554,7 +1578,9 @@ def run(args) -> int:
         judged = judge_changes(base_tree, head_tree)
         title = (f"Metrics of `{head_tree.commit}` compared with `{base_tree.commit}`. Explanations are read from the "
                  f"commits in between." if args.markdown else f"metrics of {head_tree.commit} compared with {base_tree.commit}")
-        print(comparison(title, rows, malformed, unused, failed, args.markdown, judged))
+        reproduce = ("python3 -I ../dodona-docs-base/tools/metrics.py --repo . "
+                     f"--base {base_tree.commit} --head {head_tree.commit}")
+        print(comparison(title, rows, malformed, unused, failed, args.markdown, judged, reproduce=reproduce))
         return 1 if failed or judged else 0
 
     try:

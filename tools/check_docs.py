@@ -49,6 +49,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1871,6 +1872,87 @@ def printable(line: str) -> str:
     return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "?", line).replace("::", ": :")
 
 
+GUIDE = "docs/gap-checks.md#documents-that-follow-the-code"
+
+
+def finding_advice(line: str, mode: str, *, unfinished: bool = False) -> str:
+    if unfinished:
+        if "no YAML reader" in line:
+            return "Install the pinned YAML reader using .github/yaml-reader.txt from the trusted checkout and retry."
+        if "cannot be read" in line and MAP_FILE in line:
+            return f"Fix the TOML error in {MAP_FILE} and rerun the documentation preflight."
+        return "Check that the requested base and head commits and their files are available to Git, then rerun the preflight."
+    if JUDGING in line and line.startswith(f"{MAP_FILE}:") and "[[rule]]" in line:
+        rule = re.search(r'"id": "([a-z0-9-]+)"', line)
+        name = f"rule {rule[1]}" if rule else "the changed rule"
+        return f"Request independent owner review of {name} at this exact revision. Restore its original binding if the change was accidental."
+    if JUDGING in line or "granting yourself an exception" in line:
+        return "Ask the independent owner to review the exact judging change or exception before it is merged."
+    rule = re.match(r"rule ([a-z0-9-]+): ", line)
+    if rule:
+        return ("Update one of the eligible documents named above. If the documented behavior is unchanged, "
+                f"explain why in a commit message. A commit-message example is Docs-unchanged: {rule[1]}: "
+                "This change renames an internal test helper and leaves the documented command and its behavior unchanged.")
+    if "no rule in" in line and MAP_FILE in line:
+        return f"Bind the file to the documents that describe it in {MAP_FILE}, then request independent review of the binding."
+    if "pull request description" in line:
+        return "Add or complete the Verified and Not verified sections in the PR description, then rerun the preflight with that body."
+    if mode == "jobs":
+        return "Give the conflicting job a distinct ID and display name. Rerun the job-name check against the same head."
+    return "Correct the file or documentation named in this finding and rerun the same check."
+
+
+def reproduce(args) -> str:
+    command = ["python3", "-I", "../dodona-docs-base/tools/check_docs.py"]
+    if args.command:
+        command.append(args.command)
+    for name in ("base", "head", "own"):
+        value = getattr(args, name, None)
+        if value is not None:
+            command.extend((f"--{name}", value))
+    for name in getattr(args, "name", []):
+        command.extend(("--name", name))
+    if args.command in ("diff", "whole", "jobs", "pins-only"):
+        command.extend(("--repo", "."))
+    if getattr(args, "pr_body", None):
+        command.extend(("--pr-body", "../pr-body.md"))
+    if getattr(args, "merged", False):
+        command.append("--merged")
+    return shlex.join(command)
+
+
+def show_findings(args, findings: list[str], *, unfinished: bool = False) -> None:
+    if not findings:
+        return
+    mode = args.command or "whole working tree"
+    kind = "COULD NOT RUN" if unfinished else "PROBLEM"
+    title = f"Documentation gate ({mode})"
+    command = printable(reproduce(args))
+    print(title)
+    summary = [f"### {title}", ""]
+    for line in findings:
+        condition = printable(line)
+        next_step = printable(finding_advice(line, mode, unfinished=unfinished))
+        print(kind, condition)
+        print("NEXT", next_step)
+        summary += [f"**{kind}**", "", f"    {condition}", "", f"Next step. {next_step}", ""]
+    print("REPRODUCE", command)
+    print("GUIDE", GUIDE)
+    summary += ["From the candidate checkout, with a trusted main worktree beside it.", "", f"    {command}", ""]
+    server, repo = os.environ.get("GITHUB_SERVER_URL", ""), os.environ.get("GITHUB_REPOSITORY", "")
+    if re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]+)?", server) and re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo):
+        summary.append(f"[Documentation rules and trusted preflight setup]({server}/{repo}/blob/main/{GUIDE})")
+    else:
+        summary.append(f"Documentation rules and trusted preflight setup in {GUIDE}.")
+    destination = os.environ.get("GITHUB_STEP_SUMMARY")
+    if destination:
+        try:
+            with pathlib.Path(destination).open("a", encoding="utf-8") as stream:
+                stream.write("\n".join(summary) + "\n\n")
+        except OSError as error:
+            print("NOTE could not write the job summary", printable(str(error)))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="command")
@@ -1903,23 +1985,22 @@ def main() -> int:
         try:
             found, notes = self_test(), []
         except CannotRun as err:
-            print(f"COULD NOT RUN {err}")
+            show_findings(args, [str(err)], unfinished=True)
             return 2
     elif args.command == "jobs":
         try:
             clashes = job_clashes(head_workflows(args.repo.resolve(), args.head), args.own, set(args.name))
         except CannotRun as err:
-            print(f"COULD NOT RUN {err}")
+            show_findings(args, [str(err)], unfinished=True)
             return 2
-        for line in clashes:
-            print("PROBLEM", printable(line))
+        show_findings(args, clashes)
         print("job names:", "FAILED" if clashes else "no other workflow uses them")
         return 1 if clashes else 0
     elif args.command == "pins-only":
         try:
             only = pins_only(args.repo.resolve(), args.base, args.head, judging_allowed=args.merged)
         except CannotRun as err:
-            print(f"COULD NOT RUN {err}")
+            show_findings(args, [str(err)], unfinished=True)
             return 2
         print("the change touches only lines pinning actions and runner images" if only
               else "the change touches more than pinned versions")
@@ -1931,20 +2012,20 @@ def main() -> int:
             if args.merged:
                 found, notes = as_merged(found, notes)
         except (CannotRun, OSError) as err:
-            print(f"COULD NOT RUN {err}")
+            show_findings(args, [str(err)], unfinished=True)
             print("documents and code: not judged")
             return 2
     elif args.command == "whole":
         try:
             found, notes = repo_problems(tree_repo(args.repo.resolve(), args.head)), []
         except (CannotRun, UnicodeDecodeError) as err:
-            print(f"COULD NOT RUN {err}")
+            show_findings(args, [str(err)], unfinished=True)
             return 2
     else:
         found, notes = repo_problems(), []
-    for kind, lines in (("NOTE", notes), ("PROBLEM", found)):
-        for line in lines:
-            print(kind, printable(line))
+    for line in notes:
+        print("NOTE", printable(line))
+    show_findings(args, found)
     print("documents and code:", "FAILED" if found else "agree")
     return 1 if found else 0
 

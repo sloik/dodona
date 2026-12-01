@@ -78,6 +78,7 @@ jobs:
           set -uo pipefail
           say() { echo "$1"; printf '%s\n\n' "$1" >> "$GITHUB_STEP_SUMMARY"; }
           printf '## Metrics\n\n' >> "$GITHUB_STEP_SUMMARY"
+          printf '[Metric sources and owner review rules](%s/blob/main/docs/metrics.md)\n\n' "$REPO_URL" >> "$GITHUB_STEP_SUMMARY"
           if [ "$EVENT" = push ]; then
             TOOL_REV="$PUSH_BEFORE"
             HEAD="$MAIN_NOW"

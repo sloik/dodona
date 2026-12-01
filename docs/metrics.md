@@ -70,6 +70,8 @@ In CI one copy of the tool measures both sides of a change, so a change to its l
 
 Adding something the tool does not know, such as a new vector file or a new claim status, makes the tool unable to measure until it learns it, so such a change fails until `tools/metrics.py` is updated or the owner merges over it.
 
+A failing comparison lists the lost items and their metric source with a next step. The hosted summary links here and shows the trusted comparison command. If the checker could not measure a revision or a file, use the named input and error to correct the measurement before rerunning it.
+
 ## When an item is taken away on purpose
 
 Some removals are right. A scenario may judge a rule the contract no longer has. A claim must lose its checked mark when its model changes and the run that checked it no longer matches, and `tools/check_repo.py` requires that. The change still fails. Its author explains it with a line in a commit message of the change:
