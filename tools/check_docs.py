@@ -1830,8 +1830,14 @@ def self_test(repo: Repo | None = None, with_git: bool = True) -> list[str]:
                 if kind == "id" and " " in name or kind == "name" and " " not in name:
                     continue
                 planted = {**workflows, ".github/workflows/planted.yml": text_of(name)}
-                if not any(must in c for c in job_clashes(planted, own, names)):
+                findings = [c for c in job_clashes(planted, own, names) if must in c]
+                if not findings:
                     problems.append(f"self-test: another workflow with {what} was not noticed as it should be ({must})")
+                advice = {"could be shown": "distinct ID and display name",
+                          "permission": "read-only permissions",
+                          "cannot be read": "Correct the workflow YAML"}[must]
+                if any(advice not in finding_advice(line, "jobs") for line in findings):
+                    problems.append(f"self-test: another workflow with {what} needs guidance to {advice}")
                 if kind == "any":
                     break
             # The judging workflow, changed to run on an event that runs the change's own copy.
@@ -1843,8 +1849,11 @@ def self_test(repo: Repo | None = None, with_git: bool = True) -> list[str]:
                                ("on pushes to every branch", "on:\n  push:\n    branches: ['**']\n  pull_request_target:\n    branches: [main]\n"),
                                ("on every push", "on: [push, pull_request_target]\n")):
             changed_own = {**workflows, own: own_text[:i] + triggers + own_text[j:]}
-            if not any("runs on" in c for c in job_clashes(changed_own, own, names)):
+            findings = [c for c in job_clashes(changed_own, own, names) if "runs on" in c]
+            if not findings:
                 problems.append(f"self-test: the docs workflow changed to run {what} was not noticed")
+            if any("restrict pushes to main" not in finding_advice(line, "jobs") for line in findings):
+                problems.append(f"self-test: the docs workflow changed to run {what} needs trigger guidance")
         # Ordinary text in a run block is not mistaken for anything.
         calm = {**workflows, ".github/workflows/planted.yml": head + "jobs:\n  other:\n    runs-on: x\n    steps:\n"
                 "      - run: python3 -c \"import sys; print(1, *sys.argv)\"\n      - run: sleep 5 &wait_pid=1\n      - run: 'echo \"!important ? 1: !b\"'\n"}
@@ -1882,6 +1891,16 @@ def finding_advice(line: str, mode: str, *, unfinished: bool = False) -> str:
         if "cannot be read" in line and MAP_FILE in line:
             return f"Fix the TOML error in {MAP_FILE} and rerun the documentation preflight."
         return "Check that the requested base and head commits and their files are available to Git, then rerun the preflight."
+    if mode == "jobs":
+        if "cannot be read as a workflow (" in line:
+            return "Correct the workflow YAML at the parser location above and rerun the job-name check."
+        if "gives its token permission to post checks or statuses:" in line:
+            return ("Use read-only permissions for checks and statuses in the named workflow and its jobs. "
+                    "Replace write-all with explicit permissions if present, then rerun the job-name check.")
+        if "as the change has it runs on " in line:
+            return ("Keep only pull_request_target and push as triggers for the judging workflow, "
+                    "and restrict pushes to main. Rerun the job-name check.")
+        return "Give the conflicting job a distinct ID and display name. Rerun the job-name check against the same head."
     if JUDGING in line and line.startswith(f"{MAP_FILE}:") and "[[rule]]" in line:
         rule = re.search(r'"id": "([a-z0-9-]+)"', line)
         name = f"rule {rule[1]}" if rule else "the changed rule"
@@ -1897,8 +1916,6 @@ def finding_advice(line: str, mode: str, *, unfinished: bool = False) -> str:
         return f"Bind the file to the documents that describe it in {MAP_FILE}, then request independent review of the binding."
     if "pull request description" in line:
         return "Add or complete the Verified and Not verified sections in the PR description, then rerun the preflight with that body."
-    if mode == "jobs":
-        return "Give the conflicting job a distinct ID and display name. Rerun the job-name check against the same head."
     return "Correct the file or documentation named in this finding and rerun the same check."
 
 
