@@ -2743,6 +2743,7 @@ mod run_input {
         pub(super) name: String,
         /// How many runs were handed to the executor.
         pub(super) runs: usize,
+        pub(super) receipts: Vec<Value>,
         pub(super) ended: Ended,
     }
 
@@ -2785,6 +2786,7 @@ mod run_input {
         mut reader: Option<&mut host::DirectoryReader>,
     ) -> Result<Vec<Finished>, &'static str> {
         let mut ended: Vec<Option<(Ended, usize)>> = to_check.iter().map(|_| None).collect();
+        let mut receipts = vec![Vec::new(); to_check.len()];
         let mut open: Vec<Open> = Vec::new();
         for (i, (binding, name)) in to_check.iter().enumerate() {
             let lane = lanes.iter().position(|l| &l.binding == binding);
@@ -2835,13 +2837,23 @@ mod run_input {
                     Fate::Report(r) => r,
                 };
                 // Read as the host checks read a report, before the provider sees it.
-                if let Some(v) = host::report_fault(&o.run, Some(&report), reader.as_deref_mut()) {
+                if let Some(v) = host::report_fault(root, &o.run, Some(&report), reader.as_deref_mut()) {
                     let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null };
                     ended[o.plan] = Some((e, o.check.runs));
                     continue;
                 }
+                let mut fields = vec![
+                    ("number", Value::Number(o.number as i64)),
+                    ("key", json::string(&o.run_key)),
+                    ("report", json::string(&canonical::identity(&report))),
+                ];
+                if let Some(identity) = report.opt("captured_output").and_then(|output| output.text("identity")) {
+                    fields.push(("output", json::string(identity)));
+                }
+                let receipt = json::object(fields);
                 let channel = &mut *lanes[o.lane].channel;
                 pass_back(channel, &mut o.check, o.number, report)?;
+                receipts[o.plan].push(receipt);
                 let a = answer(channel, &mut o.check, root)?;
                 match settle(a, o.plan, o.lane, o.check) {
                     Ok(still) => next.push(still),
@@ -2853,9 +2865,10 @@ mod run_input {
         Ok(to_check
             .iter()
             .zip(ended)
-            .map(|((binding, name), e)| {
+            .zip(receipts)
+            .map(|(((binding, name), e), receipts)| {
                 let (ended, runs) = e.unwrap_or((Ended::Refused("not-offered"), 0));
-                Finished { binding: binding.clone(), name: name.clone(), runs, ended }
+                Finished { binding: binding.clone(), name: name.clone(), runs, receipts, ended }
             })
             .collect())
     }
@@ -3144,6 +3157,7 @@ mod run_input {
                 ("writer", json::string(writer)),
                 ("strength", strength),
                 ("level", json::string(level)),
+                ("runs", Value::Array(f.receipts.clone())),
             ]));
         }
         bodies
@@ -3445,7 +3459,12 @@ mod run_input {
             }
         }
         fn ended(name: &str, e: Ended) -> Finished {
-            Finished { binding: "t".to_owned(), name: name.to_owned(), runs: 1, ended: e }
+            let receipt = json::object(vec![
+                ("number", Value::Number(1)),
+                ("key", json::string(A)),
+                ("report", json::string(B)),
+            ]);
+            Finished { binding: "t".to_owned(), name: name.to_owned(), runs: 1, receipts: vec![receipt], ended: e }
         }
         fn verdict(v: &str, strength: Value) -> Ended {
             Ended::Verdict { verdict: v.to_owned(), strength }
@@ -3515,8 +3534,9 @@ mod run_input {
             let fields: Vec<&str> = first.object().iter().map(|(k, _)| k.as_str()).collect();
             assert_eq!(
                 fields,
-                ["obligation", "preimage", "core_key", "platform", "verdict", "writer", "strength", "level"]
+                ["obligation", "preimage", "core_key", "platform", "verdict", "writer", "strength", "level", "runs"]
             );
+            assert_eq!(json::encode(first.get("runs")), json::encode(&Value::Array(finished[0].receipts.clone())));
             // Nothing else changed its verdict.
             let left: Vec<&str> = finished.iter().map(verdict_of).collect();
             assert_eq!(left, ["passed", "failed", "neither-or-both", "error", "unavailable", "unsupported"]);

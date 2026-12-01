@@ -1,6 +1,7 @@
 """Judge a command that runs a project's checks and reports its status (decision 0034).
 
     python tools/run_run_cases.py --kernel KERNEL... --status "STATUS COMMAND" [--jobs N] [--record-schema-check] [--output-reader PATH] -- RUN COMMAND...
+    python tools/run_run_cases.py --run-receipts --kernel CMD... -- CMD... run
 
 Each case in conformance/project/run-cases.json is a small project, set up afresh, with a provider that enumerates
 and takes checks as the case scripts them (conformance/project/fixture_provider.py) and an executor that answers
@@ -166,12 +167,15 @@ def provider_records(aux: pathlib.Path) -> list[dict]:
 
 def run_case(command: list[str], status: list[str], case: dict, site: dict, role: str,
              capture_evidence: bool = False, *, output_reader: pathlib.Path | None = None) -> dict:
+    capture_evidence = capture_evidence or "run_receipts" in case["expect"]
     with tempfile.TemporaryDirectory() as tmp:
         stdin, status_input, root, aux = set_up(case, site, pathlib.Path(tmp), output_reader=output_reader)
         try:
-            prior = ledger_entries(root, json.loads(stdin)["ledger"]) if capture_evidence else None
+            ledger_rel = json.loads(stdin)["ledger"]
+            prior = ledger_entries(root, ledger_rel) if capture_evidence else None
             before = tree_digest(root)
             first = rsc.answer(command, stdin, role, timeout=TIMEOUT)
+            appended = evidence_appended(prior, ledger_entries(root, ledger_rel)) if capture_evidence else None
             after_first = tree_digest(root)
             changed_files = after_first != before
             locks_left = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.lock"))
@@ -194,7 +198,6 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
                 again = rsc.answer(command, json.dumps(second, ensure_ascii=False).encode("utf-8"),
                                    f"{role}'s second run", timeout=TIMEOUT)
             sent_again = batches(aux)[len(sent):]
-            ledger_rel = json.loads(stdin)["ledger"]
             result = {
                 "first": first, "sent": sent, "after": after, "again": again,
                 "sent_again": sent_again, "recorded": recorded(root, ledger_rel), "asked": rsc.requests(aux),
@@ -204,7 +207,7 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
                 "ledger_bytes": (root / ledger_rel).read_bytes() if (root / ledger_rel).exists() else b"",
             }
             if capture_evidence:
-                result["appended_evidence"] = evidence_appended(prior, ledger_entries(root, ledger_rel))
+                result["appended_evidence"] = appended
             return result
         finally:
             for rel in list(case.get("unreadable", [])) + list(case.get("unreadable_mode", {})):
@@ -264,6 +267,44 @@ def directory_frame_problems(case: dict, got: dict) -> list[str]:
     return []
 
 
+def run_receipt_problems(got: dict, counts: dict) -> list[str]:
+    """Pair the reports a fixture's single provider received with the independently checked batch keys."""
+    starts, observed = {}, {}
+    batch = [run for group in got["sent"] for run in group.get("runs", [])]
+    for message in got["provider_records"]:
+        body = message.get("body")
+        if message.get("capability") != "obligation.check" or not isinstance(body, dict):
+            continue
+        if body.get("op") == "start":
+            name = body["obligation"]["name"]
+            if message["id"] in starts or name in observed:
+                return ["run receipt fixtures need a unique start for each check"]
+            starts[message["id"]] = (name, canonical.identity({"obligation": body["obligation"], "inputs": body["inputs"]}))
+            observed[name] = []
+        elif body.get("op") == "run.result":
+            if body.get("check") not in starts:
+                return ["a forwarded report names no check start"]
+            name, check = starts[body["check"]]
+            number = body["run"]
+            keys = [run["run_key"] for run in batch if run["number"] == number and
+                    run["run_key"] == canonical.identity({"check": check, "run": number,
+                                                          "description": canonical.identity(run["run"])})]
+            if len(keys) != 1:
+                return [f"run {number} of {name} has no unique submitted key"]
+            report = body["report"]
+            receipt = {"number": number, "key": keys[0], "report": canonical.identity(report)}
+            if "captured_output" in report:
+                receipt["output"] = report["captured_output"]["identity"]
+            observed[name].append(receipt)
+    if {name: len(runs) for name, runs in observed.items()} != counts:
+        return [f"expected these forwarded run counts: {counts}"]
+    evidence = got.get("appended_evidence", [])
+    recorded = {body["obligation"]: body.get("runs") for body in evidence}
+    if len(evidence) != len(recorded) or recorded != observed:
+        return ["new evidence does not record the accepted run receipts under the right checks and in order"]
+    return []
+
+
 def observations(case: dict, got: dict) -> list[str]:
     """Check what both the candidate and the reference must actually do."""
     expect, first, problems = case["expect"], got["first"], []
@@ -281,6 +322,8 @@ def observations(case: dict, got: dict) -> list[str]:
             problems.append(f"expected {expect['batches']} batches sent to the executor, got {len(got['sent'])} ({shape})")
     problems += run_key_problems(got)
     problems += described_problems(got)
+    if "run_receipts" in expect:
+        problems += run_receipt_problems(got, expect["run_receipts"])
     if "recorded" in expect and not same(got["recorded"], expect["recorded"]):
         problems.append(f"recorded: expected {expect['recorded']}, got {got['recorded']}")
     after = got["after"]
@@ -360,6 +403,8 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
         for number, body in enumerate(evidence, 1):
             if not schema_validator.is_valid(body):
                 problems.append(f"appended evidence {number} does not match protocol/project-evidence.schema.json")
+            elif "runs" not in body:
+                problems.append(f"appended evidence {number} has no run receipts")
     if "refused" in expect:
         if not rsc.refusal(ref["first"]) or ref["first"]["refused"] != expect["refused"] or ref["locks_left"]:
             raise Unfinished(f"the reference did not give the fixture's refusal {expect['refused']} and release its locks")
@@ -404,7 +449,8 @@ def main() -> int:
         sys.stdout.reconfigure(errors="backslashreplace")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--kernel", nargs="+", required=True)
-    ap.add_argument("--status", required=True, help="the status command of the same kernel, as one string split as a shell would")
+    ap.add_argument("--status", help="the status command of the same kernel, as one string split as a shell would")
+    ap.add_argument("--run-receipts", action="store_true", help="judge the receipt fixtures, using the native status command unless given")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--output-reader", type=pathlib.Path, help="the native directory output reader for cases that need it")
     ap.add_argument("--record-schema-check", action="store_true",
@@ -422,7 +468,9 @@ def main() -> int:
             return err
 
     try:
-        status = shlex.split(args.status)
+        status = shlex.split(args.status) if args.status is not None else []
+        if not status and args.run_receipts and command[-1:] == ["run"]:
+            status = [*command[:-1], "status"]
         if not kernel or not command or not status:
             raise ValueError("the run, status and independent kernel commands must be given")
         schema_validator = None
@@ -431,7 +479,7 @@ def main() -> int:
 
             schema_validator = protocol_validator("project-evidence.schema.json")
         spec = json.loads(CASES.read_text(encoding="utf-8"))
-        cases = spec["cases"]
+        cases = [case for case in spec["cases"] if not args.run_receipts or "run_receipts" in case["expect"]]
         names = [case["name"] for case in cases]
         if any(not isinstance(name, str) or not name for name in names) or len(set(names)) != len(names):
             raise ValueError("cases must have distinct nonempty names")

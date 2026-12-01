@@ -67,7 +67,8 @@ function caseReport(rejected, totals, { status = rejected.length ? 1 : 0, unfini
 }
 const session = (rejected, options) => caseReport(rejected, { cases: 22 }, options);
 const projectStatus = (rejected, options) => caseReport(rejected, { cases: 252, judged: 243, skipped: 9 }, options);
-const hostCheck = (rejected, options) => caseReport(rejected, { cases: 132, judged: 129, skipped: 3 }, options);
+const runReceipts = (rejected, options) => caseReport(rejected, { cases: 2, judged: 2, skipped: 0 }, options);
+const hostCheck = (rejected, options) => caseReport(rejected, { cases: 134, judged: 131, skipped: 3 }, options);
 const canonical = (rejected, options) => caseReport(rejected, { vectors: 25 }, options);
 const paths = (rejected, options) => caseReport(rejected, { vectors: 71 }, options);
 
@@ -93,6 +94,7 @@ function fake(answers, onJudge = () => {}) {
     if (name === 'run_harness_check') return harness([]);
     if (name === 'run_provider_cases') return session([]);
     if (name === 'run_status_cases') return projectStatus([]);
+    if (name === 'run_run_cases') return runReceipts([]);
     if (name === 'run_check_cases') return hostCheck([]);
     if (name === 'run_vectors') return canonical([]);
     if (name === 'run_path_vectors') return paths([]);
@@ -142,6 +144,14 @@ test('a ledger rejection that repeats on a named check is credited with the chec
   assert.deepEqual(judge({ run_ledger_cases: [ledger(['torn']), ledger(['torn'])] }), credited(['torn']));
   assert.deepEqual(judge({ run_ledger_cases: [ledger(both, { before: writer }), ledger(['torn'])] }), credited(['torn']));
   assert.deepEqual(judge({ run_ledger_cases: [ledger(both), ledger(both, { before: writer })] }), credited(both));
+});
+
+test('a run receipt defect needs the same named run rejection twice', () => {
+  const name = 'a check with two runs takes two batches';
+  assert.deepEqual(judge({ run_run_cases: [runReceipts([name]), runReceipts([name])] }),
+    { outcome: 'rejected', name: 'run_run_cases', mismatch: true, cases: [name] });
+  assert.deepEqual(judge({ run_run_cases: [runReceipts([name]), runReceipts(['a failed verdict is recorded'])] }),
+    unfinished('run_run_cases', 'did not reject again on replay'));
 });
 
 test('a ledger replay that names another check, accepts or does not finish is not credited', () => {
@@ -344,7 +354,7 @@ test('the host-check tally accounts for all selected cases including skips', () 
     const answer = hostCheck([hostCheckCase], { fields });
     assert.deepEqual(judge({ run_check_cases: [answer, answer] }), unfinished('run_check_cases'));
   }
-  const zero = caseReport([], { cases: 132, judged: 0, skipped: 132 });
+  const zero = caseReport([], { cases: 134, judged: 0, skipped: 134 });
   assert.deepEqual(judge({ run_check_cases: [zero] }), unfinished('run_check_cases'));
 });
 

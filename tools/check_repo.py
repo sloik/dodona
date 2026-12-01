@@ -2225,6 +2225,25 @@ def linux_schema_check_commands() -> set[str]:
             if step.get("if") == condition and "continue-on-error" not in step and isinstance(step.get("run"), str)}
 
 
+def gap_capture_identity_is_checked_before_passback() -> None:
+    """The host fixtures check missing capture bytes and a false identity."""
+    import run_check_cases
+
+    cases = json.loads((ROOT / "conformance" / "provider" / "check-cases.json").read_text(encoding="utf-8"))["cases"]
+    controls = {case["run"]: case for case in cases if case["mode"] == "well-behaved" and
+                case["run"] in ("wrong-captured-digest", "missing-captured-file")}
+    if len(controls) != 2 or any(case.get("verdict") != "error" or case.get("asked_to_interpret") is not False
+                                 for case in controls.values()):
+        problems.append("the host fixtures must reject a mismatched and a missing capture before passback")
+        return
+    digest = controls["wrong-captured-digest"]
+    witness = f"well-behaved (wrong-captured-digest) [{run_check_cases.case_id(digest)}]"
+    for directory, prefix in (("kernel", "host-check-judge"), ("kernel2", "run_check_cases")):
+        defects = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+        if not any(entry.get("witness") == f"{prefix}: {witness}" for entry in defects):
+            problems.append(f"{directory} has no named capture identity bypass plant")
+
+
 def gap_native_evidence_schema_is_exercised() -> None:
     """New native verdict records have a distinct schema and both kernels exercise it."""
     path = ROOT / "protocol" / "project-evidence.schema.json"
@@ -2250,6 +2269,18 @@ def gap_native_evidence_schema_is_exercised() -> None:
     }
     if commands - linux_schema_check_commands():
         problems.append("the Linux repository job must validate newly written evidence from both native kernels")
+
+    cases = json.loads((ROOT / "conformance/project/run-cases.json").read_text(encoding="utf-8"))["cases"]
+    receipts = {case["name"]: case["expect"]["run_receipts"] for case in cases if "run_receipts" in case["expect"]}
+    if receipts.get("a check with two runs takes two batches") != {"o1": 2, "o2": 1}:
+        problems.append("native evidence conformance must compare the two ordered runs and the neighboring check")
+    if receipts.get("a failed verdict is recorded") != {"o1": 1, "o2": 1}:
+        problems.append("native evidence conformance must compare the receipt of a failed verdict")
+    for directory, prefix in (("kernel", "run-receipts-judge"), ("kernel2", "run_run_cases")):
+        defects = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+        witnesses = {entry.get("witness") for entry in defects}
+        if not {f"{prefix}: {name}" for name in receipts} <= witnesses:
+            problems.append(f"{directory} has no run evidence plant for each receipt witness")
 
 
 def _fits(value, schema: dict, defs: dict, where: str) -> None:
@@ -2364,6 +2395,34 @@ def gap_site_directory_outputs_are_exercised() -> None:
             problems.append(f"project directory output case missing: {name}")
 
 
+def gap_executor_capture_uses_file_ref_contract() -> None:
+    """A complete capture may be large and must have the closed file-reference shape."""
+    import host
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = pathlib.Path(temporary)
+        capture = root / "capture.txt"
+        with capture.open("wb") as stream:
+            stream.seek(64 * 1024 * 1024)
+            stream.write(b"!")
+        with capture.open("rb") as stream:
+            digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+        valid = {"path": "capture.txt", "identity": digest, "name": "captured output"}
+        try:
+            host.check_captured_output({"captured_output": valid}, root)
+        except host.Refused:
+            problems.append("the executor capture check rejects a valid file over 64 MiB")
+        tiny = {"path": "small.txt", "identity": "sha256:" + hashlib.sha256(b"ok").hexdigest()}
+        (root / tiny["path"]).write_bytes(b"ok")
+        for capture_ref in (dict(tiny, extra=True), dict(tiny, name=0)):
+            try:
+                host.check_captured_output({"captured_output": capture_ref}, root)
+            except host.Refused:
+                continue
+            problems.append("the executor capture check accepts a malformed file reference")
+
+
+
 def gap_directory_reader_fixture_uses_lf() -> None:
     """The independent directory-reader fixture must send the same frames on a text-translating platform."""
     fixture = ROOT / "conformance/project/fake_batch_executor.py"
@@ -2476,7 +2535,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_site_executor_keeps_system_root,
-               gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
+               gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
@@ -2496,6 +2555,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,
               gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
+              gap_capture_identity_is_checked_before_passback,
               gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code]
 
 
@@ -2885,13 +2945,23 @@ class KitAdequacyTests(unittest.TestCase):
     def at_status(self, *results):
         return self.at_host_check(self.host_check_report(0, []), *results)
 
+    def at_run_receipts(self, *results):
+        return self.at_status(self.case_report(0, [], project=True), *results)
+
     def at_untyped(self, *results):
         stand_in = ("stand-in", "stand_in.py", [])
         with patch.object(kit_adequacy, "JUDGES", (*kit_adequacy.JUDGES, stand_in)):
-            return self.at_status(self.case_report(0, [], project=True), *results)
+            return self.at_run_receipts(self.case_report(0, [], project=True), *results)
+
+    def test_run_receipt_replay_credits_the_same_named_run(self):
+        name = "a check with two runs takes two batches"
+        first = self.case_report(1, [name], project=True)
+        other = self.case_report(1, ["a failed verdict is recorded"], project=True)
+        self.assertEqual(self.at_run_receipts(first, first), (False, [f"run-receipts-judge: {name}"]))
+        self.assertEqual(self.at_run_receipts(first, other), (False, ["run-receipts-judge unsteady"]))
 
     def host_check_report(self, code, rejected, *, unfinished=0, **fields):
-        report = {"cases": 135, "judged": 132, "skipped": 3, "matched": 132 - len(rejected) - unfinished,
+        report = {"cases": 140, "judged": 137, "skipped": 3, "matched": 137 - len(rejected) - unfinished,
                   "unfinished": unfinished, "rejected": rejected, "all_matched": not rejected and not unfinished}
         report.update(fields)
         return self.result(code, "".join(f"MISMATCH {name}: detail\n" for name in rejected) + json.dumps(report) + "\n")
@@ -4517,7 +4587,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 135)
+        self.assertEqual(len(cases), 140)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.

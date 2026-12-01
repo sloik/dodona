@@ -45,8 +45,8 @@ function namedFiles(obligation) {
 }
 
 // True if `relative` names, from the root, through no symbolic link at any step, a
-// regular file of at most MAX_ATTACHMENT_BYTES. The path has passed the path check.
-function isRegularFile(root, relative) {
+// regular file within the given size limit. The path has passed the path check.
+function isRegularFile(root, relative, maximumBytes = MAX_ATTACHMENT_BYTES) {
   const parts = relative.split('/');
   let at = root;
   try {
@@ -56,7 +56,7 @@ function isRegularFile(root, relative) {
       const status = fs.lstatSync(at);
       if (status.isSymbolicLink()) return false;
       if (!last && !status.isDirectory()) return false;
-      if (last && !(status.isFile() && status.size <= MAX_ATTACHMENT_BYTES)) return false;
+      if (last && !(status.isFile() && status.size <= maximumBytes)) return false;
     }
     return true;
   } catch (error) {
@@ -205,15 +205,27 @@ async function validOutputDirectories(run, report, reader) {
   return [...expected].every(([name, optional]) => optional || checked.has(name));
 }
 
+// Older executors can omit a capture. Check the bytes whenever a capture is present.
+function validCapturedOutput(root, report) {
+  if (!Object.hasOwn(report, 'captured_output')) return true;
+  const capture = report.captured_output;
+  return isObject(capture) && typeof capture.path === 'string' && typeof capture.identity === 'string'
+    && Object.keys(capture).every((key) => ['path', 'identity', 'name'].includes(key))
+    && (!Object.hasOwn(capture, 'name') || (typeof capture.name === 'string'
+      && capture.name.length > 0 && capture.name.length <= 1024 && [...capture.name].length <= 512))
+    && checkPath(Buffer.from(capture.path)).accepted && isRegularFile(root, capture.path, Infinity)
+    && fileIdentity(root, capture.path, Infinity) === capture.identity;
+}
+
 // How a report ends the check, or null if the run exited as it was described and the
 // provider is to be told. `report` is null when the executor gave none that can be read.
-async function reportEnding(report, run, reader = null) {
+async function reportEnding(report, run, reader = null, root = '.') {
   if (!isObject(report)) return verdict('error');
   if (report.end === 'unavailable') return verdict('unavailable');
   if (report.end !== 'exited') return verdict('error');
   if (identityOf(report.platform === undefined ? null : report.platform) !== identityOf(run.platform)) return verdict('error');
   if (!sameTools(report.tools_ran, run.tools)) return verdict('error');
-  if (!await validOutputDirectories(run, report, reader)) return verdict('error');
+  if (!await validOutputDirectories(run, report, reader) || !validCapturedOutput(root, report)) return verdict('error');
   return null;
 }
 
@@ -312,7 +324,7 @@ async function converse(wire, request, reader) {
     check.runs += 1;
     const number = check.runs;
     const report = await execute(request.executor, request.root, { number, run_key: runKey(checkKey, number, body.next), run: body.next });
-    const ending = await reportEnding(report, body.next, reader);
+    const ending = await reportEnding(report, body.next, reader, request.root);
     if (ending !== null) return ending;
     sent += 1;
     const resultSent = await send({ type: 'request', id: String(sent), deadline_ms: deadline, capability: 'obligation.check',

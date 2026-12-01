@@ -1,5 +1,6 @@
 use crate::json::{self, Value};
 use std::cmp::Ordering;
+use std::io::{self, Read};
 
 pub fn answer(input: &[u8]) -> Value {
     match json::parse(input) {
@@ -29,10 +30,23 @@ pub fn unhex(s: &str) -> Option<Vec<u8>> {
         .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
         .collect()
 }
-pub fn sha256(input: &[u8]) -> String {
-    digest(input).iter().map(|b| format!("{b:02x}")).collect()
+fn hex_digest(digest: [u8; 32]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
 }
+
+pub fn sha256(input: &[u8]) -> String {
+    hex_digest(digest(input))
+}
+
+pub fn sha256_reader(input: impl Read) -> io::Result<String> {
+    digest_reader(input).map(hex_digest)
+}
+
 pub fn digest(input: &[u8]) -> [u8; 32] {
+    digest_reader(input).expect("a byte slice is readable")
+}
+
+fn compress(h: &mut [u32; 8], chunk: &[u8; 64]) {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
         0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
@@ -45,63 +59,93 @@ pub fn digest(input: &[u8]) -> [u8; 32] {
         0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
         0xc67178f2,
     ];
+    let mut w = [0u32; 64];
+    for (i, &part) in chunk.as_chunks::<4>().0.iter().enumerate() {
+        w[i] = u32::from_be_bytes(part)
+    }
+    for i in 16..64 {
+        let a = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+        let b = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16]
+            .wrapping_add(a)
+            .wrapping_add(w[i - 7])
+            .wrapping_add(b);
+    }
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut z] = *h;
+    for i in 0..64 {
+        let s = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+        let ch = (e & f) ^ (!e & g);
+        let t = z
+            .wrapping_add(s)
+            .wrapping_add(ch)
+            .wrapping_add(K[i])
+            .wrapping_add(w[i]);
+        let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+        let maj = (a & b) ^ (a & c) ^ (b & c);
+        z = g;
+        g = f;
+        f = e;
+        e = d.wrapping_add(t);
+        d = c;
+        c = b;
+        b = a;
+        a = t.wrapping_add(s0).wrapping_add(maj);
+    }
+    for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, z]) {
+        *x = x.wrapping_add(y)
+    }
+}
+
+fn digest_reader(mut input: impl Read) -> io::Result<[u8; 32]> {
     let mut h: [u32; 8] = [
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
         0x5be0cd19,
     ];
-    let mut data = input.to_vec();
-    let bits = (data.len() as u64).wrapping_mul(8);
-    data.push(0x80);
-    while data.len() % 64 != 56 {
-        data.push(0)
+    let mut data = [0; 8192];
+    let mut length = 0u64;
+    let mut pending = 0;
+    loop {
+        let read = match input.read(&mut data[pending..]) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        length = length.wrapping_add(read as u64);
+        let buffered = pending + read;
+        let (blocks, tail) = data[..buffered].as_chunks::<64>();
+        for block in blocks {
+            compress(&mut h, block);
+        }
+        pending = tail.len();
+        data.copy_within(buffered - pending..buffered, 0);
     }
-    data.extend(bits.to_be_bytes());
-    for chunk in data.as_chunks::<64>().0 {
-        let mut w = [0u32; 64];
-        for (i, &part) in chunk.as_chunks::<4>().0.iter().enumerate() {
-            w[i] = u32::from_be_bytes(part)
-        }
-        for i in 16..64 {
-            let a = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let b = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(a)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(b);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut z] = h;
-        for i in 0..64 {
-            let s = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ (!e & g);
-            let t = z
-                .wrapping_add(s)
-                .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            z = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t);
-            d = c;
-            c = b;
-            b = a;
-            a = t.wrapping_add(s0).wrapping_add(maj);
-        }
-        for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, z]) {
-            *x = x.wrapping_add(y)
-        }
+    let padded = if pending < 56 { 64 } else { 128 };
+    data[pending..padded].fill(0);
+    data[pending] = 0x80;
+    data[padded - 8..padded].copy_from_slice(&length.wrapping_mul(8).to_be_bytes());
+    for block in data[..padded].as_chunks::<64>().0 {
+        compress(&mut h, block);
     }
     let mut out = [0u8; 32];
     for (i, v) in h.iter().enumerate() {
         out[i * 4..i * 4 + 4].copy_from_slice(&v.to_be_bytes());
     }
-    out
+    Ok(out)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hashes_a_stream_across_partial_blocks() {
+        let bytes: Vec<u8> = (0..121).collect();
+        let stream = (&bytes[..31]).chain(&bytes[31..]);
+        assert_eq!(
+            sha256_reader(stream).unwrap(),
+            "335a461692b30bba1d647cc71604e88e676c90e4c22455d0b8c83f4bd7c8ac9b"
+        );
+    }
+
     #[test]
     fn hashes() {
         assert_eq!(

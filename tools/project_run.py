@@ -235,6 +235,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
               "not_checkable": len(out["not_checkable"])}
     counts.update({v: 0 for v in VERDICTS})
     finals = {}
+    receipts = {name: [] for name in plan}
     # Step 11: each check started, in plan order, on its binding's session from step 5.
     steps, waiting = {}, {}
     for name in plan:
@@ -267,7 +268,14 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
             elif not isinstance(answer[r["run_key"]], dict):
                 finals[name] = {"final": {"verdict": "error", "reason": "run-report-not-an-object"}}
             else:
-                advance(name, lambda name=name, rep=answer[r["run_key"]]: steps[name].send(rep), steps, waiting, finals, steps[name])
+                report = answer[r["run_key"]]
+                advance(name, lambda name=name, report=report: steps[name].send(report), steps, waiting, finals, steps[name])
+                verdict = finals.get(name, {}).get("final", {}).get("verdict")
+                if name in waiting or verdict in ("passed", "failed"):
+                    receipt = {"number": r["number"], "key": r["run_key"], "report": canonical.identity(report)}
+                    if "captured_output" in report:
+                        receipt["output"] = report["captured_output"]["identity"]
+                    receipts[name].append(receipt)
     # Step 13: record passed and failed verdicts, in plan order.
     bodies = []
     for name in plan:
@@ -286,7 +294,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
             strength = got["final"]["strength"]
             bodies.append({"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
                            "platform": platform, "verdict": verdict, "writer": writer, "strength": strength,
-                           "level": host.LEVEL_OF_RANK.get(strength.get("rank"), "asserted")})
+                           "level": host.LEVEL_OF_RANK.get(strength.get("rank"), "asserted"), "runs": receipts[name]})
     if bodies:
         append(root, asked["ledger"], bodies)
     # Step 14: the ledgers read again, the status view made from them.

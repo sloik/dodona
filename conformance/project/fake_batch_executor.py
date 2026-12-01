@@ -54,6 +54,8 @@ def main() -> int:
                   "tools_ran": [] if mode == "tools-ran-empty" else
                   [dict(t, name=None) for t in run["tools"]] + run["tools"] if mode == "tools-ran-null-name" else
                   [dict(t, digest="sha256:" + "e" * 64) for t in run["tools"]] if mode == "tools-ran-other-digest" else run["tools"], "isolation": "best-effort", "outputs": outputs}
+        if "captured_output" in script:
+            report["captured_output"] = script["captured_output"]
         reports.append({"run_key": item["run_key"], "report": report})
     if mode == "missing-report" and reports:
         reports.pop(0)
