@@ -186,6 +186,9 @@ class LocalExecutor(unittest.TestCase):
     def test_a_declared_directory_is_retained_with_its_complete_listing(self):
         outputs = [{"path": "generated", "directory": True}]
         report, = self.answer(dict(self.run_of(test="directory"), outputs=outputs))
+        self.assert_retained_directory(report)
+
+    def assert_retained_directory(self, report):
         self.assertEqual((report["end"], report.get("exit_status")), ("exited", 0), self.captured(report))
         self.assertEqual(len(report["outputs"]), 1, report)
         [directory] = report["outputs"]
@@ -273,6 +276,15 @@ class LocalExecutor(unittest.TestCase):
         self.assertEqual(self.captured(refused), "")
         self.assertEqual(wrong_path["end"], "cancelled")
         self.assertEqual(self.captured(wrong_path), "")
+
+    def test_locked_node_retains_a_declared_directory(self):
+        site, _, pin, _ = locked_site(pathlib.Path(self.tmp.name))
+        tools = [{"name": "node", "digest": pin["digest"]}]
+        outputs = [{"path": "generated", "directory": True}]
+        run = dict(self.run_of(test="directory"), platform=pin["platform"], tools=tools, outputs=outputs)
+        report, = self.answer(run, site=site)
+        self.assertEqual(report["tools_ran"], tools)
+        self.assert_retained_directory(report)
 
     def test_archive_locked_node_runs_from_its_complete_verified_snapshot(self):
         with tempfile.TemporaryDirectory(prefix="dodona-archive-lock-") as folder:

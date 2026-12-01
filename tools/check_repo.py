@@ -2373,6 +2373,7 @@ def gap_site_locked_node_has_execution_controls() -> None:
     methods = {node.name for node in ast.walk(ast.parse(tests.read_text(encoding="utf-8")))
                if isinstance(node, ast.FunctionDef)}
     for name in ("test_a_locked_tree_runs_with_its_measured_digest",
+                 "test_locked_node_retains_a_declared_directory",
                  "test_a_locked_tree_refuses_extra_or_changed_bytes",
                  "test_archive_locked_node_runs_from_its_complete_verified_snapshot",
                  "test_tar_member_node_preserves_archive_provenance_before_running"):

@@ -128,18 +128,30 @@ def zip_listing(release: ZipFile, prefix: str, programs: set[str]) -> dict[str, 
 
 
 def staged_archive_listing(root: Path, tree: str, programs: set[str]) -> dict[str, dict]:
-    measured = host.measure_output_directory(root, tree)
+    directory = plain_directory(root, tree)
     entries = {}
-    for item in measured["entries"]:
-        if item["kind"] != "file":
-            continue
-        relative = item["path"]
-        program = relative in programs
-        if os.name != "nt":
-            executable = bool((root / tree / relative).lstat().st_mode & stat.S_IXUSR)
-            if executable != program:
+    paths = []
+    pending = [directory]
+    while pending:
+        for child in pending.pop().iterdir():
+            relative = child.relative_to(directory).as_posix()
+            details = child.lstat()
+            if not portable_path(relative) or is_reparse_point(details):
+                raise host.Refused("bad-output-directory")
+            paths.append(relative)
+            if stat.S_ISDIR(details.st_mode):
+                pending.append(child)
+                continue
+            if not stat.S_ISREG(details.st_mode):
+                raise host.Refused("bad-output-directory")
+            program = relative in programs
+            if os.name != "nt" and bool(details.st_mode & stat.S_IXUSR) != program:
                 raise host.Refused("staged-program-mismatch")
-        entries[relative] = dict(item, kind="program" if program else "file")
+            with child.open("rb") as stream:
+                identity = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+            entries[relative] = {"path": relative, "kind": "program" if program else "file", "identity": identity}
+    if pathcheck.collisions(paths):
+        raise host.Refused("bad-output-directory")
     return entries
 
 
