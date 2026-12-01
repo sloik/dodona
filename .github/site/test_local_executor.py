@@ -17,7 +17,7 @@ import unittest
 from zipfile import ZipFile
 from unittest.mock import Mock, patch
 
-from local_executor import child_environment, measure
+from local_executor import child_environment, locked_node, measure
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
@@ -293,6 +293,15 @@ class LocalExecutor(unittest.TestCase):
         with patch.dict(os.environ, {"NODE_OPTIONS": "--input-type=module"}):
             report, = self.answer(run, site=site)
         self.assertEqual((report["end"], report.get("exit_status")), ("exited", 0), self.captured(report))
+
+    def test_locked_node_probes_the_exact_entry(self):
+        site, _, pin, _ = locked_site(pathlib.Path(self.tmp.name))
+        settings = json.loads(site.read_text(encoding="utf-8"))["node_lock"]
+        with tempfile.TemporaryDirectory(prefix="dodona-exact-entry-") as folder:
+            snapshot = pathlib.Path(folder)
+            with patch("local_executor.shutil.which", return_value=None):
+                runtime, _ = locked_node(settings, site.parent, snapshot)
+            self.assertEqual(pathlib.Path(runtime.executable), snapshot / "node" / pin["entry"])
 
     def test_archive_locked_node_runs_from_its_complete_verified_snapshot(self):
         with tempfile.TemporaryDirectory(prefix="dodona-archive-lock-") as folder:

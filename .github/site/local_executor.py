@@ -66,13 +66,16 @@ def measure(program: str) -> Runtime | None:
     found = shutil.which(program)
     if found is None:
         return None
-    executable = pathlib.Path(found).resolve()
+    return probe_runtime(pathlib.Path(found).resolve())
+
+
+def probe_runtime(executable: pathlib.Path) -> Runtime | None:
     probe = ("JSON.stringify({version: process.versions.node, os: process.platform, arch: process.arch,"
              "glibc: process.report?.getReport().header.glibcVersionRuntime})")
     try:
         digest = hashlib.sha256(executable.read_bytes()).hexdigest()
-        result = subprocess.run([str(executable), "-p", probe], capture_output=True, timeout=60, check=True,
-                                env=child_environment())
+        result = subprocess.run([str(executable), "-p", probe], executable=str(executable),
+                                capture_output=True, timeout=60, check=True, env=child_environment())
         fields = json.loads(result.stdout)
         os_name = {"darwin": "macos", "linux": "linux", "win32": "windows"}[fields["os"]]
         arch = {"arm64": "aarch64", "x64": "x86_64"}[fields["arch"]]
@@ -200,7 +203,7 @@ def locked_node(settings: dict, directory: pathlib.Path, snapshot: pathlib.Path)
         shutil.copy2(source / selected["entry"], executable)
     if not node_tree_matches(snapshot, tree.name, selected, programs):
         raise host.Refused("locked-tree-digest-mismatch: Node snapshot")
-    runtime = measure(str(executable))
+    runtime = probe_runtime(executable)
     if runtime is None or runtime.version != version or runtime.platform != platform:
         raise host.Refused("locked-runtime-mismatch: Node")
     return runtime, selected
@@ -273,7 +276,8 @@ def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
                     try:
                         with retain_directories(run.get("outputs", []), work, kept, name, reader) as capture:
                             try:
-                                done = subprocess.run(argv, cwd=work / run.get("cwd", "."), capture_output=True,
+                                done = subprocess.run(argv, executable=runtime.executable,
+                                                      cwd=work / run.get("cwd", "."), capture_output=True,
                                                       timeout=wall / 1000 if isinstance(wall, int) and wall > 0 else None,
                                                       env=child_environment())
                                 captured.write_bytes(done.stdout + done.stderr)
