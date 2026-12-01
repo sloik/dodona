@@ -14,7 +14,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [local-executor.json](local-executor.json) | The Node program and version floor for this site's test executor |
 | [local_executor.py](local_executor.py) | Stages the bound inputs and reports the exact Node runtime result |
 | [test_local_executor.py](test_local_executor.py) | Checks the local executor's inputs, pin and missing-tool behavior |
-| [test_node_project.py](test_node_project.py) | Exercises a pass, failure and skip through both kernels, including ledger reuse |
+| [test_node_project.py](test_node_project.py) | Exercises a pass, failure and skip through both kernels, including ledger reuse and a comparison of recorded capture digests with the retained bytes |
 
 The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. Its repository matrix installs Node 24.22.3 with a pinned setup action after the other checks.
 

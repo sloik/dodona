@@ -7,6 +7,7 @@ and reads one report from standard output. How the run ends is taken from DODONA
 
 - `exited`: a report as protocol/messages.schema.json describes it, for the platform and tools
   the run described, exit status 0, and a captured output that is a real file in the project;
+- `wrong-captured-digest`, `missing-captured-file`: an exited report whose captured bytes do not match or are absent;
 - `other-platform`, `other-tool`: the same, but on another platform, or with another tool digest;
 - `report-with-a-fraction`: an exited report whose exit status is written `0.0`, which strict reading refuses;
 - `fails`: exits with status 1 and prints nothing; `silent`: exits 0 and prints nothing;
@@ -53,8 +54,12 @@ if True:
     # Every report is complete, whatever its end, so a run that did not exit differs from one that did
     # in its end alone, and each rule is judged on its own.
     captured = os.path.join(os.environ["DODONA_EXECUTOR_ROOT"], "captured.txt")
+    if END == "large-captured-output":
+        with open(captured, "r+b") as output:
+            output.seek(64 * 1024 * 1024)
+            output.write(b"!")
     with open(captured, "rb") as f:
-        identity = "sha256:" + hashlib.sha256(f.read()).hexdigest()
+        identity = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
     tools = [dict(t) for t in run.get("tools", [])]
     if END == "other-tool" and tools:
         tools[0]["digest"] = "sha256:" + "d" * 64
@@ -74,6 +79,21 @@ if END == "tools-ran-with-a-number":
     report["tools_ran"] = report["tools_ran"] + [5]
 if END == "tools-ran-null":
     report["tools_ran"] = None
+if END == "large-captured-output":
+    report["end"] = "exited"
+    report["captured_output"]["name"] = "complete output"
+if END == "capture-extra-field":
+    report["end"] = "exited"
+    report["captured_output"]["unknown"] = True
+if END == "capture-invalid-name":
+    report["end"] = "exited"
+    report["captured_output"]["name"] = ""
+if END == "wrong-captured-digest":
+    report["end"] = "exited"
+    report["captured_output"]["identity"] = "sha256:" + "0" * 64
+if END == "missing-captured-file":
+    report["end"] = "exited"
+    report["captured_output"]["path"] = "absent-capture.txt"
 if END in ("report-near-line-limit", "report-at-line-limit", "report-over-line-limit"):
     report["end"] = "exited"
     report["handle"] = ""

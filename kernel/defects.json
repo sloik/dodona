@@ -1962,6 +1962,30 @@
       "file": "src/status.rs",
       "find": "        self.failed |= child.failed;\n",
       "replace": ""
+    },
+    {
+      "name": "run: a second accepted result is dropped from evidence",
+      "model_case": null,
+      "witness": "run-receipts-judge: a check with two runs takes two batches",
+      "file": "src/project_status.rs",
+      "find": "Value::Array(f.receipts.clone())",
+      "replace": "Value::Array(f.receipts.iter().take(1).cloned().collect())"
+    },
+    {
+      "name": "run: accepted results from two checks are recorded under one check",
+      "model_case": null,
+      "witness": "run-receipts-judge: a failed verdict is recorded",
+      "file": "src/project_status.rs",
+      "find": "receipts[o.plan].push(receipt);",
+      "replace": "receipts[0].push(receipt);"
+    },
+    {
+      "name": "a captured output digest is believed without measuring the bytes",
+      "model_case": null,
+      "witness": "host-check-judge: well-behaved (wrong-captured-digest) [896f3998f5c5831e]",
+      "file": "src/host.rs",
+      "find": " || !valid_captured_output(root, report)",
+      "replace": ""
     }
   ]
 }

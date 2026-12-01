@@ -4,6 +4,8 @@ A small first kernel, written from [the conformance kit](../conformance/README.m
 
 It uses the standard library only. Unsafe operating-system calls in `proc.rs` end a process group on Unix or a job object on Windows. On Windows, `project_status.rs` queries the volume and file number of an open file.
 
+Native evidence records the submitted key and canonical digest of each accepted run report in order. It includes the measured capture digest when a report names one. Retained ledgers without these receipts remain readable.
+
 ## Commands
 
 The kernel reads one JSON value on standard input, takes the command as its one argument, and prints one JSON object.
@@ -49,7 +51,7 @@ The host's own input, the manifest, the numbered rules for a run and the rules f
 
 The site can build the separate native output reader with `cargo build --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader`. The seed crate keeps its standard-library-only build. The reader opens the source root from its working directory. With `retain DIRECTORY` it also opens a fresh destination before emitting `{"type":"ready"}`. The site waits for that message before launching a tool that can write under the source root.
 
-Each request is one JSON line with `type` set to `measure`, a per-session increasing integer `id`, a relative `path`, and an optional boolean `optional`. A reply carries that request id. A transport failure or an unexpected id ends the reader session. Replies are `measured` with ordered entry paths, kinds and file identities, `absent` for an optional missing directory, or `error`. In retention mode the reader exits after one request. The caller publishes the destination only after a complete success. The backend enforces a 4 KiB input frame, 16,384 entries and 64 MiB of file content per tree. Windows enumerates on the open directory handle through the system directory cursor. The host still checks the portable manifest and the complete provider frame separately.
+Each request is one JSON line with `type` set to `measure`, a per-session increasing integer `id`, a relative `path`, and an optional boolean `optional`. A reply carries that request id. A transport failure or an unexpected id ends the reader session. Replies are `measured` with ordered entry paths, kinds and file identities, `absent` for an optional missing directory, or `error`. In retention mode the reader exits after one request. The caller publishes the destination only after a complete success. The backend enforces a 4 KiB input frame, 16,384 entries and 64 MiB of file content per tree. Windows enumerates on the open directory handle through the system directory cursor. The Windows build uses the Foundation and File System bindings from `windows-sys` 0.101 in the separate reader crate. The host still checks the portable manifest and the complete provider frame separately.
 
 The kernel starts the configured `output_reader` before any provider and verifies the returned entry list against the executor's report. The reader tests exercise the held-directory boundary and the child process handshake. The site and host contract follows [decision 0040](../decisions/0040-directory-output-reads-use-held-roots.md).
 

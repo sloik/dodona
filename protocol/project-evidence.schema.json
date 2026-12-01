@@ -25,7 +25,24 @@
         "rank": { "enum": ["documented", "sampled", "bounded", "exhaustive"] }
       }
     },
-    "level": { "enum": ["asserted", "sampled", "bounded", "proven"] }
+    "level": { "enum": ["asserted", "sampled", "bounded", "proven"] },
+    "runs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "description": "Accepted executor reports in delivery order. Existing bodies can omit the receipts.",
+      "items": {
+        "type": "object",
+        "required": ["number", "key", "report"],
+        "additionalProperties": false,
+        "properties": {
+          "number": { "type": "integer", "minimum": 1, "maximum": 8 },
+          "key": { "$ref": "common.schema.json#/$defs/identity", "description": "The key submitted to the executor for this subrun." },
+          "report": { "$ref": "common.schema.json#/$defs/identity", "description": "Canonical digest of the exact report delivered to the provider." },
+          "output": { "$ref": "common.schema.json#/$defs/identity", "description": "Measured digest of the captured output at handoff, when the executor named a capture." }
+        }
+      }
+    }
   },
   "$defs": {
     "identities": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/identity" } },

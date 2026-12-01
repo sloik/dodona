@@ -2271,6 +2271,30 @@
       "file": "status.js",
       "find": "['uncovered', 'open', 'unguarded', 'failed']",
       "replace": "['uncovered', 'open', 'unguarded']"
+    },
+    {
+      "name": "run: a second accepted result is dropped from evidence",
+      "model_case": null,
+      "witness": "run_run_cases: a check with two runs takes two batches",
+      "file": "project-run.js",
+      "find": "runs: end.runs,",
+      "replace": "runs: end.runs.slice(0, 1),"
+    },
+    {
+      "name": "run: accepted results from two checks are recorded under one check",
+      "model_case": null,
+      "witness": "run_run_cases: a failed verdict is recorded",
+      "file": "project-run.js",
+      "find": "record.receipts.push(receipt);",
+      "replace": "open[0].receipts.push(receipt);"
+    },
+    {
+      "name": "a captured output digest is believed without measuring the bytes",
+      "model_case": null,
+      "witness": "run_check_cases: well-behaved (wrong-captured-digest) [896f3998f5c5831e]",
+      "file": "check.js",
+      "find": " || !validCapturedOutput(root, report)",
+      "replace": ""
     }
   ]
 }
