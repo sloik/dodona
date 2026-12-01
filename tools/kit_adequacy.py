@@ -50,10 +50,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 JUDGES = (("ledger", "run_ledger_cases.py", []), ("core-key", "run_key_vectors.py", ["key"]),
           ("attest", "run_attest_check.py", ["scenario"]), ("harness", "run_harness_check.py", ["scenario"]),
           ("input", "run_input_cases.py", []), ("session", "run_provider_cases.py", ["session"]),
-          ("host-check", "run_check_cases.py", ["check"]), ("status", "run_status_cases.py", ["status"]))
+          ("host-check", "run_check_cases.py", ["check"]), ("status", "run_status_cases.py", ["status"]),
+          ("run-receipts", "run_run_cases.py", ["run"]))
 # Judges that end with the scenarios' footer, and the key under which each counts its checks (issue 41).
 REPORTING = {"ledger": "checks", "core-key": "vectors", "attest": "cases", "harness": "cases", "input": "cases",
-             "session": "cases", "host-check": "judged", "status": "judged"}
+             "session": "cases", "host-check": "judged", "status": "judged", "run-receipts": "judged"}
 # The status judge recomputes each report with another kernel's scenario command, so that the kernel judged does
 # not certify its own report: here the second kernel's.
 OTHER_KERNEL = ["node", str(pathlib.Path(__file__).resolve().parent.parent / "kernel2" / "dodona-kernel2.js")]
@@ -165,7 +166,9 @@ def judge_once(label: str, tool: str, extra: list[str], binary: pathlib.Path) ->
 
 
 def judge_command(label: str, tool: str, extra: list[str], binary: pathlib.Path) -> list[str]:
-    before = ["--kernel"] + OTHER_KERNEL if label == "status" else []
+    before = ["--kernel", *OTHER_KERNEL] if label in ("status", "run-receipts") else []
+    if label == "run-receipts":
+        before.insert(0, "--run-receipts")
     return [sys.executable, str(ROOT / "tools" / tool)] + before + ["--", str(binary)] + extra
 
 

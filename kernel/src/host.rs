@@ -495,9 +495,48 @@ fn valid_output_directories(run: &Value, report: &Value, mut reader: Option<&mut
         .all(|(name, optional)| optional || checked.contains(name))
 }
 
+/// A capture named by an executor report must be measured before the provider sees it.
+fn valid_captured_output(root: &Path, report: &Value) -> bool {
+    let Some(capture) = report.opt("captured_output") else {
+        return true; // older executors can omit the capture
+    };
+    let Value::Object(fields) = capture else {
+        return false;
+    };
+    if fields.iter().any(|(key, _)| !matches!(key.as_str(), "path" | "identity" | "name"))
+        || capture.opt("name").is_some_and(|name| {
+            !matches!(name, Value::String(name) if (1..=512).contains(&name.chars().take(513).count()))
+        })
+    {
+        return false;
+    }
+    let (Some(path), Some(identity)) = (capture.text("path"), capture.text("identity")) else {
+        return false;
+    };
+    if !passes(path) {
+        return false;
+    }
+    let Some((at, metadata)) = file_under(root, path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    std::fs::File::open(at)
+        .ok()
+        .filter(|file| file.metadata().is_ok_and(|metadata| metadata.is_file()))
+        .and_then(|file| canonical::sha256_reader(file).ok())
+        .is_some_and(|digest| format!("sha256:{digest}") == identity)
+}
+
 /// The verdict that ends the check when an executor's report is not a run that
 /// exited as described; None when the provider is to be given the report.
-pub fn report_fault(run: &Value, report: Option<&Value>, reader: Option<&mut DirectoryReader>) -> Option<&'static str> {
+pub fn report_fault(
+    root: &Path,
+    run: &Value,
+    report: Option<&Value>,
+    reader: Option<&mut DirectoryReader>,
+) -> Option<&'static str> {
     let report = match report {
         Some(r @ Value::Object(_)) => r,
         _ => return Some("error"),
@@ -516,15 +555,14 @@ pub fn report_fault(run: &Value, report: Option<&Value>, reader: Option<&mut Dir
     {
         return Some("error");
     }
-    if !valid_output_directories(run, report, reader) {
+    if !valid_output_directories(run, report, reader) || !valid_captured_output(root, report) {
         return Some("error");
     }
     None
 }
 
-/// The bytes of a file under `root`, reached without following a symbolic link
-/// at any step, if it is a regular file of at most `MAX_ATTACHMENT` bytes.
-pub fn attachment(root: &Path, path: &str) -> Option<Vec<u8>> {
+/// Locate a project file and get its metadata without traversing symbolic links.
+fn file_under(root: &Path, path: &str) -> Option<(std::path::PathBuf, std::fs::Metadata)> {
     let mut at = root.to_path_buf();
     for segment in path.split('/') {
         at.push(segment);
@@ -537,12 +575,18 @@ pub fn attachment(root: &Path, path: &str) -> Option<Vec<u8>> {
         }
     }
     // No step is a link, so the file's own metadata is the file's.
-    let meta = std::fs::metadata(&at).ok()?;
+    let metadata = std::fs::metadata(&at).ok()?;
+    Some((at, metadata))
+}
+
+/// Read an attachment, with its existing size limit.
+pub fn attachment(root: &Path, path: &str) -> Option<Vec<u8>> {
+    let (at, meta) = file_under(root, path)?;
     if !meta.file_type().is_file() || meta.len() > MAX_ATTACHMENT {
         return None;
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(&at)
+    std::fs::File::open(at)
         .ok()?
         .take(MAX_ATTACHMENT + 1)
         .read_to_end(&mut bytes)
@@ -873,7 +917,7 @@ fn drive(
             Ok(report) => report,
             Err(why) => return Ok(Outcome::Fatal(why)),
         };
-        if let Some(verdict) = report_fault(run, report.as_ref(), reader.as_deref_mut()) {
+        if let Some(verdict) = report_fault(Path::new(&asked.root), run, report.as_ref(), reader.as_deref_mut()) {
             return Ok(Outcome::Verdict(verdict.to_owned()));
         }
         id += 1;
@@ -1216,30 +1260,30 @@ mod tests {
         let p = r#"{"os":"linux","arch":"aarch64"}"#;
         let t = format!(r#"[{{"name":"checker","digest":"{C}"}}]"#);
         assert_eq!(
-            report_fault(&run, Some(&report("exited", p, &t)), None),
+            report_fault(Path::new("."), &run, Some(&report("exited", p, &t)), None),
             None
         );
-        assert_eq!(report_fault(&run, None, None), Some("error"));
+        assert_eq!(report_fault(Path::new("."), &run, None, None), Some("error"));
         assert_eq!(
-            report_fault(&run, Some(&report("unavailable", p, &t)), None),
+            report_fault(Path::new("."), &run, Some(&report("unavailable", p, &t)), None),
             Some("unavailable")
         );
         assert_eq!(
-            report_fault(&run, Some(&report("timed-out", p, &t)), None),
+            report_fault(Path::new("."), &run, Some(&report("timed-out", p, &t)), None),
             Some("error")
         );
         let other = r#"{"os":"macos","arch":"x86_64"}"#;
         assert_eq!(
-            report_fault(&run, Some(&report("exited", other, &t)), None),
+            report_fault(Path::new("."), &run, Some(&report("exited", other, &t)), None),
             Some("error")
         );
         assert_eq!(
-            report_fault(&run, Some(&report("exited", p, "[]")), None),
+            report_fault(Path::new("."), &run, Some(&report("exited", p, "[]")), None),
             Some("error")
         );
         let digest = format!(r#"[{{"name":"checker","digest":"{A}"}}]"#);
         assert_eq!(
-            report_fault(&run, Some(&report("exited", p, &digest)), None),
+            report_fault(Path::new("."), &run, Some(&report("exited", p, &digest)), None),
             Some("error")
         );
     }

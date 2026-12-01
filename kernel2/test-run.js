@@ -948,9 +948,13 @@ test('batches: two bindings, two rounds, reports in any order, passed back in th
     answer: { ended: true, reports: runs.map((run, at) => ({ run_key: run.run_key, report: reportOf(round, at) })).reverse() },
   }));
   const ends = await checkAll(sessions, PLAN_TWO, os.tmpdir(), execute);
+  const receipt = (batch, at) => {
+    const sent = batches[batch].batch.runs[at];
+    return { number: sent.number, key: sent.run_key, report: identityOf(reportOf(batch + 1, at)) };
+  };
   assert.deepEqual(ends, [
-    { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' } },
-    { binding: 'zeta', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'sampled' } },
+    { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' }, runs: [receipt(0, 0), receipt(1, 0)] },
+    { binding: 'zeta', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'sampled' }, runs: [receipt(0, 1)] },
   ]);
   // One executor call per round: both first runs, in the order the checks started; then alpha's second.
   assert.deepEqual(batches.map(({ batch }) => batch.runs.map((run) => run.number)), [[1, 1], [2]]);
@@ -984,9 +988,10 @@ test('batches: two checks on one kept session take its ids in turn, each report 
     answer: { ended: true, reports: runs.map((run, at) => ({ run_key: run.run_key, report: reportFor(at) })).reverse() },
   }));
   const ends = await checkAll([session], { check: [{ binding: 'alpha', name: 'a1' }, { binding: 'alpha', name: 'a2' }] }, os.tmpdir(), execute);
+  const receipt = (at) => ({ number: 1, key: batches[0].batch.runs[at].run_key, report: identityOf(reportFor(at)) });
   assert.deepEqual(ends, [
-    { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' } },
-    { binding: 'alpha', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'sampled' } },
+    { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' }, runs: [receipt(0)] },
+    { binding: 'alpha', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'sampled' }, runs: [receipt(1)] },
   ]);
   assert.equal(batches.length, 1);
   assert.deepEqual(batches[0].batch.runs.map((run) => run.run), [RUN, RUN_B]);
@@ -1228,15 +1233,16 @@ function recordingProject(body) {
   }
 }
 
+const RECORDED_RUN = { number: 1, key: identityOf(RUN), report: identityOf(EXITED) };
 const ENDS = [
-  { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' } },
-  { binding: 'alpha', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'documented' } },
+  { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' }, runs: [RECORDED_RUN] },
+  { binding: 'alpha', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'documented' }, runs: [RECORDED_RUN] },
   { binding: 'alpha', name: 'a3', outcome: 'error' },
   { binding: 'zeta', name: 'z1', outcome: 'refused', reason: 'check-not-offered' },
 ];
 
 const evidence = (name, preimage, verdict, strength, level) => ({
-  obligation: name, preimage, core_key: identityOf(preimage), platform: 'linux/x86_64', verdict, writer: 'w', strength, level,
+  obligation: name, preimage, core_key: identityOf(preimage), platform: 'linux/x86_64', verdict, writer: 'w', strength, level, runs: [RECORDED_RUN],
 });
 
 test('recording: each passed or failed verdict an evidence entry, in order, in one append; nothing else written', () => {

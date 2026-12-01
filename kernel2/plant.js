@@ -69,6 +69,7 @@ const JUDGES = [
   { name: 'run_provider_cases', tool: 'run_provider_cases.py', args: ['session'], count: 'cases' },
   { name: 'run_check_cases', tool: 'run_check_cases.py', args: ['check'], count: 'judged' },
   { name: 'run_status_cases', tool: 'run_status_cases.py', before: ['--jobs', STATUS_JOBS, '--kernel', OTHER_KERNEL], args: ['status'], count: 'judged' },
+  { name: 'run_run_cases', tool: 'run_run_cases.py', before: ['--run-receipts', '--kernel', OTHER_KERNEL], args: ['run'], count: 'judged' },
 ];
 
 // Which judges a defect in a host module is put to first: the ones meant to catch it,
@@ -80,6 +81,7 @@ const FIRST_JUDGES = {
   'wire.js': ['run_provider_cases', 'run_check_cases'],
   'processes.js': ['run_provider_cases', 'run_check_cases'],
   'project-status.js': ['run_status_cases'],
+  'project-run.js': ['run_run_cases'],
 };
 
 function judgesFor(file) {

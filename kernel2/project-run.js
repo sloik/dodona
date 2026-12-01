@@ -447,12 +447,14 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
   const open = [];
   for (const planned of plan.check) {
     const { check, step } = await startCheck(sessions, planned, root);
-    open.push({ planned, check, step, end: null });
+    open.push({ planned, check, step, end: null, receipts: [] });
   }
   const endOf = (record) => {
     const { step } = record;
-    if (step.outcome === 'final') record.end = { outcome: step.verdict, strength: step.strength };
-    else if (step.outcome === 'refused') record.end = { outcome: 'refused', reason: step.reason };
+    if (step.outcome === 'final') {
+      record.end = { outcome: step.verdict, strength: step.strength };
+      if (step.verdict === 'passed' || step.verdict === 'failed') record.end.runs = record.receipts;
+    } else if (step.outcome === 'refused') record.end = { outcome: 'refused', reason: step.reason };
   };
   open.forEach(endOf);
   for (;;) {
@@ -462,12 +464,17 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
     const given = batchReports(runs, await execute({ runs }, batchWait(runs, floorMs)));
     for (let at = 0; at < waiting.length; at += 1) {
       const record = waiting[at];
-      const ending = given[at].verdict !== undefined ? { verdict: given[at].verdict } : await reportEnding(given[at].report, record.step.run, reader);
+      const ending = given[at].verdict !== undefined ? { verdict: given[at].verdict } : await reportEnding(given[at].report, record.step.run, reader, root);
       if (ending !== null) {
         record.end = { outcome: ending.verdict };
         continue;
       }
-      record.step = await exchange(record.check, { op: 'run.result', check: record.check.start_id, run: record.step.number, report: given[at].report });
+      const report = given[at].report;
+      const { number, run_key: key } = record.step;
+      record.step = await exchange(record.check, { op: 'run.result', check: record.check.start_id, run: number, report });
+      const receipt = { number, key, report: identityOf(report) };
+      if (Object.hasOwn(report, 'captured_output')) receipt.output = report.captured_output.identity;
+      record.receipts.push(receipt);
       endOf(record);
     }
   }
@@ -527,6 +534,7 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
         writer: site.writer,
         strength: end.strength,
         level: LEVEL_OF_RANK[end.strength.rank],
+        runs: end.runs,
       },
     });
   }

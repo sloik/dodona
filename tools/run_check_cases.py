@@ -291,14 +291,14 @@ def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], li
         want_bytes = limit + sizes[case["run"]]
         if any(m["line_bytes"] != want_bytes for m in results):
             problems.append(f"the frame boundary control did not send exactly {want_bytes} bytes")
-    if case["run"] in ("exited", "leaves-a-child", "slow", *sizes):
+    if case["run"] in ("exited", "leaves-a-child", "slow", "large-captured-output", *sizes):
         for n in range(1, len(started) + 1):
             if not any(type(m.get("run")) is int and m.get("run") == n and start_ids and m.get("check") == start_ids[0] for m in results):
                 problems.append(f"run {n} exited and was not passed back to the provider under the start request's id")
     elif case["run"] == "report-over-line-limit" and results:
         problems.append("the provider received an oversized run result")
     elif results:
-        problems.append("the provider was asked to interpret a run that did not exit")
+        problems.append("the provider was asked to interpret a report the host should have withheld")
     if "distinct_run_keys" in case and len({g.get("run_key") for g in started}) != case["distinct_run_keys"]:
         problems.append(f"expected {case['distinct_run_keys']} runs each under its own key")
     return problems, unfinished

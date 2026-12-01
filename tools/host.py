@@ -310,8 +310,8 @@ def run_key(check_key: str, number: int, description: dict) -> str:
     return canonical.identity({"check": check_key, "run": number, "description": canonical.identity(description)})
 
 
-def plain_file(root: pathlib.Path, relative: str) -> bool:
-    """A regular file of at most 64 MiB, reached from root without following a link at any step."""
+def plain_file(root: pathlib.Path, relative: str, maximum: int | None = 64 * 1024 * 1024) -> bool:
+    """A regular file within the given size limit, reached without following links."""
     import os
     import stat
     here = root
@@ -324,7 +324,7 @@ def plain_file(root: pathlib.Path, relative: str) -> bool:
         if stat.S_ISLNK(mode):
             return False
     info = os.lstat(here)
-    return stat.S_ISREG(info.st_mode) and info.st_size <= 64 * 1024 * 1024
+    return stat.S_ISREG(info.st_mode) and (maximum is None or info.st_size <= maximum)
 
 
 def rehash(item: dict, root: pathlib.Path) -> None:
@@ -438,6 +438,24 @@ class DirectoryReader:
         if len(set(paths)) != len(paths) or paths != canonical.sort_set(paths) or pathcheck.collisions(paths):
             raise Refused("bad-output-directory")
         return {"entries": entries, "identity": canonical.identity({"directory": 1, "entries": entries})}
+
+
+def check_captured_output(report: dict, root: pathlib.Path) -> None:
+    """Verify the bytes the executor names before the provider sees the report."""
+    if "captured_output" not in report:
+        return
+    capture = report["captured_output"]
+    if (not isinstance(capture, dict) or set(capture) - {"path", "identity", "name"}
+            or not isinstance(capture.get("path"), str) or not isinstance(capture.get("identity"), str)
+            or ("name" in capture and (not isinstance(capture["name"], str) or not 1 <= len(capture["name"]) <= 512))):
+        raise Refused("bad-report-capture")
+    relative = capture["path"]
+    if pathcheck.check(relative.encode("utf-8", errors="surrogatepass")) is not None or not plain_file(root, relative, maximum=None):
+        raise Refused("bad-path")
+    with (root / relative).open("rb") as captured:
+        digest = hashlib.file_digest(captured, "sha256").hexdigest()
+    if "sha256:" + digest != capture["identity"]:
+        raise Refused("identity-mismatch")
 
 
 def check_output_directories(run: dict, report: dict, reader: DirectoryReader | None) -> None:
@@ -608,7 +626,8 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
             return {"final": {"verdict": "error", "reason": "run-report-mismatch"}, "runs": runs, "run_keys": keys}
         try:
             check_output_directories(body["next"], report, reader)
-        except Refused:
+            check_captured_output(report, root)
+        except (Refused, OSError):
             return {"final": {"verdict": "error", "reason": "run-output-mismatch"}, "runs": runs, "run_keys": keys}
         body = session.ask("obligation.check", {"op": "run.result", "check": check_id, "run": runs, "report": report})
 
