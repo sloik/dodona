@@ -204,7 +204,6 @@ fn copies_exact_bytes_and_empty_directories_into_a_held_destination() -> io::Res
 #[test]
 fn transport_binds_roots_then_retains_and_measures_output() -> io::Result<()> {
     use serde_json::{json, Value};
-    use sha2::{Digest, Sha256};
     use std::io::{BufRead, BufReader, Write};
     use std::process::{Command, Stdio};
 
@@ -254,8 +253,8 @@ fn transport_binds_roots_then_retains_and_measures_output() -> io::Result<()> {
         json!({"type": "measured", "id": 1, "entries": [
             {"kind": "directory", "path": "sub"},
             {"kind": "directory", "path": "sub/empty"},
-            {"kind": "file", "path": "sub/text", "identity": format!("sha256:{:x}", Sha256::digest(bytes))},
-            {"kind": "file", "path": "zero", "identity": format!("sha256:{:x}", Sha256::digest([]))},
+            {"kind": "file", "path": "sub/text", "identity": "sha256:b7aed06049e28a8d42f154365ac1edf2a91975cbc7ac30e2a3071510621df742"},
+            {"kind": "file", "path": "zero", "identity": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
         ]})
     );
     let mut request = observer.stdin.take().expect("piped input");
