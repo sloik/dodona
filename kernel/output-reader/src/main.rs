@@ -3,6 +3,7 @@ use cap_std::fs::Dir;
 use dodona_output_reader::{visit, Budget, Observer, Retainer};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 use std::io::{self, BufRead, ErrorKind, Read, Write};
 
 const MAX_REQUEST: u64 = 4096;
@@ -74,7 +75,11 @@ impl Observer for Measure<'_> {
         } else {
             io::copy(&mut measured, &mut io::sink())?;
         }
-        let identity = format!("sha256:{:x}", measured.digest.finalize());
+        let mut identity = String::with_capacity("sha256:".len() + 64);
+        identity.push_str("sha256:");
+        for byte in measured.digest.finalize() {
+            write!(&mut identity, "{byte:02x}").expect("writing to a String cannot fail");
+        }
         self.entries.push(Entry::File {
             path: path.into(),
             identity,
