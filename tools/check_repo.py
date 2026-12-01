@@ -2395,6 +2395,34 @@ def gap_site_directory_outputs_are_exercised() -> None:
             problems.append(f"project directory output case missing: {name}")
 
 
+def gap_executor_capture_uses_file_ref_contract() -> None:
+    """A complete capture may be large and must have the closed file-reference shape."""
+    import host
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = pathlib.Path(temporary)
+        capture = root / "capture.txt"
+        with capture.open("wb") as stream:
+            stream.seek(64 * 1024 * 1024)
+            stream.write(b"!")
+        with capture.open("rb") as stream:
+            digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+        valid = {"path": "capture.txt", "identity": digest, "name": "captured output"}
+        try:
+            host.check_captured_output({"captured_output": valid}, root)
+        except host.Refused:
+            problems.append("the executor capture check rejects a valid file over 64 MiB")
+        tiny = {"path": "small.txt", "identity": "sha256:" + hashlib.sha256(b"ok").hexdigest()}
+        (root / tiny["path"]).write_bytes(b"ok")
+        for capture_ref in (dict(tiny, extra=True), dict(tiny, name=0)):
+            try:
+                host.check_captured_output({"captured_output": capture_ref}, root)
+            except host.Refused:
+                continue
+            problems.append("the executor capture check accepts a malformed file reference")
+
+
+
 def gap_directory_reader_fixture_uses_lf() -> None:
     """The independent directory-reader fixture must send the same frames on a text-translating platform."""
     fixture = ROOT / "conformance/project/fake_batch_executor.py"
@@ -2507,7 +2535,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_site_executor_keeps_system_root,
-               gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
+               gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
@@ -2933,7 +2961,7 @@ class KitAdequacyTests(unittest.TestCase):
         self.assertEqual(self.at_run_receipts(first, other), (False, ["run-receipts-judge unsteady"]))
 
     def host_check_report(self, code, rejected, *, unfinished=0, **fields):
-        report = {"cases": 137, "judged": 134, "skipped": 3, "matched": 134 - len(rejected) - unfinished,
+        report = {"cases": 140, "judged": 137, "skipped": 3, "matched": 137 - len(rejected) - unfinished,
                   "unfinished": unfinished, "rejected": rejected, "all_matched": not rejected and not unfinished}
         report.update(fields)
         return self.result(code, "".join(f"MISMATCH {name}: detail\n" for name in rejected) + json.dumps(report) + "\n")
@@ -4559,7 +4587,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 137)
+        self.assertEqual(len(cases), 140)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.

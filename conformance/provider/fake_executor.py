@@ -54,8 +54,12 @@ if True:
     # Every report is complete, whatever its end, so a run that did not exit differs from one that did
     # in its end alone, and each rule is judged on its own.
     captured = os.path.join(os.environ["DODONA_EXECUTOR_ROOT"], "captured.txt")
+    if END == "large-captured-output":
+        with open(captured, "r+b") as output:
+            output.seek(64 * 1024 * 1024)
+            output.write(b"!")
     with open(captured, "rb") as f:
-        identity = "sha256:" + hashlib.sha256(f.read()).hexdigest()
+        identity = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
     tools = [dict(t) for t in run.get("tools", [])]
     if END == "other-tool" and tools:
         tools[0]["digest"] = "sha256:" + "d" * 64
@@ -75,6 +79,15 @@ if END == "tools-ran-with-a-number":
     report["tools_ran"] = report["tools_ran"] + [5]
 if END == "tools-ran-null":
     report["tools_ran"] = None
+if END == "large-captured-output":
+    report["end"] = "exited"
+    report["captured_output"]["name"] = "complete output"
+if END == "capture-extra-field":
+    report["end"] = "exited"
+    report["captured_output"]["unknown"] = True
+if END == "capture-invalid-name":
+    report["end"] = "exited"
+    report["captured_output"]["name"] = ""
 if END == "wrong-captured-digest":
     report["end"] = "exited"
     report["captured_output"]["identity"] = "sha256:" + "0" * 64

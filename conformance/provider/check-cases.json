@@ -29,6 +29,30 @@
     },
     {
       "mode": "well-behaved",
+      "run": "large-captured-output",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "why": "An exited capture is checked through its last byte even when it exceeds 64 MiB.",
+      "runs": 1
+    },
+    {
+      "mode": "well-behaved",
+      "run": "capture-extra-field",
+      "outcome": "verdict",
+      "verdict": "error",
+      "why": "A file reference with an unknown field is invalid even with matching captured bytes.",
+      "runs": 1
+    },
+    {
+      "mode": "well-behaved",
+      "run": "capture-invalid-name",
+      "outcome": "verdict",
+      "verdict": "error",
+      "why": "An optional capture name must be a nonempty string, as the file reference requires.",
+      "runs": 1
+    },
+    {
+      "mode": "well-behaved",
       "run": "timed-out",
       "outcome": "verdict",
       "verdict": "error",

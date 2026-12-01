@@ -291,7 +291,7 @@ def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], li
         want_bytes = limit + sizes[case["run"]]
         if any(m["line_bytes"] != want_bytes for m in results):
             problems.append(f"the frame boundary control did not send exactly {want_bytes} bytes")
-    if case["run"] in ("exited", "leaves-a-child", "slow", *sizes):
+    if case["run"] in ("exited", "leaves-a-child", "slow", "large-captured-output", *sizes):
         for n in range(1, len(started) + 1):
             if not any(type(m.get("run")) is int and m.get("run") == n and start_ids and m.get("check") == start_ids[0] for m in results):
                 problems.append(f"run {n} exited and was not passed back to the provider under the start request's id")

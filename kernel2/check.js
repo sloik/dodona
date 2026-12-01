@@ -45,8 +45,8 @@ function namedFiles(obligation) {
 }
 
 // True if `relative` names, from the root, through no symbolic link at any step, a
-// regular file of at most MAX_ATTACHMENT_BYTES. The path has passed the path check.
-function isRegularFile(root, relative) {
+// regular file within the given size limit. The path has passed the path check.
+function isRegularFile(root, relative, maximumBytes = MAX_ATTACHMENT_BYTES) {
   const parts = relative.split('/');
   let at = root;
   try {
@@ -56,7 +56,7 @@ function isRegularFile(root, relative) {
       const status = fs.lstatSync(at);
       if (status.isSymbolicLink()) return false;
       if (!last && !status.isDirectory()) return false;
-      if (last && !(status.isFile() && status.size <= MAX_ATTACHMENT_BYTES)) return false;
+      if (last && !(status.isFile() && status.size <= maximumBytes)) return false;
     }
     return true;
   } catch (error) {
@@ -210,8 +210,11 @@ function validCapturedOutput(root, report) {
   if (!Object.hasOwn(report, 'captured_output')) return true;
   const capture = report.captured_output;
   return isObject(capture) && typeof capture.path === 'string' && typeof capture.identity === 'string'
-    && checkPath(Buffer.from(capture.path)).accepted && isRegularFile(root, capture.path)
-    && fileIdentity(root, capture.path) === capture.identity;
+    && Object.keys(capture).every((key) => ['path', 'identity', 'name'].includes(key))
+    && (!Object.hasOwn(capture, 'name') || (typeof capture.name === 'string'
+      && capture.name.length > 0 && capture.name.length <= 1024 && [...capture.name].length <= 512))
+    && checkPath(Buffer.from(capture.path)).accepted && isRegularFile(root, capture.path, Infinity)
+    && fileIdentity(root, capture.path, Infinity) === capture.identity;
 }
 
 // How a report ends the check, or null if the run exited as it was described and the

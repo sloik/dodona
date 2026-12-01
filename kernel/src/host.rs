@@ -500,11 +500,33 @@ fn valid_captured_output(root: &Path, report: &Value) -> bool {
     let Some(capture) = report.opt("captured_output") else {
         return true; // older executors can omit the capture
     };
+    let Value::Object(fields) = capture else {
+        return false;
+    };
+    if fields.iter().any(|(key, _)| !matches!(key.as_str(), "path" | "identity" | "name"))
+        || capture.opt("name").is_some_and(|name| {
+            !matches!(name, Value::String(name) if (1..=512).contains(&name.chars().take(513).count()))
+        })
+    {
+        return false;
+    }
     let (Some(path), Some(identity)) = (capture.text("path"), capture.text("identity")) else {
         return false;
     };
-    passes(path) && attachment(root, path)
-        .is_some_and(|bytes| format!("sha256:{}", canonical::sha256(&bytes)) == identity)
+    if !passes(path) {
+        return false;
+    }
+    let Some((at, metadata)) = file_under(root, path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    std::fs::File::open(at)
+        .ok()
+        .filter(|file| file.metadata().is_ok_and(|metadata| metadata.is_file()))
+        .and_then(|file| canonical::sha256_reader(file).ok())
+        .is_some_and(|digest| format!("sha256:{digest}") == identity)
 }
 
 /// The verdict that ends the check when an executor's report is not a run that
@@ -539,9 +561,8 @@ pub fn report_fault(
     None
 }
 
-/// The bytes of a file under `root`, reached without following a symbolic link
-/// at any step, if it is a regular file of at most `MAX_ATTACHMENT` bytes.
-pub fn attachment(root: &Path, path: &str) -> Option<Vec<u8>> {
+/// Locate a project file and get its metadata without traversing symbolic links.
+fn file_under(root: &Path, path: &str) -> Option<(std::path::PathBuf, std::fs::Metadata)> {
     let mut at = root.to_path_buf();
     for segment in path.split('/') {
         at.push(segment);
@@ -554,12 +575,18 @@ pub fn attachment(root: &Path, path: &str) -> Option<Vec<u8>> {
         }
     }
     // No step is a link, so the file's own metadata is the file's.
-    let meta = std::fs::metadata(&at).ok()?;
+    let metadata = std::fs::metadata(&at).ok()?;
+    Some((at, metadata))
+}
+
+/// Read an attachment, with its existing size limit.
+pub fn attachment(root: &Path, path: &str) -> Option<Vec<u8>> {
+    let (at, meta) = file_under(root, path)?;
     if !meta.file_type().is_file() || meta.len() > MAX_ATTACHMENT {
         return None;
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(&at)
+    std::fs::File::open(at)
         .ok()?
         .take(MAX_ATTACHMENT + 1)
         .read_to_end(&mut bytes)

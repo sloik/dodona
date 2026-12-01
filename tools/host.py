@@ -310,8 +310,8 @@ def run_key(check_key: str, number: int, description: dict) -> str:
     return canonical.identity({"check": check_key, "run": number, "description": canonical.identity(description)})
 
 
-def plain_file(root: pathlib.Path, relative: str) -> bool:
-    """A regular file of at most 64 MiB, reached from root without following a link at any step."""
+def plain_file(root: pathlib.Path, relative: str, maximum: int | None = 64 * 1024 * 1024) -> bool:
+    """A regular file within the given size limit, reached without following links."""
     import os
     import stat
     here = root
@@ -324,7 +324,7 @@ def plain_file(root: pathlib.Path, relative: str) -> bool:
         if stat.S_ISLNK(mode):
             return False
     info = os.lstat(here)
-    return stat.S_ISREG(info.st_mode) and info.st_size <= 64 * 1024 * 1024
+    return stat.S_ISREG(info.st_mode) and (maximum is None or info.st_size <= maximum)
 
 
 def rehash(item: dict, root: pathlib.Path) -> None:
@@ -445,15 +445,16 @@ def check_captured_output(report: dict, root: pathlib.Path) -> None:
     if "captured_output" not in report:
         return
     capture = report["captured_output"]
-    if not isinstance(capture, dict) or not isinstance(capture.get("path"), str) or not isinstance(capture.get("identity"), str):
+    if (not isinstance(capture, dict) or set(capture) - {"path", "identity", "name"}
+            or not isinstance(capture.get("path"), str) or not isinstance(capture.get("identity"), str)
+            or ("name" in capture and (not isinstance(capture["name"], str) or not 1 <= len(capture["name"]) <= 512))):
         raise Refused("bad-report-capture")
     relative = capture["path"]
-    if pathcheck.check(relative.encode("utf-8", errors="surrogatepass")) is not None or not plain_file(root, relative):
+    if pathcheck.check(relative.encode("utf-8", errors="surrogatepass")) is not None or not plain_file(root, relative, maximum=None):
         raise Refused("bad-path")
-    limit = 64 * 1024 * 1024
     with (root / relative).open("rb") as captured:
-        contents = captured.read(limit + 1)
-    if len(contents) > limit or "sha256:" + hashlib.sha256(contents).hexdigest() != capture["identity"]:
+        digest = hashlib.file_digest(captured, "sha256").hexdigest()
+    if "sha256:" + digest != capture["identity"]:
         raise Refused("identity-mismatch")
 
 
