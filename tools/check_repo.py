@@ -735,6 +735,58 @@ def gap_runner_versions_agree() -> None:
                         + "): change them all together, as an update to one is easy to miss")
 
 
+def platform_vector_problems(jobs: dict) -> list[str]:
+    """Both vector families require a completed result from each native kernel and platform."""
+    platforms = (
+        ("checks", (("macos", "full", "macos-"), ("linux", "full", "ubuntu-"))),
+        ("windows_kernel", (("windows", "kernel", "windows-"),)),
+    )
+    kernels = {"Rust": "kernel/target/release/dodona-kernel", "JavaScript": "node kernel2/dodona-kernel2.js"}
+    vectors = {"encoding": ("run_vectors.py", "canonical"), "path": ("run_path_vectors.py", "path path-set")}
+    unfiltered = (None, "success()", "${{ success() }}")
+    found = []
+    for job_id, systems in platforms:
+        job = jobs.get(job_id, {})
+        matrix = job.get("strategy", {}).get("matrix", {})
+        for system, part, prefix in systems:
+            rows = [row for row in matrix.get("include", [])
+                    if (row.get("system"), row.get("part")) == (system, part)
+                    and row.get("os", "").startswith(prefix)]
+            if len(rows) != 1 or matrix.get("exclude"):
+                found.append(f"{job_id}: vectors need the {system} runner in the {part} partition")
+        if (job.get("runs-on") != "${{ matrix.os }}" or job.get("if") not in unfiltered
+                or job.get("continue-on-error") not in (None, False) or job.get("needs")):
+            found.append(f"{job_id}: the vector job must run on its matrix runners and require success")
+        for kernel, command in kernels.items():
+            for family, (judge, mode) in vectors.items():
+                run = f"${{{{ matrix.python }}}} tools/{judge} -- {command} {mode}"
+                steps = [step for step in job.get("steps", []) if step.get("run") == run]
+                if (len(steps) != 1 or steps[0].get("if") != "${{ matrix.part != 'project' }}"
+                        or steps[0].get("continue-on-error") not in (None, False)):
+                    found.append(f"{job_id}: {kernel} {family} vectors must require success in the vector partition")
+    return found
+
+
+def gap_native_vectors_run_on_every_platform() -> None:
+    """A green qualification needs the required vector executions on each platform."""
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    jobs = workflow_jobs(pinned_workflow_reader()().load(workflow))
+    errors = platform_vector_problems(jobs)
+    problems.extend(f"checks.yml: {error}" for error in errors)
+    if errors:
+        return
+    windows = jobs["windows_kernel"]
+    removed = {key: value for key, value in jobs.items() if key != "windows_kernel"}
+    if not any("windows runner" in error for error in platform_vector_problems(removed)):
+        problems.append("the vector coverage check missed the removed Windows kernel job")
+    for change in ({"if": "matrix.os == 'ubuntu-26.04'"}, {"continue-on-error": True}):
+        steps = [step | change if "tools/run_vectors.py -- node" in step.get("run", "") else step
+                 for step in windows["steps"]]
+        changed = dict(jobs, windows_kernel=dict(windows, steps=steps))
+        if not any("windows_kernel: JavaScript encoding vectors" in error for error in platform_vector_problems(changed)):
+            problems.append(f"the vector coverage check missed a skippable or optional Windows step: {change}")
+
+
 def gap_reuse_is_decided_by_a_kernel_and_checked() -> None:
     """Every run used to start from nothing. Reuse must come from the kept ledger through a kernel, and a run must still fail when a check has no passing result."""
     workflow = (ROOT / ".github" / "workflows" / "models.yml").read_text(encoding="utf-8")
@@ -3156,7 +3208,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_an_unfinished_job_proves_nothing, gap_tool_tree_digest_matches_its_vectors,
               gap_tool_tree_refuses_an_incomplete_listing, gap_every_tool_compiles,
               gap_checkout_requires_paid_reachability, gap_checkout_evidence_is_available,
-              gap_an_intent_reads_one_way_only, gap_runner_versions_agree,
+              gap_an_intent_reads_one_way_only, gap_runner_versions_agree, gap_native_vectors_run_on_every_platform,
               gap_reuse_is_decided_by_a_kernel_and_checked, gap_run_refuses_ambiguous_write_paths,
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,

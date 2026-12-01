@@ -302,3 +302,10 @@ The `gap_kit_judge_reads_the_selected_artifact` check keeps staged bytes and exp
 `gap_native_executor_replays_both_rounds` requires a restart case for one check with two executor runs and a mutation witness in each native manifest. The probe observes the executor's accepted handles and the provider's report sequence before and after a restart.
 
 The mutation receipt fixture is written as LF bytes. The repository suite forces Windows-style text newline translation to check that the source-bound fixture still stages successfully. The provider receipt tests reject a log moved to a different platform, engine or suite. The workflow guard requires all six declared producer routes and a complete count on both the pull request test merge and protected main.
+
+`gap_native_vectors_run_on_every_platform` requires the canonical encoding
+and path vectors to run through both kernels on macOS, Linux and Windows.
+The macOS and Linux full jobs and the Windows kernel job must run these
+judges. A green qualification could otherwise omit a platform or skip a
+judge. The controls remove the Windows kernel job, restrict a vector step
+to Linux and allow a vector failure to pass the job.
