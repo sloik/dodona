@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -17,7 +18,7 @@ import unittest
 from zipfile import ZipFile
 from unittest.mock import Mock, patch
 
-from local_executor import child_environment, locked_node, measure
+from local_executor import answer_batch, child_environment, locked_node, measure
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
@@ -302,6 +303,29 @@ class LocalExecutor(unittest.TestCase):
             with patch("local_executor.shutil.which", return_value=None):
                 runtime, _ = locked_node(settings, site.parent, snapshot)
             self.assertEqual(pathlib.Path(runtime.executable), snapshot / "node" / pin["entry"])
+
+    def test_locked_archive_snapshot_is_checked_for_each_run(self):
+        site, _, pin, _ = locked_site(pathlib.Path(self.tmp.name), archived=True)
+        settings = json.loads(site.read_text(encoding="utf-8"))["node_lock"]
+        tools = {"node": pin["digest"]}
+        run = dict(self.run_of(), platform=pin["platform"], tools=[{"name": "node", "digest": pin["digest"]}])
+        batch = {"runs": [{"number": number, "run_key": f"sha256:{number:064x}", "run": run} for number in (1, 2)]}
+        output = io.BytesIO()
+        with tempfile.TemporaryDirectory(prefix="dodona-verified-snapshot-") as folder:
+            snapshot = pathlib.Path(folder)
+            runtime, locked = locked_node(settings, site.parent, snapshot)
+
+            def simulated_run(argv, **kwargs):
+                (snapshot / "node" / "support" / "version.txt").write_bytes(b"changed fixture")
+                return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")
+
+            with (patch("local_executor.ROOT", self.project),
+                  patch("local_executor.sys.stdout", Mock(buffer=output)),
+                  patch("local_executor.subprocess.run", side_effect=simulated_run) as launch):
+                self.assertEqual(answer_batch(batch, {"node": runtime}, tools, reader=None, locked=locked), 0)
+        report_ends = [item["report"]["end"] for item in json.loads(output.getvalue())["reports"]]
+        self.assertEqual(report_ends, ["cancelled", "cancelled"])
+        self.assertEqual(launch.call_count, 1)
 
     def test_archive_locked_node_runs_from_its_complete_verified_snapshot(self):
         with tempfile.TemporaryDirectory(prefix="dodona-archive-lock-") as folder:

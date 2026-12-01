@@ -18,7 +18,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 
 The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. Its repository matrix installs Node 24.22.3 with a pinned setup action after the other checks.
 
-To run the one-file staged Node tool from a generated draft lock, give the local executor a site configuration of this form.
+To run staged Node from a generated draft lock, give the local executor a site configuration of this form.
 
 ```json
 {
@@ -30,7 +30,7 @@ To run the one-file staged Node tool from a generated draft lock, give the local
 }
 ```
 
-Paths are relative to this configuration file. For a TAR member pin, also supply `archive` with the local publisher TAR path. The executor verifies the published checksum and selected member against the staged executable before checking the copied tree. Choose either `node_lock` or the `programs` and `pins` form. Use the same exact platform in the project request's `site.platform`. For `site.tools`, give Node's exact version from its lock entry and the digest from the selected platform pin. The executor measures the staged tree and publisher artifact identity, stages a fresh copy, and verifies the runtime's version and platform before reporting that tree digest. For a complete ZIP-backed Node pin, it measures every file using the pin's program list and verifies the complete snapshot before running it. The site uses the staged tree and generated lock at execution time. A broken lock binding refuses the batch. Both native project commands exercise and reuse floor-pinned and lock-pinned results separately.
+Paths are relative to this configuration file. For a TAR member pin, also supply `archive` with the local publisher TAR path. The executor verifies the published checksum and selected member against the staged executable before checking the copied tree. Choose either `node_lock` or the `programs` and `pins` form. Use the same exact platform in the project request's `site.platform`. For `site.tools`, give Node's exact version from its lock entry and the digest from the selected platform pin. The executor stages a copy and probes the exact entry using the run environment. For a ZIP pin, it relies on the lock for publisher provenance and measures every staged file using the pin's program list. The local executor checks the copied tree before each run and again before accepting its output. It supports the OS and architecture pairs reported by the runtime probe, with GNU libc where reported. Pins that require musl or an emulated host have no matching runtime in this executor. A broken lock binding refuses the batch. Both native project commands exercise and reuse floor-pinned and lock-pinned results separately.
 
 The child environment contains a limited set of runtime variables, including the Windows system root under the upper-case key Python uses. The executor tests also check that ambient Node options are excluded and include the captured test output when a pass or timeout is missing.
 

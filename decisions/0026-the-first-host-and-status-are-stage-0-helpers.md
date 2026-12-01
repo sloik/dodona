@@ -31,7 +31,7 @@ A kernel could work out status from a scenario, and a model checker ran in CI, b
 
 **Pins used by the Stage-0 runs.** The site keeps a list of the files its executor must be measured to run, `.github/site/pins.json`. It is written by hand and pins single files. The lock of [0008](0008-reproducibility-levels.md) pins whole tool trees by a digest verified against upstream. The Stage-0 executor measures the Java launcher file and uses the runtime provided by the site.
 
-The Stage-0 reference generator writes draft locks for staged single-file releases. Project runs read the site pins. [Staged lock generation](../docs/configuration.md#generate-a-draft-lock-from-staged-releases).
+The Stage-0 reference generator writes draft locks for staged single-file releases, complete ZIP trees, and executable TAR members. The local executor can run Node under a generated exact platform pin. Model jobs use their separate site pins. [Staged lock generation](../docs/configuration.md#generate-a-draft-lock-from-staged-releases).
 
 **Three ways a job proves nothing.** The executor measures its tools before the first run and writes a marker after the last. A job counts as finished only if the queue's own client reports a clean end and the marker is there; either alone is not enough, because a queue can stop a job after its files are written. Every job is sent from one function, which the older model tool uses too. If the job did not finish, and every run of it ends as `job-incomplete`, whatever outputs it left. If a measurement is missing the runs end as `tool-unmeasured`. If a measurement differs from a pin they end as `tool-mismatch`. None of these reaches the provider, and none can become a verdict.
 

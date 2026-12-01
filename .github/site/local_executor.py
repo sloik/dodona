@@ -141,7 +141,21 @@ def node_tree_matches(directory: pathlib.Path, tree: str, selected: dict, progra
     return measured_pin(directory, staged) == selected
 
 
-def locked_node(settings: dict, directory: pathlib.Path, snapshot: pathlib.Path) -> tuple[Runtime, dict]:
+class LockedSnapshot(NamedTuple):
+    directory: pathlib.Path
+    pin: dict
+    programs: set[str] | None
+
+    def verify(self) -> None:
+        try:
+            if node_tree_matches(self.directory, "node", self.pin, self.programs):
+                return
+        except (host.Refused, tooltree.Unusable, OSError, ValueError) as err:
+            raise host.Refused("locked-tree-digest-mismatch: Node snapshot") from err
+        raise host.Refused("locked-tree-digest-mismatch: Node snapshot")
+
+
+def locked_node(settings: dict, directory: pathlib.Path, snapshot: pathlib.Path) -> tuple[Runtime, LockedSnapshot]:
     settings_fields = ("path", "tree", "platform")
     has_archive = has_fields(settings, *settings_fields, "archive")
     if (not (has_archive or has_fields(settings, *settings_fields)) or not portable_path(settings["path"])
@@ -201,12 +215,12 @@ def locked_node(settings: dict, directory: pathlib.Path, snapshot: pathlib.Path)
     else:
         tree.mkdir()
         shutil.copy2(source / selected["entry"], executable)
-    if not node_tree_matches(snapshot, tree.name, selected, programs):
-        raise host.Refused("locked-tree-digest-mismatch: Node snapshot")
+    checked = LockedSnapshot(snapshot, selected, programs)
+    checked.verify()
     runtime = probe_runtime(executable)
     if runtime is None or runtime.version != version or runtime.platform != platform:
         raise host.Refused("locked-runtime-mismatch: Node")
-    return runtime, selected
+    return runtime, checked
 
 
 def floor_tools(site: dict) -> tuple[dict[str, Runtime], dict[str, str]]:
@@ -222,8 +236,8 @@ def floor_tools(site: dict) -> tuple[dict[str, Runtime], dict[str, str]]:
     return here, digests
 
 
-def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
-                 locked_platform: dict | None = None, *, reader: list[str] | None) -> int:
+def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str], *,
+                 reader: list[str] | None, locked: LockedSnapshot | None = None) -> int:
     kept = ROOT / KEPT
     kept.mkdir(parents=True, exist_ok=True)
     reports = []
@@ -237,8 +251,8 @@ def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
         matches = (runtime is not None and isinstance(request_platform, dict) and {"os", "arch"} <= request_platform.keys()
                    and all(field in runtime.platform and runtime.platform[field] == value
                            for field, value in request_platform.items()))
-        if locked_platform is not None:
-            matches = matches and request_platform == locked_platform
+        if locked is not None:
+            matches = matches and request_platform == locked.pin["platform"]
         reported_platform = request_platform if matches or runtime is None else runtime.platform
         ran = []
         requested_tools = run.get("tools", [])
@@ -251,10 +265,8 @@ def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
         captured.write_bytes(b"")
         if not matches:
             report["end"] = "unavailable"
-        elif ran != requested_tools or (locked_platform is not None
+        elif ran != requested_tools or (locked is not None
                                          and (len(ran) != 1 or program.get("path") != "bin/node")):
-            report["end"] = "cancelled"
-        elif locked_platform is not None and identity(pathlib.Path(runtime.executable)) != "sha256:" + runtime.digest:
             report["end"] = "cancelled"
         else:
             with tempfile.TemporaryDirectory(prefix="dodona-local-") as tmp:
@@ -275,6 +287,8 @@ def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
                     argv = [runtime.executable, *run.get("args", [])]
                     try:
                         with retain_directories(run.get("outputs", []), work, kept, name, reader) as capture:
+                            if locked is not None:
+                                locked.verify()
                             try:
                                 done = subprocess.run(argv, executable=runtime.executable,
                                                       cwd=work / run.get("cwd", "."), capture_output=True,
@@ -287,6 +301,8 @@ def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
                             except OSError:
                                 report["end"] = "unavailable"
                             else:
+                                if locked is not None:
+                                    locked.verify()
                                 outputs = capture()
                         if "end" not in report:
                             report.update(end="exited", exit_status=done.returncode, outputs=outputs)
@@ -308,8 +324,8 @@ def main() -> int:
             if "pins" in site or "programs" in site:
                 raise host.Refused("bad-lock-binding: choose one Node pin mode")
             with tempfile.TemporaryDirectory(prefix="dodona-locked-node-") as folder:
-                runtime, selected = locked_node(site["node_lock"], config.parent, pathlib.Path(folder))
-                return answer_batch(batch, {"node": runtime}, {"node": selected["digest"]}, selected["platform"], reader=reader)
+                runtime, locked = locked_node(site["node_lock"], config.parent, pathlib.Path(folder))
+                return answer_batch(batch, {"node": runtime}, {"node": locked.pin["digest"]}, reader=reader, locked=locked)
         except (host.Refused, tooltree.Unusable, OSError, ValueError) as err:
             print(f"lock binding refused: {err}", file=sys.stderr)
             return 1
