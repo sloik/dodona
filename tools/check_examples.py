@@ -16,6 +16,7 @@ must also give the expected results.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
 from copy import deepcopy
 import hashlib
 import json
@@ -26,6 +27,8 @@ import tarfile
 import tempfile
 from zipfile import ZipFile
 import tomllib
+
+from host import Refused, strict_load
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INTENT_CRITERIA_SCHEMA = "project-intent-criteria.schema.json"
@@ -295,6 +298,62 @@ def executor_recovery_problems(messages) -> list[str]:
     return problems
 
 
+def wire_examples(guide: str) -> tuple[list[tuple[int, dict]], list[str]]:
+    examples, problems = [], []
+    for number, line in enumerate(guide.splitlines(), 1):
+        if line.startswith("{"):
+            try:
+                examples.append((number, strict_load(line.encode("utf-8"))))
+            except Refused as err:
+                problems.append(f"docs/writing-a-provider.md line {number}: invalid wire JSON ({err})")
+    return examples, problems
+
+
+def message_choices(shape: dict, defs: dict) -> Iterator[dict]:
+    """Expand the references and disjoint body choices used by the wire schema."""
+    if "$ref" in shape:
+        yield from message_choices(defs[shape["$ref"].removeprefix("#/$defs/")], defs)
+    elif "oneOf" in shape:
+        for option in shape["oneOf"]:
+            yield from message_choices(option, defs)
+    else:
+        yield shape
+
+
+def wire_example_coverage(schema: dict, capabilities: set[str], examples: list[dict]) -> list[str]:
+    """Require each envelope and each capability body form listed by the schema."""
+    defs = schema["$defs"]
+    by_type = {}
+    for example in examples:
+        kind = example.get("type")
+        if isinstance(kind, str):
+            by_type.setdefault(kind, []).append(example)
+    problems = []
+    for envelope in message_choices(schema, defs):
+        kind = envelope["properties"]["type"]["const"]
+        if kind not in ("request", "result"):
+            if not by_type.get(kind):
+                problems.append(f"docs/writing-a-provider.md: no worked example for {kind}")
+            continue
+        dispatch = {
+            entry["if"]["properties"]["capability"]["const"]: entry["then"]["properties"]["body"]
+            for entry in envelope["allOf"]
+        }
+        if dispatch.keys() != capabilities or len(dispatch) != len(envelope["allOf"]):
+            problems.append(f"protocol/messages.schema.json: {kind} capability dispatch differs from common.schema.json")
+        for capability, shape in dispatch.items():
+            bodies = [item["body"] for item in by_type.get(kind, [])
+                      if item.get("capability") == capability and isinstance(item.get("body"), dict)]
+            for choice in message_choices(shape, defs):
+                required = set(choice["required"])
+                literals = {key: choice["properties"][key]["const"] for key in required
+                            if "const" in choice["properties"][key]}
+                if not any(required <= body.keys() and all(body[key] == value for key, value in literals.items())
+                           for body in bodies):
+                    form = ", ".join(f"{key}={literals[key]}" if key in literals else key for key in sorted(required))
+                    problems.append(f"docs/writing-a-provider.md: no worked example for {kind} {capability} ({form})")
+    return problems
+
 
 def main() -> int:
     cli = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -327,21 +386,18 @@ def main() -> int:
     problems.extend(native_status_problems(native_status))
     messages = jsonschema.Draft202012Validator(schemas["messages.schema.json"], registry=registry)
     problems.extend(executor_recovery_problems(messages))
-    examples = 0
-    for number, line in enumerate((ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8").splitlines(), 1):
-        if not line.startswith("{"):
-            continue
-        try:
-            message = json.loads(line)
-        except ValueError:
-            problems.append(f"docs/writing-a-provider.md line {number}: not JSON")
-            continue
-        examples += 1
-        for err in messages.iter_errors(message):
-            problems.append(f"docs/writing-a-provider.md line {number}: {err.message[:160]}")
-            break
-    if examples == 0:
-        problems.append("docs/writing-a-provider.md: no examples found")
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    examples, example_problems = wire_examples(guide)
+    problems.extend(example_problems)
+    valid = []
+    for number, message in examples:
+        error = next(messages.iter_errors(message), None)
+        if error is None:
+            valid.append(message)
+        else:
+            problems.append(f"docs/writing-a-provider.md line {number}: {error.message[:160]}")
+    kinds = set(schemas["common.schema.json"]["$defs"]["capability"]["enum"])
+    problems.extend(wire_example_coverage(messages.schema, kinds, valid))
     lock_schema = jsonschema.Draft202012Validator(schemas["lock.schema.json"], registry=registry)
     problems.extend(check_lock_platform_fixtures(lock_schema))
     problems.extend(check_generated_staged_lock(lock_schema))
@@ -362,7 +418,7 @@ def main() -> int:
         problems.extend(intent_problems)
     for line in problems:
         print("PROBLEM", line)
-    print(json.dumps({"schemas": len(schemas), "examples": examples, "intent_files": intent_files, "problems": len(problems)}))
+    print(json.dumps({"schemas": len(schemas), "examples": len(examples), "intent_files": intent_files, "problems": len(problems)}))
     return 1 if problems else 0
 
 

@@ -1,6 +1,6 @@
 # Writing a provider
 
-Status: **draft 0.2**, written against the [protocol schemas](../protocol/README.md). No kernel exists yet, so nothing here has been run against one. What can be checked today is that every message you write validates against [messages.schema.json](../protocol/messages.schema.json). Every JSON line in this file does, and was checked that way.
+Status: **draft 0.2**, written against the [protocol schemas](../protocol/README.md). Both native kernels currently enumerate and check obligations and read intents through the project commands. The guide also includes draft exchanges for other capabilities. The repository checks which message forms have examples and validates every example against [messages.schema.json](../protocol/messages.schema.json).
 
 This page is for someone who has never spoken to the authors. If something you need is missing, that is a gap in the documents. Please report it as one.
 
@@ -119,6 +119,12 @@ In that branch, the kernel can poll again or ask to cancel the run. This example
 {"type":"result","id":"e3","capability":"run.submit","body":{"state":"cancelled","report":{"handle":"run-0001","end":"cancelled","platform":{"os":"macos","arch":"aarch64"},"tools_ran":[{"name":"widthcheck","digest":"sha256:28c66bbc4e7ec2364490efd88fba85548b5779434bb4252643db9371af5d1e12"}],"isolation":"best-effort","captured_output":{"path":"out/captured.log","identity":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},"outputs":[]}}}
 ```
 
+If the executor confirms that a previously acknowledged run was lost, its poll reply names the same handle. The kernel records that loss before preparing a new attempt. An outage or an unknown handle does not confirm loss. See [decision 0043](../decisions/0043-recover-submissions-by-key-and-handle.md).
+
+```json
+{"type":"result","id":"e2","capability":"run.submit","body":{"state":"lost","handle":"run-0001"}}
+```
+
 The walkthrough continues with the `finished` answer above.
 
 **8. Kernel to provider: the run result.** The kernel passes the report to you as a request with `op` set to `run.result`. The output files are now in your working directory at the paths the report gives.
@@ -158,6 +164,44 @@ These apply to `obligation.check`, `artifact.build` and `conformance.check`.
 - **An obligation that expects a violation** (`expect` is `violated`, a planted defect) is `passed` when your check finds the violation it names.
 - **Builds** answer `final` with `outputs`: each output file by relative path and identity, and whether the build is `deterministic`. A build's kind is `build`.
 - **Conformance checks** also receive a `mapping`, the files that connect the specification to the implementation. The `class` in your `strength` is the method you used, such as trace replay.
+
+## Example: intent.index
+
+The kernel sends the claimed intent files and the obligations already enumerated
+by the project's bindings. The example uses the Markdown intent provider and
+the `widths` binding above. Save the following file as the intent named in the
+request. The displayed bytes end with a line feed.
+
+```text
+---
+id: "0001"
+title: The introduction stays readable
+owner: documentation reviewer
+worker: documentation writer
+parent: ""
+touches:
+  - docs/intro.txt
+criteria: [{"id":"1","words":"No line exceeds 80 columns","gate":"hard","checks":["width/docs/intro.txt"]}]
+---
+
+# The introduction stays readable
+
+<!-- criteria: written by tools/intents.py from the front matter; do not edit -->
+| # | Criterion | Gate | Checked by | Observed after delivery |
+|---|---|---|---|---|
+| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |
+<!-- end of criteria -->
+```
+
+The provider returns the original text, the owner and worker, and the criterion
+linked to the exact obligation. Empty amendment and rejection lists mean there
+are no amendments or unreadable files in this exchange. The kernel computes the
+baseline identity and derives status from recorded acts and results.
+
+```json
+{"type":"request","id":"1","deadline_ms":30000,"capability":"intent.index","body":{"binding":"intents","files":[{"path":"intents/0001-intro.md","identity":"sha256:611296b209c65ef130aae2e646816e72487018d633982eec7ce54c8e6bc38e5e"}],"obligations":[{"binding":"widths","name":"width/docs/intro.txt"}]}}
+{"type":"result","id":"1","capability":"intent.index","body":{"intents":[{"name":"0001","file":"intents/0001-intro.md","statement":"The introduction stays readable","text":"---\nid: \"0001\"\ntitle: The introduction stays readable\nowner: documentation reviewer\nworker: documentation writer\nparent: \"\"\ntouches:\n  - docs/intro.txt\ncriteria: [{\"id\":\"1\",\"words\":\"No line exceeds 80 columns\",\"gate\":\"hard\",\"checks\":[\"width/docs/intro.txt\"]}]\n---\n\n# The introduction stays readable\n\n<!-- criteria: written by tools/intents.py from the front matter; do not edit -->\n| # | Criterion | Gate | Checked by | Observed after delivery |\n|---|---|---|---|---|\n| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |\n<!-- end of criteria -->\n","owner":{"id":"documentation reviewer"},"criteria":[{"id":"1","statement":"No line exceeds 80 columns","gate":"hard","links":[{"binding":"widths","obligation":"width/docs/intro.txt"}]}],"children":[],"touches":["docs/intro.txt"],"worker":{"id":"documentation writer"}}],"amendments":[],"rejected":[]}}
+```
 
 ## Example: definition.index
 
@@ -272,8 +316,10 @@ The kernel sends that report in `run.result`, where `check` names the original s
 | How a project is configured to use you | [configuration.md](configuration.md) |
 | What the project requires to pass | [policy.schema.json](../protocol/policy.schema.json) and the [policy configuration](configuration.md#policy) |
 
-## What is not yet written
+## Testing an implementation
 
-- The canonical encoding and the path check, with test vectors. Until they exist, write paths conservatively: ASCII letters, digits, `-`, `_` and `.` inside names, and `/` between segments.
-- A conformance kit that perturbs your environment to look for inputs you did not declare.
-- Any kernel to run you against. Until one exists, validate your lines against the schemas yourself.
+Use the [canonical encoding](../protocol/canonical-encoding.md) and
+[path check](../protocol/path-check.md) vectors for identities and paths.
+The [conformance kit](../conformance/README.md) describes the native project
+commands and the cases they exercise. A conformance kit that perturbs a
+provider's environment to find undeclared inputs remains future work.

@@ -2640,6 +2640,32 @@ def gap_status_reports_missing_evidence_honestly() -> None:
         problems.append("status.schema.json: a missing separation source is allowed only for a default self grade")
 
 
+def gap_every_provider_message_has_an_example() -> None:
+    """A valid example set can still omit a request, reply or body form."""
+    import check_examples
+    guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol/messages.schema.json").read_text(encoding="utf-8"))
+    common = json.loads((ROOT / "protocol/common.schema.json").read_text(encoding="utf-8"))
+    capabilities = set(common["$defs"]["capability"]["enum"])
+    rows, malformed = check_examples.wire_examples(guide)
+    examples = [message for _, message in rows]
+    problems.extend(malformed)
+    problems.extend(check_examples.wire_example_coverage(schema, capabilities, examples))
+    missing_cancel = [item for item in examples
+                      if not (item.get("type") == "request" and item.get("capability") == "run.submit"
+                              and item.get("body", {}).get("op") == "cancel")]
+    found = check_examples.wire_example_coverage(schema, capabilities, missing_cancel)
+    if not any("request run.submit (handle, op=cancel)" in problem for problem in found):
+        problems.append("the provider guide check failed to catch the missing executor cancel example")
+    duplicate, malformed = check_examples.wire_examples('{"type":"hello","type":"shutdown"}')
+    if duplicate or not malformed:
+        problems.append("the provider guide check failed to refuse a message with a duplicate key")
+    found = check_examples.wire_example_coverage(schema, capabilities | {"fixture.new"}, examples)
+    if not all(any(f"{kind} capability dispatch differs" in problem for problem in found)
+               for kind in ("request", "result")):
+        problems.append("the provider guide check failed to catch missing schemas for a new capability")
+
+
 def gap_native_status_schema_is_exercised() -> None:
     """The schema for the native status command must be exercised against both actual kernels."""
     path = ROOT / "protocol" / "project-status.schema.json"
@@ -3286,6 +3312,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_reuse_is_decided_by_a_kernel_and_checked, gap_run_refuses_ambiguous_write_paths,
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,
+              gap_every_provider_message_has_an_example,
               gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,

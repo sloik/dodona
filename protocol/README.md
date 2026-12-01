@@ -1,6 +1,6 @@
 # Provider protocol
 
-Draft **0.2**. Not implemented. Below version 1.0 there is no compatibility promise between versions.
+Draft **0.2**. The native project commands implement obligation enumeration, checks and intent indexing. The schemas also describe planned capabilities. Below version 1.0 there is no compatibility promise between versions.
 
 A provider is a separate program ([decision 0003](../decisions/0003-providers-are-separate-processes.md)). The kernel starts it and the two exchange JSON messages over standard input and output.
 

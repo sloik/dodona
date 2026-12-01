@@ -318,3 +318,11 @@ build controls also reject a substituted Rust executable and a judge in a
 dirty checkout before execution. The workflow control requires the fresh
 recorded build on all three platforms. The native
 count includes the two hard criteria. A fresh Windows observation follows delivery.
+
+`gap_every_provider_message_has_an_example` compares the worked examples in
+the provider guide with the wire schema's envelopes, capability dispatch and
+request and result body choices. A valid but incomplete guide used to pass.
+The controls remove the only executor cancellation request and add a capability
+with neither request nor result schema. The guide reader refuses duplicate
+keys. The pinned schema check requires all examples used for coverage to
+validate in full.
