@@ -80,6 +80,7 @@ These checks need no model checker. They run on every pull request on macOS, Lin
 | `gap_native_model_results_need_raw_evidence` | A run and status summary could agree after omitting a model case or credit an output with the wrong bytes or outcome. The site fixture exercises inventory, raw digest, expected arguments, timeout and ledger controls alongside a fresh case and full reuse |
 | `gap_ledger_judge_keeps_held_lock_result` | A kernel that writes through a held ledger lock can remove the fixture marker. The judge must report the held-lock mismatch through cleanup. A locked refusal must preserve both the ledger and its marker. The ledger judge tests also cover distinct paths for independent torn-file probes and enough time for a kernel to return `locked` before its process deadline. The waited duration is also part of the judgment, so a prompt locked refusal cannot pass by leaving the bytes intact |
 | `gap_documents_follow_the_code` | Code changed and the documents describing it did not: usage lines missed flags, the kit's index missed five files, two decision headers lost their owner direction. Runs every check in `tools/check_docs.py` below, and its self-test, which plants a fault for each and requires it to be seen |
+| `gap_gate_diagnostics_are_actionable` | A gate failure must identify what to change and when independent owner review is required. The diagnostics cover ordinary documentation, protected rule changes, PR description read errors, a metrics removal, and the trusted checker revision and interpreter for reproduction. The documentation self-test covers the remedy for each workflow finding, including a malformed judging workflow. |
 
 The platform checks exercise both native `run` commands against the project cases. A planted defect in each kernel repeated checks with current passing results. The judge rejected both plants, including the cases that name reuse and an executor that must receive nothing.
 
@@ -216,11 +217,20 @@ python3 -I ../dodona-docs-base/tools/check_docs.py whole --repo . --head "$head"
 python3 -I ../dodona-docs-base/tools/check_docs.py diff --repo . --base "$base" --head "$head" --pr-body ../pr-body.md
 ```
 
-Submit the tested PR body, for example with `gh pr create --body-file ../pr-body.md`. Refresh the base and trusted checkout if the target's `main` moves. For the workflow job-name check, install the pinned YAML reader from the detached checkout and run `jobs` for the same head. Do this for every candidate. Use the install and `jobs` arguments in [the hosted workflow](../.github/workflows/docs.yml).
+Submit the tested PR body, for example with `gh pr create --body-file ../pr-body.md`. Refresh the base and trusted checkout if the target's `main` moves. For the workflow job-name check, install the pinned YAML reader from the detached checkout and run `jobs` for the same head. Do this for every candidate. Use the `jobs` arguments in [the hosted workflow](../.github/workflows/docs.yml).
+
+```text
+python3 -m venv ../dodona-docs-yaml
+(cd ../dodona-docs-base && ../dodona-docs-yaml/bin/python -I -m pip install --no-index --no-deps --require-hashes -r .github/yaml-reader.txt)
+```
+
+Use the virtual environment's `Scripts/python.exe` on Windows. The same pinned interpreter runs the documentation self-test.
 
 Fix missing documentation, binding coverage and PR-body findings before opening the PR. If all remaining findings say the change affects how changes are judged, record them in `## Not verified` and route the change to the owner.
 
 When a binding can land first, have the owner review it in a prerequisite PR. Each pattern has to match a file, so a new area needs an initial file and its documentation in the prerequisite. Start the feature PR from `main` once the binding is there. If the binding and feature need to land together, [advance approval](../decisions/owner-approvals/0040-documentation-bindings.md) can satisfy the map-rule check. The accepted owner record and the corresponding approval entry in `tools/check_docs.py` must already be on `main`. The entry names the exact feature head, merge base and before and after map digests. The map on `main` must still match that baseline.
+
+The command prints the original finding, a next step and a reproduction command. When a job summary is available, the checker puts the same details there. A documentation binding failure names the rule that needs independent review. An ordinary failure lists the eligible documents and gives a commit-message example for changes that leave the documented behavior unchanged. To replay a hosted finding, use the trusted checker revision printed by that run and the exact candidate revision. For a PR run, save the submitted description to the PR-body file in the command.
 
 ### Each check is seen to fail
 

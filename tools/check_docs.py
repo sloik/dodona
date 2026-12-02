@@ -49,6 +49,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1196,8 +1197,9 @@ def job_clashes(workflows: dict[str, str], own: str, names: set[str]) -> list[st
                 names_of = set(events) if isinstance(events, dict) else {events} if isinstance(events, str) else set(events or [])
             except CannotRun:
                 raise
-            except Exception:  # noqa: BLE001
-                names_of = {"unreadable"}
+            except Exception as err:  # noqa: BLE001
+                found.append(f"{own} cannot be read as a workflow ({err})")
+                continue
             push = events.get("push") if isinstance(events, dict) else None
             if not names_of <= {"pull_request_target", "push"}:
                 found.append(f"{own} as the change has it runs on {sorted(map(str, names_of))}: only pull_request_target and push "
@@ -1829,12 +1831,23 @@ def self_test(repo: Repo | None = None, with_git: bool = True) -> list[str]:
                 if kind == "id" and " " in name or kind == "name" and " " not in name:
                     continue
                 planted = {**workflows, ".github/workflows/planted.yml": text_of(name)}
-                if not any(must in c for c in job_clashes(planted, own, names)):
+                findings = [c for c in job_clashes(planted, own, names) if must in c]
+                if not findings:
                     problems.append(f"self-test: another workflow with {what} was not noticed as it should be ({must})")
+                advice = {"could be shown": "distinct ID and display name",
+                          "permission": "read-only permissions",
+                          "cannot be read": "Correct the workflow YAML"}[must]
+                if any(advice not in finding_advice(line, "jobs") for line in findings):
+                    problems.append(f"self-test: another workflow with {what} needs guidance to {advice}")
                 if kind == "any":
                     break
             # The judging workflow, changed to run on an event that runs the change's own copy.
         own_text = workflows[own]
+        unreadable = {**workflows, own: "on: [\n"}
+        invalid_own = job_clashes(unreadable, own, names)
+        if not any("cannot be read as a workflow" in line and "line" in line and
+                   "Correct the workflow YAML" in finding_advice(line, "jobs") for line in invalid_own):
+            problems.append("self-test: an unreadable judging workflow needs YAML repair guidance and a parser location")
         i, j = own_text.index("\non:\n") + 1, own_text.index("\nconcurrency:")
         for what, triggers in (("on pull_request as well", own_text[i:j].replace("pull_request_target:", "pull_request:\n  pull_request_target:", 1)),
                                ("as a list holding pull_request", "on: [pull_request, push]\n"),
@@ -1842,8 +1855,11 @@ def self_test(repo: Repo | None = None, with_git: bool = True) -> list[str]:
                                ("on pushes to every branch", "on:\n  push:\n    branches: ['**']\n  pull_request_target:\n    branches: [main]\n"),
                                ("on every push", "on: [push, pull_request_target]\n")):
             changed_own = {**workflows, own: own_text[:i] + triggers + own_text[j:]}
-            if not any("runs on" in c for c in job_clashes(changed_own, own, names)):
+            findings = [c for c in job_clashes(changed_own, own, names) if "runs on" in c]
+            if not findings:
                 problems.append(f"self-test: the docs workflow changed to run {what} was not noticed")
+            if any("restrict pushes to main" not in finding_advice(line, "jobs") for line in findings):
+                problems.append(f"self-test: the docs workflow changed to run {what} needs trigger guidance")
         # Ordinary text in a run block is not mistaken for anything.
         calm = {**workflows, ".github/workflows/planted.yml": head + "jobs:\n  other:\n    runs-on: x\n    steps:\n"
                 "      - run: python3 -c \"import sys; print(1, *sys.argv)\"\n      - run: sleep 5 &wait_pid=1\n      - run: 'echo \"!important ? 1: !b\"'\n"}
@@ -1869,6 +1885,112 @@ def printable(line: str) -> str:
     """Text from commit messages is printed: it must stay on its line and not read as a command to a CI runner."""
     line = line.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
     return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "?", line).replace("::", ": :")
+
+
+GUIDE = "docs/gap-checks.md#documents-that-follow-the-code"
+
+
+def finding_advice(line: str, mode: str, *, unfinished: bool = False) -> str:
+    if "pull request description file" in line:
+        if "requires UTF-8" in line:
+            return "Save the PR description as UTF-8 and rerun the documentation preflight."
+        return "Check that the PR description file exists and can be read, then rerun the documentation preflight."
+    if unfinished:
+        if "no YAML reader" in line:
+            return "Install the pinned YAML reader using .github/yaml-reader.txt from the trusted checkout and retry."
+        if "cannot be read" in line and MAP_FILE in line:
+            return f"Fix the TOML error in {MAP_FILE} and rerun the documentation preflight."
+        return "Check that the requested base and head commits and their files are available to Git, then rerun the preflight."
+    if mode == "jobs":
+        if "cannot be read as a workflow (" in line:
+            return "Correct the workflow YAML at the parser location above and rerun the job-name check."
+        if "gives its token permission to post checks or statuses:" in line:
+            return ("Use read-only permissions for checks and statuses in the named workflow and its jobs. "
+                    "Replace write-all with explicit permissions if present, then rerun the job-name check.")
+        if "as the change has it runs on " in line:
+            return ("Keep only pull_request_target and push as triggers for the judging workflow, "
+                    "and restrict pushes to main. Rerun the job-name check.")
+        return "Give the conflicting job a distinct ID and display name. Rerun the job-name check against the same head."
+    if JUDGING in line and line.startswith(f"{MAP_FILE}:") and "[[rule]]" in line:
+        rule = re.search(r'"id": "([a-z0-9-]+)"', line)
+        name = f"rule {rule[1]}" if rule else "the changed rule"
+        return f"Request independent owner review of {name} at this exact revision. Restore its original binding if the change was accidental."
+    if JUDGING in line or "granting yourself an exception" in line:
+        return "Ask the independent owner to review the exact judging change or exception before it is merged."
+    rule = re.match(r"rule ([a-z0-9-]+): ", line)
+    if rule:
+        return ("Update one of the eligible documents named above. If the documented behavior is unchanged, "
+                f"explain why in a commit message. A commit-message example is Docs-unchanged: {rule[1]}: "
+                "This change renames an internal test helper and leaves the documented command and its behavior unchanged.")
+    if "no rule in" in line and MAP_FILE in line:
+        return f"Bind the file to the documents that describe it in {MAP_FILE}, then request independent review of the binding."
+    if "pull request description" in line:
+        return "Add or complete the Verified and Not verified sections in the PR description, then rerun the preflight with that body."
+    return "Correct the file or documentation named in this finding and rerun the same check."
+
+
+def reproduce(args) -> str:
+    python = "../dodona-docs-yaml/bin/python" if args.command in ("jobs", "self-test") else "python3"
+    command = [python, "-I", "../dodona-docs-base/tools/check_docs.py"]
+    if args.command:
+        command.append(args.command)
+    for name in ("base", "head", "own"):
+        value = getattr(args, name, None)
+        if value is not None:
+            command.extend((f"--{name}", value))
+    for name in getattr(args, "name", []):
+        command.extend(("--name", name))
+    if args.command in ("diff", "whole", "jobs", "pins-only"):
+        command.extend(("--repo", "."))
+    body = getattr(args, "pr_body", None)
+    if body is not None:
+        runner_temp = os.environ.get("RUNNER_TEMP")
+        # A hosted body is a copy of the submitted description. Local callers can reuse the path they supplied.
+        if runner_temp and pathlib.Path(body) == pathlib.Path(runner_temp) / "pr-body.md":
+            body = "../pr-body.md"
+        command.extend(("--pr-body", str(body)))
+    if getattr(args, "merged", False):
+        command.append("--merged")
+    return shlex.join(command)
+
+
+def show_findings(args, findings: list[str], *, unfinished: bool = False) -> None:
+    if not findings:
+        return
+    mode = args.command or "whole working tree"
+    kind = "COULD NOT RUN" if unfinished else "PROBLEM"
+    title = f"Documentation gate ({mode})"
+    command = reproduce(args)
+    if re.search(r"[\x00-\x1f\x7f]", command):
+        command = "The command contains control characters. Use the preflight guide to enter its arguments safely."
+    print(title)
+    summary = [f"### {title}", ""]
+    for line in findings:
+        condition = printable(line)
+        next_step = printable(finding_advice(line, mode, unfinished=unfinished))
+        print(kind, condition)
+        print("NEXT", next_step)
+        summary += [f"**{kind}**", "", f"    {condition}", "", f"Next step. {next_step}", ""]
+    trusted = os.environ.get("DODONA_TRUSTED_REVISION", "")
+    if re.fullmatch(r"[a-f0-9]{40}", trusted):
+        setup = f"git worktree add --detach ../dodona-docs-base {trusted}"
+        print("REPRODUCE SETUP", setup)
+        summary += ["Prepare a detached checkout of the exact trusted checker.", "", f"    {setup}", ""]
+    print("REPRODUCE", command)
+    print("GUIDE", GUIDE)
+    summary += ["From the candidate checkout, with a trusted main worktree beside it.", "", f"    {command}", ""]
+    server, repo = os.environ.get("GITHUB_SERVER_URL", ""), os.environ.get("GITHUB_REPOSITORY", "")
+    if re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]+)?", server) and re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo):
+        summary.append(f"[Documentation rules and trusted preflight setup]({server}/{repo}/blob/main/{GUIDE})")
+    else:
+        summary.append(f"Documentation rules and trusted preflight setup in {GUIDE}.")
+    destination = os.environ.get("GITHUB_STEP_SUMMARY")
+    if destination:
+        try:
+            with pathlib.Path(destination).open("a", encoding="utf-8") as stream:
+                stream.write("\n".join(summary) + "\n\n")
+        except OSError as error:
+            print("NOTE could not write the job summary", printable(str(error)))
 
 
 def main() -> int:
@@ -1903,23 +2025,22 @@ def main() -> int:
         try:
             found, notes = self_test(), []
         except CannotRun as err:
-            print(f"COULD NOT RUN {err}")
+            show_findings(args, [str(err)], unfinished=True)
             return 2
     elif args.command == "jobs":
         try:
             clashes = job_clashes(head_workflows(args.repo.resolve(), args.head), args.own, set(args.name))
         except CannotRun as err:
-            print(f"COULD NOT RUN {err}")
+            show_findings(args, [str(err)], unfinished=True)
             return 2
-        for line in clashes:
-            print("PROBLEM", printable(line))
+        show_findings(args, clashes)
         print("job names:", "FAILED" if clashes else "no other workflow uses them")
         return 1 if clashes else 0
     elif args.command == "pins-only":
         try:
             only = pins_only(args.repo.resolve(), args.base, args.head, judging_allowed=args.merged)
         except CannotRun as err:
-            print(f"COULD NOT RUN {err}")
+            show_findings(args, [str(err)], unfinished=True)
             return 2
         print("the change touches only lines pinning actions and runner images" if only
               else "the change touches more than pinned versions")
@@ -1927,24 +2048,34 @@ def main() -> int:
     elif args.command == "diff":
         try:
             body = args.pr_body.read_text(encoding="utf-8") if args.pr_body else None
+        except UnicodeDecodeError:
+            show_findings(args, [f"the pull request description file {args.pr_body} requires UTF-8"])
+            print("documents and code: FAILED")
+            return 1
+        except OSError as err:
+            show_findings(args, [f"cannot read the pull request description file {args.pr_body}: {err.strerror}"],
+                          unfinished=True)
+            print("documents and code: not judged")
+            return 2
+        try:
             found, notes = diff(args.repo.resolve(), args.base, args.head, body)
             if args.merged:
                 found, notes = as_merged(found, notes)
         except (CannotRun, OSError) as err:
-            print(f"COULD NOT RUN {err}")
+            show_findings(args, [str(err)], unfinished=True)
             print("documents and code: not judged")
             return 2
     elif args.command == "whole":
         try:
             found, notes = repo_problems(tree_repo(args.repo.resolve(), args.head)), []
         except (CannotRun, UnicodeDecodeError) as err:
-            print(f"COULD NOT RUN {err}")
+            show_findings(args, [str(err)], unfinished=True)
             return 2
     else:
         found, notes = repo_problems(), []
-    for kind, lines in (("NOTE", notes), ("PROBLEM", found)):
-        for line in lines:
-            print(kind, printable(line))
+    for line in notes:
+        print("NOTE", printable(line))
+    show_findings(args, found)
     print("documents and code:", "FAILED" if found else "agree")
     return 1 if found else 0
 

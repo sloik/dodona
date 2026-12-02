@@ -2532,6 +2532,65 @@ def gap_project_intent_criteria_have_a_schema() -> None:
         problems.append("project intent criteria have no schema")
 
 
+def gap_gate_diagnostics_are_actionable() -> None:
+    import check_docs
+    import metrics
+
+    doc_map = check_docs.load_map((ROOT / check_docs.MAP_FILE).read_text(encoding="utf-8"))
+    ordinary, _ = check_docs.judge_change([("M", "tools/run_kit.py")], set(), [], doc_map, doc_map)
+    rule = {"id": "new-rule", "code": ["tools/new.py"], "docs": ["tools/README.md"]}
+    edited = dict(doc_map, rule=[*doc_map["rule"], rule])
+    protected, _ = check_docs.judge_change([], set(), [], doc_map, edited)
+    trusted = "3" * 40
+    with tempfile.TemporaryDirectory() as work:
+        summary = pathlib.Path(work) / "summary.md"
+        output = io.StringIO()
+        args = types.SimpleNamespace(command="diff", base="1" * 40, head="2" * 40, pr_body="body.md")
+        env = {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_SERVER_URL": "https://github.com",
+               "GITHUB_REPOSITORY": "example/project", "DODONA_TRUSTED_REVISION": trusted}
+        from unittest.mock import patch
+        with patch.dict(os.environ, env), contextlib.redirect_stdout(output):
+            check_docs.show_findings(args, ordinary + protected)
+            check_docs.show_findings(args, ["no YAML reader"], unfinished=True)
+            jobs = types.SimpleNamespace(command="jobs", head=args.head, own=".github/workflows/docs.yml", name=["judge"])
+            check_docs.show_findings(jobs, ["judge.yml cannot be read as a workflow (line 2)"])
+            windows_body = r"C:\candidate folder\body.md"
+            windows_args = types.SimpleNamespace(**dict(vars(args), pr_body=windows_body))
+            check_docs.show_findings(windows_args, ["cannot read the pull request description file"], unfinished=True)
+        for text in (output.getvalue(), summary.read_text(encoding="utf-8")):
+            for marker in ("rule kit-judges", "conformance/README.md", "Docs-unchanged: kit-judges",
+                           "independent owner review of rule new-rule", "COULD NOT RUN", ".github/yaml-reader.txt",
+                           "../dodona-docs-base/tools/check_docs.py diff", args.base, args.head,
+                           trusted, "git worktree add --detach ../dodona-docs-base",
+                           "../dodona-docs-yaml/bin/python -I", "Correct the workflow YAML", windows_body):
+                if marker not in text:
+                    problems.append(f"documentation gate guidance is missing {marker!r}")
+        body = pathlib.Path(work) / "body.md"
+        body.write_bytes(b"\xff")
+        for expected, marker in ((1, "Save the PR description as UTF-8"), (2, "Check that the PR description file exists")):
+            run = subprocess.run([sys.executable, "-I", str(ROOT / "tools/check_docs.py"), "diff", "--repo", str(ROOT),
+                                  "--base", args.base, "--pr-body", str(body)], capture_output=True, text=True)
+            printed = next((line for line in run.stdout.splitlines() if line.startswith("REPRODUCE python3 ")), "")
+            if (run.returncode != expected or marker not in run.stdout or str(body) not in printed
+                    or "Traceback" in run.stderr):
+                problems.append(f"documentation gate did not explain a PR body error with exit {expected}")
+            body.unlink(missing_ok=True)
+
+    metric = {"value": 1, "ratchet": True, "items": {"plan": ["named-case"]}, "source": "conformance/kernel/<kind>/<name>.json"}
+    before = {"metrics": {"kit.scenarios": metric}}
+    after = {"metrics": {"kit.scenarios": dict(metric, value=0, items={"plan": []})}}
+    rows, malformed, unused, failed = metrics.compare(before, after, "")
+    if not failed:
+        problems.append("metrics: removal no longer fails")
+    for markdown in (False, True):
+        with patch.dict(os.environ, {"DODONA_TRUSTED_REVISION": trusted}):
+            result = metrics.comparison("test", rows, malformed, unused, failed, markdown, reproduce="python3 tools/metrics.py")
+        for marker in ("named-case", "Restore the listed items", "Metrics-down: kit.scenarios", "independent owner review",
+                       "python3 tools/metrics.py", "docs/metrics.md", "Result: FAILED", trusted):
+            if marker not in result:
+                problems.append(f"metrics gate guidance is missing {marker!r}")
+
+
 def gap_documents_follow_the_code() -> None:
     """Code changed and the documents describing it did not. The checks live in tools/check_docs.py."""
     import check_docs
@@ -2574,7 +2633,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,
               gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_capture_identity_is_checked_before_passback,
-              gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code]
+              gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable]
 
 
 class ToolPinTests(unittest.TestCase):

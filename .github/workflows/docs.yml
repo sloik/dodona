@@ -55,19 +55,29 @@ jobs:
           MAIN_NOW: ${{ github.sha }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
+          say_problem() {
+            echo "$1"
+            printf '### Documentation gate could not run\n\n%s\n\n%s\n\n' "$1" "$2" >> "$GITHUB_STEP_SUMMARY"
+            printf '[Documentation preflight](%s/blob/main/docs/gap-checks.md#documents-that-follow-the-code)\n\n' "$REPO_URL" >> "$GITHUB_STEP_SUMMARY"
+          }
           # For a pull request the base is main as it is now, the same version as this workflow file.
           if [ "$EVENT" = push ]; then BASE="$PUSH_BEFORE"; HEAD="$MAIN_NOW"; else BASE="$MAIN_NOW"; HEAD="$PR_HEAD"; fi
           if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            echo "PROBLEM cannot judge: the base $BASE is not in the history (main was force-pushed, or the base is unknown). Judge this change by hand."
+            say_problem "The base $BASE is missing from the repository history." "Fetch the expected base commit and retry. If it was removed by a force push, request manual judgment."
             exit 1
           fi
           git checkout --quiet --detach "$BASE"
+          export DODONA_TRUSTED_REVISION="$BASE"
           if [ "$EVENT" = pull_request_target ]; then
             # The pull request's commits, as objects only. Nothing of them is checked out.
-            git fetch --no-tags --quiet "$REPO_URL" "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head"
+            git fetch --no-tags --quiet "$REPO_URL" "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head" || {
+              result=$?
+              say_problem "Git could not fetch the PR head." "Check that the PR is open and its head ref is readable, then retry the job."
+              exit "$result"
+            }
           fi
           if ! git cat-file -e "$HEAD^{commit}" 2>/dev/null; then
-            echo "PROBLEM cannot judge: the head $HEAD could not be fetched."
+            say_problem "The head $HEAD could not be fetched." "Check that the PR head is still available, then rerun the documentation preflight."
             exit 1
           fi
           if [ ! -f tools/check_docs.py ]; then
@@ -76,13 +86,21 @@ jobs:
               echo "NOTE not judged: the base predates tools/check_docs.py, so this change, which brings it, has no checker to be judged by."
               exit 0
             fi
-            echo "PROBLEM cannot judge: no checker on the base $BASE."
+            say_problem "The base $BASE has no documentation checker." "Verify that the base is the expected protected main revision, then retry."
             exit 1
           fi
           failed=0
           # The guard reads workflows with a YAML parser: the wheel kept in the base, checked by its hash, no index.
-          python3 -I -m venv "$RUNNER_TEMP/yaml"
-          "$RUNNER_TEMP/yaml/bin/python" -I -m pip install --quiet --no-index --no-deps --require-hashes -r .github/yaml-reader.txt
+          python3 -I -m venv "$RUNNER_TEMP/yaml" || {
+            result=$?
+            say_problem "Python could not create the pinned YAML environment." "Inspect the Python setup output above and retry on a runner with venv support."
+            exit "$result"
+          }
+          "$RUNNER_TEMP/yaml/bin/python" -I -m pip install --quiet --no-index --no-deps --require-hashes -r .github/yaml-reader.txt || {
+            result=$?
+            say_problem "The pinned YAML reader could not be installed." "Check the trusted wheel and hash in .github/yaml-reader.txt and retry."
+            exit "$result"
+          }
           "$RUNNER_TEMP/yaml/bin/python" -I tools/check_docs.py jobs --repo . --head "$HEAD" --own .github/workflows/docs.yml \
             --name documents-main-checker --name "documents follow code (judged by main)" || failed=1
           # The repository-wide checks too, by the base's checker over the files as the change leaves them: checks.yml
