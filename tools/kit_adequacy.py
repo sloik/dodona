@@ -3,6 +3,7 @@
 Stage-0 helper (decision 0023).
 
     python tools/kit_adequacy.py [--shard INDEX COUNT]
+    python tools/kit_adequacy.py --reconcile MANIFEST DIRECTORY KERNEL COUNT
 
 Copies kernel/ to a temporary directory, checks that the unchanged copy passes
 the kit, then plants each defect listed in kernel/defects.json, one at a time,
@@ -36,6 +37,7 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -191,6 +193,75 @@ def select_shard(defects: list, index: int, count: int) -> list:
     if not 0 <= index < count <= len(defects):
         raise ValueError("expected 0 <= INDEX < COUNT <= the number of listed defects")
     return defects[index::count]
+
+
+def reconcile_shards(manifest: pathlib.Path, directory: pathlib.Path, kernel: str, count: int) -> dict:
+    defects = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=distinct_fields)["defects"]
+    names = [defect["name"] for defect in defects]
+    if len(set(names)) != len(names) or not 1 <= count <= len(names):
+        raise ValueError("the manifest needs distinct defect names and a valid shard count")
+    if kernel not in ("rust", "javascript"):
+        raise ValueError("the shard kernel must be rust or javascript")
+    expected = {f"shard-{index}.log" for index in range(count)}
+    if {path.name for path in directory.glob("shard-*.log")} != expected:
+        raise ValueError("shard logs do not match the complete partition")
+    for index in range(count):
+        try:
+            reconcile_shard(directory / f"shard-{index}.log", defects, kernel, index, count)
+        except (ValueError, KeyError) as err:
+            raise ValueError(f"shard {index}: {err}") from err
+    return {"defects": len(names), "caught": len(names), "all_caught": True}
+
+
+def reconcile_shard(path: pathlib.Path, defects: list, kernel: str, index: int, count: int) -> None:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        raise ValueError("missing completion footer")
+    footer = json.loads(lines[-1], object_pairs_hook=distinct_fields)
+    assigned = select_shard(defects, index, count)
+    numbers = {"defects": len(assigned), "caught": len(assigned), "unfinished": 0,
+               "shard_index": index, "shard_count": count, "inventory_count": len(defects)}
+    flags = {"all_caught": False, "shard_caught": True}
+    prefix = "caught   "
+    if kernel == "javascript":
+        numbers.update(missed=0, stale=0, broken=0, caught_provisionally=0, caught_without_mismatch=0)
+        flags.update(finished=True, cleaned_up=True)
+        prefix = "caught ("
+    if (not isinstance(footer, dict) or set(footer) != numbers.keys() | flags.keys()
+            or any(type(footer[key]) is not int or footer[key] != value for key, value in numbers.items())
+            or any(footer[key] is not value for key, value in flags.items())):
+        raise ValueError("completion footer differs from the partition")
+    caught = [line for line in lines[:-1] if line.startswith(prefix)]
+    if len(caught) != len(assigned):
+        raise ValueError("wrong number of named catches")
+    for line, defect in zip(caught, assigned, strict=True):
+        name = re.escape(defect["name"])
+        if kernel == "rust":
+            match = re.fullmatch(rf"caught   {name}: rejected by (.+)", line)
+            judge = None
+        else:
+            match = re.fullmatch(rf"caught \(([^:]+): (.+)\) +{name}", line)
+            judge = match[1] if match else None
+        if not match:
+            raise ValueError(f"expected a named catch for {defect['name']}")
+        witnesses = match[match.lastindex].split(", ")
+        if judge:
+            witnesses = [f"{judge}: {witness}" for witness in witnesses]
+        if "witness" in defect and defect["witness"] not in witnesses:
+            raise ValueError(f"expected the declared witness for {defect['name']}")
+
+
+def reconcile_cli(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Reconcile the named catches from a complete shard run.")
+    parser.add_argument("--reconcile", required=True, nargs=4, metavar=("MANIFEST", "DIRECTORY", "KERNEL", "COUNT"))
+    manifest, directory, kernel, count = parser.parse_args(argv).reconcile
+    try:
+        summary = reconcile_shards(pathlib.Path(manifest), pathlib.Path(directory), kernel, int(count))
+    except (OSError, ValueError, TypeError, KeyError) as err:
+        print(f"mutation receipts refused: {err}", file=sys.stderr)
+        return 1
+    print(json.dumps(summary))
+    return 0
 
 
 def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
@@ -370,4 +441,6 @@ def supervise(argv: list[str], *, tmp=None, worker=run_batch_worker, cleanup=shu
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--reconcile"]:
+        sys.exit(reconcile_cli(sys.argv[1:]))
     sys.exit(supervise(sys.argv[1:]))

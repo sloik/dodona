@@ -293,7 +293,14 @@ jobs:
         env:
           SHARD_INDEX: ${{ strategy.job-index }}
           SHARD_TOTAL: ${{ strategy.job-total }}
-        run: python3 -u tools/kit_adequacy.py --shard "$SHARD_INDEX" "$SHARD_TOTAL"
+        shell: bash
+        run: python3 -u tools/kit_adequacy.py --shard "$SHARD_INDEX" "$SHARD_TOTAL" | tee "shard-${SHARD_INDEX}.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plant-rust-${{ strategy.job-index }}
+          path: shard-${{ strategy.job-index }}.log
+          if-no-files-found: error
+          overwrite: true
 
   planted-defects-rust:
     name: planted defects (first kernel)
@@ -306,6 +313,17 @@ jobs:
         env:
           SHARDS_RESULT: ${{ needs.planted-defects-rust-shards.result }}
         run: test "$SHARDS_RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: plant-rust-*
+          merge-multiple: true
+          path: mutation-logs
+      - name: Reconcile the complete Rust mutation inventory
+        shell: bash
+        run: python3 tools/kit_adequacy.py --reconcile kernel/defects.json mutation-logs rust 8 | tee "$GITHUB_STEP_SUMMARY"
 
   planted-defects-js-shards:
     name: JavaScript planted defects (shard ${{ matrix.shard }})
@@ -326,7 +344,14 @@ jobs:
         env:
           SHARD_INDEX: ${{ strategy.job-index }}
           SHARD_TOTAL: ${{ strategy.job-total }}
-        run: node kernel2/plant.js --shard "$SHARD_INDEX" "$SHARD_TOTAL"
+        shell: bash
+        run: node kernel2/plant.js --shard "$SHARD_INDEX" "$SHARD_TOTAL" | tee "shard-${SHARD_INDEX}.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plant-javascript-${{ strategy.job-index }}
+          path: shard-${{ strategy.job-index }}.log
+          if-no-files-found: error
+          overwrite: true
 
   planted-defects-js:
     name: planted defects (second kernel)
@@ -339,3 +364,14 @@ jobs:
         env:
           SHARDS_RESULT: ${{ needs.planted-defects-js-shards.result }}
         run: test "$SHARDS_RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: plant-javascript-*
+          merge-multiple: true
+          path: mutation-logs
+      - name: Reconcile the complete JavaScript mutation inventory
+        shell: bash
+        run: python3 tools/kit_adequacy.py --reconcile kernel2/defects.json mutation-logs javascript 8 | tee "$GITHUB_STEP_SUMMARY"
