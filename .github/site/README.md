@@ -32,6 +32,8 @@ python .github/site/test_renovate_preview.py
 
 The [qualification preview workflow](../workflows/renovate-shadow.yml) runs on a schedule or by manual dispatch on protected main and looks up open Renovate PRs from that checkout. It reads qualification results and publishes the selected profile in the run summary. No check or merge uses that profile as an approval. A closed or advanced PR, stale base, unavailable evidence or incomplete result selects full qualification.
 
+The platform matrix runs the Node setup once per platform, including in the [Windows project partition](../../decisions/0045-split-windows-qualification-without-dropping-checks.md).
+
 The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. Its repository matrix installs the [fixture version](.nvmrc) with a pinned setup action. It checks the installed version before the JavaScript conformance kit and the Node provider and project tests.
 
 To run staged Node from a generated draft lock, give the local executor a site configuration of this form.
