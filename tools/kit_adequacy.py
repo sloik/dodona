@@ -240,8 +240,11 @@ def reconcile_shard(path: pathlib.Path, defects: list, kernel: str, index: int, 
         if not isinstance(record, dict) or record.keys() != {"defect", "witnesses"} or record["defect"] != defect["name"]:
             raise ValueError(f"expected a named catch for {defect['name']}")
         witnesses = record["witnesses"]
-        if not isinstance(witnesses, list) or not witnesses or any(not isinstance(case, str) or not case for case in witnesses):
+        if (not isinstance(witnesses, list) or not witnesses
+                or any(not isinstance(case, str) or not case.strip() for case in witnesses)):
             raise ValueError(f"expected complete witness names for {defect['name']}")
+        if len(set(witnesses)) != len(witnesses):
+            raise ValueError(f"duplicate witness names for {defect['name']}")
         if "witness" in defect and defect["witness"] not in witnesses:
             raise ValueError(f"expected the declared witness for {defect['name']}")
 

@@ -1943,6 +1943,16 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
                 except ValueError:
                     continue
                 problems.append(f"mutation receipts: {kernel} accepted a missing, foreign, or duplicate witness")
+            first.write_bytes(original)
+            for witnesses in (["   "], ["other", "other"]):
+                record = json.dumps({"defect": "second", "witnesses": witnesses})
+                second.write_text(record + "\n" + json.dumps({**footer, "shard_index": 1}) + "\n", encoding="utf-8")
+                try:
+                    reconcile_shards(manifest, downloads, kernel, 2)
+                except ValueError:
+                    continue
+                problems.append(f"mutation receipts: {kernel} accepted invalid witness names {witnesses!r}")
+            second.write_text(other + "\n" + json.dumps({**footer, "shard_index": 1}) + "\n", encoding="utf-8")
             first.unlink()
             (downloads / first.name).write_bytes(original)
             try:
