@@ -213,11 +213,17 @@ jobs:
       - name: Judge a Node project's run and ledger with both kernels
         if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} .github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}
+      - name: Record completion of the Windows component
+        id: qualification
+        if: matrix.system == 'windows'
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        run: printf 'qualified=%s\n' "$PART" >> "$GITHUB_OUTPUT"
 
-  windows_parts:
-    name: Windows qualification (${{ matrix.part }})
+  windows_kernel:
+    name: Windows qualification (kernel)
     strategy:
-      fail-fast: false
       matrix:
         include:
           - os: windows-2025
@@ -226,6 +232,17 @@ jobs:
             python: python
             rust_kernel: kernel/target/release/dodona-kernel.exe
             output_reader: kernel/target/output-reader/debug/dodona-output-reader.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    outputs:
+      qualified: ${{ steps.qualification.outputs.qualified }}
+    steps: *platform_steps
+
+  windows_project:
+    name: Windows qualification (project)
+    strategy:
+      matrix:
+        include:
           - os: windows-2025
             system: windows
             part: project
@@ -234,19 +251,29 @@ jobs:
             output_reader: kernel/target/output-reader/debug/dodona-output-reader.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    outputs:
+      qualified: ${{ steps.qualification.outputs.qualified }}
     steps: *platform_steps
 
   windows-check:
     name: checks (windows)
-    needs: windows_parts
+    needs: [windows_kernel, windows_project]
     if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Require both Windows components to finish successfully
+        shell: bash
         env:
-          WINDOWS_RESULT: ${{ needs.windows_parts.result }}
-        run: test "$WINDOWS_RESULT" = success
+          KERNEL_RESULT: ${{ needs.windows_kernel.result }}
+          PROJECT_RESULT: ${{ needs.windows_project.result }}
+          KERNEL_QUALIFIED: ${{ needs.windows_kernel.outputs.qualified }}
+          PROJECT_QUALIFIED: ${{ needs.windows_project.outputs.qualified }}
+        run: |
+          test "$KERNEL_RESULT" = success
+          test "$PROJECT_RESULT" = success
+          test "$KERNEL_QUALIFIED" = kernel
+          test "$PROJECT_QUALIFIED" = project
 
   # Every shard checks the unchanged kernel and plants a disjoint part of the
   # manifest. The matrix supplies the ordinal and total to keep the partition full.

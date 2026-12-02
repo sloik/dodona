@@ -21,7 +21,7 @@ Several full Windows jobs hit their 30-minute cap. The same check suite sometime
 
 Split Windows after the two-kernel differential comparison. Run the jobs concurrently from the same commit, with checkout, seed and output reader built independently in each. Both jobs use the same step list with explicit participation for both phases. A failure in either part leaves the other part running. Keep every Windows case, command, expected result and individual deadline. Give both jobs the existing 30-minute job limit.
 
-The stable required `checks (windows)` name belongs to an aggregate. It succeeds only when both Windows jobs completed successfully. It runs after both jobs even if one fails, is cancelled or is skipped. Linux and macOS retain their full existing route and their own required names. Selecting focused Renovate qualification remains governed by decision 0044.
+The stable required `checks (windows)` name belongs to an aggregate. It reads both job results separately and requires a completion marker from the last successful step of each job. A cancelled job can be missing from a combined matrix result. [Hosted example](https://github.com/stats-forge/github-stats-forge/actions/runs/40772040230). The aggregate runs after both jobs even if one fails, is cancelled or is skipped. Linux and macOS retain their full existing route and their own required names. Selecting focused Renovate qualification remains governed by decision 0044.
 
 ## What would show this wrong
 

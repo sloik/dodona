@@ -2362,25 +2362,39 @@ def gap_node_provider_controls_run() -> None:
 def windows_qualification_problems(jobs: dict) -> list[str]:
     errors = []
     full = jobs["checks"]
-    parts = jobs.get("windows_parts", {})
     aggregate = jobs.get("windows-check", {})
-    strategy = parts.get("strategy", {})
-    rows = strategy.get("matrix", {}).get("include", [])
     full_rows = full["strategy"]["matrix"]["include"]
-    if ({(row.get("system"), row.get("part")) for row in full_rows} != {("macos", "full"), ("linux", "full")}
-            or [row.get("part") for row in rows] != ["kernel", "project"]
-            or any(row.get("system") != "windows" for row in rows)
-            or len({row.get("os") for row in rows}) != 1
-            or parts.get("steps") != full["steps"] or parts.get("timeout-minutes") != 30
-            or parts.get("runs-on") != "${{ matrix.os }}" or "if" in parts
-            or "continue-on-error" in parts):
-        errors.append("Windows must run both partitions with the shared platform steps and original limit")
-    if strategy.get("fail-fast") is not False:
-        errors.append("Windows partitions must finish independently after either part fails")
+    if {(row.get("system"), row.get("part")) for row in full_rows} != {("macos", "full"), ("linux", "full")}:
+        errors.append("macOS and Linux must retain the full qualification")
+    completion = {"name": "Record completion of the Windows component", "id": "qualification",
+                  "if": "matrix.system == 'windows'", "shell": "bash", "env": {"PART": "${{ matrix.part }}"},
+                  "run": "printf 'qualified=%s\\n' \"$PART\" >> \"$GITHUB_OUTPUT\""}
+    if not full["steps"] or full["steps"][-1] != completion:
+        errors.append("the shared qualification must record Windows completion as its last step")
+    run_module = [step.get("if") for step in full["steps"] if step.get("run") == "node --test kernel2/test-run.js"]
+    if run_module != ["${{ matrix.part != 'kernel' }}"]:
+        errors.append("the second kernel run module tests must run in project and full qualification")
+    for part in ("kernel", "project"):
+        job = jobs.get(f"windows_{part}", {})
+        matrix = job.get("strategy", {}).get("matrix", {})
+        rows = matrix.get("include", [])
+        if (set(matrix) != {"include"} or len(rows) != 1
+                or (rows[0].get("system"), rows[0].get("part")) != ("windows", part)
+                or job.get("steps") != full["steps"] or job.get("timeout-minutes") != 30
+                or job.get("runs-on") != "${{ matrix.os }}" or "if" in job or "needs" in job
+                or "continue-on-error" in job
+                or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):
+            errors.append(f"Windows {part} must run independently with the shared steps, limit and completion output")
     judge = [{"name": "Require both Windows components to finish successfully",
-              "env": {"WINDOWS_RESULT": "${{ needs.windows_parts.result }}"},
-              "run": 'test "$WINDOWS_RESULT" = success'}]
-    if (aggregate.get("name") != "checks (windows)" or aggregate.get("needs") != "windows_parts"
+              "shell": "bash",
+              "env": {"KERNEL_RESULT": "${{ needs.windows_kernel.result }}",
+                      "PROJECT_RESULT": "${{ needs.windows_project.result }}",
+                      "KERNEL_QUALIFIED": "${{ needs.windows_kernel.outputs.qualified }}",
+                      "PROJECT_QUALIFIED": "${{ needs.windows_project.outputs.qualified }}"},
+              "run": 'test "$KERNEL_RESULT" = success\ntest "$PROJECT_RESULT" = success\n'
+                     'test "$KERNEL_QUALIFIED" = kernel\ntest "$PROJECT_QUALIFIED" = project\n'}]
+    if (aggregate.get("name") != "checks (windows)"
+            or aggregate.get("needs") != ["windows_kernel", "windows_project"]
             or aggregate.get("if") != "${{ always() }}" or aggregate.get("steps") != judge
             or "continue-on-error" in aggregate):
         errors.append("checks (windows) must require completed success from the two Windows components")
@@ -2394,13 +2408,17 @@ def gap_windows_qualification_requires_both_parts() -> None:
     problems.extend(f"checks.yml: {error}" for error in errors)
     if not errors:
         missing_part = copy.deepcopy(jobs)
-        missing_part["windows_parts"]["strategy"]["matrix"]["include"].pop()
-        fail_fast = copy.deepcopy(jobs)
-        fail_fast["windows_parts"]["strategy"]["fail-fast"] = True
+        missing_part.pop("windows_project")
+        missing_completion = copy.deepcopy(jobs)
+        missing_completion["windows_kernel"].pop("outputs")
+        omitted_test = copy.deepcopy(jobs)
+        run_module, = [step for step in omitted_test["checks"]["steps"] if step.get("run") == "node --test kernel2/test-run.js"]
+        run_module["if"] = "matrix.os == 'ubuntu-26.04'"
         ignored = copy.deepcopy(jobs)
-        ignored["windows-check"]["steps"][0]["run"] = 'test "$WINDOWS_RESULT" = success || true'
-        if not all(windows_qualification_problems(plant) for plant in (missing_part, fail_fast, ignored)):
-            problems.append("the Windows qualification guard accepted a missing part, fail-fast, or ignored failure")
+        aggregate_step = ignored["windows-check"]["steps"][0]
+        aggregate_step["run"] = aggregate_step["run"].rstrip() + " || true\n"
+        if not all(windows_qualification_problems(plant) for plant in (missing_part, missing_completion, omitted_test, ignored)):
+            problems.append("the Windows qualification guard accepted a missing part, marker, test, or ignored failure")
 
 
 def gap_site_executor_keeps_system_root() -> None:

@@ -23,18 +23,21 @@ def selected_rows(workflow: dict, job: dict, setup: dict) -> list[dict]:
     rows = matrix["include"]
     if job["runs-on"] != "${{ matrix.os }}" or set(matrix) != {"include"}:
         raise ValueError("Unsupported platform matrix")
-    windows = workflow["jobs"].get("windows_parts")
-    if windows is None:
+    jobs = workflow["jobs"]
+    if "windows_kernel" not in jobs and "windows_project" not in jobs:
         if setup.keys() != {"uses", "with"}:
             raise ValueError("Unsupported setup step")
         return rows
-    parts = windows["strategy"]["matrix"]
-    windows_rows = parts["include"]
-    if (set(parts) != {"include"} or windows["runs-on"] != job["runs-on"] or windows["steps"] != job["steps"]
-            or [row["part"] for row in windows_rows] != ["kernel", "project"]
-            or any(row["system"] != "windows" for row in windows_rows)
-            or windows_rows[0]["os"] != windows_rows[1]["os"]
-            or any(row["part"] != "full" for row in rows)
+    windows_rows = []
+    for part in ("kernel", "project"):
+        windows = jobs[f"windows_{part}"]
+        matrix = windows["strategy"]["matrix"]
+        row, = matrix["include"]
+        if (set(matrix) != {"include"} or windows["runs-on"] != job["runs-on"] or windows["steps"] != job["steps"]
+                or (row["system"], row["part"]) != ("windows", part)):
+            raise ValueError("Unsupported Windows qualification component")
+        windows_rows.append(row)
+    if (windows_rows[0]["os"] != windows_rows[1]["os"] or any(row["part"] != "full" for row in rows)
             or setup.keys() != {"uses", "with", "if"} or setup["if"] != "${{ matrix.part != 'kernel' }}"):
         raise ValueError("Unsupported Windows qualification split")
     return [*rows, windows_rows[1]]
