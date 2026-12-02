@@ -94,7 +94,8 @@ def publisher_release(tag):
 
 
 def current_main():
-    return api(REPOSITORY, "branches/main")["commit"]["sha"]
+    branch = api(REPOSITORY, "branches/main")
+    return branch["commit"]["sha"] if branch.get("protected") is True else None
 
 
 def matches_pr(pr, base, head):
@@ -128,7 +129,10 @@ def shadow(root, number, base, head):
     release = publisher_release(tag)
     receipt = base_receipt(base)
     result = preview(root, base, head, pr, release, receipt)
-    if current_main() != base or not matches_pr(api(REPOSITORY, pull), base, head):
+    observed_base = current_main()
+    if observed_base is None:
+        return full("GitHub no longer reports a protected main.")
+    if observed_base != base or not matches_pr(api(REPOSITORY, pull), base, head):
         return full("The base or pull request advanced during check selection.")
     return {"pr": number, **result, "base_workflows": receipt["workflows"]}
 
@@ -161,7 +165,10 @@ def scan_open(root, base):
         if any(result["pr"] not in current or not matches_pr(current[result["pr"]], base, result["head"])
                for result in focused):
             return {"base": base, "profile": "full", "reason": "A focused pull request changed during the scan."}
-    if current_main() != base:
+    observed_base = current_main()
+    if observed_base is None:
+        return {"base": base, "profile": "full", "reason": "GitHub no longer reports a protected main."}
+    if observed_base != base:
         return {"base": base, "profile": "full", "reason": "Protected main advanced during the scan."}
     return {"base": base, "renovate": results}
 

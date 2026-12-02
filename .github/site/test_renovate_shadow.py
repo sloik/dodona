@@ -55,6 +55,22 @@ class ShadowTests(unittest.TestCase):
         self.job["conclusion"] = "cancelled"
         self.assertFalse(self.passes())
 
+    def test_workflow_only_runs_on_the_protected_project_branch(self):
+        workflow = shadow.ROOT / ".github" / "workflows" / "renovate-shadow.yml"
+        guard = (f"github.repository == '{shadow.REPOSITORY}' && "
+                 "github.ref == 'refs/heads/main' && github.ref_protected")
+        self.assertIn(f"\n    if: {guard}\n", workflow.read_text(encoding="utf-8"))
+
+    def test_current_main_requires_explicit_protection(self):
+        branch = {"protected": True, "commit": {"sha": BASE}}
+        with patch.object(shadow, "api", return_value=branch) as api:
+            self.assertEqual(shadow.current_main(), BASE)
+        api.assert_called_once_with(shadow.REPOSITORY, "branches/main")
+        for protection in ({"protected": False}, {"protected": "true"}, {}):
+            with self.subTest(protection=protection):
+                with patch.object(shadow, "api", return_value={"commit": {"sha": BASE}, **protection}):
+                    self.assertIsNone(shadow.current_main())
+
     def test_old_event_does_not_fetch_any_git_objects(self):
         pr = {"state": "open", "base": {"ref": "main", "sha": "c" * 40}, "head": {"sha": HEAD}}
         with patch.object(shadow, "api", return_value=pr), patch.object(shadow.check_docs, "git") as git:
@@ -113,6 +129,19 @@ class ShadowTests(unittest.TestCase):
             result = shadow.scan_open(shadow.ROOT, BASE)
         self.assertEqual(result["profile"], "full")
         self.assertIn("pull request changed", result["reason"])
+        self.assertNotIn("renovate", result)
+
+    def test_open_scan_discards_reports_if_main_loses_protection(self):
+        repo = {"full_name": shadow.REPOSITORY}
+        pr = {"number": 2, "state": "open", "base": {"ref": "main", "sha": BASE, "repo": repo},
+              "head": {"sha": HEAD, "repo": repo}, "user": shadow.RENOVATE}
+        branch = {"protected": True, "commit": {"sha": BASE}}
+        with (patch.object(shadow, "api", side_effect=[branch, [pr], [pr], dict(branch, protected=False)]),
+              patch.object(shadow.check_docs, "git", return_value=BASE.encode()),
+              patch.object(shadow, "report", return_value={"pr": 2, "head": HEAD, "profile": "focused"})):
+            result = shadow.scan_open(shadow.ROOT, BASE)
+        self.assertEqual(result["profile"], "full")
+        self.assertEqual(result["reason"], "GitHub no longer reports a protected main.")
         self.assertNotIn("renovate", result)
 
     def test_open_scan_refuses_a_stale_checkout(self):

@@ -10,7 +10,7 @@ permissions:
   pull-requests: read
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main' && github.ref_protected
     name: Preview the selected Renovate checks
     runs-on: ubuntu-26.04
     timeout-minutes: 5

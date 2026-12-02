@@ -30,7 +30,7 @@ python -m pip install --no-index --require-hashes -r .github/yaml-reader.txt
 python .github/site/test_renovate_preview.py
 ```
 
-The [qualification preview workflow](../workflows/renovate-shadow.yml) runs on a schedule or by manual dispatch on protected main and looks up open Renovate PRs from that checkout. It reads qualification results and publishes the selected profile in the run summary. No check or merge uses that profile as an approval. A closed or advanced PR, stale base, unavailable evidence or incomplete result selects full qualification.
+The [qualification preview workflow](../workflows/renovate-shadow.yml) runs on a schedule or by manual dispatch on this repository's protected main and looks up open Renovate PRs from that checkout. It rechecks branch protection against GitHub before reporting. It reads qualification results and publishes the selected profile in the run summary. No check or merge uses that profile as an approval. A closed or advanced PR, stale base, loss of protection, unavailable evidence or incomplete result selects full qualification.
 
 The platform matrix runs the Node setup once per platform, including in the [Windows project partition](../../decisions/0045-split-windows-qualification-without-dropping-checks.md).
 
