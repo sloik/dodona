@@ -68,6 +68,8 @@ A shown metric can move either way as the project grows:
 
 In CI one copy of the tool measures both sides of a change, so a change to its list of ratchets is not seen as a metric moving. It is seen as a change to `tools/metrics.py`, which fails the check on its own. The self-test also requires the list to match the expected one. Only `--compare FILE`, against numbers saved earlier, sees a ratcheted metric that disappeared or stopped being ratcheted, and counts that as taking its items away.
 
+The hosted reproduction identifies the trusted tool revision separately from the two revisions it measured. Use the tool revision for the detached checkout in the setup command. A PR can have an older merge base than the revision that provided the checker.
+
 Adding something the tool does not know, such as a new vector file or a new claim status, makes the tool unable to measure until it learns it, so such a change fails until `tools/metrics.py` is updated or the owner merges over it.
 
 A failing comparison lists the lost items and their metric source with a next step. The hosted summary links here and shows the trusted comparison command. If the checker could not measure a revision or a file, use the named input and error to correct the measurement before rerunning it.

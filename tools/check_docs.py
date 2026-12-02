@@ -1197,8 +1197,9 @@ def job_clashes(workflows: dict[str, str], own: str, names: set[str]) -> list[st
                 names_of = set(events) if isinstance(events, dict) else {events} if isinstance(events, str) else set(events or [])
             except CannotRun:
                 raise
-            except Exception:  # noqa: BLE001
-                names_of = {"unreadable"}
+            except Exception as err:  # noqa: BLE001
+                found.append(f"{own} cannot be read as a workflow ({err})")
+                continue
             push = events.get("push") if isinstance(events, dict) else None
             if not names_of <= {"pull_request_target", "push"}:
                 found.append(f"{own} as the change has it runs on {sorted(map(str, names_of))}: only pull_request_target and push "
@@ -1842,6 +1843,11 @@ def self_test(repo: Repo | None = None, with_git: bool = True) -> list[str]:
                     break
             # The judging workflow, changed to run on an event that runs the change's own copy.
         own_text = workflows[own]
+        unreadable = {**workflows, own: "on: [\n"}
+        invalid_own = job_clashes(unreadable, own, names)
+        if not any("cannot be read as a workflow" in line and "line" in line and
+                   "Correct the workflow YAML" in finding_advice(line, "jobs") for line in invalid_own):
+            problems.append("self-test: an unreadable judging workflow needs YAML repair guidance and a parser location")
         i, j = own_text.index("\non:\n") + 1, own_text.index("\nconcurrency:")
         for what, triggers in (("on pull_request as well", own_text[i:j].replace("pull_request_target:", "pull_request:\n  pull_request_target:", 1)),
                                ("as a list holding pull_request", "on: [pull_request, push]\n"),
@@ -1885,6 +1891,10 @@ GUIDE = "docs/gap-checks.md#documents-that-follow-the-code"
 
 
 def finding_advice(line: str, mode: str, *, unfinished: bool = False) -> str:
+    if "pull request description file" in line:
+        if "requires UTF-8" in line:
+            return "Save the PR description as UTF-8 and rerun the documentation preflight."
+        return "Check that the PR description file exists and can be read, then rerun the documentation preflight."
     if unfinished:
         if "no YAML reader" in line:
             return "Install the pinned YAML reader using .github/yaml-reader.txt from the trusted checkout and retry."
@@ -1920,7 +1930,8 @@ def finding_advice(line: str, mode: str, *, unfinished: bool = False) -> str:
 
 
 def reproduce(args) -> str:
-    command = ["python3", "-I", "../dodona-docs-base/tools/check_docs.py"]
+    python = "../dodona-docs-yaml/bin/python" if args.command in ("jobs", "self-test") else "python3"
+    command = [python, "-I", "../dodona-docs-base/tools/check_docs.py"]
     if args.command:
         command.append(args.command)
     for name in ("base", "head", "own"):
@@ -1931,8 +1942,13 @@ def reproduce(args) -> str:
         command.extend(("--name", name))
     if args.command in ("diff", "whole", "jobs", "pins-only"):
         command.extend(("--repo", "."))
-    if getattr(args, "pr_body", None):
-        command.extend(("--pr-body", "../pr-body.md"))
+    body = getattr(args, "pr_body", None)
+    if body is not None:
+        runner_temp = os.environ.get("RUNNER_TEMP")
+        # A hosted body is a copy of the submitted description. Local callers can reuse the path they supplied.
+        if runner_temp and pathlib.Path(body) == pathlib.Path(runner_temp) / "pr-body.md":
+            body = "../pr-body.md"
+        command.extend(("--pr-body", str(body)))
     if getattr(args, "merged", False):
         command.append("--merged")
     return shlex.join(command)
@@ -1944,7 +1960,9 @@ def show_findings(args, findings: list[str], *, unfinished: bool = False) -> Non
     mode = args.command or "whole working tree"
     kind = "COULD NOT RUN" if unfinished else "PROBLEM"
     title = f"Documentation gate ({mode})"
-    command = printable(reproduce(args))
+    command = reproduce(args)
+    if re.search(r"[\x00-\x1f\x7f]", command):
+        command = "The command contains control characters. Use the preflight guide to enter its arguments safely."
     print(title)
     summary = [f"### {title}", ""]
     for line in findings:
@@ -1953,6 +1971,11 @@ def show_findings(args, findings: list[str], *, unfinished: bool = False) -> Non
         print(kind, condition)
         print("NEXT", next_step)
         summary += [f"**{kind}**", "", f"    {condition}", "", f"Next step. {next_step}", ""]
+    trusted = os.environ.get("DODONA_TRUSTED_REVISION", "")
+    if re.fullmatch(r"[a-f0-9]{40}", trusted):
+        setup = f"git worktree add --detach ../dodona-docs-base {trusted}"
+        print("REPRODUCE SETUP", setup)
+        summary += ["Prepare a detached checkout of the exact trusted checker.", "", f"    {setup}", ""]
     print("REPRODUCE", command)
     print("GUIDE", GUIDE)
     summary += ["From the candidate checkout, with a trusted main worktree beside it.", "", f"    {command}", ""]
@@ -2025,6 +2048,16 @@ def main() -> int:
     elif args.command == "diff":
         try:
             body = args.pr_body.read_text(encoding="utf-8") if args.pr_body else None
+        except UnicodeDecodeError:
+            show_findings(args, [f"the pull request description file {args.pr_body} requires UTF-8"])
+            print("documents and code: FAILED")
+            return 1
+        except OSError as err:
+            show_findings(args, [f"cannot read the pull request description file {args.pr_body}: {err.strerror}"],
+                          unfinished=True)
+            print("documents and code: not judged")
+            return 2
+        try:
             found, notes = diff(args.repo.resolve(), args.base, args.head, body)
             if args.merged:
                 found, notes = as_merged(found, notes)

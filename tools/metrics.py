@@ -751,6 +751,10 @@ def comparison(title: str, rows, malformed, unused, failed, markdown: bool, judg
         if judged:
             lines.append(bullet + "Ask the independent owner to review the exact change to the metrics judge.")
         if reproduce:
+            trusted = os.environ.get("DODONA_TRUSTED_REVISION", "")
+            if re.fullmatch(r"[a-f0-9]{40}", trusted):
+                lines += ["", "Prepare a detached checkout of the exact trusted checker.", "",
+                          f"    git worktree add --detach ../dodona-docs-base {trusted}"]
             lines += ["", "Reproduce from the candidate checkout with the trusted main worktree beside it.",
                       "", "    " + reproduce]
         lines += ["", "Metric sources and review rules are in docs/metrics.md."]

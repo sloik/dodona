@@ -113,6 +113,7 @@ jobs:
           fi
           TOOL="$RUNNER_TEMP/metrics.py"
           git show "$TOOL_REV:tools/metrics.py" > "$TOOL"
+          export DODONA_TRUSTED_REVISION="$TOOL_REV"
           failed=0
           # The job-name guard is the documents gate's (tools/check_docs.py jobs), which reads workflows with a YAML
           # reader, taken from the same trusted revision with the reader's wheel kept there, checked by its hash.
@@ -125,12 +126,22 @@ jobs:
             done
             python3 -I -m venv "$RUNNER_TEMP/yaml"
             (cd "$RUNNER_TEMP/guard" && "$RUNNER_TEMP/yaml/bin/python" -I -m pip install --quiet --no-index --no-deps --require-hashes -r .github/yaml-reader.txt)
-            "$RUNNER_TEMP/yaml/bin/python" -I "$RUNNER_TEMP/guard/check_docs.py" jobs --repo . --head "$HEAD" --own .github/workflows/metrics.yml \
+            GITHUB_STEP_SUMMARY="$RUNNER_TEMP/jobs-summary.md" "$RUNNER_TEMP/yaml/bin/python" -I "$RUNNER_TEMP/guard/check_docs.py" jobs --repo . --head "$HEAD" --own .github/workflows/metrics.yml \
               --name metrics-main-checker --name "metrics only go up (judged by main)" > "$RUNNER_TEMP/jobs.txt" 2>&1 || failed=1
           else
             echo "PROBLEM cannot judge job names: $TOOL_REV has no tools/check_docs.py" > "$RUNNER_TEMP/jobs.txt"; failed=1
           fi
           python3 -I "$TOOL" --repo . --base "$BASE" --head "$HEAD" --markdown > "$RUNNER_TEMP/compare.md" 2>&1 || failed=1
           cat "$RUNNER_TEMP/jobs.txt" "$RUNNER_TEMP/compare.md"
-          { echo "Judged by the metrics tool as of \`$TOOL_REV\`."; echo; cat "$RUNNER_TEMP/jobs.txt"; echo; cat "$RUNNER_TEMP/compare.md"; } >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Judged by the metrics tool as of \`$TOOL_REV\`."
+            echo
+            if [ -s "$RUNNER_TEMP/jobs-summary.md" ]; then
+              cat "$RUNNER_TEMP/jobs-summary.md"
+            else
+              sed 's/^/    /' "$RUNNER_TEMP/jobs.txt"
+            fi
+            echo
+            cat "$RUNNER_TEMP/compare.md"
+          } >> "$GITHUB_STEP_SUMMARY"
           exit "$failed"
