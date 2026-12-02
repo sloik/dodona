@@ -6,28 +6,35 @@
       "model_case": "kernel/mutant_key_omits_tool",
       "file": "evidence.js",
       "find": "    && entry.tool === current.tool\n",
-      "replace": ""
+      "replace": "",
+      "witness": "run_kit: evidence/tool_change_makes_stale"
     },
     {
       "name": "a result filed under the inputs at completion instead of at submission",
       "model_case": "kernel/mutant_complete_with_current_key",
       "file": "evidence.js",
       "find": "inputs: run.inputs, tool: run.tool, verdict: step.complete.verdict",
-      "replace": "inputs: inputsOf(state.definitions, dependsOn(run.obligation)), tool: state.tool, verdict: step.complete.verdict"
+      "replace": "inputs: inputsOf(state.definitions, dependsOn(run.obligation)), tool: state.tool, verdict: step.complete.verdict",
+      "witness": "run_kit: evidence/result_is_filed_under_the_key_at_submission",
+      "model_witnesses": {
+        "kernel/mutant_complete_with_current_key_consistent": "run_kit: evidence/two_runs_around_an_edit"
+      }
     },
     {
       "name": "unavailable recorded as passed",
       "model_case": "kernel/mutant_unavailable_is_pass",
       "file": "evidence.js",
       "find": "ledger.outcomes.push({ ...entry, outcome: 'unavailable' });",
-      "replace": "ledger.records.push({ ...entry, verdict: 'passed' });"
+      "replace": "ledger.records.push({ ...entry, verdict: 'passed' });",
+      "witness": "run_kit: evidence/unavailable_is_not_a_pass"
     },
     {
       "name": "pass outranks fail",
       "model_case": "kernel/mutant_pass_outranks_fail",
       "file": "evidence.js",
       "find": "if (anyPassed && anyFailed) return { status: 'conflict', pending: false, reason: null };",
-      "replace": ""
+      "replace": "",
+      "witness": "run_kit: evidence/conflict_is_not_a_pass"
     },
     {
       "name": "lost run recorded as passed",
@@ -41,175 +48,200 @@
       "model_case": "intent/mutant_draft_delivers",
       "file": "intent.js",
       "find": "  if (!confirmed) return 'draft';\n",
-      "replace": ""
+      "replace": "",
+      "witness": "run_kit: intent/draft_until_confirmed"
     },
     {
       "name": "unguarded is delivered",
       "model_case": "intent/mutant_unguarded_delivers",
       "file": "intent.js",
       "find": "  if (hard.length < minimum) return 'unguarded';\n",
-      "replace": ""
+      "replace": "",
+      "witness": "run_kit: intent/exception_that_removes_the_last_hard_gate"
     },
     {
       "name": "unknown hard gate passes",
       "model_case": "intent/mutant_delivered_ignores_unknown",
       "file": "intent.js",
       "find": "hard.some((criterion) => criterion.check !== 'passed')",
-      "replace": "hard.some((criterion) => criterion.check === 'failed' || criterion.check === 'conflict')"
+      "replace": "hard.some((criterion) => criterion.check === 'failed' || criterion.check === 'conflict')",
+      "witness": "run_kit: intent/unknown_hard_gate_is_open"
     },
     {
       "name": "deferred gate ignored",
       "model_case": "intent/mutant_deferred_as_passed",
       "file": "intent.js",
       "find": "if (deferred.every((criterion) => criterion.check === 'passed')) return 'fulfilled';",
-      "replace": "return 'fulfilled';"
+      "replace": "return 'fulfilled';",
+      "witness": "run_kit: intent/deferred_gate_blocks_fulfilled"
     },
     {
       "name": "edit keeps confirmation",
       "model_case": "intent/mutant_edit_keeps_confirmation",
       "file": "intent.js",
       "find": "step.edit.to;\n        confirmed = false;",
-      "replace": "step.edit.to;"
+      "replace": "step.edit.to;",
+      "witness": "run_kit: intent/edit_returns_to_draft"
     },
     {
       "name": "worker's exception takes effect",
       "model_case": "intent/mutant_worker_can_amend",
       "file": "intent.js",
       "find": "amendment.by === 'owner' && rank(level)",
-      "replace": "rank(level)"
+      "replace": "rank(level)",
+      "witness": "run_kit: intent/worker_cannot_grant"
     },
     {
       "name": "nothing claimed treated as apart",
       "model_case": "intent/mutant_missing_is_apart",
       "file": "intent.js",
       "find": "amendment.claims === null) return 'self';",
-      "replace": "amendment.claims === null) return 'apart';"
+      "replace": "amendment.claims === null) return 'apart';",
+      "witness": "run_kit: intent/nothing_recorded_is_self"
     },
     {
       "name": "floor ignored",
       "model_case": "intent/mutant_below_floor_counts",
       "file": "intent.js",
       "find": " && rank(level) >= rank(policy.exception_separation);",
-      "replace": ";"
+      "replace": ";",
+      "witness": "run_kit: intent/exception_below_the_floor_is_recorded_only"
     },
     {
       "name": "worker keeps the level it claims",
       "model_case": "intent/mutant_worker_keeps_level",
       "file": "intent.js",
       "find": "  if (amendment.by === 'worker') return 'self';\n",
-      "replace": ""
+      "replace": "",
+      "witness": "run_kit: intent/worker_cannot_grant"
     },
     {
       "name": "level shown higher than used",
       "model_case": "intent/mutant_hide_level",
       "file": "intent.js",
       "find": "return { takes_effect: takesEffect, level };",
-      "replace": "return { takes_effect: takesEffect, level: amendment.claims || level };"
+      "replace": "return { takes_effect: takesEffect, level: 'apart' };",
+      "witness": "run_kit: intent/low_floor_allows_and_still_shows_self"
     },
     {
       "name": "a declared claim counted in full",
       "model_case": "intent/mutant_declared_counts_in_full",
       "file": "intent.js",
       "find": "declared: 'helper'",
-      "replace": "declared: 'credentialed'"
+      "replace": "declared: 'credentialed'",
+      "witness": "run_kit: intent/declared_claim_is_capped_at_helper"
     },
     {
       "name": "plan follows only direct targets",
-      "model_case": "planner/mutant_direct_deps_only",
+      "model_case": "planner/mutant_no_deps",
       "file": "plan.js",
       "find": "    pending.push(...definitions[name].depends_on);\n",
-      "replace": ""
+      "replace": "",
+      "witness": "run_kit: plan/a_dependency_is_followed"
     },
     {
       "name": "a test's inputs leave out the build it tests",
       "model_case": "planner/mutant_key_omits_producer",
       "file": "plan.js",
       "find": "if (details.artifact_of !== undefined) inputs.push",
-      "replace": "if (false) inputs.push"
+      "replace": "if (false) inputs.push",
+      "witness": "run_kit: plan/compiler_change_reruns_the_test"
     },
     {
       "name": "everything always planned",
       "model_case": "planner/mutant_plan_everything",
       "file": "plan.js",
       "find": ".filter((obligation) => !hasResult(scenario, state, results, obligation))",
-      "replace": ".filter(() => true)"
+      "replace": ".filter(() => true)",
+      "witness": "run_kit: plan/unrelated_edit_plans_nothing"
     },
     {
       "name": "shown level is the average",
       "model_case": "assurance/mutant_average",
       "file": "assurance.js",
       "find": "SCALE[Math.min(...LINKS.map((link) => levelOf(links, link)))]",
-      "replace": "SCALE[Math.floor(LINKS.map((link) => levelOf(links, link)).reduce((a, b) => a + b, 0) / LINKS.length)]"
+      "replace": "SCALE[Math.floor(LINKS.map((link) => levelOf(links, link)).reduce((a, b) => a + b, 0) / LINKS.length)]",
+      "witness": "run_kit: assurance/weakest_link_not_average"
     },
     {
       "name": "an unreported link left out of the minimum",
       "model_case": "assurance/mutant_ignore_unreported",
       "file": "assurance.js",
       "find": "Math.min(...LINKS.map(",
-      "replace": "Math.min(...LINKS.filter((link) => links[link]).map("
+      "replace": "Math.min(...LINKS.filter((link) => links[link]).map(",
+      "witness": "run_kit: assurance/unreported_link_is_nothing"
     },
     {
       "name": "unknown planted defect counts as caught",
       "model_case": "assurance/mutant_unknown_defect_counts",
       "file": "assurance.js",
       "find": "statuses.every((status) => status === 'passed')",
-      "replace": "statuses.every((status) => status !== 'failed')"
+      "replace": "statuses.every((status) => status !== 'failed')",
+      "witness": "run_kit: assurance/non_vacuity_needs_every_defect_caught"
     },
     {
       "name": "no planted defect reported as shown",
       "model_case": "assurance/mutant_empty_is_shown",
       "file": "assurance.js",
       "find": "return 'none-planted';",
-      "replace": "return 'shown';"
+      "replace": "return 'shown';",
+      "witness": "run_kit: assurance/non_vacuity_needs_every_defect_caught"
     },
     {
       "name": "removing a child keeps the tree confirmed",
       "model_case": "tree/mutant_remove_keeps_confirmation",
       "file": "tree.js",
       "find": "if (removeBranch(children, step.remove.child)) confirmed = false;",
-      "replace": "removeBranch(children, step.remove.child);"
+      "replace": "removeBranch(children, step.remove.child);",
+      "witness": "run_kit: tree/removing_a_child_returns_to_draft"
     },
     {
       "name": "adding a child keeps it confirmed",
       "model_case": "tree/mutant_add_keeps_confirmation",
       "file": "tree.js",
       "find": "children.set(name, { parent, gate, check: 'unknown' });\n        confirmed = false;",
-      "replace": "children.set(name, { parent, gate, check: 'unknown' });"
+      "replace": "children.set(name, { parent, gate, check: 'unknown' });",
+      "witness": "run_kit: tree/adding_a_child_returns_to_draft"
     },
     {
       "name": "root delivered whatever its children",
       "model_case": "tree/mutant_delivered_ignores_child",
       "file": "tree.js",
       "find": "if (hard.some((node) => node.check !== 'passed')) return 'open';",
-      "replace": "if (root.check !== 'passed') return 'open';"
+      "replace": "if (root.check !== 'passed') return 'open';",
+      "witness": "run_kit: tree/children_must_all_deliver"
     },
     {
       "name": "a child with no hard gate is accepted",
       "model_case": "tree/mutant_soft_child_is_delivered",
       "file": "tree.js",
       "find": "  if ([...children.keys()].some((name) => counts.get(name) === 0)) return 'unguarded';\n",
-      "replace": ""
+      "replace": "",
+      "witness": "run_kit: tree/a_soft_child_is_never_delivered"
     },
     {
       "name": "only the latest attempt counts",
       "model_case": "attempts/mutant_latest_only",
       "file": "attempts.js",
       "find": "return attempts.every((attempt) => attempt.state === 'agreed') ? 'agreed' : 'refused';",
-      "replace": "return attempts[attempts.length - 1].state === 'agreed' ? 'agreed' : 'refused';"
+      "replace": "return attempts[attempts.length - 1].state === 'agreed' ? 'agreed' : 'refused';",
+      "witness": "run_kit: attempts/agreement_after_a_refusal_is_shopping"
     },
     {
       "name": "open attempt ignored",
       "model_case": "attempts/mutant_open_ignored",
       "file": "attempts.js",
       "find": "return attempts.every((attempt) => attempt.state === 'agreed') ? 'agreed' : 'refused';",
-      "replace": "return attempts.every((attempt) => attempt.state !== 'refused') ? 'agreed' : 'refused';"
+      "replace": "return attempts.every((attempt) => attempt.state !== 'refused') ? 'agreed' : 'refused';",
+      "witness": "run_kit: attempts/an_attempt_left_open_counts"
     },
     {
       "name": "shopping flagged but not capping",
       "model_case": "attempts/mutant_flag_does_not_cap",
       "file": "attempts.js",
       "find": "cap: capped ? 'helper' : null",
-      "replace": "cap: null"
+      "replace": "cap: null",
+      "witness": "run_kit: attempts/history_survives_a_change_of_target"
     },
     {
       "name": "shopping does not cap, only the limit does",
@@ -223,56 +255,64 @@
       "model_case": "attempts/mutant_flag_missed",
       "file": "attempts.js",
       "find": "const shopped = isShopped(onTarget);",
-      "replace": "const shopped = false;"
+      "replace": "const shopped = false;",
+      "witness": "run_kit: attempts/agreement_after_a_refusal_is_shopping"
     },
     {
       "name": "a record always stands in",
       "model_case": "platforms/mutant_always_stand_in",
       "file": "platforms.js",
       "find": "scenario.stand_in_allowed && providerClaims && claimVerified(recorded, key)",
-      "replace": "providerClaims && claimVerified(recorded, key)"
+      "replace": "providerClaims && claimVerified(recorded, key)",
+      "witness": "run_kit: platforms/policy_can_forbid_stand_in"
     },
     {
       "name": "a record stands in unverified",
       "model_case": "platforms/mutant_stand_in_unverified",
       "file": "platforms.js",
       "find": "providerClaims && claimVerified(recorded, key);",
-      "replace": "providerClaims;"
+      "replace": "providerClaims;",
+      "witness": "run_kit: platforms/stand_in_needs_a_verified_claim"
     },
     {
       "name": "one platform alone reproduced",
       "model_case": "platforms/mutant_one_platform_reproduces",
       "file": "platforms.js",
       "find": "if (keyAgrees(recorded, key)) return 'agrees';",
-      "replace": "if (verdictsOf(recorded, key).size > 0) return 'agrees';"
+      "replace": "if (verdictsOf(recorded, key).size > 0) return 'agrees';",
+      "witness": "run_kit: platforms/disagreement_is_a_failure"
     },
     {
       "name": "disagreement not a failure",
       "model_case": "platforms/mutant_disagreement_ignored",
       "file": "platforms.js",
       "find": "  if (keyDiffers(recorded, key)) return 'differs';\n",
-      "replace": ""
+      "replace": "",
+      "witness": "run_kit: platforms/disagreement_is_a_failure"
     },
     {
       "name": "decision flagged only when its content exists nowhere",
       "model_case": "decisions/mutant_identities_without_names",
       "file": "decisions.js",
       "find": "return now !== recorded.get(name);",
-      "replace": "return ![...names.values()].includes(recorded.get(name));"
+      "replace": "return ![...names.values()].includes(recorded.get(name));",
+      "witness": "run_kit: decisions/old_content_under_another_name"
     },
     {
       "name": "a name that disappears not flagged",
       "model_case": "decisions/mutant_gone_is_not_flagged",
       "file": "decisions.js",
       "find": "const now = names.has(name) ? names.get(name) : null;",
-      "replace": "const now = names.has(name) ? names.get(name) : recorded.get(name);"
+      "replace": "const now = names.has(name) ? names.get(name) : recorded.get(name);",
+      "witness": "run_kit: decisions/a_definition_that_disappears"
     },
     {
       "name": "plan dependencies followed one level only",
       "model_case": "planner/mutant_direct_deps_only",
       "file": "plan.js",
       "find": "pending.push(...definitions[name].depends_on);",
-      "replace": "if (targets.includes(name)) pending.push(...definitions[name].depends_on);"
+      "replace": "if (targets.includes(name)) pending.push(...definitions[name].depends_on);",
+      "witness": "run_kit: plan/dependency_two_levels_away"
     },
     {
       "name": "a run of a current obligation reports ran true",
@@ -290,17 +330,35 @@
     },
     {
       "name": "assurance ignores the middle link",
-      "model_case": "(round 2 kit)",
+      "model_case": "assurance/mutant_fold_skips_middle",
       "file": "assurance.js",
       "find": "const LINKS = ['spec-to-code', 'code-to-runs', 'runs-to-world'];",
-      "replace": "const LINKS = ['spec-to-code', 'runs-to-world'];"
+      "replace": "const LINKS = ['spec-to-code', 'runs-to-world'];",
+      "witness": "run_kit: assurance/every_link_can_be_the_weakest"
     },
     {
       "name": "observed and sampled swapped in the scale",
-      "model_case": "(round 2 kit)",
+      "model_case": "assurance/mutant_observed_above_sampled",
       "file": "assurance.js",
       "find": "'asserted', 'observed', 'sampled',",
-      "replace": "'asserted', 'sampled', 'observed',"
+      "replace": "'asserted', 'sampled', 'observed',",
+      "witness": "run_kit: assurance/observed_is_below_sampled"
+    },
+    {
+      "name": "a failed planted defect is reported as no defect",
+      "model_case": "assurance/mutant_failed_reported_none_planted",
+      "file": "assurance.js",
+      "find": "  if (statuses.length === 0) return 'none-planted';",
+      "replace": "  if (statuses.length === 0 || statuses.includes('failed')) return 'none-planted';",
+      "witness": "run_kit: assurance/non_vacuity_needs_every_defect_caught"
+    },
+    {
+      "name": "the shown level is always none",
+      "model_case": "assurance/mutant_always_nothing",
+      "file": "assurance.js",
+      "find": "  return SCALE[Math.min(...LINKS.map((link) => levelOf(links, link)))];",
+      "replace": "  return SCALE[0];",
+      "witness": "run_kit: assurance/weakest_link_not_average"
     },
     {
       "name": "tree treats every check as passed",
@@ -314,7 +372,8 @@
       "model_case": "tree/mutant_floor_counts_root_only",
       "file": "tree.js",
       "find": "const treeHard = counts.get('root');",
-      "replace": "const treeHard = Number(root.gate === 'hard');"
+      "replace": "const treeHard = Number(root.gate === 'hard');",
+      "witness": "run_kit: tree/hard_gate_only_in_a_child"
     },
     {
       "name": "tree ignores the policy's number",
@@ -328,14 +387,16 @@
       "model_case": "tree/mutant_ignores_floor",
       "file": "tree.js",
       "find": "  if (treeHard < floor) return 'unguarded';\n  if ([...children.keys()].some((name) => counts.get(name) === 0)) return 'unguarded';\n",
-      "replace": "  if (treeHard < 1) return 'unguarded';\n"
+      "replace": "  if (treeHard < 1) return 'unguarded';\n",
+      "witness": "run_kit: tree/a_child_with_no_hard_gate_holds_the_tree"
     },
     {
       "name": "attempts close ignores the ticket and closes the latest open attempt",
       "model_case": "attempts/mutant_close_latest_open",
       "file": "attempts.js",
       "find": "all.find((candidate) => candidate.ticket === step.close.ticket && candidate.state === 'open')",
-      "replace": "all.findLast((candidate) => candidate.state === 'open')"
+      "replace": "all.findLast((candidate) => candidate.state === 'open')",
+      "witness": "run_kit: attempts/the_named_ticket_is_closed"
     },
     {
       "name": "attempts shopped ignores order",
@@ -349,21 +410,24 @@
       "model_case": "attempts/mutant_change_hides_history",
       "file": "attempts.js",
       "find": "attempts: all.length,",
-      "replace": "attempts: onTarget.length,"
+      "replace": "attempts: onTarget.length,",
+      "witness": "run_kit: attempts/history_survives_a_change_of_target"
     },
     {
       "name": "retried only among attempts on the same target",
       "model_case": "attempts/mutant_retried_only_on_same_target",
       "file": "attempts.js",
       "find": "const retried = isShopped(all);",
-      "replace": "const retried = isShopped(onTarget);"
+      "replace": "const retried = isShopped(onTarget);",
+      "witness": "run_kit: attempts/history_survives_a_change_of_target"
     },
     {
       "name": "the cap raises a level that claimed less",
       "model_case": "attempts/mutant_cap_raises",
       "file": "attempts.js",
       "find": "if (capped && rank(claims) > rank('helper')) return 'helper';",
-      "replace": "if (capped) return 'helper';"
+      "replace": "if (capped) return 'helper';",
+      "witness": "run_kit: attempts/the_cap_never_raises_a_level"
     },
     {
       "name": "platforms verified drops the no-disagreement clause",
@@ -381,45 +445,59 @@
     },
     {
       "name": "a stand-in is always reported passed",
-      "model_case": "(round 2 kit)",
+      "model_case": "platforms/mutant_stand_in_always_passed",
       "file": "platforms.js",
       "find": "status[key][platform] = [...others[0][1]][0];",
-      "replace": "status[key][platform] = 'passed';"
+      "replace": "status[key][platform] = 'passed';",
+      "witness": "run_kit: platforms/a_failing_result_can_stand_in_too"
     },
     {
       "name": "another platform's record overrides a platform's own",
-      "model_case": "(round 2 kit)",
+      "model_case": "platforms/mutant_other_overrides_own",
       "file": "platforms.js",
-      "find": "if (own !== undefined) {",
-      "replace": "if (own !== undefined && !(mayStandIn && others.length > 0)) {"
+      "find": "status[key][platform] = own.size > 1 ? 'conflict' : [...own][0];",
+      "replace": "const selected = others[0]?.[1] || own;\n        status[key][platform] = selected.size > 1 ? 'conflict' : [...selected][0];",
+      "witness": "run_kit: platforms/own_record_always_decides"
     },
     {
       "name": "stand-in without the provider's claim",
-      "model_case": "(round 2 kit)",
+      "model_case": "platforms/mutant_stand_in_unclaimed",
       "file": "platforms.js",
       "find": "scenario.stand_in_allowed && providerClaims && claimVerified",
-      "replace": "scenario.stand_in_allowed && claimVerified"
+      "replace": "scenario.stand_in_allowed && claimVerified",
+      "witness": "run_kit: platforms/no_claim_no_stand_in"
     },
     {
       "name": "decision flag is sticky after an edit back",
-      "model_case": "(round 2 kit)",
+      "model_case": "decisions/mutant_sticky_flag",
       "file": "decisions.js",
       "find": "results.push({ flagged: isFlagged(names, scenario.governs, recorded) });",
-      "replace": "results.push({ flagged: (results.some((r) => r.flagged) && !step.review) || isFlagged(names, scenario.governs, recorded) });"
+      "replace": "results.push({ flagged: (results.some((r) => r.flagged) && !step.review) || isFlagged(names, scenario.governs, recorded) });",
+      "witness": "run_kit: decisions/changing_back_is_not_a_change"
     },
     {
       "name": "decisions watch only the first governed name",
-      "model_case": "(round 2 kit)",
+      "model_case": "decisions/mutant_first_name_only",
       "file": "decisions.js",
       "find": "return governs.some((name) => {",
-      "replace": "return governs.slice(0, 1).some((name) => {"
+      "replace": "return governs.slice(0, 1).some((name) => {",
+      "witness": "run_kit: decisions/every_governed_name_is_watched"
     },
     {
       "name": "decisions refresh the recorded content on edit",
-      "model_case": "(round 2 kit)",
+      "model_case": "decisions/mutant_refresh_on_edit",
       "file": "decisions.js",
       "find": "else names.set(step.edit.name, step.edit.to);",
-      "replace": "else { names.set(step.edit.name, step.edit.to); if (recorded.has(step.edit.name)) recorded.set(step.edit.name, step.edit.to); }"
+      "replace": "else { names.set(step.edit.name, step.edit.to); if (recorded.has(step.edit.name)) recorded.set(step.edit.name, step.edit.to); }",
+      "witness": "run_kit: decisions/edit_flags_and_review_clears"
+    },
+    {
+      "name": "an edit outside the decision's scope flags the decision",
+      "model_case": "decisions/mutant_ungoverned_edit_flags",
+      "file": "decisions.js",
+      "find": "    results.push({ flagged: isFlagged(names, scenario.governs, recorded) });",
+      "replace": "    if (step.review && scenario.governs.every((name) => names.has(name))) {\n      for (const name of Object.keys(scenario.names)) recorded.set(name, names.get(name));\n    }\n    const flagged = Object.entries(scenario.names).some(([name, initial]) =>\n      names.get(name) !== (recorded.has(name) ? recorded.get(name) : initial));\n    results.push({ flagged });",
+      "witness": "run_kit: decisions/every_governed_name_is_watched"
     },
     {
       "name": "a failing soft gate blocks delivery",
@@ -991,6 +1069,46 @@
       "replace": "if (step.edit && Object.hasOwn(state.content, step.edit.definition)) {"
     },
     {
+      "name": "build key leaves out its compiler",
+      "model_case": "planner/mutant_build_key_omits_compiler",
+      "file": "plan.js",
+      "find": "if (details.tool !== undefined) inputs.push",
+      "replace": "if (details.tool !== undefined && obligation !== 'build') inputs.push",
+      "witness": "run_kit: plan/compiler_change_reruns_the_test"
+    },
+    {
+      "name": "dependency discovery stops after two expansions",
+      "model_case": "planner/mutant_closure_two_passes",
+      "file": "plan.js",
+      "find": "function reachable(definitions, targets) {\n  const seen = new Set();\n  const pending = [...targets];\n  while (pending.length > 0) {\n    const name = pending.pop();\n    if (seen.has(name)) continue;\n    seen.add(name);\n    pending.push(...definitions[name].depends_on);\n  }\n  return [...seen].sort();\n}",
+      "replace": "function reachable(definitions, targets) {\n  const seen = new Set(targets);\n  for (let pass = 0; pass < 2; pass += 1) {\n    for (const name of [...seen]) {\n      for (const dependency of definitions[name].depends_on) seen.add(dependency);\n    }\n  }\n  return [...seen].sort();\n}",
+      "witness": "run_kit: plan/dependency_three_levels_away"
+    },
+    {
+      "name": "file-level fallback follows only direct dependencies",
+      "model_case": "planner/mutant_fallback_direct_deps_only",
+      "file": "plan.js",
+      "find": "    for (const name of reachable(scenario.definitions, details.targets)) {",
+      "replace": "    const names = scenario.granularity === 'file'\n      ? new Set(details.targets.flatMap((name) => [name, ...scenario.definitions[name].depends_on]))\n      : reachable(scenario.definitions, details.targets);\n    for (const name of names) {",
+      "witness": "run_kit: plan/dependency_two_levels_away_by_file"
+    },
+    {
+      "name": "the planner schedules nothing",
+      "model_case": "planner/mutant_plan_nothing",
+      "file": "plan.js",
+      "find": ".filter((obligation) => !hasResult(scenario, state, results, obligation))",
+      "replace": ".filter(() => false)",
+      "witness": "run_kit: plan/unrelated_edit_plans_nothing"
+    },
+    {
+      "name": "a test can run on an old build",
+      "model_case": "planner/mutant_test_without_build",
+      "file": "plan.js",
+      "find": "const sourceReady = source === undefined || hasResult(scenario, state, results, source);",
+      "replace": "const sourceReady = source === undefined || [...results].some((key) => JSON.parse(key)[0] === source);",
+      "witness": "run_kit: plan/compiler_change_reruns_the_test"
+    },
+    {
       "name": "the refusal limit ignored, two always",
       "model_case": "(decision 0031 kit)",
       "file": "attempts.js",
@@ -1002,21 +1120,24 @@
       "model_case": "attempts/mutant_limit_off_by_one",
       "file": "attempts.js",
       "find": "notAgreed(all) >= limit",
-      "replace": "notAgreed(all) > limit"
+      "replace": "notAgreed(all) > limit",
+      "witness": "run_kit: attempts/the_cap_follows_the_limit_on_refusals"
     },
     {
       "name": "every retry capped regardless of the limit",
       "model_case": "attempts/mutant_cap_line_wide",
       "file": "attempts.js",
       "find": "const capped = shopped || (retried && notAgreed(all) >= limit);",
-      "replace": "const capped = shopped || retried;"
+      "replace": "const capped = shopped || retried;",
+      "witness": "run_kit: attempts/a_real_change_gets_a_new_answer_and_the_count_stays"
     },
     {
       "name": "the cap on shopping only, the limit never reached",
       "model_case": "attempts/mutant_cap_on_shopping_only",
       "file": "attempts.js",
       "find": "const capped = shopped || (retried && notAgreed(all) >= limit);",
-      "replace": "const capped = shopped;"
+      "replace": "const capped = shopped;",
+      "witness": "run_kit: attempts/the_cap_follows_the_limit_on_refusals"
     },
     {
       "name": "granted follows shopping, not the cap",
@@ -1030,7 +1151,8 @@
       "model_case": "attempts/mutant_retried_hidden",
       "file": "attempts.js",
       "find": "    retried,\n  };",
-      "replace": "    retried: false,\n  };"
+      "replace": "    retried: false,\n  };",
+      "witness": "run_kit: attempts/history_survives_a_change_of_target"
     },
     {
       "name": "the default refusal limit is one",
@@ -1044,14 +1166,16 @@
       "model_case": "platforms/mutant_verified_globally",
       "file": "platforms.js",
       "find": "providerClaims && claimVerified(recorded, key);",
-      "replace": "providerClaims && scenario.keys.some((other) => claimVerified(recorded, other));"
+      "replace": "providerClaims && scenario.keys.some((other) => claimVerified(recorded, other));",
+      "witness": "run_kit: platforms/stand_in_needs_a_verified_claim"
     },
     {
       "name": "verification across keys, voided by a disagreement on any key",
       "model_case": "platforms/mutant_verified_globally",
       "file": "platforms.js",
       "find": "providerClaims && claimVerified(recorded, key);",
-      "replace": "providerClaims && scenario.keys.some((other) => platformsWith(recorded, other, 'passed') >= 2 || platformsWith(recorded, other, 'failed') >= 2) && !scenario.keys.some((other) => keyDiffers(recorded, other));"
+      "replace": "providerClaims && scenario.keys.some((other) => platformsWith(recorded, other, 'passed') >= 2 || platformsWith(recorded, other, 'failed') >= 2) && !scenario.keys.some((other) => keyDiffers(recorded, other));",
+      "witness": "run_kit: platforms/a_disagreement_voids_that_keys_stand_in"
     },
     {
       "name": "a platform's own conflicting records do not void the claim",
@@ -1061,11 +1185,36 @@
       "replace": "const otherVerdict = [...platformMap(recorded, key).values()].every((verdicts) => verdicts.size === 1) && keyDiffers(recorded, key);"
     },
     {
+      "name": "only the latest platform verdict is filed",
+      "model_case": "platforms/mutant_latest_only_filed",
+      "file": "platforms.js",
+      "find": "      recorded.get(key).get(platform).add(verdict);",
+      "replace": "      recorded.get(key).set(platform, new Set([verdict]));",
+      "witness": "run_kit: platforms/a_platform_can_disagree_with_itself"
+    },
+    {
+      "name": "a platform's own conflicting verdicts are reported as passed",
+      "model_case": "platforms/mutant_self_disagreement_ignored",
+      "file": "platforms.js",
+      "find": "status[key][platform] = own.size > 1 ? 'conflict' : [...own][0];",
+      "replace": "status[key][platform] = own.size > 1 ? 'passed' : [...own][0];",
+      "witness": "run_kit: platforms/a_platform_can_disagree_with_itself"
+    },
+    {
+      "name": "a platform stand-in is omitted from the report",
+      "model_case": "platforms/mutant_stand_in_not_reported",
+      "file": "platforms.js",
+      "find": "        stoodIn.push([key, platform]);\n",
+      "replace": "",
+      "witness": "run_kit: platforms/own_record_always_decides"
+    },
+    {
       "name": "the floor held against each child on its own",
       "model_case": "tree/mutant_floor_applied_to_each_child",
       "file": "tree.js",
       "find": "  if ([...children.keys()].some((name) => counts.get(name) === 0)) return 'unguarded';\n",
-      "replace": "  if ([...children.keys()].some((name) => counts.get(name) < floor)) return 'unguarded';\n"
+      "replace": "  if ([...children.keys()].some((name) => counts.get(name) < floor)) return 'unguarded';\n",
+      "witness": "run_kit: tree/the_floor_is_for_the_tree"
     },
     {
       "name": "only refused attempts count toward the limit, not open ones",
@@ -1073,6 +1222,14 @@
       "file": "attempts.js",
       "find": "attempts.filter((attempt) => attempt.state !== 'agreed').length",
       "replace": "attempts.filter((attempt) => attempt.state === 'refused').length"
+    },
+    {
+      "name": "a closed attempt is moved to the current target",
+      "model_case": "attempts/mutant_filed_at_close",
+      "file": "attempts.js",
+      "find": "      if (attempt) attempt.state = step.close.result;",
+      "replace": "      if (attempt) {\n        attempt.state = step.close.result;\n        attempt.target = current;\n      }",
+      "witness": "run_kit: attempts/an_attempt_belongs_to_the_target_it_was_taken_on"
     },
     {
       "name": "the reason comes from the attempt that ended last, not the one asked for last",
@@ -2249,14 +2406,48 @@
       "model_case": "tree-depth/mutant_direct_child_count",
       "file": "tree.js",
       "find": "const treeHard = counts.get('root');",
-      "replace": "const treeHard = Number(root.gate === 'hard') + [...children.values()].filter((child) => child.parent === 'root' && child.gate === 'hard').length;"
+      "replace": "const treeHard = Number(root.gate === 'hard') + [...children.values()].filter((child) => child.parent === 'root' && child.gate === 'hard').length;",
+      "witness": "run_kit: tree/a_hard_gate_held_by_a_grandchild"
     },
     {
       "name": "editing a grandchild keeps the tree confirmed",
       "model_case": "tree-depth/mutant_grandchild_edit_keeps_confirmation",
       "file": "tree.js",
       "find": "node.gate = gate;\n        confirmed = false;",
-      "replace": "node.gate = gate;\n        if (step.edit.node === 'root' || node.parent === 'root') confirmed = false;"
+      "replace": "node.gate = gate;\n        if (step.edit.node === 'root' || node.parent === 'root') confirmed = false;",
+      "witness": "run_kit: tree/a_hard_gate_held_by_a_grandchild"
+    },
+    {
+      "name": "tree confirmation survives a gate edit",
+      "model_case": "tree/mutant_edit_keeps_confirmation",
+      "file": "tree.js",
+      "find": "node.gate = gate;\n        confirmed = false;",
+      "replace": "node.gate = gate;",
+      "witness": "run_kit: tree/a_soft_child_is_never_delivered"
+    },
+    {
+      "name": "unconfirmed tree status ignores confirmation",
+      "model_case": "tree/mutant_unconfirmed_delivered",
+      "file": "tree.js",
+      "find": "  if (!confirmed) return 'draft';\n",
+      "replace": "",
+      "witness": "run_kit: tree/nothing_unconfirmed_is_delivered"
+    },
+    {
+      "name": "a child's gate edit leaves the ancestor hard count stale",
+      "model_case": "tree/mutant_count_misses_child_edit",
+      "file": "tree.js",
+      "find": "  let confirmed = false;\n  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      confirmed = true;\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null && node.gate !== gate) {\n        node.gate = gate;\n        confirmed = false;\n      }\n    } else if (step.remove && isString(step.remove.child)) {\n      if (removeBranch(children, step.remove.child)) confirmed = false;\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n        confirmed = false;\n      }\n    }\n    results.push({ status: treeStatus(scenario.policy, confirmed, root, children) });",
+      "replace": "  let confirmed = false;\n  let floorDelta = 0;\n  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      confirmed = true;\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null && node.gate !== gate) {\n        if (step.edit.node !== 'root') floorDelta += Number(gate === 'hard') - Number(node.gate === 'hard');\n        node.gate = gate;\n        confirmed = false;\n      }\n    } else if (step.remove && isString(step.remove.child)) {\n      if (removeBranch(children, step.remove.child)) confirmed = false;\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n        confirmed = false;\n      }\n    }\n    results.push({ status: treeStatus({ min_hard_gates: Math.max(1, scenario.policy.min_hard_gates) + floorDelta }, confirmed, root, children) });",
+      "witness": "run_kit: tree/a_child_edit_changes_its_parents_count"
+    },
+    {
+      "name": "a removed branch leaves the ancestor hard count stale",
+      "model_case": "tree/mutant_count_kept_on_remove",
+      "file": "tree.js",
+      "find": "  let confirmed = false;\n  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      confirmed = true;\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null && node.gate !== gate) {\n        node.gate = gate;\n        confirmed = false;\n      }\n    } else if (step.remove && isString(step.remove.child)) {\n      if (removeBranch(children, step.remove.child)) confirmed = false;\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n        confirmed = false;\n      }\n    }\n    results.push({ status: treeStatus(scenario.policy, confirmed, root, children) });",
+      "replace": "  let confirmed = false;\n  let floorDelta = 0;\n  const nodeNamed = (name) => (name === 'root' ? root : children.get(name));\n  const { isString } = vocabulary;\n  const results = [];\n\n  for (const { do: step } of scenario.steps) {\n    if (step.confirm) {\n      confirmed = true;\n    } else if (step.check) {\n      const node = nodeNamed(step.check.node);\n      if (node && vocabulary.CHECKS.includes(step.check.status)) node.check = step.check.status;\n    } else if (step.edit) {\n      const node = nodeNamed(step.edit.node);\n      const gate = gateCountsAs(step.edit.to);\n      if (node && gate !== null && node.gate !== gate) {\n        node.gate = gate;\n        confirmed = false;\n      }\n    } else if (step.remove && isString(step.remove.child)) {\n      if (children.has(step.remove.child)) {\n        floorDelta -= subtree(step.remove.child, childLinks(children))\n          .filter((name) => children.get(name).gate === 'hard').length;\n      }\n      if (removeBranch(children, step.remove.child)) confirmed = false;\n    } else if (step.add) {\n      const gate = gateCountsAs(step.add.gate);\n      const parent = parentName(step.add);\n      const name = step.add.child;\n      if (isString(name) && name !== 'root' && !children.has(name) && gate !== null\n          && (parent === 'root' || children.has(parent))) {\n        children.set(name, { parent, gate, check: 'unknown' });\n        confirmed = false;\n      }\n    }\n    results.push({ status: treeStatus({ min_hard_gates: Math.max(1, scenario.policy.min_hard_gates) + floorDelta }, confirmed, root, children) });",
+      "witness": "run_kit: tree/the_count_follows_every_change"
     },
     {
       "name": "status: a child must meet the policy floor on its own",

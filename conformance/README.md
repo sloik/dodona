@@ -66,6 +66,8 @@ The result after each step is an object with one entry per obligation: `{"status
 - Recorded results take precedence over a run in flight: an obligation that has passed stays `passed` while it is being checked again.
 - A run is in flight from the `submit` that started it until it is completed or lost. A `complete` or `lose` naming a run that is not in flight changes nothing. A `submit` under a name that is in flight changes nothing, whatever the backend and whichever obligation it asks for: names are shared by all obligations, and no `unavailable` is recorded. Once a run has ended, by a `complete` or a `lose`, its name may be used again.
 
+The evidence-key completion plant has two named witnesses. One checks the submission key after an edit and the other checks interleaved results across an edit. Both must reject the same changed kernel twice, and the plant counts once.
+
 ### Intent scenarios
 
 A scenario gives the criteria with their gates as first written, and a policy: `exception_separation`, the least separation at which an exception takes effect, and `min_hard_gates`.
@@ -89,6 +91,8 @@ The result after each step has `"status"`, and after an `amend` step also `"amen
 
 `uncovered` and `overdue` are left out: every criterion has a check, and there is no clock.
 
+Every intent model mutation names a scenario witness in each native manifest.
+
 ### Plan scenarios
 
 These scenarios judge the planner's decisions to rerun work. The planner model also records the artifact identity used by a test. The kit accounts for the physical handoff cases and the search bound in [the coverage index](kernel/index.json). [Planner claims](../spec/CLAIMS.md#modelled-in-plannerplannertla).
@@ -108,11 +112,15 @@ The result after each step has `"plan"`: the names of the obligations with no re
 - An obligation may be `artifact_of` one that is itself `artifact_of` another.
 - A result is kept for the inputs it was run on, and counts again whenever the inputs are the same again.
 
+Each planner model mutation with a scenario names a witness in both kernel manifests. The compiler-change scenario checks that a test waits for the build with the current compiler key. The physical artifact handoff remains outside the kit and is listed in the coverage index.
+
 ### Assurance scenarios
 
 Each step is `{"judge": {"links": {...}, "defects": {...}}}`. The scale, weakest first, is `none`, `asserted`, `observed`, `sampled`, `bounded`, `proven`. `links` gives a level for some or all of `spec-to-code`, `code-to-runs` and `runs-to-world`; a link that is absent or null was not reported. `defects` gives the status of each planted defect of a check: `passed`, `failed` or `unknown`.
 
 The result has `"shown"`: the weakest of the three links, on the scale `none`, `asserted`, `observed`, `sampled`, `bounded`, `proven`, where a link not reported counts as `none`. It also has `"non_vacuous"`: `none-planted` if there are no defects, `shown` if every one is `passed`, otherwise `not-shown`.
+
+Each planted defect in the assurance model names a scenario witness in both kernel manifests. These include the difference between a failed planted defect and the absence of planted defects.
 
 ### Tree scenarios
 
@@ -131,6 +139,8 @@ Each entry of `children` may have a string `parent`. Omitting it means `root`. E
 | `{"add": {"child": K, "gate": G, "parent": P}}` | Add child K under P with an unknown check. P defaults to `root`. A missing parent target or invalid name or parent leaves the tree unchanged |
 
 The result has `"status"`. It is `draft` before confirmation and after an edit, addition or removal. A confirmed tree is `unguarded` when its whole count falls below `min_hard_gates` or one, whichever is greater, or when any child has no hard gate in its own subtree (decision 0030). The full policy floor applies at the root (decision 0017). A guarded, confirmed tree is `open` when any hard gate at any depth has a check whose status differs from `passed`. It is `delivered` when every hard check passes.
+
+Each tree and tree-depth model mutation names a scenario witness in both kernel manifests. A floor of two makes a stale hard-gate count visible after a child gate edit and removal.
 
 ### Attempts scenarios
 
@@ -151,6 +161,8 @@ The result has these fields. Every field is worked out from the attempts as they
 - `"retried"`: true if, among all attempts across changes of target, some attempt closed as agreed was taken after one that is not agreed.
 - `"granted"`, when the scenario gives `claims`: the claimed level, lowered to `helper` if `cap` is `helper` and the claim was higher. The cap never raises a level.
 
+Each attempt model mutation names a scenario witness in both kernel manifests. The scenarios check that a late close stays with its original target, and that retries across targets still count for the line.
+
 ### Platforms scenarios
 
 A scenario gives `keys` (sets of inputs), any number of `platforms`, whether policy allows a record from one platform to stand in for another, `stand_in_allowed`, and whether the provider claims its results do not depend on the platform, `provider_claims`, true when absent. Each step is `{"record": {"key": K, "platform": P, "verdict": "passed" or "failed"}}`. A second record for the same key and platform with the same verdict changes nothing; with the other verdict it makes that platform's own status `conflict`.
@@ -158,6 +170,8 @@ A scenario gives `keys` (sets of inputs), any number of `platforms`, whether pol
 - `"status"`, by key then platform: the platform's own verdict if it has one, or `conflict`; otherwise another platform's verdict for the same key, if standing in is allowed, the provider claims platform independence, and the claim is verified; otherwise `unknown`. The claim is verified for a key when that key has the same verdict on at least two platforms, whether passed or failed, and no platform, the one asked about included, has recorded the other verdict for that key. Another key agreeing verifies nothing about this one. When a stand-in is allowed all of the key's verdicts are the same, so it does not matter which platform's is taken.
 - `"stood_in"`: the list of `[key, platform]` pairs whose status rests on another platform's record, sorted by key and then platform.
 - `"reproducibility"`, by key: `differs` if the key has both verdicts recorded, on one platform or several; `agrees` if at least two platforms have a verdict and all are the same; otherwise `unknown`.
+
+Each planted defect in the platform model has a named witness in both native mutation manifests. The kit requires that witness to reject the changed kernel on two runs.
 
 ### Decisions scenarios
 
@@ -169,6 +183,8 @@ A scenario gives `names` with their starting content and the list of names a dec
 | `{"review": {}}` | The decision is reviewed against what its names are now, and records that. If any governed name no longer exists, nothing happens |
 
 The result has `"flagged"`: true exactly when the content behind some governed name is not the content the decision recorded for it. Only a review changes what is recorded.
+
+Each decision model mutation names a scenario witness in both kernel manifests. The scenarios check that edits outside the governed scope leave the decision unflagged.
 
 ### Acts scenarios
 

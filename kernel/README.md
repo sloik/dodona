@@ -102,6 +102,8 @@ python3 tools/kit_adequacy.py
 
 A defect with a `witness` names the exact judge and case that must reject the planted kernel on both runs. The repository checker also requires every planted defect to match source text. The validation witnesses cover run description shape, attachment shape and type, and refusal of invalid project status input. The output-list witness requires a completed mismatch when the list-shape guard is removed. Later directory checks enumerate output entries without assuming the value is a list.
 
+Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs.
+
 ## Unicode tables
 
 The checked-in tables use Unicode 15.1.0. To regenerate them, put the five official data files named in the table header in a directory and run:

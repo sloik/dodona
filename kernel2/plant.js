@@ -221,9 +221,12 @@ function judgeDefect(copy, defect, counts, spawn, records) {
     return 'MISSED by the kit (only node --test rejects it)';
   }
   if (result.cases.length) {
-    if (Object.hasOwn(defect, 'witness') && !result.cases.some((name) => `${result.name}: ${name}` === defect.witness)) {
+    const witnesses = Object.values(defect.model_witnesses ?? {});
+    if (Object.hasOwn(defect, 'witness')) witnesses.push(defect.witness);
+    const missing = witnesses.filter((witness) => !result.cases.some((name) => `${result.name}: ${name}` === witness));
+    if (missing.length) {
       counts.missed += 1;
-      return `MISSED (the named witness did not reject on both runs: ${defect.witness})`;
+      return `MISSED (the named witnesses did not reject on both runs: ${missing.join(', ')})`;
     }
     counts.caught += 1;
     if (records) {
@@ -361,7 +364,11 @@ function readDefects(file) {
     const fields = defect !== null && typeof defect === 'object' ? defect : {};
     const strings = ['name', 'file', 'find', 'replace'].every((key) => typeof fields[key] === 'string');
     const validWitness = !Object.hasOwn(fields, 'witness') || (typeof fields.witness === 'string' && fields.witness.trim() !== '');
-    if (!strings || !validWitness || fields.name === '' || fields.find === '' || fields.file === '' || path.isAbsolute(fields.file)
+    const shared = fields.model_witnesses;
+    const validShared = !Object.hasOwn(fields, 'model_witnesses')
+      || (shared !== null && typeof shared === 'object' && !Array.isArray(shared)
+        && Object.entries(shared).every(([name, witness]) => name.trim() && typeof witness === 'string' && witness.trim()));
+    if (!strings || !validWitness || !validShared || fields.name === '' || fields.find === '' || fields.file === '' || path.isAbsolute(fields.file)
         || fields.file.split(/[\\/]/).includes('..')) {
       throw new Error(`defect ${number} in ${path.basename(file)} is malformed`);
     }
