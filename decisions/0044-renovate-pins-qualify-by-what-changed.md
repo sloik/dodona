@@ -33,14 +33,14 @@ Every focused run retains the trusted documentation and metrics judgments, the r
 | A tool version or lockfile that runs in the project or its checks | Run the builds and checks that consume that dependency, including the supported platforms they cover. For a Node runtime change, run the Node provider, JavaScript conformance, and native checks that invoke Node. Check that the lockfile changes are attributable to the declared bump. |
 | A runner image, a judge or validator dependency, a protected workflow dependency, an unrecognized dependency, a mixed change, or an uncertain classification | Run the full suite. Route changes to protected judging inputs through the existing owner decision process. |
 
-Use the full suite if the current protected base has no completed full result required by policy. Continue full verification on protected main, including both planted-defect suites. When a focused PR omits an unaffected suite, report its disposition as out of scope and show the reason. A skipped, cancelled, failed or missing selected check blocks the merge.
+Use the full suite unless every check required by the full profile completed successfully in its expected workflow for the exact protected base. Continue full verification on protected main, including both planted-defect suites. When a focused PR omits an unaffected suite, report its disposition as out of scope and show the reason. A skipped, cancelled, failed or missing selected check blocks the merge.
 
-Preserve the current ruleset until the replacement trusted judgment is installed, demonstrated and accepted by the owner. Its result binds the approved check selection, the completed results and the exact head. Switching the required contexts is a separate owner decision. PR #93 merged under the existing full-check policy. [Ordinary PR qualification](0036-pull-requests-open-ready-and-merge-after-checks-pass.md) · [Decision authority](0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md).
+Preserve the current ruleset until the replacement trusted judgment is installed, demonstrated and accepted by the owner. Its result binds the selected checks and completed results to both the exact base and head. Reassess whenever either revision advances. Switching the required contexts is a separate owner decision. PR #93 merged under the existing full-check policy. [Ordinary PR qualification](0036-pull-requests-open-ready-and-merge-after-checks-pass.md) · [Decision authority](0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md).
 
 ## What would show this wrong
 
 - A manual or mixed PR qualifies because its title or author string resembles a Renovate update.
-- A changed workflow can approve itself, a changed action pin is accepted from a fork without upstream release provenance, or a stale result clears a new head.
+- A changed workflow can approve itself, a changed action pin is accepted from a fork without upstream release provenance, or a stale result clears a changed base or head.
 - An action update is accepted when an affected platform or setup configuration was omitted, or a selected check failed to complete.
 - A focused run reports a full mutation pass when it ran only the selected smoke and consistency checks.
 - An eligible setup-node update runs both mutation suites despite a fully qualified protected base and completed focused checks.

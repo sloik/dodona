@@ -18,7 +18,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [renovate_preview.py](renovate_preview.py) | Previews the check selection for an exact setup-node pin update with verified Renovate metadata, upstream release evidence and a qualified base |
 | [test_renovate_preview.py](test_renovate_preview.py) | Exercises focused selection and refusal of ambiguous, mixed and unsupported inputs using committed Git fixtures |
 
-The Renovate preview is a local assessment for [decision 0044](../../decisions/0044-renovate-pins-qualify-by-what-changed.md). It uses the pinned YAML reader. The caller supplies exact GitHub PR metadata, an upstream tag mapped to its commit, and whether the same protected base has completed qualification. The preview has no connection to required workflow results or merge permission.
+The Renovate preview is a local assessment for [decision 0044](../../decisions/0044-renovate-pins-qualify-by-what-changed.md). It uses the pinned YAML reader. The caller supplies exact GitHub PR metadata, an `actions/setup-node` publisher tag mapped to its commit, and a qualification receipt containing the exact `base` SHA and `push_evidence_complete` result. The preview returns the exact supported runner labels and check selection. It has no connection to required workflow results or merge permission.
 
 From the repository root, use a Python environment with the pinned reader to run the preview fixtures.
 
