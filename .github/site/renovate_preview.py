@@ -9,6 +9,7 @@ import check_docs  # noqa: E402
 
 
 WORKFLOW = ".github/workflows/checks.yml"
+VERSION_FILE = ".github/site/.nvmrc"
 REPOSITORY = "sloik/dodona"
 RENOVATE = {"id": 29139614, "login": "renovate[bot]", "type": "Bot"}
 PUBLISHER = "actions/setup-node"
@@ -56,12 +57,20 @@ def preview(root: pathlib.Path, base: str, head: str, pr: dict, release: dict, b
         new_step["uses"] = old_step["uses"]
         if after != before:
             return full("The update changes more than the one setup-node step in repository checks.")
-        node_version = old_step["with"]["node-version"]
+        options = old_step["with"]
+        if set(options) == {"node-version-file", "package-manager-cache"} and options["node-version-file"] == VERSION_FILE:
+            record = check_docs.git(root, "ls-tree", base, "--", VERSION_FILE)
+            if not record.startswith(b"100644 blob "):
+                return full("The fixture version must be a regular file in the exact protected base.")
+            node_version = check_docs.git(root, "show", f"{base}:{VERSION_FILE}").decode().removesuffix("\n")
+        elif set(options) == {"node-version", "package-manager-cache"}:
+            node_version = options["node-version"]
+        else:
+            return full("The setup-node version input is outside the supported profile.")
         matrix = old_job["strategy"]["matrix"]
         rows = matrix["include"]
         runners = {row["system"]: row["os"] for row in rows}
-        if (old_step.keys() != {"uses", "with"} or old_step["with"].keys() != {"node-version", "package-manager-cache"}
-                or old_step["with"]["package-manager-cache"] is not False
+        if (old_step.keys() != {"uses", "with"} or options["package-manager-cache"] is not False
                 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", node_version)
                 or old_job["runs-on"] != "${{ matrix.os }}" or set(matrix) != {"include"}
                 or len(rows) != len(RUNNER_PREFIX) or runners.keys() != RUNNER_PREFIX.keys()

@@ -84,6 +84,18 @@ class RenovatePreviewTests(unittest.TestCase):
         result = self.judge(self.updated.replace("\n", "\r\n"))
         self.assertEqual(result["profile"], "focused")
 
+    def test_reads_exact_version_from_the_fixture_file(self):
+        version_file = self.root / ".github/site/.nvmrc"
+        version_file.parent.mkdir()
+        version_file.write_text("24.23.0\n", encoding="utf-8", newline="")
+        old = "node-version: '24.23.0'"
+        new = "node-version-file: .github/site/.nvmrc"
+        self.workflow.write_text(WORKFLOW.replace(old, new), encoding="utf-8", newline="")
+        self.base = self.commit()
+        result = self.judge(self.updated.replace(old, new))
+        self.assertEqual(result["profile"], "focused")
+        self.assertEqual(result["node_version"], "24.23.0")
+
     def test_requires_exact_bot_identity(self):
         self.assertEqual(self.judge(identity=789)["profile"], "full")
 

@@ -118,8 +118,6 @@ jobs:
       # The second kernel: JavaScript, written without sight of the first.
       - name: Second kernel, unit tests
         run: node --test kernel2/test.js
-      - name: Judge the second kernel with the conformance kit
-        run: ${{ matrix.python }} tools/run_kit.py -- node kernel2/dodona-kernel2.js scenario
       - name: Judge the second kernel with the encoding vectors
         run: ${{ matrix.python }} tools/run_vectors.py -- node kernel2/dodona-kernel2.js canonical
       - name: Judge the second kernel with the path vectors
@@ -175,8 +173,12 @@ jobs:
         run: node --test kernel2/test-run.js
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.23.0'
+          node-version-file: .github/site/.nvmrc
           package-manager-cache: false
+      - name: Check the exact Node fixture runtime
+        run: ${{ matrix.python }} .github/site/check_node_runtime.py
+      - name: Judge the second kernel with the conformance kit
+        run: ${{ matrix.python }} tools/run_kit.py -- node kernel2/dodona-kernel2.js scenario
       - name: Qualify the Node test provider
         run: ${{ matrix.python }} providers/node-test/test_provider.py
       - name: Test the local Node executor

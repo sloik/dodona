@@ -2359,6 +2359,32 @@ def gap_node_provider_controls_run() -> None:
             problems.append(f"checks.yml: missing platform test for {command}")
 
 
+def gap_node_fixture_uses_one_exact_version() -> None:
+    """The setup step, installed-version check and documentation use the same site version file."""
+    version_path = ".github/site/.nvmrc"
+    version_file = ROOT / version_path
+    if not version_file.is_file() or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\n", version_file.read_text(encoding="utf-8")):
+        problems.append(f"{version_path}: expected one exact Node version on its own line")
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    setup = workflow.find(f"node-version-file: {version_path}")
+    guard = workflow.find("run: ${{ matrix.python }} .github/site/check_node_runtime.py")
+    kit = workflow.find("tools/run_kit.py -- node kernel2/dodona-kernel2.js scenario")
+    provider = workflow.find("providers/node-test/test_provider.py")
+    if not 0 <= setup < guard < kit < provider or re.search(r"^\s*node-version:", workflow, re.M):
+        problems.append("checks.yml: use the version file and check the installed runtime before Node qualification")
+    guide = (ROOT / ".github/site/README.md").read_text(encoding="utf-8")
+    if "[fixture version](.nvmrc)" not in guide or re.search(r"Node [0-9]+\.[0-9]+\.[0-9]+", guide):
+        problems.append("site README: link the version file instead of repeating an exact Node version")
+
+
+def gap_renovate_shadow_requires_exact_receipts() -> None:
+    """The Renovate preview must reject incomplete, stale or unrelated workflow evidence."""
+    test = ROOT / ".github" / "site" / "test_renovate_shadow.py"
+    result = subprocess.run([sys.executable, str(test)], cwd=ROOT, capture_output=True, text=True)
+    if result.returncode:
+        problems.append("Renovate shadow provenance fixtures failed: " + result.stderr.strip())
+
+
 def gap_site_executor_keeps_system_root() -> None:
     """The local executor's child environment keeps the Windows runtime root."""
     tests = ROOT / ".github" / "site" / "test_local_executor.py"
@@ -2610,7 +2636,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_modelled_case_has_a_scenario, gap_tree_depth_plants_are_registered,
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_site_executor_keeps_system_root,
+              gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_node_fixture_uses_one_exact_version, gap_renovate_shadow_requires_exact_receipts,
+              gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,

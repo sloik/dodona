@@ -1,0 +1,151 @@
+"""Report a proposed Renovate qualification from protected workflow evidence.
+
+    python .github/site/renovate_shadow.py PR BASE HEAD
+"""
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+from urllib.parse import urlencode
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from renovate_preview import PIN, PUBLISHER, RENOVATE, REPOSITORY, SHA, check_docs, preview  # noqa: E402
+
+
+ROOT = Path(__file__).resolve().parents[2]
+ACTIONS = 15368
+WORKFLOWS = {
+    "checks.yml": (421438978, (
+        "checks (macos)", "checks (linux)", "checks (windows)",
+        "planted defects (first kernel)", "planted defects (second kernel)",
+    )),
+    "lint.yml": (426770049, ("lint",)),
+    "docs.yml": (425852254, ("documents follow code (judged by main)",)),
+    "metrics.yml": (425853186, ("metrics only go up (judged by main)",)),
+    "metrics-self-test.yml": (424635110, (
+        "self-test (macos-26, python3)", "self-test (ubuntu-26.04, python3)",
+        "self-test (windows-2025, python)",
+    )),
+}
+
+
+def api(repository, path, **parameters):
+    query = "?" + urlencode(parameters) if parameters else ""
+    return json.loads(subprocess.check_output(
+        ["gh", "api", "--hostname", "github.com", f"repos/{repository}/{path}{query}"],
+        text=True, timeout=30,
+    ))
+
+
+def complete(payload, collection):
+    rows = payload[collection]
+    if len(rows) != payload["total_count"]:
+        raise ValueError(f"Incomplete {collection} inventory")
+    return rows
+
+
+def succeeded(row):
+    return (row.get("status"), row.get("conclusion")) == ("completed", "success")
+
+
+def workflow_passed(base, filename, workflow_id, names, contexts):
+    runs = complete(api(REPOSITORY, f"actions/workflows/{workflow_id}/runs", event="push", branch="main",
+                        head_sha=base, per_page=100), "workflow_runs")
+    if not runs:
+        return False
+    run = max(runs, key=lambda row: row["id"])
+    observed = tuple(run[key] for key in ("workflow_id", "path", "event", "head_branch", "head_sha"))
+    if observed != (workflow_id, ".github/workflows/" + filename, "push", "main", base) or not succeeded(run):
+        return False
+    jobs = complete(api(REPOSITORY, f"actions/runs/{run['id']}/jobs", filter="latest", per_page=100), "jobs")
+    for name in names:
+        matches = [job for job in jobs if job["name"] == name]
+        if len(matches) != 1:
+            return False
+        job, = matches
+        check = contexts.get(job["id"], {})
+        if (job["head_sha"], job["run_id"]) != (base, run["id"]) or not succeeded(job):
+            return False
+        source = (check.get("name"), check.get("head_sha"), check.get("app", {}).get("id"),
+                  check.get("check_suite", {}).get("id"))
+        if source != (name, base, ACTIONS, run["check_suite_id"]) or not succeeded(check):
+            return False
+    return True
+
+
+def base_receipt(base):
+    checks = complete(api(REPOSITORY, f"commits/{base}/check-runs", filter="all", per_page=100), "check_runs")
+    contexts = {row["id"]: row for row in checks}
+    workflows = {file: workflow_passed(base, file, workflow, names, contexts)
+                 for file, (workflow, names) in WORKFLOWS.items()}
+    return {"base": base, "push_evidence_complete": all(workflows.values()), "workflows": workflows}
+
+
+def publisher_release(tag):
+    ref = api(PUBLISHER, f"git/ref/tags/{tag}")
+    target = ref["object"]
+    if target["type"] == "tag" and SHA.fullmatch(target["sha"]):
+        target = api(PUBLISHER, f"git/tags/{target['sha']}")["object"]
+    if ref["ref"] != "refs/tags/" + tag or target["type"] != "commit" or not SHA.fullmatch(target["sha"]):
+        raise ValueError("Publisher tag does not identify an exact commit")
+    return {"repository": PUBLISHER, "tag": tag, "commit": target["sha"]}
+
+
+def current_main():
+    return api(REPOSITORY, "branches/main")["commit"]["sha"]
+
+
+def matches_pr(pr, base, head):
+    return (pr["state"] == "open" and pr["base"]["ref"] == "main"
+            and pr["base"]["sha"] == base and pr["head"]["sha"] == head
+            and all(pr[side]["repo"]["full_name"] == REPOSITORY for side in ("head", "base"))
+            and all(pr["user"].get(key) == value for key, value in RENOVATE.items()))
+
+
+def shadow(root, number, base, head):
+    def full(reason):
+        return {"pr": number, "base": base, "head": head, "profile": "full", "reason": reason}
+
+    if number < 1 or not (SHA.fullmatch(base) and SHA.fullmatch(head)):
+        return full("Expected a pull request number and two exact revisions.")
+    pull = f"pulls/{number}"
+    if not matches_pr(pr := api(REPOSITORY, pull), base, head):
+        return full("The current pull request does not match the exact Renovate event.")
+    if current_main() != base or check_docs.git(root, "rev-parse", "HEAD").decode().strip() != base:
+        return full("The exact checked-out base is no longer protected main.")
+    check_docs.git(root, "fetch", "--no-tags", "--no-recurse-submodules", f"https://github.com/{REPOSITORY}.git",
+                   f"+refs/pull/{number}/head:refs/remotes/renovate-shadow/{number}")
+    if check_docs.git(root, "rev-parse", f"refs/remotes/renovate-shadow/{number}").decode().strip() != head:
+        return full("The pull request head advanced during the read.")
+    patch = check_docs.git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0",
+                           "--no-color", base, head).decode().replace("\r\n", "\n")
+    pins = PIN.findall(patch)
+    if len(pins) != 1:
+        return full("The exact diff does not contain one recognized setup-node pin.")
+    _, tag = pins[0]
+    release = publisher_release(tag)
+    receipt = base_receipt(base)
+    result = preview(root, base, head, pr, release, receipt)
+    if current_main() != base or not matches_pr(api(REPOSITORY, pull), base, head):
+        return full("The base or pull request advanced during check selection.")
+    return {"pr": number, **result, "base_workflows": receipt["workflows"]}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pr", type=int)
+    parser.add_argument("base")
+    parser.add_argument("head")
+    args = parser.parse_args()
+    try:
+        report = shadow(ROOT, args.pr, args.base, args.head)
+    except (OSError, subprocess.SubprocessError, check_docs.CannotRun, KeyError, TypeError, ValueError):
+        report = {"pr": args.pr, "base": args.base, "head": args.head, "profile": "full",
+                  "reason": "Exact GitHub, Git or release evidence was missing or unreadable."}
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
