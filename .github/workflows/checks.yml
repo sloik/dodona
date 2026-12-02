@@ -24,36 +24,32 @@ jobs:
         include:
           - os: macos-26
             system: macos
+            part: full
             python: python3
             rust_kernel: kernel/target/release/dodona-kernel
             output_reader: kernel/target/output-reader/debug/dodona-output-reader
           - os: ubuntu-26.04
             system: linux
+            part: full
             python: python3
             rust_kernel: kernel/target/release/dodona-kernel
             output_reader: kernel/target/output-reader/debug/dodona-output-reader
-          # The file's own name: a case started in the project's folder turns the command's paths absolute only if
-          # they name a file, and on Windows the built file ends in .exe.
-          - os: windows-2025
-            system: windows
-            python: python
-            rust_kernel: kernel/target/release/dodona-kernel.exe
-            output_reader: kernel/target/output-reader/debug/dodona-output-reader.exe
     runs-on: ${{ matrix.os }}
-    # The run itself takes seconds. The allowance is for waiting on a hosted
-    # machine, which for macOS can be long.
     timeout-minutes: 30
-    steps:
+    steps: &platform_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Run repository checks
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/check_repo.py
       # A step of its own, before anything is built: tools/check_repo.py only reads that it is here, because it
       # also runs where Node is not installed. Fakes every process the planted-defect runner would start (issue 41).
       - name: Test the second kernel's planted-defect runner
+        if: ${{ matrix.part != 'project' }}
         run: node --test kernel2/test-plant.js
       - name: Plant a fault for every document check, and judge a throwaway repository through git
+        if: ${{ matrix.part != 'project' }}
         shell: bash
         run: |
           # Outside the checkout: files inside it would be files the documents must account for.
@@ -70,12 +66,16 @@ jobs:
           .venv-examples/bin/python tools/check_examples.py
           .venv-examples/bin/python tools/policy_input.py --self-test
       - name: Test this site's batch executor for a kernel's run, against a fake queue
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} .github/site/test_kernel_executor.py
       - name: Judge the reference host with the misbehaving provider
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_provider_cases.py -- ${{ matrix.python }} tools/provider_host.py
       - name: Judge the stage-0 host with a checker that breaks one rule at a time
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_check_cases.py -- ${{ matrix.python }} tools/host.py check
       - name: The intents provider answers what the stage-0 helper reads (decision 0034)
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/check_intents_provider.py
       - name: Build the seed kernel
         id: build_seed
@@ -83,20 +83,28 @@ jobs:
       - name: Check held directory output reads
         run: cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader
       - name: Judge the reference status command with the project cases (decision 0034)
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_status_cases.py --kernel kernel/target/release/dodona-kernel -- ${{ matrix.python }} tools/project_status.py --kernel kernel/target/release/dodona-kernel
       - name: Kernel unit tests
+        if: ${{ matrix.part != 'project' }}
         run: cargo test --locked --manifest-path kernel/Cargo.toml
       - name: Judge the kernel with the conformance kit
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_kit.py -- kernel/target/release/dodona-kernel scenario
       - name: Judge the kernel with the encoding vectors
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_vectors.py -- kernel/target/release/dodona-kernel canonical
       - name: Judge the kernel with the path vectors
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_path_vectors.py -- kernel/target/release/dodona-kernel path path-set
       - name: Judge the kernel with the core-key vectors
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_key_vectors.py -- kernel/target/release/dodona-kernel key
       - name: Judge the kernel's ledger, with damage at every byte and two writers at once
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_ledger_cases.py -- kernel/target/release/dodona-kernel
       - name: Check the kernel against values the reference signer makes now
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_attest_check.py -- kernel/target/release/dodona-kernel scenario
       - name: Status of this project from an empty ledger, and the confirmation command refusing without a terminal
         if: matrix.os == 'ubuntu-26.04'
@@ -106,47 +114,64 @@ jobs:
           set +e; python3 tools/confirm.py --intent 0002 --kernel kernel/target/release/dodona-kernel < /dev/null; code=$?; set -e
           test "$code" = 2
       - name: Judge how strictly the kernel reads its input
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_input_cases.py -- kernel/target/release/dodona-kernel
       - name: Run the reference harness on a real checker and have the kernel grade what it signs
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_harness_check.py -- kernel/target/release/dodona-kernel scenario
       - name: Judge the kernel as the host of a provider session (decision 0033)
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_provider_cases.py -- kernel/target/release/dodona-kernel session
       - name: Judge the kernel as the host of a check, against the misbehaving checker (decision 0033)
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_check_cases.py -- kernel/target/release/dodona-kernel check
       - name: Compare the kernel's path check with the reference on random paths
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/path_differential.py -- kernel/target/release/dodona-kernel
       # The second kernel: JavaScript, written without sight of the first.
       - name: Second kernel, unit tests
+        if: ${{ matrix.part != 'project' }}
         run: node --test kernel2/test.js
       - name: Judge the second kernel with the conformance kit
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_kit.py -- node kernel2/dodona-kernel2.js scenario
       - name: Judge the second kernel with the encoding vectors
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_vectors.py -- node kernel2/dodona-kernel2.js canonical
       - name: Judge the second kernel with the path vectors
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_path_vectors.py -- node kernel2/dodona-kernel2.js path path-set
       - name: Judge the second kernel with the core-key vectors
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_key_vectors.py -- node kernel2/dodona-kernel2.js key
       - name: Judge the second kernel's ledger
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_ledger_cases.py -- node kernel2/dodona-kernel2.js
       - name: Check the second kernel against values the reference signer makes now
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_attest_check.py -- node kernel2/dodona-kernel2.js scenario
       - name: Judge how strictly the second kernel reads its input
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_input_cases.py -- node kernel2/dodona-kernel2.js
       - name: Run the reference harness and have the second kernel grade what it signs
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_harness_check.py -- node kernel2/dodona-kernel2.js scenario
       - name: Judge the second kernel as the host of a provider session (decision 0033)
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_provider_cases.py -- node kernel2/dodona-kernel2.js session
       - name: Judge the second kernel as the host of a check, against the misbehaving checker (decision 0033)
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_check_cases.py -- node kernel2/dodona-kernel2.js check
       - name: Compare the two kernels on inputs the kit does not contain
+        if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/kernel_differential.py --rounds 8 --a kernel/target/release/dodona-kernel --b node kernel2/dodona-kernel2.js
       # Each kernel's own status command, its report recomputed by the other kernel's scenario command. They run
       # even if an earlier judge failed, so one failure does not hide another, but never without the built kernel.
       - name: Judge the first kernel's status command with the project cases (decision 0034)
-        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}
         run: ${{ matrix.python }} tools/run_status_cases.py --jobs 2 --kernel node kernel2/dodona-kernel2.js -- ${{ matrix.rust_kernel }} status
       - name: Judge the second kernel's status command with the project cases (decision 0034)
-        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}
         run: ${{ matrix.python }} tools/run_status_cases.py --jobs 2 --kernel ${{ matrix.rust_kernel }} -- node kernel2/dodona-kernel2.js status
       - name: Validate the first kernel's native status schema
         if: ${{ !cancelled() && matrix.os == 'ubuntu-26.04' && steps.build_seed.outcome == 'success' }}
@@ -157,13 +182,13 @@ jobs:
       # The reference run and status commands, both driving the first kernel, judged with the run cases; each
       # report is recomputed by the second kernel, so the kernel that ran the project does not grade it.
       - name: Judge the reference run command with the run cases (decision 0034)
-        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}
         run: ${{ matrix.python }} tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --jobs 2 --kernel node kernel2/dodona-kernel2.js --status "${{ matrix.python }} tools/project_status.py --kernel ${{ matrix.rust_kernel }}" -- ${{ matrix.python }} tools/project_run.py --kernel ${{ matrix.rust_kernel }}
       - name: Judge the first kernel's run command with the project cases
-        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}
         run: ${{ matrix.python }} tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --jobs 2 --kernel node kernel2/dodona-kernel2.js --status "${{ matrix.rust_kernel }} status" -- ${{ matrix.rust_kernel }} run
       - name: Judge the second kernel's run command with the project cases
-        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}
         run: ${{ matrix.python }} tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --jobs 2 --kernel ${{ matrix.rust_kernel }} --status "node kernel2/dodona-kernel2.js status" -- node kernel2/dodona-kernel2.js run
       - name: Validate the first kernel's newly written evidence
         if: ${{ !cancelled() && matrix.os == 'ubuntu-26.04' && steps.build_seed.outcome == 'success' }}
@@ -172,17 +197,56 @@ jobs:
         if: ${{ !cancelled() && matrix.os == 'ubuntu-26.04' && steps.build_seed.outcome == 'success' }}
         run: .venv-examples/bin/python tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --record-schema-check --jobs 2 --kernel ${{ matrix.rust_kernel }} --status "node kernel2/dodona-kernel2.js status" -- node kernel2/dodona-kernel2.js run
       - name: Check the second kernel's run module
+        if: ${{ matrix.part != 'kernel' }}
         run: node --test kernel2/test-run.js
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ matrix.part != 'kernel' }}
         with:
           node-version: '24.23.0'
           package-manager-cache: false
       - name: Qualify the Node test provider
+        if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} providers/node-test/test_provider.py
       - name: Test the local Node executor
+        if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} .github/site/test_local_executor.py
       - name: Judge a Node project's run and ledger with both kernels
+        if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} .github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}
+
+  windows_parts:
+    name: Windows qualification (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            system: windows
+            part: kernel
+            python: python
+            rust_kernel: kernel/target/release/dodona-kernel.exe
+            output_reader: kernel/target/output-reader/debug/dodona-output-reader.exe
+          - os: windows-2025
+            system: windows
+            part: project
+            python: python
+            rust_kernel: kernel/target/release/dodona-kernel.exe
+            output_reader: kernel/target/output-reader/debug/dodona-output-reader.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps: *platform_steps
+
+  windows-check:
+    name: checks (windows)
+    needs: windows_parts
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require both Windows components to finish successfully
+        env:
+          WINDOWS_RESULT: ${{ needs.windows_parts.result }}
+        run: test "$WINDOWS_RESULT" = success
 
   # Every shard checks the unchanged kernel and plants a disjoint part of the
   # manifest. The matrix supplies the ordinal and total to keep the partition full.
