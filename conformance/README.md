@@ -427,6 +427,10 @@ For a declared directory, the report's retained tree must match its complete [di
 
 The validation mutants exercise withheld refusals through an observable wrong answer. They can drop invalid entries, omit a required report step, wrongly pass an invalid argument or exceed a provider deadline while still giving the judge time to receive an answer. The unchanged baseline still runs the full judge. A defect with a named witness must reject in that exact case on both passes through the judge.
 
+Hosted shard receipts keep each defect name and its complete witness names in
+JSON records followed by the shard completion footer. Each aggregate reads
+one receipt from each expected artifact in the runner's temporary directory.
+
 ## Rules for the kit
 
 - A scenario is added before the behaviour it tests, and is committed before any kernel that will be judged by it.

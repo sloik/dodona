@@ -1913,33 +1913,43 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         root = pathlib.Path(temporary)
         manifest = root / "defects.json"
-        witness = "evidence/witness"
         for kernel in ("rust", "javascript"):
+            witness = "evidence/witness, with a comma"
             declared = witness if kernel == "rust" else "run_kit: " + witness
             manifest.write_text(json.dumps({"defects": [{"name": "first", "witness": declared}, {"name": "second"}]}),
                                 encoding="utf-8")
-            caught = (f"caught   first: rejected by {witness}" if kernel == "rust"
-                      else f"caught (run_kit: {witness})   first")
-            other = ("caught   second: rejected by other" if kernel == "rust"
-                     else "caught (run_kit: other)   second")
+            downloads = root / kernel
+            for index in range(2):
+                (downloads / f"plant-{kernel}-{index}").mkdir(parents=True)
+            first = downloads / f"plant-{kernel}-0/shard-0.log"
+            second = downloads / f"plant-{kernel}-1/shard-1.log"
+            caught = json.dumps({"defect": "first", "witnesses": [declared]})
+            other = json.dumps({"defect": "second", "witnesses": ["other"]})
             footer = {"defects": 1, "caught": 1, "unfinished": 0, "all_caught": False, "shard_count": 2,
                       "inventory_count": 2, "shard_caught": True}
             if kernel == "javascript":
                 footer.update(finished=True, cleaned_up=True, missed=0, stale=0, broken=0,
                               caught_provisionally=0, caught_without_mismatch=0)
-            for index, row in enumerate((caught, other)):
-                (root / f"shard-{index}.log").write_text(
-                    row + "\n" + json.dumps({**footer, "shard_index": index}) + "\n", encoding="utf-8")
-            if reconcile_shards(manifest, root, kernel, 2) != {"defects": 2, "caught": 2, "all_caught": True}:
+            for index, (path, row) in enumerate(((first, caught), (second, other))):
+                path.write_text(row + "\n" + json.dumps({**footer, "shard_index": index}) + "\n", encoding="utf-8")
+            if reconcile_shards(manifest, downloads, kernel, 2) != {"defects": 2, "caught": 2, "all_caught": True}:
                 problems.append(f"mutation receipts: {kernel} did not count both named results")
-            for bad in (other, "", caught.replace(witness, "unrelated"), caught + "\n" + caught):
-                (root / "shard-0.log").write_text(
-                    bad + "\n" + json.dumps({**footer, "shard_index": 0}) + "\n", encoding="utf-8")
+            original = first.read_bytes()
+            for bad in (other, "", caught.replace(witness, "unrelated"), caught + "\n" + caught,
+                        caught.replace(witness, witness + ", not the declared case"), caught + "\nMISSED   first"):
+                first.write_text(bad + "\n" + json.dumps({**footer, "shard_index": 0}) + "\n", encoding="utf-8")
                 try:
-                    reconcile_shards(manifest, root, kernel, 2)
+                    reconcile_shards(manifest, downloads, kernel, 2)
                 except ValueError:
                     continue
                 problems.append(f"mutation receipts: {kernel} accepted a missing, foreign, or duplicate witness")
+            first.unlink()
+            (downloads / first.name).write_bytes(original)
+            try:
+                reconcile_shards(manifest, downloads, kernel, 2)
+            except ValueError:
+                continue
+            problems.append(f"mutation receipts: {kernel} credited a log outside its artifact")
 
 
 def gap_ledger_judge_keeps_held_lock_result() -> None:
@@ -2890,6 +2900,24 @@ class KitSupervisorTests(unittest.TestCase):
         self.assertEqual(remaining, ["unrelated"])
         self.assertEqual([json.loads(line) for line in lines],
                          [{"defects": 1, "caught": 1, "unfinished": 0, "all_caught": True}])
+
+    def test_rust_shard_retains_the_exact_witness_name(self):
+        witness = "a case, with a comma"
+        defect = {"name": "first", "file": "rule.rs", "find": "true", "replace": "false", "witness": witness}
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            kernel = root / "kernel"
+            kernel.mkdir()
+            (kernel / "rule.rs").write_text("true", encoding="utf-8")
+            (kernel / "defects.json").write_text(json.dumps({"defects": [defect]}), encoding="utf-8")
+            receipt = root / "shard-0.log"
+            with patch.object(kit_adequacy, "ROOT", root), contextlib.redirect_stdout(io.StringIO()), \
+                    patch.object(kit_adequacy, "passes_kit", side_effect=[(True, []), (False, [witness])]):
+                code = kit_adequacy.main(["--shard", "0", "1", "--witness-log", str(receipt)])
+            self.assertEqual(code, 0)
+            kit_adequacy.reconcile_shard(receipt, [defect], "rust", 0, 1)
+            record, _ = [json.loads(line) for line in receipt.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(record, {"defect": "first", "witnesses": [witness]})
 
     def test_contradictory_exit_withholds_worker_success(self):
         status, lines, remaining = self.supervise("contradictory")
