@@ -105,6 +105,23 @@ function obligationStatus(records) {
   return { status: 'conflict' };
 }
 
+function validUnsupportedReason(reason) {
+  return typeof reason === 'string' && /^[a-z]/.test(reason) && !/[^a-z0-9-]/.test(reason);
+}
+
+// Scheduling notes explain a missing verdict. The writer must be the one scheduling this invocation.
+function currentUnsupportedReason(ledger, name, preimage, self) {
+  const key = identityOf(preimage);
+  const last = ledger.findLast(({ kind, body }) => kind === 'unsupported'
+    && isObject(body) && Object.keys(body).length === 6
+    && validUnsupportedReason(body.reason)
+    && typeof body.writer === 'string' && body.writer === self.writer
+    && typeof body.platform === 'string' && body.platform === self.platform
+    && body.obligation === name && body.core_key === key
+    && isObject(body.preimage) && !isRejected(body));
+  return last?.body.reason;
+}
+
 // The level an obligation shows: the strongest of its counting records if it passed, otherwise none.
 function obligationLevel(status, records) {
   return status === 'passed' ? strongestOf(records.map(statedLevel)) : 'none';
@@ -253,6 +270,10 @@ function report(state, ledger) {
   for (const [name, details] of Object.entries(state.obligations)) {
     const records = countingRecords(name, details.preimage, usable, state);
     const judged = obligationStatus(records);
+    if (judged.status === 'unknown') {
+      const reason = currentUnsupportedReason(ledger, name, details.preimage, state.self);
+      if (reason !== undefined) Object.assign(judged, { reason: 'unsupported', unsupported_reason: reason });
+    }
     put(obligations, name, judged);
     put(levels, name, obligationLevel(judged.status, records));
   }
@@ -310,4 +331,4 @@ function runScenario(scenario) {
   });
 }
 
-module.exports = { baselineOf, pairingTarget, levelFor, report, runScenario };
+module.exports = { baselineOf, pairingTarget, levelFor, report, runScenario, validUnsupportedReason };

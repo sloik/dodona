@@ -41,6 +41,15 @@ def main() -> int:
     with open(sys.argv[2], "a", encoding="utf-8") as record:
         record.write(json.dumps(asked, ensure_ascii=False) + "\n")
     mode = script.get("mode", "")
+    if "recover_after_batches" in script:
+        with open(sys.argv[2], encoding="utf-8") as record:
+            batch = sum(1 for _ in record)
+        if batch > script["recover_after_batches"]:
+            mode = ""
+        if batch == 1 and "change_after_first_batch" in script:
+            change = script["change_after_first_batch"]
+            with open(change["path"], "w", encoding="utf-8") as target:
+                target.write(change["text"])
     reports = []
     for item in asked["runs"]:
         run = item["run"]

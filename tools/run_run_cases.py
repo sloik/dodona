@@ -23,6 +23,7 @@ With --record-schema-check, evidence newly appended to the ledger also has to ma
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import concurrent.futures
 import json
@@ -45,7 +46,7 @@ REFERENCE = [sys.executable, str(ROOT / "tools" / "project_run.py")]
 REFERENCE_STATUS = [sys.executable, str(ROOT / "tools" / "project_status.py")]
 TIMEOUT = 300
 COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "policy_not_applied", "project_doubts", "counts")
-COUNT_KEYS = ("obligations", "reused", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "not_checkable")
+COUNT_KEYS = ("obligations", "reused", "known_unsupported", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "not_checkable")
 
 
 def large_directory_report(root: pathlib.Path, count: int) -> dict:
@@ -165,6 +166,12 @@ def provider_records(aux: pathlib.Path) -> list[dict]:
     return found
 
 
+def check_starts(aux: pathlib.Path) -> Counter:
+    return Counter(message["body"]["obligation"]["name"] for message in provider_records(aux)
+                   if message.get("capability") == "obligation.check" and message.get("body", {}).get("op") == "start")
+
+
+
 def run_case(command: list[str], status: list[str], case: dict, site: dict, role: str,
              capture_evidence: bool = False, *, output_reader: pathlib.Path | None = None) -> dict:
     capture_evidence = capture_evidence or "run_receipts" in case["expect"]
@@ -175,8 +182,14 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
             prior = ledger_entries(root, ledger_rel) if capture_evidence else None
             before = tree_digest(root)
             first = rsc.answer(command, stdin, role, timeout=TIMEOUT)
+            written_kinds = None
+            if "written_kinds" in case["expect"]:
+                first_entries = ledger_entries(root, ledger_rel)
+                if first_entries is not None:
+                    written_kinds = [entry["kind"] for entry in first_entries]
             appended = evidence_appended(prior, ledger_entries(root, ledger_rel)) if capture_evidence else None
             after_first = tree_digest(root)
+            first_recorded = recorded(root, ledger_rel) if "recorded_first" in case["expect"] else None
             changed_files = after_first != before
             locks_left = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.lock"))
             sent = batches(aux)
@@ -191,17 +204,49 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
                 except (FileNotFoundError, IsADirectoryError, ValueError):
                     transcript = "unreadable"
             after = again = None
+            recovery = {}
+            retry = case["expect"].get("retry")
+            restart = case["expect"].get("restart_unsupported")
             if "refused" not in first and "refused" not in case["expect"]:
                 after = rsc.answer(status, status_input, f"{role}'s status command", timeout=TIMEOUT)
                 second = json.loads(stdin)
                 second.pop("transcript", None)  # a transcript is written once, to a new file
-                again = rsc.answer(command, json.dumps(second, ensure_ascii=False).encode("utf-8"),
-                                   f"{role}'s second run", timeout=TIMEOUT)
+                if retry is not None:
+                    recovery["recorded_before_retry"] = recorded(root, ledger_rel)
+                    before_retry = ledger_entries(root, ledger_rel)
+                    script = aux / "executor.json"
+                    executor = json.loads(script.read_text(encoding="utf-8"))
+                    executor.pop("mode")
+                    script.write_text(json.dumps(executor), encoding="utf-8")
+                same_input = json.dumps(second, ensure_ascii=False).encode("utf-8")
+                if restart is not None:
+                    before_restart = ledger_entries(root, ledger_rel)
+                    starts_before_restart = check_starts(aux)
+                again = rsc.answer(command, same_input, f"{role}'s second run", timeout=TIMEOUT)
+                if retry is not None:
+                    recovery["recorded_after_retry"] = recorded(root, ledger_rel)
+                    recovery["recovered_evidence"] = evidence_appended(before_retry, ledger_entries(root, ledger_rel))
+                    recovery["after_retry"] = rsc.answer(status, status_input, f"{role}'s recovered status", timeout=TIMEOUT)
             sent_again = batches(aux)[len(sent):]
+            if restart is not None and again is not None:
+                after_restart = ledger_entries(root, ledger_rel)
+                starts_after_restart = check_starts(aux)
+                (root / restart["input"]).write_text(restart["content"], encoding="utf-8")
+                edited = rsc.answer(command, same_input, f"{role}'s run after an edit", timeout=TIMEOUT)
+                recovery.update(
+                    restarted_checks=starts_after_restart - starts_before_restart,
+                    restart_kept_ledger=before_restart == after_restart,
+                    edited_run=edited,
+                    edited_checks=check_starts(aux) - starts_after_restart,
+                    edited_batches=batches(aux)[len(sent) + len(sent_again):],
+                    edited_ledger=ledger_entries(root, ledger_rel),
+                )
             result = {
                 "first": first, "sent": sent, "after": after, "again": again,
-                "sent_again": sent_again, "recorded": recorded(root, ledger_rel), "asked": rsc.requests(aux),
+                "sent_again": sent_again, "recorded": recovery.get("recorded_before_retry", recorded(root, ledger_rel)),
+                "asked": rsc.requests(aux), **recovery,
                 "transcript": transcript, "provider_records": records_first, "changed_files": changed_files,
+                "first_recorded": first_recorded, "written_kinds": written_kinds,
                 "after_first": after_first, "locks_left": locks_left,
                 "described": described_first,
                 "ledger_bytes": (root / ledger_rel).read_bytes() if (root / ledger_rel).exists() else b"",
@@ -230,7 +275,7 @@ def described_problems(got: dict) -> list[str]:
     return []
 
 
-def run_key_problems(got: dict) -> list[str]:
+def run_key_problems(got: dict, *, allow_retries: bool = False) -> list[str]:
     """Each run in a batch must carry the number and run key the host checks give it, recomputed here from the start
     request its provider received and the description the executor was sent."""
     starts = {}
@@ -239,6 +284,7 @@ def run_key_problems(got: dict) -> list[str]:
         if m.get("type") == "request" and m.get("capability") == "obligation.check" and isinstance(body, dict) and body.get("op") == "start":
             starts[body["obligation"]["name"]] = canonical.identity({"obligation": body["obligation"], "inputs": body["inputs"]})
     numbers: dict = {}
+    observed = set()
     for batch in got["sent"]:
         for item in batch.get("runs", []):
             run = item.get("run", {})
@@ -246,6 +292,10 @@ def run_key_problems(got: dict) -> list[str]:
                      if item.get("run_key") == canonical.identity({"check": check, "run": item.get("number"), "description": canonical.identity(run)})]
             if len(owner) != 1:
                 return [f"a run sent to the executor carries a run key no check gives it (run {item.get('number')})"]
+            key = item["run_key"]
+            if allow_retries and key in observed:
+                continue
+            observed.add(key)
             numbers[owner[0]] = numbers.get(owner[0], 0) + 1
             if item.get("number") != numbers[owner[0]]:
                 return [f"run {item.get('number')} of {owner[0]} is numbered out of order"]
@@ -305,13 +355,93 @@ def run_receipt_problems(got: dict, counts: dict) -> list[str]:
     return []
 
 
+def recovery_problems(expect: dict, got: dict, obligations: int) -> list[str]:
+    """The repaired executor should give new evidence only for the runs that had no result."""
+    problems = []
+    inputs = {tuple(paths) for paths in expect["inputs"]}
+    sent = [run for batch in got["sent"] for run in batch["runs"]]
+    pending = [run for run in sent if tuple(item["path"] for item in run["run"]["inputs"]) in inputs]
+    retried = [run for batch in got["sent_again"] for run in batch["runs"]]
+    count = len(inputs)
+    if len(pending) != count or not same(retried, pending):
+        problems.append("recovery did not send exactly the original missing run descriptions and keys")
+    expected = dict.fromkeys(COUNT_KEYS, 0)
+    expected.update(obligations=obligations, reused=obligations - count, checked=count, passed=count)
+    again = got["again"]
+    if not isinstance(again, dict) or not same(again.get("counts"), expected):
+        return problems + ["recovery did not pass every missing check and reuse each completed result"]
+    after = {key: value for key, value in again.items() if key != "counts"}
+    if not same(after, got["after_retry"]):
+        problems.append("recovered status differs from the second run")
+    if not same(expect["recorded"], got["recorded_after_retry"]):
+        problems.append("the recovered ledger does not record exactly the expected verdicts")
+    prior = got.get("recorded_before_retry", {})
+    evidence = got["recovered_evidence"]
+    new = {item["obligation"]: item["verdict"] for item in evidence}
+    wanted = {name: verdict for name, verdict in expect["recorded"].items() if name not in prior}
+    keys = [receipt["key"] for item in evidence for receipt in item.get("runs", [])]
+    if (len(evidence) != count or new != wanted
+            or sorted(keys) != sorted(run["run_key"] for run in pending)):
+        problems.append("recovery did not append one receipt for each original missing run")
+    return problems
+
+
+def automatic_retry_problems(expected: list, got: dict) -> list[str]:
+    """The repeated dispatches and repeated provider starts must name exactly the expected inputs."""
+    inputs = Counter(tuple(paths) for paths in expected)
+    seen = set()
+    retried = Counter()
+    for batch in got["sent"]:
+        for run in batch["runs"]:
+            key = run["run_key"]
+            if key in seen:
+                retried[tuple(ref["path"] for ref in run["run"]["inputs"])] += 1
+            seen.add(key)
+    starts = Counter()
+    for message in got["provider_records"]:
+        body = message.get("body")
+        if (message.get("type") == "request" and message.get("capability") == "obligation.check"
+                and isinstance(body, dict) and body.get("op") == "start"):
+            starts[tuple(ref["path"] for ref in body["inputs"])] += 1
+    repeated_starts = Counter({paths: count - 1 for paths, count in starts.items() if count > 1})
+    if retried != inputs or repeated_starts != inputs:
+        return ["automatic retries did not dispatch exactly the original missing runs and leave terminal checks alone"]
+    return []
+
+
+def unsupported_restart_problems(expect: dict, got: dict) -> list[str]:
+    """The same key needs no second start. The edit creates one new key and one new record."""
+    problems = []
+    again = (got["again"] or {}).get("counts", {})
+    if (got.get("restarted_checks") or got["sent_again"] or not got.get("restart_kept_ledger")
+            or again.get("known_unsupported") != 1 or again.get("reused") != 1 or again.get("checked") != 0):
+        problems.append("the restart did not skip the known unsupported key with zero new starts or ledger records")
+    name = expect["obligation"]
+    edited = got.get("edited_run", {})
+    old_preimage = got["first"]["judged"]["obligations"][name]["preimage"]
+    new_preimage = edited.get("judged", {}).get("obligations", {}).get(name, {}).get("preimage")
+    new_keys = [entry["body"].get("core_key") for entry in got.get("edited_ledger") or []
+                if entry["kind"] == "unsupported" and entry["body"].get("obligation") == name]
+    edited_counts = edited.get("counts", {})
+    new_runs = [run for batch in got.get("edited_batches", []) for run in batch["runs"]]
+    input_identity = "sha256:" + hashlib.sha256(expect["content"].encode("utf-8")).hexdigest()
+    edited_input = {"path": expect["input"], "identity": input_identity}
+    if (got.get("edited_checks") != {name: 1} or len(new_runs) != 1 or edited_input not in new_runs[0]["run"]["inputs"]
+            or edited_counts.get("known_unsupported") != 0 or edited_counts.get("unsupported") != 1
+            or edited_counts.get("reused") != 1 or new_preimage is None or same(new_preimage, old_preimage)
+            or new_keys != [canonical.identity(old_preimage), canonical.identity(new_preimage)]):
+        problems.append("an input edit did not dispatch the obligation under its new key and write a fresh unsupported record")
+    return problems
+
+
+
 def observations(case: dict, got: dict) -> list[str]:
     """Check what both the candidate and the reference must actually do."""
     expect, first, problems = case["expect"], got["first"], []
     counts = first.get("counts", {})
     if not isinstance(counts, dict) or set(counts) != set(COUNT_KEYS) or not all(type(counts[k]) is int for k in COUNT_KEYS):
         return [f"counts must hold exactly {list(COUNT_KEYS)}, as whole numbers"]
-    if counts["reused"] + counts["checked"] != counts["obligations"] or \
+    if counts["reused"] + counts["known_unsupported"] + counts["checked"] != counts["obligations"] or \
             sum(counts[v] for v in ("passed", "failed", "error", "unavailable", "unsupported", "refused")) != counts["checked"]:
         problems.append(f"the counts do not add up: {counts}")
     if "counts" in expect and not same(counts, dict(counts, **expect["counts"])):
@@ -320,12 +450,19 @@ def observations(case: dict, got: dict) -> list[str]:
         shape = [sorted(r["run"]["inputs"][0]["path"] if r["run"]["inputs"] else "" for r in b["runs"]) for b in got["sent"]]
         if len(got["sent"]) != expect["batches"]:
             problems.append(f"expected {expect['batches']} batches sent to the executor, got {len(got['sent'])} ({shape})")
-    problems += run_key_problems(got)
+    automatic = "automatic_retry_inputs" in expect
+    problems += run_key_problems(got, allow_retries=automatic)
     problems += described_problems(got)
+    if automatic:
+        problems += automatic_retry_problems(expect["automatic_retry_inputs"], got)
     if "run_receipts" in expect:
         problems += run_receipt_problems(got, expect["run_receipts"])
+    if "recorded_first" in expect and not same(got["first_recorded"], expect["recorded_first"]):
+        problems.append("the first run recorded evidence for an obsolete input")
     if "recorded" in expect and not same(got["recorded"], expect["recorded"]):
         problems.append(f"recorded: expected {expect['recorded']}, got {got['recorded']}")
+    if "written_kinds" in expect and got["written_kinds"] != expect["written_kinds"]:
+        problems.append(f"first ledger kinds: expected {expect['written_kinds']}, got {got['written_kinds']}")
     after = got["after"]
     if not isinstance(after, dict) or "refused" in after:
         problems.append(f"the status command straight after did not report ({after})")
@@ -339,12 +476,16 @@ def observations(case: dict, got: dict) -> list[str]:
             differ = sorted(k for k in set(mine) | set(after) if not same(mine.get(k), after.get(k)))
             problems.append(f"the report differs from what the status command reports straight after, in {differ}")
     again = got["again"]
-    # Run again, it checks exactly what the first run did not record (verdicts other than passed and failed).
-    left = counts["checked"] - counts["passed"] - counts["failed"]
+    # The next invocation reuses verdicts and skips any newly recorded terminal reason.
+    left = counts["checked"] - counts["passed"] - counts["failed"] - int("restart_unsupported" in expect)
     again_counts = again.get("counts") if isinstance(again, dict) else None
     checked = again_counts.get("checked") if isinstance(again_counts, dict) else None
     if type(checked) is not int or checked != left or (left == 0 and got["sent_again"]):
         problems.append(f"run a second time, it checked {checked} obligations, not the {left} left without a recorded verdict")
+    if "retry" in expect:
+        problems += recovery_problems(expect["retry"], got, counts["obligations"])
+    if "restart_unsupported" in expect:
+        problems += unsupported_restart_problems(expect["restart_unsupported"], got)
     if got["locks_left"]:
         problems.append(f"a lock was left behind: {got['locks_left']}")
     if "transcript" in json.dumps(case.get("run_input_edit", [])):
@@ -400,11 +541,12 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
         counts = first.get("counts", {})
         if not evidence and isinstance(counts, dict) and (counts.get("passed", 0) or counts.get("failed", 0)):
             problems.append("the run reports verdicts but there is no appended evidence to validate")
-        for number, body in enumerate(evidence, 1):
-            if not schema_validator.is_valid(body):
-                problems.append(f"appended evidence {number} does not match protocol/project-evidence.schema.json")
-            elif "runs" not in body:
-                problems.append(f"appended evidence {number} has no run receipts")
+        for stage, appended in (("appended", evidence), ("recovered", got.get("recovered_evidence", []))):
+            for number, body in enumerate(appended, 1):
+                if not schema_validator.is_valid(body):
+                    problems.append(f"{stage} evidence {number} does not match protocol/project-evidence.schema.json")
+                elif "runs" not in body:
+                    problems.append(f"{stage} evidence {number} has no run receipts")
     if "refused" in expect:
         if not rsc.refusal(ref["first"]) or ref["first"]["refused"] != expect["refused"] or ref["locks_left"]:
             raise Unfinished(f"the reference did not give the fixture's refusal {expect['refused']} and release its locks")
@@ -443,6 +585,18 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
     return problems
 
 
+def project_cases(spec: dict, *, receipts_only: bool = False) -> list[dict]:
+    originals = {case["name"]: case for case in spec["cases"]}
+    variants = [{**originals[item["from"]], **item["case"]} for item in spec.get("variants", [])]
+    candidates = spec["cases"] + variants
+    names = [case["name"] for case in candidates]
+    if any(not isinstance(name, str) or not name for name in names) or len(set(names)) != len(names):
+        raise ValueError("cases must have distinct nonempty names")
+    selected = {"run_receipts", "automatic_retry_inputs", "written_kinds"}
+    return [case for case in candidates if not receipts_only or selected & case["expect"].keys()]
+
+
+
 def main() -> int:
     # Case names hold characters a Windows console cannot show; they are printed escaped rather than crash the judge.
     if hasattr(sys.stdout, "reconfigure"):
@@ -479,10 +633,8 @@ def main() -> int:
 
             schema_validator = protocol_validator("project-evidence.schema.json")
         spec = json.loads(CASES.read_text(encoding="utf-8"))
-        cases = [case for case in spec["cases"] if not args.run_receipts or "run_receipts" in case["expect"]]
+        cases = project_cases(spec, receipts_only=args.run_receipts)
         names = [case["name"] for case in cases]
-        if any(not isinstance(name, str) or not name for name in names) or len(set(names)) != len(names):
-            raise ValueError("cases must have distinct nonempty names")
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results = list(pool.map(one, cases))
     except Exception as err:

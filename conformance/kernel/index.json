@@ -1,5 +1,5 @@
 {
-  "about": "Which modelled cases have no scenario, and why. Every other case in spec/*/expected.json must be named in the `covers` list of at least one scenario; tools/check_repo.py enforces that.",
+  "about": "Which modelled cases have no scenario, and why. Every other case in spec/*/expected.json must appear in a kernel scenario's covers list or have a project run witness. tools/check_repo.py enforces the bindings.",
   "not_covered": {
     "kernel/design": "A search of the whole state space, not a behaviour. The scenarios sample it.",
     "kernel/design_three_hashes": "As above.",
@@ -31,12 +31,14 @@
     "platforms/design_stand_in_forbidden": "As above.",
     "decisions/design": "As above.",
     "liveness/design": "About what happens over unbounded time. A scenario is finite and cannot show 'eventually'.",
-    "liveness/mutant_no_resubmit_after_unavailable": "About a kernel that keeps submitting work over time. The seed has no such loop yet, so there is nothing to judge.",
-    "liveness/mutant_no_resubmit_after_loss": "As above.",
-    "liveness/mutant_no_resubmit_after_error": "As for the other liveness cases: the seed has no loop that submits work.",
-    "liveness/mutant_resubmits_unsupported": "As above.",
-    "tree/design_floor_two": "A search of the whole state space, not a behaviour.",
-    "liveness/reach_unsupported": "As for the other liveness cases: the seed has no loop that submits work.",
-    "liveness/mutant_gives_up_on_error": "As for the other liveness cases: the seed has no loop that submits work."
+    "liveness/mutant_no_resubmit_after_loss": "A bounded run retries a missing report. A scenario for a lost in-flight submission needs durable request state and backend recovery.",
+    "tree/design_floor_two": "A search of the whole state space, not a behaviour."
+  },
+  "project_runs": {
+    "liveness/reach_unsupported": "an unsupported reason is written beside evidence",
+    "liveness/mutant_no_resubmit_after_unavailable": "a single invocation recovers after not-ended",
+    "liveness/mutant_no_resubmit_after_error": "a single invocation recovers after missing-report",
+    "liveness/mutant_resubmits_unsupported": "an unsupported reason is written beside evidence",
+    "liveness/mutant_gives_up_on_error": "a single invocation recovers after missing-report"
   }
 }

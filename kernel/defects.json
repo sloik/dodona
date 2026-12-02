@@ -2183,6 +2183,100 @@
       "file": "src/host.rs",
       "find": " || !valid_captured_output(root, report)",
       "replace": ""
+    },
+    {
+      "name": "automatic retry skips an unavailable check",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "verdict == \"error\" || verdict == \"unavailable\"",
+      "replace": "verdict == \"error\"",
+      "witness": "run-receipts-judge: a single invocation recovers after not-ended",
+      "model_witnesses": {"liveness/mutant_no_resubmit_after_unavailable": "run-receipts-judge: a single invocation recovers after not-ended"}
+    },
+    {
+      "name": "automatic retry skips an errored check",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "verdict == \"error\" || verdict == \"unavailable\"",
+      "replace": "verdict == \"unavailable\"",
+      "witness": "run-receipts-judge: a single invocation recovers after missing-report",
+      "model_witnesses": {"liveness/mutant_no_resubmit_after_error": "run-receipts-judge: a single invocation recovers after missing-report"}
+    },
+    {
+      "name": "automatic retry restarts an unsupported check",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "verdict == \"error\" || verdict == \"unavailable\"",
+      "replace": "verdict == \"error\" || verdict == \"unavailable\" || verdict == \"unsupported\"",
+      "witness": "run-receipts-judge: an unsupported check stays terminal within a retrying invocation"
+    },
+    {
+      "name": "automatic retry exceeds its budget",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "for _ in 0..run.check_retries {",
+      "replace": "for _ in 0..run.check_retries.saturating_mul(2) {",
+      "witness": "run-receipts-judge: automatic recovery stops when the retry budget is exhausted"
+    },
+    {
+      "name": "automatic retry dispatches a stale input key",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "&& checks.iter().any(|check| check.binding == item.binding && check.name == item.name\n                        && inputs_still_match(check, identity_of))",
+      "replace": "&& true",
+      "witness": "run-receipts-judge: an edited input stops retrying its old key"
+    },
+    {
+      "name": "unsupported follows another writer",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "        && text(body, \"writer\") == text(own, \"writer\")",
+      "replace": "        && true",
+      "witness": "status/unsupported_reason_belongs_to_the_current_key"
+    },
+    {
+      "name": "unsupported follows a stale key",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "        && stated_key(body).as_deref() == key)\n        .then_some(reason)",
+      "replace": "        && stated_key(body).is_some())\n        .then_some(reason)",
+      "witness": "status/unsupported_reason_belongs_to_the_current_key"
+    },
+    {
+      "name": "run drops a valid unsupported reason",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "reason: f.text(\"reason\").filter(|reason| {\n                            verdict == \"unsupported\" && crate::status::valid_unsupported_reason(reason)\n                        }).map(str::to_owned),",
+      "replace": "reason: None,",
+      "witness": "run-receipts-judge: an unsupported reason is written beside evidence"
+    },
+    {
+      "name": "run writes an unsupported reason for changed inputs",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "checkable.filter(|c| inputs_still_match(c, identity_of))",
+      "replace": "checkable.filter(|c| kind == \"unsupported\" || inputs_still_match(c, identity_of))",
+      "witness": "run-receipts-judge: an unsupported reason for changed inputs is withheld"
+    },
+    {
+      "name": "run dispatches a known unsupported key again",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "plan.known_unsupported += 1;",
+      "replace": "plan.to_check.push((binding, name));",
+      "witness": "run-receipts-judge: an unsupported reason is written beside evidence",
+      "model_witnesses": {"liveness/mutant_resubmits_unsupported": "run-receipts-judge: an unsupported reason is written beside evidence"}
+    },
+    {
+      "name": "run treats an executor error as unsupported",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "Fate::Verdict(v) => {\n                        let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None };",
+      "replace": "Fate::Verdict(v) => {\n                        let e = if v == \"error\" {\n                            Ended::Verdict { verdict: \"unsupported\".to_owned(), strength: Value::Null, reason: Some(\"reported-as-unsupported\".to_owned()) }\n                        } else {\n                            Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None }\n                        };",
+      "witness": "run-receipts-judge: a single invocation recovers after missing-report",
+      "model_witnesses": {
+        "liveness/mutant_gives_up_on_error": "run-receipts-judge: a single invocation recovers after missing-report"
+      }
     }
   ]
 }

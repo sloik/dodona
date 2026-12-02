@@ -2140,10 +2140,40 @@ def gap_canonical_vectors_are_consistent() -> None:
             problems.append(f"canonical vectors: {item['name']!r} has a text that does not decode to its value")
 
 
+def project_model_cases(index: dict) -> set[str]:
+    """Only real project fixtures selected by the native plant judges can cover model cases."""
+    from run_run_cases import project_cases
+
+    bindings = index.get("project_runs", {})
+    if not isinstance(bindings, dict):
+        problems.append("conformance/kernel/index.json: project_runs must map a model case to a project run fixture")
+        return set()
+    if not bindings:
+        return set()
+    spec = json.loads((ROOT / "conformance/project/run-cases.json").read_text(encoding="utf-8"))
+    selected = {case["name"] for case in project_cases(spec, receipts_only=True)}
+    manifests = {}
+    for directory, prefix in (("kernel", "run-receipts-judge: "), ("kernel2", "run_run_cases: ")):
+        defects = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+        manifests[directory] = {(key, witness.removeprefix(prefix)) for defect in defects
+                                for key, witness in defect.get("model_witnesses", {}).items()
+                                if isinstance(witness, str) and witness.startswith(prefix)}
+    for case, fixture in bindings.items():
+        if not isinstance(fixture, str) or fixture not in selected:
+            problems.append(f"model case {case}: project run witness {fixture!r} is not selected by the receipt judge")
+            continue
+        if case.rsplit("/", 1)[-1].startswith("mutant_"):
+            for directory, witnesses in manifests.items():
+                if (case, fixture) not in witnesses:
+                    problems.append(f"{directory}: {case} needs a planted defect naming project run witness {fixture!r}")
+    return set(bindings)
+
+
 def gap_every_modelled_case_has_a_scenario() -> None:
     """A planted defect in a model is no use to a kernel unless a scenario carries it over."""
     kit = ROOT / "conformance" / "kernel"
-    reasons = json.loads((kit / "index.json").read_text(encoding="utf-8")).get("not_covered")
+    index = json.loads((kit / "index.json").read_text(encoding="utf-8"))
+    reasons = index.get("not_covered")
     if not isinstance(reasons, dict):
         problems.append("conformance/kernel/index.json: not_covered must map each model case to a reason")
         reasons = {}
@@ -2151,7 +2181,7 @@ def gap_every_modelled_case_has_a_scenario() -> None:
         if not isinstance(reason, str) or not reason.strip():
             problems.append(f"model case {case} is listed as not covered without a stated reason")
     excused = reasons.keys()
-    covered: set[str] = set()
+    covered = project_model_cases(index)
     for path in sorted(kit.glob("*/*.json")):
         scenario = json.loads(path.read_text(encoding="utf-8"))
         for key in ("kind", "name", "claim", "covers", "why", "steps"):
@@ -2228,6 +2258,40 @@ class ModelCoverageExceptionsTests(unittest.TestCase):
                     ]}), encoding="utf-8")
                 gap_model_defects_have_native_witnesses()
                 self.assertEqual(found, [])
+
+
+    def test_project_run_coverage_requires_a_selected_fixture_and_both_plants(self):
+        case = "liveness/mutant_no_resubmit_after_error"
+        name = "recovered error"
+        index = {"project_runs": {case: name}}
+        for selected, js_witness, error in (
+            (True, True, None),
+            (False, True, "not selected by the receipt judge"),
+            (True, False, "kernel2: liveness/mutant_no_resubmit_after_error needs a planted defect"),
+        ):
+            with self.subTest(selected=selected, js_witness=js_witness), tempfile.TemporaryDirectory() as temp:
+                root = pathlib.Path(temp)
+                project = root / "conformance/project"
+                project.mkdir(parents=True)
+                expects = {"automatic_retry_inputs": []} if selected else {}
+                spec = {"cases": [{"name": "base", "expect": {}}],
+                        "variants": [{"from": "base", "case": {"name": name, "expect": expects}}]}
+                (project / "run-cases.json").write_text(json.dumps(spec), encoding="utf-8")
+                for directory, witness in (
+                    ("kernel", f"run-receipts-judge: {name}"),
+                    ("kernel2", f"run_run_cases: {name}" if js_witness else "run_run_cases: another fixture"),
+                ):
+                    native = root / directory
+                    native.mkdir()
+                    plants = {"defects": [{"model_witnesses": {case: witness}}]}
+                    (native / "defects.json").write_text(json.dumps(plants), encoding="utf-8")
+                with patch(__name__ + ".ROOT", root), patch(__name__ + ".problems", []) as found:
+                    project_model_cases(index)
+                if error is None:
+                    self.assertEqual(found, [])
+                else:
+                    self.assertEqual(len(found), 1)
+                    self.assertIn(error, found[0])
 
 
 def gap_model_defects_have_native_witnesses() -> None:
@@ -5204,6 +5268,26 @@ class RunJudgeTests(unittest.TestCase):
             code = run_run_cases.main()
         lines = output.getvalue().splitlines()
         return code, json.loads(lines[-1]), lines[:-1]
+
+    def test_recovery_requires_the_original_missing_run_and_a_current_receipt(self):
+        retry = {"inputs": [["m/a.txt"]], "recorded": {"o1": "passed", "o2": "passed"}}
+        counts = dict.fromkeys(run_run_cases.COUNT_KEYS, 0)
+        counts.update(obligations=2, reused=1, checked=1, passed=1)
+        original = {"number": 1, "run_key": "original", "run": {"inputs": [{"path": "m/a.txt"}]}}
+        passed = {"number": 1, "run_key": "already-passed", "run": {"inputs": [{"path": "m/b.txt"}]}}
+        view = {"report": {"obligations": {"o1": {"status": "passed"}, "o2": {"status": "passed"}}}}
+        evidence = [{"obligation": "o1", "verdict": "passed", "runs": [{"key": "original"}]}]
+        got = {"again": {**view, "counts": counts}, "after_retry": view,
+               "sent": [{"runs": [original, passed]}], "sent_again": [{"runs": [original]}],
+               "recovered_evidence": evidence, "recorded_before_retry": {"o2": "passed"},
+               "recorded_after_retry": retry["recorded"]}
+        check = run_run_cases.recovery_problems
+        self.assertEqual(check(retry, got, 2), [])
+        changed = dict(original, run_key="changed")
+        for alteration in ({"sent_again": [{"runs": [changed]}]}, {"sent_again": [{"runs": [original, passed]}]},
+                           {"recovered_evidence": []}, {"after_retry": {"report": {"obligations": {}}}}):
+            with self.subTest(alteration=alteration):
+                self.assertTrue(check(retry, {**got, **alteration}, 2))
 
     def test_refusal_text_from_a_failed_command_is_unfinished(self):
         case = dict(self.case, expect={"refused": "bad-input"})

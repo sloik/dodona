@@ -53,7 +53,7 @@ def check_answer(script: dict, body: dict) -> dict:
     if verdict in ("passed", "failed"):
         final["strength"] = {"class": plan.get("strength_class", "c"), "rank": plan.get("strength_rank", "bounded")}
     else:
-        final["reason"] = "as the case scripts it"
+        final["reason"] = plan.get("reason", "as the case scripts it")
     return {"final": final}
 
 

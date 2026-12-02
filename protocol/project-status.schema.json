@@ -145,13 +145,19 @@
       "additionalProperties": false,
       "properties": {
         "status": { "enum": ["unknown", "passed", "failed", "conflict"] },
-        "reason": { "const": "never-run" }
+        "reason": { "enum": ["never-run", "unsupported"] },
+        "unsupported_reason": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])" }
       },
       "allOf": [
         {
           "if": { "properties": { "status": { "const": "unknown" } } },
           "then": { "required": ["reason"] },
           "else": { "not": { "required": ["reason"] } }
+        },
+        {
+          "if": { "required": ["reason"], "properties": { "reason": { "const": "unsupported" } } },
+          "then": { "required": ["unsupported_reason"] },
+          "else": { "not": { "required": ["unsupported_reason"] } }
         }
       ]
     },

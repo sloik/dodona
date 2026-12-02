@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -58,6 +59,9 @@ def check_run_input(asked) -> None:
         floor = asked["batch_wait_floor_ms"]
         if type(floor) is not int or not 1 <= floor <= 86_400_000:
             raise Stop("bad-input", "batch_wait_floor_ms must be an integer from 1 to 86400000")
+    retries = asked.get("check_retries", 0)
+    if type(retries) is not int or not 0 <= retries <= 8:
+        raise Stop("bad-input", "check_retries must be an integer from 0 to 8")
     if "transcript" in asked and (not ps.relpath_ok(asked["transcript"])
                                   or any(isinstance(x, str) and same_name(asked["transcript"], x)
                                          for x in [*listed, *[l + ".lock" for l in [*listed, owner] if isinstance(l, str)], owner, asked.get("project")])):
@@ -104,6 +108,31 @@ def counts_for(entries: list[dict], name: str, preimage: dict, writer: str, plat
     return False
 
 
+def stable_reason(reason) -> bool:
+    return isinstance(reason, str) and re.fullmatch(r"[a-z][a-z0-9-]*", reason) is not None
+
+
+def unsupported_for(entries: list[dict], name: str, preimage: dict, writer: str, platform: str) -> bool:
+    """A scheduling note is usable only for this writer, platform and exact canonical preimage."""
+    key = canonical.identity(preimage)
+    fields = {"obligation", "core_key", "preimage", "platform", "writer", "reason"}
+    for entry in entries:
+        body = entry.get("body")
+        if entry.get("kind") != "unsupported" or not isinstance(body, dict) or set(body) != fields:
+            continue
+        if body["obligation"] != name or body["writer"] != writer or body["platform"] != platform or body["core_key"] != key:
+            continue
+        if not stable_reason(body["reason"]) or not isinstance(body["preimage"], dict):
+            continue
+        try:
+            if canonical.identity(body["preimage"]) == key:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+
 def run_batch(root: pathlib.Path, executor: list[str], batch: list[dict], *, floor_ms: int = 0):
     """The executor's answer to one batch: a dict of reports by run_key; 'unavailable'; 'timed-out'; or 'mismatch'."""
     payload = json.dumps({"runs": [{"number": r["number"], "run_key": r["run_key"], "run": r["run"]} for r in batch]},
@@ -148,8 +177,8 @@ def run_batch(root: pathlib.Path, executor: list[str], batch: list[dict], *, flo
     return reports
 
 
-def append(root: pathlib.Path, rel: str, bodies: list[dict]) -> None:
-    """Append evidence entries as ledger-append does: take the lock (waiting up to a minute), cut a torn ending, then
+def append(root: pathlib.Path, rel: str, records: list[tuple[str, dict]]) -> None:
+    """Append evidence and scheduling entries as ledger-append does: take the lock (waiting up to a minute), cut a torn ending, then
     append one line per entry after the last and write it to disk, and release the lock."""
     path = root / rel
     lock = path.with_name(path.name + ".lock")
@@ -180,8 +209,8 @@ def append(root: pathlib.Path, rel: str, bodies: list[dict]) -> None:
             last = keep[:-1].rsplit(b"\n", 1)[-1]
             previous = canonical.identity(host.strict_load(last.split(b" ", 3)[3]))
         lines = b""
-        for body in bodies:
-            entry = {"previous": previous, "kind": "evidence", "body": body}
+        for kind, body in records:
+            entry = {"previous": previous, "kind": kind, "body": body}
             raw = canonical.encode(entry).encode("utf-8")
             lines += b"dodona1 %d %s " % (len(raw), hashlib.sha256(raw).hexdigest().encode("ascii")) + raw + b"\n"
             previous = canonical.identity(entry)
@@ -229,74 +258,101 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
     entries = [s["do"]["append"] for s in judged["steps"] if "append" in s["do"]]
     writer, platform = judged["self"]["writer"], judged["self"]["platform"]
     names = sorted(judged["obligations"], key=lambda n: (ps.sort_key(ps.ENUMERATED[n]["binding"]["name"]), ps.sort_key(n)))
-    # Step 10: the plan.
-    plan = [n for n in names if not counts_for(entries, n, judged["obligations"][n]["preimage"], writer, platform)]
-    counts = {"obligations": len(names), "reused": len(names) - len(plan), "checked": len(plan), "refused": 0,
-              "not_checkable": len(out["not_checkable"])}
+    # Step 10: evidence takes precedence over a scheduling note.
+    plan = []
+    reused = known_unsupported = 0
+    for name in names:
+        preimage = judged["obligations"][name]["preimage"]
+        if counts_for(entries, name, preimage, writer, platform):
+            reused += 1
+        elif unsupported_for(entries, name, preimage, writer, platform):
+            known_unsupported += 1
+        else:
+            plan.append(name)
+    counts = {"obligations": len(names), "reused": reused, "known_unsupported": known_unsupported,
+              "checked": len(plan), "refused": 0, "not_checkable": len(out["not_checkable"])}
     counts.update({v: 0 for v in VERDICTS})
     finals = {}
-    receipts = {name: [] for name in plan}
-    # Step 11: each check started, in plan order, on its binding's session from step 5.
-    steps, waiting = {}, {}
-    for name in plan:
-        binding = ps.ENUMERATED[name]["binding"]
-        sess = ps.KEEP_OPEN.get(binding["name"])
-        offered = {c.get("capability") for c in sess.manifest.get("capabilities", []) if isinstance(c, dict)} if sess else set()
-        if sess is None or "obligation.check" not in offered:
-            finals[name] = {"refused": "no-check"}  # the binding or its provider does not check
-            continue
-        item = {k: v for k, v in ps.ENUMERATED[name]["item"].items() if k != "inputs"}
-        uses = {t.get("name") for t in sess.manifest.get("tools", []) if isinstance(t, dict)}  # the tools it says it uses
-        gen = host.check_steps(sess, dict(item, binding=binding["name"]), ps.ENUMERATED[name]["inputs"],
-                               [dict(t) for t in site["tools"] if t["name"] in uses], site["platform"], root, reader=reader)
-        advance(name, lambda gen=gen: next(gen), steps, waiting, finals, gen)
-    # Step 12: batches until no check waits for a run.
-    while waiting:
-        batch = [{"name": n, "number": waiting[n][0], "run": waiting[n][1], "run_key": waiting[n][2]} for n in plan if n in waiting]
-        answer = run_batch(root, asked["executor"], batch, floor_ms=asked.get("batch_wait_floor_ms", 0))
-        waiting = {}
-        for r in batch:
-            name = r["name"]
-            if answer == "unavailable":
-                finals[name] = {"final": {"verdict": "unavailable"}, "unavailable": True}
-            elif answer == "timed-out":
-                finals[name] = {"final": {"verdict": "error", "reason": "run-timed-out"}}
-            elif answer == "mismatch":
-                finals[name] = {"final": {"verdict": "error", "reason": "batch-report-mismatch"}}
-            elif r["run_key"] not in answer:
-                finals[name] = {"final": {"verdict": "error", "reason": "run-missing"}}
-            elif not isinstance(answer[r["run_key"]], dict):
-                finals[name] = {"final": {"verdict": "error", "reason": "run-report-not-an-object"}}
-            else:
-                report = answer[r["run_key"]]
-                advance(name, lambda name=name, report=report: steps[name].send(report), steps, waiting, finals, steps[name])
-                verdict = finals.get(name, {}).get("final", {}).get("verdict")
-                if name in waiting or verdict in ("passed", "failed"):
-                    receipt = {"number": r["number"], "key": r["run_key"], "report": canonical.identity(report)}
-                    if "captured_output" in report:
-                        receipt["output"] = report["captured_output"]["identity"]
-                    receipts[name].append(receipt)
-    # Step 13: record passed and failed verdicts, in plan order.
-    bodies = []
+    receipts = {}
+    pending = plan
+    for _ in range(asked.get("check_retries", 0) + 1):
+        if not pending:
+            break
+        # Step 11: each check started, in plan order, on its binding's session from step 5.
+        steps, waiting = {}, {}
+        for name in pending:
+            finals.pop(name, None)
+            receipts[name] = []
+            binding = ps.ENUMERATED[name]["binding"]
+            sess = ps.KEEP_OPEN.get(binding["name"])
+            offered = {c.get("capability") for c in sess.manifest.get("capabilities", []) if isinstance(c, dict)} if sess else set()
+            if sess is None or "obligation.check" not in offered:
+                finals[name] = {"refused": "no-check"}  # the binding or its provider does not check
+                continue
+            item = {k: v for k, v in ps.ENUMERATED[name]["item"].items() if k != "inputs"}
+            uses = {t.get("name") for t in sess.manifest.get("tools", []) if isinstance(t, dict)}  # the tools it says it uses
+            gen = host.check_steps(sess, dict(item, binding=binding["name"]), ps.ENUMERATED[name]["inputs"],
+                                   [dict(t) for t in site["tools"] if t["name"] in uses], site["platform"], root, reader=reader)
+            advance(name, lambda gen=gen: next(gen), steps, waiting, finals, gen)
+        # Step 12: batches until no check waits for a run.
+        while waiting:
+            batch = [{"name": n, "number": waiting[n][0], "run": waiting[n][1], "run_key": waiting[n][2]} for n in pending if n in waiting]
+            answer = run_batch(root, asked["executor"], batch, floor_ms=asked.get("batch_wait_floor_ms", 0))
+            waiting = {}
+            for r in batch:
+                name = r["name"]
+                if answer == "unavailable":
+                    finals[name] = {"final": {"verdict": "unavailable"}, "unavailable": True}
+                elif answer == "timed-out":
+                    finals[name] = {"final": {"verdict": "error", "reason": "run-timed-out"}}
+                elif answer == "mismatch":
+                    finals[name] = {"final": {"verdict": "error", "reason": "batch-report-mismatch"}}
+                elif r["run_key"] not in answer:
+                    finals[name] = {"final": {"verdict": "error", "reason": "run-missing"}}
+                elif not isinstance(answer[r["run_key"]], dict):
+                    finals[name] = {"final": {"verdict": "error", "reason": "run-report-not-an-object"}}
+                else:
+                    report = answer[r["run_key"]]
+                    advance(name, lambda name=name, report=report: steps[name].send(report), steps, waiting, finals, steps[name])
+                    verdict = finals.get(name, {}).get("final", {}).get("verdict")
+                    if name in waiting or verdict in ("passed", "failed"):
+                        receipt = {"number": r["number"], "key": r["run_key"], "report": canonical.identity(report)}
+                        if "captured_output" in report:
+                            receipt["output"] = report["captured_output"]["identity"]
+                        receipts[name].append(receipt)
+        pending = [
+            name for name in pending
+            if finals[name].get("final", {}).get("verdict") in ("error", "unavailable")
+            and inputs_unchanged(root, ps.ENUMERATED[name]["inputs"])
+        ]
+    # Step 13: record passed and failed verdicts and stable unsupported reasons, in plan order.
+    records = []
     for name in plan:
         got = finals[name]
         if "refused" in got:
             counts["refused"] += 1
             continue
-        verdict = "unavailable" if got.get("unavailable") else got["final"]["verdict"]
+        final = got.get("final", {})
+        verdict = "unavailable" if got.get("unavailable") else final["verdict"]
+        reason = final.get("reason")
+        unsupported = verdict == "unsupported" and stable_reason(reason)
+        evidence = verdict in ("passed", "failed")
+        if (evidence or unsupported) and not inputs_unchanged(root, ps.ENUMERATED[name]["inputs"]):
+            counts["error"] += 1
+            continue
         counts[verdict] += 1
-        if verdict in ("passed", "failed") and not inputs_unchanged(root, ps.ENUMERATED[name]["inputs"]):
-            counts[verdict] -= 1
-            verdict = "error"  # a file changed while it was checked: the verdict is not of the files keyed
-            counts[verdict] += 1
-        if verdict in ("passed", "failed"):
+        if evidence or unsupported:
             preimage = judged["obligations"][name]["preimage"]
-            strength = got["final"]["strength"]
-            bodies.append({"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
-                           "platform": platform, "verdict": verdict, "writer": writer, "strength": strength,
-                           "level": host.LEVEL_OF_RANK.get(strength.get("rank"), "asserted"), "runs": receipts[name]})
-    if bodies:
-        append(root, asked["ledger"], bodies)
+            identity = {"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
+                        "platform": platform, "writer": writer}
+            if unsupported:
+                records.append(("unsupported", dict(identity, reason=reason)))
+            else:
+                strength = final["strength"]
+                records.append(("evidence", dict(identity, verdict=verdict, strength=strength,
+                                                level=host.LEVEL_OF_RANK.get(strength.get("rank"), "asserted"), runs=receipts[name])))
+    if records:
+        append(root, asked["ledger"], records)
     # Step 14: the ledgers read again, the status view made from them.
     new_entries, note, absent = ps.entries_of(root, asked)
     judged["steps"] = [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in new_entries] + [ps.NOTHING]

@@ -8,6 +8,8 @@ It does what the kit can judge: obligation and intent status, the planner, assur
 
 Native evidence records the submitted key and canonical digest of each accepted run report in order. It includes the measured capture digest when a report names one. Retained ledgers without these receipts remain readable.
 
+Project runs save valid unsupported reasons with the same input-identity check and ledger append used for evidence. The report keeps the obligation unknown and exposes the stable reason code. On later runs a matching key is skipped and reported in `known_unsupported`; an edit that changes the key allows the check to run. The project-run judge also catches a native plant that turns an executor error into a durable unsupported reason.
+
 ## Running it
 
 Each command reads standard input and prints one JSON object, except `session`, which reads nothing.
@@ -66,6 +68,10 @@ The repository checker detects missing source anchors from `defects.json`. For e
 A defect with a `witness` must produce a repeated rejection from that exact judge and case. The validation witnesses cover a held ledger lock, a provider deadline and project status input. A different named rejection leaves the defect uncaught. The host witnesses also require a completed mismatch when run-description validation is removed and when the provider child survives shutdown. The cleanup mutation anchors on the provider shutdown sequence because the directory reader has its own cleanup.
 
 Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs.
+
+The optional retry budget restarts only checks with transient outcomes in the same project run. See decision 0041.
+
+Project status can explain an unknown obligation using the latest unsupported record for its exact writer, platform and key.
 
 ## Unicode
 

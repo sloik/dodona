@@ -13,6 +13,7 @@ const { isObject } = require('./wire');
 const { compareUnits } = require('./canonical');
 const { identityOf } = require('./identity');
 const rules = require('./host-rules');
+const { validUnsupportedReason } = require('./status');
 const {
   answerProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport,
 } = require('./check');
@@ -131,6 +132,11 @@ function checkRunInput(asked) {
       refuse('batch_wait_floor_ms must be an integer from 1 to 86400000');
     }
   }
+  if (Object.hasOwn(asked, 'check_retries')) {
+    if (!Number.isSafeInteger(asked.check_retries) || asked.check_retries < 0 || asked.check_retries > 8) {
+      refuse('check_retries must be an integer from 0 to 8');
+    }
+  }
   const given = Object.hasOwn(asked, 'transcript');
   const transcript = asked.transcript;
   if (given) {
@@ -171,14 +177,16 @@ function preflight(asked) {
 // Step 10, the plan, from what the status command's steps 2 to 10 judged: the status
 // rules' own report says which obligation has a current result. Each obligation the
 // providers listed is either reused (passed, failed or conflict) or to be checked
-// (unknown), taken sorted by binding and then name. A name both listed and rejected is
+// (unknown without a current unsupported reason), taken sorted by binding and then name. A name both listed and rejected is
 // checked as listed; a rejected name not listed is never checked, and only counted.
 function planOf(snapshot) {
   const listed = [...snapshot.obligations.listed].sort((a, b) => compareUnits(a.binding, b.binding) || compareUnits(a.name, b.name));
   const check = [];
   const reused = [];
+  let knownUnsupported = 0;
   for (const { binding, name } of listed) {
-    const status = own(own(snapshot.report.obligations, name), 'status');
+    const entry = own(snapshot.report.obligations, name);
+    const status = own(entry, 'status');
     // The report names every obligation judged, as its own entry. One it lacks (such as a
     // name the report's object could not hold as its own key) is a fault here, never a
     // reason to check or to reuse.
@@ -186,9 +194,10 @@ function planOf(snapshot) {
       throw new Error(`the status report gives no status of its own for the listed obligation ${JSON.stringify(name)}`);
     }
     if (CURRENT.includes(status)) reused.push({ binding, name, status });
+    else if (own(entry, 'reason') === 'unsupported') knownUnsupported += 1;
     else check.push({ binding, name });
   }
-  return { obligations: listed.length, check, reused, not_checkable: snapshot.obligations.unchecked };
+  return { obligations: listed.length, check, reused, known_unsupported: knownUnsupported, not_checkable: snapshot.obligations.unchecked };
 }
 
 // `counts`, once each planned check has its outcome, in the order the checks were taken.
@@ -200,7 +209,7 @@ function countsOf(plan, outcomes) {
   const given = Array.isArray(outcomes) && outcomes.length === checked
     && plan.check.every((_, at) => Object.hasOwn(outcomes, at) && OUTCOMES.includes(outcomes[at]));
   if (!given) throw new Error('every planned check needs exactly one outcome');
-  const counts = { obligations: plan.obligations, reused: plan.reused.length, checked };
+  const counts = { obligations: plan.obligations, reused: plan.reused.length, known_unsupported: plan.known_unsupported, checked };
   for (const outcome of OUTCOMES) counts[outcome] = 0;
   for (let at = 0; at < checked; at += 1) counts[outcomes[at]] += 1;
   counts.not_checkable = plan.not_checkable.length;
@@ -311,7 +320,11 @@ async function exchange(check, body) {
   if (('next' in reply) === ('final' in reply)) return { outcome: 'refused', reason: 'neither-or-both' };
   if ('final' in reply) {
     const problem = rules.finalProblem(reply.final, check.rules);
-    return problem === null ? { outcome: 'final', verdict: reply.final.verdict, strength: reply.final.strength } : { outcome: 'refused', reason: problem };
+    if (problem !== null) return { outcome: 'refused', reason: problem };
+    const { verdict, strength, reason } = reply.final;
+    const result = { outcome: 'final', verdict, strength };
+    if (verdict === 'unsupported' && validUnsupportedReason(reason)) result.reason = reason;
+    return result;
   }
   const problem = rules.runProblem(reply.next, check.rules);
   if (problem !== null) return { outcome: 'refused', reason: problem };
@@ -453,6 +466,7 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
     const { step } = record;
     if (step.outcome === 'final') {
       record.end = { outcome: step.verdict, strength: step.strength };
+      if (step.reason !== undefined) record.end.reason = step.reason;
       if (step.verdict === 'passed' || step.verdict === 'failed') record.end.runs = record.receipts;
     } else if (step.outcome === 'refused') record.end = { outcome: 'refused', reason: step.reason };
   };
@@ -500,19 +514,15 @@ function stillTheSame(root, inputs) {
   });
 }
 
-// For each check, in the order the checks were started (`ends` is checkAll's answer),
-// whose verdict is passed or failed: each input file read again, and the verdict kept
-// only if every one still has the identity it was keyed with (otherwise `error`); then
-// one evidence entry for each kept verdict, all in one append to the run's ledger, once
-// it is shown again to be reached without a link and not the owner's ledger. Nothing is
-// written when nothing is kept. Returns each check's outcome, in the same order, for
-// countsOf. A ledger that cannot be appended to is `ledger-not-written`.
+// Keep accepted verdicts and unsupported scheduling reasons for the inputs measured.
+// Append records together in check order. Return each check's outcome for countsOf.
 function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_MS, io = fs, release } = {}) {
   const { root, site } = asked;
   const outcomes = [];
   const entries = [];
   for (const end of ends) {
-    if (end.outcome !== 'passed' && end.outcome !== 'failed') {
+    const unsupported = end.outcome === 'unsupported' && end.reason !== undefined;
+    if (!unsupported && end.outcome !== 'passed' && end.outcome !== 'failed') {
       outcomes.push(end.outcome);
       continue;
     }
@@ -523,20 +533,27 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
     }
     outcomes.push(end.outcome);
     const { preimage } = own(snapshot.judged.obligations, end.name);
-    entries.push({
-      kind: 'evidence',
-      body: {
-        obligation: end.name,
-        preimage,
-        core_key: identityOf(preimage),
-        platform: `${site.platform.os}/${site.platform.arch}`,
-        verdict: end.outcome,
-        writer: site.writer,
-        strength: end.strength,
-        level: LEVEL_OF_RANK[end.strength.rank],
-        runs: end.runs,
-      },
-    });
+    const identity = {
+      obligation: end.name,
+      preimage,
+      core_key: identityOf(preimage),
+      platform: `${site.platform.os}/${site.platform.arch}`,
+      writer: site.writer,
+    };
+    if (unsupported) {
+      entries.push({ kind: 'unsupported', body: { ...identity, reason: end.reason } });
+    } else {
+      entries.push({
+        kind: 'evidence',
+        body: {
+          ...identity,
+          verdict: end.outcome,
+          strength: end.strength,
+          level: LEVEL_OF_RANK[end.strength.rank],
+          runs: end.runs,
+        },
+      });
+    }
   }
   if (entries.length === 0) return outcomes;
   // Asked before the folders are made, and again under the ledger's lock.
@@ -624,7 +641,19 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
     const { snapshot, plan, sessions } = await planStage(asked, record);
     let outcomes;
     try {
-      const ends = await checkAll(sessions, plan, asked.root, run, asked.batch_wait_floor_ms, reader);
+      const checkRound = (checks) => checkAll(sessions, { check: checks }, asked.root, run, asked.batch_wait_floor_ms, reader);
+      const ends = await checkRound(plan.check);
+      for (let round = 0; round < (asked.check_retries ?? 0); round += 1) {
+        const retry = ends.flatMap((end, index) => {
+          const retryable = ['error', 'unavailable'].includes(end.outcome);
+          if (!retryable) return [];
+          const session = sessions.find((each) => each.binding.name === end.binding);
+          return stillTheSame(asked.root, startBody(session, end.name).inputs) ? [index] : [];
+        });
+        if (retry.length === 0) break;
+        const checkedAgain = await checkRound(retry.map((index) => plan.check[index]));
+        retry.forEach((index, at) => { ends[index] = checkedAgain[at]; });
+      }
       outcomes = recordVerdicts(asked, sessions, snapshot, ends, { waitMs, io, release });
     } catch (failure) {
       const refusal = await afterClosing(failure, sessions);
