@@ -194,6 +194,18 @@ def select_shard(defects: list, index: int, count: int) -> list:
     return defects[index::count]
 
 
+def named_witnesses(defect: dict) -> set[str]:
+    shared = defect.get("model_witnesses", {})
+    if not isinstance(shared, dict) or any(not name.strip() for name in shared):
+        raise ValueError(f"{defect['name']}: model_witnesses must map model cases to named witnesses")
+    witnesses = list(shared.values())
+    if "witness" in defect:
+        witnesses.append(defect["witness"])
+    if any(not isinstance(witness, str) or not witness.strip() for witness in witnesses):
+        raise ValueError(f"{defect['name']}: a named witness must be nonempty text")
+    return set(witnesses)
+
+
 def reconcile_shards(manifest: pathlib.Path, directory: pathlib.Path, kernel: str, count: int) -> dict:
     defects = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=distinct_fields)["defects"]
     names = [defect["name"] for defect in defects]
@@ -245,8 +257,9 @@ def reconcile_shard(path: pathlib.Path, defects: list, kernel: str, index: int, 
             raise ValueError(f"expected complete witness names for {defect['name']}")
         if len(set(witnesses)) != len(witnesses):
             raise ValueError(f"duplicate witness names for {defect['name']}")
-        if "witness" in defect and defect["witness"] not in witnesses:
-            raise ValueError(f"expected the declared witness for {defect['name']}")
+        missing = named_witnesses(defect).difference(witnesses)
+        if missing:
+            raise ValueError(f"missing declared witnesses for {defect['name']}: {', '.join(sorted(missing))}")
 
 
 def reconcile_cli(argv: list[str]) -> int:
@@ -272,6 +285,11 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
         parser.error("--witness-log requires --shard")
     defects = json.loads((ROOT / "kernel" / "defects.json").read_text(encoding="utf-8"))["defects"]
     inventory_count = len(defects)
+    try:
+        for defect in defects:
+            named_witnesses(defect)
+    except ValueError as err:
+        parser.error(str(err))
     if args.shard is not None:
         try:
             defects = select_shard(defects, *args.shard)
@@ -300,6 +318,7 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
             ok, failing = passes_kit(copy, defect["file"])
             source.write_text(original, encoding="utf-8")
             case = defect.get("model_case")
+            missing = named_witnesses(defect).difference(failing)
             if ok:
                 print(f"MISSED   {defect['name']}: the kit accepts a kernel with this defect")
             elif failing == ["did not build"]:
@@ -313,8 +332,8 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
             elif case and not covers.get(case, set()) & set(failing):
                 print(f"MISLABELLED {defect['name']}: no scenario that says it covers {case} rejects it; "
                       f"rejected only by {', '.join(failing[:4])}")
-            elif "witness" in defect and defect["witness"] not in failing:
-                print(f"MISLABELLED {defect['name']}: the named witness did not reject on both runs: {defect['witness']}")
+            elif missing:
+                print(f"MISLABELLED {defect['name']}: named witnesses did not reject on both runs: {', '.join(sorted(missing))}")
             else:
                 caught += 1
                 print(f"caught   {defect['name']}: rejected by {', '.join(failing)}")

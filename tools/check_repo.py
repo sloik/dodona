@@ -1916,14 +1916,19 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
         for kernel in ("rust", "javascript"):
             witness = "evidence/witness, with a comma"
             declared = witness if kernel == "rust" else "run_kit: " + witness
-            manifest.write_text(json.dumps({"defects": [{"name": "first", "witness": declared}, {"name": "second"}]}),
+            extra = "evidence/secondary"
+            extra_declared = extra if kernel == "rust" else "run_kit: " + extra
+            manifest.write_text(json.dumps({"defects": [
+                {"name": "first", "witness": declared, "model_witnesses": {"model/mutant_secondary": extra_declared}},
+                {"name": "second"},
+            ]}),
                                 encoding="utf-8")
             downloads = root / kernel
             for index in range(2):
                 (downloads / f"plant-{kernel}-{index}").mkdir(parents=True)
             first = downloads / f"plant-{kernel}-0/shard-0.log"
             second = downloads / f"plant-{kernel}-1/shard-1.log"
-            caught = json.dumps({"defect": "first", "witnesses": [declared]})
+            caught = json.dumps({"defect": "first", "witnesses": [declared, extra_declared]})
             other = json.dumps({"defect": "second", "witnesses": ["other"]})
             footer = {"defects": 1, "caught": 1, "unfinished": 0, "all_caught": False, "shard_count": 2,
                       "inventory_count": 2, "shard_caught": True}
@@ -1935,7 +1940,8 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
             if reconcile_shards(manifest, downloads, kernel, 2) != {"defects": 2, "caught": 2, "all_caught": True}:
                 problems.append(f"mutation receipts: {kernel} did not count both named results")
             original = first.read_bytes()
-            for bad in (other, "", caught.replace(witness, "unrelated"), caught + "\n" + caught,
+            missing_secondary = json.dumps({"defect": "first", "witnesses": [declared]})
+            for bad in (other, "", missing_secondary, caught.replace(witness, "unrelated"), caught + "\n" + caught,
                         caught.replace(witness, witness + ", not the declared case"), caught + "\nMISSED   first"):
                 first.write_text(bad + "\n" + json.dumps({**footer, "shard_index": 0}) + "\n", encoding="utf-8")
                 try:
@@ -2190,6 +2196,60 @@ class ModelCoverageExceptionsTests(unittest.TestCase):
                     self.assertEqual(found, [])
                 else:
                     self.assertTrue(any(expected in problem for problem in found), found)
+
+    def test_a_new_model_family_needs_witnesses_for_covered_defects(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            for inventory in ROOT.glob("spec/*/expected.json"):
+                placeholder = root / inventory.relative_to(ROOT)
+                placeholder.parent.mkdir(parents=True)
+                placeholder.write_text('{"cases": []}', encoding="utf-8")
+            cases = root / "spec/new-family/expected.json"
+            cases.parent.mkdir(parents=True)
+            cases.write_text(json.dumps({"cases": [{"config": "mutant_linked.cfg"}, {"config": "mutant_unsampled.cfg"}]}),
+                             encoding="utf-8")
+            scenario = root / "conformance/kernel/other-group/example.json"
+            scenario.parent.mkdir(parents=True)
+            scenario.write_text(json.dumps({"covers": ["new-family/mutant_linked"]}), encoding="utf-8")
+            manifests = [root / folder / "defects.json" for folder in ("kernel", "kernel2")]
+            for manifest in manifests:
+                manifest.parent.mkdir()
+                manifest.write_text(json.dumps({"defects": []}), encoding="utf-8")
+            with patch(__name__ + ".ROOT", root), patch(__name__ + ".problems", []) as found:
+                gap_model_defects_have_native_witnesses()
+                self.assertEqual(found, [
+                    f"{folder}: new-family/mutant_linked needs a planted defect with a named conformance scenario"
+                    for folder in ("kernel", "kernel2")
+                ])
+                found.clear()
+                for manifest, prefix in zip(manifests, ("", "run_kit: "), strict=True):
+                    manifest.write_text(json.dumps({"defects": [
+                        {"model_witnesses": {"new-family/mutant_linked": prefix + "other-group/example"}},
+                    ]}), encoding="utf-8")
+                gap_model_defects_have_native_witnesses()
+                self.assertEqual(found, [])
+
+
+def gap_model_defects_have_native_witnesses() -> None:
+    """Every covered model mutant needs a named witness in each kernel."""
+    mutants = set()
+    for path in (ROOT / "spec").glob("*/expected.json"):
+        cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
+        mutants.update(f"{path.parent.name}/{case['config'].removesuffix('.cfg')}"
+                       for case in cases if case["config"].startswith("mutant_"))
+    witnesses: dict[str, set[str]] = {}
+    for path in (ROOT / "conformance/kernel").glob("*/*.json"):
+        scenario = json.loads(path.read_text(encoding="utf-8"))
+        for case in mutants.intersection(scenario.get("covers", [])):
+            witnesses.setdefault(case, set()).add(f"{path.parent.name}/{path.stem}")
+    for directory, prefix in (("kernel", ""), ("kernel2", "run_kit: ")):
+        manifest = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+        registered = {(defect.get("model_case"), defect.get("witness")) for defect in manifest}
+        for defect in manifest:
+            registered.update(defect.get("model_witnesses", {}).items())
+        for case, scenarios in sorted(witnesses.items()):
+            if not any((case, prefix + scenario) in registered for scenario in scenarios):
+                problems.append(f"{directory}: {case} needs a planted defect with a named conformance scenario")
 
 
 def gap_tree_depth_plants_are_registered() -> None:
@@ -2756,7 +2816,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_eslint_uses_locked_install, gap_clippy_is_pinned_and_strict, gap_owner_rule_review_is_exact,
               gap_path_check_matches_its_vectors, gap_path_vector_judge_is_strict,
               gap_repository_paths_are_portable, gap_lock_platform_pins_are_unique, gap_canonical_vectors_are_consistent,
-              gap_every_modelled_case_has_a_scenario, gap_tree_depth_plants_are_registered,
+              gap_every_modelled_case_has_a_scenario, gap_model_defects_have_native_witnesses, gap_tree_depth_plants_are_registered,
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
@@ -3340,6 +3400,24 @@ class KitAdequacyTests(unittest.TestCase):
                 self.assertEqual(status, want)
                 summary = json.loads(output.getvalue().splitlines()[-1])
                 self.assertEqual((summary["caught"], summary["all_caught"]), (int(want == 0), want == 0))
+
+    def test_a_shared_plant_requires_every_declared_witness(self):
+        for rejected, want in ((["evidence/a", "evidence/b"], 0), (["evidence/a"], 1)):
+            with self.subTest(rejected=rejected), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                kernel = root / "kernel"
+                kernel.mkdir()
+                (kernel / "fixture.rs").write_text("old", encoding="utf-8")
+                defect = {"name": "shared", "file": "fixture.rs", "find": "old", "replace": "planted",
+                          "witness": "evidence/a", "model_witnesses": {"model/mutant_secondary": "evidence/b"}}
+                (kernel / "defects.json").write_text(json.dumps({"defects": [defect]}), encoding="utf-8")
+                with patch.object(kit_adequacy, "ROOT", root), \
+                        patch.object(kit_adequacy, "passes_kit", side_effect=[(True, []), (False, rejected)]), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    status = kit_adequacy.main()
+                self.assertEqual(status, want)
+                summary = json.loads(output.getvalue().splitlines()[-1])
+                self.assertEqual((summary["defects"], summary["caught"]), (1, int(want == 0)))
 
     def test_provisional_replay_leaves_the_batch_unfinished(self):
         with tempfile.TemporaryDirectory() as tmp:

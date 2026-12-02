@@ -524,6 +524,18 @@ test('a repeated unrelated mismatch cannot substitute for the named witness', (t
   }
 });
 
+test('a shared plant must reject at every witness on both runs', (t) => {
+  const manifest = JSON.stringify({ defects: [
+    { name: 'shared', file: 'rule.js', find: 'a = 1', replace: 'a = 0', witness: 'run_kit: plan/a',
+      model_witnesses: { 'model/mutant_secondary': 'run_kit: plan/b' } },
+  ] });
+  for (const [cases, expected] of [[['plan/a', 'plan/b'], 0], [['plan/a'], 1]]) {
+    const run = batch(t, { run_kit: [kit([]), kit(['plan/a', 'plan/b']), kit(cases)] }, { manifest });
+    assert.equal(run.code, expected);
+    assert.deepEqual([run.report.defects, run.report.caught], [1, Number(expected === 0)]);
+  }
+});
+
 test('a defect whose replay rejects another case is unfinished, not caught', (t) => {
   const run = batch(t, { run_kit: [kit([]), kit(['plan/a']), kit(['plan/a']), kit(['plan/a']), kit(['plan/b'])] });
   assert.equal(run.code, 2);

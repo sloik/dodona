@@ -5,12 +5,12 @@
   "covers": [
     "tree/mutant_count_misses_child_edit"
   ],
-  "why": "Editing a child's gate changes what its parent counts, so a parent whose only hard gate was in the child is unguarded once that gate is soft and the child gone.",
+  "why": "Lowering a child's hard gate must reduce its parent's hard count. When the soft child is removed and the tree is confirmed, the parent's own hard gate still falls short of a floor of two.",
   "policy": {
-    "min_hard_gates": 1
+    "min_hard_gates": 2
   },
   "root": {
-    "gate": "soft"
+    "gate": "hard"
   },
   "children": {
     "k1": {
