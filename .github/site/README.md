@@ -15,6 +15,17 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [local_executor.py](local_executor.py) | Stages the bound inputs and reports the exact Node runtime result |
 | [test_local_executor.py](test_local_executor.py) | Checks the local executor's inputs, pin and missing-tool behavior |
 | [test_node_project.py](test_node_project.py) | Exercises a pass, failure and skip through both kernels, including ledger reuse and a comparison of recorded capture digests with the retained bytes |
+| [renovate_preview.py](renovate_preview.py) | Previews the check selection for an exact setup-node pin update with verified Renovate metadata, upstream release evidence and a qualified base |
+| [test_renovate_preview.py](test_renovate_preview.py) | Exercises focused selection and refusal of ambiguous, mixed and unsupported inputs using committed Git fixtures |
+
+The Renovate preview is a local assessment for [decision 0044](../../decisions/0044-renovate-pins-qualify-by-what-changed.md). It uses the pinned YAML reader. The caller supplies exact GitHub PR metadata, an upstream tag mapped to its commit, and whether the same protected base has completed qualification. The preview has no connection to required workflow results or merge permission.
+
+From the repository root, use a Python environment with the pinned reader to run the preview fixtures.
+
+```console
+python -m pip install --no-index --require-hashes -r .github/yaml-reader.txt
+python .github/site/test_renovate_preview.py
+```
 
 The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. Its repository matrix installs Node 24.22.3 with a pinned setup action after the other checks.
 
