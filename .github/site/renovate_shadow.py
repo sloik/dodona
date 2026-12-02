@@ -1,6 +1,6 @@
 """Report a proposed Renovate qualification from protected workflow evidence.
 
-    python .github/site/renovate_shadow.py PR BASE HEAD
+    python .github/site/renovate_shadow.py BASE [--pr PR --head HEAD]
 """
 
 import argparse
@@ -133,18 +133,55 @@ def shadow(root, number, base, head):
     return {"pr": number, **result, "base_workflows": receipt["workflows"]}
 
 
+def report(root, number, base, head):
+    try:
+        return shadow(root, number, base, head)
+    except (OSError, subprocess.SubprocessError, check_docs.CannotRun, KeyError, TypeError, ValueError):
+        return {"pr": number, "base": base, "head": head, "profile": "full",
+                "reason": "Exact GitHub, Git or release evidence was missing or unreadable."}
+
+
+def open_pull_requests():
+    prs = api(REPOSITORY, "pulls", state="open", base="main", per_page=100)
+    if not isinstance(prs, list) or len(prs) >= 100:
+        raise ValueError("The open pull request inventory may be incomplete.")
+    return prs
+
+
+def scan_open(root, base):
+    if (not SHA.fullmatch(base) or current_main() != base
+            or check_docs.git(root, "rev-parse", "HEAD").decode().strip() != base):
+        return {"base": base, "profile": "full", "reason": "The exact base is no longer protected main."}
+    prs = open_pull_requests()
+    results = [report(root, pr["number"], base, pr["head"]["sha"]) for pr in prs
+               if all(pr["user"].get(key) == value for key, value in RENOVATE.items())]
+    focused = [result for result in results if result["profile"] == "focused"]
+    if focused:
+        current = {pr["number"]: pr for pr in open_pull_requests()}
+        if any(result["pr"] not in current or not matches_pr(current[result["pr"]], base, result["head"])
+               for result in focused):
+            return {"base": base, "profile": "full", "reason": "A focused pull request changed during the scan."}
+    if current_main() != base:
+        return {"base": base, "profile": "full", "reason": "Protected main advanced during the scan."}
+    return {"base": base, "renovate": results}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("pr", type=int)
     parser.add_argument("base")
-    parser.add_argument("head")
+    parser.add_argument("--pr", type=int)
+    parser.add_argument("--head")
     args = parser.parse_args()
-    try:
-        report = shadow(ROOT, args.pr, args.base, args.head)
-    except (OSError, subprocess.SubprocessError, check_docs.CannotRun, KeyError, TypeError, ValueError):
-        report = {"pr": args.pr, "base": args.base, "head": args.head, "profile": "full",
-                  "reason": "Exact GitHub, Git or release evidence was missing or unreadable."}
-    print(json.dumps(report, indent=2))
+    if (args.pr is None) != (args.head is None):
+        parser.error("--pr and --head must be supplied together")
+    if args.pr is not None:
+        result = report(ROOT, args.pr, args.base, args.head)
+    else:
+        try:
+            result = scan_open(ROOT, args.base)
+        except (OSError, subprocess.SubprocessError, check_docs.CannotRun, KeyError, TypeError, ValueError):
+            result = {"base": args.base, "profile": "full", "reason": "The open Renovate inventory could not be read."}
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

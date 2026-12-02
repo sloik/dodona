@@ -78,6 +78,50 @@ class ShadowTests(unittest.TestCase):
         self.assertEqual(report["profile"], "full")
         self.assertIn("advanced", report["reason"])
 
+    def test_open_scan_checks_only_authenticated_renovate(self):
+        prs = [{"number": 1, "user": {"login": "manual"}},
+               {"number": 2, "user": shadow.RENOVATE, "head": {"sha": HEAD}}]
+        with (patch.object(shadow, "current_main", return_value=BASE),
+              patch.object(shadow.check_docs, "git", return_value=BASE.encode()),
+              patch.object(shadow, "api", return_value=prs),
+              patch.object(shadow, "report", return_value={"profile": "full"}) as report):
+            self.assertEqual(shadow.scan_open(shadow.ROOT, BASE), {"base": BASE, "renovate": [{"profile": "full"}]})
+        report.assert_called_once_with(shadow.ROOT, 2, BASE, HEAD)
+
+    def test_open_scan_discards_reports_if_main_advances(self):
+        repo = {"full_name": "sloik/dodona"}
+        pr = {"number": 2, "state": "open", "base": {"ref": "main", "sha": BASE, "repo": repo},
+              "head": {"sha": HEAD, "repo": repo}, "user": shadow.RENOVATE}
+        with (patch.object(shadow, "current_main", side_effect=[BASE, "c" * 40]),
+              patch.object(shadow.check_docs, "git", return_value=BASE.encode()),
+              patch.object(shadow, "api", return_value=[pr]),
+              patch.object(shadow, "report", return_value={"pr": 2, "head": HEAD, "profile": "focused"})):
+            result = shadow.scan_open(shadow.ROOT, BASE)
+        self.assertEqual(result["profile"], "full")
+        self.assertIn("main advanced", result["reason"])
+        self.assertNotIn("renovate", result)
+
+    def test_open_scan_discards_reports_if_a_focused_pr_advances(self):
+        repo = {"full_name": "sloik/dodona"}
+        pr = {"number": 2, "state": "open", "base": {"ref": "main", "sha": BASE, "repo": repo},
+              "head": {"sha": HEAD, "repo": repo}, "user": shadow.RENOVATE}
+        later = dict(pr, head={"sha": "c" * 40, "repo": repo})
+        with (patch.object(shadow, "current_main", return_value=BASE),
+              patch.object(shadow.check_docs, "git", return_value=BASE.encode()),
+              patch.object(shadow, "api", side_effect=[[pr], [later]]),
+              patch.object(shadow, "report", return_value={"pr": 2, "head": HEAD, "profile": "focused"})):
+            result = shadow.scan_open(shadow.ROOT, BASE)
+        self.assertEqual(result["profile"], "full")
+        self.assertIn("pull request changed", result["reason"])
+        self.assertNotIn("renovate", result)
+
+    def test_open_scan_refuses_a_stale_checkout(self):
+        with (patch.object(shadow, "current_main", return_value=BASE),
+              patch.object(shadow.check_docs, "git", return_value=b"c" * 40),
+              patch.object(shadow, "api") as api):
+            self.assertEqual(shadow.scan_open(shadow.ROOT, BASE)["profile"], "full")
+        api.assert_not_called()
+
     def test_rejects_an_incomplete_inventory(self):
         with self.assertRaises(ValueError):
             shadow.complete({"total_count": 2, "jobs": [self.job]}, "jobs")
