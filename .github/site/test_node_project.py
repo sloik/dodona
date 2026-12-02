@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 
+from test_local_executor import locked_site
+
 SITE = pathlib.Path(__file__).resolve().parent
 ROOT = SITE.parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -45,24 +47,21 @@ def ask(command: list[str], request: dict) -> dict:
     return json.loads(done.stdout)
 
 
-def exercise(root: pathlib.Path, runner: list[str], readers: tuple[list[str], list[str]]) -> dict:
+def exercise(root: pathlib.Path, runner: list[str], readers: tuple[list[str], list[str]],
+             binding: tuple[pathlib.Path, dict, dict]) -> dict:
     (root / "dodona.toml").write_text(PROJECT, encoding="utf-8", newline="\n")
     for name, test in TESTS.items():
         (root / f"{name}.test.js").write_text(IMPORTS + test + "\n", encoding="utf-8", newline="\n")
     provider = "provider.py"
     shutil.copyfile(ROOT / "providers" / "node-test" / provider, root / provider)
-    config = SITE / "local-executor.json"
-    pin, = json.loads(config.read_text(encoding="utf-8"))["pins"]
-    tool = {"name": pin["name"], "version": ">=" + pin["floor"], "digest": "sha256:" + host.floor_digest(pin)}
-    os_name = {"darwin": "macos", "linux": "linux", "win32": "windows"}[sys.platform]
-    arch = {"arm64": "aarch64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
+    config, tool, run_platform = binding
     named = {name: f"{name}.test.js::{name}" for name in TESTS}
 
     status_request = {
         "root": str(root), "project": "dodona.toml", "policy_source": "fixture", "owner_ledger": "owner.ledger",
         "ledgers": ["checks.ledger"],
         "policy": {"required": list(named.values()), "min_hard_gates": 0, "floors": {}, "not_applied": []},
-        "site": {"writer": "node-fixture", "runner": "fixture", "platform": {"os": os_name, "arch": arch},
+        "site": {"writer": "node-fixture", "runner": "fixture", "platform": run_platform,
                  "tools": [tool], "deadline_ms": 20_000,
                  "providers": {"dodona.node-test": {"command": [sys.executable, provider], "code": [provider]}}},
     }
@@ -117,12 +116,23 @@ def main() -> int:
     if sys.platform == "win32" and not binary.suffix:
         binary = binary.with_suffix(".exe")
     runners = ([str(binary)], ["node", str(ROOT / "kernel2" / "dodona-kernel2.js")])
-    results = []
-    for runner in runners:
-        with tempfile.TemporaryDirectory(prefix="dodona-node-project-") as tmp:
-            results.append(exercise(pathlib.Path(tmp).resolve(), runner, runners))
-    assert results[0] == results[1]
-    print(json.dumps(results[0], sort_keys=True))
+    config = SITE / "local-executor.json"
+    pin, = json.loads(config.read_text(encoding="utf-8"))["pins"]
+    floor = {"name": pin["name"], "version": ">=" + pin["floor"], "digest": "sha256:" + host.floor_digest(pin)}
+    os_name = {"darwin": "macos", "linux": "linux", "win32": "windows"}[sys.platform]
+    arch = {"arm64": "aarch64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
+    with tempfile.TemporaryDirectory(prefix="dodona-node-lock-") as staged:
+        site, _, node_pin, version = locked_site(pathlib.Path(staged))
+        exact = {"name": "node", "version": version, "digest": node_pin["digest"]}
+        assert exact["digest"] != floor["digest"]
+        for name, binding in (("floor", (config, floor, {"os": os_name, "arch": arch})),
+                              ("locked_node", (site, exact, node_pin["platform"]))):
+            results = []
+            for runner in runners:
+                with tempfile.TemporaryDirectory(prefix="dodona-node-project-") as tmp:
+                    results.append(exercise(pathlib.Path(tmp).resolve(), runner, runners, binding))
+            assert results[0] == results[1]
+            print(json.dumps(results[0] if name == "floor" else {name: results[0]}, sort_keys=True))
     return 0
 
 
