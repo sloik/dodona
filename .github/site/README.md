@@ -18,6 +18,20 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 
 The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. Its repository matrix installs Node 24.22.3 with a pinned setup action after the other checks.
 
+To run staged Node from a generated draft lock, give the local executor a site configuration of this form.
+
+```json
+{
+  "node_lock": {
+    "path": "lock.json",
+    "tree": "staged-node",
+    "platform": {"os": "windows", "arch": "x86_64"}
+  }
+}
+```
+
+Paths are relative to this configuration file. For a TAR member pin, also supply `archive` with the local publisher TAR path. The executor verifies the published checksum and selected member against the staged executable before checking the copied tree. Choose either `node_lock` or the `programs` and `pins` form. Use the same exact platform in the project request's `site.platform`. For `site.tools`, give Node's exact version from its lock entry and the digest from the selected platform pin. The executor stages a copy and probes the exact entry using the run environment. For a ZIP pin, it relies on the lock for publisher provenance and measures every staged file using the pin's program list. The local executor checks the copied tree before each run and again before accepting its output. It supports the OS and architecture pairs reported by the runtime probe, with GNU libc where reported. Pins that require musl or an emulated host have no matching runtime in this executor. A broken lock binding refuses the batch. Both native project commands exercise and reuse floor-pinned and lock-pinned results separately.
+
 The child environment contains a limited set of runtime variables, including the Windows system root under the upper-case key Python uses. The executor tests also check that ambient Node options are excluded and include the captured test output when a pass or timeout is missing.
 
 For a directory-producing run, pass the built native output reader as the local executor's argument after its site configuration. The site fixture uses the binary built by the repository matrix. Before starting the tool, the reader opens the run's source root and each fresh retention destination. After the tool exits it copies through those held roots and hashes exactly the retained stream, including entries for empty subdirectories. Missing optional directories are omitted. Missing required directories, a failed backend or invalid output cancel the report. An unavailable backend prevents starting a run that declares a directory. Retainers inherit the executor process group or job. The executor publishes the staged directory only after all copies finish. An interrupted staging directory has a `.pending-` prefix and is never named in a report. The reference host opens a separate reader on the project before the execution and checks the retained bytes before forwarding the report.

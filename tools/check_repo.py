@@ -2367,6 +2367,23 @@ def gap_site_executor_keeps_system_root() -> None:
         problems.append("site executor child environment failed: " + result.stderr.strip())
 
 
+def gap_site_locked_node_has_execution_controls() -> None:
+    """A staged lock could exist without exercising it through the real executor."""
+    tests = ROOT / ".github" / "site" / "test_local_executor.py"
+    methods = {node.name for node in ast.walk(ast.parse(tests.read_text(encoding="utf-8")))
+               if isinstance(node, ast.FunctionDef)}
+    for name in ("test_a_locked_tree_runs_with_its_measured_digest",
+                 "test_locked_node_retains_a_declared_directory",
+                 "test_locked_node_probe_uses_the_run_environment",
+                 "test_locked_node_probes_the_exact_entry",
+                 "test_locked_archive_snapshot_is_checked_for_each_run",
+                 "test_a_locked_tree_refuses_extra_or_changed_bytes",
+                 "test_archive_locked_node_runs_from_its_complete_verified_snapshot",
+                 "test_tar_member_node_preserves_archive_provenance_before_running"):
+        if name not in methods:
+            problems.append(f"site Node lock check missing: {name}")
+
+
 def gap_site_directory_outputs_are_exercised() -> None:
     """The executor once discarded a directory that the run declared and produced."""
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
@@ -2535,6 +2552,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_site_executor_keeps_system_root,
+              gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
@@ -5076,12 +5094,329 @@ class JudgeTests(unittest.TestCase):
         self.assertFalse(check_models.judge(self.viol, 0, self.done)["match"])
 
 
+class StagedLockTests(unittest.TestCase):
+    platform = {"os": "linux", "arch": "x86_64", "libc": "gnu"}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name)
+        self.source = self.root / "releases.json"
+        self.lock = self.root / "lock.json"
+
+    def entry(self, name, *, kind="tool", requires=(), platform=None):
+        tree = self.root / "staged" / name
+        tree.mkdir(parents=True)
+        artifact = tree / "program.exe"
+        content = name.encode("utf-8")
+        artifact.write_bytes(content)
+        artifact.chmod(0o755)
+        return {"kind": kind, "name": name, "version": "1.2.3", "requires": list(requires),
+                "platforms": [{"platform": platform or self.platform, "tree": tree.relative_to(self.root).as_posix(),
+                               "entry": artifact.name, "upstream": {"source": f"https://fixture.invalid/{name}",
+                               "published_digest": "sha256:" + hashlib.sha256(content).hexdigest()}}]}
+
+    def resolve(self, entries, *, baseline=None, output=None):
+        self.source.write_text(json.dumps({"entries": entries}), encoding="utf-8")
+        command = [sys.executable, str(ROOT / "tools/resolve_staged_lock.py"), str(self.source), str(output or self.lock)]
+        if baseline is not None:
+            command.extend(("--preserve", str(baseline)))
+        return subprocess.run(command, capture_output=True, text=True, timeout=10)
+
+    def archive_entry(self):
+        from zipfile import ZipFile
+
+        tree = self.root / "staged" / "package"
+        archive = self.root / "publisher.zip"
+        programs = ["bin/program.exe"]
+        files = {"bin/program.exe": b"an exact program", "doc/guide.txt": b"the publisher guide"}
+        with ZipFile(archive, "w") as release:
+            for name, content in reversed(list(files.items())):
+                release.writestr("release/" + name, content)
+                output = tree / name
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(content)
+                output.chmod(0o755 if name in programs else 0o644)
+        pin = {"platform": {"os": "windows", "arch": "x86_64"}, "tree": "staged/package", "entry": programs[0],
+               "archive": {"path": archive.name, "root": "release", "programs": programs},
+               "upstream": {"source": "https://fixture.invalid/publisher.zip",
+                            "published_digest": "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()}}
+        return {"kind": "tool", "name": "package", "version": "1.2.3", "requires": [], "platforms": [pin]}
+
+    def test_tar_member_pins_one_regular_program_from_verified_publisher_bytes(self):
+        from tarfile import SYMTYPE, TarInfo, open as open_tar
+
+        entry = self.entry("runtime")
+        pin, = entry["platforms"]
+        staged = self.root / pin["tree"] / pin["entry"]
+        archive = self.root / "publisher.tar.xz"
+        member_name = "release/bin/runtime"
+        pin["archive"] = {"path": archive.name, "member": member_name}
+
+        def pack(*kinds):
+            with open_tar(archive, "w:xz") as bundle:
+                other = TarInfo("release/bin/other")
+                other.type, other.linkname = SYMTYPE, "runtime"
+                bundle.addfile(other)
+                for kind in kinds:
+                    member = TarInfo(member_name)
+                    member.mode = 0o755
+                    if kind == "regular":
+                        data = b"runtime"
+                        member.size = len(data)
+                        bundle.addfile(member, io.BytesIO(data))
+                    else:
+                        member.type, member.linkname = SYMTYPE, "../program"
+                        bundle.addfile(member)
+            pin["upstream"]["published_digest"] = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+
+        pack("regular")
+        run = self.resolve([entry])
+        self.assertEqual(run.returncode, 0, run.stderr)
+        saved = self.lock.read_bytes()
+        locked, = json.loads(saved)["entries"][0]["platforms"]
+        self.assertEqual(locked["archive_member"], member_name)
+        self.assertNotIn("programs", locked)
+        self.assertEqual(locked["upstream"], pin["upstream"])
+        alias = self.file_alias(archive)
+        original_archive = archive.read_bytes()
+        refusal = self.resolve([entry], output=alias)
+        self.assertEqual(refusal.returncode, 1, refusal.stderr)
+        self.assertIn("output-is-archive", refusal.stderr)
+        self.assertEqual(archive.read_bytes(), original_archive)
+        self.assertEqual(alias.read_bytes(), original_archive)
+        staged.write_bytes(b"changed")
+        self.assertIn("staged-tree-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), saved)
+        staged.write_bytes(b"runtime")
+        pin["upstream"]["published_digest"] = "sha256:" + "f" * 64
+        self.assertIn("published-digest-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), saved)
+        for kinds, reason in (((), "missing-archive-member"), (("link",), "not-a-regular-archive-program"),
+                              (("regular", "regular"), "repeated-archive-member")):
+            with self.subTest(kinds=kinds):
+                pack(*kinds)
+                self.assertIn(reason, self.resolve([entry]).stderr)
+                self.assertEqual(self.lock.read_bytes(), saved)
+
+    def test_archive_lock_identifies_the_complete_staged_tree(self):
+        entry = self.archive_entry()
+        result = self.resolve([entry])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        locked, = json.loads(self.lock.read_bytes())["entries"][0]["platforms"]
+        sourced, = entry["platforms"]
+        self.assertEqual(locked, {"platform": sourced["platform"], "entry": "bin/program.exe",
+                                  "programs": ["bin/program.exe"], "upstream": sourced["upstream"],
+                                  "digest": "sha256:6830ff537c64ba1bcf3cc6b485655e1bc2be6b887e5e541b585e63e802f0028d"})
+
+    def test_lock_cannot_replace_an_aliased_publisher_archive(self):
+        entry = self.archive_entry()
+        path = self.root / entry["platforms"][0]["archive"]["path"]
+        original = path.read_bytes()
+        alias = self.file_alias(path)
+        refused = self.resolve([entry], output=alias)
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn("output-is-archive", refused.stderr)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(alias.read_bytes(), original)
+
+    def test_an_archive_or_staged_tree_mismatch_leaves_the_previous_lock(self):
+        entry = self.archive_entry()
+        source = entry["platforms"][0]
+        tree = self.root / source["tree"]
+        existing = b"previous lock"
+        self.lock.write_bytes(existing)
+        bounded_file = tree / "doc/guide.txt"
+        original = bounded_file.read_bytes()
+        bounded_file.write_bytes(b"changed support bytes")
+        self.assertIn("staged-tree-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), existing)
+        bounded_file.unlink()
+        self.assertIn("staged-tree-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), existing)
+        bounded_file.write_bytes(original)
+        (tree / "extra.txt").write_bytes(b"extra")
+        self.assertIn("staged-tree-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), existing)
+        (tree / "extra.txt").unlink()
+        source["upstream"]["published_digest"] = "sha256:" + "f" * 64
+        self.assertIn("published-digest-mismatch", self.resolve([entry]).stderr)
+        self.assertEqual(self.lock.read_bytes(), existing)
+
+    def test_measured_pins_are_sorted_and_contain_the_exact_transitive_requirements(self):
+        provider = self.entry("checker", kind="provider", requires=("host",))
+        host = self.entry("host", requires=("runtime",))
+        runtime = self.entry("runtime")
+        for entry in (provider, host, runtime):
+            pin = entry["platforms"][0]
+            entry["platforms"].insert(0, dict(pin, platform={"os": "windows", "arch": "x86_64"}))
+
+        result = self.resolve([runtime, provider, host])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = self.lock.read_bytes()
+        lock = json.loads(before)
+        self.assertEqual(lock["lock"], "0.2")
+        self.assertEqual([(entry["kind"], entry["name"]) for entry in lock["entries"]],
+                         [("provider", "checker"), ("tool", "host"), ("tool", "runtime")])
+        checker = lock["entries"][0]
+        self.assertEqual(checker["requires"], [{"name": "host", "version": "1.2.3"}, {"name": "runtime", "version": "1.2.3"}])
+        self.assertEqual([pin["platform"] for pin in checker["platforms"]], [self.platform, {"os": "windows", "arch": "x86_64"}])
+        self.assertEqual(checker["platforms"][0], {
+            "platform": self.platform, "entry": "program.exe",
+            "digest": "sha256:6e20c903230ec0c4de00b4fbc5c8f600d2d98e24c5ac92cee7810454e2252c1e",
+            "upstream": provider["platforms"][0]["upstream"],
+        })
+        for entry in (provider, host, runtime):
+            entry["platforms"].reverse()
+        result = self.resolve([host, provider, runtime])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.lock.read_bytes(), before)
+
+    def test_adding_a_platform_retains_the_existing_pin(self):
+        entry = self.entry("checker")
+        result = self.resolve([entry])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        original = self.lock.read_bytes()
+        baseline = self.root / "baseline.json"
+        baseline.write_bytes(original)
+        before, = json.loads(original)["entries"][0]["platforms"]
+        windows = self.entry("windows-artifact", platform={"os": "windows", "arch": "x86_64"})
+        entry["platforms"].extend(windows["platforms"])
+        result = self.resolve([entry], baseline=baseline)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        extended = self.lock.read_bytes()
+        prior, new = json.loads(extended)["entries"][0]["platforms"]
+        self.assertEqual(prior, before)
+        self.assertEqual(new["platform"], windows["platforms"][0]["platform"])
+        self.assertNotEqual(prior["digest"], new["digest"])
+
+        alternate = self.entry("alternate")
+        for changed in (windows["platforms"], alternate["platforms"] + windows["platforms"]):
+            with self.subTest(platforms=changed):
+                refusal = self.resolve([dict(entry, platforms=changed)], baseline=baseline)
+                self.assertNotEqual(refusal.returncode, 0)
+                self.assertIn("previous-pin-changed", refusal.stderr)
+                self.assertEqual(self.lock.read_bytes(), extended)
+                self.assertEqual(baseline.read_bytes(), original)
+
+        refusal = self.resolve([entry], baseline=self.lock)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn("output-is-preserved-lock", refusal.stderr)
+        self.assertEqual(self.lock.read_bytes(), extended)
+
+    def file_alias(self, path):
+        alias = path.with_name(path.name.upper())
+        if not alias.exists():
+            alias.hardlink_to(path)
+        self.assertTrue(path.samefile(alias))
+        return alias
+
+    def test_output_cannot_alias_the_source(self):
+        entry = self.entry("checker")
+        original = json.dumps({"entries": [entry]}).encode("utf-8")
+        self.source.write_bytes(original)
+        alias = self.file_alias(self.source)
+        refused = self.resolve([entry], output=alias)
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn("output-is-source", refused.stderr)
+        self.assertEqual(self.source.read_bytes(), original)
+        self.assertEqual(alias.read_bytes(), original)
+
+    def test_output_cannot_alias_the_preserved_lock(self):
+        entry = self.entry("checker")
+        created = self.resolve([entry])
+        self.assertEqual(created.returncode, 0, created.stderr)
+        original = self.lock.read_bytes()
+        alias = self.file_alias(self.lock)
+        windows = self.entry("windows-artifact", platform={"os": "windows", "arch": "x86_64"})
+        entry["platforms"].extend(windows["platforms"])
+        refused = self.resolve([entry], baseline=self.lock, output=alias)
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn("output-is-preserved-lock", refused.stderr)
+        self.assertEqual(self.lock.read_bytes(), original)
+        self.assertEqual(alias.read_bytes(), original)
+
+    def test_output_cannot_land_in_the_staged_directory(self):
+        for name, output_name in (("existing", "program.exe"), ("new", "external-lock.json")):
+            with self.subTest(output=output_name):
+                entry = self.entry(name)
+                tree = self.root / "staged" / name
+                alias = tree.with_name(name.upper())
+                if not alias.exists():
+                    alias = tree
+                self.assertTrue(tree.samefile(alias))
+                refused = self.resolve([entry], output=alias / output_name)
+                self.assertEqual(refused.returncode, 1, refused.stderr)
+                self.assertIn("output-in-staged-tree", refused.stderr)
+                self.assertEqual((tree / "program.exe").read_bytes(), name.encode("utf-8"))
+                self.assertFalse((tree / "external-lock.json").exists())
+
+    def test_unavailable_exact_platforms_and_invalid_dependencies_are_refused(self):
+        provider = self.entry("checker", kind="provider", requires=("host",))
+        host = self.entry("host", requires=("runtime",))
+        runtime = self.entry("runtime", platform={"os": "linux", "arch": "x86_64"})
+        cyclic_pin = dict(runtime["platforms"][0], platform=self.platform)
+        cyclic_runtime = dict(runtime, platforms=[cyclic_pin], requires=["host"])
+        for entries, reason in (([provider, host], "missing-requirement"), ([provider, host, runtime], "missing-platform"),
+                                ([provider, host, cyclic_runtime], "cyclic-requirement")):
+            with self.subTest(reason=reason):
+                self.lock = self.root / f"{reason}.json"
+                result = self.resolve(entries)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(reason, result.stderr)
+                self.assertFalse(self.lock.exists())
+
+    def test_changed_bytes_and_extra_files_leave_the_previous_lock(self):
+        entry = self.entry("checker")
+        result = self.resolve([entry])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = self.lock.read_bytes()
+        tree = self.root / "staged/checker"
+        extra = tree / "extra.dll"
+        extra.write_bytes(b"unlisted")
+        result = self.resolve([entry])
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("unexpected-tree-contents", result.stderr)
+        self.assertEqual(self.lock.read_bytes(), before)
+        extra.unlink()
+        (tree / "program.exe").write_bytes(b"different")
+        result = self.resolve([entry])
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("published-digest-mismatch", result.stderr)
+        self.assertEqual(self.lock.read_bytes(), before)
+
+    def test_emulation_uses_a_different_host_architecture(self):
+        emulated = dict(self.platform, emulated_on="aarch64")
+        entry = self.entry("checker", platform=emulated)
+        result = self.resolve([entry])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = self.lock.read_bytes()
+        self.assertEqual(json.loads(before)["entries"][0]["platforms"][0]["platform"], emulated)
+        entry["platforms"][0]["platform"] = dict(emulated, emulated_on=emulated["arch"])
+        refused = self.resolve([entry])
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn("emulated_on", refused.stderr)
+        self.assertEqual(self.lock.read_bytes(), before)
+
+    def test_duplicate_pins_and_nonportable_stage_paths_are_refused(self):
+        entry = self.entry("checker")
+        pin = entry["platforms"][0]
+        for pins, reason in (([pin, pin], "duplicate-platform"), ([dict(pin, tree="../stage")], "bad-source")):
+            with self.subTest(reason=reason):
+                self.lock = self.root / f"{reason}.json"
+                result = self.resolve([dict(entry, platforms=pins)])
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(reason, result.stderr)
+                self.assertFalse(self.lock.exists())
+
+
 def main() -> int:
     for check in [check_json_and_toml, check_links, check_line_endings, check_model_cases,
                   check_indexes] + GAP_CHECKS:
         check()
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(JudgeTests)
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ToolPinTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StagedLockTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitSupervisorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantRecoveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitAdequacyTests))

@@ -87,6 +87,50 @@ version    = number { "." number }
 
 There is no *or*, no wildcard and no spaces. Which version the resolver picks when several satisfy the constraint is not decided. Whatever it picks is written to the lock as an exact version and does not change until the project asks to resolve again.
 
+### Generate a draft lock from staged releases
+
+`python tools/resolve_staged_lock.py RELEASES.json LOCK.json` writes a draft 0.2 lock for exact releases that have already been selected and staged. Paths are relative to the release declaration. Supply the publisher's executable, a ZIP with its complete staged tree, or a self-contained executable verified against one member of a publisher TAR. On a filesystem with an owner-execute bit, set that bit on the staged programs.
+
+For example, stage the official Windows x64 release of Node 24.22.3 at `node-win-x64/node.exe` beside this declaration. Copy the SHA-256 from the publisher's release checksum list. [Node 24.22.3 checksums](https://nodejs.org/dist/v24.22.3/SHASUMS256.txt)
+
+```json
+{
+  "entries": [
+    {
+      "kind": "tool",
+      "name": "node",
+      "version": "24.22.3",
+      "requires": [],
+      "platforms": [
+        {
+          "platform": {"os": "windows", "arch": "x86_64"},
+          "tree": "node-win-x64",
+          "entry": "node.exe",
+          "upstream": {
+            "source": "https://nodejs.org/dist/v24.22.3/win-x64/node.exe",
+            "published_digest": "sha256:86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+List direct tool dependencies by name in `requires`. Each tool must have its own entry and an exact pin for each platform that needs it. Use the full platform object, including `libc` and `emulated_on` where they apply. An emulating host must have a different architecture. The generator checks the bytes against the supplied checksum, computes the tree digest, and writes the full dependency closure. Choose an output outside the staged trees and distinct from the release declaration and any publisher archives, including other names for the same file. The generator runs offline and replaces the output atomically after all checks pass. [Draft lock schema](../protocol/lock.schema.json)
+
+For a platform extension, use `python tools/resolve_staged_lock.py --preserve PREVIOUS.json RELEASES.json LOCK.json`. Supply the complete set of staged releases and choose an output path distinct from the generated predecessor. The new lock must retain every previous exact version, requirement closure, platform digest and upstream source. A refusal leaves both files intact.
+
+For a ZIP release, add an `archive` object to the platform pin. Give `path` as the local ZIP path, `root` as the directory inside the ZIP that contains the entire release (or an empty string for a flat ZIP), and `programs` as the paths of the executable files relative to that root. Use the publisher's ZIP checksum in `upstream.published_digest`. The pin's `entry` must be one of `programs`.
+
+The resolver hashes the ZIP and reads its files as data. Each staged file must match the corresponding ZIP file by path and bytes. Missing, added or changed files are refused. Only regular files are supported in this ZIP profile. Empty directories take no part in the tool-tree identity. The declared program paths are written in canonical order to the resulting pin so the listing can be measured consistently across filesystems. An archive-backed pin's upstream checksum identifies the ZIP, and the pin digest identifies its canonical file tree.
+
+The Windows x64 ZIP of ripgrep 15.1.0 is a worked example. Use `ripgrep-15.1.0-x86_64-pc-windows-msvc` as `root`, `rg.exe` as `entry`, and `["rg.exe"]` as `programs`. The lock check matched all 13 staged files against the publisher ZIP. Its canonical tree identity was `sha256:8741c7556eb9513e3ae35b9035a05c23e9d6431990e5f161b0b32ffae570f57d`. [Publisher releases and checksum](https://github.com/BurntSushi/ripgrep/releases/tag/15.1.0).
+
+For a self-contained TAR member, put the executable at `entry` in its own staged tree. Set `archive` to an object with `path` for the local publisher TAR and `member` for the exact regular executable path inside it. The published checksum covers the TAR. The resolver reads and hashes the named member, verifies its bytes against the entire staged one-program tree, and writes its source path as `archive_member` in the pin. It refuses a missing member, a repeated name or a link at the selected path.
+
+The site configures the exact tool and platform for a project run. The [Node site binding](../.github/site/README.md) verifies the staged runtime before executing a copy.
+
 ## `[policy]`
 
 Points at the policy. The policy itself, what must pass and how strongly, lives in its own file so that the agent doing the work does not set the bar ([decision 0014](../decisions/0014-policy-is-separate-from-configuration.md)).
