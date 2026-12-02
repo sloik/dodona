@@ -2197,35 +2197,57 @@ class ModelCoverageExceptionsTests(unittest.TestCase):
                 else:
                     self.assertTrue(any(expected in problem for problem in found), found)
 
+    def test_a_new_model_family_needs_witnesses_for_covered_defects(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            for inventory in ROOT.glob("spec/*/expected.json"):
+                placeholder = root / inventory.relative_to(ROOT)
+                placeholder.parent.mkdir(parents=True)
+                placeholder.write_text('{"cases": []}', encoding="utf-8")
+            cases = root / "spec/new-family/expected.json"
+            cases.parent.mkdir(parents=True)
+            cases.write_text(json.dumps({"cases": [{"config": "mutant_linked.cfg"}, {"config": "mutant_unsampled.cfg"}]}),
+                             encoding="utf-8")
+            scenario = root / "conformance/kernel/other-group/example.json"
+            scenario.parent.mkdir(parents=True)
+            scenario.write_text(json.dumps({"covers": ["new-family/mutant_linked"]}), encoding="utf-8")
+            manifests = [root / folder / "defects.json" for folder in ("kernel", "kernel2")]
+            for manifest in manifests:
+                manifest.parent.mkdir()
+                manifest.write_text(json.dumps({"defects": []}), encoding="utf-8")
+            with patch(__name__ + ".ROOT", root), patch(__name__ + ".problems", []) as found:
+                gap_model_defects_have_native_witnesses()
+                self.assertEqual(found, [
+                    f"{folder}: new-family/mutant_linked needs a planted defect with a named conformance scenario"
+                    for folder in ("kernel", "kernel2")
+                ])
+                found.clear()
+                for manifest, prefix in zip(manifests, ("", "run_kit: "), strict=True):
+                    manifest.write_text(json.dumps({"defects": [
+                        {"model_witnesses": {"new-family/mutant_linked": prefix + "other-group/example"}},
+                    ]}), encoding="utf-8")
+                gap_model_defects_have_native_witnesses()
+                self.assertEqual(found, [])
+
 
 def gap_model_defects_have_native_witnesses() -> None:
-    """Each covered model family needs named witnesses for each kernel."""
-    for family in ("platforms", "assurance", "attempts", "decisions", "tree", "intent"):
-        require_model_defect_witnesses(family)
-    require_model_defect_witnesses("tree-depth", scenario_group="tree")
-    require_model_defect_witnesses("kernel", scenario_group="evidence")
-    require_model_defect_witnesses("planner", scenario_group="plan", without_scenario=("planner/mutant_lookup_wrong_key",))
-
-
-def require_model_defect_witnesses(family: str, *, scenario_group: str | None = None,
-                                  without_scenario: tuple[str, ...] = ()) -> None:
-    model = json.loads((ROOT / "spec" / family / "expected.json").read_text(encoding="utf-8"))
-    cases = {f"{family}/{case['config'].removesuffix('.cfg')}" for case in model["cases"]
-             if case["config"].startswith("mutant_")}
-    witnesses = {case: set() for case in cases}
-    group = scenario_group or family
-    for path in (ROOT / "conformance/kernel" / group).glob("*.json"):
+    """Every covered model mutant needs a named witness in each kernel."""
+    mutants = set()
+    for path in (ROOT / "spec").glob("*/expected.json"):
+        cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
+        mutants.update(f"{path.parent.name}/{case['config'].removesuffix('.cfg')}"
+                       for case in cases if case["config"].startswith("mutant_"))
+    witnesses: dict[str, set[str]] = {}
+    for path in (ROOT / "conformance/kernel").glob("*/*.json"):
         scenario = json.loads(path.read_text(encoding="utf-8"))
-        for case in cases.intersection(scenario["covers"]):
-            witnesses[case].add(f"{group}/{path.stem}")
+        for case in mutants.intersection(scenario.get("covers", [])):
+            witnesses.setdefault(case, set()).add(f"{path.parent.name}/{path.stem}")
     for directory, prefix in (("kernel", ""), ("kernel2", "run_kit: ")):
         manifest = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
         registered = {(defect.get("model_case"), defect.get("witness")) for defect in manifest}
         for defect in manifest:
             registered.update(defect.get("model_witnesses", {}).items())
         for case, scenarios in sorted(witnesses.items()):
-            if not scenarios and case in without_scenario:
-                continue
             if not any((case, prefix + scenario) in registered for scenario in scenarios):
                 problems.append(f"{directory}: {case} needs a planted defect with a named conformance scenario")
 
