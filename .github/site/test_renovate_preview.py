@@ -4,6 +4,7 @@
 """
 
 import pathlib
+import re
 import subprocess
 import tempfile
 import unittest
@@ -83,6 +84,17 @@ class RenovatePreviewTests(unittest.TestCase):
         self.base = self.commit()
         result = self.judge(self.updated.replace("\n", "\r\n"))
         self.assertEqual(result["profile"], "focused")
+
+    def test_reads_windows_project_setup_from_the_shared_step_list(self):
+        source = pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/checks.yml"
+        workflow, count = re.subn(r"actions/setup-node@[0-9a-f]{40} # v[0-9.]+",
+                                  f"actions/setup-node@{OLD} # v7.1.0", source.read_text(encoding="utf-8"))
+        self.assertEqual(count, 1)
+        self.workflow.write_text(workflow, encoding="utf-8", newline="")
+        self.base = self.commit()
+        result = self.judge(workflow.replace(OLD, NEW).replace("v7.1.0", "v7.2.0"))
+        self.assertEqual(result["profile"], "focused")
+        self.assertEqual(sorted(result["runners"]), ["linux", "macos", "windows"])
 
     def test_requires_exact_bot_identity(self):
         self.assertEqual(self.judge(identity=789)["profile"], "full")

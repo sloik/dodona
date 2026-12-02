@@ -27,7 +27,7 @@ python -m pip install --no-index --require-hashes -r .github/yaml-reader.txt
 python .github/site/test_renovate_preview.py
 ```
 
-The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. Its repository matrix installs Node 24.22.3 with a pinned setup action after the other checks.
+The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. Its repository matrix installs the Node version pinned in [Repository checks](../workflows/checks.yml). On Windows, this setup runs in the [project partition](../../decisions/0045-split-windows-qualification-without-dropping-checks.md).
 
 To run staged Node from a generated draft lock, give the local executor a site configuration of this form.
 

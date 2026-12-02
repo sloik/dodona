@@ -2359,6 +2359,68 @@ def gap_node_provider_controls_run() -> None:
             problems.append(f"checks.yml: missing platform test for {command}")
 
 
+def windows_qualification_problems(jobs: dict) -> list[str]:
+    errors = []
+    full = jobs["checks"]
+    aggregate = jobs.get("windows-check", {})
+    full_rows = full["strategy"]["matrix"]["include"]
+    if {(row.get("system"), row.get("part")) for row in full_rows} != {("macos", "full"), ("linux", "full")}:
+        errors.append("macOS and Linux must retain the full qualification")
+    completion = {"name": "Record completion of the Windows component", "id": "qualification",
+                  "if": "matrix.system == 'windows'", "shell": "bash", "env": {"PART": "${{ matrix.part }}"},
+                  "run": "printf 'qualified=%s\\n' \"$PART\" >> \"$GITHUB_OUTPUT\""}
+    if not full["steps"] or full["steps"][-1] != completion:
+        errors.append("the shared qualification must record Windows completion as its last step")
+    run_module = [step.get("if") for step in full["steps"] if step.get("run") == "node --test kernel2/test-run.js"]
+    if run_module != ["${{ matrix.part != 'kernel' }}"]:
+        errors.append("the second kernel run module tests must run in project and full qualification")
+    for part in ("kernel", "project"):
+        job = jobs.get(f"windows_{part}", {})
+        matrix = job.get("strategy", {}).get("matrix", {})
+        rows = matrix.get("include", [])
+        if (set(matrix) != {"include"} or len(rows) != 1
+                or (rows[0].get("system"), rows[0].get("part")) != ("windows", part)
+                or job.get("steps") != full["steps"] or job.get("timeout-minutes") != 30
+                or job.get("runs-on") != "${{ matrix.os }}" or "if" in job or "needs" in job
+                or "continue-on-error" in job
+                or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):
+            errors.append(f"Windows {part} must run independently with the shared steps, limit and completion output")
+    judge = [{"name": "Require both Windows components to finish successfully",
+              "shell": "bash",
+              "env": {"KERNEL_RESULT": "${{ needs.windows_kernel.result }}",
+                      "PROJECT_RESULT": "${{ needs.windows_project.result }}",
+                      "KERNEL_QUALIFIED": "${{ needs.windows_kernel.outputs.qualified }}",
+                      "PROJECT_QUALIFIED": "${{ needs.windows_project.outputs.qualified }}"},
+              "run": 'test "$KERNEL_RESULT" = success\ntest "$PROJECT_RESULT" = success\n'
+                     'test "$KERNEL_QUALIFIED" = kernel\ntest "$PROJECT_QUALIFIED" = project\n'}]
+    if (aggregate.get("name") != "checks (windows)"
+            or aggregate.get("needs") != ["windows_kernel", "windows_project"]
+            or aggregate.get("if") != "${{ always() }}" or aggregate.get("steps") != judge
+            or "continue-on-error" in aggregate):
+        errors.append("checks (windows) must require completed success from the two Windows components")
+    return errors
+
+
+def gap_windows_qualification_requires_both_parts() -> None:
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    jobs = workflow_jobs(pinned_workflow_reader()().load(workflow))
+    errors = windows_qualification_problems(jobs)
+    problems.extend(f"checks.yml: {error}" for error in errors)
+    if not errors:
+        missing_part = copy.deepcopy(jobs)
+        missing_part.pop("windows_project")
+        missing_completion = copy.deepcopy(jobs)
+        missing_completion["windows_kernel"].pop("outputs")
+        omitted_test = copy.deepcopy(jobs)
+        run_module, = [step for step in omitted_test["checks"]["steps"] if step.get("run") == "node --test kernel2/test-run.js"]
+        run_module["if"] = "matrix.os == 'ubuntu-26.04'"
+        ignored = copy.deepcopy(jobs)
+        aggregate_step = ignored["windows-check"]["steps"][0]
+        aggregate_step["run"] = aggregate_step["run"].rstrip() + " || true\n"
+        if not all(windows_qualification_problems(plant) for plant in (missing_part, missing_completion, omitted_test, ignored)):
+            problems.append("the Windows qualification guard accepted a missing part, marker, test, or ignored failure")
+
+
 def gap_site_executor_keeps_system_root() -> None:
     """The local executor's child environment keeps the Windows runtime root."""
     tests = ROOT / ".github" / "site" / "test_local_executor.py"
@@ -2610,7 +2672,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_modelled_case_has_a_scenario, gap_tree_depth_plants_are_registered,
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_site_executor_keeps_system_root,
+              gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
+              gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
@@ -4795,7 +4858,9 @@ class PlantJsTests(unittest.TestCase):
             if re.search(r"(?m)^\s*run: cargo build\b", step):
                 break
             if self.command in [line.strip() for line in step.splitlines()]:
-                return not re.search(r"(?m)^\s*(if|continue-on-error):", step)
+                conditions = re.findall(r"(?m)^\s*if: *(\S.*)", step)
+                return (conditions == ["${{ matrix.part != 'project' }}"]
+                        and not re.search(r"(?m)^\s*continue-on-error:", step))
         return False
 
     def test_plant_js_cases_run_on_the_hosted_matrix(self):
@@ -4804,6 +4869,7 @@ class PlantJsTests(unittest.TestCase):
         self.assertTrue(self.registered(workflow))
         for replacement in ("run: node --test kernel2/test.js",
                             "if: matrix.os == 'ubuntu-26.04'\n        " + self.command,
+                            "if: ${{ matrix.part != 'kernel' }}\n        " + self.command,
                             "continue-on-error: true\n        " + self.command):
             with self.subTest(replacement=replacement):
                 self.assertFalse(self.registered(workflow.replace(self.command, replacement)))

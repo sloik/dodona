@@ -1,0 +1,31 @@
+---
+id: "0045"
+title: Split Windows qualification without dropping checks
+status: proposed
+direction: owner
+date: 2026-12-02
+governs:
+  - .github/workflows/checks.yml
+supersedes: []
+amends:
+  - "0036"
+---
+
+# 0045. Split Windows qualification without dropping checks
+
+## Context
+
+Several full Windows jobs hit their 30-minute cap. The same check suite sometimes finishes on that runner, but the native JavaScript project run, checker hosting and status checks account for much of the variance. In #95 the local Node executor started three seconds before the cap and was cancelled. [Issue #96](https://github.com/sloik/dodona/issues/96).
+
+## Decision
+
+Split Windows after the two-kernel differential comparison. Run the jobs concurrently from the same commit, with checkout, seed and output reader built independently in each. Both jobs use the same step list with explicit participation for both phases. A failure in either part leaves the other part running. Keep every Windows case, command, expected result and individual deadline. Give both jobs the existing 30-minute job limit.
+
+The stable required `checks (windows)` name belongs to an aggregate. It reads both job results separately and requires a completion marker from the last successful step of each job. A cancelled job can be missing from a combined matrix result. [Hosted example](https://github.com/stats-forge/github-stats-forge/actions/runs/40772040230). The aggregate runs after both jobs even if one fails, is cancelled or is skipped. Linux and macOS retain their full existing route and their own required names. Selecting focused Renovate qualification remains governed by decision 0044.
+
+## What would show this wrong
+
+- Either original Windows command is missing, runs with different arguments, or is no longer exercised by the split.
+- The aggregate passes after a component fails, is skipped, or never completes.
+- A failure on another platform changes the Windows judgment.
+- The split still cannot finish the two Windows jobs under their limits on the exact candidate.

@@ -73,3 +73,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0039](0039-tree-scenarios-name-a-parent.md) | Tree scenarios name a parent for each branch below the root | proposed, owner direction |
 | [0040](0040-directory-output-reads-use-held-roots.md) | Directory output reads use held roots | proposed |
 | [0044](0044-renovate-pins-qualify-by-what-changed.md) | Renovate pins qualify by what changed | proposed, owner direction |
+| [0045](0045-split-windows-qualification-without-dropping-checks.md) | Split Windows qualification without dropping checks | proposed, owner direction |

@@ -18,6 +18,31 @@ SHA = re.compile(r"[a-f0-9]{40}")
 PIN = re.compile(r"^\+\s*- uses: actions/setup-node@([a-f0-9]{40}) # (v[0-9]+\.[0-9]+\.[0-9]+)$", re.M)
 
 
+def selected_rows(workflow: dict, job: dict, setup: dict) -> list[dict]:
+    matrix = job["strategy"]["matrix"]
+    rows = matrix["include"]
+    if job["runs-on"] != "${{ matrix.os }}" or set(matrix) != {"include"}:
+        raise ValueError("Unsupported platform matrix")
+    jobs = workflow["jobs"]
+    if "windows_kernel" not in jobs and "windows_project" not in jobs:
+        if setup.keys() != {"uses", "with"}:
+            raise ValueError("Unsupported setup step")
+        return rows
+    windows_rows = []
+    for part in ("kernel", "project"):
+        windows = jobs[f"windows_{part}"]
+        matrix = windows["strategy"]["matrix"]
+        row, = matrix["include"]
+        if (set(matrix) != {"include"} or windows["runs-on"] != job["runs-on"] or windows["steps"] != job["steps"]
+                or (row["system"], row["part"]) != ("windows", part)):
+            raise ValueError("Unsupported Windows qualification component")
+        windows_rows.append(row)
+    if (windows_rows[0]["os"] != windows_rows[1]["os"] or any(row["part"] != "full" for row in rows)
+            or setup.keys() != {"uses", "with", "if"} or setup["if"] != "${{ matrix.part != 'kernel' }}"):
+        raise ValueError("Unsupported Windows qualification split")
+    return [*rows, windows_rows[1]]
+
+
 def preview(root: pathlib.Path, base: str, head: str, pr: dict, release: dict, baseline: dict) -> dict:
     """Preview selection using trusted PR, publisher tag, and exact-base qualification inputs."""
     def full(reason: str) -> dict:
@@ -56,14 +81,13 @@ def preview(root: pathlib.Path, base: str, head: str, pr: dict, release: dict, b
         new_step["uses"] = old_step["uses"]
         if after != before:
             return full("The update changes more than the one setup-node step in repository checks.")
-        node_version = old_step["with"]["node-version"]
-        matrix = old_job["strategy"]["matrix"]
-        rows = matrix["include"]
+        options = old_step["with"]
+        node_version = options.get("node-version", "")
+        rows = selected_rows(before, old_job, old_step)
         runners = {row["system"]: row["os"] for row in rows}
-        if (old_step.keys() != {"uses", "with"} or old_step["with"].keys() != {"node-version", "package-manager-cache"}
-                or old_step["with"]["package-manager-cache"] is not False
+        if (set(options) != {"node-version", "package-manager-cache"}
+                or options["package-manager-cache"] is not False
                 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", node_version)
-                or old_job["runs-on"] != "${{ matrix.os }}" or set(matrix) != {"include"}
                 or len(rows) != len(RUNNER_PREFIX) or runners.keys() != RUNNER_PREFIX.keys()
                 or any(not re.fullmatch(RUNNER_PREFIX[system] + r"-[0-9]+(?:\.[0-9]+)*", label)
                        for system, label in runners.items())):
