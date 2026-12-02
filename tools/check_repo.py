@@ -1906,6 +1906,62 @@ def gap_rust_defect_shards_cover_the_inventory() -> None:
         problems.append(f"kit_adequacy.py: could not partition the Rust defects: {err}")
 
 
+def gap_defect_shard_receipts_name_each_witness() -> None:
+    """The aggregate must reject a duplicate, absent, or wrong witness even when every footer claims a pass."""
+    from kit_adequacy import reconcile_shards
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = pathlib.Path(temporary)
+        manifest = root / "defects.json"
+        for kernel in ("rust", "javascript"):
+            witness = "evidence/witness, with a comma"
+            declared = witness if kernel == "rust" else "run_kit: " + witness
+            manifest.write_text(json.dumps({"defects": [{"name": "first", "witness": declared}, {"name": "second"}]}),
+                                encoding="utf-8")
+            downloads = root / kernel
+            for index in range(2):
+                (downloads / f"plant-{kernel}-{index}").mkdir(parents=True)
+            first = downloads / f"plant-{kernel}-0/shard-0.log"
+            second = downloads / f"plant-{kernel}-1/shard-1.log"
+            caught = json.dumps({"defect": "first", "witnesses": [declared]})
+            other = json.dumps({"defect": "second", "witnesses": ["other"]})
+            footer = {"defects": 1, "caught": 1, "unfinished": 0, "all_caught": False, "shard_count": 2,
+                      "inventory_count": 2, "shard_caught": True}
+            if kernel == "javascript":
+                footer.update(finished=True, cleaned_up=True, missed=0, stale=0, broken=0,
+                              caught_provisionally=0, caught_without_mismatch=0)
+            for index, (path, row) in enumerate(((first, caught), (second, other))):
+                path.write_text(row + "\n" + json.dumps({**footer, "shard_index": index}) + "\n", encoding="utf-8")
+            if reconcile_shards(manifest, downloads, kernel, 2) != {"defects": 2, "caught": 2, "all_caught": True}:
+                problems.append(f"mutation receipts: {kernel} did not count both named results")
+            original = first.read_bytes()
+            for bad in (other, "", caught.replace(witness, "unrelated"), caught + "\n" + caught,
+                        caught.replace(witness, witness + ", not the declared case"), caught + "\nMISSED   first"):
+                first.write_text(bad + "\n" + json.dumps({**footer, "shard_index": 0}) + "\n", encoding="utf-8")
+                try:
+                    reconcile_shards(manifest, downloads, kernel, 2)
+                except ValueError:
+                    continue
+                problems.append(f"mutation receipts: {kernel} accepted a missing, foreign, or duplicate witness")
+            first.write_bytes(original)
+            for witnesses in (["   "], ["other", "other"]):
+                record = json.dumps({"defect": "second", "witnesses": witnesses})
+                second.write_text(record + "\n" + json.dumps({**footer, "shard_index": 1}) + "\n", encoding="utf-8")
+                try:
+                    reconcile_shards(manifest, downloads, kernel, 2)
+                except ValueError:
+                    continue
+                problems.append(f"mutation receipts: {kernel} accepted invalid witness names {witnesses!r}")
+            second.write_text(other + "\n" + json.dumps({**footer, "shard_index": 1}) + "\n", encoding="utf-8")
+            first.unlink()
+            (downloads / first.name).write_bytes(original)
+            try:
+                reconcile_shards(manifest, downloads, kernel, 2)
+            except ValueError:
+                continue
+            problems.append(f"mutation receipts: {kernel} credited a log outside its artifact")
+
+
 def gap_ledger_judge_keeps_held_lock_result() -> None:
     """The held-lock witness must catch a premature refusal and keep the original result if the marker changes."""
     import run_ledger_cases
@@ -2081,7 +2137,14 @@ def gap_canonical_vectors_are_consistent() -> None:
 def gap_every_modelled_case_has_a_scenario() -> None:
     """A planted defect in a model is no use to a kernel unless a scenario carries it over."""
     kit = ROOT / "conformance" / "kernel"
-    excused = set(json.loads((kit / "index.json").read_text(encoding="utf-8"))["not_covered"])
+    reasons = json.loads((kit / "index.json").read_text(encoding="utf-8")).get("not_covered")
+    if not isinstance(reasons, dict):
+        problems.append("conformance/kernel/index.json: not_covered must map each model case to a reason")
+        reasons = {}
+    for case, reason in reasons.items():
+        if not isinstance(reason, str) or not reason.strip():
+            problems.append(f"model case {case} is listed as not covered without a stated reason")
+    excused = reasons.keys()
     covered: set[str] = set()
     for path in sorted(kit.glob("*/*.json")):
         scenario = json.loads(path.read_text(encoding="utf-8"))
@@ -2103,6 +2166,30 @@ def gap_every_modelled_case_has_a_scenario() -> None:
         problems.append(f"the conformance kit refers to model case {case}, which does not exist")
     for case in sorted(covered & excused):
         problems.append(f"model case {case} is both covered by a scenario and listed as not covered")
+
+
+class ModelCoverageExceptionsTests(unittest.TestCase):
+    def test_an_uncovered_case_needs_a_written_reason(self):
+        for reasons, expected in (
+            ({"fixture/plain_case": "  "}, "without a stated reason"),
+            ({"fixture/plain_case": 42}, "without a stated reason"),
+            (["fixture/plain_case"], "not_covered must map"),
+            ({"fixture/plain_case": "The seed has no matching operation yet."}, None),
+        ):
+            with self.subTest(reasons=reasons), tempfile.TemporaryDirectory() as temp:
+                root = pathlib.Path(temp)
+                kit = root / "conformance/kernel"
+                kit.mkdir(parents=True)
+                (kit / "index.json").write_text(json.dumps({"not_covered": reasons}), encoding="utf-8")
+                model = root / "spec/fixture"
+                model.mkdir(parents=True)
+                (model / "expected.json").write_text(json.dumps({"cases": [{"config": "plain_case.cfg"}]}), encoding="utf-8")
+                with patch(__name__ + ".ROOT", root), patch(__name__ + ".problems", []) as found:
+                    gap_every_modelled_case_has_a_scenario()
+                if expected is None:
+                    self.assertEqual(found, [])
+                else:
+                    self.assertTrue(any(expected in problem for problem in found), found)
 
 
 def gap_tree_depth_plants_are_registered() -> None:
@@ -2680,7 +2767,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_js_status_exercises_retained_ledger_work,
-              gap_rust_defect_shards_cover_the_inventory, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result,
+              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result,
               gap_site_driver_applies_case_timeouts,
               gap_site_model_requests_use_protected_policy,
               gap_native_model_results_need_raw_evidence,
@@ -2823,6 +2910,24 @@ class KitSupervisorTests(unittest.TestCase):
         self.assertEqual(remaining, ["unrelated"])
         self.assertEqual([json.loads(line) for line in lines],
                          [{"defects": 1, "caught": 1, "unfinished": 0, "all_caught": True}])
+
+    def test_rust_shard_retains_the_exact_witness_name(self):
+        witness = "a case, with a comma"
+        defect = {"name": "first", "file": "rule.rs", "find": "true", "replace": "false", "witness": witness}
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            kernel = root / "kernel"
+            kernel.mkdir()
+            (kernel / "rule.rs").write_text("true", encoding="utf-8")
+            (kernel / "defects.json").write_text(json.dumps({"defects": [defect]}), encoding="utf-8")
+            receipt = root / "shard-0.log"
+            with patch.object(kit_adequacy, "ROOT", root), contextlib.redirect_stdout(io.StringIO()), \
+                    patch.object(kit_adequacy, "passes_kit", side_effect=[(True, []), (False, [witness])]):
+                code = kit_adequacy.main(["--shard", "0", "1", "--witness-log", str(receipt)])
+            self.assertEqual(code, 0)
+            kit_adequacy.reconcile_shard(receipt, [defect], "rust", 0, 1)
+            record, _ = [json.loads(line) for line in receipt.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(record, {"defect": "first", "witnesses": [witness]})
 
     def test_contradictory_exit_withholds_worker_success(self):
         status, lines, remaining = self.supervise("contradictory")
@@ -5545,6 +5650,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitSupervisorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantRecoveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitAdequacyTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ModelCoverageExceptionsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(LedgerJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(InputJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KeyVectorJudgeTests))

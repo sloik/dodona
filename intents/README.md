@@ -30,3 +30,20 @@ Each intent has an issue where work on it is discussed: [0001](https://github.co
 In one hosted Linux replay, native Rust status and the pinned JavaScript report judge produced the same final report from the original completed ledger with 304 intact entries. All six intents were `draft` with shown level `none`. The project and all 121 obligations were `unknown`. The retained ZIP for artifact `14716281818` has SHA-256 `679000c44b2b1520c945b9cecc587fd634cd95427843322246541eaaeab11b0e`. [Status source](https://github.com/sloik/dodona/commit/3da9675066aa15fa8ac2ee11817d675d2be2007d) · [Replay proof](https://github.com/sloik/dodona/commit/e9ff9697ee6049e9533728dcdc8f492dc75c3216) · [Completed replay job](https://github.com/sloik/dodona/actions/runs/44925244772/job/136909783778) · [Replay archive](https://github.com/sloik/dodona/actions/runs/44925244772/artifacts/14716281818).
 
 The earlier main run used stage-0 Python assembly and the Rust `scenario` command. It counted 121 `passed` obligations on that run's original inputs. [Historical main run](https://github.com/sloik/dodona/actions/runs/44626497885) · [Historical archive](https://github.com/sloik/dodona/actions/runs/44626497885/artifacts/14582487546).
+
+## Conformance evidence for intent 0005
+
+On main `1f9a80b`, the reference host and both native kernels matched all 22
+session cases on macOS, Linux and Windows. The session inventory contains 17
+expected errors and five success controls. Each host matched all 140 checker
+cases on macOS and Linux and all 137 applicable cases on Windows. The three
+Windows exclusions are declared in the checker case inventory. Each executed
+case completed, including the expected refusals and error verdicts.
+[Repository run](https://github.com/sloik/dodona/actions/runs/46619997109)
+
+The same run rejected all 282 Rust plants and 326 JavaScript plants. All 16
+shards finished, and every caught name matched the corresponding manifest.
+The conformance index also records model configurations that lack a scenario.
+Those exceptions remain outside the scenario coverage count.
+[Rust aggregate](https://github.com/sloik/dodona/actions/runs/46619997109/job/142572705360) ·
+[JavaScript aggregate](https://github.com/sloik/dodona/actions/runs/46619997109/job/142573228783)

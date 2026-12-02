@@ -482,6 +482,20 @@ test('the eight hosted JavaScript shards match the full named inventory exactly 
   }
 });
 
+test('the JavaScript shard writes exact witness names to a separate receipt', (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-shard-receipt-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const receipt = path.join(temp, 'shard-0.log');
+  const witness = 'plan/a, with a comma';
+  const reject = kit([witness]);
+  const run = batch(t, { run_kit: [kit([]), reject, reject] },
+    { main: { only: ['--shard', '0', '2', '--witness-log', receipt] } });
+  assert.equal(run.code, 0);
+  const [record, footer] = fs.readFileSync(receipt, 'utf8').trimEnd().split('\n').map(JSON.parse);
+  assert.deepEqual(record, { defect: 'first', witnesses: [`run_kit: ${witness}`] });
+  assert.deepEqual(footer, run.report);
+});
+
 test('an invalid JavaScript shard stops before a copy or baseline is started', (t) => {
   for (const only of [['--shard', '2', '2'], ['--shard', '0', '3'], ['--shard', '0', '1', 'rule.js']]) {
     const run = batch(t, {}, { main: { only } });

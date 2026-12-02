@@ -4,7 +4,7 @@
 // the judges against it.
 //
 //     node kernel2/plant.js [FILE...]
-//     node kernel2/plant.js --shard INDEX COUNT
+//     node kernel2/plant.js --shard INDEX COUNT [--witness-log FILE]
 //
 // With FILE names (such as project-status.js), only the defects planted in those files
 // are tried; the unchanged copy is still put to every judge first. A shard uses
@@ -194,7 +194,7 @@ function judgeCopy(copy, judges = JUDGES, { replay = false, spawn = spawnSync } 
 }
 
 // The verdict on one planted copy, counted in `counts`.
-function judgeDefect(copy, defect, counts, spawn) {
+function judgeDefect(copy, defect, counts, spawn, records) {
   const load = loads(copy, spawn);
   if (load === null) {
     counts.unfinished += 1;
@@ -226,6 +226,9 @@ function judgeDefect(copy, defect, counts, spawn) {
       return `MISSED (the named witness did not reject on both runs: ${defect.witness})`;
     }
     counts.caught += 1;
+    if (records) {
+      records.push({ defect: defect.name, witnesses: result.cases.map((name) => `${result.name}: ${name}`) });
+    }
     return `caught (${result.name}: ${result.cases.join(', ')})`;
   }
   // An auxiliary judge names no case the runner can compare between the two runs, so its catch is provisional
@@ -256,6 +259,7 @@ function main({
   const counts = { caught: 0, missed: 0, stale: 0, broken: 0, unfinished: 0, caught_provisionally: 0, caught_without_mismatch: 0 };
   let defects = [];
   let shard = null;
+  const records = [];
   let inventoryCount = 0;
   let finished = false;
   let baselineRejected = false;
@@ -267,13 +271,15 @@ function main({
     try {
       listed = readDefects(path.join(source, 'defects.json'));
       inventoryCount = listed.length;
-      if (only.some((arg) => arg === '--shard' || arg.startsWith('--shard='))) {
-        const [index, count] = only.slice(1).map(Number);
-        if (only.length !== 3 || only[0] !== '--shard' || !only.slice(1).every((arg) => /^\d+$/.test(arg))
+      if (only.some((arg) => arg === '--shard' || arg.startsWith('--shard=') || arg === '--witness-log')) {
+        const bounds = only.slice(1, 3);
+        const [index, count] = bounds.map(Number);
+        const witnessLog = only.length === 5 && only[3] === '--witness-log' ? only[4] : null;
+        if ((only.length !== 3 && !witnessLog) || only[0] !== '--shard' || !bounds.every((arg) => /^\d+$/.test(arg))
             || !(0 <= index && index < count && count <= inventoryCount)) {
-          throw new Error('expected --shard INDEX COUNT with 0 <= INDEX < COUNT <= the number of listed defects');
+          throw new Error('expected --shard INDEX COUNT [--witness-log FILE] with 0 <= INDEX < COUNT <= the number of listed defects');
         }
-        shard = { index, count };
+        shard = { index, count, witnessLog };
       }
     } catch (err) {
       log(`UNFINISHED: the defect list could not be read: ${err && err.message ? err.message : err}; nothing was planted`);
@@ -306,7 +312,7 @@ function main({
         } else {
           try {
             fs.writeFileSync(file, parts.join(defect.replace));
-            verdict = judgeDefect(copy, defect, counts, spawn);
+            verdict = judgeDefect(copy, defect, counts, spawn, shard?.witnessLog ? records : null);
           } finally {
             // The next defect, and the removal, must find the file as it was.
             fs.writeFileSync(file, original);
@@ -328,6 +334,15 @@ function main({
     const report = { defects: defects.length, ...counts, all_caught: only.length === 0 && all, finished, cleaned_up: cleanedUp };
     if (shard) {
       Object.assign(report, { shard_index: shard.index, shard_count: shard.count, inventory_count: inventoryCount, shard_caught: all });
+    }
+    if (all && shard?.witnessLog) {
+      try {
+        fs.writeFileSync(shard.witnessLog, [...records, report].map((record) => JSON.stringify(record)).join('\n') + '\n',
+          { encoding: 'utf8', flag: 'wx' });
+      } catch (error) {
+        log(`UNFINISHED: the shard receipt could not be written (${error.message})`);
+        return 2;
+      }
     }
     emitSummary(report);
     if (all) return 0;

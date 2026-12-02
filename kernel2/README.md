@@ -80,3 +80,7 @@ One module per area (`evidence.js`, `intent.js`, `plan.js`, `assurance.js`, `tre
 The JavaScript planted-defect runner accepts `--shard INDEX COUNT`, with zero-based positions in the full manifest. Each shard runs the unchanged baseline and repeats every credited named rejection. Its summary marks the selected inventory only. The repository workflow requires all JavaScript shards to succeed. The runner tests compare the eight shards against a full serial fixture inventory by name. A planted omission at position 8 made this comparison fail.
 
 The lock-wait defect has a named held-lock witness. The judge keeps its lock in place through the requested wait and checks the refusal timing and the ledger bytes.
+
+The hosted mutation shards use `plant.js --shard INDEX COUNT --witness-log FILE`
+to retain one JSON record per named catch and a completion footer. Each
+record keeps its witness names as an array, including names with commas.
