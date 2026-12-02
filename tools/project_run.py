@@ -275,12 +275,16 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
     finals = {}
     receipts = {}
     pending = plan
-    for _ in range(asked.get("check_retries", 0) + 1):
+    for round_index in range(asked.get("check_retries", 0) + 1):
         if not pending:
             break
         # Step 11: each check started, in plan order, on its binding's session from step 5.
         steps, waiting = {}, {}
+        started = []
         for name in pending:
+            if round_index and not inputs_unchanged(root, ps.ENUMERATED[name]["inputs"]):
+                continue
+            started.append(name)
             finals.pop(name, None)
             receipts[name] = []
             binding = ps.ENUMERATED[name]["binding"]
@@ -321,9 +325,8 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
                             receipt["output"] = report["captured_output"]["identity"]
                         receipts[name].append(receipt)
         pending = [
-            name for name in pending
+            name for name in started
             if finals[name].get("final", {}).get("verdict") in ("error", "unavailable")
-            and inputs_unchanged(root, ps.ENUMERATED[name]["inputs"])
         ]
     # Step 13: record passed and failed verdicts and stable unsupported reasons, in plan order.
     records = []

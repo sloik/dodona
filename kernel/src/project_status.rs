@@ -2778,6 +2778,8 @@ mod run_input {
         }
     }
 
+    type ReadIdentity<'a> = dyn FnMut(&str) -> Option<String> + 'a;
+
     /// Steps 11 and 12: take every planned check, in the plan's order, on its
     /// binding's own session, each started and its first answer read before
     /// the next is started; send the runs all open checks ask for as one batch,
@@ -2785,16 +2787,17 @@ mod run_input {
     /// order, reading each provider's answer before the next report is sent;
     /// and again, until no check is open. The host rules bound each check to
     /// eight runs. An error is a session that broke: the whole run is refused
-    /// with it, nothing more is sent, and nothing is recorded.
-    pub(super) fn schedule(
+    /// with it, nothing more is sent, and nothing is recorded. An excluded retry
+    /// leaves an empty result slot so its previous outcome stays in place.
+    fn schedule_round(
         lanes: &mut [Lane],
         to_check: &[(String, String)],
         checks: &[Checkable],
         executor: &mut dyn Executor,
-        root: &Path,
-        batch_wait_floor: Duration,
+        (root, batch_wait_floor): (&Path, Duration),
         mut reader: Option<&mut host::DirectoryReader>,
-    ) -> Result<Vec<Finished>, &'static str> {
+        mut retry_identity: Option<&mut ReadIdentity<'_>>,
+    ) -> Result<Vec<Option<Finished>>, &'static str> {
         let mut ended: Vec<Option<(Ended, usize)>> = to_check.iter().map(|_| None).collect();
         let mut receipts = vec![Vec::new(); to_check.len()];
         let mut open: Vec<Open> = Vec::new();
@@ -2808,6 +2811,9 @@ mod run_input {
                     continue;
                 }
             };
+            if retry_identity.as_deref_mut().is_some_and(|read| !inputs_still_match(c, read)) {
+                continue;
+            }
             let lane = &mut lanes[l];
             let mut check = start(&mut *lane.channel, c, &lane.declared, &lane.ceiling)?;
             let a = answer(&mut *lane.channel, &mut check, root)?;
@@ -2877,10 +2883,23 @@ mod run_input {
             .zip(ended)
             .zip(receipts)
             .map(|(((binding, name), e), receipts)| {
-                let (ended, runs) = e.unwrap_or((Ended::Refused("not-offered"), 0));
-                Finished { binding: binding.clone(), name: name.clone(), runs, receipts, ended }
+                e.map(|(ended, runs)| Finished { binding: binding.clone(), name: name.clone(), runs, receipts, ended })
             })
             .collect())
+    }
+
+    #[cfg(test)]
+    fn schedule(
+        lanes: &mut [Lane],
+        to_check: &[(String, String)],
+        checks: &[Checkable],
+        executor: &mut dyn Executor,
+        root: &Path,
+        batch_wait_floor: Duration,
+        reader: Option<&mut host::DirectoryReader>,
+    ) -> Result<Vec<Finished>, &'static str> {
+        schedule_round(lanes, to_check, checks, executor, (root, batch_wait_floor), reader, None)
+            .map(|ends| ends.into_iter().flatten().collect())
     }
 
     // Step 12. The site's executor, run as a process.
@@ -3316,24 +3335,26 @@ mod run_input {
     ) -> Step<Vec<Finished>> {
         let input = &run.status;
         let root = input.root.as_path();
-        let mut check_round = |names: &[(String, String)]| {
-            schedule(lanes, names, checks, executor, root, run.batch_wait_floor, reader.as_deref_mut())
+        let mut check_round = |names: &[(String, String)], retry_identity: Option<&mut ReadIdentity<'_>>| {
+            schedule_round(lanes, names, checks, executor, (root, run.batch_wait_floor), reader.as_deref_mut(), retry_identity)
                 .or_else(|reason| stop(reason, "a session broke during the checks: nothing is recorded"))
         };
-        let mut finished = check_round(&plan.to_check)?;
+        let mut finished: Vec<_> = check_round(&plan.to_check, None)?.into_iter().flatten().collect();
+        let mut eligible: Vec<_> = (0..finished.len()).collect();
         for _ in 0..run.check_retries {
-            let retry: Vec<_> = finished.iter().enumerate().filter(|(_, item)| {
-                matches!(&item.ended, Ended::Verdict { verdict, .. } if verdict == "error" || verdict == "unavailable")
-                    && checks.iter().any(|check| check.binding == item.binding && check.name == item.name
-                        && inputs_still_match(check, identity_of))
-            }).map(|(index, item)| (index, (item.binding.clone(), item.name.clone()))).collect();
-            if retry.is_empty() {
+            let (positions, names): (Vec<_>, Vec<_>) = eligible.into_iter().filter_map(|index| {
+                let item = &finished[index];
+                let retryable = matches!(&item.ended, Ended::Verdict { verdict, .. } if verdict == "error" || verdict == "unavailable");
+                retryable.then(|| (index, (item.binding.clone(), item.name.clone())))
+            }).unzip();
+            if names.is_empty() {
                 break;
             }
-            let (positions, names): (Vec<_>, Vec<_>) = retry.into_iter().unzip();
-            for (index, replacement) in positions.into_iter().zip(check_round(&names)?) {
-                finished[index] = replacement;
-            }
+            eligible = positions.into_iter().zip(check_round(&names, Some(&mut *identity_of))?)
+                .filter_map(|(index, replacement)| {
+                    finished[index] = replacement?;
+                    Some(index)
+                }).collect();
         }
         let bodies = records(&mut finished, checks, &input.platform, &input.writer, identity_of);
         if !bodies.is_empty() && !still_permitted(root, &run.ledger, &input.owner_ledger) {

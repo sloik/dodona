@@ -336,10 +336,11 @@ async function exchange(check, body) {
 // Starts the check of one planned obligation on its binding's kept session. A binding
 // with no kept session (it does not list obligation.check), or whose manifest does not
 // offer obligation.check, is refused, and nothing is sent.
-async function startCheck(sessions, planned, root) {
+async function startCheck(sessions, planned, root, retry) {
   const session = sessions.find((each) => each.binding.name === planned.binding);
   if (session === undefined || !session.offers_check) return { check: null, step: { outcome: 'refused', reason: 'check-not-offered' } };
   const body = startBody(session, planned.name);
+  if (retry && !stillTheSame(root, body.inputs)) return null;
   const check = {
     session,
     name: planned.name,
@@ -455,12 +456,15 @@ async function executeBatch(executor, root, batch, waitMs, { start = processes.s
 // the order the checks were started; a check that asks for another run gets it in the
 // next batch. Returns, in the order of the plan, each check's end: `{binding, name,
 // outcome}` with `outcome` a verdict or `refused`, and for a provider's final its
-// `strength` as given. A session that breaks refuses the whole run (a Stop is thrown).
-async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = null) {
+// `strength` as given. A retry excluded at its start leaves a null slot. A session
+// that breaks refuses the whole run (a Stop is thrown).
+async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = null, retry = false) {
+  const ends = plan.check.map(() => null);
   const open = [];
-  for (const planned of plan.check) {
-    const { check, step } = await startCheck(sessions, planned, root);
-    open.push({ planned, check, step, end: null, receipts: [] });
+  for (const [index, planned] of plan.check.entries()) {
+    const started = await startCheck(sessions, planned, root, retry);
+    if (started === null) continue;
+    open.push({ index, planned, ...started, end: null, receipts: [] });
   }
   const endOf = (record) => {
     const { step } = record;
@@ -492,7 +496,10 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
       endOf(record);
     }
   }
-  return open.map(({ planned, end }) => ({ binding: planned.binding, name: planned.name, ...end }));
+  for (const { index, planned, end } of open) {
+    ends[index] = { binding: planned.binding, name: planned.name, ...end };
+  }
+  return ends;
 }
 
 // Step 13: recording.
@@ -641,18 +648,22 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
     const { snapshot, plan, sessions } = await planStage(asked, record);
     let outcomes;
     try {
-      const checkRound = (checks) => checkAll(sessions, { check: checks }, asked.root, run, asked.batch_wait_floor_ms, reader);
+      const checkRound = (checks, retry = false) => checkAll(sessions, { check: checks }, asked.root, run, asked.batch_wait_floor_ms, reader, retry);
       const ends = await checkRound(plan.check);
+      let eligible = ends.map((_, index) => index);
       for (let round = 0; round < (asked.check_retries ?? 0); round += 1) {
-        const retry = ends.flatMap((end, index) => {
-          const retryable = ['error', 'unavailable'].includes(end.outcome);
-          if (!retryable) return [];
-          const session = sessions.find((each) => each.binding.name === end.binding);
-          return stillTheSame(asked.root, startBody(session, end.name).inputs) ? [index] : [];
+        const retry = eligible.filter((index) => {
+          const end = ends[index];
+          return ['error', 'unavailable'].includes(end.outcome);
         });
         if (retry.length === 0) break;
-        const checkedAgain = await checkRound(retry.map((index) => plan.check[index]));
-        retry.forEach((index, at) => { ends[index] = checkedAgain[at]; });
+        const checkedAgain = await checkRound(retry.map((index) => plan.check[index]), true);
+        eligible = retry.filter((index, at) => {
+          const replacement = checkedAgain[at];
+          if (replacement === null) return false;
+          ends[index] = replacement;
+          return true;
+        });
       }
       outcomes = recordVerdicts(asked, sessions, snapshot, ends, { waitMs, io, release });
     } catch (failure) {

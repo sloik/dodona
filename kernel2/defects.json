@@ -2525,9 +2525,17 @@
       "name": "automatic retry dispatches a stale input key",
       "model_case": null,
       "file": "project-run.js",
-      "find": "          return stillTheSame(asked.root, startBody(session, end.name).inputs) ? [index] : [];",
-      "replace": "          return [index];",
-      "witness": "run_run_cases: an edited input stops retrying its old key"
+      "find": "  if (retry && !stillTheSame(root, body.inputs)) return null;",
+      "replace": "  if (retry && false) return null;",
+      "witness": "run_run_cases: a retry start can invalidate the next check before it starts"
+    },
+    {
+      "name": "automatic retry revives an excluded check after its input is restored",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "        eligible = retry.filter((index, at) => {\n          const replacement = checkedAgain[at];\n          if (replacement === null) return false;\n          ends[index] = replacement;\n          return true;\n        });",
+      "replace": "        retry.forEach((index, at) => {\n          if (checkedAgain[at] !== null) ends[index] = checkedAgain[at];\n        });\n        eligible = ends.map((_, index) => index);",
+      "witness": "run_run_cases: a restored input stays out of retries in the same invocation"
     },
     {
       "name": "unsupported follows another writer",

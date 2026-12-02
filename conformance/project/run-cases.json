@@ -21056,9 +21056,11 @@
     "executor": {
      "mode": "missing-report",
      "recover_after_batches": 1,
-     "change_after_first_batch": {
-      "path": "m/b.txt",
-      "text": "replacement\n"
+     "changes_after_batch": {
+      "1": {
+       "path": "m/b.txt",
+       "text": "replacement\n"
+      }
      }
     },
     "name": "an edited input stops retrying its old key",
@@ -21079,6 +21081,243 @@
      "automatic_retry_inputs": [],
      "recorded_first": {
       "o2": "passed"
+     }
+    },
+    "run_input_edit": [
+     [
+      [
+       "check_retries"
+      ],
+      1
+     ]
+    ],
+    "files_change_during_run": true
+   }
+  },
+  {
+   "from": "a run without a report is an error for its check",
+   "case": {
+    "executor": {
+     "mode": "timed-out-end",
+     "recover_after_batches": 2,
+     "changes_after_batch": {
+      "1": {
+       "path": "m/b.txt",
+       "text": "replacement\n"
+      },
+      "2": {
+       "path": "m/b.txt",
+       "text": "b\n"
+      }
+     }
+    },
+    "name": "a restored input stays out of retries in the same invocation",
+    "why": "The first batch edits one input and both checks time out. The next batch retries only the unchanged check and restores the edited input. The final round retries only the unchanged check. A new invocation may check the restored input.",
+    "expect": {
+     "batches": 3,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "passed": 1,
+      "error": 1
+     },
+     "automatic_retry_inputs": [
+      [
+       "m/a.txt",
+       "m/c.txt"
+      ],
+      [
+       "m/a.txt",
+       "m/c.txt"
+      ]
+     ],
+     "recorded_first": {
+      "o2": "passed"
+     }
+    },
+    "run_input_edit": [
+     [
+      [
+       "check_retries"
+      ],
+      2
+     ]
+    ]
+   }
+  },
+  {
+   "from": "a run without a report is an error for its check",
+   "case": {
+    "providers": {
+     "t.check": {
+      "code": [
+       "code/check.py"
+      ],
+      "answers": {
+       "manifest": {
+        "protocol": "0.2",
+        "name": "t.check",
+        "version": "1.0.0",
+        "capabilities": [
+         {
+          "capability": "obligation.enumerate",
+          "determinism": "deterministic"
+         },
+         {
+          "capability": "obligation.check",
+          "determinism": "deterministic",
+          "strength": {
+           "class": "c",
+           "rank": "bounded"
+          }
+         }
+        ],
+        "tools": [
+         {
+          "name": "checker",
+          "constraint": "=1"
+         }
+        ],
+        "trusted_base": []
+       },
+       "obligation.enumerate": {
+        "obligations": [
+         {
+          "name": "o1",
+          "kind": "check",
+          "specified_by": [
+           "m/a.txt"
+          ],
+          "targets": [
+           "m/b.txt"
+          ],
+          "expect": "holds",
+          "config": {
+           "n": 1
+          },
+          "inputs": [
+           "m/a.txt",
+           "m/b.txt"
+          ]
+         },
+         {
+          "name": "o2",
+          "kind": "check",
+          "specified_by": [
+           "m/a.txt"
+          ],
+          "targets": [
+           "m/c.txt"
+          ],
+          "expect": "holds",
+          "config": {
+           "n": 2
+          },
+          "inputs": [
+           "m/a.txt",
+           "m/c.txt"
+          ]
+         }
+        ],
+        "rejected": []
+       },
+       "checks": {
+        "o1": {
+         "edit_input_on_retry_start": "m/c.txt"
+        }
+       }
+      }
+     },
+     "t.intents": {
+      "code": [
+       "code/intents.py"
+      ],
+      "answers": {
+       "manifest": {
+        "protocol": "0.2",
+        "name": "t.intents",
+        "version": "1.0.0",
+        "capabilities": [
+         {
+          "capability": "intent.index",
+          "determinism": "deterministic"
+         }
+        ],
+        "tools": [],
+        "trusted_base": []
+       },
+       "intent.index": {
+        "intents": [
+         {
+          "name": "i1",
+          "file": "intents/1.md",
+          "statement": "s",
+          "text": "the intent as written",
+          "owner": {
+           "id": "owner"
+          },
+          "worker": {
+           "id": "worker"
+          },
+          "criteria": [
+           {
+            "id": "1",
+            "statement": "c",
+            "gate": "hard",
+            "links": [
+             {
+              "binding": "checks",
+              "obligation": "o1"
+             },
+             {
+              "binding": "checks",
+              "obligation": "o2"
+             }
+            ]
+           }
+          ],
+          "children": [],
+          "touches": []
+         }
+        ],
+        "amendments": [],
+        "rejected": []
+       }
+      }
+     }
+    },
+    "name": "a retry start can invalidate the next check before it starts",
+    "why": "Both checks time out. The first retry's provider start edits the next check's input. That next check must keep its earlier error and send no retry start or run.",
+    "executor": {
+     "mode": "timed-out-end",
+     "recover_after_batches": 1
+    },
+    "expect": {
+     "batches": 2,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "passed": 1,
+      "error": 1
+     },
+     "automatic_retry_inputs": [
+      [
+       "m/a.txt",
+       "m/b.txt"
+      ]
+     ],
+     "recorded_first": {
+      "o1": "passed"
      }
     },
     "run_input_edit": [

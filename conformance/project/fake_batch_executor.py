@@ -46,8 +46,8 @@ def main() -> int:
             batch = sum(1 for _ in record)
         if batch > script["recover_after_batches"]:
             mode = ""
-        if batch == 1 and "change_after_first_batch" in script:
-            change = script["change_after_first_batch"]
+        change = script.get("changes_after_batch", {}).get(str(batch))
+        if change is not None:
             with open(change["path"], "w", encoding="utf-8") as target:
                 target.write(change["text"])
     reports = []

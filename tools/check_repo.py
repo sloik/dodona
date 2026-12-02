@@ -2494,6 +2494,25 @@ def gap_native_evidence_schema_is_exercised() -> None:
             problems.append(f"{directory} has no run evidence plant for each receipt witness")
 
 
+
+def gap_retry_inputs_are_checked_at_start() -> None:
+    """The receipt judges must catch revival and stale starts between provider requests."""
+    names = {
+        "a restored input stays out of retries in the same invocation",
+        "a retry start can invalidate the next check before it starts",
+    }
+    spec = json.loads((ROOT / "conformance/project/run-cases.json").read_text(encoding="utf-8"))
+    selected = {case["name"] for case in run_run_cases.project_cases(spec, receipts_only=True)}
+    for name in sorted(names - selected):
+        problems.append(f"the project receipt judge must exercise {name!r}")
+    for directory, prefix in (("kernel", "run-receipts-judge"), ("kernel2", "run_run_cases")):
+        defects = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+        witnesses = {entry.get("witness") for entry in defects}
+        for name in sorted(names):
+            if f"{prefix}: {name}" not in witnesses:
+                problems.append(f"{directory} needs a planted retry for {name!r}")
+
+
 def _fits(value, schema: dict, defs: dict, where: str) -> None:
     """A small structural check of data against the subset of JSON Schema the policy schema uses."""
     if "$ref" in schema:
@@ -2906,6 +2925,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,
               gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
+              gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
               gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable]
 

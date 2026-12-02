@@ -20,7 +20,7 @@ supersedes: []
 
 ## Decision
 
-A run may receive `check_retries`, an integer from zero through eight. The default is zero. Each retry round starts only the checks whose last outcome was `error` or `unavailable`. It uses the same snapshot, provider binding and executor. Before restarting a check, the host re-reads its inputs and stops if their identities differ from the snapshot. A completed check, including one that reported `unsupported` or was refused, ends for this invocation. A provider session that breaks still refuses the whole run.
+A run may receive `check_retries`, an integer from zero through eight. The default is zero. Each retry round starts only the checks whose last outcome was `error` or `unavailable`. It uses the same snapshot, provider binding and executor. Immediately before each retry starts, the host re-reads that check's inputs. If an identity differs from the snapshot or cannot be read, that check is excluded for the rest of the invocation, even if the input is restored. A completed check, including one that reported `unsupported` or was refused, ends for this invocation. A provider session that breaks still refuses the whole run.
 
 The next round replaces the failed outcome for that obligation. The counts still describe obligations, and the ledger and receipts still give the accepted run that produced each recorded verdict. Executions that may be retried must honor the run-key contract in [decision 0007](0007-execution-backend-is-separate-from-the-verifier.md).
 
