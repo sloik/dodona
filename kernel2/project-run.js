@@ -20,6 +20,7 @@ const {
 const processes = require('./processes');
 const crypto = require('node:crypto');
 const ledgerFile = require('./ledger-file');
+const { executeResumable, preparationOf } = require('./resumable-executor');
 
 // How long the executor is waited for (step 12): the longest `wall_ms` of the batch
 // plus a minute, at least the site floor and at most a day.
@@ -131,6 +132,14 @@ function checkRunInput(asked) {
     if (!Number.isSafeInteger(floor) || floor < 1 || floor > EXECUTOR_MOST_MS) {
       refuse('batch_wait_floor_ms must be an integer from 1 to 86400000');
     }
+  }
+  if (Object.hasOwn(asked, 'submission_executor')
+      && (!isString(asked.submission_executor) || !/^sha256:[0-9a-f]{64}(?![\s\S])/.test(asked.submission_executor))) {
+    refuse('submission_executor must be a SHA-256 identity');
+  }
+  if (Object.hasOwn(asked, 'executor_transport')
+      && (asked.executor_transport !== 'session' || !Object.hasOwn(asked, 'submission_executor'))) {
+    refuse('executor_transport must be session and requires submission_executor');
   }
   if (Object.hasOwn(asked, 'check_retries')) {
     if (!Number.isSafeInteger(asked.check_retries) || asked.check_retries < 0 || asked.check_retries > 8) {
@@ -562,7 +571,13 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
       });
     }
   }
-  if (entries.length === 0) return outcomes;
+  appendRunEntries(asked, entries, { waitMs, io, release });
+  return outcomes;
+}
+
+function appendRunEntries(asked, entries, { waitMs = LEDGER_WAIT_MS, io = fs, release } = {}) {
+  if (entries.length === 0) return;
+  const { root } = asked;
   // Asked before the folders are made, and again under the ledger's lock.
   const problem = () => ledgerProblem(root, asked.ledger, asked.owner_ledger);
   const early = problem();
@@ -584,7 +599,13 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
     const said = [written.refused, written.detail, written.rolled_back === false ? 'the ledger could not be cut back to what it held' : null];
     throw new Stop('ledger-not-written', `${asked.ledger}: ${said.filter(Boolean).join('; ')}`);
   }
-  return outcomes;
+}
+
+function prepareSubmissions(asked, batch, options) {
+  const executor = asked.submission_executor;
+  if (executor === undefined) return;
+  const entries = batch.runs.map((request) => ({ kind: 'submission', body: preparationOf(executor, request) }));
+  appendRunEntries(asked, entries, options);
 }
 
 // Why the run's ledger may not be written now, or null. Each step of its path is looked
@@ -635,9 +656,28 @@ function ledgerProblem(root, ledgerRel, ownerRel) {
 // written there as a new file; one that cannot be is `transcript-not-written`, the
 // verdicts staying recorded. A run refused before it reports writes no transcript.
 async function runProject(asked, { execute, plan: planStage = planRun, waitMs, io, release } = {}) {
-  const run = execute || ((batch, wait) => executeBatch(asked.executor, asked.root, batch, wait));
+  const dispatch = execute || ((batch, wait) => executeBatch(asked.executor, asked.root, batch, wait));
   const transcript = Object.hasOwn(asked ?? {}, 'transcript') ? [] : null;
   const record = transcript === null ? null : (to, message) => transcript.push({ to, message });
+  const run = (batch, wait) => {
+    if (asked.executor_transport === 'session') {
+      const journal = {
+        read() {
+          const problem = ledgerProblem(asked.root, asked.ledger, asked.owner_ledger);
+          if (problem !== null) throw new Stop('ledger-not-written', problem);
+          const read = ledgerFile.read({ ledger: path.join(asked.root, asked.ledger) });
+          if (read.refused) throw new Stop('ledger-not-written', 'the submission journal is corrupt');
+          return read.entries;
+        },
+        append(body) {
+          appendRunEntries(asked, [{ kind: 'submission', body }], { waitMs, io, release });
+        },
+      };
+      return executeResumable(asked, batch, journal, record);
+    }
+    prepareSubmissions(asked, batch, { waitMs, io, release });
+    return dispatch(batch, wait);
+  };
   let reader = null;
   if (Object.hasOwn(asked ?? {}, 'output_reader')) {
     preflight(asked);

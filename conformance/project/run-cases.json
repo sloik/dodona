@@ -21330,6 +21330,95 @@
     ],
     "files_change_during_run": true
    }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "a batch records both preparations before evidence",
+    "why": "The declared executor opts into durable submission records, with one on-disk preparation per dispatch.",
+    "run_input_edit": [
+     [
+      [
+       "submission_executor"
+      ],
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ]
+    ],
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "status": {
+      "obligations": {
+       "o1": "passed",
+       "o2": "passed"
+      }
+     },
+     "written_kinds": [
+      "submission",
+      "submission",
+      "evidence",
+      "evidence"
+     ]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "an invalid submission executor identity starts no work",
+    "why": "A journal must bind to a stable executor identity before checks can start.",
+    "run_input_edit": [
+     [
+      [
+       "submission_executor"
+      ],
+      "not-an-identity"
+     ]
+    ],
+    "expect": {
+     "refused": "bad-input",
+     "batches": 0,
+     "written_kinds": []
+    }
+   }
+  },
+  {
+   "from": "a check with two runs takes two batches",
+   "case": {
+    "name": "a failed preparation prevents the next batch from being sent",
+    "why": "The executor damages the ledger after the first batch. The next batch may not begin without its durable preparation.",
+    "executor": {
+     "recover_after_batches": 1,
+     "change_after_first_batch": {
+      "path": "l/run.ledger",
+      "text": "corrupt\n"
+     }
+    },
+    "run_input_edit": [
+     [
+      [
+       "submission_executor"
+      ],
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ]
+    ],
+    "expect": {
+     "refused": "ledger-not-written",
+     "batches": 1,
+     "written_kinds": null,
+     "corrupt_ledger_bytes": "corrupt\n"
+    }
+   }
   }
  ]
 }

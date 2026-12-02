@@ -281,3 +281,11 @@ The project run fixtures compare the first ledger's entry kinds and the reported
 The restart fixture runs the project three times as separate invocations. It checks that a current unsupported record causes zero duplicate provider starts, executor batches or ledger writes, and that editing an input starts the check again under a new key.
 
 Model coverage can name a project-run trace. The repository check requires that the receipt judge selects the fixture and that each native mutation manifest names it for the declared model defect. The negative control rejects a fixture outside that selection or a missing implementation witness.
+
+The standalone project interruption probe snapshots the ledger when the executor receives a batch, stops the kernel at a controlled acceptance barrier, and observes what a new kernel sends. The probe reproduced the missing preparations in both batch kernels. It now checks the opt-in journal and runs separately from the receipt suite so it can stop the kernel process at its acceptance barriers.
+
+The preparation fixtures compare the ledger's dispatch entries before evidence and refuse a second batch after the ledger has been damaged. The interruption probe independently hashes the observed batch items and requires the complete preparation at receipt.
+
+The `gap_executor_fixture_keeps_accepted_submissions` check judges the persistent executor fixture through fresh protocol processes over one store. The repository checks require all three cases to finish. The schema example checker requires a handle for confirmed loss and rejects an empty or missing handle and any accompanying report. The fixture controls catch dropped acceptance and conflation of unknown or different handles with confirmed loss.
+
+The JavaScript native executor probe compares the wire requests and ledger after separate kernel invocations. Its registered mutation witnesses catch a forgotten acknowledged handle and a loss reported for a different handle. The Rust host runs the same scenario. The model coverage check requires the named restart case in both mutation manifests, and each mutation judge catches an executor that keeps polling a confirmed lost handle.

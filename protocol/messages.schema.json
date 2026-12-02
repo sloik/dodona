@@ -1586,6 +1586,24 @@
         },
         {
           "type": "object",
+          "description": "Answer to poll: the executor recorded terminal loss of this submission.",
+          "required": [
+            "state",
+            "handle"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "lost"
+            },
+            "handle": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
           "description": "Answer to poll or cancel: the run has ended.",
           "required": [
             "state",
@@ -2350,9 +2368,11 @@
             "invalid-request",
             "unsupported",
             "unavailable",
+            "submission-conflict",
+            "unknown-handle",
             "internal"
           ],
-          "description": "unsupported gives the check the verdict unsupported, unavailable the verdict unavailable, the others error."
+          "description": "For a check, unsupported and unavailable give the corresponding outcomes. For an executor, submission-conflict and unknown-handle refuse the request without claiming terminal loss. Unavailable leaves an accepted submission unresolved."
         },
         "detail": {
           "type": "string",

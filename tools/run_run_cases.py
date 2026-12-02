@@ -182,12 +182,14 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
             prior = ledger_entries(root, ledger_rel) if capture_evidence else None
             before = tree_digest(root)
             first = rsc.answer(command, stdin, role, timeout=TIMEOUT)
-            written_kinds = None
-            if "written_kinds" in case["expect"]:
-                first_entries = ledger_entries(root, ledger_rel)
-                if first_entries is not None:
-                    written_kinds = [entry["kind"] for entry in first_entries]
-            appended = evidence_appended(prior, ledger_entries(root, ledger_rel)) if capture_evidence else None
+            expect = case["expect"]
+            first_entries = ledger_entries(root, ledger_rel) if capture_evidence or "written_kinds" in expect else None
+            written_kinds = None if first_entries is None else [entry["kind"] for entry in first_entries]
+            known_damage = "corrupt_ledger_bytes" in expect and first_entries is None
+            if capture_evidence and not known_damage:
+                appended = evidence_appended(prior, first_entries)
+            else:
+                appended = []
             after_first = tree_digest(root)
             first_recorded = recorded(root, ledger_rel) if "recorded_first" in case["expect"] else None
             changed_files = after_first != before
@@ -552,6 +554,14 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
             raise Unfinished(f"the reference did not give the fixture's refusal {expect['refused']} and release its locks")
         if not rsc.refusal(first) or first["refused"] != expect["refused"]:
             problems.append(f"expected exactly refused {expect['refused']}, got {json.dumps(first)[:200]}")
+        if "batches" in expect and len(ref["sent"]) != expect["batches"]:
+            raise Unfinished("the number of batches sent before refusal differs from the fixture")
+        if "corrupt_ledger_bytes" in expect:
+            damaged = expect["corrupt_ledger_bytes"].encode("utf-8")
+            if ref["ledger_bytes"] != damaged or ref["written_kinds"] is not None:
+                raise Unfinished("the fixture did not leave its exact corrupt ledger")
+            if got["ledger_bytes"] != damaged or got["written_kinds"] is not None:
+                problems.append("the run did not retain the fixture's exact corrupt ledger")
         if not same(got["sent"], ref["sent"]):
             problems.append("the batches sent before the refusal differ from the reference's")
         # A refusal changes nothing, but for what the text keeps from before it (verdicts recorded before a transcript

@@ -369,18 +369,24 @@ function answerProblem(message, id, capability) {
   return null;
 }
 
-async function converse(wire, binding, deadline, capability, body) {
+async function openHello(wire, deadline, subject) {
   const until = () => performance.now() + deadline;
   const helloSent = await wire.send({ type: 'hello', protocol: [PROTOCOL], limits: { max_line_bytes: MAX_LINE_BYTES, deadline_ms: deadline }, echo: ECHO }, until());
-  if (helloSent !== null) throw new Stop(helloSent, binding.provider);
+  if (helloSent !== null) throw new Stop(helloSent, subject);
   const opening = await wire.next(until());
-  if (opening.reason !== undefined) throw new Stop(opening.reason, binding.provider);
+  if (opening.reason !== undefined) throw new Stop(opening.reason, subject);
   if (opening.message.type !== 'manifest' || opening.message.echo !== ECHO) throw new Stop('bad-manifest', 'no manifest, or its echo differs');
   const manifest = own(opening.message, 'manifest');
   if (hostRules.manifestProblem(manifest) !== null) throw new Stop('bad-manifest', 'the manifest does not have its shape');
   if (!isString(own(manifest, 'name')) || !isString(own(manifest, 'version')) || own(manifest, 'protocol') !== PROTOCOL) {
     throw new Stop('bad-manifest', 'name and version must be strings, and protocol the one hello offered, 0.2');
   }
+  return manifest;
+}
+
+async function converse(wire, binding, deadline, capability, body) {
+  const until = () => performance.now() + deadline;
+  const manifest = await openHello(wire, deadline, binding.provider);
   if (manifest.name !== binding.provider) {
     throw new Stop('provider-mismatch', `binding ${binding.name} names ${binding.provider}, the provider says ${manifest.name}`);
   }
@@ -904,5 +910,5 @@ module.exports = {
   // Reused by the run command's checks of its own input (project-run.js).
   checkInput, isDirectory, fileId, stepsOf,
   // Reused by its plan: the same steps 2 to 10 and the same output.
-  snapshotOf, reportOf, endSession, rereadOf,
+  snapshotOf, reportOf, endSession, rereadOf, openHello, recordOn, MAX_LINE_BYTES, MAX_LOG_BYTES,
 };
