@@ -173,7 +173,7 @@ jobs:
         run: .venv-examples/bin/python tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --record-schema-check --jobs 2 --kernel ${{ matrix.rust_kernel }} --status "node kernel2/dodona-kernel2.js status" -- node kernel2/dodona-kernel2.js run
       - name: Check the second kernel's run module
         run: node --test kernel2/test-run.js
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.23.0'
           package-manager-cache: false
