@@ -270,6 +270,8 @@ The project run judge exercises recovery after an unavailable batch, a timeout a
 
 When one failed check leaves the retry set because its input changed, another check may restore that input on its own retry. The first check must stay out until a new invocation. The receipt judge checks both starts and dispatches, and the repository check `gap_retry_inputs_are_checked_at_start` requires this case and a named plant in each native inventory. A second case edits a later check's input during an earlier retry's provider exchange. It requires the host to leave that later check's previous outcome in place without sending another start or run.
 
+The same guard checks that keyed fixture edits write exact UTF-8 bytes. Text-mode writes translated line feeds on Windows, so a restoration left a different key and the unsupported replay's observed identity differed from the fixture.
+
 The automatic-recovery variants check run keys and provider starts per outcome. The named native plants omit retries for errors or unavailable checks, retry a terminal unsupported check, spend more than the configured retry budget, or dispatch a stale input key after an edit.
 
 The unsupported-reason scenario rejects notes from a foreign writer or platform, forged or stale keys, malformed reason tokens and extra fields. It also checks that a current accepted result takes precedence. Both native mutation manifests link violations to that scenario.

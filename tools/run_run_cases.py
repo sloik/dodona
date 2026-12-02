@@ -231,7 +231,7 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
             if restart is not None and again is not None:
                 after_restart = ledger_entries(root, ledger_rel)
                 starts_after_restart = check_starts(aux)
-                (root / restart["input"]).write_text(restart["content"], encoding="utf-8")
+                (root / restart["input"]).write_bytes(restart["content"].encode("utf-8"))
                 edited = rsc.answer(command, same_input, f"{role}'s run after an edit", timeout=TIMEOUT)
                 recovery.update(
                     restarted_checks=starts_after_restart - starts_before_restart,

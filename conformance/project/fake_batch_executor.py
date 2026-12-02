@@ -13,6 +13,7 @@ exited on the run's platform with the run's tools. SCRIPT.json's `mode` breaks t
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import time
 import sys
 
@@ -48,8 +49,7 @@ def main() -> int:
             mode = ""
         change = script.get("changes_after_batch", {}).get(str(batch))
         if change is not None:
-            with open(change["path"], "w", encoding="utf-8") as target:
-                target.write(change["text"])
+            Path(change["path"]).write_bytes(change["text"].encode("utf-8"))
     reports = []
     for item in asked["runs"]:
         run = item["run"]

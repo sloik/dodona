@@ -2512,6 +2512,15 @@ def gap_retry_inputs_are_checked_at_start() -> None:
             if f"{prefix}: {name}" not in witnesses:
                 problems.append(f"{directory} needs a planted retry for {name!r}")
 
+    fixture_edit_sources = {
+        "conformance/project/fake_batch_executor.py": 'Path(change["path"]).write_bytes(change["text"].encode("utf-8"))',
+        "tools/run_run_cases.py": '(root / restart["input"]).write_bytes(restart["content"].encode("utf-8"))',
+    }
+    for file, byte_write in fixture_edit_sources.items():
+        if byte_write not in (ROOT / file).read_text(encoding="utf-8"):
+            problems.append(f"{file}: keyed fixture edits must write exact UTF-8 bytes on every platform")
+
+
 
 def _fits(value, schema: dict, defs: dict, where: str) -> None:
     """A small structural check of data against the subset of JSON Schema the policy schema uses."""
