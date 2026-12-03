@@ -57,7 +57,7 @@ The model result gate requires a current pass for every case listed in the prote
 
 The dump plan contains only state-dump work. It reuses a dump when its existing key matches and the state file is still present. The model obligations are planned by native `run`.
 
-The protected workflow builds a static ARM64 seed and checks the archive digest before invoking it on the project runner. It keeps the native ledger, captured outputs and both provider transcripts with the run. The hosted comparison reads that ledger with the second kernel and validates those transcripts before publishing the next retained ledger.
+The protected workflow builds a static ARM64 seed and checks the archive digest before invoking it on the project runner. It keeps the native ledger, captured outputs and both provider transcripts with the run. The hosted comparison reads that ledger with the second kernel and validates those transcripts before publishing the next retained ledger. The verifier accepts a native run report with an integer zero for `known_unsupported` and also accepts retained reports from before that counter was added.
 
 The Windows kernel job produces and uploads the provider judge logs. Each log records the checkout, measured platform, engine and suite. The counting job waits for both Windows jobs and the full Linux and macOS jobs to pass. It verifies the installed Node version against `DODONA_NODE_FIXTURE_VERSION` before reading evidence. The pull request run uploads `conformance-evidence-preview`; the protected push uploads `counted-mutation-evidence` for issue 7.
 
