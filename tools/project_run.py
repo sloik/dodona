@@ -15,9 +15,11 @@ import hashlib
 import json
 import os
 import pathlib
+import queue
 import re
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 
@@ -26,6 +28,7 @@ import canonical  # noqa: E402
 import host  # noqa: E402
 import ledger  # noqa: E402
 import project_status as ps  # noqa: E402
+import provider_host  # noqa: E402
 from project_status import Stop  # noqa: E402
 
 VERDICTS = ("passed", "failed", "error", "unavailable", "unsupported")
@@ -53,12 +56,17 @@ def check_run_input(asked) -> None:
     executor = asked.get("executor")
     if not ps.command_ok(executor):
         raise Stop("bad-input", "executor must be a non-empty list of strings, none holding a NUL")
-    if "output_reader" in asked and not ps.command_ok(asked["output_reader"]):
-        raise Stop("bad-input", "output_reader must be a non-empty list of strings, none holding a NUL")
+    for field in ("output_reader", "ledger_writer"):
+        if field in asked and not ps.command_ok(asked[field]):
+            raise Stop("bad-input", f"{field} must be a non-empty list of strings, none holding a NUL")
     if "batch_wait_floor_ms" in asked:
         floor = asked["batch_wait_floor_ms"]
         if type(floor) is not int or not 1 <= floor <= 86_400_000:
             raise Stop("bad-input", "batch_wait_floor_ms must be an integer from 1 to 86400000")
+    if "submission_executor" in asked:
+        identity = asked["submission_executor"]
+        if not isinstance(identity, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", identity) is None:
+            raise Stop("bad-input", "submission_executor must be a SHA-256 identity")
     retries = asked.get("check_retries", 0)
     if type(retries) is not int or not 0 <= retries <= 8:
         raise Stop("bad-input", "check_retries must be an integer from 0 to 8")
@@ -74,17 +82,25 @@ def check_run_input(asked) -> None:
     root = pathlib.Path(asked["root"]) if isinstance(asked.get("root"), str) else None
     if root is None or not ps.is_dir(root):
         return
-    if not ps.reached_without_link(root, rel):
-        raise Stop("bad-input", "the ledger a run appends to is reached without a link")
-    if isinstance(owner, str) and ps.relpath_ok(owner) and ps.ledger_state(root, rel) == "present" \
-            and ps.ledger_state(root, owner) == "present" and ps.same_file(root / rel, root / owner):
-        raise Stop("bad-input", "ledger is the owner's ledger")
+    problem = ledger_destination_problem(root, rel, owner)
+    if problem is not None:
+        raise Stop("bad-input", problem)
     if "transcript" in asked:
         where = root / asked["transcript"]
         parent = asked["transcript"].rpartition("/")[0]
         if os.path.lexists(where) or not ps.reached_without_link(root, asked["transcript"]) \
                 or not (parent == "" or (ps.is_dir(where.parent) and not where.parent.is_symlink())):
             raise Stop("bad-input", "transcript must be a new file in a folder that is there, reached without a link")
+
+
+def ledger_destination_problem(root: pathlib.Path, rel: str, owner: str | None) -> str | None:
+    if not ps.reached_without_link(root, rel):
+        return "the ledger a run appends to is reached without a link"
+    if isinstance(owner, str) and ps.relpath_ok(owner) and ps.ledger_state(root, rel) == "present" \
+            and ps.ledger_state(root, owner) == "present" and ps.same_file(root / rel, root / owner):
+        return "ledger is the owner's ledger"
+    return None
+
 
 
 def counts_for(entries: list[dict], name: str, preimage: dict, writer: str, platform: str) -> bool:
@@ -133,9 +149,13 @@ def unsupported_for(entries: list[dict], name: str, preimage: dict, writer: str,
 
 
 
+def dispatched_requests(batch: list[dict]) -> list[dict]:
+    return [{key: item[key] for key in ("number", "run_key", "run")} for item in batch]
+
+
 def run_batch(root: pathlib.Path, executor: list[str], batch: list[dict], *, floor_ms: int = 0):
     """The executor's answer to one batch: a dict of reports by run_key; 'unavailable'; 'timed-out'; or 'mismatch'."""
-    payload = json.dumps({"runs": [{"number": r["number"], "run_key": r["run_key"], "run": r["run"]} for r in batch]},
+    payload = json.dumps({"runs": dispatched_requests(batch)},
                          ensure_ascii=False).encode("utf-8") + b"\n"
     walls = [r["run"].get("limits", {}).get("wall_ms") if isinstance(r["run"].get("limits"), dict) else None for r in batch]
     # The site floor can extend the wait promised by the longest run plus 60 seconds.
@@ -177,9 +197,113 @@ def run_batch(root: pathlib.Path, executor: list[str], batch: list[dict], *, flo
     return reports
 
 
-def append(root: pathlib.Path, rel: str, records: list[tuple[str, dict]]) -> None:
+def packed_records(data: bytes, records: list[tuple[str, dict]]) -> tuple[int, bytes]:
+    read = ledger.read_bytes(data)
+    keep = data.rfind(b"\n") + 1
+    previous = None
+    if read["entries"]:
+        last = data[:keep - 1].rsplit(b"\n", 1)[-1]
+        previous = canonical.identity(host.strict_load(last.split(b" ", 3)[3]))
+    lines = bytearray()
+    for kind, body in records:
+        entry = {"previous": previous, "kind": kind, "body": body}
+        raw = canonical.encode(entry).encode("utf-8")
+        lines.extend(b"dodona1 %d %s " % (len(raw), hashlib.sha256(raw).hexdigest().encode("ascii")) + raw + b"\n")
+        previous = canonical.identity(entry)
+    return keep, bytes(lines)
+
+
+def existing_bytes(path: pathlib.Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return b""
+
+
+def append_recoverable(root, rel, records, check_write, command, deadline_s):
+    tree = provider_host.Tree(command, cwd=root)
+    child = tree.proc
+    lines = queue.Queue()
+    reading = threading.Thread(target=provider_host.read_lines, args=(child.stdout, 4096, lines), daemon=True)
+    logging = threading.Thread(target=provider_host.drain,
+                               args=(child.stderr, 0, {"bytes": 0, "kept": b"", "truncated": False}), daemon=True)
+    reading.start()
+    logging.start()
+
+    def send(message, until, payload=None):
+        data = json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n"
+        failure = []
+
+        def write():
+            try:
+                child.stdin.write(data)
+                if payload is not None:
+                    child.stdin.write(payload)
+                    child.stdin.close()
+                else:
+                    child.stdin.flush()
+            except (OSError, ValueError) as err:
+                failure.append(err)
+
+        sender = threading.Thread(target=write, daemon=True)
+        sender.start()
+        sender.join(max(0, until - time.monotonic()))
+        if sender.is_alive():
+            raise TimeoutError("deadline")
+        if failure:
+            raise OSError("the ledger writer closed its input")
+
+    def read(until):
+        try:
+            kind, raw = lines.get(timeout=max(0, until - time.monotonic()))
+        except queue.Empty as err:
+            raise TimeoutError("deadline") from err
+        if kind != "line" or raw.startswith(b"\xef\xbb\xbf") or raw.endswith(b"\r"):
+            raise OSError("the ledger writer gave no valid reply")
+        answer = host.strict_load(raw)
+        if not isinstance(answer, dict):
+            raise OSError("the ledger writer gave an unexpected reply")
+        return answer
+
+    sent_commit = False
+    try:
+        until = time.monotonic() + LOCK_WAIT_S + deadline_s
+        send({"type": "open", "ledger": rel, "wait_ms": LOCK_WAIT_S * 1000}, until)
+        opened = read(until)
+        if opened.get("type") != "held":
+            raise OSError(f"the ledger writer did not take the lock ({opened.get('reason', opened.get('type'))})")
+        check_write()
+        data = existing_bytes(root / rel)
+        snapshot = "sha256:" + hashlib.sha256(data).hexdigest()
+        if opened.get("snapshot") != snapshot:
+            raise OSError("the host and writer read different ledger bytes")
+        _, payload = packed_records(data, records)
+        until = time.monotonic() + deadline_s
+        sent_commit = True
+        send({"type": "commit", "snapshot": snapshot, "bytes": len(payload)}, until, payload)
+        reply = read(until)
+        if reply == {"type": "committed"}:
+            return
+        if reply.get("type") == "refused" and isinstance(reply.get("reason"), str) and reply["reason"] != "unconfirmed":
+            sent_commit = False
+            raise OSError(f"the ledger writer refused the append ({reply['reason']})")
+        raise OSError("the ledger writer did not confirm the append")
+    except (OSError, host.Refused, ledger.Corrupt) as err:
+        detail = f"the append is unconfirmed ({err})" if sent_commit else str(err)
+        raise Stop("ledger-not-written", f"{rel}: {detail}") from None
+    finally:
+        tree.end()
+        reading.join(timeout=1)
+        logging.join(timeout=1)
+        for stream in (child.stdin, child.stdout, child.stderr):
+            stream.close()
+
+
+def append(root: pathlib.Path, rel: str, records: list[tuple[str, dict]], *, check_write=None) -> None:
     """Append evidence and scheduling entries as ledger-append does: take the lock (waiting up to a minute), cut a torn ending, then
     append one line per entry after the last and write it to disk, and release the lock."""
+    if check_write is not None:
+        check_write()
     path = root / rel
     lock = path.with_name(path.name + ".lock")
     try:
@@ -198,25 +322,15 @@ def append(root: pathlib.Path, rel: str, records: list[tuple[str, dict]]) -> Non
         except OSError as err:
             raise Stop("ledger-not-written", f"{rel}: {err}") from None
     try:
+        if check_write is not None:
+            check_write()
         try:
-            read = ledger.read(path)
+            keep, lines = packed_records(existing_bytes(path), records)
         except ledger.Corrupt:
             raise Stop("ledger-not-written", f"{rel} is corrupt") from None
-        data = path.read_bytes() if path.exists() else b""
-        keep = data[: data.rfind(b"\n") + 1] if read["torn"] else data
-        previous = None
-        if read["entries"]:
-            last = keep[:-1].rsplit(b"\n", 1)[-1]
-            previous = canonical.identity(host.strict_load(last.split(b" ", 3)[3]))
-        lines = b""
-        for kind, body in records:
-            entry = {"previous": previous, "kind": kind, "body": body}
-            raw = canonical.encode(entry).encode("utf-8")
-            lines += b"dodona1 %d %s " % (len(raw), hashlib.sha256(raw).hexdigest().encode("ascii")) + raw + b"\n"
-            previous = canonical.identity(entry)
         with open(path, "r+b" if path.exists() else "wb") as f:
-            f.truncate(len(keep))  # a torn ending is cut before anything is appended
-            f.seek(len(keep))
+            f.truncate(keep)  # a torn ending is cut before anything is appended
+            f.seek(keep)
             f.write(lines)
             f.flush()
             os.fsync(f.fileno())
@@ -227,6 +341,39 @@ def append(root: pathlib.Path, rel: str, records: list[tuple[str, dict]]) -> Non
             os.remove(lock)
         except OSError:
             pass
+
+
+def append_project(asked: dict, root: pathlib.Path, records: list[tuple[str, dict]]) -> None:
+    if not records:
+        return
+    rel = asked["ledger"]
+
+    def check_write():
+        problem = ledger_destination_problem(root, rel, asked.get("owner_ledger"))
+        if problem is not None:
+            raise Stop("ledger-not-written", problem)
+
+    check_write()
+    writer = asked.get("ledger_writer")
+    if writer is None:
+        append(root, rel, records, check_write=check_write)
+    else:
+        try:
+            append_recoverable(root, rel, records, check_write, writer, asked["site"]["deadline_ms"] / 1000)
+        except OSError as err:
+            raise Stop("ledger-not-written", f"{rel}: {err}") from None
+
+
+def prepare_submissions(asked: dict, root: pathlib.Path, batch: list[dict]) -> None:
+    executor = asked.get("submission_executor")
+    if executor is None:
+        return
+    records = []
+    for request in dispatched_requests(batch):
+        binding = {"executor": executor, "request_identity": canonical.identity(request)}
+        records.append(("submission", dict(binding, phase="prepared", run_key=request["run_key"],
+                                           submission_key=canonical.identity(binding))))
+    append_project(asked, root, records)
 
 
 def run(asked) -> dict:
@@ -301,6 +448,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
         # Step 12: batches until no check waits for a run.
         while waiting:
             batch = [{"name": n, "number": waiting[n][0], "run": waiting[n][1], "run_key": waiting[n][2]} for n in pending if n in waiting]
+            prepare_submissions(asked, root, batch)
             answer = run_batch(root, asked["executor"], batch, floor_ms=asked.get("batch_wait_floor_ms", 0))
             waiting = {}
             for r in batch:
@@ -354,8 +502,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
                 strength = final["strength"]
                 records.append(("evidence", dict(identity, verdict=verdict, strength=strength,
                                                 level=host.LEVEL_OF_RANK.get(strength.get("rank"), "asserted"), runs=receipts[name])))
-    if records:
-        append(root, asked["ledger"], records)
+    append_project(asked, root, records)
     # Step 14: the ledgers read again, the status view made from them.
     new_entries, note, absent = ps.entries_of(root, asked)
     judged["steps"] = [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in new_entries] + [ps.NOTHING]

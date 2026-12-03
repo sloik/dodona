@@ -1838,7 +1838,7 @@
       "name": "status step 5: a provider that is not the one the binding names is taken",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        if manifest.text(\"name\") != Some(binding.provider.as_str()) {\n",
+      "find": "        if expected_name.is_some_and(|name| manifest.text(\"name\") != Some(name)) {\n",
       "replace": "        if manifest.text(\"name\").is_none() {\n"
     },
     {
@@ -2285,6 +2285,80 @@
       "model_witnesses": {
         "liveness/mutant_gives_up_on_error": "run-receipts-judge: a single invocation recovers after missing-report"
       }
+    },
+    {
+      "name": "batch dispatches without a preparation",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "executor.prepare(&request)?;",
+      "replace": "let _ = &request;",
+      "witness": "run-receipts-judge: a batch records both preparations before evidence"
+    },
+    {
+      "name": "batch dispatches after its preparation fails",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "executor.prepare(&request)?;",
+      "replace": "let _ = executor.prepare(&request);",
+      "witness": "run-receipts-judge: a failed preparation prevents the next batch from being sent"
+    },
+    {
+      "name": "restart forgets its acknowledged executor handle",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "return Ok(Recovery { preparation, prepared, handle });",
+      "replace": "return Ok(Recovery { preparation, prepared, handle: None });",
+      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a loss on another handle is accepted",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "answer.text(\"handle\") == Some(&handle) && answer.object().len() == 2",
+      "replace": "answer.object().len() == 2",
+      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a confirmed lost submission is never restarted",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "if !lost {",
+      "replace": "if true {",
+      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss",
+      "model_witnesses": {
+        "liveness/mutant_no_resubmit_after_loss": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
+      }
+    },
+    {
+      "name": "a finished executor reply with extra fields is accepted",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "Some(\"finished\") if answer.object().len() == 2 && answer.opt(\"report\")",
+      "replace": "Some(\"finished\") if answer.opt(\"report\")",
+      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a finished run report with extra fields is accepted",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "fields(v, &[\"handle\", \"end\", \"platform\", \"tools_ran\", \"isolation\", \"captured_output\", \"outputs\"], &[\"exit_status\"])",
+      "replace": "fields(v, &[\"handle\", \"end\", \"platform\", \"tools_ran\", \"isolation\", \"captured_output\", \"outputs\"], &[\"exit_status\", \"note\"])",
+      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a resumable executor with a different store is accepted",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "if session.manifest.text(\"x-run-submit-store\") != Some(self.identity)",
+      "replace": "if false",
+      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "session can start without the recoverable ledger writer",
+      "file": "src/project_status.rs",
+      "find": "        if resumable_executor && ledger_writer.is_none() {",
+      "replace": "        if false && resumable_executor && ledger_writer.is_none() {",
+      "witness": "native-executor-recovery-judge: recoverable session must configure its writer"
     }
   ]
 }

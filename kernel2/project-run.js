@@ -20,6 +20,7 @@ const {
 const processes = require('./processes');
 const crypto = require('node:crypto');
 const ledgerFile = require('./ledger-file');
+const { executeResumable, preparationOf } = require('./resumable-executor');
 
 // How long the executor is waited for (step 12): the longest `wall_ms` of the batch
 // plus a minute, at least the site floor and at most a day.
@@ -122,15 +123,29 @@ function checkRunInput(asked) {
   if (!Array.isArray(executor) || executor.length === 0 || !executor.every((word) => isString(word) && !word.includes('\u0000'))) {
     refuse('executor is not a non-empty list of strings without NUL');
   }
-  if (Object.hasOwn(asked, 'output_reader') && (!Array.isArray(asked.output_reader) || asked.output_reader.length === 0
-    || !asked.output_reader.every((word) => isString(word) && !word.includes('\u0000')))) {
-    refuse('output_reader is not a non-empty list of strings without NUL');
+  for (const field of ['output_reader', 'ledger_writer']) {
+    const command = own(asked, field);
+    if (command !== undefined && (!Array.isArray(command) || command.length === 0
+      || !command.every((word) => isString(word) && !word.includes('\u0000')))) {
+      refuse(`${field} is not a non-empty list of strings without NUL`);
+    }
   }
   if (Object.hasOwn(asked, 'batch_wait_floor_ms')) {
     const floor = asked.batch_wait_floor_ms;
     if (!Number.isSafeInteger(floor) || floor < 1 || floor > EXECUTOR_MOST_MS) {
       refuse('batch_wait_floor_ms must be an integer from 1 to 86400000');
     }
+  }
+  if (Object.hasOwn(asked, 'submission_executor')
+      && (!isString(asked.submission_executor) || !/^sha256:[0-9a-f]{64}(?![\s\S])/.test(asked.submission_executor))) {
+    refuse('submission_executor must be a SHA-256 identity');
+  }
+  if (Object.hasOwn(asked, 'executor_transport')
+      && (asked.executor_transport !== 'session' || !Object.hasOwn(asked, 'submission_executor'))) {
+    refuse('executor_transport must be session and requires submission_executor');
+  }
+  if (asked.executor_transport === 'session' && asked.ledger_writer === undefined) {
+    refuse('executor_transport session requires ledger_writer');
   }
   if (Object.hasOwn(asked, 'check_retries')) {
     if (!Number.isSafeInteger(asked.check_retries) || asked.check_retries < 0 || asked.check_retries > 8) {
@@ -562,29 +577,50 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
       });
     }
   }
-  if (entries.length === 0) return outcomes;
+  const pending = appendRunEntries(asked, entries, { waitMs, io, release });
+  return pending === undefined ? outcomes : pending.then(() => outcomes);
+}
+
+function appendRunEntries(asked, entries, { waitMs = LEDGER_WAIT_MS, io = fs, release } = {}) {
+  if (entries.length === 0) return;
+  const { root } = asked;
   // Asked before the folders are made, and again under the ledger's lock.
   const problem = () => ledgerProblem(root, asked.ledger, asked.owner_ledger);
   const early = problem();
   if (early !== null) throw new Stop('ledger-not-written', early);
+  if (asked.ledger_writer !== undefined) {
+    return ledgerFile.appendRecoverable(root, asked.ledger, asked.ledger_writer, asked.site.deadline_ms, entries, waitMs, problem)
+      .catch((error) => { throw new Stop('ledger-not-written', `${asked.ledger}: ${error.code || error.message}`); })
+      .then((written) => requireAppend(asked.ledger, written));
+  }
   let written;
   try {
     written = ledgerFile.appendAll(path.join(root, asked.ledger), entries, waitMs, { check: problem, io, release });
   } catch (error) {
     throw new Stop('ledger-not-written', `${asked.ledger}: ${error.code || error.message}`);
   }
+  requireAppend(asked.ledger, written);
+}
+
+function requireAppend(relative, written) {
   if (written.refused === 'not-unlocked') {
     // Only what was seen is said: the append under the lock, then a lock not released.
     const held = written.held;
     const under = held.appended !== undefined ? 'its entries were written and flushed'
       : held.rolled_back === true ? `not written (${held.detail}), and cut back` : `not written (${held.refused}${held.detail ? `: ${held.detail}` : ''})`;
-    throw new Stop('ledger-not-written', `${asked.ledger}: ${under}; the lock could not be released: ${written.detail}`);
+    throw new Stop('ledger-not-written', `${relative}: ${under}; the lock could not be released: ${written.detail}`);
   }
   if (written.refused !== undefined) {
     const said = [written.refused, written.detail, written.rolled_back === false ? 'the ledger could not be cut back to what it held' : null];
-    throw new Stop('ledger-not-written', `${asked.ledger}: ${said.filter(Boolean).join('; ')}`);
+    throw new Stop('ledger-not-written', `${relative}: ${said.filter(Boolean).join('; ')}`);
   }
-  return outcomes;
+}
+
+function prepareSubmissions(asked, batch, options) {
+  const executor = asked.submission_executor;
+  if (executor === undefined) return;
+  const entries = batch.runs.map((request) => ({ kind: 'submission', body: preparationOf(executor, request) }));
+  return appendRunEntries(asked, entries, options);
 }
 
 // Why the run's ledger may not be written now, or null. Each step of its path is looked
@@ -635,9 +671,28 @@ function ledgerProblem(root, ledgerRel, ownerRel) {
 // written there as a new file; one that cannot be is `transcript-not-written`, the
 // verdicts staying recorded. A run refused before it reports writes no transcript.
 async function runProject(asked, { execute, plan: planStage = planRun, waitMs, io, release } = {}) {
-  const run = execute || ((batch, wait) => executeBatch(asked.executor, asked.root, batch, wait));
+  const dispatch = execute || ((batch, wait) => executeBatch(asked.executor, asked.root, batch, wait));
   const transcript = Object.hasOwn(asked ?? {}, 'transcript') ? [] : null;
   const record = transcript === null ? null : (to, message) => transcript.push({ to, message });
+  const run = async (batch, wait) => {
+    if (asked.executor_transport === 'session') {
+      const journal = {
+        read() {
+          const problem = ledgerProblem(asked.root, asked.ledger, asked.owner_ledger);
+          if (problem !== null) throw new Stop('ledger-not-written', problem);
+          const read = ledgerFile.read({ ledger: path.join(asked.root, asked.ledger) });
+          if (read.refused) throw new Stop('ledger-not-written', 'the submission journal is corrupt');
+          return read.entries;
+        },
+        append(body) {
+          return appendRunEntries(asked, [{ kind: 'submission', body }], { waitMs, io, release });
+        },
+      };
+      return executeResumable(asked, batch, journal, record);
+    }
+    await prepareSubmissions(asked, batch, { waitMs, io, release });
+    return dispatch(batch, wait);
+  };
   let reader = null;
   if (Object.hasOwn(asked ?? {}, 'output_reader')) {
     preflight(asked);
@@ -665,7 +720,7 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
           return true;
         });
       }
-      outcomes = recordVerdicts(asked, sessions, snapshot, ends, { waitMs, io, release });
+      outcomes = await recordVerdicts(asked, sessions, snapshot, ends, { waitMs, io, release });
     } catch (failure) {
       const refusal = await afterClosing(failure, sessions);
       throw refusal;

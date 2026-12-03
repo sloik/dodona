@@ -33,6 +33,24 @@ def scripted_reader(script: dict) -> int:
     return 0
 
 
+def stop_before_reply(phase: str, asked: dict, directory: Path, ledger: Path) -> int:
+    """Expose the receipt or acceptance boundary, then wait for the fixture to end its kernel."""
+    (directory / "restart-ledger").write_bytes(ledger.read_bytes() if ledger.is_file() else b"")
+    observation = {"phase": phase, "received": [item["run_key"] for item in asked["runs"]]}
+    if phase == "after-acceptance":
+        observation["accepted"] = observation["received"]
+    marker = directory / "restart-barrier.json"
+    staged = marker.with_suffix(".tmp")
+    staged.write_text(json.dumps(observation), encoding="utf-8")
+    staged.replace(marker)
+    release = directory / "restart-release"
+    deadline = time.monotonic() + 15
+    while not release.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return 0 if release.exists() else 2
+
+
+
 def main() -> int:
     if sys.argv[1] == "--reader-with-old-id":
         with open(sys.argv[2], encoding="utf-8") as source:
@@ -41,6 +59,8 @@ def main() -> int:
     asked = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     with open(sys.argv[2], "a", encoding="utf-8") as record:
         record.write(json.dumps(asked, ensure_ascii=False) + "\n")
+    if script.get("restart_probe") in ("before-acceptance", "after-acceptance"):
+        return stop_before_reply(script["restart_probe"], asked, Path(sys.argv[1]).parent, Path(script["run_ledger"]))
     mode = script.get("mode", "")
     if "recover_after_batches" in script:
         with open(sys.argv[2], encoding="utf-8") as record:

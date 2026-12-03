@@ -52,10 +52,11 @@ JUDGES = (("ledger", "run_ledger_cases.py", []), ("core-key", "run_key_vectors.p
           ("attest", "run_attest_check.py", ["scenario"]), ("harness", "run_harness_check.py", ["scenario"]),
           ("input", "run_input_cases.py", []), ("session", "run_provider_cases.py", ["session"]),
           ("host-check", "run_check_cases.py", ["check"]), ("status", "run_status_cases.py", ["status"]),
-          ("run-receipts", "run_run_cases.py", ["run"]))
+          ("run-receipts", "run_run_cases.py", ["run"]),
+          ("native-executor-recovery", "../conformance/project/probe_native_executor_resume.py", ["run"]))
 # Judges that end with the scenarios' footer, and the key under which each counts its checks (issue 41).
 REPORTING = {"ledger": "checks", "core-key": "vectors", "attest": "cases", "harness": "cases", "input": "cases",
-             "session": "cases", "host-check": "judged", "status": "judged", "run-receipts": "judged"}
+             "session": "cases", "host-check": "judged", "status": "judged", "run-receipts": "judged", "native-executor-recovery": "cases"}
 # The status judge recomputes each report with another kernel's scenario command, so that the kernel judged does
 # not certify its own report: here the second kernel's.
 OTHER_KERNEL = ["node", str(pathlib.Path(__file__).resolve().parent.parent / "kernel2" / "dodona-kernel2.js")]
@@ -63,7 +64,8 @@ OTHER_KERNEL = ["node", str(pathlib.Path(__file__).resolve().parent.parent / "ke
 # judge meant for that file: the check judge for the check, the session judge for the session.
 FIRST_JUDGE = {"src/host.rs": "host-check", "src/jsonread.rs": "host-check",
                "src/session.rs": "session", "src/proc.rs": "session", "src/wire.rs": "session",
-               "src/project_status.rs": "status"}
+               "src/project_status.rs": "status",
+               "src/project_status/resumable_executor.rs": "native-executor-recovery"}
 
 
 def passes_kit(kernel_dir: pathlib.Path, defect_file: str | None = None) -> tuple[bool, list[str]]:

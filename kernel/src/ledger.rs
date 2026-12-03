@@ -1,10 +1,14 @@
 use crate::{
     canonical,
     json::{self, Value},
+    proc::Tree,
+    wire::Peer,
 };
 use std::{
     fs::{self, OpenOptions},
     io::{ErrorKind, Seek, SeekFrom, Write},
+    path::Path,
+    process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -346,20 +350,7 @@ pub fn append_kinds_if<'a>(
     }
     let data = load(path).map_err(NotWritten::Failed)?;
     let contents = parse(&data).map_err(NotWritten::Corrupt)?;
-    let mut previous = contents.entries.last().map(canonical::identity);
-    let mut lines = String::new();
-    let mut appended = Vec::new();
-    for (kind, body) in entries {
-        let entry = json::object(vec![
-            ("previous", previous.as_deref().map_or(Value::Null, json::string)),
-            ("kind", json::string(kind)),
-            ("body", body.clone()),
-        ]);
-        let id = canonical::identity(&entry);
-        lines.push_str(&line(&entry));
-        previous = Some(id.clone());
-        appended.push(id);
-    }
+    let (lines, appended) = pack(&contents, entries);
     let mut f = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -369,6 +360,128 @@ pub fn append_kinds_if<'a>(
     let prefix_len = contents.end as u64;
     write_lines(&mut f, prefix_len, lines.as_bytes())?;
     Ok(appended)
+}
+
+fn pack<'a>(
+    contents: &Contents,
+    entries: impl Iterator<Item = (&'a str, &'a Value)>,
+) -> (String, Vec<String>) {
+    let mut previous = contents.entries.last().map(canonical::identity);
+    let mut lines = String::new();
+    let mut appended = Vec::new();
+    for (kind, body) in entries {
+        let entry = json::object(vec![
+            (
+                "previous",
+                previous.as_deref().map_or(Value::Null, json::string),
+            ),
+            ("kind", json::string(kind)),
+            ("body", body.clone()),
+        ]);
+        let id = canonical::identity(&entry);
+        lines.push_str(&line(&entry));
+        previous = Some(id.clone());
+        appended.push(id);
+    }
+    (lines, appended)
+}
+
+pub(crate) struct RecoverableWriter<'a> {
+    pub root: &'a Path,
+    pub ledger: &'a str,
+    pub command: &'a [String],
+    pub deadline: Duration,
+}
+
+pub(crate) fn append_recoverable_if<'a>(
+    writer: RecoverableWriter<'_>,
+    entries: impl ExactSizeIterator<Item = (&'a str, &'a Value)>,
+    wait: Duration,
+    permitted: &dyn Fn() -> bool,
+) -> Result<Vec<String>, NotWritten> {
+    if entries.len() == 0 {
+        return Ok(Vec::new());
+    }
+    let path = writer.root.join(writer.ledger);
+    let absolute = path
+        .to_str()
+        .ok_or_else(|| failed("ledger path", "not UTF-8"))?;
+    let (program, args) = writer
+        .command
+        .split_first()
+        .ok_or_else(|| failed("ledger writer", "empty command"))?;
+    let tree = Tree::spawn(
+        Command::new(program)
+            .args(args)
+            .current_dir(writer.root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+    )
+    .map_err(|error| failed("cannot start ledger writer", error))?;
+    let mut peer = Peer::new(tree, 4096, true);
+    let open_until = Instant::now() + wait + writer.deadline;
+    peer.send(
+        &json::object(vec![
+            ("type", json::string("open")),
+            ("ledger", json::string(writer.ledger)),
+            ("wait_ms", Value::Number(wait.as_millis() as i64)),
+        ]),
+        open_until,
+    )
+    .map_err(|error| failed("cannot open recoverable ledger", error))?;
+    let opened = peer
+        .read(open_until)
+        .map_err(|error| failed("cannot open recoverable ledger", error))?;
+    match opened.text("type") {
+        Some("busy") => return Err(NotWritten::Locked),
+        Some("held") => {}
+        _ => {
+            return Err(failed(
+                "ledger writer did not take the lock",
+                opened.text("reason").unwrap_or("unexpected reply"),
+            ))
+        }
+    }
+    if !permitted() {
+        return Err(NotWritten::NotPermitted);
+    }
+    let data = load(absolute).map_err(NotWritten::Failed)?;
+    let snapshot = format!("sha256:{}", canonical::sha256(&data));
+    if opened.text("snapshot") != Some(snapshot.as_str()) {
+        return Err(failed(
+            "ledger snapshot changed",
+            "the host and writer read different bytes",
+        ));
+    }
+    let contents = parse(&data).map_err(NotWritten::Corrupt)?;
+    let (lines, appended) = pack(&contents, entries);
+    let commit_until = Instant::now() + writer.deadline;
+    peer.send(
+        &json::object(vec![
+            ("type", json::string("commit")),
+            ("snapshot", json::string(&snapshot)),
+            ("bytes", Value::Number(lines.len() as i64)),
+        ]),
+        commit_until,
+    )
+    .map_err(|error| failed("cannot send ledger commit header", error))?;
+    peer.send_bytes(lines.into_bytes(), commit_until)
+        .map_err(|error| NotWritten::Unconfirmed(error.into()))?;
+    peer.close_input();
+    let result = peer
+        .read(commit_until)
+        .map_err(|error| NotWritten::Unconfirmed(error.into()))?;
+    match (result.text("type"), result.text("reason")) {
+        (Some("committed"), None) if result.object().len() == 1 => Ok(appended),
+        (Some("refused"), Some("unconfirmed")) => Err(NotWritten::Unconfirmed(
+            "ledger writer could not roll back".into(),
+        )),
+        (Some("refused"), Some(reason)) => Err(failed("ledger writer refused the append", reason)),
+        _ => Err(NotWritten::Unconfirmed(
+            "ledger writer gave an unexpected reply".into(),
+        )),
+    }
 }
 
 #[cfg(test)]

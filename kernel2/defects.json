@@ -2588,6 +2588,80 @@
       "model_witnesses": {
         "liveness/mutant_gives_up_on_error": "run_run_cases: a single invocation recovers after missing-report"
       }
+    },
+    {
+      "name": "batch dispatches without a preparation",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "prepareSubmissions(asked, batch, { waitMs, io, release });",
+      "replace": "void batch;",
+      "witness": "run_run_cases: a batch records both preparations before evidence"
+    },
+    {
+      "name": "batch dispatches after its preparation fails",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "await prepareSubmissions(asked, batch, { waitMs, io, release });",
+      "replace": "try { await prepareSubmissions(asked, batch, { waitMs, io, release }); } catch (error) { /* continue on a bad journal */ }",
+      "witness": "run_run_cases: a failed preparation prevents the next batch from being sent"
+    },
+    {
+      "name": "restart forgets its acknowledged executor handle",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "if (!lost) return { preparation, prepared, handle };",
+      "replace": "if (!lost) return { preparation, prepared, handle: null };",
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a loss on another handle is accepted",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "result.handle === handle",
+      "replace": "true",
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a confirmed lost submission is never restarted",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "if (!lost)",
+      "replace": "if (true)",
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss",
+      "model_witnesses": {
+        "liveness/mutant_no_resubmit_after_loss": "native-executor-recovery: saved handles survive outage and confirmed loss"
+      }
+    },
+    {
+      "name": "a finished executor reply with extra fields is accepted",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "result.state === 'finished' && Object.keys(result).length === 2 && finishedReport(result.report, handle)",
+      "replace": "result.state === 'finished' && finishedReport(result.report, handle)",
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a finished run report with extra fields is accepted",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "fields(value, ['handle', 'end', 'platform', 'tools_ran', 'isolation', 'captured_output', 'outputs'], ['exit_status'])",
+      "replace": "fields(value, ['handle', 'end', 'platform', 'tools_ran', 'isolation', 'captured_output', 'outputs'], ['exit_status', 'note'])",
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a resumable executor with a different store is accepted",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "if (manifest['x-run-submit-store'] !== asked.submission_executor)",
+      "replace": "if (false)",
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "session can start without the recoverable ledger writer",
+      "file": "project-run.js",
+      "find": "  if (asked.executor_transport === 'session' && asked.ledger_writer === undefined) {",
+      "replace": "  if (false && asked.executor_transport === 'session' && asked.ledger_writer === undefined) {",
+      "witness": "native-executor-recovery: recoverable session must configure its writer"
     }
   ]
 }

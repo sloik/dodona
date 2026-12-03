@@ -18,6 +18,8 @@ fn each_name(dir: &Dir, mut visit: impl FnMut(OsString) -> io::Result<()>) -> io
     Ok(())
 }
 
+pub mod ledger_writer;
+
 const MAX_PATH_BYTES: usize = 200;
 const MAX_COMPONENT_BYTES: usize = 100;
 

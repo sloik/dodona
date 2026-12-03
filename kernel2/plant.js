@@ -70,6 +70,7 @@ const JUDGES = [
   { name: 'run_check_cases', tool: 'run_check_cases.py', args: ['check'], count: 'judged' },
   { name: 'run_status_cases', tool: 'run_status_cases.py', before: ['--jobs', STATUS_JOBS, '--kernel', OTHER_KERNEL], args: ['status'], count: 'judged' },
   { name: 'run_run_cases', tool: 'run_run_cases.py', before: ['--run-receipts', '--kernel', OTHER_KERNEL], args: ['run'], count: 'judged' },
+  { name: 'native-executor-recovery', directory: 'conformance/project', tool: 'probe_native_executor_resume.py', args: ['run'], count: 'cases' },
 ];
 
 // Which judges a defect in a host module is put to first: the ones meant to catch it,
@@ -82,6 +83,7 @@ const FIRST_JUDGES = {
   'processes.js': ['run_provider_cases', 'run_check_cases'],
   'project-status.js': ['run_status_cases'],
   'project-run.js': ['run_run_cases'],
+  'resumable-executor.js': ['native-executor-recovery'],
 };
 
 function judgesFor(file) {
@@ -146,7 +148,7 @@ function auxiliaryVerdict(run) {
 }
 
 function runJudge(judge, copy, spawn) {
-  const run = spawn(PYTHON, [path.join('tools', judge.tool), ...(judge.before || []), '--', 'node', path.join(copy, 'dodona-kernel2.js'), ...judge.args], {
+  const run = spawn(PYTHON, [path.join(judge.directory ?? 'tools', judge.tool), ...(judge.before || []), '--', 'node', path.join(copy, 'dodona-kernel2.js'), ...judge.args], {
     cwd: root,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,

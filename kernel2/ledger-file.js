@@ -3,6 +3,10 @@
 // tail, write, flush to disk, unlock. Works the same on macOS, Linux and Windows.
 
 const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const processes = require('./processes');
+const { Wire } = require('./wire');
 const ledger = require('./ledger');
 
 // Errors that mean "the lock is held (or Windows is busy with it)", so try again.
@@ -147,21 +151,13 @@ function appendHeld(path, entries, check, io) {
     if (unsafe !== null) return { refused: 'unsafe', detail: unsafe };
     const before = ledger.readLedger(readBytes(path));
     if (before.refused !== undefined) return { refused: 'corrupt' };
-    const lines = [];
-    const identities = [];
-    let previous = before.last;
-    for (const { kind, body } of entries) {
-      const entry = ledger.encodeEntry({ previous, kind, body });
-      lines.push(entry.line);
-      identities.push(entry.identity);
-      previous = entry.identity;
-    }
+    const { bytes, identities } = pack(before, entries);
     const whole = before.keep;
     const descriptor = io.openSync(path, fs.constants.O_RDWR | fs.constants.O_CREAT);
     try {
       try {
         if (before.torn === true) io.ftruncateSync(descriptor, whole);
-        writeWhole(io, descriptor, Buffer.concat(lines), whole);
+        writeWhole(io, descriptor, bytes, whole);
         io.fsyncSync(descriptor);
         return { appended: identities };
       } catch (failure) {
@@ -179,6 +175,58 @@ function appendHeld(path, entries, check, io) {
   }
 }
 
+function pack(before, entries) {
+  const lines = [];
+  const identities = [];
+  let previous = before.last;
+  for (const { kind, body } of entries) {
+    const entry = ledger.encodeEntry({ previous, kind, body });
+    lines.push(entry.line);
+    identities.push(entry.identity);
+    previous = entry.identity;
+  }
+  return { bytes: Buffer.concat(lines), identities };
+}
+
+// The configured worker owns the lock and disk write. The host checks and packs
+// against the same snapshot before sending a commit and ending its input.
+async function appendRecoverable(root, relative, command, deadline, entries, waitMs, check) {
+  const child = processes.start(command, root);
+  const wire = new Wire(child, { maxLine: 4096, maxLog: 0, strict: true });
+  const unconfirmed = { refused: 'unconfirmed', detail: 'the ledger writer did not confirm the append' };
+  try {
+    const openUntil = performance.now() + waitMs + deadline;
+    await wire.send({ type: 'open', ledger: relative, wait_ms: waitMs }, openUntil);
+    const opened = await wire.next(openUntil);
+    if (opened.message?.type === 'busy') return { refused: 'locked' };
+    if (opened.message?.type !== 'held') {
+      return { refused: 'not-written', detail: opened.message?.reason ?? opened.reason ?? 'unexpected writer reply' };
+    }
+    const unsafe = check();
+    if (unsafe !== null) return { refused: 'unsafe', detail: unsafe };
+    const data = readBytes(path.join(root, relative));
+    const snapshot = `sha256:${crypto.createHash('sha256').update(data).digest('hex')}`;
+    if (opened.message.snapshot !== snapshot) return { refused: 'not-written', detail: 'ledger snapshot changed' };
+    const before = ledger.readLedger(data);
+    if (before.refused !== undefined) return { refused: 'corrupt' };
+    const { bytes, identities } = pack(before, entries);
+    const commitUntil = performance.now() + deadline;
+    if (await wire.send({ type: 'commit', snapshot, bytes: bytes.length }, commitUntil)) return unconfirmed;
+    if (await wire.sendBytes(bytes, commitUntil)) return unconfirmed;
+    wire.close();
+    const { message } = await wire.next(commitUntil);
+    if (message?.type === 'committed' && Object.keys(message).length === 1) return { appended: identities };
+    if (message?.type === 'refused' && typeof message.reason === 'string' && message.reason !== 'unconfirmed') {
+      return { refused: 'not-written', detail: message.reason };
+    }
+    return unconfirmed;
+  } finally {
+    wire.close();
+    await Promise.race([child.exited, processes.pause(100)]);
+    if (!child.hasExited) await processes.endTree(child);
+  }
+}
+
 // { ledger } to { entries, torn } or { refused, at }.
 function read(request) {
   const result = ledger.readLedger(readBytes(request.ledger));
@@ -186,4 +234,4 @@ function read(request) {
   return { entries: result.entries, torn: result.torn };
 }
 
-module.exports = { append, appendAll, read };
+module.exports = { append, appendAll, appendRecoverable, read };

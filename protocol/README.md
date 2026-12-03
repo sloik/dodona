@@ -32,7 +32,7 @@ A message that fails validation, a missing required field, or a mismatched `id` 
 | `obligation.check` | One obligation with its inputs materialised | A run description, or a final verdict with evidence |
 | `artifact.build` | A build obligation with its inputs materialised | A run description, or final output identities |
 | `conformance.check` | A specification, an implementation or artifact, a mapping | A run description, or a final verdict with method and trusted base |
-| `run.submit` | A run description | A handle. Then `run.poll` and `run.cancel` by handle |
+| `run.submit` | `submit` with a key and run description, or `poll` and `cancel` with a handle | The accepted handle or the current outcome |
 | `tool.resolve` | Tool name, constraint, platform | Version, tree digest, requirements, upstream source; on request, the tree |
 | `store.blob` | An identity, or a file | A file, or an identity |
 
@@ -122,3 +122,5 @@ What a kernel records, it appends to one file. The format, what counts as an ent
 - No wall-clock time takes part in any identity.
 
 The run command saves a current provider's valid unsupported reason in the project ledger. An unknown obligation can report that scheduling reason for the exact current key. Later runs skip a current note and count the skip as `known_unsupported`. Evidence reuse and newly attempted checks have their own counts. [The ledger](ledger.md) defines the record and [the project status schema](project-status.schema.json) defines the report fields.
+
+[Decision 0043](../decisions/0043-recover-submissions-by-key-and-handle.md) describes how the kernel can recover a `run.submit` request before and after the executor supplies its handle. A missing reply leaves acceptance uncertain. The batch host can record its preparations when `submission_executor` identifies the configured executor. The native run command opts into the resumable transport with `executor_transport: "session"` and requires a `ledger_writer` command for [recoverable appends](ledger.md#proposed-recoverable-writer-exchange). The opening manifest must name the configured `submission_executor` as `x-run-submit-store` before sending any submission or poll. Each planned round polls once. The executor returns the original handle on a repeated key with the same run description. It returns `submission-conflict` if that key names different bytes. A poll returns `{state: "lost", handle}` when the executor has recorded terminal loss of that exact handle. An `unknown-handle` error, an unavailable executor or a dropped response leaves the prior submission unresolved.

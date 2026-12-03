@@ -6,6 +6,8 @@ It uses the standard library only. Unsafe operating-system calls in `proc.rs` en
 
 Native evidence records the submitted key and canonical digest of each accepted run report in order. It includes the measured capture digest when a report names one. Retained ledgers without these receipts remain readable.
 
+A batch run with `submission_executor` flushes each batch's keyed preparations before starting its executor. A failed append withholds that batch. With `executor_transport: "session"`, the run requires a configured `ledger_writer` command and records each acknowledgment before polling. It resumes a saved handle and permits a fresh key after confirmed loss of the exact old handle.
+
 Project runs save valid unsupported reasons with the same input-identity check and ledger append used for evidence. The report keeps the obligation unknown and exposes the stable reason code. On later runs a matching key is skipped and reported in `known_unsupported`; an edit that changes the key allows the check to run. The receipt judge also catches a native plant that turns an executor error into a durable unsupported reason.
 
 ## Commands
@@ -51,7 +53,7 @@ The host's own input, the manifest, the numbered rules for a run and the rules f
 
 ### Directory output backend
 
-The site can build the separate native output reader with `cargo build --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader`. The seed crate keeps its standard-library-only build. The reader opens the source root from its working directory. With `retain DIRECTORY` it also opens a fresh destination before emitting `{"type":"ready"}`. The site waits for that message before launching a tool that can write under the source root.
+The site can build the separate native output reader with `cargo build --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader`. The seed crate keeps its standard-library-only build. The reader opens the source root from its working directory. With `retain DIRECTORY` it also opens a fresh destination before emitting `{"type":"ready"}`. The site waits for that message before launching a tool that can write under the source root. The same support crate builds the separate recoverable ledger writer described in [the ledger protocol](../protocol/ledger.md#proposed-recoverable-writer-exchange).
 
 Each request is one JSON line with `type` set to `measure`, a per-session increasing integer `id`, a relative `path`, and an optional boolean `optional`. A reply carries that request id. A transport failure or an unexpected id ends the reader session. Replies are `measured` with ordered entry paths, kinds and file identities, `absent` for an optional missing directory, or `error`. In retention mode the reader exits after one request. The caller publishes the destination only after a complete success. The backend enforces a 4 KiB input frame, 16,384 entries and 64 MiB of file content per tree. Windows enumerates on the open directory handle through the system directory cursor. The Windows build uses the Foundation and File System bindings from `windows-sys` 0.101 in the separate reader crate. The host still checks the portable manifest and the complete provider frame separately.
 
@@ -108,7 +110,7 @@ python3 tools/kit_adequacy.py
 
 A defect with a `witness` names the exact judge and case that must reject the planted kernel on both runs. The repository checker also requires every planted defect to match source text. The validation witnesses cover run description shape, attachment shape and type, and refusal of invalid project status input. The output-list witness requires a completed mismatch when the list-shape guard is removed. Later directory checks enumerate output entries without assuming the value is a list.
 
-Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs.
+Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs. The persistent executor judge also plants acceptance of an extra field on a finished reply.
 
 ## Unicode tables
 

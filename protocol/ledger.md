@@ -52,13 +52,25 @@ A torn ending is the mark of a crash and is safe to drop. Anything else wrong is
 
 The caller supplies `kind` and `body`. A request with no `kind` that is a string, with no `body`, or whose entry would nest deeper than 64 levels (so that no reader could read it), is refused with `bad-request` and nothing is written: no entry, no file and no lock left behind. The request is judged before the lock is taken and the ledger read, so `bad-request` comes before `locked` and `corrupt`, and a request nested too deep to be read at all is `bad-request` too. The kernel supplies `previous`; a caller cannot choose it. A kernel reports a result to anyone only after the entry behind it has been written.
 
-A lock file left behind by a kernel that crashed stays until someone removes it. That is deliberate: a kernel cannot tell a crashed writer from a slow one.
+A lock file left behind by a kernel that crashed stays until someone removes it. That is deliberate: a kernel cannot tell a crashed writer from a slow one. [Decision 0047](../decisions/0047-serialise-recoverable-ledger-writes.md) proposes a separate recoverable writer that holds an operating-system lock for the duration of a write.
+
+## Proposed recoverable writer exchange
+
+A run enables this exchange with `ledger_writer`, a nonempty argument list supplied by the site. Native session transport requires it. The batch path and the reference host can use it for their existing records. A successful activation leaves a directory at `<ledger>.lock` with a stable `guard` file. All writers of that ledger need the configured backend once that directory exists. A pre-existing legacy lock file causes the new backend to refuse the open.
+
+The configured writer starts in the project root and receives one LF-terminated JSON object with `type: "open"`, the relative `ledger` name and a nonnegative `wait_ms`. After taking the lock it replies with `type: "held"` and the SHA-256 `snapshot` of the exact current ledger bytes, including any torn tail. It reports `type: "busy"` when the wait expires or `type: "refused"` with a reason when the file or lock cannot be used. An absent ledger has the identity of empty bytes.
+
+The host reads and validates the ledger and checks permission and freshness under the held lock. It can close its input to abandon the transaction. To commit, it sends an LF-terminated JSON object with `type: "commit"`, the `snapshot` it read and the number `bytes` of the following UTF-8 ledger lines, then sends those exact bytes and closes input. The writer validates the complete frame and the snapshot before touching the ledger. It takes the retained boundary from the last LF of the old bytes. It replies with `type: "committed"` only after writing and syncing, or `type: "refused"` when it could not establish completion. A failed rollback is reported separately from a confirmed refusal. If the reply is lost, the host reports an unconfirmed append and a later run reads the journal again before deciding how to continue.
 
 ## What the file does not protect
 
 The chain and the checksums show that a ledger has not been damaged or edited in the middle. They do not show who wrote it. Anyone who can write the file can append a well-formed entry. Whether an entry counts depends on its content: an evidence record counts only if its key matches the inputs it states and its writer is one the reader accepts; an act counts above the lowest levels only if a harness the policy names has vouched for it. Those rules are in [the data model](../MODEL.md) and the conformance kit.
 
 An `unsupported` entry carries exactly six fields in its body. `obligation`, `core_key`, `writer`, `platform` and `reason` are strings, and `preimage` is the canonical core-key input object. The reason starts with an ASCII lowercase letter and otherwise uses only lowercase letters, digits and hyphens. Status reads the latest matching entry from the current writer and platform for the exact current core key. A current accepted verdict takes precedence. A later run skips the current unsupported key and counts it in `known_unsupported`. A changed key can be checked. An unsupported entry gives no verification credit. The run command writes it beside evidence under the same ledger lock when an accepted unsupported final supplies a valid reason and the keyed inputs still match. See [decision 0042](../decisions/0042-unsupported-reasons-are-keyed-scheduling-records.md).
+
+## Submission preparation and recovery
+
+[Decision 0043](../decisions/0043-recover-submissions-by-key-and-handle.md) specifies keyed preparation records before submission and later records for an acknowledged handle and its confirmed loss. Batch runs can opt in by setting `submission_executor`. These records coordinate sending and recovery. Evidence still comes from a validated result. The batch interruption probe tests the preparation boundary. In session transport, `accepted` and `lost` entries carry the preparation fields and the handle. The exact accepted handle lets either native host resume polling. Only a matching loss permits deriving a new submission key.
 
 ## Test cases
 

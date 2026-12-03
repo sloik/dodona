@@ -276,6 +276,26 @@ def check_evidence_ledger(path: pathlib.Path, validators: dict) -> int:
     return 1 if problems else 0
 
 
+def executor_recovery_problems(messages) -> list[str]:
+    """Only a lost outcome with its exact wire fields reports terminal loss."""
+    problems = []
+    envelope = {"type": "result", "id": "r", "capability": "run.submit"}
+    outcomes = (
+        ({"state": "lost", "handle": "old"}, True),
+        ({"state": "lost"}, False),
+        ({"state": "lost", "handle": ""}, False),
+        ({"state": "lost", "handle": "old", "report": {}}, False),
+    )
+    for body, valid in outcomes:
+        if messages.is_valid(dict(envelope, body=body)) != valid:
+            problems.append(f"executor recovery: wrong wire schema result for {body!r}")
+    for code in ("unknown-handle", "submission-conflict"):
+        if not messages.is_valid({"type": "error", "id": "r", "code": code}):
+            problems.append(f"executor recovery: wire schema refused {code}")
+    return problems
+
+
+
 def main() -> int:
     cli = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     cli.add_argument("--evidence-ledger", type=pathlib.Path, metavar="PATH",
@@ -306,6 +326,7 @@ def main() -> int:
     native_status = jsonschema.Draft202012Validator(schemas["project-status.schema.json"], registry=registry)
     problems.extend(native_status_problems(native_status))
     messages = jsonschema.Draft202012Validator(schemas["messages.schema.json"], registry=registry)
+    problems.extend(executor_recovery_problems(messages))
     examples = 0
     for number, line in enumerate((ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8").splitlines(), 1):
         if not line.startswith("{"):

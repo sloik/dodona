@@ -166,11 +166,21 @@ class Wire {
   // run result. A provider that has gone is left to reading.
   async send(message, until = Infinity, onWrite = null) {
     if (this.closed) return null;
+    let line;
+    try {
+      line = JSON.stringify(message);
+    } catch (error) {
+      return null;
+    }
+    if (message.body?.op === 'run.result' && Buffer.byteLength(line) > this.maxLine) return 'too-long';
+    return this.sendBytes(`${line}\n`, until, onWrite);
+  }
+
+  async sendBytes(bytes, until, onWrite = null) {
+    if (this.closed) return null;
     let accepted;
     try {
-      const line = JSON.stringify(message);
-      if (message.body?.op === 'run.result' && Buffer.byteLength(line) > this.maxLine) return 'too-long';
-      accepted = this.child.stdin.write(`${line}\n`);
+      accepted = this.child.stdin.write(bytes);
     } catch (error) {
       return null;
     }
