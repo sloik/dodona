@@ -101,6 +101,34 @@ def current_main():
     return branch["commit"]["sha"] if branch.get("protected") is True else None
 
 
+def supported_required_checks(base):
+    branch = api(REPOSITORY, "branches/main")
+    if branch.get("protected") is not True or branch["commit"]["sha"] != base:
+        return False
+
+    # Active rulesets and classic branch protection can apply independently.
+    classic = branch["protection"]
+    checks = classic["required_status_checks"]
+    if (classic.get("enabled") is not False or checks.get("enforcement_level") != "off"
+            or checks.get("contexts") != [] or checks.get("checks") != []):
+        return False
+
+    rules = api(REPOSITORY, "rules/branches/main", per_page=100)
+    if not isinstance(rules, list) or len(rules) >= 100:
+        return False
+    observed = set()
+    for rule in rules:
+        if rule["type"] == "workflows":
+            return False
+        if rule["type"] == "required_status_checks":
+            required = rule["parameters"]["required_status_checks"]
+            if not isinstance(required, list) or not required:
+                return False
+            observed.update((check["context"], check["integration_id"]) for check in required)
+    expected = {(name, ACTIONS) for file in ("checks.yml", "lint.yml") for name in WORKFLOWS[file][1]}
+    return observed == expected
+
+
 def matches_pr(pr, base, head):
     return (pr["state"] == "open" and pr["base"]["ref"] == "main"
             and pr["base"]["sha"] == base and pr["head"]["sha"] == head
@@ -137,6 +165,8 @@ def shadow(root, number, base, head):
         return full("GitHub no longer reports a protected main.")
     if observed_base != base or not matches_pr(api(REPOSITORY, pull), base, head):
         return full("The base or pull request advanced during check selection.")
+    if result["profile"] == "focused" and not supported_required_checks(base):
+        return full("The live required checks are outside the supported profile.")
     return {"pr": number, **result, "base_workflows": receipt["workflows"]}
 
 
@@ -173,6 +203,8 @@ def scan_open(root, base):
         return {"base": base, "profile": "full", "reason": "GitHub no longer reports a protected main."}
     if observed_base != base:
         return {"base": base, "profile": "full", "reason": "Protected main advanced during the scan."}
+    if focused and not supported_required_checks(base):
+        return {"base": base, "profile": "full", "reason": "The live required checks are outside the supported profile."}
     return {"base": base, "renovate": results}
 
 

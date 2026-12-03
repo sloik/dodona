@@ -111,6 +111,30 @@ class RenovatePreviewTests(unittest.TestCase):
         self.assertEqual(self.judge(platform + boundary + updated_evidence)["profile"], "full")
         self.assertEqual(self.judge(re.sub(pin, f"actions/setup-node@{NEW} # v7.2.0", old))["profile"], "full")
 
+    def test_refuses_a_pin_shared_with_an_unrecognized_platform_job(self):
+        source = pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/checks.yml"
+        workflow = source.read_text(encoding="utf-8")
+        old, count = re.subn(r"actions/setup-node@[0-9a-f]{40} # v[0-9.]+",
+                              f"actions/setup-node@{OLD} # v7.1.0", workflow, count=1)
+        self.assertEqual(count, 1)
+        old += """
+  extra_platform:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            system: linux
+            part: full
+    steps: *platform_steps
+"""
+        self.workflow.write_text(old, encoding="utf-8", newline="")
+        self.base = self.commit()
+        new = old.replace(f"actions/setup-node@{OLD} # v7.1.0", f"actions/setup-node@{NEW} # v7.2.0")
+        result = self.judge(new)
+        self.assertEqual(result["profile"], "full")
+        self.assertIn("extra_platform", result["reason"])
+
     def test_refuses_a_job_override_of_the_shared_version(self):
         expression = "${{ env.DODONA_NODE_FIXTURE_VERSION }}"
         override = """env:

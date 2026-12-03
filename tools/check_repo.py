@@ -3089,10 +3089,19 @@ def gap_counted_evidence_shares_node_pin() -> None:
 
 def gap_renovate_shadow_requires_exact_receipts() -> None:
     """The Renovate preview must reject incomplete, stale or unrelated workflow evidence."""
-    test = ROOT / ".github" / "site" / "test_renovate_shadow.py"
-    result = subprocess.run([sys.executable, str(test)], cwd=ROOT, capture_output=True, text=True)
-    if result.returncode:
-        problems.append("Renovate shadow provenance fixtures failed: " + result.stderr.strip())
+    pinned_workflow_reader()
+    yaml_root = pathlib.Path(sys.modules["ruamel"].__file__).resolve().parent.parent
+    env = {**os.environ, "PYTHONPATH": str(yaml_root)}
+    site = ROOT / ".github" / "site"
+    cases = (
+        [str(site / "test_renovate_shadow.py")],
+        [str(site / "test_renovate_preview.py"),
+         "RenovatePreviewTests.test_refuses_a_pin_shared_with_an_unrecognized_platform_job"],
+    )
+    for args in cases:
+        result = subprocess.run([sys.executable, *args], cwd=ROOT, env=env, capture_output=True, text=True)
+        if result.returncode:
+            problems.append("Renovate shadow or shared-setup fixtures failed: " + result.stderr.strip())
 
 
 def gap_site_executor_keeps_system_root() -> None:

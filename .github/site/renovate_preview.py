@@ -79,6 +79,11 @@ def preview(root: pathlib.Path, base: str, head: str, pr: dict, release: dict, b
         old_commit = old_step["uses"].removeprefix(SETUP_NODE)
         if not SHA.fullmatch(old_commit) or old_commit == commit:
             return full("The setup-node update must replace one exact action commit with a different commit.")
+        # Normalizing an aliased step changes every job that references it.
+        platform_jobs = {"checks", "windows_kernel", "windows_project"}
+        for name, job in after["jobs"].items():
+            if name not in platform_jobs and job != before["jobs"].get(name):
+                return full(f"The setup-node pin affects an unsupported job: {name}.")
         new_step["uses"] = old_step["uses"]
         if after != before:
             return full("The update changes more than the one setup-node step in repository checks.")

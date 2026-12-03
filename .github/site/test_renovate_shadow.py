@@ -13,6 +13,13 @@ BASE = "a" * 40
 HEAD = "b" * 40
 JOB = "lint"
 WORKFLOW = 426770049
+REQUIRED_CHECKS = [
+    {"context": name, "integration_id": 15368}
+    for name in ("checks (macos)", "checks (linux)", "checks (windows)",
+                 "planted defects (first kernel)", "planted defects (second kernel)", "lint")
+]
+BRANCH = {"protected": True, "commit": {"sha": BASE}, "protection": {
+    "enabled": False, "required_status_checks": {"checks": [], "contexts": [], "enforcement_level": "off"}}}
 
 
 class ShadowTests(unittest.TestCase):
@@ -80,6 +87,39 @@ class ShadowTests(unittest.TestCase):
             with self.subTest(protection=protection):
                 with patch.object(shadow, "api", return_value={"commit": {"sha": BASE}, **protection}):
                     self.assertIsNone(shadow.current_main())
+
+    def required_checks(self, checks=REQUIRED_CHECKS, *, branch=BRANCH, other_rules=()):
+        rule = {"type": "required_status_checks", "parameters": {"required_status_checks": checks}}
+        with patch.object(shadow, "api", side_effect=[branch, [rule, *other_rules]]):
+            return shadow.supported_required_checks(BASE)
+
+    def test_live_rules_require_the_six_expected_actions_checks(self):
+        self.assertTrue(self.required_checks())
+        self.assertFalse(self.required_checks(REQUIRED_CHECKS[1:]))
+        self.assertFalse(self.required_checks([dict(REQUIRED_CHECKS[0], integration_id=42), *REQUIRED_CHECKS[1:]]))
+
+    def test_live_rules_refuse_classic_protection_and_required_workflows(self):
+        classic = dict(BRANCH, protection=dict(BRANCH["protection"], enabled=True))
+        self.assertFalse(self.required_checks(branch=classic))
+        self.assertFalse(self.required_checks(other_rules=[{"type": "workflows"}]))
+
+    def test_live_rules_refuse_an_inventory_that_could_have_more_pages(self):
+        self.assertFalse(self.required_checks(other_rules=[{"type": "deletion"}] * 99))
+
+    def test_open_scan_discards_focused_reports_when_rules_change(self):
+        repo = {"full_name": shadow.REPOSITORY}
+        pr = {"number": 2, "state": "open", "base": {"ref": "main", "sha": BASE, "repo": repo},
+              "head": {"sha": HEAD, "repo": repo}, "user": shadow.RENOVATE}
+        rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [
+            *REQUIRED_CHECKS, {"context": "an additional required check", "integration_id": 15368},
+        ]}}]
+        with (patch.object(shadow, "api", side_effect=[BRANCH, [pr], [pr], BRANCH, BRANCH, rules]),
+              patch.object(shadow.check_docs, "git", return_value=BASE.encode()),
+              patch.object(shadow, "report", return_value={"pr": 2, "head": HEAD, "profile": "focused"})):
+            result = shadow.scan_open(shadow.ROOT, BASE)
+        self.assertEqual(result["profile"], "full")
+        self.assertIn("required checks", result["reason"])
+        self.assertNotIn("renovate", result)
 
     def test_old_event_does_not_fetch_any_git_objects(self):
         pr = {"state": "open", "base": {"ref": "main", "sha": "c" * 40}, "head": {"sha": HEAD}}
