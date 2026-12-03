@@ -36,6 +36,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 import host  # noqa: E402
+from project_status import reconcile_report  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CASES = ROOT / "conformance" / "project" / "cases.json"
@@ -375,6 +376,7 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
 
     # Use the known input even if the command's `judged` is itself wrong.
     own = scenario_report(kernel, ref["judged"])
+    reconcile_report(ref, own)
     status = own["project"]["status"]
     headline = "unknown" if ref["project_doubts"] and status in ("passed", "nothing-required") else status
     wrong_premises = expected_differences(ref, own, headline, expect)

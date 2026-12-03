@@ -559,7 +559,7 @@ function intentHasShape(it) {
 
 async function intentsOf(root, site, bindings, listed, claims, record = null) {
   const answers = [];
-  let unreadAmendments = false;
+  const authored = [];
   for (const binding of bindings.filter((b) => b.capabilities.includes('intent.index')).sort(byName)) {
     const { body } = await ask(root, site, binding, 'intent.index', { binding: binding.name, files: claims.get(binding.name), obligations: listed }, null, record);
     const items = own(body, 'intents');
@@ -571,7 +571,7 @@ async function intentsOf(root, site, bindings, listed, claims, record = null) {
     }
     if (rejected.length > 0) throw new Stop('intent-unreadable', rejected.map((entry) => entry.path).join(', '));
     answers.push(...items);
-    unreadAmendments ||= amendments.length > 0;
+    for (const amendment of amendments) authored.push(amendment);
   }
   const unread = answers.some((it) => it.criteria.some((criterion) => Object.hasOwn(criterion, 'limit_days') || Object.hasOwn(criterion, 'not_applicable')
     || criterion.links.some((link) => Object.hasOwn(link, 'varying'))));
@@ -615,7 +615,7 @@ async function intentsOf(root, site, bindings, listed, claims, record = null) {
       seen.add(here);
     }
   }
-  return { intents, parent, unread, unreadAmendments };
+  return { intents, parent, unread, authored };
 }
 
 // Step 8. Ledgers.
@@ -718,16 +718,20 @@ function entriesOf(root, ownerRel, ledgers) {
 }
 
 // Step 11. Coverage: where each intent tree's hard gates sit.
-function coverageOf(intents, parent, floor) {
+function coverageOf(intents, parent, floor, report = null) {
   const parentOf = (name) => (parent.has(name) ? parent.get(name) : null);
   const rootOf = (name) => {
     let here = name;
     while (parentOf(here) !== null) here = parentOf(here);
     return here;
   };
+  const reportedHard = (name) => (Object.hasOwn(report.intents, name) ? report.intents[name].gates.hard : 0);
   const ownHard = new Map();
   for (const [name, it] of intents) {
-    ownHard.set(name, Object.values(it.criteria).filter((criterion) => criterion.gate !== 'soft' && criterion.gate !== 'deferred').length);
+    const count = report === null
+      ? Object.values(it.criteria).filter((criterion) => criterion.gate !== 'soft' && criterion.gate !== 'deferred').length
+      : reportedHard(name) - it.children.reduce((sum, child) => sum + reportedHard(child), 0);
+    ownHard.set(name, count);
   }
   const below = (name) => {
     const found = new Set();
@@ -821,7 +825,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   }
   // Steps 5 to 7.
   const obligations = await obligationsOf(root, site, digests, bindings, claims, kept, record);
-  const { intents, parent, unread, unreadAmendments } = await intentsOf(root, site, bindings, obligations.listed, claims, record);
+  const { intents, parent, unread, authored } = await intentsOf(root, site, bindings, obligations.listed, claims, record);
   // Step 8.
   const read = entriesOf(root, asked.owner_ledger, asked.ledgers);
   // Step 9.
@@ -841,10 +845,11 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     policy,
     obligations: objectOf(obligations.found),
     intents: objectOf(intents),
+    ...(authored.length > 0 ? { amendments: authored } : {}),
     steps: [...read.entries.map((entry) => ({ do: { append: { kind: entry.kind, body: entry.body } } })), NOTHING],
   };
   const report = ownReport(judged);
-  return { judged, report, policy, obligations, intents, parent, unread, unreadAmendments, read, notServed };
+  return { judged, report, policy, obligations, intents, parent, unread, read, notServed };
 }
 
 function requiredTreeHasUndefinedChild(required, intents) {
@@ -861,20 +866,20 @@ function requiredTreeHasUndefinedChild(required, intents) {
 }
 
 // The output, from a snapshot: doubts, coverage (step 11) and the status as stated.
-function reportOf(asked, { judged, report, policy, obligations, intents, parent, unread, unreadAmendments, read, notServed }) {
+function reportOf(asked, { judged, report, policy, obligations, intents, parent, unread, read, notServed }) {
   const doubts = [];
   if (asked.policy.not_applied.length > 0) doubts.push(DOUBTS.policy);
   if (requiredTreeHasUndefinedChild(policy.required, intents)) doubts.push(DOUBTS.children);
   if (obligations.unchecked.length > 0) doubts.push(DOUBTS.unchecked);
   if (unread) doubts.push(DOUBTS.unread);
-  if (unreadAmendments) doubts.push(DOUBTS.amendments);
+  if (report.project.amendments_pending > 0) doubts.push(DOUBTS.amendments);
   if (read.note.torn) doubts.push(DOUBTS.torn);
   if (read.absent.length > 0) doubts.push(DOUBTS.absent);
   const status = report.project.status;
   return {
     judged,
     report,
-    coverage: coverageOf(intents, parent, policy.min_hard_gates), // step 11
+    coverage: coverageOf(intents, parent, policy.min_hard_gates, report), // step 11
     policy_source: asked.policy_source,
     ledger: read.note,
     not_served: notServed,

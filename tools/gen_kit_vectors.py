@@ -444,9 +444,10 @@ def status() -> None:
               "floors": {"confirm-baseline": "helper", "match-check": "self"},
               "attestors": POLICY["attestors"], "makes": POLICY["makes"]}
 
-    def scenario(name, claim, why, steps, intents=None, pol=None, obligations=None):
+    def scenario(name, claim, why, steps, intents=None, pol=None, obligations=None, amendments=None):
         put(f"conformance/kernel/status/{name}.json", {
             "kind": "status", "name": name, "claim": claim, "covers": [], "why": why,
+            **({"amendments": amendments} if amendments is not None else {}),
             "self": {"writer": "kernel-a", "platform": "p1"}, "policy": pol or policy,
             "obligations": obligations or {"ob-a": {"preimage": A}, "ob-b": {"preimage": B}},
             "intents": intents or {"i1": intent},
@@ -569,6 +570,173 @@ def status() -> None:
     scenario("an_exception_below_the_floor_does_not_count", "C33", "With the floor at apart and nothing vouching for the grant, the owner's own exception is below the floor.",
              [(grant(), exceptions(0, 1))],
              pol=dict(policy, floors=dict(policy["floors"], **{"grant-amendment": "apart"})))
+    two_hard = dict(intent, criteria=dict(intent["criteria"], c2=dict(intent["criteria"]["c2"], gate="hard")))
+    base = baseline(two_hard)
+    delta = {"name": "follow-up", "intent": "i1", "ticket": "gate-1", "granted_by": "owner-1",
+             "reason": "The follow-up need not block release.",
+             "changes": [{"what": "criteria/c2/gate", "from": "hard", "to": "soft"}]}
+
+    def authored_grant(amendment, *, actor=None, result="agreed", vouched=False, retain=True):
+        body = confirm("i1", two_hard, actor=actor)
+        body.update(kind="grant-amendment", ticket=amendment["ticket"], result=result,
+                    target=canonical.identity({"baseline": base, "amendment": amendment}),
+                    lineage={"intent": "i1", "kind": "grant-amendment"})
+        if retain:
+            body["amendment"] = amendment
+        return {"append": {"kind": "act", "body": attest(body) if vouched else body}}
+
+    def authored_confirmation(value):
+        return {"append": {"kind": "act", "body": confirm("i1", value)}}
+
+    authored_policy = dict(policy, floors=dict(policy["floors"], **{"grant-amendment": "apart"}))
+    scenario("an_attested_authored_grant_keeps_the_baseline", "C25",
+             "An attested grant meets apart, moves the gate, and caps the changed criterion. A direct edit again makes the intent a draft.",
+             [(authored_confirmation(two_hard), {"project": {"amendments_pending": 1}}),
+              (evidence("ob-a", A, level="bounded"), {}),
+              (evidence("ob-b", B, level="bounded"), {}),
+              (authored_grant(delta, vouched=True),
+               {"project": {"status": "passed", "amendments_pending": 0},
+                "intents": {"i1": {"status": "fulfilled", "baseline": base, "shown": {"criterion": "c2", "level": "asserted"},
+                                   "gates": {"hard": 1, "soft": 1}, "exceptions": {"counted": 1}}}}),
+              ({"set_gate": {"intent": "i1", "criterion": "c1", "to": "soft"}},
+               {"project": {"status": "unknown", "amendments_pending": 1}, "intents": {"i1": {"status": "draft"}}})],
+             intents={"i1": two_hard}, pol=authored_policy, amendments=[delta])
+
+    scenario("an_opaque_grant_never_authorizes_a_provider_amendment", "C25",
+             "An older owner act remains counted as a report-only grant. It cannot apply an amendment supplied entirely by a provider.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {}),
+              (authored_grant(delta, vouched=True, retain=False),
+               {"project": {"status": "unknown", "amendments_pending": 1},
+                "intents": {"i1": {"status": "open", "gates": {"hard": 2, "soft": 0}, "exceptions": {"counted": 1}}}})],
+             intents={"i1": two_hard}, pol=authored_policy, amendments=[delta])
+
+    opening = authored_grant(delta)
+    del opening["append"]["body"]["result"]
+    scenario("opening_and_closing_a_retained_grant_count_one_delta", "C25",
+             "The open ticket and its closing owner act both retain the delta. Its qualifying close settles the entire ticket.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {}),
+              (opening, {"project": {"status": "unknown", "amendments_pending": 1}}),
+              (authored_grant(delta, vouched=True),
+               {"project": {"status": "passed", "amendments_pending": 0},
+                "intents": {"i1": {"gates": {"hard": 1, "soft": 1}, "exceptions": {"counted": 1}}}})],
+             intents={"i1": two_hard}, pol=authored_policy)
+
+    unticketed = authored_grant(delta)
+    unticketed["append"]["body"]["ticket"] = ""
+    unticketed["append"]["body"] = attest(unticketed["append"]["body"])
+    scenario("a_retained_grant_without_a_ticket_is_not_counted", "C25",
+             "The retained object identifies the act as authored even when the ticket is missing. It stays pending and counts for no exception.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {}),
+              (unticketed, {"project": {"status": "unknown", "amendments_pending": 1},
+                            "intents": {"i1": {"gates": {"hard": 2, "soft": 0}, "exceptions": {"counted": 0}}}})],
+             intents={"i1": two_hard}, pol=authored_policy)
+
+    new_baseline = copy.deepcopy(two_hard)
+    new_baseline["criteria"]["c1"]["gate"] = "soft"
+    direct_edit = {"set_gate": {"intent": "i1", "criterion": "c1", "to": "soft"}}
+    scenario("a_new_baseline_settles_an_exact_historical_grant", "C25",
+             "A direct edit ends the previous confirmation. After exact reconfirmation, the earlier qualified grant remains in history while the new baseline sets the gates.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {}),
+              (evidence("ob-b", B), {}),
+              (authored_grant(delta, vouched=True),
+               {"project": {"status": "passed", "amendments_pending": 0}, "intents": {"i1": {"exceptions": {"counted": 1}}}}),
+              (direct_edit, {"project": {"status": "unknown", "amendments_pending": 1}, "intents": {"i1": {"status": "draft"}}}),
+              (authored_confirmation(new_baseline),
+               {"project": {"status": "passed", "amendments_pending": 0},
+                "intents": {"i1": {"status": "fulfilled", "gates": {"hard": 1, "soft": 1}, "exceptions": {"counted": 0}}}})],
+             intents={"i1": two_hard}, pol=authored_policy)
+
+    unbound = authored_grant(delta)
+    unbound["append"]["body"]["target"] = ident("unconfirmed amendment baseline")
+    unbound["append"]["body"] = attest(unbound["append"]["body"])
+    scenario("a_new_baseline_does_not_settle_an_unbound_grant", "C25",
+             "A later owner confirmation cannot silently settle an act that never named a confirmed baseline.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {}),
+              (evidence("ob-b", B), {}),
+              (unbound, {}),
+              (direct_edit, {}),
+              (authored_confirmation(new_baseline),
+               {"project": {"status": "passed", "amendments_pending": 1},
+                "intents": {"i1": {"status": "fulfilled", "gates": {"hard": 1, "soft": 1}, "exceptions": {"counted": 0}}}})],
+             intents={"i1": two_hard}, pol=authored_policy)
+
+    opaque_basis = "not-a-baseline-identity"
+    opaque_confirmation = authored_confirmation(two_hard)
+    opaque_confirmation["append"]["body"]["target"] = opaque_basis
+    opaque_delta = dict(delta, ticket="gate-opaque-basis")
+    opaque_grant = authored_grant(opaque_delta)
+    opaque_grant["append"]["body"]["target"] = canonical.identity({"baseline": opaque_basis, "amendment": opaque_delta})
+    opaque_grant["append"]["body"] = attest(opaque_grant["append"]["body"])
+    incomplete_confirmation = authored_confirmation(two_hard)
+    del incomplete_confirmation["append"]["body"]["actor"]["session"]
+    ticketless_confirmation = authored_confirmation(two_hard)
+    del ticketless_confirmation["append"]["body"]["ticket"]
+    scenario("a_new_baseline_does_not_settle_malformed_history", "C25",
+             "An opaque target, a malformed actor and a missing ticket each prevent a confirmation from establishing earlier grant history.",
+             [(opaque_confirmation, {}),
+              (authored_grant(delta, vouched=True), {}),
+              (opaque_grant, {}),
+              (incomplete_confirmation, {}),
+              (authored_grant(dict(delta, ticket="gate-incomplete-confirmation"), vouched=True), {}),
+              (ticketless_confirmation, {}),
+              (authored_grant(dict(delta, ticket="gate-ticketless-confirmation"), vouched=True), {}),
+              (evidence("ob-a", A), {}),
+              (evidence("ob-b", B), {}),
+              (direct_edit, {}),
+              (authored_confirmation(new_baseline),
+               {"project": {"status": "passed", "amendments_pending": 4},
+                "intents": {"i1": {"status": "fulfilled", "gates": {"hard": 1, "soft": 1}, "exceptions": {"counted": 0}}}})],
+             intents={"i1": two_hard}, pol=dict(authored_policy, floors=dict(authored_policy["floors"], **{"confirm-baseline": "self"})))
+
+    edited_proposal = dict(delta, reason="The provider has a conflicting copy.")
+    scenario("an_edited_proposal_cannot_replace_the_retained_owner_delta", "C25",
+             "A same-ticket disagreement stays pending. The effective gate still follows the exact owner record.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {}),
+              (authored_grant(delta, vouched=True),
+               {"project": {"status": "passed", "amendments_pending": 1},
+                "intents": {"i1": {"status": "fulfilled", "gates": {"hard": 1, "soft": 1}, "exceptions": {"counted": 1}}}})],
+             intents={"i1": two_hard}, pol=authored_policy, amendments=[edited_proposal])
+
+    invalid = dict(delta, changes=[*delta["changes"], {"what": "criteria/c1/gate", "from": "soft", "to": "deferred"}])
+    scenario("an_authored_gate_bundle_is_atomic", "C25",
+             "The first move agrees with the current gate. The second names a stale value. Neither move can apply.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {}),
+              (authored_grant(invalid, vouched=True),
+               {"project": {"status": "unknown", "amendments_pending": 1},
+                "intents": {"i1": {"status": "open", "gates": {"hard": 2, "soft": 0}, "exceptions": {"counted": 0}}}})],
+             intents={"i1": two_hard}, pol=authored_policy, amendments=[invalid])
+
+    refused = dict(delta, ticket="gate-2")
+    scenario("an_authored_gate_refusal_never_applies", "C33",
+             "The worker cannot authorize a gate change and the owner explicitly refused the other ticket.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {}),
+              (authored_grant(delta, actor="worker-1"),
+               {"project": {"status": "unknown", "amendments_pending": 2}, **exceptions(0, 1)}),
+              (authored_grant(refused, result="refused", vouched=True),
+               {"project": {"status": "unknown", "amendments_pending": 1},
+                "intents": {"i1": {"status": "open", "gates": {"hard": 2, "soft": 0}, "exceptions": {"counted": 0}}}})],
+             intents={"i1": two_hard}, pol=authored_policy, amendments=[delta, refused])
+
+    second = dict(delta, ticket="gate-2", changes=[{"what": "criteria/c2/gate", "from": "soft", "to": "hard"}])
+    scenario("authored_grants_follow_owner_ledger_order", "C25",
+             "A later delta names the first delta's result. Provider-list order does not decide the chain.",
+             [(authored_confirmation(two_hard), {}),
+              (evidence("ob-a", A), {}),
+              (authored_grant(delta, vouched=True), {"project": {"status": "passed", "amendments_pending": 1}}),
+              (authored_grant(second, vouched=True),
+               {"project": {"status": "unknown", "amendments_pending": 0},
+                "intents": {"i1": {"status": "open", "gates": {"hard": 2, "soft": 0, "deferred_open": 0},
+                                   "exceptions": {"counted": 2}}}})],
+             intents={"i1": two_hard}, pol=authored_policy, amendments=[second, delta])
+
     late = {"owner": "owner-1", "worker": "worker-1", "children": [], "criteria": {"c1": {"gate": "hard", "checked_by": ["ob-a"]}, "c2": {"gate": "deferred", "checked_by": []}}}
     scenario("nothing_checked_is_nothing_met", "C30", "A criterion that nothing checks is not met, and a deferred one is still open. Found by running status on a real project: every uncovered criterion was being counted as met.",
              [(evidence("ob-a", A), {"intents": {"i1": {"status": "draft", "gates": {"hard": 1, "soft": 0, "deferred": 1, "deferred_open": 1}, "score": {"met": 1, "of": 2}},

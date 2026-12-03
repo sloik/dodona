@@ -508,7 +508,9 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
     new_entries, note, absent = ps.entries_of(root, asked)
     judged["steps"] = [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in new_entries] + [ps.NOTHING]
     out["ledger"] = note
-    out["project_doubts"].extend(ps.ledger_doubts(note, absent))
+    doubts = out["project_doubts"]
+    ps.set_amendment_doubt(doubts, ps.has_authored_amendments(judged.get("amendments"), new_entries))
+    doubts.extend(ps.ledger_doubts(note, absent))
     out["counts"] = counts
     return out
 
@@ -577,6 +579,7 @@ def main() -> int:
     if kernel:
         answer = subprocess.run(kernel + ["scenario"], input=json.dumps(out["judged"]).encode("utf-8"), capture_output=True, check=True)
         out["report"] = json.loads(answer.stdout)["results"][-1]
+        ps.reconcile_report(out, out["report"])
         out["project_status"] = ps.headline(out["report"]["project"]["status"], out["project_doubts"])
     emit(out)
     return 0

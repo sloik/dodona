@@ -131,6 +131,8 @@ cargo test --manifest-path kernel/Cargo.toml normalization_conformance -- --igno
 
 Intent status puts self-graded amendment grants first and preserves ledger order within each group. The status kit checks grant order, the counted flag and whether the required acts verify independence.
 
-The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger.
+The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger. The reconfirmation scenarios preserve exact grants in history while judging the current baseline.
+
+Native status applies an exact owner-granted gate delta to a confirmed baseline in ledger order. The kit checks grant order, atomicity, refusals, authority and the effect on assurance.
 
 The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios).

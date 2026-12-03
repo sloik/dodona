@@ -170,7 +170,7 @@ fn covered<'a>(r: &'a Value, p: &Value) -> Vec<&'a str> {
 /// granted, so that it binds what was judged.
 const BOUND: &[&str] = &["ticket", "kind", "target", "result", "lineage"];
 /// The fields an act record has at the top level.
-const FIELDS: [&str; 14] = [
+const FIELDS: [&str; 15] = [
     "ticket",
     "kind",
     "target",
@@ -185,11 +185,12 @@ const FIELDS: [&str; 14] = [
     "attempt",
     "transcript",
     "attestation",
+    "amendment",
 ];
 /// Whether a record is malformed: it has a field an act record does not define,
 /// `actor` or `worker` is not an object with a string `id` and `session`, or a
 /// field that is present has the wrong type.
-fn malformed(r: &Value) -> bool {
+pub(super) fn malformed(r: &Value) -> bool {
     let undefined = match r {
         Value::Object(fields) => fields.iter().any(|(k, _)| !FIELDS.contains(&k.as_str())),
         _ => false,
@@ -236,6 +237,9 @@ fn malformed(r: &Value) -> bool {
             .and_then(|a| a.opt("started_by"))
             .is_some_and(|s| !string(s))
         || wrong("lineage", &object)
+        || wrong("amendment", &|delta| {
+            text(r, "kind") == Some("grant-amendment") && object(delta)
+        })
         || wrong("attempt", &|a| {
             let integer = |k: &str| matches!(a.opt(k), Some(Value::Number(_)));
             object(a) && integer("number") && integer("prior")

@@ -101,6 +101,8 @@ record keeps its witness names as an array, including names with commas.
 
 The status kit checks amendment grant order, each grant’s counted flag and verified independence for the required confirmation and matching acts.
 
-The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger.
+The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger. The reconfirmation scenarios preserve exact grants in history while judging the current baseline.
+
+Native status applies an exact owner-granted gate delta to a confirmed baseline in ledger order. The kit checks grant order, atomicity, refusals, authority and the effect on assurance.
 
 The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios).

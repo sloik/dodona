@@ -359,3 +359,17 @@ The intent headline fixtures require a later self-graded grant to lead an earlie
 `gap_native_amendment_doubt_is_exercised` keeps a status fixture whose baseline passes but whose project verdict is unknown because the provider reports an unresolved authored amendment. It also checks the run fixture that retains the same doubt after rereading the ledger and the registered plant in each kernel. Both pre-change kernels reported a project pass in both fixtures.
 
 The Rust anchor check also catches missing fields in planted `Intents` results. A hosted mutant could find its replacement anchor and still fail to compile after `unread_amendments` was added. The duplicate-intent, duplicate-criterion and cycle plants now call the ordinary intent reader with no bindings, so the resulting snapshot continues to have the native shape. The JavaScript cycle plant uses the same approach.
+
+The authored-gate fixtures also exercise exact owner grants, grants below the separation floor, stale targets, grants before baseline confirmation, misplaced evidence-ledger grants, role mismatches, an empty worker identity and atomic gate bundles. Both pre-change kernels rejected the four new kernel scenarios and kept the exact owner grant unresolved in project status and run. Further controls require the effective hard gate count after an applied grant and keep an unscheduled deferred gate move unresolved even when ordinary evidence passed. The coverage suite also includes undefined and duplicate child references. A missing child adds no hard gates and a duplicate contributes once.
+
+The retained owner grant fixture requires two hard gates and an unknown project when the intent provider stops returning a delta that the owner granted. Both pre-change native readers reported one hard gate and a passed project. `gap_native_amendment_doubt_is_exercised` requires the payload in the owner ledger and its absence from the provider answer.
+
+A retained ticket can carry the same delta in both its opening act and its closure. The opening and closing fixture requires one pending delta before the close and none afterward. Both kernels previously left one pending delta after the qualifying close. The Stage-0 reconciliation check also requires the final report to introduce an amendment doubt that was absent before the ledger reread, ahead of any ledger doubt. The prior reconciler could only remove the amendment doubt and returned a passing headline on that final ledger.
+
+An authored act with an empty ticket stays pending and contributes no counted exception. Both kernels previously graded it under the legacy report-only rules and counted the invalid grant.
+
+The reconfirmation scenarios distinguish an exact historical grant from an unbound grant. Both old readers left the exact historic grant pending after the owner confirmed the new baseline. A mismatched target must still remain pending after reconfirmation. `gap_native_amendment_doubt_is_exercised` keeps both outcomes in the kit.
+
+The malformed-history control keeps grants pending when the apparent earlier confirmation names an opaque target or has a malformed actor. The first implementation cleared these grants after the new confirmation.
+
+A confirmation missing its required ticket cannot settle retained grant history. The malformed-history fixture includes a valid-looking exact confirmation that differs only in the missing ticket. Both kernels previously cleared the associated grant after reconfirmation.

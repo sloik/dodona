@@ -15,6 +15,8 @@
     "^x-": {}
   },
   "additionalProperties": false,
+  "if": { "required": ["amendment"] },
+  "then": { "properties": { "kind": { "const": "grant-amendment" } } },
   "properties": {
     "ticket": {
       "type": "string",
@@ -32,6 +34,10 @@
     "target": {
       "$ref": "common.schema.json#/$defs/identity",
       "description": "Identity of what was judged."
+    },
+    "amendment": {
+      "$ref": "project-amendment.schema.json",
+      "description": "The exact authored delta saved in the owner act. The target is the canonical identity of an object with the confirmed baseline identity under baseline and this delta under amendment. An opaque grant without this field remains report-only."
     },
     "result": {
       "enum": [
