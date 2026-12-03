@@ -1,6 +1,6 @@
 """Keep named provider judge results from this checkout.
 
-    python .github/site/provider_receipts.py LOG -- JUDGE ...
+    python .github/site/provider_receipts.py LOG ENGINE SUITE -- JUDGE ...
 """
 from __future__ import annotations
 
@@ -52,20 +52,28 @@ def catalogue(commit: str, sessions: list[dict], checks: list[dict]) -> dict:
     return {"commit": commit, "platforms": entries}
 
 
+def source_line(commit: str, platform: str, engine: str, suite: str) -> bytes:
+    return f"source {commit} {platform} {engine} {suite}".encode("ascii")
+
+
 def main() -> int:
-    if len(sys.argv) < 4 or sys.argv[2] != "--":
+    if len(sys.argv) < 6 or sys.argv[4] != "--":
         print(__doc__, file=sys.stderr)
         return 2
     path = pathlib.Path(sys.argv[1])
+    engine, suite = sys.argv[2:4]
     try:
+        platform = next((name for name, system in PLATFORMS.items() if system == sys.platform), None)
+        if platform is None or engine not in ENGINES or suite not in SUITES or path.name != f"{engine}-{suite}.log":
+            raise ValueError("the provider receipt needs a supported platform, engine, suite and matching log name")
         commit = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
-        judge = subprocess.run(sys.argv[3:], stdout=subprocess.PIPE)
+        judge = subprocess.run(sys.argv[5:], stdout=subprocess.PIPE)
         sys.stdout.buffer.write(judge.stdout)
         if judge.returncode:
             return judge.returncode if judge.returncode > 0 else 2
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb") as log:
-            log.write(f"source {commit}\n".encode("ascii") + judge.stdout)
+            log.write(source_line(commit, platform, engine, suite) + b"\n" + judge.stdout)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"provider evidence could not be kept: {error}", file=sys.stderr)
         return 2

@@ -74,10 +74,10 @@ jobs:
         run: ${{ matrix.python }} .github/site/test_kernel_executor.py
       - name: Judge the reference host with the misbehaving provider
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/reference-session.log -- ${{ matrix.python }} tools/run_provider_cases.py -- ${{ matrix.python }} tools/provider_host.py
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/reference-session.log reference session -- ${{ matrix.python }} tools/run_provider_cases.py -- ${{ matrix.python }} tools/provider_host.py
       - name: Judge the stage-0 host with a checker that breaks one rule at a time
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/reference-check.log -- ${{ matrix.python }} tools/run_check_cases.py -- ${{ matrix.python }} tools/host.py check
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/reference-check.log reference check -- ${{ matrix.python }} tools/run_check_cases.py -- ${{ matrix.python }} tools/host.py check
       - name: The intents provider answers what the stage-0 helper reads (decision 0034)
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/check_intents_provider.py
@@ -125,10 +125,10 @@ jobs:
         run: ${{ matrix.python }} tools/run_harness_check.py -- kernel/target/release/dodona-kernel scenario
       - name: Judge the kernel as the host of a provider session (decision 0033)
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/rust-session.log -- ${{ matrix.python }} tools/run_provider_cases.py -- ${{ matrix.rust_kernel }} session
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/rust-session.log rust session -- ${{ matrix.python }} tools/run_provider_cases.py -- ${{ matrix.rust_kernel }} session
       - name: Judge the kernel as the host of a check, against the misbehaving checker (decision 0033)
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/rust-check.log -- ${{ matrix.python }} tools/run_check_cases.py -- ${{ matrix.rust_kernel }} check
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/rust-check.log rust check -- ${{ matrix.python }} tools/run_check_cases.py -- ${{ matrix.rust_kernel }} check
       - name: Compare the kernel's path check with the reference on random paths
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/path_differential.py -- kernel/target/release/dodona-kernel
@@ -162,10 +162,10 @@ jobs:
         run: ${{ matrix.python }} tools/run_harness_check.py -- node kernel2/dodona-kernel2.js scenario
       - name: Judge the second kernel as the host of a provider session (decision 0033)
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/javascript-session.log -- ${{ matrix.python }} tools/run_provider_cases.py -- node kernel2/dodona-kernel2.js session
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/javascript-session.log javascript session -- ${{ matrix.python }} tools/run_provider_cases.py -- node kernel2/dodona-kernel2.js session
       - name: Judge the second kernel as the host of a check, against the misbehaving checker (decision 0033)
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/javascript-check.log -- ${{ matrix.python }} tools/run_check_cases.py -- node kernel2/dodona-kernel2.js check
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/javascript-check.log javascript check -- ${{ matrix.python }} tools/run_check_cases.py -- node kernel2/dodona-kernel2.js check
       - name: Compare the two kernels on inputs the kit does not contain
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/kernel_differential.py --rounds 8 --a kernel/target/release/dodona-kernel --b node kernel2/dodona-kernel2.js
@@ -443,7 +443,7 @@ jobs:
   mutation-evidence:
     name: Count conformance evidence
     needs: [checks, windows-check, planted-defects-rust, planted-defects-js]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -488,7 +488,7 @@ jobs:
           "$V/bin/python" .github/site/mutation_status.py --artifacts "$RUNNER_TEMP/mutation-inputs" --kernel kernel/target/release/dodona-kernel --output out/mutation-status
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: counted-mutation-evidence
+          name: ${{ github.event_name == 'push' && 'counted-mutation-evidence' || 'conformance-evidence-preview' }}
           path: out/mutation-status
           if-no-files-found: error
           overwrite: true

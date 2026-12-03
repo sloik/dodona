@@ -16,7 +16,7 @@ import tempfile
 
 from local_executor import measure
 from model_request import git, policy_at
-from provider_receipts import ENGINES, PLATFORMS, SUITES, catalogue
+from provider_receipts import ENGINES, PLATFORMS, SUITES, catalogue, source_line
 
 SITE = pathlib.Path(__file__).resolve().parent
 ROOT = SITE.parents[1]
@@ -103,8 +103,14 @@ def stage_provider_logs(catalog: dict, downloaded: pathlib.Path, staged: pathlib
         source = downloaded / f"provider-evidence-{system}"
         if {path.name for path in source.glob("*.log")} != expected:
             raise ValueError(f"{system} artifact directory has a different provider judge inventory")
-        for name in sorted(expected):
-            write(staged / system / name, artifact_bytes(source / name))
+        for engine in ENGINES:
+            for suite in SUITES:
+                name = f"{engine}-{suite}.log"
+                raw = artifact_bytes(source / name)
+                header, separator, _ = raw.partition(b"\n")
+                if not separator or header != source_line(catalog["commit"], system, engine, suite):
+                    raise ValueError(f"{system}/{name} names a different producer or checkout")
+                write(staged / system / name, raw)
 
 
 def stage_project(commit: str, artifacts: pathlib.Path, root: pathlib.Path) -> dict:

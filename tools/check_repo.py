@@ -2789,8 +2789,22 @@ def gap_provider_receipts_stay_with_their_producers() -> None:
     if (len(producers) != 6 or len(uploads) != 1
             or any(step.get("if") != partition for step in (*producers, *uploads))):
         problems.append("checks.yml: provider receipt production and upload must run together on full and kernel jobs")
-    if "windows-check" not in jobs.get("mutation-evidence", {}).get("needs", []):
-        problems.append("checks.yml: counting provider receipts must wait for successful Windows qualification")
+    python = "${{ matrix.python }}"
+    judge = {"session": f"{python} tools/run_provider_cases.py", "check": f"{python} tools/run_check_cases.py"}
+    reference = {"session": f"{python} tools/provider_host.py", "check": f"{python} tools/host.py check"}
+    routes = {
+        f"{python} .github/site/provider_receipts.py out/provider-evidence/{engine}-{suite}.log {engine} {suite} -- {tool} -- {command}"
+        for suite, tool in judge.items()
+        for engine, command in (("reference", reference[suite]), ("rust", "${{ matrix.rust_kernel }} " + suite),
+                                ("javascript", f"node kernel2/dodona-kernel2.js {suite}"))
+    }
+    if {step["run"] for step in producers} != routes:
+        problems.append("checks.yml: provider receipt commands must match their declared engine and suite")
+    counted = jobs.get("mutation-evidence", {})
+    if set(counted.get("needs", [])) != {"checks", "windows-check", "planted-defects-rust", "planted-defects-js"}:
+        problems.append("checks.yml: counting evidence must wait for all platform and mutation results")
+    if counted.get("if") != "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')":
+        problems.append("checks.yml: count evidence on the pull request test merge and on protected main")
 
 
 def gap_counted_evidence_shares_node_pin() -> None:

@@ -9,6 +9,7 @@ import pathlib
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 
 from mutation_status import (MODEL_TEST, OBLIGATIONS, PROJECT, PROVIDER_TEST, RECEIPT_TEST, extract_report, host,
                              reconcile_shards, stage_provider_logs, stage_receipt, write)
@@ -29,7 +30,7 @@ class StatusEvidenceTests(unittest.TestCase):
             footer = {"defects": 1, "caught": 1, "unfinished": 0, "shard_index": 0, "shard_count": 1,
                       "inventory_count": 1, "all_caught": False, "shard_caught": True}
             caught = json.dumps({"defect": "a defect", "witnesses": ["plan/example"]})
-            log.write_text(f"source {COMMIT}\n{caught}\n{json.dumps(footer)}\n", encoding="utf-8")
+            log.write_bytes(f"source {COMMIT}\n{caught}\n{json.dumps(footer)}\n".encode("utf-8"))
             receipt = reconcile_shards(manifest, root / "logs", "rust", 1, commit=COMMIT)
             if mode == "changed-log":
                 log.write_bytes(log.read_bytes().rstrip(b"\r\n") + b" \n")
@@ -78,7 +79,7 @@ class StatusEvidenceTests(unittest.TestCase):
                     for suite in SUITES:
                         name = f"{engine}-{suite}.log"
                         original = root / "incoming" / f"provider-evidence-{platform}" / name
-                        write(original, b"recorded log")
+                        write(original, f"source {COMMIT} {platform} {engine} {suite}\nrecorded log\n".encode("ascii"))
                         expected.append((original, root / "stage" / platform / name))
             stage_provider_logs({"commit": COMMIT}, root / "incoming", root / "stage")
             self.assertEqual(json.loads((root / "stage/catalog.json").read_bytes()), {"commit": COMMIT})
@@ -86,6 +87,30 @@ class StatusEvidenceTests(unittest.TestCase):
             expected[-1][0].unlink()
             with self.assertRaisesRegex(ValueError, "different provider judge inventory"):
                 stage_provider_logs({"commit": COMMIT}, root / "incoming", root / "other-stage")
+
+    def test_receipt_bytes_survive_windows_text_newlines(self):
+        write_text = pathlib.Path.write_text
+
+        def write_windows(path, data, encoding=None, errors=None, newline=None):
+            return write_text(path, data, encoding=encoding, errors=errors,
+                              newline="\r\n" if newline is None else newline)
+
+        with patch.object(pathlib.Path, "write_text", write_windows):
+            self.assertEqual(self.stage("current")["witnesses"], {"a defect": ["plan/example"]})
+
+    def test_provider_staging_refuses_evidence_in_another_route(self):
+        for wrong in ("macos rust session", "linux reference session", "linux rust check"):
+            with self.subTest(wrong=wrong), tempfile.TemporaryDirectory() as work:
+                root = pathlib.Path(work)
+                for platform in PLATFORMS:
+                    for engine in ENGINES:
+                        for suite in SUITES:
+                            path = root / "incoming" / f"provider-evidence-{platform}" / f"{engine}-{suite}.log"
+                            route = f"{platform} {engine} {suite}"
+                            label = wrong if route == "linux rust session" else route
+                            write(path, f"source {COMMIT} {label}\n".encode("ascii"))
+                with self.assertRaisesRegex(ValueError, "different producer"):
+                    stage_provider_logs({"commit": COMMIT}, root / "incoming", root / "stage")
 
     def test_exact_receipt_stages(self):
         self.assertEqual(self.stage("current")["witnesses"], {"a defect": ["plan/example"]})

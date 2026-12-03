@@ -300,3 +300,5 @@ The `gap_kit_judge_reads_the_selected_artifact` check keeps staged bytes and exp
 `CheckHostJudgeTests.test_a_replayed_continuation_has_both_native_witnesses` requires a provider case where two distinct runs exit, and the reply to the second run reuses the first continuation's request ID. Each kernel's mutation manifest must name that exact case. The real host judge compares both dispatched runs and their returned reports before crediting the refusal.
 
 `gap_native_executor_replays_both_rounds` requires a restart case for one check with two executor runs and a mutation witness in each native manifest. The probe observes the executor's accepted handles and the provider's report sequence before and after a restart.
+
+The mutation receipt fixture is written as LF bytes. The repository suite forces Windows-style text newline translation to check that the source-bound fixture still stages successfully. The provider receipt tests reject a log moved to a different platform, engine or suite. The workflow guard requires all six declared producer routes and a complete count on both the pull request test merge and protected main.

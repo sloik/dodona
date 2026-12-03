@@ -22,7 +22,7 @@ test('each provider fixture meets its declared outcome on each applicable platfo
         const log = readFileSync(`evidence/providers/${label}.log`, 'utf8');
         assert.ok(log.endsWith('\n'), `${label} is missing the complete footer line`);
         const [source, ...rest] = log.replace(/\r\n/gu, '\n').slice(0, -1).split('\n');
-        assert.equal(source, `source ${basis.commit}`, `${label} names a different checkout`);
+        assert.equal(source, `source ${basis.commit} ${platform} ${engine} ${suite}`, `${label} names a different producer or checkout`);
         const observed = JSON.parse(rest.pop());
         assert.deepEqual(observed, footer, `${label} has an incomplete or wrong tally`);
         assert.deepEqual(rest, lines, `${label} did not match the declared case names and dispositions`);
