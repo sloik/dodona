@@ -499,6 +499,8 @@ Hosted shard receipts keep each defect name and its complete witness names in
 JSON records followed by the shard completion footer. Each aggregate reads
 one receipt from each expected artifact in the runner's temporary directory.
 
+The varying-sample and definition-collision models have bounded results. Their configurations remain listed under `not_covered` in the kernel index until native scenarios exercise sample histories and collision reporting before work starts.
+
 ## Rules for the kit
 
 - A scenario is added before the behaviour it tests, and is committed before any kernel that will be judged by it.
