@@ -11,7 +11,22 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { fork } = require('node:child_process');
+const { compileFunction } = require('node:vm');
 const plant = require('./plant.js');
+
+test('each planted JavaScript defect parses before running the kit', () => {
+  const sources = new Map();
+  const { defects } = require('./defects.json');
+  const bindings = ['exports', 'require', 'module', '__filename', '__dirname'];
+  for (const defect of defects) {
+    const file = path.join(__dirname, defect.file);
+    if (!sources.has(file)) sources.set(file, fs.readFileSync(file, 'utf8'));
+    const parts = sources.get(file).split(defect.find);
+    assert.equal(parts.length, 2, `expected one replacement anchor for ${defect.name}`);
+    assert.doesNotThrow(() => compileFunction(parts.join(defect.replace), bindings, { filename: file }), defect.name);
+  }
+});
+
 
 const done = (status, stdout = '', stderr = '') => ({ status, signal: null, stdout, stderr });
 const killed = (signal) => ({ status: null, signal, stdout: '', stderr: '' });

@@ -1823,6 +1823,9 @@ def gap_rust_plant_cli_uses_supervisor() -> None:
 def gap_js_planted_defect_anchors_exist() -> None:
     """Every listed JavaScript defect needs source text its runner can replace."""
     check_planted_defect_anchors("kernel2")
+    tests = (ROOT / "kernel2/test-plant.js").read_text(encoding="utf-8")
+    if "test('each planted JavaScript defect parses before running the kit'" not in tests:
+        problems.append("the hosted JavaScript runner suite must parse each planted copy before qualification")
 
 
 def gap_js_provider_cleanup_plant_targets_shutdown() -> None:

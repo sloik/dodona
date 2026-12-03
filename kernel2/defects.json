@@ -2601,8 +2601,8 @@
       "name": "batch dispatches after its preparation fails",
       "model_case": null,
       "file": "project-run.js",
-      "find": "prepareSubmissions(asked, batch, { waitMs, io, release });",
-      "replace": "try { prepareSubmissions(asked, batch, { waitMs, io, release }); } catch (error) { /* continue on a bad journal */ }",
+      "find": "await prepareSubmissions(asked, batch, { waitMs, io, release });",
+      "replace": "try { await prepareSubmissions(asked, batch, { waitMs, io, release }); } catch (error) { /* continue on a bad journal */ }",
       "witness": "run_run_cases: a failed preparation prevents the next batch from being sent"
     },
     {
