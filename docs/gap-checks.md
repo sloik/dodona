@@ -324,13 +324,17 @@ the provider guide with the wire schema's envelopes, capability dispatch and
 request and result body choices. A valid but incomplete guide used to pass.
 The controls remove the only executor cancellation request and add a capability
 with neither request nor result schema. The guide reader refuses duplicate
-keys. The pinned schema check requires all examples used for coverage to
-validate in full.
+keys, an unclosed fence and examples hidden inside HTML comments. The pinned
+validator checks both the envelope and the particular body branch, including
+an added branch with a different enum value and the same required keys. The
+host validates each worked run against its named input files and allowed
+arguments. The controls remove an input and pass an output as an argument.
 
 The [provider reference check](../conformance/project/provider-references.test.js)
 requires the guide’s reference table to point to the configuration guide and
-to the lock and policy schemas. Its controls remove each of these links in
-turn and require the check to identify the missing reference.
+to the lock and policy schemas. Its controls remove each link and also put
+its Markdown inside an inline code span. Both changes leave the reference
+missing.
 
 The provider wire example evidence check refuses a validation report for
 changed guide bytes and a report without the expected counts. The site

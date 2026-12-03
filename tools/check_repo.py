@@ -2709,13 +2709,33 @@ def gap_every_provider_message_has_an_example() -> None:
     found = check_examples.wire_example_coverage(schema, capabilities, missing_cancel)
     if not any("request run.submit (handle, op=cancel)" in problem for problem in found):
         problems.append("the provider guide check failed to catch the missing executor cancel example")
-    duplicate, malformed = check_examples.wire_examples('{"type":"hello","type":"shutdown"}')
+    duplicate, malformed = check_examples.wire_examples('```json\n{"type":"hello","type":"shutdown"}\n```')
     if duplicate or not malformed:
         problems.append("the provider guide check failed to refuse a message with a duplicate key")
+    hidden, malformed = check_examples.wire_examples('<!--\n```json\n{"type":"shutdown"}\n```\n-->')
+    if hidden or malformed:
+        problems.append("the provider guide check accepted an example inside an HTML comment")
+    unfinished, malformed = check_examples.wire_examples('```json\n{"type":"shutdown"}')
+    if unfinished or not malformed:
+        problems.append("the provider guide check accepted an unclosed example")
     found = check_examples.wire_example_coverage(schema, capabilities | {"fixture.new"}, examples)
     if not all(any(f"{kind} capability dispatch differs" in problem for problem in found)
                for kind in ("request", "result")):
         problems.append("the provider guide check failed to catch missing schemas for a new capability")
+    run_problems = check_examples.worked_run_problems(examples)
+    problems.extend(run_problems)
+    if not run_problems:
+        for fault in ("bad-path", "missing-input"):
+            planted = json.loads(json.dumps(examples))
+            run = next(message["body"]["next"] for message in planted
+                       if message.get("capability") == "obligation.check" and "next" in message["body"])
+            if fault == "bad-path":
+                run["args"].append(run["outputs"][0]["path"])
+            else:
+                removed = run["inputs"].pop()["path"]
+                run["args"].remove(removed)
+            if not any(f"is refused ({fault})" in problem for problem in check_examples.worked_run_problems(planted)):
+                problems.append(f"the provider guide check missed a documented run with {fault}")
 
 
 def gap_native_status_schema_is_exercised() -> None:

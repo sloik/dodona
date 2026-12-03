@@ -16,11 +16,12 @@ must also give the expected results.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from copy import deepcopy
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tarfile
@@ -28,7 +29,7 @@ import tempfile
 from zipfile import ZipFile
 import tomllib
 
-from host import Refused, strict_load
+from host import Refused, check_run_description, strict_load
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INTENT_CRITERIA_SCHEMA = "project-intent-criteria.schema.json"
@@ -298,14 +299,34 @@ def executor_recovery_problems(messages) -> list[str]:
     return problems
 
 
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^`\n]*)$")
+
+
 def wire_examples(guide: str) -> tuple[list[tuple[int, dict]], list[str]]:
+    """Read JSON Lines published in completed Markdown JSON fences."""
     examples, problems = [], []
+    marker, language = "", ""
+    in_comment = False
+    block = []
     for number, line in enumerate(guide.splitlines(), 1):
-        if line.startswith("{"):
-            try:
-                examples.append((number, strict_load(line.encode("utf-8"))))
-            except Refused as err:
-                problems.append(f"docs/writing-a-provider.md line {number}: invalid wire JSON ({err})")
+        fence = FENCE.fullmatch(line)
+        if marker:
+            if fence and fence[1][0] == marker[0] and len(fence[1]) >= len(marker) and not fence[2].strip():
+                examples.extend(block)
+                marker, block = "", []
+            elif language == "json" and line.strip():
+                try:
+                    block.append((number, strict_load(line.strip().encode("utf-8"))))
+                except Refused as err:
+                    problems.append(f"docs/writing-a-provider.md line {number}: invalid wire JSON ({err})")
+        elif in_comment or "<!--" in line:
+            for boundary in re.finditer(r"<!--|-->", line):
+                if boundary[0] == ("-->" if in_comment else "<!--"):
+                    in_comment = not in_comment
+        elif fence:
+            marker, language = fence[1], fence[2].strip()
+    if marker and language == "json":
+        problems.append("docs/writing-a-provider.md: unclosed JSON fence")
     return examples, problems
 
 
@@ -320,7 +341,8 @@ def message_choices(shape: dict, defs: dict) -> Iterator[dict]:
         yield shape
 
 
-def wire_example_coverage(schema: dict, capabilities: set[str], examples: list[dict]) -> list[str]:
+def wire_example_coverage(schema: dict, capabilities: set[str], examples: list[dict],
+                          body_matches: Callable[[dict, dict], bool] | None = None) -> list[str]:
     """Require each envelope and each capability body form listed by the schema."""
     defs = schema["$defs"]
     by_type = {}
@@ -348,9 +370,20 @@ def wire_example_coverage(schema: dict, capabilities: set[str], examples: list[d
                 required = set(choice["required"])
                 literals = {key: choice["properties"][key]["const"] for key in required
                             if "const" in choice["properties"][key]}
-                if not any(required <= body.keys() and all(body[key] == value for key, value in literals.items())
-                           for body in bodies):
-                    form = ", ".join(f"{key}={literals[key]}" if key in literals else key for key in sorted(required))
+                if body_matches is None:
+                    covered = any(required <= body.keys() and all(body[key] == value for key, value in literals.items())
+                                  for body in bodies)
+                else:
+                    covered = any(body_matches(choice, body) for body in bodies)
+                if not covered:
+                    labels = {key: key for key in required}
+                    for key in required:
+                        if key in literals:
+                            labels[key] = f"{key}={literals[key]}"
+                        elif "enum" in choice["properties"][key]:
+                            allowed = " or ".join(map(str, choice["properties"][key]["enum"]))
+                            labels[key] = f"{key}={allowed}"
+                    form = ", ".join(labels[key] for key in sorted(required))
                     problems.append(f"docs/writing-a-provider.md: no worked example for {kind} {capability} ({form})")
     return problems
 
@@ -366,8 +399,54 @@ def check_provider_guide(guide: str, messages, common: dict) -> tuple[int, list[
         else:
             problems.append(f"docs/writing-a-provider.md line {number}: {error.message[:160]}")
     kinds = set(common["$defs"]["capability"]["enum"])
-    problems.extend(wire_example_coverage(messages.schema, kinds, valid))
+    problems.extend(wire_example_coverage(messages.schema, kinds, valid,
+                                          lambda choice, body: messages.evolve(schema=choice).is_valid(body)))
+    problems.extend(worked_run_problems(valid))
     return len(examples), problems
+
+
+def worked_run_problems(examples: list[dict]) -> list[str]:
+    """Use the host's input and argument rules for documented start and next pairs."""
+    starts = {(message["capability"], message["id"]): message["body"] for message in examples
+              if message["type"] == "request" and message["body"].get("op") == "start"}
+    manifests = [message["manifest"] for message in examples if message["type"] == "manifest"]
+    problems = []
+    for message in examples:
+        if message["type"] != "result" or "next" not in message["body"]:
+            continue
+        capability, request = message["capability"], message["id"]
+        start = starts.get((capability, request))
+        if start is None:
+            problems.append(f"docs/writing-a-provider.md: {capability} next has no matching start ({request})")
+            continue
+        tools = {item["name"]: item["digest"] for item in start["tools"]}
+        mapping = start.get("mapping", [])
+        inputs = {item["path"]: item["identity"] for item in start["inputs"] + mapping}
+        obligation = start["obligation"]
+        named = set(obligation["specified_by"] + obligation["targets"]) | {item["path"] for item in mapping}
+        offers = [manifest for manifest in manifests if
+                  any(item["capability"] == capability for item in manifest["capabilities"])]
+        if capability == "obligation.check" and len(offers) != 1:
+            problems.append("docs/writing-a-provider.md: verifier needs exactly one worked manifest")
+            continue
+        manifest = offers[0] if offers else {"tools": start["tools"]}
+        try:
+            check_run_description(message["body"]["next"], manifest, inputs, tools, start["platform"], named)
+        except Refused as err:
+            problems.append(f"docs/writing-a-provider.md: {capability} next ({request}) is refused ({err})")
+    return problems
+
+
+def provider_guide_controls(guide: str, messages, common: dict) -> list[str]:
+    altered = deepcopy(messages.schema)
+    store = altered["$defs"]["req_store_blob"]["oneOf"]
+    copy_branch = deepcopy(store[0])
+    copy_branch["properties"]["op"] = {"enum": ["fixture-copy"]}
+    store.append(copy_branch)
+    _, problems = check_provider_guide(guide, messages.evolve(schema=altered), common)
+    if not any("no worked example for request store.blob (file, op=fixture-copy)" in error for error in problems):
+        return ["the provider guide check failed to catch a schema branch with no matching example"]
+    return []
 
 
 def main() -> int:
@@ -404,6 +483,7 @@ def main() -> int:
     guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
     examples, guide_problems = check_provider_guide(guide, messages, schemas["common.schema.json"])
     problems.extend(guide_problems)
+    problems.extend(provider_guide_controls(guide, messages, schemas["common.schema.json"]))
     lock_schema = jsonschema.Draft202012Validator(schemas["lock.schema.json"], registry=registry)
     problems.extend(check_lock_platform_fixtures(lock_schema))
     problems.extend(check_generated_staged_lock(lock_schema))
