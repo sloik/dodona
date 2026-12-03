@@ -4930,7 +4930,7 @@
     "reach_complete_pass.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
     "reach_complete_pass.txt": "5bd793f2180f03dd3dd931bc7d233e114a6f3571bb95e0dbfc5f6cf0d16e28e7"
    },
-   "note": "Self check of all 7 bounded configurations with TLC 1.7.4. Saved outputs omit file paths and the runtime banner."
+   "note": "Self check of all 7 bounded configurations with TLC2 2.19 (rev 5a47802, from tla2tools 1.7.4). Saved outputs omit file paths and the runtime banner."
   },
   {
    "id": "run-27-touch-collisions",
@@ -4964,7 +4964,7 @@
     "reach_start_disjoint.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
     "reach_start_disjoint.txt": "462f2641282799f75a26a5719857addf95478c3c914c844f80ee1278a3f16518"
    },
-   "note": "Self check of all 6 bounded configurations with TLC 1.7.4. Saved outputs omit file paths and the runtime banner."
+   "note": "Self check of all 6 bounded configurations with TLC2 2.19 (rev 5a47802, from tla2tools 1.7.4). Saved outputs omit file paths and the runtime banner."
   }
  ]
 }
