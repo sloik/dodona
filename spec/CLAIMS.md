@@ -972,3 +972,7 @@ On 2026-11-27, all seven configurations matched with TLC2 2.19 (rev `5a47802`, f
 ### Run 27 — collisions before work
 
 On 2026-11-27, all six configurations matched with TLC2 2.19 (rev `5a47802`, from `tla2tools` 1.7.4) and one worker. The design completed at native exit 0 with 7,110 distinct states at depth eleven and zero states left on the queue. Comparing only literal paths and counting aliases of one intent twice each violated `ReportExact` at native exit 12. Starting work before the report violated `CollisionShownBeforeWork` at native exit 12. Separate reachability cases exercised different references to the same definition and the start of work on disjoint declarations. These self results use a fixed complete definition index. [Saved outputs](runs/run-27/touch-collisions/).
+
+### Run 103 — retained states with native sample and collision witnesses
+
+Both kernels agreed on all 71,744 evidence states and 78,894 intent states in four self comparisons using retained dumps. The conformance scenarios for C26 and C27 separately judge sampling and collision behavior for bounded inputs. [Comparison record](runs/run-103/every-state/).
