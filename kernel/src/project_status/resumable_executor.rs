@@ -129,7 +129,7 @@ impl Resumable<'_> {
                 write_submissions(self.run, vec![transition(&preparation, "lost", &handle)])?;
                 Ok(outcome("lost"))
             }
-            Some("finished") if answer.get("report").text("handle") == Some(&handle) => Ok(answer.get("report").clone()),
+            Some("finished") if answer.object().len() == 2 && answer.get("report").text("handle") == Some(&handle) => Ok(answer.get("report").clone()),
             Some("running") if answer.object().len() == 1 => Ok(outcome("unavailable")),
             _ => stop("unexpected", "executor poll did not answer for its handle"),
         }

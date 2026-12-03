@@ -91,7 +91,7 @@ async function executeResumable(asked, batch, journal, record) {
       if (result !== null && result.state === 'lost' && result.handle === handle && Object.keys(result).length === 2) {
         journal.append({ ...preparation, phase: 'lost', handle });
         report = { end: 'lost' };
-      } else if (result !== null && result.state === 'finished' && isObject(result.report) && result.report.handle === handle) {
+      } else if (result !== null && result.state === 'finished' && Object.keys(result).length === 2 && isObject(result.report) && result.report.handle === handle) {
         report = result.report;
       } else if (result !== null && !(result.state === 'running' && Object.keys(result).length === 1)) {
         throw new Stop('unexpected', 'executor poll did not answer for its handle');

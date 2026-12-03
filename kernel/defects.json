@@ -2328,6 +2328,14 @@
       "model_witnesses": {
         "liveness/mutant_no_resubmit_after_loss": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
       }
+    },
+    {
+      "name": "a finished executor reply with extra fields is accepted",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "Some(\"finished\") if answer.object().len() == 2 && answer.get(\"report\")",
+      "replace": "Some(\"finished\") if answer.get(\"report\")",
+      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
     }
   ]
 }

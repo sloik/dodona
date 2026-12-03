@@ -2631,6 +2631,14 @@
       "model_witnesses": {
         "liveness/mutant_no_resubmit_after_loss": "native-executor-recovery: saved handles survive outage and confirmed loss"
       }
+    },
+    {
+      "name": "a finished executor reply with extra fields is accepted",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "result.state === 'finished' && Object.keys(result).length === 2 && isObject(result.report)",
+      "replace": "result.state === 'finished' && isObject(result.report)",
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
     }
   ]
 }

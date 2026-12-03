@@ -2842,6 +2842,13 @@ def gap_executor_fixture_keeps_accepted_submissions() -> None:
     if done.returncode != 0 or summary != {"cases": 3, "matched": 3, "rejected": [], "unfinished": 0}:
         problems.append(f"executor recovery fixture did not pass all three cases: {done.stdout.strip()[-600:]}")
 
+    plant = "a finished executor reply with extra fields is accepted"
+    for folder, judge in (("kernel", "native-executor-recovery-judge"), ("kernel2", "native-executor-recovery")):
+        manifest = ROOT / folder / "defects.json"
+        if not any(defect["name"] == plant and defect.get("witness") == f"{judge}: saved handles survive outage and confirmed loss"
+                   for defect in json.loads(manifest.read_text(encoding="utf-8"))["defects"]):
+            problems.append(f"{folder}: the recovery probe must catch a finished executor reply with extra fields")
+
 
 
 def gap_enumeration_transcript_keeps_inputs() -> None:

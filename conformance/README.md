@@ -453,6 +453,8 @@ The fixture snapshots the ledger when the batch request arrives. It then pauses 
 python3 conformance/project/probe_executor_resume.py --schema-check
 ```
 
+The native restart probe refuses a finished reply with fields beyond its state and report. It checks that the journal remains unchanged before polling the same handles again.
+
 To test either kernel's attachment, pass its run command. For example:
 
 ```text

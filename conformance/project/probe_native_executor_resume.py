@@ -69,6 +69,8 @@ def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool) -> None
         require(len(kept) == 2, "the journal lacks two independent handles")
         wrong, afterward = run("wrong-loss", "unexpected", ["poll"])
         require(wrong[0]["handle"] == kept[0] and afterward == entries, "a loss on another handle affected the journal")
+        malformed, afterward = run("extra-finished-field", "unexpected", ["poll"])
+        require(malformed[0]["handle"] == kept[0] and afterward == entries, "a malformed finish changed the journal")
         offline, afterward = run("unavailable", "unavailable", ["poll", "poll"])
         require([item["handle"] for item in offline] == kept and afterward == entries, "outage changed the pending journal")
         lost, entries = run("lose", "error", ["poll", "poll"])

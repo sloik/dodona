@@ -52,7 +52,9 @@ def poll(store: sqlite3.Connection, body: dict, mode: str) -> dict:
     if state == "running":
         if mode == "wrong-loss":
             return {"body": {"state": "lost", "handle": handle + "-wrong"}}
-        return {"body": {"state": state}}
+        if mode != "extra-finished-field":
+            return {"body": {"state": state}}
+        state = "finished"
     if state == "lost":
         return {"body": {"state": "lost", "handle": handle}}
     run = json.loads(raw)
@@ -64,7 +66,10 @@ def poll(store: sqlite3.Connection, body: dict, mode: str) -> dict:
     }
     if state == "finished":
         report["exit_status"] = 0
-    return {"body": {"state": state, "report": report}}
+    reply = {"state": state, "report": report}
+    if mode == "extra-finished-field":
+        reply["note"] = "unexpected field"
+    return {"body": reply}
 
 
 def serve(store: sqlite3.Connection, mode: str, requests: tuple[Path, Path] | None) -> None:
