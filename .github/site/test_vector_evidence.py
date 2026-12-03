@@ -145,6 +145,31 @@ class VectorReceiptProducer(unittest.TestCase):
                 process.assert_not_called()
             self.assertFalse(output.exists())
 
+    def test_checkout_compares_actual_bytes_even_when_git_status_does_not(self):
+        import model_request
+        import vector_kernel
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            command = ["git", "-C", str(root)]
+            subprocess.run(command + ["init", "-q"], check=True)
+            judge = root / "tools/run_vectors.py"
+            judge.parent.mkdir()
+            judge.write_bytes(b"assert True\n")
+            subprocess.run(command + ["add", "--", "tools/run_vectors.py"], check=True)
+            subprocess.run(command + ["-c", "user.name=Vector source fixture", "-c", "user.email=fixture@example.invalid",
+                                      "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture source"], check=True)
+            with patch.object(model_request, "ROOT", root), patch.object(vector_kernel, "ROOT", root):
+                head, _ = vector_kernel.checkout()
+                vector_kernel.require_clean(head)
+                subprocess.run(command + ["update-index", "--assume-unchanged", "--", "tools/run_vectors.py"], check=True)
+                judge.write_bytes(b"assert True\r\n")
+                vector_kernel.require_clean(head)
+                judge.write_bytes(b"assert None\n")
+                self.assertEqual(subprocess.check_output(command + ["status", "--porcelain"]), b"")
+                with self.assertRaisesRegex(ValueError, "differs from its committed vector build input"):
+                    vector_kernel.require_clean(head)
+
     def test_replaced_rust_kernel_cannot_produce_a_receipt(self):
         import vector_kernel
         import vector_receipts
