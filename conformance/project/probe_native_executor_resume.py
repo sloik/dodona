@@ -26,6 +26,7 @@ RESTART_CASES = {
     "saved handles survive outage and confirmed loss": "loss",
     "dropped acknowledgment reuses the same submission key": "lost-ack",
     "a continued check resumes both original submissions": "two-round",
+    "a lost writer acknowledgment preserves the accepted handle": "writer-ack",
 }
 
 
@@ -62,6 +63,34 @@ def interrupt_held_writer(writer: str, root: Path, ledger: str) -> None:
     require(marker.stat().st_ino == guard.st_ino, "interrupting the writer replaced the lock file")
 
 
+def withhold_writer_ack(writer: str, marker: Path) -> int:
+    """Drop the reply from one real, completed acceptance append."""
+    incoming, outgoing = sys.stdin.buffer, sys.stdout.buffer
+    with subprocess.Popen([writer], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+        worker.stdin.write(incoming.readline())
+        worker.stdin.flush()
+        opened = worker.stdout.readline()
+        outgoing.write(opened)
+        outgoing.flush()
+        if json.loads(opened)["type"] != "held":
+            worker.stdin.close()
+            return worker.wait(timeout=5)
+        request = incoming.read()
+        reply, _ = worker.communicate(input=request, timeout=5)
+        if worker.returncode != 0:
+            return worker.returncode
+        payload = request.partition(b"\n")[2]
+        entries = [json.loads(line.split(b" ", 3)[-1]) for line in payload.splitlines()]
+        accept = next((entry["body"] for entry in entries if entry["kind"] == "submission"
+                       and entry["body"]["phase"] == "accepted"), None)
+        if accept is not None and not marker.exists() and json.loads(reply) == {"type": "committed"}:
+            marker.write_text(json.dumps(accept), encoding="utf-8")
+        else:
+            outgoing.write(reply)
+            outgoing.flush()
+    return 0
+
+
 def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str, interrupt: bool = False) -> None:
     with tempfile.TemporaryDirectory() as work:
         request, _, root, aux = set_up(case, site, Path(work))
@@ -89,7 +118,7 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
                     field, phase, value = "handle", "accepted", request["handle"]
                 require(any(entry["phase"] == phase and entry.get(field) == value for entry in item["journal"]),
                         f"{mode}: executor received {request['op']} before its {phase} record")
-            if outcome in ("unexpected", "executor-mismatch"):
+            if outcome in ("unexpected", "executor-mismatch", "ledger-not-written"):
                 require(result.get("refused") == outcome, f"{mode}: wrong refusal in {result}")
             else:
                 require(result.get("counts", {}).get(outcome) == count, f"{mode}: wrong outcome in {result.get('counts', result)}")
@@ -98,6 +127,24 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
             marker = root / (ledger + ".lock")
             require((marker / "guard").is_file(), "the configured recoverable writer was not used")
             return operations, entries
+
+        if kind == "writer-ack":
+            marker = aux / "withheld-ack.json"
+            asked["ledger_writer"] = [sys.executable, str(Path(__file__).resolve()), "--withhold-writer-ack", writer, str(marker)]
+            _, entries = run("normal", "ledger-not-written", ["submit"])
+            require(marker.exists(), "the fixture did not withhold a committed writer reply")
+            committed = json.loads(marker.read_text(encoding="utf-8"))
+            require([entry["kind"] for entry in entries] == ["submission", "submission"]
+                    and [entry["body"]["phase"] for entry in entries] == ["prepared", "accepted"],
+                    "the stopped run did not leave exactly the preparation and acceptance")
+            require(entries[-1]["body"] == committed, "the journal does not contain the committed acceptance")
+            asked["ledger_writer"] = [writer]
+            resumed, finished = run("finish", "passed", ["poll", "submit", "poll"])
+            require(resumed[0]["handle"] == committed["handle"], "the host did not poll the committed handle first")
+            require(finished[:len(entries)] == entries, "recovery changed the previous journal")
+            require(sum(entry["body"] == committed for entry in finished) == 1, "recovery duplicated the acceptance")
+            require(sum(entry["kind"] == "evidence" for entry in finished) == 2, "recovery did not record two results")
+            return
 
         if kind == "two-round":
             def reports():
@@ -274,4 +321,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--withhold-writer-ack":
+        sys.exit(withhold_writer_ack(sys.argv[2], Path(sys.argv[3])))
     sys.exit(main())

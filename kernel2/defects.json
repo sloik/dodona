@@ -2,6 +2,13 @@
   "about": "Planted defects for kernel2. Each entry is one exact text replacement in one file that makes the kernel wrong in one way the conformance kit is meant to catch. plant.js applies them one at a time to a temporary copy.",
   "defects": [
     {
+      "name": "submission polling continues after an unconfirmed append",
+      "file": "project-run.js",
+      "find": "  if (written.refused !== undefined) {",
+      "replace": "  if (written.refused !== undefined && written.refused !== 'unconfirmed') {",
+      "witness": "native-executor-recovery: a lost writer acknowledgment preserves the accepted handle"
+    },
+    {
       "name": "restart forgets only the second run's accepted handle",
       "model_case": null,
       "file": "resumable-executor.js",

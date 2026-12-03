@@ -2844,6 +2844,13 @@ def gap_recoverable_ledger_writer_is_exercised() -> None:
     command = "cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader"
     if steps != [{"name": "Check native filesystem helpers", "run": command}]:
         problems.append("checks.yml: the shared native filesystem tests must run for every platform component")
+    label = "a lost writer acknowledgment preserves the accepted handle"
+    if label not in native_executor_probe_labels():
+        problems.append(f"native executor probe is missing {label!r}")
+    for directory, judge in (("kernel", "native-executor-recovery-judge"), ("kernel2", "native-executor-recovery")):
+        manifest = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))
+        if not any(item.get("witness") == f"{judge}: {label}" for item in manifest["defects"]):
+            problems.append(f"{directory}: no mutation witness for {label!r}")
     test = ROOT / "kernel/output-reader/tests/ledger_writer.rs"
     if not test.is_file():
         problems.append("recoverable ledger writer process fixtures are missing")

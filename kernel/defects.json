@@ -2,6 +2,13 @@
   "about": "Defects to plant in this kernel, one at a time, to measure whether the conformance kit rejects a kernel that has them. Each replaces one piece of source text. `model_case` names the planted defect in the formal models that it repeats, where there is one. tools/kit_adequacy.py applies them to a copy; the source here is never changed.",
   "defects": [
     {
+      "name": "submission polling continues after an unconfirmed append",
+      "file": "src/project_status.rs",
+      "find": "        result.or_else(|e| {",
+      "replace": "        if matches!(&result, Err(crate::ledger::NotWritten::Unconfirmed(_))) { return Ok(Vec::new()); }\n        result.or_else(|e| {",
+      "witness": "native-executor-recovery-judge: a lost writer acknowledgment preserves the accepted handle"
+    },
+    {
       "name": "restart forgets only the second run's accepted handle",
       "model_case": null,
       "file": "src/project_status/resumable_executor.rs",
