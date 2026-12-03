@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import argparse
 from hashlib import sha256
-import json
 from pathlib import Path
 import subprocess
 import sys
 
 from model_request import ROOT, canonical, git, host
-from provider_receipts import PLATFORMS
+from vector_kernel import (BUILD_RECORD, checkout, kernel_path, require_built_kernel, require_clean,
+                           source_tree)
 import run_path_vectors
 import run_vectors
 
@@ -45,32 +45,39 @@ def vector_source(commit: str, suite: str) -> bytes:
 
 
 def produce(path: Path, kernel: str, suite: str, judge_path: str) -> int:
-    platform = next((name for name, system in PLATFORMS.items() if system == sys.platform), None)
-    if platform is None or path.name != f"{kernel}-{suite}.log":
-        raise ValueError("the vector receipt needs a supported platform and matching log name")
-    commit = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
+    commit, platform = checkout()
+    if path.name != f"{kernel}-{suite}.log":
+        raise ValueError("the vector receipt needs a matching log name")
+    require_clean(commit)
     raw = vector_source(commit, suite)
     _, judge, modes = SUITES[suite]
     if judge_path != Path(judge.__file__).relative_to(ROOT).as_posix():
         raise ValueError(f"{judge_path} is not the judge for {suite} vectors")
     count = len(judge.read_vectors())
-    rust = "kernel/target/release/dodona-kernel"
-    if platform == "windows":
-        rust += ".exe"
-    command = [rust] if kernel == "rust" else ["node", "kernel2/dodona-kernel2.js"]
+    if kernel == "rust":
+        binary = kernel_path(platform)
+        runtime = require_built_kernel(commit, platform, path.with_name(BUILD_RECORD), binary)
+        command = [str(binary)]
+    else:
+        runtime = source_tree(commit, "kernel2")
+        command = ["node", "kernel2/dodona-kernel2.js"]
+    judge_digest = "sha256:" + sha256(git("show", f"{commit}:{judge_path}")).hexdigest()
     run = subprocess.run([sys.executable, judge_path, "--", *command, *modes],
                          cwd=ROOT, stdout=subprocess.PIPE)
     sys.stdout.buffer.write(run.stdout)
     if run.returncode:
         return run.returncode if run.returncode > 0 else 2
     result = complete_result(run.stdout, count)
+    require_clean(commit)
+    if kernel == "rust" and require_built_kernel(commit, platform, path.with_name(BUILD_RECORD), binary) != runtime:
+        raise ValueError("the Rust vector build changed during the judge")
     if raw != vector_source(commit, suite):
         raise ValueError("the committed vector file changed during the judge")
     header = {"commit": commit, "platform": platform, "kernel": kernel, "suite": suite,
-              "vectors": "sha256:" + sha256(raw).hexdigest()}
+              "vectors": "sha256:" + sha256(raw).hexdigest(), "judge": judge_digest, "runtime": runtime}
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("xb") as receipt:
-        receipt.write((json.dumps(header) + "\n" + json.dumps(result) + "\n").encode())
+        receipt.write((canonical.encode(header) + "\n" + canonical.encode(result) + "\n").encode())
     return 0
 
 

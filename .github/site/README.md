@@ -16,7 +16,8 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [test_local_executor.py](test_local_executor.py) | Checks the local executor's inputs, pin and missing-tool behavior |
 | [test_node_project.py](test_node_project.py) | Exercises a pass, failure and provider-reported skip through both kernels. Verifies the exact run counts, including zero previously recorded unsupported results, ledger reuse, and recorded capture digests against retained bytes |
 | [renovate_preview.py](renovate_preview.py) | Previews the check selection for an exact setup-node pin update with verified Renovate metadata, upstream release evidence and a qualified base |
-| [vector_receipts.py](vector_receipts.py) | Runs a canonical or path judge and records its completed result with the checkout, actual platform and exact vector file |
+| [vector_kernel.py](vector_kernel.py) | Builds the Rust seed from the checked-out source in a fresh Cargo target and records its executable digest and source tree |
+| [vector_receipts.py](vector_receipts.py) | Runs a canonical or path judge and records its completed result with the checkout, measured platform, committed judge, kernel identity and exact vector file |
 | [vector_status.py](vector_status.py) | Stages Linux and macOS vector receipts and counts the two hard criteria of intent 0004 with both native status readers |
 | [test_renovate_preview.py](test_renovate_preview.py) | Exercises focused selection and refusal of ambiguous, mixed and unsupported inputs using committed Git fixtures |
 
@@ -67,8 +68,11 @@ The workflow downloads each named receipt and keeps each shard log in its own ar
 
 
 The full Linux and macOS jobs and the Windows kernel job publish separate
-`vector-evidence-<platform>` archives. Each contains one receipt per kernel
-and vector family. The hard-criterion counting job starts after the Linux
+`vector-evidence-<platform>` archives. Each contains the Rust build record
+and one receipt per kernel and vector family. The producer checks its source
+and the built executable before and after the judge. The consumer reconciles
+the retained build record and the committed judge and JavaScript source
+identities with all four receipts. The hard-criterion counting job starts after the Linux
 and macOS matrix and downloads those two exact archives. Its protected push
 artifact is `counted-platform-vector-evidence`. Its pull request artifact is
 `platform-vector-evidence-preview`. A separate Windows observation follows

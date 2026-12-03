@@ -83,7 +83,7 @@ jobs:
         run: ${{ matrix.python }} tools/check_intents_provider.py
       - name: Build the seed kernel
         id: build_seed
-        run: cargo build --release --locked --manifest-path kernel/Cargo.toml
+        run: ${{ matrix.python }} .github/site/vector_kernel.py out/vector-evidence/rust-build.json
       - name: Check native filesystem helpers
         run: cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader
       - name: Judge the reference status command with the project cases (decision 0034)

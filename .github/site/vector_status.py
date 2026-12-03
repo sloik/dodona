@@ -13,7 +13,8 @@ import sys
 import tempfile
 
 from model_request import git
-from mutation_status import (INTENT_CODE, NODE, artifact_bytes, checkout_file, native_status_request,
+from vector_kernel import BUILD_RECORD, source_tree
+from mutation_status import (INTENT_CODE, NODE, artifact_bytes, checkout_file, identity, native_status_request,
                              record_sampled_project, write)
 from policy_input import NotValid
 from vector_receipts import SUITES, vector_source
@@ -28,7 +29,8 @@ OBLIGATIONS = {
 VECTOR_FILES = tuple(f"conformance/vectors/{suite[0]}" for suite in SUITES.values())
 PLATFORMS = ("linux", "macos")
 PRODUCERS = ("rust", "javascript")
-EVIDENCE_PATHS = (CHECK, CATALOGUES, INVENTORY, *VECTOR_FILES, "evidence/source.json", "evidence/vectors/*/*.log")
+EVIDENCE_PATHS = (CHECK, CATALOGUES, INVENTORY, *VECTOR_FILES, "evidence/source.json",
+                  "evidence/vectors/*/*.log", f"evidence/vectors/*/{BUILD_RECORD}")
 PROJECT = f"""[project]
 name = "dodona-vector-evidence"
 config = "0.2"
@@ -53,14 +55,21 @@ def stage_project(commit: str, artifacts: Path, root: Path) -> dict:
         if not judge.read_vectors():
             raise ValueError(f"{suite} vector catalogue is empty")
         write(root / "conformance/vectors" / filename, raw)
-    names = {f"{kernel}-{suite}.log" for kernel in PRODUCERS for suite in SUITES}
+    names = {BUILD_RECORD, *(f"{kernel}-{suite}.log" for kernel in PRODUCERS for suite in SUITES)}
     for platform in PLATFORMS:
         receipt = artifacts / f"vector-evidence-{platform}"
         if {path.name for path in receipt.iterdir()} != names:
             raise ValueError(f"{platform} vector receipt inventory differs from the declared judges")
         for name in sorted(names):
             write(root / "evidence/vectors" / platform / name, artifact_bytes(receipt / name))
-    write(root / "evidence/source.json", json.dumps({"commit": commit}).encode())
+    source = {
+        "commit": commit,
+        "judges": {suite: identity(checkout_file(commit, f"tools/{Path(judge.__file__).name}"))
+                   for suite, (_, judge, _) in SUITES.items()},
+        "rust_tree": source_tree(commit, "kernel"),
+        "javascript_tree": source_tree(commit, "kernel2"),
+    }
+    write(root / "evidence/source.json", json.dumps(source).encode())
     write(root / "dodona.toml", PROJECT.encode())
     indexed = git("ls-tree", "-r", "--name-only", "-z", commit, "--", "intents")
     intents = [path.decode("utf-8") for path in indexed.split(b"\0")

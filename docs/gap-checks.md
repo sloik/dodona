@@ -310,7 +310,11 @@ judges. A green qualification could otherwise omit a platform or skip a
 judge. The controls remove the Windows kernel job, restrict a vector step
 to Linux and allow a vector failure to pass the job. They also remove each
 essential stage of the count, including a named download and the protected
-artifact upload. The [vector evidence controls](../.github/site/test_vector_evidence.py)
+artifact upload. Another control replaces the tests with an echo, and one
+allows a failed upload to be ignored. The [vector evidence controls](../.github/site/test_vector_evidence.py)
 exercise empty vector families, missing receipts, changed checkout, changed
-vector bytes, incorrect producer labels and incomplete results. The native
+vector bytes, incorrect producer labels, duplicate fields and incomplete results. The
+build controls also reject a substituted Rust executable and a judge in a
+dirty checkout before execution. The workflow control requires the fresh
+recorded build on all three platforms. The native
 count includes the two hard criteria. A fresh Windows observation follows delivery.

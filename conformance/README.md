@@ -46,8 +46,8 @@ Every scenario names the claim it bears on and the model cases it covers. The re
 
 The [platform vector evidence checks](project/platform-vectors.test.js) read
 the canonical and path vector files and the native Linux and macOS receipts.
-Each receipt identifies its checkout, vector file, measured platform, kernel
-and suite. Both kernels must match every vector. The Windows result is
+Each receipt identifies its checkout, vector file, committed judge, measured
+platform, kernel source or executable, and suite. Both kernels must match every vector. The Windows result is
 observed after delivery of intent 0004.
 
 ## How a kernel is judged

@@ -758,6 +758,12 @@ def platform_vector_problems(jobs: dict) -> list[str]:
                 or job.get("continue-on-error") not in (None, False) or job.get("needs")):
             found.append(f"{job_id}: the vector job must run on its matrix runners and require success")
         job_steps = job.get("steps", [])
+        seeds = [step for step in job_steps if step.get("id") == "build_seed"]
+        if (len(seeds) != 1
+                or seeds[0].get("run") != "${{ matrix.python }} .github/site/vector_kernel.py out/vector-evidence/rust-build.json"
+                or seeds[0].get("if") not in unfiltered
+                or seeds[0].get("continue-on-error") not in (None, False)):
+            found.append(f"{job_id}: require the recorded Rust vector build")
         for kernel, engine in kernels.items():
             for family, (suite, judge) in vectors.items():
                 run = (f"${{{{ matrix.python }}}} .github/site/vector_receipts.py "
@@ -788,14 +794,25 @@ def platform_vector_problems(jobs: dict) -> list[str]:
             or {step.get("with", {}).get("name"): step.get("with", {}).get("path") for step in downloads}
             != expected_downloads):
         found.append("vector-evidence: download the two exact hard-criterion producer archives")
-    for command in ("python3 .github/site/test_vector_evidence.py", ".github/site/vector_status.py"):
-        matching = [step for step in steps if command in step.get("run", "")]
+    required_commands = {
+        "python3 .github/site/test_vector_evidence.py": ("python3 .github/site/test_vector_evidence.py",),
+        ".github/site/vector_status.py": (
+            'V="$RUNNER_TEMP/venv-vectors"',
+            'python3 -m venv "$V"',
+            '"$V/bin/python" -m pip install --quiet jsonschema==4.26.0',
+            '"$V/bin/python" .github/site/vector_status.py --artifacts "$RUNNER_TEMP/vector-inputs" '
+            '--kernel kernel/target/release/dodona-kernel --output out/vector-status',
+        ),
+    }
+    for command, lines in required_commands.items():
+        matching = [step for step in steps if tuple(step.get("run", "").splitlines()) == lines]
         if (len(matching) != 1 or matching[0].get("if") not in unfiltered
                 or matching[0].get("continue-on-error") not in (None, False)):
             found.append(f"vector-evidence: require {command}")
     uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
     expected_name = "${{ github.event_name == 'push' && 'counted-platform-vector-evidence' || 'platform-vector-evidence-preview' }}"
     if (len(uploads) != 1 or uploads[0].get("if") not in unfiltered
+            or uploads[0].get("continue-on-error") not in (None, False)
             or uploads[0].get("with", {}).get("name") != expected_name
             or uploads[0]["with"].get("path") != "out/vector-status"
             or uploads[0]["with"].get("if-no-files-found") != "error"):
@@ -815,6 +832,11 @@ def gap_native_vectors_run_on_every_platform() -> None:
     removed = {key: value for key, value in jobs.items() if key != "windows_kernel"}
     if not any("windows runner" in error for error in platform_vector_problems(removed)):
         problems.append("the vector coverage check missed the removed Windows kernel job")
+    unbound = [step | {"run": "cargo build --release"} if step.get("id") == "build_seed" else step
+               for step in windows["steps"]]
+    if not any("recorded Rust vector build" in error
+               for error in platform_vector_problems(dict(jobs, windows_kernel=dict(windows, steps=unbound)))):
+        problems.append("the vector coverage check missed an unrecorded Rust build")
     for change in ({"if": "matrix.os == 'ubuntu-26.04'"}, {"continue-on-error": True}):
         steps = [step | change if "out/vector-evidence/javascript-canonical.log" in step.get("run", "") else step
                  for step in windows["steps"]]
@@ -829,6 +851,14 @@ def gap_native_vectors_run_on_every_platform() -> None:
         changed = dict(jobs, **{"vector-evidence": dict(count, steps=steps)})
         if not any(expected in problem for problem in platform_vector_problems(changed)):
             problems.append(f"the vector coverage check missed the removed evidence step {token}")
+    tests = "python3 .github/site/test_vector_evidence.py"
+    fake = [step | {"run": f"echo {tests}"} if step.get("run") == tests else step for step in count["steps"]]
+    optional = [step | {"continue-on-error": True} if step.get("uses", "").startswith("actions/upload-artifact@")
+                else step for step in count["steps"]]
+    for steps, finding in ((fake, "require " + tests), (optional, "distinguish preview from delivery")):
+        changed = dict(jobs, **{"vector-evidence": dict(count, steps=steps)})
+        if not any(finding in problem for problem in platform_vector_problems(changed)):
+            problems.append(f"the vector coverage check missed a non-enforcing evidence step: {finding}")
 
 
 def gap_reuse_is_decided_by_a_kernel_and_checked() -> None:
