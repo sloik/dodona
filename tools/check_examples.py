@@ -34,12 +34,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 INTENT_CRITERIA_SCHEMA = "project-intent-criteria.schema.json"
 
 
-def protocol_schemas() -> tuple[dict, object]:
+def protocol_schemas(root: pathlib.Path = ROOT) -> tuple[dict, object]:
     """Read the repository's schema references into a local registry."""
     from referencing import Registry, Resource
 
     schemas = {path.name: json.loads(path.read_text(encoding="utf-8"))
-               for path in sorted((ROOT / "protocol").glob("*.schema.json"))}
+               for path in sorted((root / "protocol").glob("*.schema.json"))}
     registry = Registry().with_resources((schema["$id"], Resource.from_contents(schema))
                                          for schema in schemas.values())
     return schemas, registry
@@ -355,6 +355,21 @@ def wire_example_coverage(schema: dict, capabilities: set[str], examples: list[d
     return problems
 
 
+def check_provider_guide(guide: str, messages, common: dict) -> tuple[int, list[str]]:
+    """Accept only schema-valid worked examples for every declared body form."""
+    examples, problems = wire_examples(guide)
+    valid = []
+    for number, message in examples:
+        error = next(messages.iter_errors(message), None)
+        if error is None:
+            valid.append(message)
+        else:
+            problems.append(f"docs/writing-a-provider.md line {number}: {error.message[:160]}")
+    kinds = set(common["$defs"]["capability"]["enum"])
+    problems.extend(wire_example_coverage(messages.schema, kinds, valid))
+    return len(examples), problems
+
+
 def main() -> int:
     cli = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     cli.add_argument("--evidence-ledger", type=pathlib.Path, metavar="PATH",
@@ -387,17 +402,8 @@ def main() -> int:
     messages = jsonschema.Draft202012Validator(schemas["messages.schema.json"], registry=registry)
     problems.extend(executor_recovery_problems(messages))
     guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
-    examples, example_problems = wire_examples(guide)
-    problems.extend(example_problems)
-    valid = []
-    for number, message in examples:
-        error = next(messages.iter_errors(message), None)
-        if error is None:
-            valid.append(message)
-        else:
-            problems.append(f"docs/writing-a-provider.md line {number}: {error.message[:160]}")
-    kinds = set(schemas["common.schema.json"]["$defs"]["capability"]["enum"])
-    problems.extend(wire_example_coverage(messages.schema, kinds, valid))
+    examples, guide_problems = check_provider_guide(guide, messages, schemas["common.schema.json"])
+    problems.extend(guide_problems)
     lock_schema = jsonschema.Draft202012Validator(schemas["lock.schema.json"], registry=registry)
     problems.extend(check_lock_platform_fixtures(lock_schema))
     problems.extend(check_generated_staged_lock(lock_schema))
@@ -418,7 +424,7 @@ def main() -> int:
         problems.extend(intent_problems)
     for line in problems:
         print("PROBLEM", line)
-    print(json.dumps({"schemas": len(schemas), "examples": len(examples), "intent_files": intent_files, "problems": len(problems)}))
+    print(json.dumps({"schemas": len(schemas), "examples": examples, "intent_files": intent_files, "problems": len(problems)}))
     return 1 if problems else 0
 
 

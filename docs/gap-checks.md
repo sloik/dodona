@@ -326,3 +326,17 @@ The controls remove the only executor cancellation request and add a capability
 with neither request nor result schema. The guide reader refuses duplicate
 keys. The pinned schema check requires all examples used for coverage to
 validate in full.
+
+The [provider reference check](../conformance/project/provider-references.test.js)
+requires the guide’s reference table to point to the configuration guide and
+to the lock and policy schemas. Its controls remove each of these links in
+turn and require the check to identify the missing reference.
+
+The provider wire example evidence check refuses a validation report for
+changed guide bytes and a report without the expected counts. The site
+validates the committed guide and complete schema inventory before either
+hard provider guide criterion can count. A failed validation produces no
+native pass.
+The repository workflow control also refuses a count or upload that may fail
+without failing the job. The pull request and protected push retain distinct
+artifacts.

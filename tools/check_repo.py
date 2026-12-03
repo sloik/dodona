@@ -820,6 +820,58 @@ def platform_vector_problems(jobs: dict) -> list[str]:
     return found
 
 
+def provider_guide_workflow_problems(jobs: dict) -> list[str]:
+    found = []
+    job = jobs.get("provider-guide-evidence", {})
+    triggers = "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+    if (job.get("if") != triggers or job.get("continue-on-error") not in (None, False) or job.get("needs")
+            or job.get("runs-on") != "ubuntu-26.04"):
+        found.append("provider guide evidence must run on pull requests and protected pushes")
+    steps = job.get("steps", [])
+    scripts = {
+        "check the pinned Node version": ('test "$(node --version)" = "v$DODONA_NODE_FIXTURE_VERSION"',),
+        "build the native kernel": ("cargo build --release --locked --manifest-path kernel/Cargo.toml",),
+        "count the two guide criteria": (
+            'V="$RUNNER_TEMP/venv-provider-guide"',
+            'python3 -m venv "$V"',
+            '"$V/bin/python" -m pip install --quiet jsonschema==4.26.0',
+            '"$V/bin/python" .github/site/guide_status.py --kernel kernel/target/release/dodona-kernel '
+            '--output out/provider-guide-status',
+        ),
+    }
+    for description, lines in scripts.items():
+        matching = [step for step in steps if tuple(step.get("run", "").splitlines()) == lines]
+        if (len(matching) != 1 or matching[0].get("if") is not None
+                or matching[0].get("continue-on-error") not in (None, False)):
+            found.append(f"provider guide evidence must {description}")
+    uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
+    name = "${{ github.event_name == 'push' && 'counted-provider-guide-evidence' || 'provider-guide-evidence-preview' }}"
+    if (len(uploads) != 1 or uploads[0].get("if") is not None
+            or uploads[0].get("continue-on-error") not in (None, False)
+            or uploads[0].get("with", {}).get("name") != name
+            or uploads[0]["with"].get("path") != "out/provider-guide-status"
+            or uploads[0]["with"].get("if-no-files-found") != "error"):
+        found.append("provider guide evidence must retain separate preview and protected results")
+    return found
+
+
+def gap_provider_guide_evidence_is_counted() -> None:
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    jobs = workflow_jobs(pinned_workflow_reader()().load(workflow))
+    errors = provider_guide_workflow_problems(jobs)
+    problems.extend(f"checks.yml: {error}" for error in errors)
+    if errors:
+        return
+    job = jobs["provider-guide-evidence"]
+    steps = job["steps"]
+    for token, finding in ((".github/site/guide_status.py", "count the two guide criteria"),
+                           ("actions/upload-artifact@", "retain separate preview and protected results")):
+        optional = [step | {"continue-on-error": True} if token in json.dumps(step) else step for step in steps]
+        changed = dict(jobs, **{"provider-guide-evidence": dict(job, steps=optional)})
+        if not any(finding in error for error in provider_guide_workflow_problems(changed)):
+            problems.append(f"the guide evidence check missed an optional step for {finding}")
+
+
 def gap_native_vectors_run_on_every_platform() -> None:
     """A green qualification needs the required vector executions on each platform."""
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
@@ -3312,7 +3364,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_reuse_is_decided_by_a_kernel_and_checked, gap_run_refuses_ambiguous_write_paths,
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,
-              gap_every_provider_message_has_an_example,
+              gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
               gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
