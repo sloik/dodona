@@ -324,7 +324,10 @@ the provider guide with the wire schema's envelopes, capability dispatch and
 request and result body choices. A valid but incomplete guide used to pass.
 The controls remove the only executor cancellation request and add a capability
 with neither request nor result schema. The guide reader refuses duplicate
-keys, an unclosed fence and examples hidden inside HTML comments. The pinned
+keys, an unclosed fence and examples hidden inside HTML comments. Both the
+example check and the reference check refuse raw HTML blocks in the guide
+outside code fences, including processing instructions that hide content in
+GitHub's rendered Markdown. The pinned
 validator checks both the envelope and the particular body branch, including
 an added branch with a different enum value and the same required keys. The
 host validates each worked run against its named input files and allowed

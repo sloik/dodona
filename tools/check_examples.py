@@ -319,6 +319,8 @@ def wire_examples(guide: str) -> tuple[list[tuple[int, dict]], list[str]]:
                     block.append((number, strict_load(line.strip().encode("utf-8"))))
                 except Refused as err:
                     problems.append(f"docs/writing-a-provider.md line {number}: invalid wire JSON ({err})")
+        elif not in_comment and line.lstrip().startswith("<") and not line.lstrip().startswith("<!--"):
+            problems.append(f"docs/writing-a-provider.md line {number}: raw HTML blocks can hide worked examples")
         elif in_comment or "<!--" in line:
             for boundary in re.finditer(r"<!--|-->", line):
                 if boundary[0] == ("-->" if in_comment else "<!--"):

@@ -19,6 +19,8 @@ function referenceRows(guide) {
     const fence = line.match(/^ {0,3}(`{3,}|~{3,})([^`\n]*)$/);
     if (marker) {
       if (fence && fence[1][0] === marker[0] && fence[1].length >= marker.length && !fence[2].trim()) marker = '';
+    } else if (!comment && line.trimStart().startsWith('<') && !line.trimStart().startsWith('<!--')) {
+      assert.fail('raw HTML blocks can hide provider references');
     } else if (comment || line.includes('<!--')) {
       for (const boundary of line.matchAll(/<!--|-->/g)) {
         if (boundary[0] === (comment ? '-->' : '<!--')) comment = !comment;
@@ -65,5 +67,7 @@ test('configuration, lock and policy each have a reference', () => {
     const literal = guide.replaceAll(syntax, `\`${syntax}\``);
     assert.throws(() => checkReferences(plain, read), finding);
     assert.throws(() => checkReferences(literal, read), finding);
+    const hidden = guide.split('\n').map(line => line.includes(syntax) ? ['<?', line, '?>'].join('\n') : line).join('\n');
+    assert.throws(() => checkReferences(hidden, read), /raw HTML blocks can hide provider references/);
   }
 });

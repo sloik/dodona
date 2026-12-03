@@ -2718,6 +2718,9 @@ def gap_every_provider_message_has_an_example() -> None:
     unfinished, malformed = check_examples.wire_examples('```json\n{"type":"shutdown"}')
     if unfinished or not malformed:
         problems.append("the provider guide check accepted an unclosed example")
+    _, blocked = check_examples.wire_examples('<?\n```json\n{"type":"shutdown"}\n```\n?>')
+    if not any("raw HTML blocks can hide worked examples" in finding for finding in blocked):
+        problems.append("the provider guide check accepted an example hidden by a raw HTML block")
     found = check_examples.wire_example_coverage(schema, capabilities | {"fixture.new"}, examples)
     if not all(any(f"{kind} capability dispatch differs" in problem for problem in found)
                for kind in ("request", "result")):
