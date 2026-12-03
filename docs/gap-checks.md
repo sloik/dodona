@@ -337,6 +337,6 @@ changed guide bytes and a report without the expected counts. The site
 validates the committed guide and complete schema inventory before either
 hard provider guide criterion can count. A failed validation produces no
 native pass.
-The repository workflow control also refuses a count or upload that may fail
+`gap_provider_guide_evidence_is_counted` refuses a count or upload that may fail
 without failing the job. The pull request and protected push retain distinct
 artifacts.

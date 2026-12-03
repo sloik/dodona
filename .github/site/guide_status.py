@@ -1,4 +1,7 @@
-"""Count the hard provider-guide criteria from committed files and real schema validation."""
+"""Count the hard provider-guide criteria from committed files and real schema validation.
+
+    python .github/site/guide_status.py --kernel FILE --output DIR
+"""
 from __future__ import annotations
 
 import argparse
