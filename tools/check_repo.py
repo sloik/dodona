@@ -2637,7 +2637,8 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
     restart_guard = "${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}"
     for probe in ("probe_run_restart.py", "probe_native_executor_resume.py"):
         for kernel in ("${{ matrix.rust_kernel }}", "node kernel2/dodona-kernel2.js"):
-            command = "${{ matrix.python }} " + f"conformance/project/{probe} -- {kernel} run"
+            writer = " --ledger-writer ${{ matrix.ledger_writer }}" if probe == "probe_native_executor_resume.py" else ""
+            command = "${{ matrix.python }} " + f"conformance/project/{probe}{writer} -- {kernel} run"
             steps = [step for step in full["steps"] if step.get("run") == command]
             if len(steps) != 1 or steps[0].get("if") != restart_guard or "continue-on-error" in steps[0]:
                 errors.append(f"{probe} must judge {kernel} in project and full qualification")
@@ -2683,7 +2684,7 @@ def gap_windows_qualification_requires_both_parts() -> None:
         run_module["if"] = "matrix.os == 'ubuntu-26.04'"
         ignored_restart = copy.deepcopy(jobs)
         restart, = [step for step in ignored_restart["checks"]["steps"]
-                    if "probe_native_executor_resume.py -- node" in step.get("run", "")]
+                    if "probe_native_executor_resume.py" in step.get("run", "") and " -- node" in step["run"]]
         restart["continue-on-error"] = True
         ignored = copy.deepcopy(jobs)
         aggregate_step = ignored["windows-check"]["steps"][0]
@@ -2728,6 +2729,18 @@ def gap_recoverable_ledger_writer_is_exercised() -> None:
     test = ROOT / "kernel/output-reader/tests/ledger_writer.rs"
     if not test.is_file():
         problems.append("recoverable ledger writer process fixtures are missing")
+
+    steps = jobs["checks"]["steps"]
+    probes = [step for step in steps if "probe_native_executor_resume.py" in step.get("run", "")]
+    writer_argument = "--ledger-writer ${{ matrix.ledger_writer }}"
+    if len(probes) != 3 or any(writer_argument not in step["run"] for step in probes):
+        problems.append("checks.yml: the configured ledger writer must be exercised through both kernels and the reference host")
+    for language in ("rust", "js"):
+        mutation_steps = jobs[f"planted-defects-{language}-shards"]["steps"]
+        judged = [step for step in mutation_steps if "--witness-log" in step.get("run", "")]
+        writer = "kernel/target/output-reader/debug/dodona-ledger-writer"
+        if len(judged) != 1 or judged[0].get("env", {}).get("DODONA_LEDGER_WRITER") != writer:
+            problems.append(f"checks.yml: the {language} mutation shards must use the recoverable writer")
 
 
 def gap_site_directory_outputs_are_exercised() -> None:

@@ -126,7 +126,7 @@ async function executeResumable(asked, batch, journal, record) {
       const recovered = recover(asked.submission_executor, request, journal.read());
       const { preparation, prepared } = recovered;
       let { handle } = recovered;
-      if (!prepared) journal.append(preparation);
+      if (!prepared) await journal.append(preparation);
       if (handle === null) {
         const accepted = await ask({ op: 'submit', key: preparation.submission_key, run: request.run });
         if (accepted !== null) {
@@ -134,13 +134,13 @@ async function executeResumable(asked, batch, journal, record) {
             throw new Stop('unexpected', 'executor acceptance has no usable handle');
           }
           handle = accepted.handle;
-          journal.append({ ...preparation, phase: 'accepted', handle });
+          await journal.append({ ...preparation, phase: 'accepted', handle });
         }
       }
       const result = handle === null ? null : await ask({ op: 'poll', handle });
       let report = { end: 'unavailable' };
       if (result !== null && result.state === 'lost' && result.handle === handle && Object.keys(result).length === 2) {
-        journal.append({ ...preparation, phase: 'lost', handle });
+        await journal.append({ ...preparation, phase: 'lost', handle });
         report = { end: 'lost' };
       } else if (result !== null && result.state === 'finished' && Object.keys(result).length === 2 && finishedReport(result.report, handle)) {
         report = result.report;

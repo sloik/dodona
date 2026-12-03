@@ -1,10 +1,15 @@
 """Check restart of a native host connected to the persistent protocol fixture.
 
-    python conformance/project/probe_native_executor_resume.py -- <kernel> run
+    python conformance/project/probe_native_executor_resume.py --ledger-writer PATH [--reference] -- COMMAND...
 """
 from __future__ import annotations
 
+import argparse
+import concurrent.futures
+import hashlib
 import json
+import os
+from functools import partial
 from pathlib import Path
 import sys
 import subprocess
@@ -29,7 +34,34 @@ def read_store_identity(store: Path) -> str:
     return json.loads(result)["manifest"]["x-run-submit-store"]
 
 
-def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool) -> None:
+def interrupt_held_writer(writer: str, root: Path, ledger: str) -> None:
+    """Kill a live writer after the lock is held, before it receives a commit."""
+    original = (root / ledger).read_bytes()
+    marker = root / (ledger + ".lock") / "guard"
+    guard = marker.stat()
+    with subprocess.Popen([writer], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as held:
+        try:
+            request = {"type": "open", "ledger": ledger, "wait_ms": 1000}
+            held.stdin.write((json.dumps(request) + "\n").encode("utf-8"))
+            held.stdin.flush()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                reply = pool.submit(held.stdout.readline, 4097)
+                try:
+                    opened = reply.result(timeout=5)
+                finally:
+                    held.kill()
+                    held.wait(timeout=5)
+            require(json.loads(opened) == {"type": "held", "snapshot": "sha256:" + hashlib.sha256(original).hexdigest()},
+                    "the interrupted writer did not hold the current ledger")
+        finally:
+            if held.poll() is None:
+                held.kill()
+                held.wait(timeout=5)
+    require((root / ledger).read_bytes() == original, "the interrupted writer changed the existing journal")
+    require(marker.stat().st_ino == guard.st_ino, "interrupting the writer replaced the lock file")
+
+
+def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool, writer: str, interrupt: bool = False) -> None:
     with tempfile.TemporaryDirectory() as work:
         request, _, root, aux = set_up(case, site, Path(work))
         asked = dict(json.loads(request), executor_transport="session")
@@ -38,6 +70,7 @@ def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool) -> None
         store, record = aux / "state.db", aux / "executor-wire.jsonl"
 
         asked["submission_executor"] = read_store_identity(store)
+        asked["ledger_writer"] = [writer]
 
         def run(mode, outcome, expected, backend=store):
             asked["executor"] = [sys.executable, str(FIXTURE), str(backend), mode, str(record), str(root / ledger)]
@@ -60,6 +93,8 @@ def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool) -> None
                 require(result.get("counts", {}).get(outcome) == 2, f"{mode}: wrong outcome in {result.get('counts', result)}")
             entries = ledger_entries(root, ledger)
             require(entries is not None, f"{mode}: unreadable journal")
+            marker = root / (ledger + ".lock")
+            require((marker / "guard").is_file(), "the configured recoverable writer was not used")
             return operations, entries
 
         if lost_ack:
@@ -75,6 +110,13 @@ def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool) -> None
                 if entry["kind"] == "submission" and entry["body"]["phase"] == "accepted"]
         require(kept == [item["handle"] for item in submitted if item["op"] == "poll"], "the journal omitted an acknowledged handle")
         require(len(kept) == 2, "the journal lacks two independent handles")
+        if interrupt:
+            interrupt_held_writer(writer, root, ledger)
+            resumed, finished = run("finish", "passed", ["poll", "poll"])
+            require([item["handle"] for item in resumed] == kept, "recovery did not poll the saved handles")
+            require(finished[:len(entries)] == entries, "recovery altered the previous journal")
+            require(sum(entry["kind"] == "evidence" for entry in finished) == 2, "recovery did not record two results")
+            return
         _, afterward = run("normal", "executor-mismatch", [], aux / "other-store.db")
         require(afterward == entries, "another store changed the saved submission journal")
         _, afterward = run("missing-store-identity", "executor-mismatch", [])
@@ -103,25 +145,71 @@ def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool) -> None
         require(sum(entry["kind"] == "evidence" for entry in entries) == 2, "new attempts did not record two results")
 
 
+def probe_writer_required(command, case, site):
+    with tempfile.TemporaryDirectory() as work:
+        request, _, root, aux = set_up(case, site, Path(work))
+        asked = dict(json.loads(request), executor_transport="session", submission_executor="sha256:" + "0" * 64)
+        result = answer(command, json.dumps(asked).encode("utf-8"), "missing ledger writer", timeout=30)
+        require(result.get("refused") == "bad-input" and "ledger_writer" in result.get("detail", ""),
+                "the session run did not require a recoverable writer")
+        require(not (root / asked["ledger"]).exists(), "invalid configuration created a ledger")
+        require(not (aux / "executor.record.jsonl").exists(), "invalid configuration started the executor")
+
+
+def probe_reference(command, case, site, writer):
+    with tempfile.TemporaryDirectory() as work:
+        request, _, root, _ = set_up(case, site, Path(work))
+        asked = dict(json.loads(request), ledger_writer=[writer])
+        raw = json.dumps(asked).encode("utf-8")
+        first = answer(command, raw, "configured reference run", timeout=30)
+        require(first.get("counts", {}).get("passed") == 2, "the reference did not record two verdicts")
+        rel = asked["ledger"]
+        entries = ledger_entries(root, rel)
+        require(entries is not None and [entry["kind"] for entry in entries] == ["evidence", "evidence"],
+                "the reference ledger does not hold two evidence entries")
+        require((root / (rel + ".lock") / "guard").is_file(), "the reference did not use the configured writer")
+        interrupt_held_writer(writer, root, rel)
+        second = answer(command, raw, "reference reuse", timeout=30)
+        require(second.get("counts", {}).get("reused") == 2, "the reference did not reuse both verdicts")
+        require(ledger_entries(root, rel) == entries, "reference reuse changed the ledger")
+
+
 def main() -> int:
-    if sys.argv[1:2] != ["--"] or not sys.argv[2:]:
-        print(__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--ledger-writer", default=os.environ.get("DODONA_LEDGER_WRITER"))
+    parser.add_argument("--reference", action="store_true")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command:
+        parser.error("give the run command after --")
+    if args.ledger_writer is None or not Path(args.ledger_writer).is_file():
+        print("UNFINISHED the configured ledger writer does not exist")
         return 2
+    writer = str(Path(args.ledger_writer).resolve())
     spec = json.loads(CASES.read_text(encoding="utf-8"))
     case = next(item for item in spec["cases"] if item["name"] == "both obligations checked and recorded")
+    fixture = command, case, spec["site"]
+    if args.reference:
+        cases = {"reference writes and reuses evidence through the configured writer": partial(probe_reference, *fixture, writer)}
+    else:
+        cases = {label: partial(probe, *fixture, lost_ack=lost_ack, writer=writer) for label, lost_ack in RESTART_CASES.items()}
+        cases["abrupt writer death preserves and unlocks saved handles"] = partial(probe, *fixture, lost_ack=False,
+                                                                                   writer=writer, interrupt=True)
+        cases["recoverable session must configure its writer"] = partial(probe_writer_required, *fixture)
     rejected = []
-    for label, lost_ack in RESTART_CASES.items():
+    for label, run in cases.items():
         try:
-            probe(sys.argv[2:], case, spec["site"], lost_ack=lost_ack)
+            run()
         except Mismatch as error:
             print(f"MISMATCH {label}: {error}")
             rejected.append(label)
-        except (OSError, ValueError, Unfinished) as error:
+        except (OSError, ValueError, TimeoutError, subprocess.TimeoutExpired, Unfinished) as error:
             print(f"UNFINISHED {label}: {error}")
             return 2
         else:
             print(f"match    {label}")
-    print(json.dumps({"cases": 2, "matched": 2 - len(rejected), "all_matched": not rejected, "rejected": rejected, "unfinished": 0}))
+    print(json.dumps({"cases": len(cases), "matched": len(cases) - len(rejected), "all_matched": not rejected, "rejected": rejected, "unfinished": 0}))
     return 1 if rejected else 0
 
 

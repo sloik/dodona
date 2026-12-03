@@ -2275,6 +2275,7 @@ mod run_input {
         pub(super) ledger: String,
         pub(super) executor: Vec<String>,
         pub(super) output_reader: Option<Vec<String>>,
+        pub(super) ledger_writer: Option<Vec<String>>,
         pub(super) transcript: Option<String>,
         pub(super) batch_wait_floor: Duration,
         pub(super) check_retries: usize,
@@ -2335,6 +2336,13 @@ mod run_input {
                 _ => return bad("output_reader must be a non-empty list of strings, none holding a NUL"),
             },
         };
+        let ledger_writer = match v.opt("ledger_writer") {
+            None => None,
+            Some(given) => match strings(Some(given)) {
+                Some(c) if !c.is_empty() && !c.iter().any(|a| a.contains('\0')) => Some(c),
+                _ => return bad("ledger_writer must be a non-empty list of strings, none holding a NUL"),
+            },
+        };
         let batch_wait_floor = match v.opt("batch_wait_floor_ms") {
             None => Duration::ZERO,
             Some(Value::Number(n)) if (1..=MAX_DEADLINE_MS).contains(n) => Duration::from_millis(*n as u64),
@@ -2357,6 +2365,9 @@ mod run_input {
             Some(Value::String(mode)) if mode == "session" && submission_executor.is_some() => true,
             Some(_) => return bad("executor_transport must be session and requires submission_executor"),
         };
+        if resumable_executor && ledger_writer.is_none() {
+            return bad("executor_transport session requires ledger_writer");
+        }
         let transcript = match v.opt("transcript") {
             None => None,
             Some(Value::String(t)) if relative(t) => Some(t.clone()),
@@ -2428,6 +2439,7 @@ mod run_input {
             ledger,
             executor,
             output_reader,
+            ledger_writer,
             transcript,
             batch_wait_floor,
             check_retries,
@@ -3186,7 +3198,7 @@ mod run_input {
             return stop("ledger-not-written", format!("{}: no longer a ledger this run may write", run.ledger));
         }
         let records = bodies.into_iter().map(|body| ("submission", body)).collect::<Vec<_>>();
-        record(root, &run.ledger, owner, &records, LEDGER_WAIT)?;
+        record(root, &run.ledger, owner, &records, LEDGER_WAIT, writer_for(run))?;
         Ok(())
     }
 
@@ -3289,6 +3301,7 @@ mod run_input {
         owner: &str,
         bodies: &[(&str, Value)],
         wait: Duration,
+        writer: Option<crate::ledger::RecoverableWriter<'_>>,
     ) -> Step<Vec<String>> {
         if bodies.is_empty() {
             return Ok(Vec::new());
@@ -3298,7 +3311,12 @@ mod run_input {
             return stop("ledger-not-written", format!("{ledger}: a path that is not UTF-8"));
         };
         let permitted = || still_permitted(root, ledger, owner);
-        crate::ledger::append_kinds_if(text, bodies.iter().map(|(kind, body)| (*kind, body)), wait, &permitted).or_else(|e| {
+        let entries = bodies.iter().map(|(kind, body)| (*kind, body));
+        let result = match writer {
+            Some(writer) => crate::ledger::append_recoverable_if(writer, entries, wait, &permitted),
+            None => crate::ledger::append_kinds_if(text, entries, wait, &permitted),
+        };
+        result.or_else(|e| {
             let why = match e {
                 crate::ledger::NotWritten::Unconfirmed(d) => {
                     format!("{d}; the ledger may hold part of this run's entries")
@@ -3307,6 +3325,17 @@ mod run_input {
             };
             stop("ledger-not-written", format!("{ledger}: {why}"))
         })
+    }
+
+    fn writer_for(run: &RunInput) -> Option<crate::ledger::RecoverableWriter<'_>> {
+        run.ledger_writer
+            .as_deref()
+            .map(|command| crate::ledger::RecoverableWriter {
+                root: &run.status.root,
+                ledger: &run.ledger,
+                command,
+                deadline: Duration::from_millis(run.status.deadline_ms),
+            })
     }
 
     // Steps 11 to 14 together.
@@ -3424,7 +3453,7 @@ mod run_input {
                 format!("{}: no longer a ledger this run may write", run.ledger),
             );
         }
-        record(root, &run.ledger, &input.owner_ledger, &bodies, LEDGER_WAIT)?;
+        record(root, &run.ledger, &input.owner_ledger, &bodies, LEDGER_WAIT, writer_for(run))?;
         Ok(finished)
     }
 
@@ -3676,7 +3705,7 @@ mod run_input {
             assert_eq!(verdict_of(&finished[0]), "error");
             // With nothing to record, nothing is touched: not even the ledger's folder.
             let root = scratch("nothing");
-            assert_eq!(record(&root, "l/run.ledger", OWNER, &[], Duration::from_millis(10)).ok(), Some(vec![]));
+            assert_eq!(record(&root, "l/run.ledger", OWNER, &[], Duration::from_millis(10), None).ok(), Some(vec![]));
             assert!(!root.join("l").exists());
             let _ = fs::remove_dir_all(&root);
         }
@@ -3687,7 +3716,7 @@ mod run_input {
             let mut now = files(&[("a.txt", Some(A)), ("b.txt", Some(B))]);
             let bodies = records(&mut finished, &checks, "linux/x86_64", "w", &mut now);
             let root = scratch("two");
-            let ids = match record(&root, "l/run.ledger", OWNER, &bodies, Duration::from_millis(100)) {
+            let ids = match record(&root, "l/run.ledger", OWNER, &bodies, Duration::from_millis(100), None) {
                 Ok(ids) => ids,
                 Err(s) => panic!("{} {}", s.reason, s.detail),
             };
@@ -3717,7 +3746,7 @@ mod run_input {
             bytes.extend_from_slice(b"dodona1 99 abc {\"previ");
             fs::write(&ledger, &bytes).unwrap();
             assert!(matches!(read_back(&ledger).get("torn"), Value::Bool(true)));
-            record(&root, "run.ledger", OWNER, &[("unsupported", v(r#"{"n":2}"#)), ("evidence", v(r#"{"n":3}"#))], Duration::ZERO).ok().unwrap();
+            record(&root, "run.ledger", OWNER, &[("unsupported", v(r#"{"n":2}"#)), ("evidence", v(r#"{"n":3}"#))], Duration::ZERO, None).ok().unwrap();
             let read = read_back(&ledger);
             let entries = read.get("entries").array();
             assert!(matches!(read.get("torn"), Value::Bool(false)));
@@ -3733,7 +3762,7 @@ mod run_input {
             let root = scratch("corrupt");
             let ledger = root.join("run.ledger");
             fs::write(&ledger, b"garbage\n").unwrap();
-            let got = record(&root, "run.ledger", OWNER, &[("evidence", v("{}"))], Duration::ZERO);
+            let got = record(&root, "run.ledger", OWNER, &[("evidence", v("{}"))], Duration::ZERO, None);
             assert_eq!(got.err().map(|s| s.reason), Some("ledger-not-written"));
             assert_eq!(fs::read(&ledger).unwrap(), b"garbage\n");
             assert!(!root.join("run.ledger.lock").exists());
@@ -3750,7 +3779,7 @@ mod run_input {
             let lock = root.join("run.ledger.lock");
             fs::write(&lock, b"").unwrap();
             let begun = Instant::now();
-            let got = record(&root, "run.ledger", OWNER, &[("evidence", v("{}"))], Duration::from_millis(50));
+            let got = record(&root, "run.ledger", OWNER, &[("evidence", v("{}"))], Duration::from_millis(50), None);
             assert_eq!(got.err().map(|s| s.reason), Some("ledger-not-written"));
             assert!(begun.elapsed() >= Duration::from_millis(50));
             // Nothing written, and the other holder's lock still there.
@@ -3859,7 +3888,7 @@ mod run_input {
             assert_eq!(fs::read(&ledger).unwrap(), before);
             assert!(!Path::new(&lock).exists());
             // Through `record`: a run's ledger that is the owner's by name is refused under the lock.
-            let got = record(&root, "run.ledger", "Run.Ledger", &[("evidence", v("{}"))], Duration::ZERO);
+            let got = record(&root, "run.ledger", "Run.Ledger", &[("evidence", v("{}"))], Duration::ZERO, None);
             assert_eq!(got.err().map(|s| s.reason), Some("ledger-not-written"));
             assert_eq!(fs::read(&ledger).unwrap(), before);
             let _ = fs::remove_dir_all(&root);
@@ -3888,7 +3917,7 @@ mod run_input {
             // A step that is plainly not there: nothing is there.
             assert!(still_permitted(&root, "new/deeper/run.ledger", OWNER));
             // Through `record`, a folder at the ledger's path is not written.
-            let got = record(&root, "l/dir.ledger", OWNER, &[("evidence", v("{}"))], Duration::ZERO);
+            let got = record(&root, "l/dir.ledger", OWNER, &[("evidence", v("{}"))], Duration::ZERO, None);
             assert_eq!(got.err().map(|s| s.reason), Some("ledger-not-written"));
             assert!(!root.join("l/dir.ledger.lock").exists());
             let _ = fs::remove_dir_all(&root);

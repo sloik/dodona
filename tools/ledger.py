@@ -23,10 +23,14 @@ class Corrupt(Exception):
 
 
 def read(path: pathlib.Path) -> dict:
-    path = pathlib.Path(path)
-    if not path.exists():
-        return {"entries": [], "torn": False}
-    data = path.read_bytes()
+    try:
+        data = pathlib.Path(path).read_bytes()
+    except FileNotFoundError:
+        data = b""
+    return read_bytes(data)
+
+
+def read_bytes(data: bytes) -> dict:
     complete, _, rest = data.rpartition(b"\n")
     torn = rest != b""
     if not complete and not data.endswith(b"\n"):

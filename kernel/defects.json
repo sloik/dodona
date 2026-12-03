@@ -2352,6 +2352,13 @@
       "find": "if session.manifest.text(\"x-run-submit-store\") != Some(self.identity)",
       "replace": "if false",
       "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "session can start without the recoverable ledger writer",
+      "file": "src/project_status.rs",
+      "find": "        if resumable_executor && ledger_writer.is_none() {",
+      "replace": "        if false && resumable_executor && ledger_writer.is_none() {",
+      "witness": "native-executor-recovery-judge: recoverable session must configure its writer"
     }
   ]
 }

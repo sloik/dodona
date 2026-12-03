@@ -8,7 +8,7 @@ It does what the kit can judge: obligation and intent status, the planner, assur
 
 Native evidence records the submitted key and canonical digest of each accepted run report in order. It includes the measured capture digest when a report names one. Retained ledgers without these receipts remain readable.
 
-A batch run with `submission_executor` flushes each batch's keyed preparations before starting its executor. A failed append withholds that batch. With `executor_transport: "session"`, the host records each acknowledgment before polling. It resumes a saved handle and permits a fresh key after confirmed loss of the exact old handle. The native probe catches continued polling of a confirmed lost handle.
+A batch run with `submission_executor` flushes each batch's keyed preparations before starting its executor. A failed append withholds that batch. With `executor_transport: "session"`, the run requires a configured `ledger_writer` command and records each acknowledgment before polling. It resumes a saved handle and permits a fresh key after confirmed loss of the exact old handle. The native probe catches continued polling of a confirmed lost handle.
 
 Project runs save valid unsupported reasons with the same input-identity check and ledger append used for evidence. The report keeps the obligation unknown and exposes the stable reason code. On later runs a matching key is skipped and reported in `known_unsupported`; an edit that changes the key allows the check to run. The project-run judge also catches a native plant that turns an executor error into a durable unsupported reason.
 

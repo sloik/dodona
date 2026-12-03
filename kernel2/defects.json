@@ -2655,6 +2655,13 @@
       "find": "if (manifest['x-run-submit-store'] !== asked.submission_executor)",
       "replace": "if (false)",
       "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "session can start without the recoverable ledger writer",
+      "file": "project-run.js",
+      "find": "  if (asked.executor_transport === 'session' && asked.ledger_writer === undefined) {",
+      "replace": "  if (false && asked.executor_transport === 'session' && asked.ledger_writer === undefined) {",
+      "witness": "native-executor-recovery: recoverable session must configure its writer"
     }
   ]
 }

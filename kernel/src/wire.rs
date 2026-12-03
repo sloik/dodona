@@ -213,7 +213,6 @@ impl Peer {
     /// Send one message, written whole no later than `until`. A provider that
     /// cannot be written to has gone away.
     pub fn send(&mut self, v: &Value, until: Instant) -> Result<(), &'static str> {
-        let w = self.writer.as_mut().ok_or("closed")?;
         let mut text = json::encode(v).into_bytes();
         if v.opt("body").and_then(|body| body.text("op")) == Some("run.result")
             && text.len() > self.max_line
@@ -221,6 +220,12 @@ impl Peer {
             return Err("too-long");
         }
         text.push(b'\n');
+        self.send_bytes(text, until)
+    }
+
+    /// Write one fully framed request payload using the same timed writer.
+    pub(crate) fn send_bytes(&mut self, text: Vec<u8>, until: Instant) -> Result<(), &'static str> {
+        let w = self.writer.as_mut().ok_or("closed")?;
         w.tx.send(text).map_err(|_| "closed")?;
         w.behind += 1;
         while w.behind > 0 {
@@ -235,6 +240,11 @@ impl Peer {
         }
         Ok(())
     }
+    /// Deliver EOF after the reported writes, without ending the reader.
+    pub(crate) fn close_input(&mut self) {
+        self.writer = None;
+    }
+
     /// The next event, or None at `until`.
     fn event(&mut self, until: Instant) -> Option<Event> {
         if self.closed {
