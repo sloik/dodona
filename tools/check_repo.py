@@ -735,6 +735,132 @@ def gap_runner_versions_agree() -> None:
                         + "): change them all together, as an update to one is easy to miss")
 
 
+def platform_vector_problems(jobs: dict) -> list[str]:
+    """Both vector families require a completed result from each native kernel and platform."""
+    platforms = (
+        ("checks", (("macos", "full", "macos-"), ("linux", "full", "ubuntu-"))),
+        ("windows_kernel", (("windows", "kernel", "windows-"),)),
+    )
+    kernels = {"Rust": "rust", "JavaScript": "javascript"}
+    vectors = {"encoding": ("canonical", "run_vectors.py"), "path": ("path", "run_path_vectors.py")}
+    unfiltered = (None, "success()", "${{ success() }}")
+    found = []
+    for job_id, systems in platforms:
+        job = jobs.get(job_id, {})
+        matrix = job.get("strategy", {}).get("matrix", {})
+        for system, part, prefix in systems:
+            rows = [row for row in matrix.get("include", [])
+                    if (row.get("system"), row.get("part")) == (system, part)
+                    and row.get("os", "").startswith(prefix)]
+            if len(rows) != 1 or matrix.get("exclude"):
+                found.append(f"{job_id}: vectors need the {system} runner in the {part} partition")
+        if (job.get("runs-on") != "${{ matrix.os }}" or job.get("if") not in unfiltered
+                or job.get("continue-on-error") not in (None, False) or job.get("needs")):
+            found.append(f"{job_id}: the vector job must run on its matrix runners and require success")
+        job_steps = job.get("steps", [])
+        seeds = [step for step in job_steps if step.get("id") == "build_seed"]
+        if (len(seeds) != 1
+                or seeds[0].get("run") != "${{ matrix.python }} .github/site/vector_kernel.py out/vector-evidence/rust-build.json"
+                or seeds[0].get("if") not in unfiltered
+                or seeds[0].get("continue-on-error") not in (None, False)):
+            found.append(f"{job_id}: require the recorded Rust vector build")
+        for kernel, engine in kernels.items():
+            for family, (suite, judge) in vectors.items():
+                run = (f"${{{{ matrix.python }}}} .github/site/vector_receipts.py "
+                       f"{engine} {suite} tools/{judge} out/vector-evidence/{engine}-{suite}.log")
+                steps = [step for step in job_steps if step.get("run") == run]
+                if (len(steps) != 1 or steps[0].get("if") != "${{ matrix.part != 'project' }}"
+                        or steps[0].get("continue-on-error") not in (None, False)):
+                    found.append(f"{job_id}: {kernel} {family} vectors must require success in the vector partition")
+        uploads = [step for step in job_steps if step.get("with", {}).get("name") == "vector-evidence-${{ matrix.system }}"]
+        if (len(uploads) != 1 or uploads[0].get("if") != "${{ matrix.part != 'project' }}"
+                or not uploads[0].get("uses", "").startswith("actions/upload-artifact@")
+                or uploads[0].get("continue-on-error") not in (None, False)
+                or uploads[0]["with"].get("path") != "out/vector-evidence"
+                or uploads[0]["with"].get("if-no-files-found") != "error"):
+            found.append(f"{job_id}: retain the completed vector receipts for the measured platform")
+
+    count = jobs.get("vector-evidence", {})
+    steps = count.get("steps", [])
+    gates = "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+    if (count.get("needs") != "checks" or count.get("if") != gates
+            or count.get("continue-on-error") not in (None, False)):
+        found.append("vector-evidence: require the Linux and macOS matrix and count PR and protected push results")
+    downloads = [step for step in steps if step.get("uses", "").startswith("actions/download-artifact@")]
+    expected_downloads = {f"vector-evidence-{platform}":
+                          f"${{{{ runner.temp }}}}/vector-inputs/vector-evidence-{platform}"
+                          for platform in ("linux", "macos")}
+    if (len(downloads) != 2 or any(step.get("if") not in unfiltered for step in downloads)
+            or {step.get("with", {}).get("name"): step.get("with", {}).get("path") for step in downloads}
+            != expected_downloads):
+        found.append("vector-evidence: download the two exact hard-criterion producer archives")
+    required_commands = {
+        "python3 .github/site/test_vector_evidence.py": ("python3 .github/site/test_vector_evidence.py",),
+        ".github/site/vector_status.py": (
+            'V="$RUNNER_TEMP/venv-vectors"',
+            'python3 -m venv "$V"',
+            '"$V/bin/python" -m pip install --quiet jsonschema==4.26.0',
+            '"$V/bin/python" .github/site/vector_status.py --artifacts "$RUNNER_TEMP/vector-inputs" '
+            '--kernel kernel/target/release/dodona-kernel --output out/vector-status',
+        ),
+    }
+    for command, lines in required_commands.items():
+        matching = [step for step in steps if tuple(step.get("run", "").splitlines()) == lines]
+        if (len(matching) != 1 or matching[0].get("if") not in unfiltered
+                or matching[0].get("continue-on-error") not in (None, False)):
+            found.append(f"vector-evidence: require {command}")
+    uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
+    expected_name = "${{ github.event_name == 'push' && 'counted-platform-vector-evidence' || 'platform-vector-evidence-preview' }}"
+    if (len(uploads) != 1 or uploads[0].get("if") not in unfiltered
+            or uploads[0].get("continue-on-error") not in (None, False)
+            or uploads[0].get("with", {}).get("name") != expected_name
+            or uploads[0]["with"].get("path") != "out/vector-status"
+            or uploads[0]["with"].get("if-no-files-found") != "error"):
+        found.append("vector-evidence: retain the native count and distinguish preview from delivery")
+    return found
+
+
+def gap_native_vectors_run_on_every_platform() -> None:
+    """A green qualification needs the required vector executions on each platform."""
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    jobs = workflow_jobs(pinned_workflow_reader()().load(workflow))
+    errors = platform_vector_problems(jobs)
+    problems.extend(f"checks.yml: {error}" for error in errors)
+    if errors:
+        return
+    windows = jobs["windows_kernel"]
+    removed = {key: value for key, value in jobs.items() if key != "windows_kernel"}
+    if not any("windows runner" in error for error in platform_vector_problems(removed)):
+        problems.append("the vector coverage check missed the removed Windows kernel job")
+    unbound = [step | {"run": "cargo build --release"} if step.get("id") == "build_seed" else step
+               for step in windows["steps"]]
+    if not any("recorded Rust vector build" in error
+               for error in platform_vector_problems(dict(jobs, windows_kernel=dict(windows, steps=unbound)))):
+        problems.append("the vector coverage check missed an unrecorded Rust build")
+    for change in ({"if": "matrix.os == 'ubuntu-26.04'"}, {"continue-on-error": True}):
+        steps = [step | change if "out/vector-evidence/javascript-canonical.log" in step.get("run", "") else step
+                 for step in windows["steps"]]
+        changed = dict(jobs, windows_kernel=dict(windows, steps=steps))
+        if not any("windows_kernel: JavaScript encoding vectors" in error for error in platform_vector_problems(changed)):
+            problems.append(f"the vector coverage check missed a skippable or optional Windows step: {change}")
+    count = jobs["vector-evidence"]
+    for token, expected in (("vector-evidence-linux", "download the two exact"),
+                            (".github/site/vector_status.py", "require .github/site/vector_status.py"),
+                            ("counted-platform-vector-evidence", "distinguish preview from delivery")):
+        steps = [step for step in count["steps"] if token not in json.dumps(step)]
+        changed = dict(jobs, **{"vector-evidence": dict(count, steps=steps)})
+        if not any(expected in problem for problem in platform_vector_problems(changed)):
+            problems.append(f"the vector coverage check missed the removed evidence step {token}")
+    tests = "python3 .github/site/test_vector_evidence.py"
+    fake = [step | {"run": f"echo {tests}"} if step.get("run") == tests else step for step in count["steps"]]
+    optional = [step | {"continue-on-error": True} if step.get("uses", "").startswith("actions/upload-artifact@")
+                else step for step in count["steps"]]
+    for steps, finding in ((fake, "require " + tests), (optional, "distinguish preview from delivery")):
+        changed = dict(jobs, **{"vector-evidence": dict(count, steps=steps)})
+        if not any(finding in problem for problem in platform_vector_problems(changed)):
+            problems.append(f"the vector coverage check missed a non-enforcing evidence step: {finding}")
+
+
 def gap_reuse_is_decided_by_a_kernel_and_checked() -> None:
     """Every run used to start from nothing. Reuse must come from the kept ledger through a kernel, and a run must still fail when a check has no passing result."""
     workflow = (ROOT / ".github" / "workflows" / "models.yml").read_text(encoding="utf-8")
@@ -3156,7 +3282,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_an_unfinished_job_proves_nothing, gap_tool_tree_digest_matches_its_vectors,
               gap_tool_tree_refuses_an_incomplete_listing, gap_every_tool_compiles,
               gap_checkout_requires_paid_reachability, gap_checkout_evidence_is_available,
-              gap_an_intent_reads_one_way_only, gap_runner_versions_agree,
+              gap_an_intent_reads_one_way_only, gap_runner_versions_agree, gap_native_vectors_run_on_every_platform,
               gap_reuse_is_decided_by_a_kernel_and_checked, gap_run_refuses_ambiguous_write_paths,
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,

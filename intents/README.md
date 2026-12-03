@@ -48,3 +48,21 @@ The conformance index now names witnesses for 82 of 82 modelled defects. Five li
 [JavaScript aggregate](https://github.com/sloik/dodona/actions/runs/46619997109/job/142573228783)
 
 The dedicated evidence report reads the checkout's intent definitions and policy. Criterion 1 links a named catch in each native kernel to every modeled defect. Criterion 3 checks the complete source-bound mutation receipts, including their caught fractions. Criterion 2 checks every named provider outcome and the declared skips from all three platforms. The complete self-status report still needs to read these checks.
+
+## Platform vector evidence for intent 0004
+
+At main `526267c`, the Rust and JavaScript kernels each matched all 25
+canonical encoding vectors and 71 path vectors, with zero unfinished cases
+on every platform. The four vector steps ran in the macOS and Linux full jobs
+and in the separate Windows kernel job. This Windows result precedes intent
+delivery.
+[macOS](https://github.com/sloik/dodona/actions/runs/47040792729/job/144028324738) ·
+[Linux](https://github.com/sloik/dodona/actions/runs/47040792729/job/144028324670) ·
+[Windows kernel](https://github.com/sloik/dodona/actions/runs/47040792729/job/144028324630)
+
+The native platform evidence project runs two sampled checks. It reads both
+committed vector catalogues and verifies the four source-bound receipts from
+each of Linux and macOS. The pull request count is a preview. The protected
+push retains the native run and status, ledger, trace and captured checks.
+The Windows gate remains deferred until a separate observation following
+delivery.

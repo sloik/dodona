@@ -83,7 +83,7 @@ jobs:
         run: ${{ matrix.python }} tools/check_intents_provider.py
       - name: Build the seed kernel
         id: build_seed
-        run: cargo build --release --locked --manifest-path kernel/Cargo.toml
+        run: ${{ matrix.python }} .github/site/vector_kernel.py out/vector-evidence/rust-build.json
       - name: Check native filesystem helpers
         run: cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader
       - name: Judge the reference status command with the project cases (decision 0034)
@@ -97,10 +97,10 @@ jobs:
         run: ${{ matrix.python }} tools/run_kit.py -- kernel/target/release/dodona-kernel scenario
       - name: Judge the kernel with the encoding vectors
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_vectors.py -- kernel/target/release/dodona-kernel canonical
+        run: ${{ matrix.python }} .github/site/vector_receipts.py rust canonical tools/run_vectors.py out/vector-evidence/rust-canonical.log
       - name: Judge the kernel with the path vectors
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_path_vectors.py -- kernel/target/release/dodona-kernel path path-set
+        run: ${{ matrix.python }} .github/site/vector_receipts.py rust path tools/run_path_vectors.py out/vector-evidence/rust-path.log
       - name: Judge the kernel with the core-key vectors
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_key_vectors.py -- kernel/target/release/dodona-kernel key
@@ -141,10 +141,10 @@ jobs:
         run: ${{ matrix.python }} tools/run_kit.py -- node kernel2/dodona-kernel2.js scenario
       - name: Judge the second kernel with the encoding vectors
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_vectors.py -- node kernel2/dodona-kernel2.js canonical
+        run: ${{ matrix.python }} .github/site/vector_receipts.py javascript canonical tools/run_vectors.py out/vector-evidence/javascript-canonical.log
       - name: Judge the second kernel with the path vectors
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_path_vectors.py -- node kernel2/dodona-kernel2.js path path-set
+        run: ${{ matrix.python }} .github/site/vector_receipts.py javascript path tools/run_path_vectors.py out/vector-evidence/javascript-path.log
       - name: Judge the second kernel with the core-key vectors
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/run_key_vectors.py -- node kernel2/dodona-kernel2.js key
@@ -237,6 +237,13 @@ jobs:
         with:
           name: provider-evidence-${{ matrix.system }}
           path: out/provider-evidence
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ matrix.part != 'project' }}
+        with:
+          name: vector-evidence-${{ matrix.system }}
+          path: out/vector-evidence
           if-no-files-found: error
           overwrite: true
       - name: Record completion of the Windows component
@@ -490,5 +497,48 @@ jobs:
         with:
           name: ${{ github.event_name == 'push' && 'counted-mutation-evidence' || 'conformance-evidence-preview' }}
           path: out/mutation-status
+          if-no-files-found: error
+          overwrite: true
+
+
+  vector-evidence:
+    name: Count platform vector evidence
+    needs: checks
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
+          package-manager-cache: false
+      - name: Check the exact Node fixture runtime
+        run: test "$(node --version)" = "v$DODONA_NODE_FIXTURE_VERSION"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vector-evidence-linux
+          path: ${{ runner.temp }}/vector-inputs/vector-evidence-linux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vector-evidence-macos
+          path: ${{ runner.temp }}/vector-inputs/vector-evidence-macos
+      - name: Refuse incomplete or misrouted vector evidence
+        run: python3 .github/site/test_vector_evidence.py
+      - name: Build the native kernel for the vector evidence project
+        run: cargo build --release --locked --manifest-path kernel/Cargo.toml
+      - name: Count the two hard vector criteria with both kernels
+        shell: bash
+        run: |
+          V="$RUNNER_TEMP/venv-vectors"
+          python3 -m venv "$V"
+          "$V/bin/python" -m pip install --quiet jsonschema==4.26.0
+          "$V/bin/python" .github/site/vector_status.py --artifacts "$RUNNER_TEMP/vector-inputs" --kernel kernel/target/release/dodona-kernel --output out/vector-status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ github.event_name == 'push' && 'counted-platform-vector-evidence' || 'platform-vector-evidence-preview' }}
+          path: out/vector-status
           if-no-files-found: error
           overwrite: true
