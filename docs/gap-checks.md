@@ -353,3 +353,9 @@ native pass.
 `gap_provider_guide_evidence_is_counted` refuses a count or upload that may fail
 without failing the job. The pull request and protected push retain distinct
 artifacts.
+
+The intent headline fixtures require a later self-graded grant to lead an earlier helper grant. They check the value of the verified-independence flag before and after the required acts reach `apart`. Both pre-change kernels rejected the two scenarios. The named status mutations exercise missing grant ordering and a verified-independence claim with weaker acts. The text report control inserts a newline in a ticket and a terminal control character in an actor label. The report must display both as escaped text on one line.
+
+`gap_native_amendment_doubt_is_exercised` keeps a status fixture whose baseline passes but whose project verdict is unknown because the provider reports an unresolved authored amendment. It also checks the run fixture that retains the same doubt after rereading the ledger and the registered plant in each kernel. Both pre-change kernels reported a project pass in both fixtures.
+
+The Rust anchor check also catches missing fields in planted `Intents` results. A hosted mutant could find its replacement anchor and still fail to compile after `unread_amendments` was added. The duplicate-intent, duplicate-criterion and cycle plants now call the ordinary intent reader with no bindings, so the resulting snapshot continues to have the native shape. The JavaScript cycle plant uses the same approach.

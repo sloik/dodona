@@ -217,7 +217,7 @@ a kernel grades.
 ```
 
 Native project status counts grant acts from the ledger. Applying authored
-amendment deltas in native project status remains pending.
+amendment deltas in native project status remains pending. A nonempty amendment list adds project doubt and preserves the original baseline in the report.
 
 ## Example: definition.index
 

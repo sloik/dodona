@@ -3,7 +3,7 @@
   "name": "exceptions_are_in_the_headline",
   "claim": "C32",
   "covers": [],
-  "why": "Every exception asked for and agreed is in the report: counted if its owner granted it at or above the floor, and shown apart if not. One that was refused is not an exception. In these scenarios an exception changes no gate; it is only never hidden.",
+  "why": "Every agreed amendment record stays visible. Self-graded records precede other grades. A grant counts only if it meets the existing owner and separation rules. Refused records stay out.",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
@@ -160,7 +160,8 @@
           "i1": {
             "exceptions": {
               "counted": 0,
-              "below_floor": 0
+              "below_floor": 0,
+              "records": []
             }
           }
         }
@@ -171,7 +172,7 @@
         "append": {
           "kind": "act",
           "body": {
-            "ticket": "t-1",
+            "ticket": "grant-2",
             "kind": "grant-amendment",
             "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
             "lineage": {
@@ -208,7 +209,16 @@
           "i1": {
             "exceptions": {
               "counted": 1,
-              "below_floor": 0
+              "below_floor": 0,
+              "records": [
+                {
+                  "ticket": "grant-2",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "owner-1",
+                  "separation": "helper",
+                  "counted": true
+                }
+              ]
             }
           }
         }
@@ -219,7 +229,7 @@
         "append": {
           "kind": "act",
           "body": {
-            "ticket": "t-1",
+            "ticket": "grant-3",
             "kind": "grant-amendment",
             "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
             "lineage": {
@@ -256,7 +266,23 @@
           "i1": {
             "exceptions": {
               "counted": 1,
-              "below_floor": 1
+              "below_floor": 1,
+              "records": [
+                {
+                  "ticket": "grant-3",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "worker-1",
+                  "separation": "self",
+                  "counted": false
+                },
+                {
+                  "ticket": "grant-2",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "owner-1",
+                  "separation": "helper",
+                  "counted": true
+                }
+              ]
             }
           }
         }
@@ -267,7 +293,7 @@
         "append": {
           "kind": "act",
           "body": {
-            "ticket": "t-1",
+            "ticket": "grant-4",
             "kind": "grant-amendment",
             "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
             "lineage": {
@@ -304,7 +330,30 @@
           "i1": {
             "exceptions": {
               "counted": 1,
-              "below_floor": 2
+              "below_floor": 2,
+              "records": [
+                {
+                  "ticket": "grant-3",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "worker-1",
+                  "separation": "self",
+                  "counted": false
+                },
+                {
+                  "ticket": "grant-2",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "owner-1",
+                  "separation": "helper",
+                  "counted": true
+                },
+                {
+                  "ticket": "grant-4",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "someone-else",
+                  "separation": "helper",
+                  "counted": false
+                }
+              ]
             }
           }
         }
@@ -352,7 +401,30 @@
           "i1": {
             "exceptions": {
               "counted": 1,
-              "below_floor": 2
+              "below_floor": 2,
+              "records": [
+                {
+                  "ticket": "grant-3",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "worker-1",
+                  "separation": "self",
+                  "counted": false
+                },
+                {
+                  "ticket": "grant-2",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "owner-1",
+                  "separation": "helper",
+                  "counted": true
+                },
+                {
+                  "ticket": "grant-4",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "someone-else",
+                  "separation": "helper",
+                  "counted": false
+                }
+              ]
             }
           }
         }
@@ -363,7 +435,7 @@
         "append": {
           "kind": "act",
           "body": {
-            "ticket": "t-1",
+            "ticket": "grant-6",
             "kind": "grant-amendment",
             "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
             "lineage": {
@@ -400,7 +472,37 @@
           "i1": {
             "exceptions": {
               "counted": 2,
-              "below_floor": 2
+              "below_floor": 2,
+              "records": [
+                {
+                  "ticket": "grant-3",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "worker-1",
+                  "separation": "self",
+                  "counted": false
+                },
+                {
+                  "ticket": "grant-2",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "owner-1",
+                  "separation": "helper",
+                  "counted": true
+                },
+                {
+                  "ticket": "grant-4",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "someone-else",
+                  "separation": "helper",
+                  "counted": false
+                },
+                {
+                  "ticket": "grant-6",
+                  "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+                  "actor": "owner-1",
+                  "separation": "helper",
+                  "counted": true
+                }
+              ]
             }
           }
         }

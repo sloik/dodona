@@ -1987,6 +1987,15 @@ def check_planted_defect_anchors(directory: str) -> None:
         source = sources[file]
         if source is None or defect["find"] not in source:
             problems.append(f"{directory}/defects.json: {defect['name']!r}: anchor absent from {directory}/{file}")
+        if source is not None and directory == "kernel" and file == "src/project_status.rs":
+            snapshot = defect["replace"].partition("Ok(Intents {")[2].partition("}")[0]
+            if snapshot:
+                declaration = source.partition("struct Intents {")[2].partition("\n}")[0]
+                fields = set(re.findall(r"(?m)^    (\w+):", declaration))
+                included = set(re.findall(r"\b(\w+)\s*(?=[:,]|$)", snapshot.strip()))
+                missing = sorted(fields - included)
+                if missing:
+                    problems.append(f"{directory}/defects.json: {defect['name']!r}: planted Intents result misses {', '.join(missing)}")
 
 
 
@@ -2589,6 +2598,25 @@ def gap_tree_depth_plants_are_registered() -> None:
         registered = {defect.get("model_case") for defect in manifest["defects"]}
         for name in sorted(plants - registered):
             problems.append(f"{path}: no kernel plant for {name}")
+
+
+def gap_native_amendment_doubt_is_exercised() -> None:
+    """An intent provider could supply a gate change that the native project pass silently ignored."""
+    cases = json.loads((ROOT / "conformance" / "project" / "cases.json").read_text(encoding="utf-8"))["cases"]
+    name = "an unjudged authored amendment prevents a native project pass"
+    case = next((case for case in cases if case["name"] == name), {})
+    expected = case.get("expect", {})
+    if (expected.get("status", {}).get("project"), expected.get("project_status"), expected.get("project_doubts")) != (
+            "passed", "unknown", ["an authored amendment has no native status judgement"]):
+        problems.append("project conformance must show a passing baseline but an unknown verdict for an unread amendment")
+    run_cases = json.loads((ROOT / "conformance" / "project" / "run-cases.json").read_text(encoding="utf-8"))["cases"]
+    run = next((case for case in run_cases if case["name"] == "run keeps the authored amendment doubt after replacing the ledger view"), {})
+    if run.get("expect", {}).get("project_status") != "unknown":
+        problems.append("project run conformance must keep the authored amendment doubt through the final ledger reread")
+    for directory in ("kernel", "kernel2"):
+        plants = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+        if not any(plant["name"] == "status: an authored amendment is silently ignored" for plant in plants):
+            problems.append(f"{directory} has no planted defect for an unread amendment")
 
 
 def gap_planner_keeps_artifact_and_depth_cases() -> None:
@@ -3465,6 +3493,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,
               gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
+              gap_native_amendment_doubt_is_exercised,
               gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
@@ -3791,6 +3820,44 @@ class KitAdequacyTests(unittest.TestCase):
     def planted(self, *results):
         with patch.object(kit_adequacy.subprocess, "run", side_effect=[self.result(0), *results]):
             return kit_adequacy.passes_kit(ROOT / "kernel", "src/main.rs")
+
+    def test_intent_headline_scenarios_show_order_and_independence(self):
+        directory = ROOT / "conformance" / "kernel" / "status"
+
+        def expected_intents(name):
+            case = json.loads((directory / f"{name}.json").read_text(encoding="utf-8"))
+            return [step["expect"]["intents"]["i1"] for step in case["steps"]]
+
+        grants = expected_intents("exceptions_are_in_the_headline")
+        orders = [
+            [record["separation"] for record in item["exceptions"].get("records", [])]
+            for item in grants
+        ]
+        self.assertIn(["self", "helper"], orders)
+        independence = expected_intents("vouched_for_acts_are_counted_as_separate")
+        values = [item["separation"].get("independence_verified") for item in independence]
+        self.assertTrue(any(value is False for value in values))
+        self.assertTrue(values[-1] is True)
+
+        import status
+        case = {
+            "project": {"status": "unknown"}, "obligations": {},
+            "intents": {"i1": {
+                "status": "draft", "gates": {"hard": 1, "soft": 0, "deferred": 0, "deferred_open": 0},
+                "score": {"met": 0, "of": 1}, "shown": {"level": "none", "criterion": "c1"},
+                "exceptions": grants[2]["exceptions"], "separation": independence[0]["separation"],
+            }},
+        }
+        rendered = status.render(case, False, 3, "fixture policy")
+        self.assertIn("independence: unverified", rendered)
+        self.assertLess(rendered.index("grant grant-3"), rendered.index("grant grant-2"))
+        self.assertIn("self · recorded only", rendered)
+        self.assertIn("helper · counts", rendered)
+        record = case["intents"]["i1"]["exceptions"]["records"][0]
+        record.update(ticket="note\nsecond line", actor="Viśla\x1b")
+        escaped = status.render(case, False, 3, "fixture policy")
+        self.assertIn(r"grant note\nsecond line · actor: Viśla\x1b · separation: self", escaped)
+        self.assertEqual(len(escaped.splitlines()), len(rendered.splitlines()))
 
     def test_crashed_scenario_judge_ends_unfinished(self):
         traceback = "Traceback (most recent call last):\n"

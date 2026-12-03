@@ -560,6 +560,22 @@
       "replace": "true || "
     },
     {
+      "name": "status: a self-graded grant follows an earlier grant",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "    records.sort_by_key(|(separation, _)| *separation != 0);\n",
+      "replace": "",
+      "witness": "status/exceptions_are_in_the_headline"
+    },
+    {
+      "name": "status: independence is verified without apart acts",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "(\"independence_verified\", Value::Bool(weakest >= 2))",
+      "replace": "(\"independence_verified\", Value::Bool(true))",
+      "witness": "status/vouched_for_acts_are_counted_as_separate"
+    },
+    {
       "name": "missing acts omitted",
       "model_case": null,
       "file": "src/status.rs",
@@ -740,15 +756,15 @@
       "name": "status: an exception granted by someone who is not the owner is counted",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "if by_owner && level(r, policy, intent) >= floor {",
-      "replace": "if { let _ = by_owner; true } && level(r, policy, intent) >= floor {"
+      "find": "let counts = by_owner && separation >= floor;",
+      "replace": "let counts = { let _ = by_owner; true } && separation >= floor;"
     },
     {
       "name": "status: an exception below the floor is counted",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "if by_owner && level(r, policy, intent) >= floor {",
-      "replace": "if by_owner && { let _ = (level(r, policy, intent), floor); true } {"
+      "find": "let counts = by_owner && separation >= floor;",
+      "replace": "let counts = by_owner && { let _ = floor; true };"
     },
     {
       "name": "status: exceptions below the floor are left out of the report",
@@ -1984,7 +2000,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        return stop(\"duplicate-intent\", names[k].to_owned());\n",
-      "replace": "        return Ok(Intents { judged: Vec::new(), unread });\n",
+      "replace": "        return intents(input, &[], claims, listed);\n",
       "witness": "status-judge: an intent twice"
     },
     {
@@ -1999,7 +2015,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                return stop(\"intent-cycle\", (*name).to_owned());\n",
-      "replace": "                return Ok(Intents { judged: Vec::new(), unread });\n",
+      "replace": "                return intents(input, &[], claims, listed);\n",
       "witness": "status-judge: intents in a cycle"
     },
     {
@@ -2007,7 +2023,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            return stop(\"duplicate-criterion\", i.get(\"name\").str().to_owned());\n",
-      "replace": "            return Ok(Intents { judged: Vec::new(), unread });\n",
+      "replace": "            return intents(input, &[], claims, listed);\n",
       "witness": "status-judge: a criterion id twice"
     },
     {
@@ -2390,6 +2406,14 @@
       "find": "        if resumable_executor && ledger_writer.is_none() {",
       "replace": "        if false && resumable_executor && ledger_writer.is_none() {",
       "witness": "native-executor-recovery-judge: recoverable session must configure its writer"
+    },
+    {
+      "name": "status: an authored amendment is silently ignored",
+      "witness": "status-judge: an unjudged authored amendment prevents a native project pass",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        unread_amendments |= !amendments.is_empty();",
+      "replace": "        unread_amendments &= !amendments.is_empty();"
     }
   ]
 }

@@ -43,6 +43,7 @@ const DOUBTS = {
   children: 'a required intent has an undefined descendant',
   unchecked: 'obligations the provider could not make into checks',
   unread: "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable",
+  amendments: 'an authored amendment has no native status judgement',
   torn: 'a ledger ends in an entry cut short',
   absent: 'a ledger the site names does not exist',
 };
@@ -558,16 +559,19 @@ function intentHasShape(it) {
 
 async function intentsOf(root, site, bindings, listed, claims, record = null) {
   const answers = [];
+  let unreadAmendments = false;
   for (const binding of bindings.filter((b) => b.capabilities.includes('intent.index')).sort(byName)) {
     const { body } = await ask(root, site, binding, 'intent.index', { binding: binding.name, files: claims.get(binding.name), obligations: listed }, null, record);
     const items = own(body, 'intents');
     const rejected = Object.hasOwn(body, 'rejected') ? body.rejected : [];
-    if (!Array.isArray(items) || !Array.isArray(rejected) || !rejected.every((entry) => isString(own(entry, 'path')) && entry.path !== '')
+    const amendments = Object.hasOwn(body, 'amendments') ? body.amendments : [];
+    if (!Array.isArray(items) || !Array.isArray(amendments) || !Array.isArray(rejected) || !rejected.every((entry) => isString(own(entry, 'path')) && entry.path !== '')
       || !items.every(intentHasShape)) {
       throw new Stop('bad-answer', `binding ${binding.name}: the answer does not have the shape the contract gives`);
     }
     if (rejected.length > 0) throw new Stop('intent-unreadable', rejected.map((entry) => entry.path).join(', '));
     answers.push(...items);
+    unreadAmendments ||= amendments.length > 0;
   }
   const unread = answers.some((it) => it.criteria.some((criterion) => Object.hasOwn(criterion, 'limit_days') || Object.hasOwn(criterion, 'not_applicable')
     || criterion.links.some((link) => Object.hasOwn(link, 'varying'))));
@@ -611,7 +615,7 @@ async function intentsOf(root, site, bindings, listed, claims, record = null) {
       seen.add(here);
     }
   }
-  return { intents, parent, unread };
+  return { intents, parent, unread, unreadAmendments };
 }
 
 // Step 8. Ledgers.
@@ -817,7 +821,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   }
   // Steps 5 to 7.
   const obligations = await obligationsOf(root, site, digests, bindings, claims, kept, record);
-  const { intents, parent, unread } = await intentsOf(root, site, bindings, obligations.listed, claims, record);
+  const { intents, parent, unread, unreadAmendments } = await intentsOf(root, site, bindings, obligations.listed, claims, record);
   // Step 8.
   const read = entriesOf(root, asked.owner_ledger, asked.ledgers);
   // Step 9.
@@ -840,7 +844,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     steps: [...read.entries.map((entry) => ({ do: { append: { kind: entry.kind, body: entry.body } } })), NOTHING],
   };
   const report = ownReport(judged);
-  return { judged, report, policy, obligations, intents, parent, unread, read, notServed };
+  return { judged, report, policy, obligations, intents, parent, unread, unreadAmendments, read, notServed };
 }
 
 function requiredTreeHasUndefinedChild(required, intents) {
@@ -857,12 +861,13 @@ function requiredTreeHasUndefinedChild(required, intents) {
 }
 
 // The output, from a snapshot: doubts, coverage (step 11) and the status as stated.
-function reportOf(asked, { judged, report, policy, obligations, intents, parent, unread, read, notServed }) {
+function reportOf(asked, { judged, report, policy, obligations, intents, parent, unread, unreadAmendments, read, notServed }) {
   const doubts = [];
   if (asked.policy.not_applied.length > 0) doubts.push(DOUBTS.policy);
   if (requiredTreeHasUndefinedChild(policy.required, intents)) doubts.push(DOUBTS.children);
   if (obligations.unchecked.length > 0) doubts.push(DOUBTS.unchecked);
   if (unread) doubts.push(DOUBTS.unread);
+  if (unreadAmendments) doubts.push(DOUBTS.amendments);
   if (read.note.torn) doubts.push(DOUBTS.torn);
   if (read.absent.length > 0) doubts.push(DOUBTS.absent);
   const status = report.project.status;

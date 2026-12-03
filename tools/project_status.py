@@ -24,7 +24,6 @@ import host  # noqa: E402
 import ledger  # noqa: E402
 
 SERVED = ("obligation.enumerate", "intent.index")
-UNREAD_CRITERIA = False  # set in step 7: a criterion declares what no status rule reads yet
 ENUMERATED: dict = {}  # step 5: each obligation's binding, as enumerated, and the files of F, for a run command
 TRANSCRIPT: list = []  # every message sent to and read from a provider, in order, for a run command that keeps one
 KEEP_OPEN: dict | None = None  # a run command sets this: step 5's sessions of bindings that check are kept open
@@ -319,8 +318,9 @@ def intent_shape(it) -> bool:
             for c in it["criteria"])
 
 
-def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: list, claims: dict) -> dict:
+def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: list, claims: dict) -> tuple[dict, bool, bool]:
     answers = []
+    unread_amendments = False
     for binding in sorted((b for b in bindings if "intent.index" in b["capabilities"]), key=lambda b: sort_key(b["name"])):
         sess = session(root, site, binding)
         try:
@@ -328,15 +328,16 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
         finally:
             sess.close()
         items, rejected = body.get("intents"), body.get("rejected", [])
-        if not isinstance(items, list) or not isinstance(rejected, list) \
+        amendments = body.get("amendments", [])
+        if not isinstance(items, list) or not isinstance(rejected, list) or not isinstance(amendments, list) \
                 or not all(isinstance(r, dict) and isinstance(r.get("path"), str) and r["path"] != "" for r in rejected) \
                 or not all(intent_shape(it) for it in items):
             raise Stop("bad-answer", f"binding {binding['name']}: the answer does not have the shape the contract gives")
         if rejected:
             raise Stop("intent-unreadable", ", ".join(r["path"] for r in rejected))
         answers += items
-    global UNREAD_CRITERIA
-    UNREAD_CRITERIA = any("limit_days" in c or "not_applicable" in c or any("varying" in link for link in c["links"])
+        unread_amendments |= bool(amendments)
+    unread_criteria = any("limit_days" in c or "not_applicable" in c or any("varying" in link for link in c["links"])
                           for it in answers for c in it["criteria"])
     known = {(o["binding"], o["name"]) for o in listed}
     for it in answers:
@@ -370,7 +371,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
             if here in seen:
                 raise Stop("intent-cycle", name)
             seen.add(here)
-    return intents
+    return intents, unread_criteria, unread_amendments
 
 
 # Step 8. Ledgers.
@@ -512,7 +513,7 @@ def required_tree_has_undefined_child(required: list, intents: dict) -> bool:
     return False
 
 
-def doubts(out: dict, absent: list) -> list[str]:
+def doubts(out: dict, unread_criteria: bool, unread_amendments: bool) -> list[str]:
     """What keeps the report's passed or nothing-required from being the project's: each could hide a failure."""
     found = []
     if out["policy_not_applied"]:
@@ -521,13 +522,18 @@ def doubts(out: dict, absent: list) -> list[str]:
         found.append("a required intent has an undefined descendant")
     if out["not_checkable"]:
         found.append("obligations the provider could not make into checks")
-    if UNREAD_CRITERIA:
+    if unread_criteria:
         found.append("criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable")
-    if out["ledger"]["torn"]:
-        found.append("a ledger ends in an entry cut short")
-    if absent:
-        found.append("a ledger the site names does not exist")
+    if unread_amendments:
+        found.append("an authored amendment has no native status judgement")
     return found
+
+
+def ledger_doubts(note: dict, absent: list) -> list[str]:
+    return [reason for present, reason in (
+        (note["torn"], "a ledger ends in an entry cut short"),
+        (absent, "a ledger the site names does not exist"),
+    ) if present]
 
 
 def headline(status: str, doubt: list) -> str:
@@ -536,7 +542,7 @@ def headline(status: str, doubt: list) -> str:
     return "unknown" if doubt and status in ("passed", "nothing-required") else status
 
 
-def run(asked) -> dict:
+def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     check_input(asked)
     root = pathlib.Path(asked["root"])
     site = asked["site"]
@@ -566,7 +572,7 @@ def run(asked) -> dict:
                         raise Stop("overlapping-bindings", f"{f['path']} is claimed by {owners[f['path']]} and {b['name']} for {capability}")
                     owners[f["path"]] = b["name"]
     obligations, listed, unchecked = obligations_of(root, site, bindings, claims)
-    intents = intents_of(root, site, bindings, listed, claims)
+    intents, unread_criteria, unread_amendments = intents_of(root, site, bindings, listed, claims)
     entries, ledger_note, absent = entries_of(root, asked)
     policy = policy_of(asked["policy"])
     judged = {"kind": "status", "name": "this-project",
@@ -576,7 +582,9 @@ def run(asked) -> dict:
     out = {"judged": judged, "coverage": coverage(intents, policy["min_hard_gates"]), "policy_source": asked["policy_source"],
            "ledger": ledger_note, "not_served": not_served, "not_checkable": unchecked,
            "policy_not_applied": asked["policy"]["not_applied"]}
-    out["project_doubts"] = doubts(out, absent)
+    out["project_doubts"] = doubts(out, unread_criteria, unread_amendments)
+    if include_ledger_doubts:
+        out["project_doubts"].extend(ledger_doubts(ledger_note, absent))
     return out
 
 

@@ -538,21 +538,33 @@ def status() -> None:
               (evidence("ob-a", A2, level="made-up"), shown("asserted", "c1"))],
              intents={"i1": dict(intent, criteria={"c1": {"gate": "soft", "checked_by": ["ob-a"]}, "c2": {"gate": "hard", "checked_by": ["ob-b"]}})})
 
-    def grant(actor="owner-1", result="agreed"):
-        return {"append": {"kind": "act", "body": act(kind="grant-amendment", target=ident("loosen c1"), result=result,
+    def grant(actor="owner-1", result="agreed", ticket="t-1"):
+        return {"append": {"kind": "act", "body": act(ticket=ticket, kind="grant-amendment", target=ident("loosen c1"), result=result,
                                                        lineage={"intent": "i1", "criterion": "c1", "kind": "grant-amendment"},
                                                        actor={"id": actor, "session": "s-" + actor}, worker={"id": "worker-1", "session": "s-100"},
                                                        known_bad=None, given=[{"role": "criteria", "content": ident("criteria")}])}}
 
-    def exceptions(counted, below):
-        return {"intents": {"i1": {"exceptions": {"counted": counted, "below_floor": below}}}}
-    scenario("exceptions_are_in_the_headline", "C32", "Every exception asked for and agreed is in the report: counted if its owner granted it at or above the floor, and shown apart if not. One that was refused is not an exception. In these scenarios an exception changes no gate; it is only never hidden.",
-             [(act_c, exceptions(0, 0)),
-              (grant(), exceptions(1, 0)),
-              (grant(actor="worker-1"), exceptions(1, 1)),
-              (grant(actor="someone-else"), exceptions(1, 2)),
-              (grant(result="refused"), exceptions(1, 2)),
-              (grant(), exceptions(2, 2))],
+    def exceptions(counted, below, records=None):
+        expected = {"counted": counted, "below_floor": below}
+        if records is not None:
+            expected["records"] = records
+        return {"intents": {"i1": {"exceptions": expected}}}
+
+    def grant_label(ticket, actor, separation, counted):
+        return {"ticket": ticket, "target": ident("loosen c1"), "actor": actor,
+                "separation": separation, "counted": counted}
+
+    first_grant = grant_label("grant-2", "owner-1", "helper", True)
+    self_grant = grant_label("grant-3", "worker-1", "self", False)
+    outside_grant = grant_label("grant-4", "someone-else", "helper", False)
+    last_grant = grant_label("grant-6", "owner-1", "helper", True)
+    scenario("exceptions_are_in_the_headline", "C32", "Every agreed amendment record stays visible. Self-graded records precede other grades. A grant counts only if it meets the existing owner and separation rules. Refused records stay out.",
+             [(act_c, exceptions(0, 0, [])),
+              (grant(ticket="grant-2"), exceptions(1, 0, [first_grant])),
+              (grant(actor="worker-1", ticket="grant-3"), exceptions(1, 1, [self_grant, first_grant])),
+              (grant(actor="someone-else", ticket="grant-4"), exceptions(1, 2, [self_grant, first_grant, outside_grant])),
+              (grant(result="refused"), exceptions(1, 2, [self_grant, first_grant, outside_grant])),
+              (grant(ticket="grant-6"), exceptions(2, 2, [self_grant, first_grant, outside_grant, last_grant]))],
              pol=dict(policy, floors=dict(policy["floors"], **{"grant-amendment": "helper"})))
     scenario("an_exception_below_the_floor_does_not_count", "C33", "With the floor at apart and nothing vouching for the grant, the owner's own exception is below the floor.",
              [(grant(), exceptions(0, 1))],
@@ -570,12 +582,15 @@ def status() -> None:
     match = act(kind="match-check", target=link("i1", "c1", "ob-a"), lineage={"intent": "i1", "criterion": "c1", "kind": "match-check"},
                 worker={"id": "worker-1", "session": "s-100", "make": {"vendor": "vendor-a", "family": "family-x"}})
     scenario("vouched_for_acts_are_counted_as_separate", "C36", "The count of separate acts rises only for acts a named harness vouches for. A claim alone is helper, and an act for some other link is not this link's act.",
-             [(act_c, {"intents": {"i1": {"separation": sep1}}}),
-              ({"append": {"kind": "act", "body": match}}, {"intents": {"i1": {"separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 3}}}}),
-              ({"append": {"kind": "act", "body": attest(match)}}, {"intents": {"i1": {"separation": {"weakest": "self", "act": "match-check", "apart_or_better": 1, "of": 3}}}}),
+             [(act_c, {"intents": {"i1": {"separation": dict(sep1, independence_verified=False)}}}),
+              ({"append": {"kind": "act", "body": match}}, {"intents": {"i1": {"separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 3, "independence_verified": False}}}}),
+              ({"append": {"kind": "act", "body": attest(match)}}, {"intents": {"i1": {"separation": {"weakest": "self", "act": "match-check", "apart_or_better": 1, "of": 3, "independence_verified": False}}}}),
               ({"append": {"kind": "act", "body": attest(dict(match, target=link("i1", "c2", "ob-b"), lineage={"intent": "i1", "criterion": "c2", "kind": "match-check"}))}},
-               {"intents": {"i1": {"separation": {"weakest": "helper", "act": "confirm-baseline", "apart_or_better": 2, "of": 3}}}}),
-              ({"append": {"kind": "act", "body": attest(dict(match, target=link("i1", "c9", "ob-z")))}}, {"intents": {"i1": {"separation": {"apart_or_better": 2, "of": 3}}}})])
+               {"intents": {"i1": {"separation": {"weakest": "helper", "act": "confirm-baseline", "apart_or_better": 2, "of": 3, "independence_verified": False}}}}),
+              ({"append": {"kind": "act", "body": attest(dict(match, target=link("i1", "c9", "ob-z")))}}, {"intents": {"i1": {"separation": {"apart_or_better": 2, "of": 3, "independence_verified": False}}}}),
+              ({"append": {"kind": "act", "body": attest(confirm("i1", intent))}},
+               {"intents": {"i1": {"separation": {"weakest": "apart", "act": "confirm-baseline", "apart_or_better": 3, "of": 3,
+                                                   "independence_verified": True}}}})])
 
 
     # ---- added after the second review of the kit (docs/reviews/2026-11-18-newer-scenarios.md).
