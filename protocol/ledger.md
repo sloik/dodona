@@ -54,6 +54,12 @@ The caller supplies `kind` and `body`. A request with no `kind` that is a string
 
 A lock file left behind by a kernel that crashed stays until someone removes it. That is deliberate: a kernel cannot tell a crashed writer from a slow one. [Decision 0047](../decisions/0047-serialise-recoverable-ledger-writes.md) proposes a separate recoverable writer that holds an operating-system lock for the duration of a write.
 
+## Proposed recoverable writer exchange
+
+The configured writer starts in the project root and receives one LF-terminated JSON object with `type: "open"`, the relative `ledger` name and a nonnegative `wait_ms`. After taking the lock it replies with `type: "held"` and the SHA-256 `snapshot` of the exact current ledger bytes, including any torn tail. It reports `type: "busy"` when the wait expires or `type: "refused"` with a reason when the file or lock cannot be used. An absent ledger has the identity of empty bytes.
+
+The host reads and validates the ledger and checks permission and freshness under the held lock. It can close its input to abandon the transaction. To commit, it sends an LF-terminated JSON object with `type: "commit"`, the `snapshot` it read and the number `bytes` of the following UTF-8 ledger lines, then sends those exact bytes and closes input. The writer validates the complete frame and the snapshot before touching the ledger. It takes the retained boundary from the last LF of the old bytes. It replies with `type: "committed"` only after writing and syncing, or `type: "refused"` when it could not establish completion. A failed rollback is reported separately from a confirmed refusal.
+
 ## What the file does not protect
 
 The chain and the checksums show that a ledger has not been damaged or edited in the middle. They do not show who wrote it. Anyone who can write the file can append a well-formed entry. Whether an entry counts depends on its content: an evidence record counts only if its key matches the inputs it states and its writer is one the reader accepts; an act counts above the lowest levels only if a harness the policy names has vouched for it. Those rules are in [the data model](../MODEL.md) and the conformance kit.

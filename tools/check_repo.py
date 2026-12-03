@@ -2718,6 +2718,18 @@ def gap_site_locked_node_has_execution_controls() -> None:
             problems.append(f"site Node lock check missing: {name}")
 
 
+def gap_recoverable_ledger_writer_is_exercised() -> None:
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    jobs = workflow_jobs(pinned_workflow_reader()().load(workflow))
+    steps = [step for step in jobs["checks"]["steps"] if step.get("name") == "Check native filesystem helpers"]
+    command = "cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader"
+    if steps != [{"name": "Check native filesystem helpers", "run": command}]:
+        problems.append("checks.yml: the shared native filesystem tests must run for every platform component")
+    test = ROOT / "kernel/output-reader/tests/ledger_writer.rs"
+    if not test.is_file():
+        problems.append("recoverable ledger writer process fixtures are missing")
+
+
 def gap_site_directory_outputs_are_exercised() -> None:
     """The executor once discarded a directory that the run declared and produced."""
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
@@ -2974,7 +2986,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
-               gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
+               gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,
+               gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,

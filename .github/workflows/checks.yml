@@ -80,7 +80,7 @@ jobs:
       - name: Build the seed kernel
         id: build_seed
         run: cargo build --release --locked --manifest-path kernel/Cargo.toml
-      - name: Check held directory output reads
+      - name: Check native filesystem helpers
         run: cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader
       - name: Judge the reference status command with the project cases (decision 0034)
         if: ${{ matrix.part != 'project' }}
