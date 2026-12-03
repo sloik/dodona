@@ -318,3 +318,32 @@ build controls also reject a substituted Rust executable and a judge in a
 dirty checkout before execution. The workflow control requires the fresh
 recorded build on all three platforms. The native
 count includes the two hard criteria. A fresh Windows observation follows delivery.
+
+`gap_every_provider_message_has_an_example` compares the worked examples in
+the provider guide with the wire schema's envelopes, capability dispatch and
+request and result body choices. A valid but incomplete guide used to pass.
+The controls remove the only executor cancellation request and add a capability
+with neither request nor result schema. The guide reader refuses duplicate
+keys, an unclosed fence and examples hidden inside HTML comments. Both the
+example check and the reference check refuse raw HTML blocks in the guide
+outside code fences, including processing instructions that hide content in
+GitHub's rendered Markdown. The pinned
+validator checks both the envelope and the particular body branch, including
+an added branch with a different enum value and the same required keys. The
+host validates each worked run against its named input files and allowed
+arguments. The controls remove an input and pass an output as an argument.
+
+The [provider reference check](../conformance/project/provider-references.test.js)
+requires the guide’s reference table to point to the configuration guide and
+to the lock and policy schemas. Its controls remove each link and also put
+its Markdown inside an inline code span. Both changes leave the reference
+missing.
+
+The provider wire example evidence check refuses a validation report for
+changed guide bytes and a report without the expected counts. The site
+validates the committed guide and complete schema inventory before either
+hard provider guide criterion can count. A failed validation produces no
+native pass.
+`gap_provider_guide_evidence_is_counted` refuses a count or upload that may fail
+without failing the job. The pull request and protected push retain distinct
+artifacts.

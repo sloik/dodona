@@ -34,6 +34,8 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `project/provider-outcomes.test.js` | One sampled Node check of named provider outcomes and platform skips |
 | `project/vector-catalogues.test.js`, `project/vector-inventory.js` | A sampled check and its shared input reader for the two platform vector catalogues |
 | `project/platform-vectors.test.js` | One sampled check of source-bound Linux and macOS results from both native kernels |
+| `project/provider-wire-examples.test.js` | One sampled check of source-bound schema validation for every provider message form |
+| `project/provider-references.test.js` | One sampled check that the provider guide links to the configuration, lock and policy references |
 | `provider/misbehaving_checker.py` | A checking provider that sends only well-formed messages and breaks one rule a schema cannot express in each of its modes |
 | `provider/check-cases.json` | What a host must do with that checker in each mode |
 | `provider/fake_executor.py` | The executor command the check cases give a host: it records what it was started with and prints the report, or a broken one, that each case asks for |

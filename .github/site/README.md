@@ -77,3 +77,12 @@ and macOS matrix and downloads those two exact archives. Its protected push
 artifact is `counted-platform-vector-evidence`. Its pull request artifact is
 `platform-vector-evidence-preview`. A separate Windows observation follows
 delivery.
+
+The [provider guide evidence job](guide_status.py) stages the committed guide,
+schemas and reference documents. It validates every worked wire message with
+the pinned JSON Schema validator and binds the result to the staged input
+hashes. The Rust kernel records the two sampled checks and both native status
+commands read the result. The pull request preview keeps
+`provider-guide-evidence-preview`. The protected push keeps
+`counted-provider-guide-evidence`. A separate authoring exercise follows
+protected delivery.

@@ -1,6 +1,6 @@
 # Writing a provider
 
-Status: **draft 0.2**, written against the [protocol schemas](../protocol/README.md). No kernel exists yet, so nothing here has been run against one. What can be checked today is that every message you write validates against [messages.schema.json](../protocol/messages.schema.json). Every JSON line in this file does, and was checked that way.
+Status: **draft 0.2**, written against the [protocol schemas](../protocol/README.md). Both native kernels currently enumerate and check obligations and read intents through the project commands. The guide also includes draft exchanges for other capabilities. The repository checks which message forms have examples and validates every example against [messages.schema.json](../protocol/messages.schema.json).
 
 This page is for someone who has never spoken to the authors. If something you need is missing, that is a gap in the documents. Please report it as one.
 
@@ -78,16 +78,16 @@ The provider in this example is imaginary. It is called `example.verifier.widthc
 {"type":"request","id":"2","deadline_ms":60000,"capability":"obligation.check","body":{"op":"start","obligation":{"binding":"widths","name":"width/docs/intro.txt","kind":"check","specified_by":["rules/width.cfg"],"targets":["docs/intro.txt"],"expect":"holds","config":{"max_columns":80}},"inputs":[{"path":"docs/intro.txt","identity":"sha256:34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c"},{"path":"rules/width.cfg","identity":"sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"}],"tools":[{"name":"widthcheck","version":"1.2.0","digest":"sha256:28c66bbc4e7ec2364490efd88fba85548b5779434bb4252643db9371af5d1e12","root":"tools/widthcheck"}],"platform":{"os":"macos","arch":"aarch64"}}}
 ```
 
-**6. Provider to kernel: next, a run description.** The provider does not start the tool. It says exactly what to run: a program that is a file inside the pinned tool tree, an argument list, the input files, the outputs it expects, limits, the platform, and the tool digests it expects. Times are in milliseconds, sizes in bytes.
+**6. Provider to kernel: next, a run description.** The provider does not start the tool. It says exactly what to run: a program that is a file inside the pinned tool tree, an argument list, the input files, the outputs it expects, limits, the platform, and the tool digests it expects. The width checker reads both the input and the rule file and writes to its fixed report path. Times are in milliseconds, sizes in bytes.
 
 ```json
-{"type":"result","id":"2","capability":"obligation.check","body":{"next":{"program":{"tool":"widthcheck","path":"bin/widthcheck"},"args":["--max","80","--report","out/report.txt","docs/intro.txt"],"inputs":[{"path":"docs/intro.txt","identity":"sha256:34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c"}],"outputs":[{"path":"out/report.txt"}],"limits":{"wall_ms":20000,"output_bytes":65536},"platform":{"os":"macos","arch":"aarch64"},"tools":[{"name":"widthcheck","digest":"sha256:28c66bbc4e7ec2364490efd88fba85548b5779434bb4252643db9371af5d1e12"}]}}}
+{"type":"result","id":"2","capability":"obligation.check","body":{"next":{"program":{"tool":"widthcheck","path":"bin/widthcheck"},"args":["--max","80","--rules","rules/width.cfg","docs/intro.txt"],"inputs":[{"path":"docs/intro.txt","identity":"sha256:34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c"},{"path":"rules/width.cfg","identity":"sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"}],"outputs":[{"path":"out/report.txt"}],"limits":{"wall_ms":20000,"output_bytes":65536},"platform":{"os":"macos","arch":"aarch64"},"tools":[{"name":"widthcheck","digest":"sha256:28c66bbc4e7ec2364490efd88fba85548b5779434bb4252643db9371af5d1e12"}]}}}
 ```
 
 **7. The kernel and the executor.** This part is between the kernel and the executor provider, not you. It is shown so you know what the report you get back contains. The kernel records the submission, then submits the run under a key:
 
 ```json
-{"type":"request","id":"e1","deadline_ms":10000,"capability":"run.submit","body":{"op":"submit","key":"sha256:e67d23e7820c49a8051dac2831f38290f5e72f66c8db5079eeb60d82f14894c0","run":{"program":{"tool":"widthcheck","path":"bin/widthcheck"},"args":["--max","80","--report","out/report.txt","docs/intro.txt"],"inputs":[{"path":"docs/intro.txt","identity":"sha256:34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c"}],"outputs":[{"path":"out/report.txt"}],"limits":{"wall_ms":20000,"output_bytes":65536},"platform":{"os":"macos","arch":"aarch64"},"tools":[{"name":"widthcheck","digest":"sha256:28c66bbc4e7ec2364490efd88fba85548b5779434bb4252643db9371af5d1e12"}]}}}
+{"type":"request","id":"e1","deadline_ms":10000,"capability":"run.submit","body":{"op":"submit","key":"sha256:e67d23e7820c49a8051dac2831f38290f5e72f66c8db5079eeb60d82f14894c0","run":{"program":{"tool":"widthcheck","path":"bin/widthcheck"},"args":["--max","80","--rules","rules/width.cfg","docs/intro.txt"],"inputs":[{"path":"docs/intro.txt","identity":"sha256:34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c"},{"path":"rules/width.cfg","identity":"sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"}],"outputs":[{"path":"out/report.txt"}],"limits":{"wall_ms":20000,"output_bytes":65536},"platform":{"os":"macos","arch":"aarch64"},"tools":[{"name":"widthcheck","digest":"sha256:28c66bbc4e7ec2364490efd88fba85548b5779434bb4252643db9371af5d1e12"}]}}}
 ```
 
 ```json
@@ -117,6 +117,12 @@ In that branch, the kernel can poll again or ask to cancel the run. This example
 ```json
 {"type":"request","id":"e3","deadline_ms":10000,"capability":"run.submit","body":{"op":"cancel","handle":"run-0001"}}
 {"type":"result","id":"e3","capability":"run.submit","body":{"state":"cancelled","report":{"handle":"run-0001","end":"cancelled","platform":{"os":"macos","arch":"aarch64"},"tools_ran":[{"name":"widthcheck","digest":"sha256:28c66bbc4e7ec2364490efd88fba85548b5779434bb4252643db9371af5d1e12"}],"isolation":"best-effort","captured_output":{"path":"out/captured.log","identity":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},"outputs":[]}}}
+```
+
+If the executor confirms that a previously acknowledged run was lost, its poll reply names the same handle. The kernel records that loss before preparing a new attempt. An outage or an unknown handle does not confirm loss. See [decision 0043](../decisions/0043-recover-submissions-by-key-and-handle.md).
+
+```json
+{"type":"result","id":"e2","capability":"run.submit","body":{"state":"lost","handle":"run-0001"}}
 ```
 
 The walkthrough continues with the `finished` answer above.
@@ -158,6 +164,44 @@ These apply to `obligation.check`, `artifact.build` and `conformance.check`.
 - **An obligation that expects a violation** (`expect` is `violated`, a planted defect) is `passed` when your check finds the violation it names.
 - **Builds** answer `final` with `outputs`: each output file by relative path and identity, and whether the build is `deterministic`. A build's kind is `build`.
 - **Conformance checks** also receive a `mapping`, the files that connect the specification to the implementation. The `class` in your `strength` is the method you used, such as trace replay.
+
+## Example: intent.index
+
+The kernel sends the claimed intent files and the obligations already enumerated
+by the project's bindings. The example uses the Markdown intent provider and
+the `widths` binding above. Save the following file as the intent named in the
+request. The displayed bytes end with a line feed.
+
+```text
+---
+id: "0001"
+title: The introduction stays readable
+owner: documentation reviewer
+worker: documentation writer
+parent: ""
+touches:
+  - docs/intro.txt
+criteria: [{"id":"1","words":"No line exceeds 80 columns","gate":"hard","checks":["width/docs/intro.txt"]}]
+---
+
+# The introduction stays readable
+
+<!-- criteria: written by tools/intents.py from the front matter; do not edit -->
+| # | Criterion | Gate | Checked by | Observed after delivery |
+|---|---|---|---|---|
+| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |
+<!-- end of criteria -->
+```
+
+The provider returns the original text, the owner and worker, and the criterion
+linked to the exact obligation. Empty amendment and rejection lists mean there
+are no amendments or unreadable files in this exchange. The kernel computes the
+baseline identity and derives status from recorded acts and results.
+
+```json
+{"type":"request","id":"1","deadline_ms":30000,"capability":"intent.index","body":{"binding":"intents","files":[{"path":"intents/0001-intro.md","identity":"sha256:611296b209c65ef130aae2e646816e72487018d633982eec7ce54c8e6bc38e5e"}],"obligations":[{"binding":"widths","name":"width/docs/intro.txt"}]}}
+{"type":"result","id":"1","capability":"intent.index","body":{"intents":[{"name":"0001","file":"intents/0001-intro.md","statement":"The introduction stays readable","text":"---\nid: \"0001\"\ntitle: The introduction stays readable\nowner: documentation reviewer\nworker: documentation writer\nparent: \"\"\ntouches:\n  - docs/intro.txt\ncriteria: [{\"id\":\"1\",\"words\":\"No line exceeds 80 columns\",\"gate\":\"hard\",\"checks\":[\"width/docs/intro.txt\"]}]\n---\n\n# The introduction stays readable\n\n<!-- criteria: written by tools/intents.py from the front matter; do not edit -->\n| # | Criterion | Gate | Checked by | Observed after delivery |\n|---|---|---|---|---|\n| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |\n<!-- end of criteria -->\n","owner":{"id":"documentation reviewer"},"criteria":[{"id":"1","statement":"No line exceeds 80 columns","gate":"hard","links":[{"binding":"widths","obligation":"width/docs/intro.txt"}]}],"children":[],"touches":["docs/intro.txt"],"worker":{"id":"documentation writer"}}],"amendments":[],"rejected":[]}}
+```
 
 ## Example: definition.index
 
@@ -221,11 +265,11 @@ The same release has no Windows build in this example.
 
 This draft exchange uses the pinned `sheetc` tree above. The fixture's configuration, source and output files contain `format=object`, `area: 12` and `fixture object` respectively, each followed by a line feed.
 
-The kernel starts the build obligation. The builder describes a run that reads the two inputs and declares `out/demo.o`.
+The kernel starts the build obligation. The builder describes a run that reads the two inputs and declares the tool’s fixed output `out/demo.o`.
 
 ```json
 {"type":"request","id":"1","deadline_ms":30000,"capability":"artifact.build","body":{"op":"start","obligation":{"binding":"builds","name":"build/demo","kind":"build","specified_by":["rules/demo.cfg"],"targets":["src/demo.sheet"],"expect":"holds","config":{}},"inputs":[{"path":"rules/demo.cfg","identity":"sha256:58be2095a5f2dd75c3d6e928154de473bfdf982165e8e2eef4e25a0995485452"},{"path":"src/demo.sheet","identity":"sha256:b9a1815f4f1bcba0585246c9f3bc224dd3ef84d3d6efc6a95c27e76ef2112eb5"}],"tools":[{"name":"sheetc","digest":"sha256:31b45b96ab37d93b6eb6e9327768f2e59b1e36bcdc8207a9901bb53593a085a5","version":"1.0.0","root":"tools/sheetc"}],"platform":{"os":"linux","arch":"x86_64"}}}
-{"type":"result","id":"1","capability":"artifact.build","body":{"next":{"program":{"tool":"sheetc","path":"bin/sheetc"},"args":["--rules","rules/demo.cfg","--output","out/demo.o","src/demo.sheet"],"inputs":[{"path":"rules/demo.cfg","identity":"sha256:58be2095a5f2dd75c3d6e928154de473bfdf982165e8e2eef4e25a0995485452"},{"path":"src/demo.sheet","identity":"sha256:b9a1815f4f1bcba0585246c9f3bc224dd3ef84d3d6efc6a95c27e76ef2112eb5"}],"outputs":[{"path":"out/demo.o"}],"limits":{"wall_ms":20000,"output_bytes":65536},"platform":{"os":"linux","arch":"x86_64"},"tools":[{"name":"sheetc","digest":"sha256:31b45b96ab37d93b6eb6e9327768f2e59b1e36bcdc8207a9901bb53593a085a5"}]}}}
+{"type":"result","id":"1","capability":"artifact.build","body":{"next":{"program":{"tool":"sheetc","path":"bin/sheetc"},"args":["--rules","rules/demo.cfg","src/demo.sheet"],"inputs":[{"path":"rules/demo.cfg","identity":"sha256:58be2095a5f2dd75c3d6e928154de473bfdf982165e8e2eef4e25a0995485452"},{"path":"src/demo.sheet","identity":"sha256:b9a1815f4f1bcba0585246c9f3bc224dd3ef84d3d6efc6a95c27e76ef2112eb5"}],"outputs":[{"path":"out/demo.o"}],"limits":{"wall_ms":20000,"output_bytes":65536},"platform":{"os":"linux","arch":"x86_64"},"tools":[{"name":"sheetc","digest":"sha256:31b45b96ab37d93b6eb6e9327768f2e59b1e36bcdc8207a9901bb53593a085a5"}]}}}
 ```
 
 The kernel returns the executor's report under the original check ID. The builder returns a successful build with the output identity and its determinism declaration. The captured log is empty.
@@ -241,11 +285,11 @@ This draft exchange replays one `activate` transition from an initial value of `
 
 ### Mapping files
 
-The specification says `activate: enabled := true` and the implementation says `activate: power := true`. The mapping file says `enabled -> power`. Each file ends with a line feed. The kernel sends the specification and implementation in `inputs` and the mapping file in `mapping`. The checker includes all three in the run's inputs.
+The specification says `activate: enabled := true` and the implementation says `activate: power := true`. The mapping file says `enabled -> power`. Each file ends with a line feed. The kernel sends the specification and implementation in `inputs` and the mapping file in `mapping`. The checker includes all three in the run's inputs. The tool writes to its fixed report path.
 
 ```json
 {"type":"request","id":"1","deadline_ms":30000,"capability":"conformance.check","body":{"op":"start","obligation":{"binding":"replay","name":"power/activate","kind":"conformance","specified_by":["spec/power.spec"],"targets":["src/power.impl"],"expect":"holds","config":{"event":"activate","initial":false}},"inputs":[{"path":"spec/power.spec","identity":"sha256:f74cadc42cd18f983b9ddb34f7cc5ecada36c60b47cd9367da9b302c06099d64"},{"path":"src/power.impl","identity":"sha256:7aa21f553c6fd2b84b6fd4599f4ab11180340c53c4a68e29637c300592558450"}],"tools":[{"name":"replaycheck","version":"1.0.0","root":"tools/replaycheck","digest":"sha256:25ad79c15d863f065b8b1a5e6c6f99098500fb478fa9417cea976c1d4aee5a03"}],"platform":{"os":"linux","arch":"x86_64"},"mapping":[{"path":"map/power.map","identity":"sha256:8eb30fddebbc4fcd923028af8b181d71044e665af5b93d8fc3b8b70c7762ad89"}]}}
-{"type":"result","id":"1","capability":"conformance.check","body":{"next":{"program":{"tool":"replaycheck","path":"bin/replaycheck"},"args":["--event","activate","--initial","false","--spec","spec/power.spec","--impl","src/power.impl","--map","map/power.map","--report","out/replay.txt"],"inputs":[{"path":"map/power.map","identity":"sha256:8eb30fddebbc4fcd923028af8b181d71044e665af5b93d8fc3b8b70c7762ad89"},{"path":"spec/power.spec","identity":"sha256:f74cadc42cd18f983b9ddb34f7cc5ecada36c60b47cd9367da9b302c06099d64"},{"path":"src/power.impl","identity":"sha256:7aa21f553c6fd2b84b6fd4599f4ab11180340c53c4a68e29637c300592558450"}],"outputs":[{"path":"out/replay.txt"}],"limits":{"wall_ms":20000,"output_bytes":65536},"platform":{"os":"linux","arch":"x86_64"},"tools":[{"name":"replaycheck","digest":"sha256:25ad79c15d863f065b8b1a5e6c6f99098500fb478fa9417cea976c1d4aee5a03"}]}}}
+{"type":"result","id":"1","capability":"conformance.check","body":{"next":{"program":{"tool":"replaycheck","path":"bin/replaycheck"},"args":["--event","activate","--initial","false","--spec","spec/power.spec","--impl","src/power.impl","--map","map/power.map"],"inputs":[{"path":"map/power.map","identity":"sha256:8eb30fddebbc4fcd923028af8b181d71044e665af5b93d8fc3b8b70c7762ad89"},{"path":"spec/power.spec","identity":"sha256:f74cadc42cd18f983b9ddb34f7cc5ecada36c60b47cd9367da9b302c06099d64"},{"path":"src/power.impl","identity":"sha256:7aa21f553c6fd2b84b6fd4599f4ab11180340c53c4a68e29637c300592558450"}],"outputs":[{"path":"out/replay.txt"}],"limits":{"wall_ms":20000,"output_bytes":65536},"platform":{"os":"linux","arch":"x86_64"},"tools":[{"name":"replaycheck","digest":"sha256:25ad79c15d863f065b8b1a5e6c6f99098500fb478fa9417cea976c1d4aee5a03"}]}}}
 ```
 
 ### Evidence from the replay
@@ -272,8 +316,10 @@ The kernel sends that report in `run.result`, where `check` names the original s
 | How a project is configured to use you | [configuration.md](configuration.md) |
 | What the project requires to pass | [policy.schema.json](../protocol/policy.schema.json) and the [policy configuration](configuration.md#policy) |
 
-## What is not yet written
+## Testing an implementation
 
-- The canonical encoding and the path check, with test vectors. Until they exist, write paths conservatively: ASCII letters, digits, `-`, `_` and `.` inside names, and `/` between segments.
-- A conformance kit that perturbs your environment to look for inputs you did not declare.
-- Any kernel to run you against. Until one exists, validate your lines against the schemas yourself.
+Use the [canonical encoding](../protocol/canonical-encoding.md) and
+[path check](../protocol/path-check.md) vectors for identities and paths.
+The [conformance kit](../conformance/README.md) describes the native project
+commands and the cases they exercise. A conformance kit that perturbs a
+provider's environment to find undeclared inputs remains future work.
