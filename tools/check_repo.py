@@ -3824,6 +3824,11 @@ class KitAdequacyTests(unittest.TestCase):
         self.assertLess(rendered.index("grant grant-3"), rendered.index("grant grant-2"))
         self.assertIn("self · recorded only", rendered)
         self.assertIn("helper · counts", rendered)
+        record = case["intents"]["i1"]["exceptions"]["records"][0]
+        record.update(ticket="note\nsecond line", actor="Viśla\x1b")
+        escaped = status.render(case, False, 3, "fixture policy")
+        self.assertIn(r"grant note\nsecond line · actor: Viśla\x1b · separation: self", escaped)
+        self.assertEqual(len(escaped.splitlines()), len(rendered.splitlines()))
 
     def test_crashed_scenario_judge_ends_unfinished(self):
         traceback = "Traceback (most recent call last):\n"

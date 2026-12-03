@@ -67,4 +67,4 @@ push retains the native run and status, ledger, trace and captured checks.
 The Windows gate remains deferred until a separate observation following
 delivery.
 
-The text status report lists self-graded grants first and says which grants count. It shows whether the required confirmation and matching acts verify independence.
+The text status report lists self-graded grants first and says which grants count. The text view escapes control characters in ticket and actor labels. It shows whether the required confirmation and matching acts verify independence.

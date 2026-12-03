@@ -354,4 +354,4 @@ native pass.
 without failing the job. The pull request and protected push retain distinct
 artifacts.
 
-The intent headline fixtures require a later self-graded grant to lead an earlier helper grant. They check the value of the verified-independence flag before and after the required acts reach `apart`. Both pre-change kernels rejected the two scenarios. The named status mutations exercise missing grant ordering and a verified-independence claim with weaker acts.
+The intent headline fixtures require a later self-graded grant to lead an earlier helper grant. They check the value of the verified-independence flag before and after the required acts reach `apart`. Both pre-change kernels rejected the two scenarios. The named status mutations exercise missing grant ordering and a verified-independence claim with weaker acts. The text report control inserts a newline in a ticket and a terminal control character in an actor label. The report must display both as escaped text on one line.
