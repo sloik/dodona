@@ -2636,8 +2636,16 @@
       "name": "a finished executor reply with extra fields is accepted",
       "model_case": null,
       "file": "resumable-executor.js",
-      "find": "result.state === 'finished' && Object.keys(result).length === 2 && isObject(result.report)",
-      "replace": "result.state === 'finished' && isObject(result.report)",
+      "find": "result.state === 'finished' && Object.keys(result).length === 2 && finishedReport(result.report, handle)",
+      "replace": "result.state === 'finished' && finishedReport(result.report, handle)",
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a finished run report with extra fields is accepted",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "fields(value, ['handle', 'end', 'platform', 'tools_ran', 'isolation', 'captured_output', 'outputs'], ['exit_status'])",
+      "replace": "fields(value, ['handle', 'end', 'platform', 'tools_ran', 'isolation', 'captured_output', 'outputs'], ['exit_status', 'note'])",
       "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
     }
   ]

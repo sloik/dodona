@@ -2,6 +2,7 @@
 // A batch-shaped interface to a provider with durable submit and poll operations.
 
 const { identityOf } = require('./identity');
+const { checkPath } = require('./paths');
 const { Wire, isObject } = require('./wire');
 const processes = require('./processes');
 const { endSession, openHello, recordOn, Stop, MAX_LINE_BYTES, MAX_LOG_BYTES } = require('./project-status');
@@ -56,6 +57,53 @@ async function exchange(wire, deadline, id, body) {
   return reply.body;
 }
 
+function fields(value, required, optional = []) {
+  return isObject(value) && required.every((key) => Object.hasOwn(value, key))
+    && Object.keys(value).every((key) => required.includes(key) || optional.includes(key));
+}
+
+function digest(value) {
+  return typeof value === 'string' && /^sha256:[0-9a-f]{64}(?![\s\S])/.test(value);
+}
+
+function path(value) {
+  return typeof value === 'string' && checkPath(Buffer.from(value)).accepted;
+}
+
+function file(value) {
+  return fields(value, ['path', 'identity'], ['name']) && path(value.path) && digest(value.identity)
+    && (!Object.hasOwn(value, 'name') || (typeof value.name === 'string' && value.name.length > 0 && [...value.name].length <= 512));
+}
+
+function output(value) {
+  if (value?.directory !== true) return file(value);
+  return fields(value, ['directory', 'path', 'stored', 'identity', 'entries'])
+    && path(value.path) && path(value.stored) && digest(value.identity)
+    && Array.isArray(value.entries) && value.entries.every((entry) => {
+      if (entry?.kind === 'file') return fields(entry, ['kind', 'path', 'identity']) && path(entry.path) && digest(entry.identity);
+      return entry?.kind === 'directory' && fields(entry, ['kind', 'path']) && path(entry.path);
+    });
+}
+
+function platform(value) {
+  const arches = ['x86_64', 'aarch64'];
+  return fields(value, ['arch', 'os'], ['libc', 'emulated_on'])
+    && ['linux', 'macos', 'windows'].includes(value.os) && arches.includes(value.arch)
+    && (!Object.hasOwn(value, 'libc') || ['gnu', 'musl'].includes(value.libc))
+    && (!Object.hasOwn(value, 'emulated_on') || (arches.includes(value.emulated_on) && value.emulated_on !== value.arch));
+}
+
+// Keep historical batch reports compatible. Session replies use the current contract.
+function finishedReport(value, handle) {
+  return fields(value, ['handle', 'end', 'platform', 'tools_ran', 'isolation', 'captured_output', 'outputs'], ['exit_status'])
+    && value.handle === handle && ['exited', 'timed-out', 'cancelled', 'limit-exceeded', 'unavailable'].includes(value.end)
+    && (Object.hasOwn(value, 'exit_status') ? Number.isSafeInteger(value.exit_status) : value.end !== 'exited')
+    && ['enforced', 'best-effort', 'none'].includes(value.isolation) && platform(value.platform)
+    && Array.isArray(value.tools_ran) && value.tools_ran.every((tool) => fields(tool, ['name', 'digest'])
+      && typeof tool.name === 'string' && digest(tool.digest))
+    && file(value.captured_output) && Array.isArray(value.outputs) && value.outputs.every(output);
+}
+
 async function executeResumable(asked, batch, journal, record) {
   const child = processes.start(asked.executor, asked.root);
   if (child.pid === undefined) {
@@ -91,7 +139,7 @@ async function executeResumable(asked, batch, journal, record) {
       if (result !== null && result.state === 'lost' && result.handle === handle && Object.keys(result).length === 2) {
         journal.append({ ...preparation, phase: 'lost', handle });
         report = { end: 'lost' };
-      } else if (result !== null && result.state === 'finished' && Object.keys(result).length === 2 && isObject(result.report) && result.report.handle === handle) {
+      } else if (result !== null && result.state === 'finished' && Object.keys(result).length === 2 && finishedReport(result.report, handle)) {
         report = result.report;
       } else if (result !== null && !(result.state === 'running' && Object.keys(result).length === 1)) {
         throw new Stop('unexpected', 'executor poll did not answer for its handle');

@@ -71,6 +71,9 @@ def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool) -> None
         require(wrong[0]["handle"] == kept[0] and afterward == entries, "a loss on another handle affected the journal")
         malformed, afterward = run("extra-finished-field", "unexpected", ["poll"])
         require(malformed[0]["handle"] == kept[0] and afterward == entries, "a malformed finish changed the journal")
+        for shape in ("extra-field", "no-exit", "isolation", "capture"):
+            malformed, afterward = run(f"malformed-report-{shape}", "unexpected", ["poll"])
+            require(malformed[0]["handle"] == kept[0] and afterward == entries, "a malformed report changed the journal")
         offline, afterward = run("unavailable", "unavailable", ["poll", "poll"])
         require([item["handle"] for item in offline] == kept and afterward == entries, "outage changed the pending journal")
         lost, entries = run("lose", "error", ["poll", "poll"])

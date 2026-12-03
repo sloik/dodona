@@ -2333,8 +2333,16 @@
       "name": "a finished executor reply with extra fields is accepted",
       "model_case": null,
       "file": "src/project_status/resumable_executor.rs",
-      "find": "Some(\"finished\") if answer.object().len() == 2 && answer.get(\"report\")",
-      "replace": "Some(\"finished\") if answer.get(\"report\")",
+      "find": "Some(\"finished\") if answer.object().len() == 2 && answer.opt(\"report\")",
+      "replace": "Some(\"finished\") if answer.opt(\"report\")",
+      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a finished run report with extra fields is accepted",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "fields(v, &[\"handle\", \"end\", \"platform\", \"tools_ran\", \"isolation\", \"captured_output\", \"outputs\"], &[\"exit_status\"])",
+      "replace": "fields(v, &[\"handle\", \"end\", \"platform\", \"tools_ran\", \"isolation\", \"captured_output\", \"outputs\"], &[\"exit_status\", \"note\"])",
       "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
     }
   ]

@@ -95,6 +95,72 @@ fn outcome(end: &str) -> Value {
     json::object(vec![("end", json::string(end))])
 }
 
+fn fields(v: &Value, required: &[&str], optional: &[&str]) -> bool {
+    matches!(v, Value::Object(entries) if required.iter().all(|key| v.opt(key).is_some())
+        && entries.iter().all(|(key, _)| required.contains(&key.as_str()) || optional.contains(&key.as_str())))
+}
+
+fn digest(v: &Value, key: &str) -> bool {
+    v.text(key).and_then(|id| id.strip_prefix("sha256:")).is_some_and(|id| {
+        id.len() == 64 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
+fn path(v: &Value, key: &str) -> bool {
+    v.text(key).is_some_and(|p| crate::path::check(p.as_bytes()).is_none())
+}
+
+fn file(v: &Value) -> bool {
+    fields(v, &["path", "identity"], &["name"]) && path(v, "path") && digest(v, "identity")
+        && (v.opt("name").is_none() || v.text("name").is_some_and(|s| (1..=512).contains(&s.chars().count())))
+}
+
+fn output(v: &Value) -> bool {
+    if !matches!(v.opt("directory"), Some(Value::Bool(true))) {
+        return file(v);
+    }
+    fields(v, &["directory", "path", "stored", "identity", "entries"], &[])
+        && path(v, "path") && path(v, "stored") && digest(v, "identity")
+        && super::list(v.opt("entries")).is_some_and(|entries| entries.iter().all(|entry| {
+            path(entry, "path") && match entry.text("kind") {
+                Some("file") => fields(entry, &["kind", "path", "identity"], &[]) && digest(entry, "identity"),
+                Some("directory") => fields(entry, &["kind", "path"], &[]),
+                _ => false,
+            }
+        }))
+}
+
+fn platform(v: &Value) -> bool {
+    let arch = v.text("arch");
+    fields(v, &["os", "arch"], &["libc", "emulated_on"])
+        && matches!(v.text("os"), Some("linux" | "macos" | "windows"))
+        && matches!(arch, Some("x86_64" | "aarch64"))
+        && (v.opt("libc").is_none() || matches!(v.text("libc"), Some("gnu" | "musl")))
+        && (v.opt("emulated_on").is_none()
+            || matches!(v.text("emulated_on"), Some("x86_64" | "aarch64")) && v.text("emulated_on") != arch)
+}
+
+// Session replies use the current wire contract. The legacy batch report parser
+// still accepts historical reports with omitted fields.
+fn finished_report(v: &Value, handle: &str) -> bool {
+    let end = v.text("end");
+    fields(v, &["handle", "end", "platform", "tools_ran", "isolation", "captured_output", "outputs"], &["exit_status"])
+        && v.text("handle") == Some(handle)
+        && matches!(end, Some("exited" | "timed-out" | "cancelled" | "limit-exceeded" | "unavailable"))
+        && match v.opt("exit_status") {
+            Some(Value::Number(_)) => true,
+            None => end != Some("exited"),
+            _ => false,
+        }
+        && matches!(v.text("isolation"), Some("enforced" | "best-effort" | "none"))
+        && platform(v.get("platform"))
+        && super::list(v.opt("tools_ran")).is_some_and(|tools| tools.iter().all(|tool| {
+            fields(tool, &["name", "digest"], &[]) && tool.text("name").is_some() && digest(tool, "digest")
+        }))
+        && file(v.get("captured_output"))
+        && super::list(v.opt("outputs")).is_some_and(|outputs| outputs.iter().all(output))
+}
+
 pub(super) struct Resumable<'a> {
     pub(super) run: &'a RunInput,
     pub(super) identity: &'a str,
@@ -129,7 +195,9 @@ impl Resumable<'_> {
                 write_submissions(self.run, vec![transition(&preparation, "lost", &handle)])?;
                 Ok(outcome("lost"))
             }
-            Some("finished") if answer.object().len() == 2 && answer.get("report").text("handle") == Some(&handle) => Ok(answer.get("report").clone()),
+            Some("finished") if answer.object().len() == 2 && answer.opt("report").is_some_and(|report| finished_report(report, &handle)) => {
+                Ok(answer.get("report").clone())
+            }
             Some("running") if answer.object().len() == 1 => Ok(outcome("unavailable")),
             _ => stop("unexpected", "executor poll did not answer for its handle"),
         }

@@ -52,7 +52,7 @@ def poll(store: sqlite3.Connection, body: dict, mode: str) -> dict:
     if state == "running":
         if mode == "wrong-loss":
             return {"body": {"state": "lost", "handle": handle + "-wrong"}}
-        if mode != "extra-finished-field":
+        if mode != "extra-finished-field" and not mode.startswith("malformed-report-"):
             return {"body": {"state": state}}
         state = "finished"
     if state == "lost":
@@ -69,6 +69,15 @@ def poll(store: sqlite3.Connection, body: dict, mode: str) -> dict:
     reply = {"state": state, "report": report}
     if mode == "extra-finished-field":
         reply["note"] = "unexpected field"
+
+    if mode == "malformed-report-extra-field":
+        report["note"] = "unexpected field"
+    elif mode == "malformed-report-no-exit":
+        report.pop("exit_status")
+    elif mode == "malformed-report-isolation":
+        report["isolation"] = False
+    elif mode == "malformed-report-capture":
+        report["captured_output"]["note"] = "unexpected field"
     return {"body": reply}
 
 
