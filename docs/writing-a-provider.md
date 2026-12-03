@@ -206,13 +206,14 @@ baseline identity and derives status from recorded acts and results.
 ### An authored amendment
 
 A provider that reports an authored amendment can return this alternative
-response to the same `intent.index` request. The amendment records the prior
-and new gate, reason, grantor and ticket. The ticket names the corresponding
+response to the same `intent.index` request. The returned intent keeps its
+original gate. The amendment records that prior gate and the proposed new
+gate, reason, grantor and ticket. The ticket names the corresponding
 [judgment act](../protocol/act-record.schema.json), which supplies the facts
 a kernel grades.
 
 ```json
-{"type":"result","id":"1","capability":"intent.index","body":{"intents":[{"name":"0001","file":"intents/0001-intro.md","statement":"The introduction stays readable","text":"---\nid: \"0001\"\ntitle: The introduction stays readable\nowner: documentation reviewer\nworker: documentation writer\nparent: \"\"\ntouches:\n  - docs/intro.txt\ncriteria: [{\"id\":\"1\",\"words\":\"No line exceeds 80 columns\",\"gate\":\"hard\",\"checks\":[\"width/docs/intro.txt\"]}]\n---\n\n# The introduction stays readable\n\n<!-- criteria: written by tools/intents.py from the front matter; do not edit -->\n| # | Criterion | Gate | Checked by | Observed after delivery |\n|---|---|---|---|---|\n| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |\n<!-- end of criteria -->\n","owner":{"id":"documentation reviewer"},"criteria":[{"id":"1","statement":"No line exceeds 80 columns","gate":"hard","links":[{"binding":"widths","obligation":"width/docs/intro.txt"}]}],"children":[],"touches":["docs/intro.txt"],"worker":{"id":"documentation writer"}}],"amendments":[{"name":"width-limit-now-required","intent":"0001","changes":[{"what":"criteria/1/gate","from":"soft","to":"hard"}],"reason":"The release requires the introduction width check to pass.","granted_by":"documentation reviewer","ticket":"width-limit-grant"}],"rejected":[]}}
+{"type":"result","id":"1","capability":"intent.index","body":{"intents":[{"name":"0001","file":"intents/0001-intro.md","statement":"The introduction stays readable","text":"---\nid: \"0001\"\ntitle: The introduction stays readable\nowner: documentation reviewer\nworker: documentation writer\nparent: \"\"\ntouches:\n  - docs/intro.txt\ncriteria: [{\"id\":\"1\",\"words\":\"No line exceeds 80 columns\",\"gate\":\"hard\",\"checks\":[\"width/docs/intro.txt\"]}]\n---\n\n# The introduction stays readable\n\n<!-- criteria: written by tools/intents.py from the front matter; do not edit -->\n| # | Criterion | Gate | Checked by | Observed after delivery |\n|---|---|---|---|---|\n| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |\n<!-- end of criteria -->\n","owner":{"id":"documentation reviewer"},"criteria":[{"id":"1","statement":"No line exceeds 80 columns","gate":"hard","links":[{"binding":"widths","obligation":"width/docs/intro.txt"}]}],"children":[],"touches":["docs/intro.txt"],"worker":{"id":"documentation writer"}}],"amendments":[{"name":"width-limit-advisory","intent":"0001","changes":[{"what":"criteria/1/gate","from":"hard","to":"soft"}],"reason":"The introduction width check is advisory for this release.","granted_by":"documentation reviewer","ticket":"width-limit-advisory-grant"}],"rejected":[]}}
 ```
 
 Native project status counts grant acts from the ledger. Applying authored

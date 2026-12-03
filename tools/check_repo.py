@@ -2735,6 +2735,17 @@ def gap_every_provider_message_has_an_example() -> None:
     if not all(any(f"{kind} capability dispatch differs" in problem for problem in found)
                for kind in ("request", "result")):
         problems.append("the provider guide check failed to catch missing schemas for a new capability")
+    problems.extend(check_examples.worked_amendment_baseline_problems(examples))
+    planted = json.loads(json.dumps(examples))
+    gate_move = next((move for message in planted if message.get("capability") == "intent.index"
+                      for amendment in message.get("body", {}).get("amendments", [])
+                      for move in amendment.get("changes", []) if move["what"].endswith("/gate")), None)
+    if gate_move is None:
+        problems.append("the provider guide needs a worked amendment with a gate move")
+    else:
+        gate_move["from"] = gate_move["to"]
+        if not check_examples.worked_amendment_baseline_problems(planted):
+            problems.append("the provider guide check missed an amendment with a mismatched prior gate")
     run_problems = check_examples.worked_run_problems(examples)
     problems.extend(run_problems)
     if not run_problems:

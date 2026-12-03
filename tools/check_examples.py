@@ -396,7 +396,7 @@ def wire_example_coverage(schema: dict, capabilities: set[str], examples: list[d
     return problems
 
 
-def check_provider_guide(guide: str, messages, common: dict, *, amendment=None) -> tuple[int, list[str]]:
+def check_provider_guide(guide: str, messages, common: dict) -> tuple[int, list[str]]:
     """Accept only schema-valid worked examples for every declared body form."""
     examples, problems = wire_examples(guide)
     valid = []
@@ -410,8 +410,7 @@ def check_provider_guide(guide: str, messages, common: dict, *, amendment=None) 
     problems.extend(wire_example_coverage(messages.schema, kinds, valid,
                                           lambda choice, body: messages.evolve(schema=choice).is_valid(body)))
     problems.extend(worked_run_problems(valid))
-    if amendment is not None:
-        problems.extend(amendment_example_problems(valid, messages, amendment))
+    problems.extend(amendment_example_problems(valid, messages))
     return len(examples), problems
 
 
@@ -459,7 +458,25 @@ def provider_guide_controls(guide: str, messages, common: dict) -> list[str]:
     return []
 
 
-def amendment_example_problems(guide: list[dict], messages, amendment) -> list[str]:
+def worked_amendment_baseline_problems(examples: list[dict]) -> list[str]:
+    """The guide's standalone gate moves must start at the gate the provider returns."""
+    problems = []
+    for message in examples:
+        if message.get("type") != "result" or message.get("capability") != "intent.index":
+            continue
+        body = message.get("body", {})
+        gates = {(intent["name"], criterion["id"]): criterion["gate"]
+                 for intent in body.get("intents", []) for criterion in intent.get("criteria", [])}
+        for amendment in body.get("amendments", []):
+            for change in amendment.get("changes", []):
+                target = re.fullmatch(r"criteria/([^/]+)/gate", change["what"])
+                if target and gates.get((amendment["intent"], target[1])) != change["from"]:
+                    problems.append(f"docs/writing-a-provider.md: amendment {amendment['name']} "
+                                    "does not start at the returned baseline gate")
+    return problems
+
+
+def amendment_example_problems(guide: list[dict], messages) -> list[str]:
     """Judge the recorded delta both directly and inside the worked provider result."""
     results = [message for message in guide if message["type"] == "result" and message["capability"] == "intent.index"]
     example = next((message for message in results if message["body"]["amendments"]), None)
@@ -467,7 +484,8 @@ def amendment_example_problems(guide: list[dict], messages, amendment) -> list[s
         return ["docs/writing-a-provider.md: no intent.index result with a worked amendment"]
 
     record = example["body"]["amendments"][0]
-    problems = []
+    amendment = messages.evolve(schema={"$ref": "project-amendment.schema.json"})
+    problems = worked_amendment_baseline_problems(results)
     if not any(not message["body"]["amendments"] for message in results):
         problems.append("docs/writing-a-provider.md: no intent.index result with an empty amendment list")
     if not amendment.is_valid(record):
@@ -514,8 +532,7 @@ def main() -> int:
     messages = jsonschema.Draft202012Validator(schemas["messages.schema.json"], registry=registry)
     problems.extend(executor_recovery_problems(messages))
     guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
-    amendment = jsonschema.Draft202012Validator(schemas["project-amendment.schema.json"], registry=registry)
-    examples, guide_problems = check_provider_guide(guide, messages, schemas["common.schema.json"], amendment=amendment)
+    examples, guide_problems = check_provider_guide(guide, messages, schemas["common.schema.json"])
     problems.extend(guide_problems)
     problems.extend(provider_guide_controls(guide, messages, schemas["common.schema.json"]))
     lock_schema = jsonschema.Draft202012Validator(schemas["lock.schema.json"], registry=registry)

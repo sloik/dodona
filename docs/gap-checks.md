@@ -333,6 +333,10 @@ validator checks both the envelope and the particular body branch, including
 an added branch with a different enum value and the same required keys. The
 host validates each worked run against its named input files and allowed
 arguments. The controls remove an input and pass an output as an argument.
+The standalone amendment example must start at the gate returned for its
+criterion. The repository check plants a mismatched prior gate. The same
+guide validator requires the example in both repository and hosted counting
+and refuses a missing reason or an authored separation grade.
 
 The [provider reference check](../conformance/project/provider-references.test.js)
 requires the guide’s reference table to point to the configuration guide and
