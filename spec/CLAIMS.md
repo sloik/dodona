@@ -178,6 +178,22 @@ At `09e94ff`, all 14 formerly unfinished mutations from the preceding hosted run
 
 On 2026-11-26, the old lint guard accepted the three planted settings that suppressed a failed dependency, the aggregate or a lint step. The tightened guard rejected all three. The JavaScript runner's eight-shard test matched all 19 named fixture defects to the serial fixture and failed when position 8 was deliberately omitted. All 54 runner tests passed after restoring the source. The JavaScript aggregate's exact command exited 0 with a success result and 1 with failure, cancellation or skip results. These are local self checks; the aggregate command probe supplied the result strings directly.
 
+## Modelled in `varying-samples/VaryingSamples.tla`
+
+The specification counts distinct completed identities in an observation journal. The model's reporting transition uses incremental counters. Each case fixes one declaration with three planned samples, two required agreements and up to four deliveries. Identical replays and unavailable replies can occur before the report.
+
+| # | Claim | Decision | Property or check | Planted defect that must fail | Status |
+|---|---|---|---|---|---|
+| C26 | A varying check is never reported from fewer runs than it declared. The report carries the observed count and agreement, with the verdict set by the declared threshold | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `ReportCoverage`, `ReportMatches` | Summarize after the first agreement, count the same identity again, count an unavailable reply, or report a pass below the declared threshold | **checked**, run 26 |
+
+## Modelled in `touch-collisions/TouchCollisions.tla`
+
+The specification compares every pair of declared references against a complete index. The reporting transition uses a reverse index populated in any scan order. The two intents may each declare any subset of four paths to two definitions.
+
+| # | Claim | Decision | Property or check | Planted defect that must fail | Status |
+|---|---|---|---|---|---|
+| C27 | Two intents that touch the same definition are reported as colliding before work starts | [0017](../decisions/0017-intent-in-plain-words-broken-down.md) | `ReportExact`, `CollisionShownBeforeWork` | Compare literal paths, count two aliases from one intent as two claimants, or start work before showing a collision | **checked**, run 27 |
+
 ## Not yet modelled
 
 | # | Claim | Decision | Intended check | Planted defect that must fail |
@@ -186,8 +202,6 @@ On 2026-11-26, the old lint guard accepted the three planted settings that suppr
 | C12 | A run is not submitted twice and not lost across a kernel restart | [0007](../decisions/0007-execution-backend-is-separate-from-the-verifier.md) | Model with handles and restart | Kernel that resubmits on restart |
 | C14 | Adding a platform to the lock changes no existing entry | [0008](../decisions/0008-reproducibility-levels.md) | Scenario: resolve on one platform, add a second | Resolver that re-resolves existing entries |
 | C17 | A change that weakens policy is always visible in the report | [0014](../decisions/0014-policy-is-separate-from-configuration.md) | Scenarios: lowered bound, removed obligation, weaker provider | Kernel that judges against the edited policy only |
-| C26 | A varying check is never reported from fewer runs than it declared | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | Scenarios with declared sample sizes | Kernel that stops at the first passing run |
-| C27 | Two intents that touch the same definition are reported as colliding before work starts | [0017](../decisions/0017-intent-in-plain-words-broken-down.md) | Scenarios | Index that compares declared paths only as text |
 
 ## Recorded runs
 
@@ -946,3 +960,11 @@ Both kernels agreed on all 71,744 evidence states and 78,894 intent states in fo
 ### Run 90 — retained states after preserving unresolved amendment doubts
 
 Both kernels agreed on all 71,744 evidence states and 78,894 intent states in four self comparisons using retained dumps. Two project scenarios separately judge whether an unresolved authored amendment blocks an apparent project pass before and after the ledger reread. [Comparison record](runs/run-90/every-state/) · [Retained model workflow](https://github.com/sloik/dodona/actions/runs/45930407855).
+
+### Run 26 — complete samples for varying checks
+
+On 2026-11-27, all seven configurations matched with TLC 1.7.4 and one worker. The design completed at native exit 0 with 5,905 distinct states at depth six and zero states left on the queue. Reporting early, counting replays and counting unavailable replies each violated `ReportCoverage` at native exit 12. Bypassing the threshold violated `ReportMatches` at native exit 12. The two reachability cases reached a complete passing sample and a complete failing sample at native exit 12. These are self results for one fixed declaration. The original draft stopped at native exit 76 because the pending report was a string and a produced report was a record. The recorded run uses a single report shape. [Saved outputs](runs/run-26/varying-samples/).
+
+### Run 27 — collisions before work
+
+On 2026-11-27, all six configurations matched with TLC 1.7.4 and one worker. The design completed at native exit 0 with 7,110 distinct states at depth eleven and zero states left on the queue. Comparing only literal paths and counting aliases of one intent twice each violated `ReportExact` at native exit 12. Starting work before the report violated `CollisionShownBeforeWork` at native exit 12. Separate reachability cases exercised different references to the same definition and the start of work on disjoint declarations. These self results use a fixed complete definition index. [Saved outputs](runs/run-27/touch-collisions/).

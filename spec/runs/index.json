@@ -4894,6 +4894,77 @@
     "tool-versions.txt": "36194d943c2c8415e938de5e3e15a28eadfa0e58fba3628b3cbea363bb9b514e"
    },
    "note": "Both kernels agreed on all retained states after preserving unresolved amendment doubts in native status and run. No new model search."
+  },
+  {
+   "id": "run-26-varying-samples",
+   "date": "2026-11-27",
+   "model": "varying-samples",
+   "outputs": "run-26/varying-samples",
+   "claims": [
+    "C26"
+   ],
+   "files": {
+    "VaryingSamples.tla": "6296cd35b58afcb1edb75d979181c6dbb076ed5fd7d6b5fb28af9b2ee5e215f2",
+    "design.cfg": "b3e0d55b296057036827830ea575fc7b45b0b7eedec4f135544ff8084f319cbf",
+    "expected.json": "0c47365b17eceb27b41483e912f02084238cf1f972cb0c5b7e3c16727318bce2",
+    "mutant_count_replay.cfg": "70925fe74282f535db404d6e1374ab1d645ffda9b98d304ef77c9bf995dd9737",
+    "mutant_count_unavailable.cfg": "c3ab9489c3df532d7462405b767592b076ec2e9ecb9cb68874fe78aae83745fb",
+    "mutant_first_agreement.cfg": "b0fa0e6290f593c730dd2dd4ddef093a824409bc9ff368354d955cc689ad0f91",
+    "mutant_ignore_threshold.cfg": "9d6bc1a73695fa1ab80b1574ecc6d6463367655f390c4864408093ea7bbdad1b",
+    "reach_complete_fail.cfg": "375d7b32523833136f2b225ebcc60d1ebcf91bef401bdc95d14bc38a7b5965ea",
+    "reach_complete_pass.cfg": "3c8bbfb68a4e6394f4758f5d4d6b93905cc4d32ca5db85e76f0c1ed8896de554"
+   },
+   "outputs_sha256": {
+    "design.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "design.txt": "8c6558724f0b778a7fe3484381ae7df205ef67614369667647402373a1e0d290",
+    "mutant_count_replay.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_count_replay.txt": "643daa953d4d8dc877bfd1c9967b2ee214d97d394587788621dffd7419a58c3e",
+    "mutant_count_unavailable.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_count_unavailable.txt": "d26b4b43757517714ca5420e7920c511c571115f8e3a022d98d47ef4c21d4311",
+    "mutant_first_agreement.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_first_agreement.txt": "d0046cd2f40867a1e2a65d1b479f55680f3987bb74447cf1609b76987a317346",
+    "mutant_ignore_threshold.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_ignore_threshold.txt": "ebcff649b4f5aed261499f07b7c1f61375ca93645e6af4a5782152dff351fc22",
+    "reach_complete_fail.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "reach_complete_fail.txt": "60cc1fb06cbeebc6d20eac987f3632e94cc15e033b4c1264f390b964672eba03",
+    "reach_complete_pass.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "reach_complete_pass.txt": "5bd793f2180f03dd3dd931bc7d233e114a6f3571bb95e0dbfc5f6cf0d16e28e7"
+   },
+   "note": "Self check of all 7 bounded configurations with TLC 1.7.4. Saved outputs omit file paths and the runtime banner."
+  },
+  {
+   "id": "run-27-touch-collisions",
+   "date": "2026-11-27",
+   "model": "touch-collisions",
+   "outputs": "run-27/touch-collisions",
+   "claims": [
+    "C27"
+   ],
+   "files": {
+    "TouchCollisions.tla": "8d84c584a3b329bcb79be725d2673ed6c8f8f2310c0e0c5953241cb81e42df89",
+    "design.cfg": "d64b4611bff23abf88c388f518b01cd008a0ab7e36d08bd1a8f1b06b4fe0df85",
+    "expected.json": "f3bc44b45b2d4d50be739b05890667fafd2b93da7b64fb1738f6918d448011cf",
+    "mutant_count_aliases_twice.cfg": "cc2b1f3d8eeff9edf9596d469652cef083ac7e5afb99f94ac6d2f7322def968d",
+    "mutant_raw_paths.cfg": "e6567ddd584c30e6e755a4721a870d63c2cf78af611b3c8727da18c8aee90a81",
+    "mutant_start_before_report.cfg": "2061b56a49d33a989218e7ab4b03017e48e9f4fb4c980f1c255e967b125e0185",
+    "reach_report_aliases.cfg": "62dea93d3dbcfcafdd78eadab203e1763d07abc83b06a5c946db36188d897488",
+    "reach_start_disjoint.cfg": "8d3c44b1f8585123ec46ce805d3c7d6c34da10262466271935ec052946018509"
+   },
+   "outputs_sha256": {
+    "design.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "design.txt": "d43ec2359393d069e5f1116f5937e96bc478ae63c0bea6ddc3a5383ee305e5e8",
+    "mutant_count_aliases_twice.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_count_aliases_twice.txt": "e3c4d4ad2076239ea651b8275ca97ddc91cb8ed677f23176697f484462755da7",
+    "mutant_raw_paths.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_raw_paths.txt": "38942cc9f74854a65d94017e9747438d974f853f61e007b0872bbf30c59e67d0",
+    "mutant_start_before_report.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_start_before_report.txt": "af69e5cbb81d2b85833290d038b5f17bc9c42b0e45f3b3a2301da23ae69adf72",
+    "reach_report_aliases.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "reach_report_aliases.txt": "c211b497f5272a74f5e639404e68bfcb9ebcad2698fde7e6174c52ed5a7da692",
+    "reach_start_disjoint.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "reach_start_disjoint.txt": "462f2641282799f75a26a5719857addf95478c3c914c844f80ee1278a3f16518"
+   },
+   "note": "Self check of all 6 bounded configurations with TLC 1.7.4. Saved outputs omit file paths and the runtime banner."
   }
  ]
 }

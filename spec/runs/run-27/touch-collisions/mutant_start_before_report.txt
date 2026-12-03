@@ -1,0 +1,54 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TouchCollisions
+Starting... (2026-11-27 18:37:48)
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Computed 8 initial states...
+Computed 16 initial states...
+Computed 32 initial states...
+Computed 64 initial states...
+Computed 128 initial states...
+Finished computing initial states: 256 distinct states generated at 2026-11-27 18:37:49.
+Error: Invariant CollisionShownBeforeWork is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ touches = [left |-> {"declaration"}, right |-> {"declaration"}]
+/\ working = FALSE
+/\ published = FALSE
+/\ scanned = {}
+/\ report = {}
+/\ claimants = [api |-> {}, tests |-> {}]
+
+State 2: <Next line 58, col 9 to line 58, col 69 of module TouchCollisions>
+/\ touches = [left |-> {"declaration"}, right |-> {"declaration"}]
+/\ working = FALSE
+/\ published = FALSE
+/\ scanned = {<<"left", "declaration">>}
+/\ report = {}
+/\ claimants = [api |-> {"left"}, tests |-> {}]
+
+State 3: <Next line 58, col 9 to line 58, col 69 of module TouchCollisions>
+/\ touches = [left |-> {"declaration"}, right |-> {"declaration"}]
+/\ working = FALSE
+/\ published = FALSE
+/\ scanned = {<<"left", "declaration">>, <<"right", "declaration">>}
+/\ report = {}
+/\ claimants = [api |-> {"left", "right"}, tests |-> {}]
+
+State 4: <Next line 58, col 9 to line 58, col 69 of module TouchCollisions>
+/\ touches = [left |-> {"declaration"}, right |-> {"declaration"}]
+/\ working = TRUE
+/\ published = FALSE
+/\ scanned = {<<"left", "declaration">>, <<"right", "declaration">>}
+/\ report = {}
+/\ claimants = [api |-> {"left", "right"}, tests |-> {}]
+
+4953 states generated, 3118 distinct states found, 1799 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 8 and the 95th percentile is 5).
+Finished in 01s at (2026-11-27 18:37:49)

@@ -10,6 +10,8 @@ On 17 November 2026, the evidence model's [Run 2](https://github.com/sloik/dodon
 | [assurance/Assurance.tla](assurance/Assurance.tla) | The shown level as the weakest link, and when a check counts as shown able to fail |
 | [tree/IntentTree.tla](tree/IntentTree.tla) | A parent intent and its children |
 | [tree-depth/GrandchildTree.tla](tree-depth/GrandchildTree.tla) | A grandchild contributes a hard gate to its ancestors’ subtrees |
+| [varying-samples/VaryingSamples.tla](varying-samples/VaryingSamples.tla) | A reported rate uses the declared number of distinct completed samples and the declared agreement threshold |
+| [touch-collisions/TouchCollisions.tla](touch-collisions/TouchCollisions.tla) | Shared definition identities are reported before work starts |
 | [attempts/Attempts.tla](attempts/Attempts.tla) | Trying a judgement again until it agrees |
 | [platforms/Platforms.tla](platforms/Platforms.tla) | Results on more than one platform, and when one may stand in for another |
 | [decisions/Decisions.tla](decisions/Decisions.tla) | A decision flagged when what it governs changes |

@@ -1,0 +1,74 @@
+{
+  "model": "VaryingSamples.tla",
+  "tool": {
+    "name": "tla2tools",
+    "version": "1.7.4",
+    "requires": [
+      "a Java runtime"
+    ],
+    "digest": "pinned by the stage-0 site"
+  },
+  "arguments": [
+    "-workers",
+    "1",
+    "-config",
+    "<config>",
+    "VaryingSamples.tla"
+  ],
+  "exit_codes": {
+    "0": "completed, no violation",
+    "12": "safety violation found",
+    "other": "did not complete; counts as neither outcome"
+  },
+  "bounds": "one declaration, three sample identities, two agreements required, up to four delivery events",
+  "cases": [
+    {
+      "config": "design.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "A reported rate uses all three distinct completed samples and the original threshold."
+    },
+    {
+      "config": "mutant_first_agreement.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect. A first agreement can trigger the summary.",
+      "of": "ReportCoverage"
+    },
+    {
+      "config": "mutant_count_replay.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect. A replay of a completed sample counts again.",
+      "of": "ReportCoverage"
+    },
+    {
+      "config": "mutant_count_unavailable.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect. An unavailable attempt contributes a sample.",
+      "of": "ReportCoverage"
+    },
+    {
+      "config": "mutant_ignore_threshold.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect. A complete sample passes below its declared agreement threshold.",
+      "of": "ReportMatches"
+    },
+    {
+      "config": "reach_complete_pass.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "A complete sample with at least two agreements can pass.",
+      "of": "NeverCompletePass"
+    },
+    {
+      "config": "reach_complete_fail.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "A complete sample with fewer than two agreements can fail.",
+      "of": "NeverCompleteFail"
+    }
+  ]
+}
