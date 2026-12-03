@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sloik/dodona/protocol/project-intent.schema.json",
+  "title": "Project intent front matter",
+  "description": "The decoded project Markdown front matter. The source reader checks quoting, layout, file name and agreement with the displayed table.",
+  "type": "object",
+  "required": ["id", "criteria"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "$ref": "#/$defs/id"
+    },
+    "title": {
+      "type": "string"
+    },
+    "owner": {
+      "type": "string"
+    },
+    "worker": {
+      "type": "string"
+    },
+    "parent": {
+      "anyOf": [
+        {"const": ""},
+        {"$ref": "#/$defs/id"}
+      ]
+    },
+    "touches": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "not": {"pattern": "[^A-Za-z0-9_./-]"}
+      }
+    },
+    "criteria": {
+      "$ref": "project-intent-criteria.schema.json"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 4,
+      "not": {"pattern": "[^0-9]"}
+    }
+  }
+}

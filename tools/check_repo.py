@@ -569,6 +569,16 @@ def gap_an_intent_reads_one_way_only() -> None:
                 problems.append(f"tools/intents.py reads an intent with {name} without refusing it")
             except intents.Unreadable:
                 pass
+        for name, changed in (
+            ("an inline touches value", sample.replace("\ntouches:\n  - everything", "\ntouches: everything", 1)),
+            ("a path list outside touches", sample.replace("\nparent: ", "\n  - forgotten/source.py\nparent: ", 1)),
+        ):
+            path.write_text(changed, encoding="utf-8")
+            try:
+                intents.read(path)
+                problems.append(f"tools/intents.py accepts {name}")
+            except intents.Unreadable:
+                pass
         for field, bad in (("words", "Runs</td><td>hard</td></tr><tr><td colspan=4>"), ("checks", ["a|b"]), ("checked_by", "*emphasis*")):
             items = json.loads(fields["criteria"])
             items[0][field] = bad
@@ -2725,6 +2735,21 @@ def gap_every_provider_message_has_an_example() -> None:
     if not all(any(f"{kind} capability dispatch differs" in problem for problem in found)
                for kind in ("request", "result")):
         problems.append("the provider guide check failed to catch missing schemas for a new capability")
+    problems.extend(check_examples.worked_amendment_baseline_problems(examples))
+    planted = json.loads(json.dumps(examples))
+    gate_move = next((move for message in planted if message.get("capability") == "intent.index"
+                      for amendment in message.get("body", {}).get("amendments", [])
+                      for move in amendment.get("changes", []) if move["what"].endswith("/gate")), None)
+    if gate_move is None:
+        problems.append("the provider guide needs a worked amendment with a gate move")
+    else:
+        prior, destination = gate_move["from"], gate_move["to"]
+        for start, end, fault in (("deferred", destination, "mismatched prior gate"),
+                                  (prior, "invalid", "unknown destination gate"),
+                                  (prior, prior, "unchanged gate")):
+            gate_move["from"], gate_move["to"] = start, end
+            if not check_examples.worked_amendment_baseline_problems(planted):
+                problems.append(f"the provider guide check missed an amendment with {fault}")
     run_problems = check_examples.worked_run_problems(examples)
     problems.extend(run_problems)
     if not run_problems:

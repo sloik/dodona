@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sloik/dodona/protocol/project-amendment.schema.json",
+  "title": "Project amendment",
+  "type": "object",
+  "description": "A recorded change to criteria or gates (decision 0020). The separation level of the act is computed by the kernel from the act record, never taken from here.",
+  "required": [
+    "name",
+    "intent",
+    "changes",
+    "reason",
+    "granted_by",
+    "ticket"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "$ref": "common.schema.json#/$defs/name"
+    },
+    "intent": {
+      "$ref": "common.schema.json#/$defs/name"
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "what",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "what": {
+            "type": "string",
+            "description": "Which part changed, as a path such as criteria/2/gate."
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      },
+      "minItems": 1
+    },
+    "reason": {
+      "type": "string"
+    },
+    "granted_by": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Who granted it. The kernel checks that this is the intent's owner; the act record, not this field, decides how separate the grantor was."
+    },
+    "ticket": {
+      "type": "string"
+    }
+  }
+}

@@ -49,7 +49,7 @@ class Unreadable(Exception):
 
 
 def front(text: str) -> tuple[dict, str]:
-    """The front matter as plain `key: value` lines, and the body after it."""
+    """The front matter with its decoded touches list, and the body after it."""
     if not text.startswith("---\n") or "\n---\n" not in text[4:]:
         raise Unreadable("it does not start with front matter between two lines of ---")
     head, body = text[4:].split("\n---\n", 1)
@@ -57,10 +57,14 @@ def front(text: str) -> tuple[dict, str]:
            if line != "---"):
         raise Unreadable("a line looks like the end of the front matter but is not exactly ---")
     fields: dict[str, str] = {}
+    touches = []
+    key = ""
     for line in head.splitlines():
-        # Every line of the front matter is a plain key and value, or a plain item of a list. Nothing
-        # else may sit there, because nothing else is read and a page could still show it.
-        if re.fullmatch(r"  - [A-Za-z0-9_./-]+", line):
+        item = re.fullmatch(r"  - ([A-Za-z0-9_./-]+)", line)
+        if item:
+            if key != "touches":
+                raise Unreadable("a front-matter path list item must be under touches")
+            touches.append(item[1])
             continue
         match = re.fullmatch(r"([a-z_]+): (.*)", line) or re.fullmatch(r"([a-z_]+):", line)
         if not match:
@@ -68,6 +72,8 @@ def front(text: str) -> tuple[dict, str]:
         key, value = match.group(1), (match.group(2) if match.lastindex == 2 else "")
         if key in fields:
             raise Unreadable(f"the front matter names {key!r} twice")
+        if key == "touches" and value.strip():
+            raise Unreadable("touches must hold a list of indented paths")
         if key != "criteria" and not re.fullmatch(r"[A-Za-z0-9 .,;:'\"()/+?%-]*", value):
             raise Unreadable(f"the front-matter value of {key!r} is not plain text")
         fields[key] = value
@@ -81,6 +87,8 @@ def front(text: str) -> tuple[dict, str]:
         raise Unreadable('the id must be written as four digits in double quotes, such as id: "0004"')
     if not re.fullmatch(r'"([0-9]{4})?"', fields.get("parent", '""')):
         raise Unreadable('the parent must be written as four digits in double quotes, or as ""')
+    if "touches" in fields:
+        return dict(fields, touches=sorted(set(touches))), body
     return fields, body
 
 
