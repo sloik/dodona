@@ -32,6 +32,8 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `project/mutation-receipt.test.js` | One sampled Node check of the named catches and exact staged shard bytes |
 | `project/model-witnesses.test.js` | One sampled Node check matching modeled defects to observed native catches in both kernels |
 | `project/provider-outcomes.test.js` | One sampled Node check of named provider outcomes and platform skips |
+| `project/vector-catalogues.test.js`, `project/vector-inventory.js` | A sampled check and its shared input reader for the two platform vector catalogues |
+| `project/platform-vectors.test.js` | One sampled check of source-bound Linux and macOS results from both native kernels |
 | `provider/misbehaving_checker.py` | A checking provider that sends only well-formed messages and breaks one rule a schema cannot express in each of its modes |
 | `provider/check-cases.json` | What a host must do with that checker in each mode |
 | `provider/fake_executor.py` | The executor command the check cases give a host: it records what it was started with and prints the report, or a broken one, that each case asks for |
@@ -41,6 +43,12 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `vectors/paths.json` | The [path check](../protocol/path-check.md): accepted paths, refused paths with the reason, and sets that collide. Each set holds two paths; `tools/run_path_vectors.py` passes a colliding set only when the kernel names exactly that one pair, in either order, and a set that does not collide only when it reports an empty list |
 
 Every scenario names the claim it bears on and the model cases it covers. The repository checks require each modelled case to have a named witness or a stated coverage gap in the kernel index.
+
+The [platform vector evidence checks](project/platform-vectors.test.js) read
+the canonical and path vector files and the native Linux and macOS receipts.
+Each receipt identifies its checkout, vector file, measured platform, kernel
+and suite. Both kernels must match every vector. The Windows result is
+observed after delivery of intent 0004.
 
 ## How a kernel is judged
 

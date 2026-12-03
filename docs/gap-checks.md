@@ -308,4 +308,9 @@ and path vectors to run through both kernels on macOS, Linux and Windows.
 The macOS and Linux full jobs and the Windows kernel job must run these
 judges. A green qualification could otherwise omit a platform or skip a
 judge. The controls remove the Windows kernel job, restrict a vector step
-to Linux and allow a vector failure to pass the job.
+to Linux and allow a vector failure to pass the job. They also remove each
+essential stage of the count, including a named download and the protected
+artifact upload. The [vector evidence controls](../.github/site/test_vector_evidence.py)
+exercise empty vector families, missing receipts, changed checkout, changed
+vector bytes, incorrect producer labels and incomplete results. The native
+count includes the two hard criteria. A fresh Windows observation follows delivery.

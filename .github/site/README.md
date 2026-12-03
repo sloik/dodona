@@ -16,6 +16,8 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [test_local_executor.py](test_local_executor.py) | Checks the local executor's inputs, pin and missing-tool behavior |
 | [test_node_project.py](test_node_project.py) | Exercises a pass, failure and provider-reported skip through both kernels. Verifies the exact run counts, including zero previously recorded unsupported results, ledger reuse, and recorded capture digests against retained bytes |
 | [renovate_preview.py](renovate_preview.py) | Previews the check selection for an exact setup-node pin update with verified Renovate metadata, upstream release evidence and a qualified base |
+| [vector_receipts.py](vector_receipts.py) | Runs a canonical or path judge and records its completed result with the checkout, actual platform and exact vector file |
+| [vector_status.py](vector_status.py) | Stages Linux and macOS vector receipts and counts the two hard criteria of intent 0004 with both native status readers |
 | [test_renovate_preview.py](test_renovate_preview.py) | Exercises focused selection and refusal of ambiguous, mixed and unsupported inputs using committed Git fixtures |
 
 The Renovate preview is a local assessment for [decision 0044](../../decisions/0044-renovate-pins-qualify-by-what-changed.md). It uses the pinned YAML reader. The caller supplies exact GitHub PR metadata, an `actions/setup-node` publisher tag mapped to its commit, and a qualification receipt containing the exact `base` SHA and `push_evidence_complete` result. The preview returns the exact supported runner labels and check selection. It has no connection to required workflow results or merge permission.
@@ -62,3 +64,12 @@ The protected workflow builds a static ARM64 seed and checks the archive digest 
 The Windows kernel job produces and uploads the provider judge logs. Each log records the checkout, measured platform, engine and suite. The counting job waits for both Windows jobs and the full Linux and macOS jobs to pass. It verifies the installed Node version against `DODONA_NODE_FIXTURE_VERSION` before reading evidence. The pull request run uploads `conformance-evidence-preview`; the protected push uploads `counted-mutation-evidence` for issue 7.
 
 The workflow downloads each named receipt and keeps each shard log in its own artifact directory for the current checkout. The [mutation evidence collector](mutation_status.py) reconstructs the receipts against the committed manifests, then stages the Node checks of the receipts and modeled defect witnesses. It uses the actual intent files and validates the policy from the protected push checkout. The Rust kernel writes the sampled evidence and both native status commands must read the same result. The kept artifact contains the source identity, run and status reports, ledger, transcript and the captured test bytes for all three checks. [Source and artifact controls](test_mutation_status.py). The platform jobs keep their six [named provider judge logs](provider_receipts.py). The consumer checks the source, outcomes and declared skips from all three platforms before counting criterion 2.
+
+
+The full Linux and macOS jobs and the Windows kernel job publish separate
+`vector-evidence-<platform>` archives. Each contains one receipt per kernel
+and vector family. The hard-criterion counting job starts after the Linux
+and macOS matrix and downloads those two exact archives. Its protected push
+artifact is `counted-platform-vector-evidence`. Its pull request artifact is
+`platform-vector-evidence-preview`. A separate Windows observation follows
+delivery.

@@ -128,6 +128,10 @@ def stage_project(commit: str, artifacts: pathlib.Path, root: pathlib.Path) -> d
     )]
     for rel in (MODEL_TEST, PROVIDER_TEST, RECEIPT_TEST, NODE, *INTENT_CODE, *inputs):
         write(root / rel, checkout_file(commit, rel))
+    return native_status_request(commit, root, "dodona-mutation-evidence")
+
+
+def native_status_request(commit: str, root: pathlib.Path, writer: str) -> dict:
     settings = host.strict_load(checkout_file(commit, ".github/site/local-executor.json"))
     runtime = measure(settings["programs"]["node"])
     if runtime is None:
@@ -144,7 +148,7 @@ def stage_project(commit: str, artifacts: pathlib.Path, root: pathlib.Path) -> d
     return {
         "root": str(root), "project": "dodona.toml", "policy_source": f"{commit}:{policy['identity']}",
         "owner_ledger": "owner.ledger", "ledgers": ["checks.ledger"], "policy": policy["policy"],
-        "site": {"writer": "dodona-mutation-evidence", "runner": canonical.identity(runner_inputs), "platform": runtime.platform,
+        "site": {"writer": writer, "runner": canonical.identity(runner_inputs), "platform": runtime.platform,
                  "tools": [tool], "deadline_ms": 20000,
                  "providers": {"dodona.node-test": {"command": [sys.executable, NODE], "code": [NODE]},
                                "dodona.intent.markdown": {"command": [sys.executable, INTENT_CODE[0]], "code": list(INTENT_CODE)}}},
@@ -156,23 +160,26 @@ def answer(command: list[str], request: dict) -> dict:
     return host.strict_load(run.stdout, limit=None)
 
 
-def extract_report(run: dict, first: dict, second: dict) -> dict:
+def extract_report(run: dict, first: dict, second: dict, *, intent: str = "0005",
+                   checks: dict[str, str] = OBLIGATIONS, gates: dict[str, int] | None = None) -> dict:
     status = {name: value for name, value in run.items() if name != "counts"}
     if "refused" in status:
-        raise ValueError(f"the native mutation project refused with {status['refused']}: {status.get('detail', '')}")
+        raise ValueError(f"the native evidence project refused with {status['refused']}: {status.get('detail', '')}")
     if any(canonical.encode(reader) != canonical.encode(status) for reader in (first, second)):
         raise ValueError("the native project run and both status readers must agree")
     report = status["report"]
     obligations = report["obligations"]
-    if set(obligations) != set(OBLIGATIONS.values()) or any(item["status"] != "passed" for item in obligations.values()):
+    if set(obligations) != set(checks.values()) or any(item["status"] != "passed" for item in obligations.values()):
         raise ValueError(f"the current conformance evidence checks did not pass: {obligations}")
-    criteria = status["judged"]["intents"]["0005"]["criteria"]
-    if any(criterion["checked_by"] != ([OBLIGATIONS[name]] if name in OBLIGATIONS else [])
-           for name, criterion in criteria.items()) or not OBLIGATIONS.keys() <= criteria.keys():
-        raise ValueError("intent 0005 must link each criterion to its exact conformance check")
-    result = report["intents"]["0005"]
-    if result["score"] != {"met": len(OBLIGATIONS), "of": len(criteria)}:
-        raise ValueError("intent 0005 did not count exactly its conformance evidence criteria")
+    criteria = status["judged"]["intents"][intent]["criteria"]
+    if any(criterion["checked_by"] != ([checks[name]] if name in checks else [])
+           for name, criterion in criteria.items()) or not checks.keys() <= criteria.keys():
+        raise ValueError(f"intent {intent} must link each criterion to its exact conformance check")
+    result = report["intents"][intent]
+    if gates is not None and canonical.encode(result["gates"]) != canonical.encode(gates):
+        raise ValueError(f"intent {intent} did not preserve the expected open gates")
+    if result["score"] != {"met": len(checks), "of": len(criteria)}:
+        raise ValueError(f"intent {intent} did not count exactly its conformance evidence criteria")
     return result
 
 
@@ -208,6 +215,43 @@ def verify_capture(root: pathlib.Path, runs: list, report: dict) -> bytes:
     return captured
 
 
+def record_sampled_project(root: pathlib.Path, status: dict, kernel: pathlib.Path, output: pathlib.Path,
+                           intent: str, checks: dict[str, str], *, gates: dict[str, int] | None = None) -> dict:
+    run_request = dict(status, ledger="checks.ledger", transcript="trace.json",
+                       executor=[sys.executable, str(SITE / "local_executor.py"), str(SITE / "local-executor.json")])
+    primary = [str(kernel.resolve())]
+    peer = ["node", str(ROOT / "kernel2/dodona-kernel2.js")]
+    run = answer(primary + ["run"], run_request)
+    native = answer(primary + ["status"], status)
+    result = extract_report(run, native, answer(peer + ["status"], status), intent=intent, checks=checks, gates=gates)
+    read = answer(primary + ["ledger-read"], {"ledger": str(root / "checks.ledger")})
+    entries = read["entries"]
+    obligations = set(checks.values())
+    if read["torn"] or len(entries) != len(obligations) or any(
+        entry["kind"] != "evidence" or entry["body"]["verdict"] != "passed" or entry["body"]["level"] != "sampled"
+        for entry in entries
+    ):
+        raise ValueError("the ledger did not record the sampled conformance evidence checks")
+    receipts = {entry["body"]["obligation"]: entry["body"]["runs"] for entry in entries}
+    trace = host.strict_load((root / "trace.json").read_bytes(), limit=None)
+    reports = provider_reports(trace)
+    if set(receipts) != obligations or set(reports) != obligations:
+        raise ValueError("the native ledger and provider must give one report per evidence check")
+    captured = {
+        criterion: verify_capture(root, receipts[obligation], reports[obligation])
+        for criterion, obligation in checks.items()
+    }
+
+    output.mkdir(parents=True)
+    for rel in ("checks.ledger", "trace.json", "evidence/source.json"):
+        shutil.copyfile(root / rel, output / pathlib.Path(rel).name)
+    for name, result_json in (("run", run), ("status", native)):
+        (output / f"{name}.json").write_text(json.dumps(result_json, ensure_ascii=False) + "\n", encoding="utf-8")
+    for criterion, raw in captured.items():
+        (output / f"criterion-{criterion}.txt").write_bytes(raw)
+    return result
+
+
 def collect(artifacts: pathlib.Path, kernel: pathlib.Path, output: pathlib.Path) -> dict:
     commit = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
     if output.exists():
@@ -215,38 +259,7 @@ def collect(artifacts: pathlib.Path, kernel: pathlib.Path, output: pathlib.Path)
     with tempfile.TemporaryDirectory(prefix="dodona-mutation-status-") as work:
         root = pathlib.Path(work).resolve()
         status = stage_project(commit, artifacts, root)
-        run_request = dict(status, ledger="checks.ledger", transcript="trace.json",
-                           executor=[sys.executable, str(SITE / "local_executor.py"), str(SITE / "local-executor.json")])
-        primary = [str(kernel.resolve())]
-        peer = ["node", str(ROOT / "kernel2/dodona-kernel2.js")]
-        run = answer(primary + ["run"], run_request)
-        native = answer(primary + ["status"], status)
-        result = extract_report(run, native, answer(peer + ["status"], status))
-        read = answer(primary + ["ledger-read"], {"ledger": str(root / "checks.ledger")})
-        entries = read["entries"]
-        obligations = set(OBLIGATIONS.values())
-        if read["torn"] or len(entries) != len(obligations) or any(
-            entry["kind"] != "evidence" or entry["body"]["verdict"] != "passed" or entry["body"]["level"] != "sampled"
-            for entry in entries
-        ):
-            raise ValueError("the ledger did not record the sampled conformance evidence checks")
-        receipts = {entry["body"]["obligation"]: entry["body"]["runs"] for entry in entries}
-        trace = host.strict_load((root / "trace.json").read_bytes(), limit=None)
-        reports = provider_reports(trace)
-        if set(receipts) != obligations or set(reports) != obligations:
-            raise ValueError("the native ledger and provider must give one report per evidence check")
-        captured = {
-            criterion: verify_capture(root, receipts[obligation], reports[obligation])
-            for criterion, obligation in OBLIGATIONS.items()
-        }
-
-        output.mkdir(parents=True)
-        for rel in ("checks.ledger", "trace.json", "evidence/source.json"):
-            shutil.copyfile(root / rel, output / pathlib.Path(rel).name)
-        for name, result_json in (("run", run), ("status", native)):
-            (output / f"{name}.json").write_text(json.dumps(result_json, ensure_ascii=False) + "\n", encoding="utf-8")
-        for criterion, raw in captured.items():
-            (output / f"criterion-{criterion}.txt").write_bytes(raw)
+        result = record_sampled_project(root, status, kernel, output, "0005", OBLIGATIONS)
         return {"commit": commit, "intent": "0005", "criteria": list(OBLIGATIONS), "score": result["score"], "level": "sampled"}
 
 
