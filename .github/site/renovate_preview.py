@@ -9,6 +9,7 @@ import check_docs  # noqa: E402
 
 
 WORKFLOW = ".github/workflows/checks.yml"
+VERSION_ENV = "DODONA_NODE_FIXTURE_VERSION"
 REPOSITORY = "sloik/dodona"
 RENOVATE = {"id": 29139614, "login": "renovate[bot]", "type": "Bot"}
 PUBLISHER = "actions/setup-node"
@@ -83,6 +84,11 @@ def preview(root: pathlib.Path, base: str, head: str, pr: dict, release: dict, b
             return full("The update changes more than the one setup-node step in repository checks.")
         options = old_step["with"]
         node_version = options.get("node-version", "")
+        if node_version == "${{ env.DODONA_NODE_FIXTURE_VERSION }}":
+            if any(VERSION_ENV in before["jobs"][job].get("env", {})
+                   for job in ("checks", "windows_project") if job in before["jobs"]):
+                return full("The workflow's exact Node fixture version is overridden by a selected job.")
+            node_version = before.get("env", {}).get(VERSION_ENV, "")
         rows = selected_rows(before, old_job, old_step)
         runners = {row["system"]: row["os"] for row in rows}
         if (set(options) != {"node-version", "package-manager-cache"}

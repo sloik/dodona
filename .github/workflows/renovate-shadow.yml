@@ -1,0 +1,39 @@
+name: Renovate qualification preview
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 * * * *'
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  pull-requests: read
+jobs:
+  preview:
+    if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main' && github.ref_protected
+    name: Preview the selected Renovate checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read protected qualification evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.sha }}
+        run: |
+          python3 -I -m venv "$RUNNER_TEMP/renovate-yaml"
+          "$RUNNER_TEMP/renovate-yaml/bin/python" -I -m pip install --quiet --no-index --no-deps --require-hashes -r .github/yaml-reader.txt
+          "$RUNNER_TEMP/renovate-yaml/bin/python" -I .github/site/renovate_shadow.py "$BASE" > "$RUNNER_TEMP/renovate-plan.json"
+          cat "$RUNNER_TEMP/renovate-plan.json"
+          {
+            echo '## Renovate check selection preview'
+            echo
+            echo 'This reports check selection. The existing required checks still apply.'
+            echo
+            echo '```json'
+            cat "$RUNNER_TEMP/renovate-plan.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -87,14 +87,46 @@ class RenovatePreviewTests(unittest.TestCase):
 
     def test_reads_windows_project_setup_from_the_shared_step_list(self):
         source = pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/checks.yml"
-        workflow, count = re.subn(r"actions/setup-node@[0-9a-f]{40} # v[0-9.]+",
-                                  f"actions/setup-node@{OLD} # v7.1.0", source.read_text(encoding="utf-8"))
+        workflow = source.read_text(encoding="utf-8")
+        workflow, count = re.subn(r"^  DODONA_NODE_FIXTURE_VERSION: .*?$",
+                                  "  DODONA_NODE_FIXTURE_VERSION: '25.2.3'", workflow, flags=re.M)
         self.assertEqual(count, 1)
-        self.workflow.write_text(workflow, encoding="utf-8", newline="")
+        pin = r"actions/setup-node@[0-9a-f]{40} # v[0-9.]+"
+        old = re.sub(pin, f"actions/setup-node@{OLD} # v7.1.0", workflow, count=1)
+        self.assertNotEqual(workflow, old)
+        new = old.replace(f"actions/setup-node@{OLD} # v7.1.0", f"actions/setup-node@{NEW} # v7.2.0")
+        self.workflow.write_text(old, encoding="utf-8", newline="")
         self.base = self.commit()
-        result = self.judge(workflow.replace(OLD, NEW).replace("v7.1.0", "v7.2.0"))
+
+        result = self.judge(new)
         self.assertEqual(result["profile"], "focused")
+        self.assertEqual(result["node_version"], "25.2.3")
         self.assertEqual(sorted(result["runners"]), ["linux", "macos", "windows"])
+
+        # A change in the counted evidence job is outside the platform bootstrap profile.
+        platform, boundary, evidence = old.partition("  mutation-evidence:")
+        self.assertTrue(boundary)
+        updated_evidence, count = re.subn(pin, f"actions/setup-node@{NEW} # v7.2.0", evidence, count=1)
+        self.assertEqual(count, 1)
+        self.assertEqual(self.judge(platform + boundary + updated_evidence)["profile"], "full")
+        self.assertEqual(self.judge(re.sub(pin, f"actions/setup-node@{NEW} # v7.2.0", old))["profile"], "full")
+
+    def test_refuses_a_job_override_of_the_shared_version(self):
+        expression = "${{ env.DODONA_NODE_FIXTURE_VERSION }}"
+        override = """env:
+  DODONA_NODE_FIXTURE_VERSION: '24.23.0'
+jobs:
+  checks:
+    env:
+      DODONA_NODE_FIXTURE_VERSION: '25.1.0'
+"""
+        old = WORKFLOW.replace("jobs:\n  checks:\n", override)
+        old = old.replace("node-version: '24.23.0'", f"node-version: {expression}")
+        self.workflow.write_text(old, encoding="utf-8", newline="")
+        self.base = self.commit()
+        result = self.judge(old.replace(OLD, NEW).replace("v7.1.0", "v7.2.0"))
+        self.assertEqual(result["profile"], "full")
+        self.assertIn("overridden", result["reason"])
 
     def test_requires_exact_bot_identity(self):
         self.assertEqual(self.judge(identity=789)["profile"], "full")

@@ -136,9 +136,6 @@ jobs:
       - name: Second kernel, unit tests
         if: ${{ matrix.part != 'project' }}
         run: node --test kernel2/test.js
-      - name: Judge the second kernel with the conformance kit
-        if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_kit.py -- node kernel2/dodona-kernel2.js scenario
       - name: Judge the second kernel with the encoding vectors
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} .github/site/vector_receipts.py javascript canonical tools/run_vectors.py out/vector-evidence/javascript-canonical.log
@@ -223,6 +220,12 @@ jobs:
         with:
           node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
           package-manager-cache: false
+      - name: Check the exact Node fixture runtime
+        if: ${{ matrix.part != 'kernel' }}
+        run: ${{ matrix.python }} .github/site/check_node_runtime.py
+      - name: Judge the second kernel with the conformance kit
+        if: ${{ matrix.part != 'kernel' }}
+        run: ${{ matrix.python }} tools/run_kit.py -- node kernel2/dodona-kernel2.js scenario
       - name: Qualify the Node test provider
         if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} providers/node-test/test_provider.py
@@ -462,7 +465,7 @@ jobs:
           node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
           package-manager-cache: false
       - name: Check the exact Node fixture runtime
-        run: test "$(node --version)" = "v$DODONA_NODE_FIXTURE_VERSION"
+        run: python3 .github/site/check_node_runtime.py
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mutation-receipt-rust
@@ -516,7 +519,7 @@ jobs:
           node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
           package-manager-cache: false
       - name: Check the exact Node fixture runtime
-        run: test "$(node --version)" = "v$DODONA_NODE_FIXTURE_VERSION"
+        run: python3 .github/site/check_node_runtime.py
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vector-evidence-linux
