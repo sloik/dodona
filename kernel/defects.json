@@ -2406,6 +2406,14 @@
       "find": "        if resumable_executor && ledger_writer.is_none() {",
       "replace": "        if false && resumable_executor && ledger_writer.is_none() {",
       "witness": "native-executor-recovery-judge: recoverable session must configure its writer"
+    },
+    {
+      "name": "status: an authored amendment is silently ignored",
+      "witness": "status-judge: an unjudged authored amendment prevents a native project pass",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        unread_amendments |= !amendments.is_empty();",
+      "replace": "        unread_amendments &= !amendments.is_empty();"
     }
   ]
 }

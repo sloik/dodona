@@ -2709,6 +2709,14 @@
       "find": "  if (asked.executor_transport === 'session' && asked.ledger_writer === undefined) {",
       "replace": "  if (false && asked.executor_transport === 'session' && asked.ledger_writer === undefined) {",
       "witness": "native-executor-recovery: recoverable session must configure its writer"
+    },
+    {
+      "name": "status: an authored amendment is silently ignored",
+      "witness": "run_status_cases: an unjudged authored amendment prevents a native project pass",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    unreadAmendments ||= amendments.length > 0;",
+      "replace": "    unreadAmendments &&= amendments.length > 0;"
     }
   ]
 }

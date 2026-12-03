@@ -2591,6 +2591,25 @@ def gap_tree_depth_plants_are_registered() -> None:
             problems.append(f"{path}: no kernel plant for {name}")
 
 
+def gap_native_amendment_doubt_is_exercised() -> None:
+    """An intent provider could supply a gate change that the native project pass silently ignored."""
+    cases = json.loads((ROOT / "conformance" / "project" / "cases.json").read_text(encoding="utf-8"))["cases"]
+    name = "an unjudged authored amendment prevents a native project pass"
+    case = next((case for case in cases if case["name"] == name), {})
+    expected = case.get("expect", {})
+    if (expected.get("status", {}).get("project"), expected.get("project_status"), expected.get("project_doubts")) != (
+            "passed", "unknown", ["an authored amendment has no native status judgement"]):
+        problems.append("project conformance must show a passing baseline but an unknown verdict for an unread amendment")
+    run_cases = json.loads((ROOT / "conformance" / "project" / "run-cases.json").read_text(encoding="utf-8"))["cases"]
+    run = next((case for case in run_cases if case["name"] == "run keeps the authored amendment doubt after replacing the ledger view"), {})
+    if run.get("expect", {}).get("project_status") != "unknown":
+        problems.append("project run conformance must keep the authored amendment doubt through the final ledger reread")
+    for directory in ("kernel", "kernel2"):
+        plants = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+        if not any(plant["name"] == "status: an authored amendment is silently ignored" for plant in plants):
+            problems.append(f"{directory} has no planted defect for an unread amendment")
+
+
 def gap_planner_keeps_artifact_and_depth_cases() -> None:
     """Keep the independent artifact plant and both reachability controls in the model inventory."""
     folder = ROOT / "spec/planner"
@@ -3465,6 +3484,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,
               gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
+              gap_native_amendment_doubt_is_exercised,
               gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,

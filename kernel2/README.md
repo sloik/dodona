@@ -98,3 +98,5 @@ to retain one JSON record per named catch and a completion footer. Each
 record keeps its witness names as an array, including names with commas.
 
 The status kit checks amendment grant order, each grant’s counted flag and verified independence for the required confirmation and matching acts.
+
+The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger.

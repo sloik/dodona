@@ -399,7 +399,8 @@ def run(asked) -> dict:
 
 
 def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
-    out = ps.run(asked)  # steps 1 to 9, and the status command's view; step 5's checking sessions stay open
+    # Steps 1 to 9 keep checking sessions open. Ledger doubts come from the final reread.
+    out = ps.run(asked, include_ledger_doubts=False)
     root, site = pathlib.Path(asked["root"]), asked["site"]
     judged = out["judged"]
     entries = [s["do"]["append"] for s in judged["steps"] if "append" in s["do"]]
@@ -507,7 +508,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
     new_entries, note, absent = ps.entries_of(root, asked)
     judged["steps"] = [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in new_entries] + [ps.NOTHING]
     out["ledger"] = note
-    out["project_doubts"] = ps.doubts(out, absent)
+    out["project_doubts"].extend(ps.ledger_doubts(note, absent))
     out["counts"] = counts
     return out
 

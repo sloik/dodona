@@ -1364,6 +1364,8 @@ struct Intents {
     judged: Vec<(String, Value)>,
     /// A criterion declares what no status rule reads yet.
     unread: bool,
+    /// A provider returned authored amendments that are not judged yet.
+    unread_amendments: bool,
 }
 
 fn intents(
@@ -1373,6 +1375,7 @@ fn intents(
     listed: &[(String, String)],
 ) -> Step<Intents> {
     let mut answers: Vec<Value> = Vec::new();
+    let mut unread_amendments = false;
     let obligations = Value::Array(
         listed
             .iter()
@@ -1401,9 +1404,13 @@ fn intents(
                 list(Some(r)).filter(|r| r.iter().all(|x| is_object(Some(x)) && named(x, "path")))
             }
         };
+        let amendments = match answer.opt("amendments") {
+            None => Some(&[][..]),
+            Some(value) => list(Some(value)),
+        };
         let items = list(answer.opt("intents"));
-        let (items, rejected) = match (items, rejected) {
-            (Some(i), Some(r)) if i.iter().all(intent_shaped) => (i, r),
+        let (items, rejected, amendments) = match (items, rejected, amendments) {
+            (Some(i), Some(r), Some(a)) if i.iter().all(intent_shaped) => (i, r, a),
             _ => {
                 return stop(
                     "bad-answer",
@@ -1419,6 +1426,7 @@ fn intents(
             return stop("intent-unreadable", paths.join(", "));
         }
         answers.extend(items.iter().cloned());
+        unread_amendments |= !amendments.is_empty();
     }
     let criteria = |i: &Value| i.get("criteria").array().to_vec();
     let unread = answers.iter().flat_map(criteria).any(|c| {
@@ -1524,7 +1532,11 @@ fn intents(
         .collect();
     let mut judged: Vec<(String, Value)> = judged;
     judged.sort_by(|a, b| order(&a.0, &b.0));
-    Ok(Intents { judged, unread })
+    Ok(Intents {
+        judged,
+        unread,
+        unread_amendments,
+    })
 }
 
 // Step 8. Ledgers.
@@ -2064,6 +2076,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
             intents.unread,
             "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable",
         ),
+        (intents.unread_amendments, "an authored amendment has no native status judgement"),
         (read.torn, "a ledger ends in an entry cut short"),
         (read.absent, "a ledger the site names does not exist"),
     ]
@@ -4956,7 +4969,11 @@ mod run_input {
                     kept: vec![],
                     checks: vec![],
                 },
-                intents: Intents { judged: vec![], unread: false },
+                intents: Intents {
+                    judged: vec![],
+                    unread: false,
+                    unread_amendments: false,
+                },
                 read: Ledgers { entries: vec![], torn: false, absent: false },
                 judged: v(r#"{"kind":"status","name":"this-project","self":{"writer":"w","platform":"linux/x86_64"},"policy":{"min_hard_gates":1,"required":[],"trusted_writers":[],"floors":{},"attestors":{},"makes":[]},"obligations":{},"intents":{},"steps":[]}"#),
                 report: Value::Null,
