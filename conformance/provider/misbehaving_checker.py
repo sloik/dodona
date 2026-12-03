@@ -209,6 +209,7 @@ def main() -> None:
     if MODE == "stops-reading":
         wait(600)  # up to 60 s, as before
         return
+    previous_continuation_id = None
     while True:
         request = read()
         if request is None or request.get("type") == "shutdown":
@@ -305,7 +306,7 @@ def main() -> None:
                                                                       {"path": "missing.txt", "identity": "sha256:" + "0" * 64}])}
             if MODE == "final-error-saying-unavailable":
                 answer = {"final": {"verdict": "error", "reason": "run-unavailable"}}
-            if MODE == "same-run-twice":
+            if MODE in ("same-run-twice", "replays-a-continuation-id"):
                 answer = {"next": run(body_of_start)} if body["run"] == 1 else passed  # noqa: F821
             if MODE == "invented-verdict":
                 answer = {"final": {"verdict": "probably-fine"}}
@@ -318,6 +319,10 @@ def main() -> None:
             message["capability"] = "obligation.enumerate"
         if MODE == "answers-another-request":
             message["id"] = request["id"] + "0"
+        if MODE == "replays-a-continuation-id" and body["op"] == "run.result":
+            if previous_continuation_id is not None:
+                message["id"] = previous_continuation_id
+            previous_continuation_id = request["id"]
         raw = {"fraction-in-a-body": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"next": null, "x": 1.0}}',
                "duplicate-key-nested": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": {"a": 1, "a": 2}}}',
                "integer-too-large": '{"type": "result", "id": "%s", "capability": "obligation.check", "body": {"x": 9007199254740992}}',

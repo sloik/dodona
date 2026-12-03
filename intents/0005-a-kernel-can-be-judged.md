@@ -6,7 +6,7 @@ worker: the agents building dodona
 parent: "0001"
 touches:
   - conformance/
-criteria: [{"id": "1", "words": "Every modelled defect has a scenario that a kernel repeating it fails", "gate": "hard", "checked_by": "The conformance index names scenario mappings and outstanding model cases. See intents/README.md for the coverage limit."}, {"id": "2", "words": "A deliberately misbehaving provider exists and every case ends in error", "gate": "hard", "checked_by": "Both native kernels and the reference host matched all applicable session and checker cases at main 1f9a80b. See intents/README.md for the controls and Windows exclusions."}, {"id": "3", "words": "Kernels with known defects are rejected by the kit, and the fraction is reported", "gate": "hard", "checked_by": "On main 1f9a80b the kit rejected 282 of 282 Rust plants and 326 of 326 JavaScript plants across 16 completed shards."}]
+criteria: [{"id": "1", "words": "Every modelled defect has a scenario that a kernel repeating it fails", "gate": "hard", "checked_by": "Each modeled defect must have a current named native catch in both kernels. See intents/README.md", "checks": ["conformance/project/model-witnesses.test.js*"]}, {"id": "2", "words": "A deliberately misbehaving provider exists and every case ends in error", "gate": "hard", "checked_by": "Each applicable misbehaving provider case must give its declared refusal or error. The controls must also complete. See intents/README.md", "checks": ["conformance/project/provider-outcomes.test.js*"]}, {"id": "3", "words": "Kernels with known defects are rejected by the kit, and the fraction is reported", "gate": "hard", "checked_by": "Current mutation receipts are compared with the checked source and exact shard logs. See intents/README.md", "checks": ["conformance/project/mutation-receipt.test.js*"]}]
 ---
 
 # 0005. A kernel can be judged by something that is not a kernel
@@ -18,7 +18,7 @@ Before any kernel exists, there is a body of scenarios that says what a correct 
 <!-- criteria: written by tools/intents.py from the front matter; do not edit -->
 | # | Criterion | Gate | Checked by | Observed after delivery |
 |---|---|---|---|---|
-| 1 | Every modelled defect has a scenario that a kernel repeating it fails | hard | nothing a kernel reads yet. The conformance index names scenario mappings and outstanding model cases. See intents/README.md for the coverage limit. |  |
-| 2 | A deliberately misbehaving provider exists and every case ends in error | hard | nothing a kernel reads yet. Both native kernels and the reference host matched all applicable session and checker cases at main 1f9a80b. See intents/README.md for the controls and Windows exclusions. |  |
-| 3 | Kernels with known defects are rejected by the kit, and the fraction is reported | hard | nothing a kernel reads yet. On main 1f9a80b the kit rejected 282 of 282 Rust plants and 326 of 326 JavaScript plants across 16 completed shards. |  |
+| 1 | Every modelled defect has a scenario that a kernel repeating it fails | hard | checks named `conformance/project/model-witnesses.test.js*`. Each modeled defect must have a current named native catch in both kernels. See intents/README.md |  |
+| 2 | A deliberately misbehaving provider exists and every case ends in error | hard | checks named `conformance/project/provider-outcomes.test.js*`. Each applicable misbehaving provider case must give its declared refusal or error. The controls must also complete. See intents/README.md |  |
+| 3 | Kernels with known defects are rejected by the kit, and the fraction is reported | hard | checks named `conformance/project/mutation-receipt.test.js*`. Current mutation receipts are compared with the checked source and exact shard logs. See intents/README.md |  |
 <!-- end of criteria -->

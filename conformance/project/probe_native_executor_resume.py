@@ -18,13 +18,15 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import canonical  # noqa: E402
 from probe_executor_resume import HELLO, Mismatch, require  # noqa: E402
-from run_run_cases import CASES, ledger_entries, set_up  # noqa: E402
+from run_run_cases import CASES, ledger_entries, provider_records, set_up  # noqa: E402
 from run_status_cases import Unfinished, answer  # noqa: E402
 
 FIXTURE = Path(__file__).with_name("fixture_executor.py")
 RESTART_CASES = {
-    "saved handles survive outage and confirmed loss": False,
-    "dropped acknowledgment reuses the same submission key": True,
+    "saved handles survive outage and confirmed loss": "loss",
+    "dropped acknowledgment reuses the same submission key": "lost-ack",
+    "a continued check resumes both original submissions": "two-round",
+    "a lost writer acknowledgment preserves the accepted handle": "writer-ack",
 }
 
 
@@ -61,7 +63,35 @@ def interrupt_held_writer(writer: str, root: Path, ledger: str) -> None:
     require(marker.stat().st_ino == guard.st_ino, "interrupting the writer replaced the lock file")
 
 
-def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool, writer: str, interrupt: bool = False) -> None:
+def withhold_writer_ack(writer: str, marker: Path) -> int:
+    """Drop the reply from one real, completed acceptance append."""
+    incoming, outgoing = sys.stdin.buffer, sys.stdout.buffer
+    with subprocess.Popen([writer], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+        worker.stdin.write(incoming.readline())
+        worker.stdin.flush()
+        opened = worker.stdout.readline()
+        outgoing.write(opened)
+        outgoing.flush()
+        if json.loads(opened)["type"] != "held":
+            worker.stdin.close()
+            return worker.wait(timeout=5)
+        request = incoming.read()
+        reply, _ = worker.communicate(input=request, timeout=5)
+        if worker.returncode != 0:
+            return worker.returncode
+        payload = request.partition(b"\n")[2]
+        entries = [json.loads(line.split(b" ", 3)[-1]) for line in payload.splitlines()]
+        accept = next((entry["body"] for entry in entries if entry["kind"] == "submission"
+                       and entry["body"]["phase"] == "accepted"), None)
+        if accept is not None and not marker.exists() and json.loads(reply) == {"type": "committed"}:
+            marker.write_text(json.dumps(accept), encoding="utf-8")
+        else:
+            outgoing.write(reply)
+            outgoing.flush()
+    return 0
+
+
+def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str, interrupt: bool = False) -> None:
     with tempfile.TemporaryDirectory() as work:
         request, _, root, aux = set_up(case, site, Path(work))
         asked = dict(json.loads(request), executor_transport="session")
@@ -72,13 +102,14 @@ def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool, writer:
         asked["submission_executor"] = read_store_identity(store)
         asked["ledger_writer"] = [writer]
 
-        def run(mode, outcome, expected, backend=store):
+        def run(mode, outcome, expected, backend=store, *, count=2):
             asked["executor"] = [sys.executable, str(FIXTURE), str(backend), mode, str(record), str(root / ledger)]
             before = len(record.read_bytes().splitlines()) if record.exists() else 0
             result = answer(command, json.dumps(asked).encode("utf-8"), mode, timeout=30)
             seen = [json.loads(line) for line in record.read_bytes().splitlines()[before:]] if record.exists() else []
             operations = [item["request"] for item in seen]
-            require([item["op"] for item in operations] == expected, f"{mode}: wrong executor operation sequence")
+            observed = [item["op"] for item in operations]
+            require(observed == expected, f"{mode}: expected executor operations {expected}, observed {observed}")
             for item in seen:
                 request = item["request"]
                 if request["op"] == "submit":
@@ -87,17 +118,80 @@ def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool, writer:
                     field, phase, value = "handle", "accepted", request["handle"]
                 require(any(entry["phase"] == phase and entry.get(field) == value for entry in item["journal"]),
                         f"{mode}: executor received {request['op']} before its {phase} record")
-            if outcome in ("unexpected", "executor-mismatch"):
+            if outcome in ("unexpected", "executor-mismatch", "ledger-not-written"):
                 require(result.get("refused") == outcome, f"{mode}: wrong refusal in {result}")
             else:
-                require(result.get("counts", {}).get(outcome) == 2, f"{mode}: wrong outcome in {result.get('counts', result)}")
+                require(result.get("counts", {}).get(outcome) == count, f"{mode}: wrong outcome in {result.get('counts', result)}")
             entries = ledger_entries(root, ledger)
             require(entries is not None, f"{mode}: unreadable journal")
             marker = root / (ledger + ".lock")
             require((marker / "guard").is_file(), "the configured recoverable writer was not used")
             return operations, entries
 
-        if lost_ack:
+        if kind == "writer-ack":
+            marker = aux / "withheld-ack.json"
+            asked["ledger_writer"] = [sys.executable, str(Path(__file__).resolve()), "--withhold-writer-ack", writer, str(marker)]
+            _, entries = run("normal", "ledger-not-written", ["submit"])
+            require(marker.exists(), "the fixture did not withhold a committed writer reply")
+            committed = json.loads(marker.read_text(encoding="utf-8"))
+            require([entry["kind"] for entry in entries] == ["submission", "submission"]
+                    and [entry["body"]["phase"] for entry in entries] == ["prepared", "accepted"],
+                    "the stopped run did not leave exactly the preparation and acceptance")
+            require(entries[-1]["body"] == committed, "the journal does not contain the committed acceptance")
+            asked["ledger_writer"] = [writer]
+            resumed, finished = run("finish", "passed", ["poll", "submit", "poll"])
+            require(resumed[0]["handle"] == committed["handle"], "the host did not poll the committed handle first")
+            require(finished[:len(entries)] == entries, "recovery changed the previous journal")
+            require(sum(entry["body"] == committed for entry in finished) == 1, "recovery duplicated the acceptance")
+            require(sum(entry["kind"] == "evidence" for entry in finished) == 2, "recovery did not record two results")
+            return
+
+        if kind == "two-round":
+            def reports():
+                return [message["body"] for message in provider_records(aux)
+                        if message.get("capability") == "obligation.check"
+                        and message.get("body", {}).get("op") == "run.result"]
+
+            sent, entries = run("finish-first", "unavailable", ["submit", "poll", "submit", "poll"], count=1)
+            handles = [item["handle"] for item in sent if item["op"] == "poll"]
+            keys = [item["key"] for item in sent if item["op"] == "submit"]
+            require(len(set(handles)) == len(set(keys)) == 2, "the two runs did not have distinct submissions")
+            require(len(entries) == 4 and all(entry["kind"] == "submission" for entry in entries),
+                    "a check with a pending second run recorded evidence")
+            first = reports()
+            require([item["run"] for item in first] == [1], "the provider did not receive just the first completed report")
+            require(first[0]["report"].get("handle") == handles[0], "the first report used another submission's handle")
+
+            polled, finished = run("finish", "passed", ["poll", "poll"], count=1)
+            require([item["handle"] for item in polled] == handles, "restart did not poll both original handles in order")
+            resumed = reports()[len(first):]
+            require([item["run"] for item in resumed] == [1, 2], "restart did not send both reports to the provider in order")
+            require(resumed[0]["report"] == first[0]["report"], "restart changed the first completed report")
+            require([item["report"].get("handle") for item in resumed] == handles,
+                    "the provider received a report for the wrong round")
+            require([item["report"].get("exit_status") for item in resumed] == [0, 0],
+                    "the provider did not receive two exited reports")
+            evidence = [entry["body"] for entry in finished if entry["kind"] == "evidence"]
+            require(len(finished) == len(entries) + 1 and finished[:-1] == entries and len(evidence) == 1,
+                    "the completed check did not append exactly one evidence record")
+            run_keys = {entry["body"]["handle"]: entry["body"]["run_key"] for entry in entries
+                        if entry["body"]["phase"] == "accepted"}
+            expected_receipts = [
+                {"number": number, "key": run_keys[handle], "report": canonical.identity(item["report"]),
+                 "output": item["report"]["captured_output"]["identity"]}
+                for number, (handle, item) in enumerate(zip(handles, resumed, strict=True), start=1)
+            ]
+            receipts = evidence[0].get("runs", [])
+            require(canonical.encode(receipts) == canonical.encode(expected_receipts),
+                    f"expected evidence receipts {expected_receipts}, observed {receipts}")
+            settled_bytes = (root / ledger).read_bytes()
+            _, reused = run("finish", "reused", [], count=1)
+            require(reused == finished and (root / ledger).read_bytes() == settled_bytes,
+                    "reuse changed the settled ledger")
+            require(reports() == first + resumed, "reuse repeated completed check work")
+            return
+
+        if kind == "lost-ack":
             sent, entries = run("drop-ack", "unavailable", ["submit"])
             require(all(entry["body"]["phase"] == "prepared" for entry in entries), "the dropped reply supplied a handle or evidence")
             replay, entries = run("finish", "passed", ["submit", "poll", "submit", "poll"])
@@ -174,6 +268,16 @@ def probe_reference(command, case, site, writer):
         require(ledger_entries(root, rel) == entries, "reference reuse changed the ledger")
 
 
+def one_check_with_two_runs(cases: list[dict]) -> dict:
+    case = next(item for item in cases if item["name"] == "a check with two runs takes two batches")
+    answers = case["providers"]["t.check"]["answers"]
+    obligations = answers["obligation.enumerate"]["obligations"]
+    answers["obligation.enumerate"]["obligations"] = [item for item in obligations if item["name"] == "o1"]
+    criterion, = case["providers"]["t.intents"]["answers"]["intent.index"]["intents"][0]["criteria"]
+    criterion["links"] = [link for link in criterion["links"] if link["obligation"] == "o1"]
+    return case
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ledger-writer", default=os.environ.get("DODONA_LEDGER_WRITER"))
@@ -193,8 +297,11 @@ def main() -> int:
     if args.reference:
         cases = {"reference writes and reuses evidence through the configured writer": partial(probe_reference, *fixture, writer)}
     else:
-        cases = {label: partial(probe, *fixture, lost_ack=lost_ack, writer=writer) for label, lost_ack in RESTART_CASES.items()}
-        cases["abrupt writer death preserves and unlocks saved handles"] = partial(probe, *fixture, lost_ack=False,
+        cases = {}
+        for label, kind in RESTART_CASES.items():
+            selected = one_check_with_two_runs(spec["cases"]) if kind == "two-round" else case
+            cases[label] = partial(probe, command, selected, spec["site"], kind=kind, writer=writer)
+        cases["abrupt writer death preserves and unlocks saved handles"] = partial(probe, *fixture, kind="loss",
                                                                                    writer=writer, interrupt=True)
         cases["recoverable session must configure its writer"] = partial(probe_writer_required, *fixture)
     rejected = []
@@ -214,4 +321,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--withhold-writer-ack":
+        sys.exit(withhold_writer_ack(sys.argv[2], Path(sys.argv[3])))
     sys.exit(main())

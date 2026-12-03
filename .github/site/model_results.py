@@ -102,6 +102,15 @@ def judged_case(root: pathlib.Path, name: str, expected: tuple, sent: tuple, pin
     return {**verdict, "name": name, "states": state_counts(output), "capture": capture}
 
 
+def native_counts_match(actual: dict, expected: dict) -> bool:
+    """A retained report may predate the optional scheduling counter."""
+    if not isinstance(actual, dict):
+        return False
+    if "known_unsupported" in actual:
+        expected = dict(expected, known_unsupported=0)
+    return actual == expected and all(type(value) is int for value in actual.values())
+
+
 def verify(root: pathlib.Path, run: dict, status: dict, events: list) -> dict:
     root = root.resolve()
     cases = expected_cases(root)
@@ -120,7 +129,7 @@ def verify(root: pathlib.Path, run: dict, status: dict, events: list) -> dict:
     fresh, reused = len(sent), len(cases) - len(sent)
     expected_counts = {"obligations": len(cases), "checked": fresh, "passed": fresh, "reused": reused,
                        **dict.fromkeys(("failed", "error", "unavailable", "unsupported", "refused", "not_checkable"), 0)}
-    if run["counts"] != expected_counts or any(type(value) is not int for value in run["counts"].values()):
+    if not native_counts_match(run["counts"], expected_counts):
         raise ValueError("native run counts disagree with the protected inventory and transcript")
     pinned = [{k: tool[k] for k in ("name", "digest")} for tool in host.lock_tools()[0] if tool["name"] in ("java", "tla2tools")]
     results = [judged_case(root, name, cases[name], rows, pinned) for name, rows in sent.items()]

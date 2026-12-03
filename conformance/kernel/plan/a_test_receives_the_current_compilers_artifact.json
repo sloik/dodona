@@ -1,0 +1,169 @@
+{
+  "kind": "plan",
+  "name": "a_test_receives_the_current_compilers_artifact",
+  "claim": "C9",
+  "covers": [
+    "planner/mutant_lookup_wrong_key",
+    "planner/reach_test_with_competing_artifact"
+  ],
+  "why": "The two compiler keys retain different bytes from the same source. The judge opens the artifact that the kernel hands to the test.",
+  "granularity": "definition",
+  "definitions": {
+    "source": {
+      "depends_on": [],
+      "file": "source.txt"
+    }
+  },
+  "obligations": {
+    "build": {
+      "targets": [
+        "source"
+      ],
+      "tool": "compiler"
+    },
+    "test": {
+      "artifact_of": "build",
+      "tool": "runner"
+    }
+  },
+  "start": {
+    "content": {
+      "source": "source-a"
+    },
+    "tools": {
+      "compiler": "c1",
+      "runner": "r1"
+    }
+  },
+  "artifact_files": {
+    "sha256:3081d8e2cb3a573b418bc97744f1200c32d0b44ef98b76364d593ad72c33889d": "compiled by c1 from source-a\n",
+    "sha256:a3d0613886c8eb9effa6b68348daccc60d165bac1c24163e8484de00d7b8a30e": "compiled by c2 from source-a\n"
+  },
+  "steps": [
+    {
+      "do": {
+        "run": {
+          "obligation": "build",
+          "produces": "sha256:3081d8e2cb3a573b418bc97744f1200c32d0b44ef98b76364d593ad72c33889d"
+        }
+      },
+      "expect": {
+        "plan": [
+          "test"
+        ],
+        "ran": true
+      }
+    },
+    {
+      "do": {
+        "repin": {
+          "tool": "compiler",
+          "to": "c2"
+        }
+      },
+      "expect": {
+        "plan": [
+          "build",
+          "test"
+        ]
+      }
+    },
+    {
+      "do": {
+        "run": {
+          "obligation": "test",
+          "consume_artifact": true
+        }
+      },
+      "expect": {
+        "plan": [
+          "build",
+          "test"
+        ],
+        "ran": false
+      },
+      "artifact_check": null
+    },
+    {
+      "do": {
+        "run": {
+          "obligation": "build",
+          "produces": "not-a-digest"
+        }
+      },
+      "expect": {
+        "plan": [
+          "build",
+          "test"
+        ],
+        "ran": false
+      }
+    },
+    {
+      "do": {
+        "run": {
+          "obligation": "build",
+          "produces": "sha256:a3d0613886c8eb9effa6b68348daccc60d165bac1c24163e8484de00d7b8a30e"
+        }
+      },
+      "expect": {
+        "plan": [
+          "test"
+        ],
+        "ran": true
+      }
+    },
+    {
+      "do": {
+        "run": {
+          "obligation": "test",
+          "consume_artifact": true
+        }
+      },
+      "expect": {
+        "plan": [],
+        "ran": true
+      },
+      "artifact_check": "compiled by c2 from source-a\n"
+    },
+    {
+      "do": {
+        "repin": {
+          "tool": "compiler",
+          "to": "c1"
+        }
+      },
+      "expect": {
+        "plan": [
+          "test"
+        ]
+      }
+    },
+    {
+      "do": {
+        "run": {
+          "obligation": "test",
+          "consume_artifact": true
+        }
+      },
+      "expect": {
+        "plan": [],
+        "ran": true
+      },
+      "artifact_check": "compiled by c1 from source-a\n"
+    },
+    {
+      "do": {
+        "run": {
+          "obligation": "test",
+          "consume_artifact": true
+        }
+      },
+      "expect": {
+        "plan": [],
+        "ran": false
+      },
+      "artifact_check": null
+    }
+  ]
+}

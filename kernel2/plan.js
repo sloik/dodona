@@ -63,10 +63,12 @@ function plannedNow(scenario, state, results) {
 function runScenario(scenario) {
   const state = { content: { ...scenario.start.content }, tools: { ...scenario.start.tools } };
   const results = new Set();
+  const artifacts = new Map();
   const answers = [];
 
   for (const { do: step } of scenario.steps) {
     let ran = null;
+    let used;
     if (step.edit && isString(step.edit.definition) && isString(step.edit.to) && Object.hasOwn(state.content, step.edit.definition)) {
       state.content[step.edit.definition] = step.edit.to;
     } else if (step.repin && isString(step.repin.tool) && isString(step.repin.to) && Object.hasOwn(state.tools, step.repin.tool)) {
@@ -79,10 +81,25 @@ function runScenario(scenario) {
       const planned = !hasResult(scenario, state, results, obligation);
       const sourceReady = source === undefined || hasResult(scenario, state, results, source);
       ran = planned && sourceReady;
-      if (ran) results.add(keyOf(scenario, state, obligation));
+      const consumes = step.run.consume_artifact === true;
+      const artifact = consumes ? artifacts.get(source)?.get(keyOf(scenario, state, source)) : undefined;
+      const produces = Object.hasOwn(step.run, 'produces');
+      const output = step.run.produces;
+      ran = ran && (!consumes || artifact !== undefined)
+        && (!produces || (isString(output) && output.length === 71 && /^sha256:[0-9a-f]{64}$/.test(output)));
+      if (ran) {
+        const current = keyOf(scenario, state, obligation);
+        if (produces) {
+          if (!artifacts.has(obligation)) artifacts.set(obligation, new Map());
+          artifacts.get(obligation).set(current, output);
+        }
+        results.add(current);
+        used = artifact;
+      }
     }
     const answer = { plan: plannedNow(scenario, state, results) };
     if (ran !== null) answer.ran = ran;
+    if (used !== undefined) answer.artifact = used;
     answers.push(answer);
   }
   return answers;

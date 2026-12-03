@@ -75,6 +75,18 @@ fn chains_end(obligations: &Value) -> bool {
         false
     })
 }
+fn artifact_identity(value: &Value) -> Option<&str> {
+    let Value::String(identity) = value else {
+        return None;
+    };
+    let hex = identity.strip_prefix("sha256:")?;
+    (hex.len() == 64
+        && hex
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+    .then_some(identity)
+}
+
 pub fn run(input: &Value) -> Vec<Value> {
     assert!(
         chains_end(input.get("obligations")),
@@ -94,6 +106,7 @@ pub fn run(input: &Value) -> Vec<Value> {
         .map(|(k, v)| (k.clone(), v.str().into()))
         .collect();
     let mut done = BTreeSet::new();
+    let mut artifacts = BTreeMap::<(String, String), String>::new();
     input
         .get("steps")
         .array()
@@ -115,7 +128,9 @@ pub fn run(input: &Value) -> Vec<Value> {
             }
             // Running an obligation the scenario does not have runs nothing.
             let mut ran = a.opt("run").map(|_| false);
-            let named = a.opt("run").and_then(|r| r.text("obligation"));
+            let action = a.opt("run");
+            let named = action.and_then(|r| r.text("obligation"));
+            let mut used = None;
             let known = named.and_then(|n| Some((n, input.get("obligations").opt(n)?)));
             if let Some((n, o)) = known {
                 let ready = o
@@ -124,12 +139,33 @@ pub fn run(input: &Value) -> Vec<Value> {
                         done.contains(&(p.str().to_owned(), key(p.str(), input, &content, &tools)))
                     })
                     .unwrap_or(true);
+                let requires_artifact = matches!(
+                    action.and_then(|r| r.opt("consume_artifact")),
+                    Some(Value::Bool(true))
+                );
+                let artifact = if requires_artifact {
+                    o.text("artifact_of").and_then(|producer| {
+                        let current = (producer.to_owned(), key(producer, input, &content, &tools));
+                        artifacts.get(&current).cloned()
+                    })
+                } else {
+                    None
+                };
+                let output = action.and_then(|r| r.opt("produces"));
+                let produced = output.and_then(artifact_identity);
                 let go = ready
+                    && (!requires_artifact || artifact.is_some())
+                    && (output.is_none() || produced.is_some())
                     && planned(input, &content, &tools, &done)
                         .iter()
                         .any(|p| p == n);
                 if go {
-                    done.insert((n.into(), key(n, input, &content, &tools)));
+                    let current = (n.into(), key(n, input, &content, &tools));
+                    if let Some(identity) = produced {
+                        artifacts.insert(current.clone(), identity.to_owned());
+                    }
+                    done.insert(current);
+                    used = artifact;
                 }
                 ran = Some(go);
             }
@@ -144,6 +180,9 @@ pub fn run(input: &Value) -> Vec<Value> {
             )];
             if let Some(r) = ran {
                 result.push(("ran", Value::Bool(r)));
+            }
+            if let Some(identity) = used {
+                result.push(("artifact", json::string(&identity)));
             }
             json::object(result)
         })

@@ -80,6 +80,15 @@ class ModelResults(unittest.TestCase):
         self.run["counts"].update(checked=0, passed=0, reused=2)
         self.assertEqual(self.verify()["summary"], {"cases": 0, "matched": 0, "reused": 2, "all_matched": True})
 
+    def test_known_unsupported_count_must_be_zero(self):
+        self.run["counts"]["known_unsupported"] = 0
+        self.assertTrue(self.verify()["summary"]["all_matched"])
+        for invalid in (1, False, None):
+            with self.subTest(invalid=invalid):
+                self.run["counts"]["known_unsupported"] = invalid
+                with self.assertRaisesRegex(ValueError, "counts"):
+                    self.verify()
+
     def test_inventory_cannot_drop_a_case(self):
         for view in (self.run, self.status):
             del view["report"]["obligations"]["example/plant"]

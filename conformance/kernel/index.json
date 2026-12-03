@@ -20,8 +20,6 @@
     "planner/design_definition_chain_other": "One partition of the whole model search.",
     "planner/design_definition_diamond_edit": "One partition of the whole model search.",
     "planner/design_definition_diamond_other": "One partition of the whole model search.",
-    "planner/mutant_lookup_wrong_key": "The seed planner scenarios report the plan. They do not observe the identity of the artifact a test runs on.",
-    "planner/reach_test_with_competing_artifact": "The physical artifact handoff is exercised in the model.",
     "planner/reach_eight_steps": "This covers the model search bound. A kit scenario is one trace.",
     "assurance/design": "As above.",
     "tree/design": "As above.",

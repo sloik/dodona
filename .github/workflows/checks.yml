@@ -13,6 +13,8 @@ permissions:
 concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
+env:
+  DODONA_NODE_FIXTURE_VERSION: '24.23.0'
 jobs:
   checks:
     # The name is the system alone, not the runner's version: main's ruleset requires these
@@ -72,10 +74,10 @@ jobs:
         run: ${{ matrix.python }} .github/site/test_kernel_executor.py
       - name: Judge the reference host with the misbehaving provider
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_provider_cases.py -- ${{ matrix.python }} tools/provider_host.py
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/reference-session.log reference session -- ${{ matrix.python }} tools/run_provider_cases.py -- ${{ matrix.python }} tools/provider_host.py
       - name: Judge the stage-0 host with a checker that breaks one rule at a time
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_check_cases.py -- ${{ matrix.python }} tools/host.py check
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/reference-check.log reference check -- ${{ matrix.python }} tools/run_check_cases.py -- ${{ matrix.python }} tools/host.py check
       - name: The intents provider answers what the stage-0 helper reads (decision 0034)
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/check_intents_provider.py
@@ -123,10 +125,10 @@ jobs:
         run: ${{ matrix.python }} tools/run_harness_check.py -- kernel/target/release/dodona-kernel scenario
       - name: Judge the kernel as the host of a provider session (decision 0033)
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_provider_cases.py -- kernel/target/release/dodona-kernel session
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/rust-session.log rust session -- ${{ matrix.python }} tools/run_provider_cases.py -- ${{ matrix.rust_kernel }} session
       - name: Judge the kernel as the host of a check, against the misbehaving checker (decision 0033)
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_check_cases.py -- kernel/target/release/dodona-kernel check
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/rust-check.log rust check -- ${{ matrix.python }} tools/run_check_cases.py -- ${{ matrix.rust_kernel }} check
       - name: Compare the kernel's path check with the reference on random paths
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/path_differential.py -- kernel/target/release/dodona-kernel
@@ -160,10 +162,10 @@ jobs:
         run: ${{ matrix.python }} tools/run_harness_check.py -- node kernel2/dodona-kernel2.js scenario
       - name: Judge the second kernel as the host of a provider session (decision 0033)
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_provider_cases.py -- node kernel2/dodona-kernel2.js session
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/javascript-session.log javascript session -- ${{ matrix.python }} tools/run_provider_cases.py -- node kernel2/dodona-kernel2.js session
       - name: Judge the second kernel as the host of a check, against the misbehaving checker (decision 0033)
         if: ${{ matrix.part != 'project' }}
-        run: ${{ matrix.python }} tools/run_check_cases.py -- node kernel2/dodona-kernel2.js check
+        run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/javascript-check.log javascript check -- ${{ matrix.python }} tools/run_check_cases.py -- node kernel2/dodona-kernel2.js check
       - name: Compare the two kernels on inputs the kit does not contain
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/kernel_differential.py --rounds 8 --a kernel/target/release/dodona-kernel --b node kernel2/dodona-kernel2.js
@@ -219,7 +221,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ matrix.part != 'kernel' }}
         with:
-          node-version: '24.23.0'
+          node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
           package-manager-cache: false
       - name: Qualify the Node test provider
         if: ${{ matrix.part != 'kernel' }}
@@ -230,6 +232,13 @@ jobs:
       - name: Judge a Node project's run and ledger with both kernels
         if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} .github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ matrix.part != 'project' }}
+        with:
+          name: provider-evidence-${{ matrix.system }}
+          path: out/provider-evidence
+          if-no-files-found: error
+          overwrite: true
       - name: Record completion of the Windows component
         id: qualification
         if: matrix.system == 'windows'
@@ -316,7 +325,14 @@ jobs:
           DODONA_LEDGER_WRITER: kernel/target/output-reader/debug/dodona-ledger-writer
           SHARD_TOTAL: ${{ strategy.job-total }}
         shell: bash
-        run: python3 -u tools/kit_adequacy.py --shard "$SHARD_INDEX" "$SHARD_TOTAL" --witness-log "$RUNNER_TEMP/shard-${SHARD_INDEX}.log"
+        run: |
+          source_commit=$(git rev-parse HEAD)
+          records="$RUNNER_TEMP/witness-records.log"
+          python3 -u tools/kit_adequacy.py --shard "$SHARD_INDEX" "$SHARD_TOTAL" --witness-log "$records"
+          {
+            printf 'source %s\n' "$source_commit"
+            cat "$records"
+          } > "$RUNNER_TEMP/shard-${SHARD_INDEX}.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plant-rust-${{ strategy.job-index }}
@@ -344,7 +360,16 @@ jobs:
           path: ${{ runner.temp }}/mutation-logs
       - name: Reconcile the complete Rust mutation inventory
         shell: bash
-        run: python3 tools/kit_adequacy.py --reconcile kernel/defects.json "$RUNNER_TEMP/mutation-logs" rust 8 | tee "$GITHUB_STEP_SUMMARY"
+        run: |
+          source_commit=$(git rev-parse HEAD)
+          python3 tools/kit_adequacy.py --reconcile kernel/defects.json "$RUNNER_TEMP/mutation-logs" rust 8 --commit "$source_commit" > "$RUNNER_TEMP/mutation-receipt.json"
+          python3 -c 'import json, sys; data = json.load(sys.stdin); print(json.dumps({key: data[key] for key in ("defects", "caught", "all_caught")}))' < "$RUNNER_TEMP/mutation-receipt.json" | tee "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-receipt-rust
+          path: ${{ runner.temp }}/mutation-receipt.json
+          if-no-files-found: error
+          overwrite: true
 
   planted-defects-js-shards:
     name: JavaScript planted defects (shard ${{ matrix.shard }})
@@ -369,7 +394,14 @@ jobs:
           DODONA_LEDGER_WRITER: kernel/target/output-reader/debug/dodona-ledger-writer
           SHARD_TOTAL: ${{ strategy.job-total }}
         shell: bash
-        run: node kernel2/plant.js --shard "$SHARD_INDEX" "$SHARD_TOTAL" --witness-log "$RUNNER_TEMP/shard-${SHARD_INDEX}.log"
+        run: |
+          source_commit=$(git rev-parse HEAD)
+          records="$RUNNER_TEMP/witness-records.log"
+          node kernel2/plant.js --shard "$SHARD_INDEX" "$SHARD_TOTAL" --witness-log "$records"
+          {
+            printf 'source %s\n' "$source_commit"
+            cat "$records"
+          } > "$RUNNER_TEMP/shard-${SHARD_INDEX}.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plant-javascript-${{ strategy.job-index }}
@@ -397,4 +429,66 @@ jobs:
           path: ${{ runner.temp }}/mutation-logs
       - name: Reconcile the complete JavaScript mutation inventory
         shell: bash
-        run: python3 tools/kit_adequacy.py --reconcile kernel2/defects.json "$RUNNER_TEMP/mutation-logs" javascript 8 | tee "$GITHUB_STEP_SUMMARY"
+        run: |
+          source_commit=$(git rev-parse HEAD)
+          python3 tools/kit_adequacy.py --reconcile kernel2/defects.json "$RUNNER_TEMP/mutation-logs" javascript 8 --commit "$source_commit" > "$RUNNER_TEMP/mutation-receipt.json"
+          python3 -c 'import json, sys; data = json.load(sys.stdin); print(json.dumps({key: data[key] for key in ("defects", "caught", "all_caught")}))' < "$RUNNER_TEMP/mutation-receipt.json" | tee "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-receipt-javascript
+          path: ${{ runner.temp }}/mutation-receipt.json
+          if-no-files-found: error
+          overwrite: true
+
+  mutation-evidence:
+    name: Count conformance evidence
+    needs: [checks, windows-check, planted-defects-rust, planted-defects-js]
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
+          package-manager-cache: false
+      - name: Check the exact Node fixture runtime
+        run: test "$(node --version)" = "v$DODONA_NODE_FIXTURE_VERSION"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-receipt-rust
+          path: ${{ runner.temp }}/mutation-inputs/rust/receipt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: plant-rust-*
+          path: ${{ runner.temp }}/mutation-inputs/rust/logs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-receipt-javascript
+          path: ${{ runner.temp }}/mutation-inputs/javascript/receipt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: plant-javascript-*
+          path: ${{ runner.temp }}/mutation-inputs/javascript/logs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: provider-evidence-*
+          path: ${{ runner.temp }}/mutation-inputs/providers
+          merge-multiple: false
+      - name: Build the native kernel for the evidence project
+        run: cargo build --release --locked --manifest-path kernel/Cargo.toml
+      - name: Count current receipt evidence in both kernels
+        shell: bash
+        run: |
+          V="$RUNNER_TEMP/venv-mutation"
+          python3 -m venv "$V"
+          "$V/bin/python" -m pip install --quiet jsonschema==4.26.0
+          "$V/bin/python" .github/site/mutation_status.py --artifacts "$RUNNER_TEMP/mutation-inputs" --kernel kernel/target/release/dodona-kernel --output out/mutation-status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ github.event_name == 'push' && 'counted-mutation-evidence' || 'conformance-evidence-preview' }}
+          path: out/mutation-status
+          if-no-files-found: error
+          overwrite: true

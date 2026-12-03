@@ -1,0 +1,53 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { readFileSync } = require('node:fs');
+
+function read(name) {
+  return readFileSync(`evidence/${name}`);
+}
+
+function json(name) {
+  return JSON.parse(read(name));
+}
+
+function digest(bytes) {
+  return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+}
+
+test('the checked source has a named catch for each planted defect', () => {
+  const expected = json('source.json');
+  assert.match(expected.commit, /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u);
+  assert.ok(Number.isInteger(expected.shards) && expected.shards > 0);
+  for (const kernel of ['rust', 'javascript']) {
+    const manifest = read(`${kernel}/defects.json`);
+    const receipt = json(`${kernel}/receipt.json`);
+    assert.equal(receipt.kernel, kernel);
+    assert.equal(receipt.commit, expected.commit);
+    assert.equal(receipt.manifest, digest(manifest));
+    const definitions = JSON.parse(manifest).defects;
+    const names = definitions.map(({ name }) => name).sort();
+    assert.ok(names.length > 0 && new Set(names).size === names.length);
+    assert.equal(receipt.defects, names.length);
+    assert.equal(receipt.caught, names.length);
+    assert.equal(receipt.all_caught, true);
+    assert.deepEqual(Object.keys(receipt.witnesses).sort(), names);
+    assert.equal(Object.keys(receipt.shards).length, expected.shards);
+    for (let index = 0; index < expected.shards; index += 1) {
+      const file = `shard-${index}.log`;
+      const raw = read(`${kernel}/${file}`);
+      assert.equal(receipt.shards[file], digest(raw));
+      assert.equal(raw.toString('utf8').split('\n', 1)[0], `source ${expected.commit}`);
+    }
+    for (const defect of definitions) {
+      const witnesses = receipt.witnesses[defect.name];
+      assert.ok(Array.isArray(witnesses) && witnesses.length > 0, `missing witnesses for ${defect.name}`);
+      const required = [defect.witness, ...Object.values(defect.model_witnesses ?? {})].filter(Boolean);
+      for (const witness of required) {
+        assert.ok(witnesses.includes(witness), `missing ${witness} for ${defect.name}`);
+      }
+    }
+  }
+});

@@ -2,6 +2,37 @@
   "about": "Defects to plant in this kernel, one at a time, to measure whether the conformance kit rejects a kernel that has them. Each replaces one piece of source text. `model_case` names the planted defect in the formal models that it repeats, where there is one. tools/kit_adequacy.py applies them to a copy; the source here is never changed.",
   "defects": [
     {
+      "name": "submission polling continues after an unconfirmed append",
+      "file": "src/project_status.rs",
+      "find": "        result.or_else(|e| {",
+      "replace": "        if matches!(&result, Err(crate::ledger::NotWritten::Unconfirmed(_))) { return Ok(Vec::new()); }\n        result.or_else(|e| {",
+      "witness": "native-executor-recovery-judge: a lost writer acknowledgment preserves the accepted handle"
+    },
+    {
+      "name": "restart forgets only the second run's accepted handle",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "return Ok(Recovery { preparation, prepared, handle });",
+      "replace": "return Ok(Recovery { preparation, prepared, handle: if request.get(\"number\").number() > 1 { None } else { handle } });",
+      "witness": "native-executor-recovery-judge: a continued check resumes both original submissions"
+    },
+    {
+      "name": "check accepts a reply to the previous continuation",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "        if let Some(fault) = answer_fault(&answer, &id.to_string(), \"obligation.check\") {",
+      "replace": "        let previous = (id - 1).to_string();\n        let expected = if id > 2 && answer.text(\"id\") == Some(previous.as_str()) { previous } else { id.to_string() };\n        if let Some(fault) = answer_fault(&answer, &expected, \"obligation.check\") {",
+      "witness": "host-check-judge: replays-a-continuation-id (exited) [38debd36676eeefd]"
+    },
+    {
+      "name": "test takes an artifact from the wrong compiler key",
+      "model_case": "planner/mutant_lookup_wrong_key",
+      "file": "src/plan.rs",
+      "find": "artifacts.get(&current).cloned()",
+      "replace": "artifacts.iter().find(|((name, _), _)| name == &current.0).map(|(_, identity)| identity.clone())",
+      "witness": "plan/a_test_receives_the_current_compilers_artifact"
+    },
+    {
       "name": "key leaves out the tool",
       "model_case": "kernel/mutant_key_omits_tool",
       "file": "src/evidence.rs",
