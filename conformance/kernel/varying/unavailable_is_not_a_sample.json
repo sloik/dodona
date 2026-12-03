@@ -1,0 +1,87 @@
+{
+  "kind": "varying",
+  "name": "unavailable_is_not_a_sample",
+  "claim": "C26",
+  "covers": [
+    "varying-samples/mutant_count_unavailable"
+  ],
+  "why": "An unavailable reply supplies no sample and the same slot can later complete.",
+  "declaration": {
+    "runs": 3,
+    "agree": 2
+  },
+  "steps": [
+    {
+      "do": {
+        "observe": {
+          "slot": 1,
+          "outcome": "passed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 2,
+          "outcome": "passed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 3,
+          "outcome": "unavailable"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "summarize": {}
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 3,
+          "outcome": "failed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "summarize": {}
+      },
+      "expect": {
+        "runs": 3,
+        "agree": 2,
+        "verdict": "passed"
+      }
+    }
+  ]
+}

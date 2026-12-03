@@ -1,0 +1,172 @@
+{
+  "kind": "varying",
+  "name": "conflicting_sample_refuses_summary",
+  "claim": "C26",
+  "covers": [],
+  "why": "Invalid slots and outcomes count for nothing. Conflicting terminal replies for one slot prevent a passing summary.",
+  "declaration": {
+    "runs": 3,
+    "agree": 2
+  },
+  "steps": [
+    {
+      "do": {
+        "observe": {
+          "slot": 0,
+          "outcome": "passed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 4,
+          "outcome": "passed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": false,
+          "outcome": "passed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 2,
+          "outcome": "skip"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 2
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 2,
+          "outcome": 1
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": null
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "summarize": {}
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 1,
+          "outcome": "passed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 1,
+          "outcome": "failed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 2,
+          "outcome": "passed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 3,
+          "outcome": "passed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "summarize": {}
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "conflict"
+      }
+    }
+  ]
+}

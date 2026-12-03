@@ -7,11 +7,13 @@ const runners = {
   plan: require('./plan'),
   assurance: require('./assurance'),
   tree: require('./tree'),
+  collisions: require('./touch-collisions'),
   attempts: require('./attempts'),
   platforms: require('./platforms'),
   decisions: require('./decisions'),
   acts: require('./acts'),
   status: require('./status'),
+  varying: require('./varying'),
 };
 
 // A step the runner could not take. It changes nothing and is answered with the

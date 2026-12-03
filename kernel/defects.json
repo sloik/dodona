@@ -2,6 +2,62 @@
   "about": "Defects to plant in this kernel, one at a time, to measure whether the conformance kit rejects a kernel that has them. Each replaces one piece of source text. `model_case` names the planted defect in the formal models that it repeats, where there is one. tools/kit_adequacy.py applies them to a copy; the source here is never changed.",
   "defects": [
     {
+      "name": "varying: a summary passes before every slot completes",
+      "model_case": "varying-samples/mutant_first_agreement",
+      "witness": "varying/wait_for_every_slot",
+      "file": "src/varying.rs",
+      "find": "observed == runs",
+      "replace": "observed > 0"
+    },
+    {
+      "name": "varying: a repeated terminal reply counts as another sample",
+      "model_case": "varying-samples/mutant_count_replay",
+      "witness": "varying/count_each_slot_once",
+      "file": "src/varying.rs",
+      "find": "if previous.is_none()",
+      "replace": "if true"
+    },
+    {
+      "name": "varying: an unavailable reply counts as a sample",
+      "model_case": "varying-samples/mutant_count_unavailable",
+      "witness": "varying/unavailable_is_not_a_sample",
+      "file": "src/varying.rs",
+      "find": "matches!(outcome.as_str(), \"passed\" | \"failed\")",
+      "replace": "matches!(outcome.as_str(), \"passed\" | \"failed\" | \"unavailable\")"
+    },
+    {
+      "name": "varying: a complete sample passes below the agreement threshold",
+      "model_case": "varying-samples/mutant_ignore_threshold",
+      "witness": "varying/insufficient_agreement_fails",
+      "file": "src/varying.rs",
+      "find": "passed >= agree",
+      "replace": "true"
+    },
+    {
+      "name": "touch collisions: collisions compare literal references",
+      "model_case": "touch-collisions/mutant_raw_paths",
+      "file": "src/touch_collisions.rs",
+      "find": ".entry(definition.str())",
+      "replace": ".entry(name)",
+      "witness": "collisions/different_references_can_collide"
+    },
+    {
+      "name": "touch collisions: one intent's aliases count twice",
+      "model_case": "touch-collisions/mutant_count_aliases_twice",
+      "file": "src/touch_collisions.rs",
+      "find": ".insert(intent);",
+      "replace": ".insert(name);",
+      "witness": "collisions/aliases_inside_one_intent_do_not_collide"
+    },
+    {
+      "name": "touch collisions: work starts before collisions are reported",
+      "model_case": "touch-collisions/mutant_start_before_report",
+      "file": "src/touch_collisions.rs",
+      "find": "&& (collisions.is_empty() || published)",
+      "replace": "",
+      "witness": "collisions/collisions_are_reported_before_work_starts"
+    },
+    {
       "name": "submission polling continues after an unconfirmed append",
       "file": "src/project_status.rs",
       "find": "        result.or_else(|e| {",

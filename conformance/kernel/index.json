@@ -30,19 +30,8 @@
     "decisions/design": "As above.",
     "liveness/design": "About what happens over unbounded time. A scenario is finite and cannot show 'eventually'.",
     "tree/design_floor_two": "A search of the whole state space, not a behaviour.",
-    "varying-samples/design": "The model searches a whole bounded sample history. The native scenario has no sample history.",
-    "varying-samples/mutant_first_agreement": "The native project report shows a doubt for varying declarations. It has no sample completion rule yet.",
-    "varying-samples/mutant_count_replay": "The native scenario has no sample identity for distinguishing a replay.",
-    "varying-samples/mutant_count_unavailable": "The native scenario has no sample history that can hold an unavailable reply.",
-    "varying-samples/mutant_ignore_threshold": "The native scenario has no sample verdict or declared agreement threshold.",
-    "varying-samples/reach_complete_pass": "The native scenario has no report of a completed passing sample.",
-    "varying-samples/reach_complete_fail": "The native scenario has no report of a completed failing sample.",
-    "touch-collisions/design": "The model searches all reachable states with two declarations and a complete definition index.",
-    "touch-collisions/mutant_raw_paths": "The native scenario has no reverse index from reference paths to definition identities.",
-    "touch-collisions/mutant_count_aliases_twice": "The native scenario has no count of the intents claiming a definition.",
-    "touch-collisions/mutant_start_before_report": "The native scenario has no work-start event or collision report.",
-    "touch-collisions/reach_report_aliases": "The native scenario has no collision report for references to a shared definition.",
-    "touch-collisions/reach_start_disjoint": "The native scenario has no pre-work transition for disjoint declarations."
+    "varying-samples/design": "The model searches a whole bounded sample history. The native scenarios sample finite traces.",
+    "touch-collisions/design": "The model searches all reachable states with two declarations and a complete definition index."
   },
   "project_runs": {
     "liveness/reach_unsupported": "an unsupported reason is written beside evidence",

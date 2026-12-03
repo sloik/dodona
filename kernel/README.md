@@ -111,6 +111,8 @@ python3 tools/kit_adequacy.py
 
 A defect with a `witness` names the exact judge and case that must reject the planted kernel on both runs. The repository checker also requires every planted defect to match source text. The validation witnesses cover run description shape, attachment shape and type, and refusal of invalid project status input. The output-list witness requires a completed mismatch when the list-shape guard is removed. Later directory checks enumerate output entries without assuming the value is a list.
 
+The collision scenarios resolve shared definitions from a supplied complete index and hold work until collisions have been published. [Collision scenarios](../conformance/README.md#collisions-scenarios).
+
 Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs. The persistent executor judge also plants acceptance of an extra field on a finished reply.
 
 ## Unicode tables
@@ -130,3 +132,5 @@ cargo test --manifest-path kernel/Cargo.toml normalization_conformance -- --igno
 Intent status puts self-graded amendment grants first and preserves ledger order within each group. The status kit checks grant order, the counted flag and whether the required acts verify independence.
 
 The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger.
+
+The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios).

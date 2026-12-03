@@ -19,9 +19,11 @@ mod proc;
 mod project_status;
 mod session;
 mod status;
+mod touch_collisions;
 mod tree;
 mod unicode;
 mod unicode_tables;
+mod varying;
 mod wire;
 use json::Value;
 use std::io::{self, Read, Write};
@@ -68,10 +70,12 @@ fn answer(command: &str, input: &[u8]) -> Result<Value, String> {
             "platforms" => platforms::run(&v),
             "attempts" => attempts::run(&v),
             "tree" => tree::run(&v)?,
+            "collisions" => touch_collisions::run(&v)?,
             "assurance" => assurance::run(&v),
             "decisions" => decisions::run(&v),
             "evidence" => evidence::run(&v),
             "intent" => intent::run(&v),
+            "varying" => varying::run(&v)?,
             other => return Err(format!("no scenarios of kind `{other}`")),
         }),
         "states" => results(match kind()? {
