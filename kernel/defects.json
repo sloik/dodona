@@ -813,7 +813,7 @@
       "model_case": null,
       "file": "src/status.rs",
       "find": "            by_owner && separation >= floor\n",
-      "replace": "            { let _ = by_owner; true } && separation >= floor\n"
+      "replace": "            let _ = by_owner;\n            separation >= floor\n"
     },
     {
       "name": "status: an exception below the floor is counted",
@@ -2489,7 +2489,7 @@
     },
     {
       "name": "status: an authored grant can target a different delta",
-      "witness": "status-judge: editing an authored amendment invalidates its grant target",
+      "witness": "status/a_new_baseline_settles_an_exact_historical_grant",
       "model_case": null,
       "file": "src/status.rs",
       "find": "if text(r, \"target\") != Some(target.as_str()) {",
@@ -2557,7 +2557,7 @@
       "file": "src/status.rs",
       "find": "        effects.resolved += 1;\n        let grade",
       "replace": "        effects.resolved += 1;\n        if list(delta.opt(\"changes\")).iter().any(|change| text(change, \"to\") == Some(\"hard\")) { continue; }\n        let grade",
-      "witness": "status-judge: a retained owner grant survives withdrawal by the intent provider"
+      "witness": "status/authored_grants_follow_owner_ledger_order"
     },
     {
       "name": "status: opening and closing count one grant twice",

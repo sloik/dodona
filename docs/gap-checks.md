@@ -364,6 +364,8 @@ The authored-gate fixtures also exercise exact owner grants, grants below the se
 
 The retained owner grant fixture requires two hard gates and an unknown project when the intent provider stops returning a delta that the owner granted. Both pre-change native readers reported one hard gate and a passed project. `gap_native_amendment_doubt_is_exercised` requires the payload in the owner ledger and its absence from the provider answer.
 
+The mutation runners record the first judge that rejects a planted kernel. The retained-grant scenarios reject an inexact old target and an ignored hard gate before the project status judge runs. Both manifests therefore name the scenario that rejects first. The legacy exception plant ignores the owner predicate inside the expression block so the Rust mutant builds before it is judged.
+
 A retained ticket can carry the same delta in both its opening act and its closure. The opening and closing fixture requires one pending delta before the close and none afterward. Both kernels previously left one pending delta after the qualifying close. The Stage-0 reconciliation check also requires the final report to introduce an amendment doubt that was absent before the ledger reread, ahead of any ledger doubt. The prior reconciler could only remove the amendment doubt and returned a passing headline on that final ledger.
 
 An authored act with an empty ticket stays pending and contributes no counted exception. Both kernels previously graded it under the legacy report-only rules and counted the invalid grant.

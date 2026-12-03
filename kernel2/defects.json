@@ -2792,7 +2792,7 @@
     },
     {
       "name": "status: an authored grant can target a different delta",
-      "witness": "run_status_cases: editing an authored amendment invalidates its grant target",
+      "witness": "run_kit: status/a_new_baseline_settles_an_exact_historical_grant",
       "model_case": "(authored amendments)",
       "file": "status.js",
       "find": "if (act.target !== identityOf({ baseline, amendment: delta })) {",
@@ -2860,7 +2860,7 @@
       "file": "status.js",
       "find": "    effects.resolved += 1;\n    const grade",
       "replace": "    effects.resolved += 1;\n    if (delta.changes.some((change) => change.to === 'hard')) continue;\n    const grade",
-      "witness": "run_status_cases: a retained owner grant survives withdrawal by the intent provider"
+      "witness": "run_kit: status/authored_grants_follow_owner_ledger_order"
     },
     {
       "name": "status: opening and closing count one grant twice",
