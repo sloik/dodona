@@ -2634,6 +2634,13 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
     run_module = [step.get("if") for step in full["steps"] if step.get("run") == "node --test kernel2/test-run.js"]
     if run_module != ["${{ matrix.part != 'kernel' }}"]:
         errors.append("the second kernel run module tests must run in project and full qualification")
+    restart_guard = "${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}"
+    for probe in ("probe_run_restart.py", "probe_native_executor_resume.py"):
+        for kernel in ("${{ matrix.rust_kernel }}", "node kernel2/dodona-kernel2.js"):
+            command = "${{ matrix.python }} " + f"conformance/project/{probe} -- {kernel} run"
+            steps = [step for step in full["steps"] if step.get("run") == command]
+            if len(steps) != 1 or steps[0].get("if") != restart_guard or "continue-on-error" in steps[0]:
+                errors.append(f"{probe} must judge {kernel} in project and full qualification")
     for part in ("kernel", "project"):
         job = jobs.get(f"windows_{part}", {})
         matrix = job.get("strategy", {}).get("matrix", {})
@@ -2674,10 +2681,15 @@ def gap_windows_qualification_requires_both_parts() -> None:
         omitted_test = copy.deepcopy(jobs)
         run_module, = [step for step in omitted_test["checks"]["steps"] if step.get("run") == "node --test kernel2/test-run.js"]
         run_module["if"] = "matrix.os == 'ubuntu-26.04'"
+        ignored_restart = copy.deepcopy(jobs)
+        restart, = [step for step in ignored_restart["checks"]["steps"]
+                    if "probe_native_executor_resume.py -- node" in step.get("run", "")]
+        restart["continue-on-error"] = True
         ignored = copy.deepcopy(jobs)
         aggregate_step = ignored["windows-check"]["steps"][0]
         aggregate_step["run"] = aggregate_step["run"].rstrip() + " || true\n"
-        if not all(windows_qualification_problems(plant) for plant in (missing_part, missing_completion, omitted_test, ignored)):
+        controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored)
+        if not all(windows_qualification_problems(plant) for plant in controls):
             problems.append("the Windows qualification guard accepted a missing part, marker, test, or ignored failure")
 
 

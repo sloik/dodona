@@ -196,6 +196,18 @@ jobs:
       - name: Validate the second kernel's newly written evidence
         if: ${{ !cancelled() && matrix.os == 'ubuntu-26.04' && steps.build_seed.outcome == 'success' }}
         run: .venv-examples/bin/python tools/run_run_cases.py --output-reader ${{ matrix.output_reader }} --record-schema-check --jobs 2 --kernel ${{ matrix.rust_kernel }} --status "node kernel2/dodona-kernel2.js status" -- node kernel2/dodona-kernel2.js run
+      - name: Interrupt and recover the first kernel's batch executor
+        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}
+        run: ${{ matrix.python }} conformance/project/probe_run_restart.py -- ${{ matrix.rust_kernel }} run
+      - name: Interrupt and recover the second kernel's batch executor
+        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}
+        run: ${{ matrix.python }} conformance/project/probe_run_restart.py -- node kernel2/dodona-kernel2.js run
+      - name: Recover the first kernel's persistent executor submissions
+        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}
+        run: ${{ matrix.python }} conformance/project/probe_native_executor_resume.py -- ${{ matrix.rust_kernel }} run
+      - name: Recover the second kernel's persistent executor submissions
+        if: ${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}
+        run: ${{ matrix.python }} conformance/project/probe_native_executor_resume.py -- node kernel2/dodona-kernel2.js run
       - name: Check the second kernel's run module
         if: ${{ matrix.part != 'kernel' }}
         run: node --test kernel2/test-run.js
