@@ -317,7 +317,17 @@ pub fn append_entries_if(
     wait: Duration,
     permitted: &dyn Fn() -> bool,
 ) -> Result<Vec<String>, NotWritten> {
-    if bodies.is_empty() {
+    append_kinds_if(path, bodies.iter().map(|body| (kind, body)), wait, permitted)
+}
+
+/// Append entries of any kind together, with the same lock and rollback as a single-kind append.
+pub fn append_kinds_if<'a>(
+    path: &str,
+    entries: impl ExactSizeIterator<Item = (&'a str, &'a Value)>,
+    wait: Duration,
+    permitted: &dyn Fn() -> bool,
+) -> Result<Vec<String>, NotWritten> {
+    if entries.len() == 0 {
         return Ok(Vec::new());
     }
     if let Some(folder) = std::path::Path::new(path)
@@ -339,7 +349,7 @@ pub fn append_entries_if(
     let mut previous = contents.entries.last().map(canonical::identity);
     let mut lines = String::new();
     let mut appended = Vec::new();
-    for body in bodies {
+    for (kind, body) in entries {
         let entry = json::object(vec![
             ("previous", previous.as_deref().map_or(Value::Null, json::string)),
             ("kind", json::string(kind)),

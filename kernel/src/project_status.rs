@@ -2265,6 +2265,7 @@ mod run_input {
         pub(super) output_reader: Option<Vec<String>>,
         pub(super) transcript: Option<String>,
         pub(super) batch_wait_floor: Duration,
+        pub(super) check_retries: usize,
     }
 
     /// Full case folding, one character at a time, with no normalization.
@@ -2324,6 +2325,11 @@ mod run_input {
             None => Duration::ZERO,
             Some(Value::Number(n)) if (1..=MAX_DEADLINE_MS).contains(n) => Duration::from_millis(*n as u64),
             _ => return bad("batch_wait_floor_ms must be an integer from 1 to 86400000"),
+        };
+        let check_retries = match v.opt("check_retries") {
+            None => 0,
+            Some(Value::Number(n)) if (0..=8).contains(n) => *n as usize,
+            _ => return bad("check_retries must be an integer from 0 to 8"),
         };
         let transcript = match v.opt("transcript") {
             None => None,
@@ -2398,18 +2404,18 @@ mod run_input {
             output_reader,
             transcript,
             batch_wait_floor,
+            check_retries,
         })
     }
 
-    /// What step 10 of the run command plans, and what the counts of step 14
-    /// will be made from.
+    /// What step 10 plans and what the counts of step 14 will be made from.
     pub(super) struct Plan {
-        /// To be checked: every listed obligation whose status is not a current
-        /// result, as (binding, name), sorted by binding and then name.
+        /// Listed checks without a current verdict or unsupported reason.
         pub(super) to_check: Vec<(String, String)>,
-        /// Reused: listed obligations that are `passed`, `failed` or `conflict`,
-        /// sorted the same way. Nothing is sent for them.
+        /// Listed obligations whose current verdict can be reused.
         pub(super) reused: Vec<(String, String)>,
+        /// Listed obligations skipped because their exact key is unsupported.
+        pub(super) known_unsupported: usize,
         /// How many obligations the providers listed. A name both listed and
         /// rejected is listed; a name only rejected is not one.
         pub(super) obligations: usize,
@@ -2417,28 +2423,29 @@ mod run_input {
         pub(super) not_checkable: usize,
     }
 
-    /// Step 10. The status of each obligation is the report's, from the status
-    /// rules applied to the scenario of the status command's step 10; this
-    /// applies no rule of its own. Only `passed`, `failed` and `conflict` are
-    /// current results: anything else, `unknown` above all, is checked.
+    /// Step 10 uses the statuses and reasons already judged by the status rules.
+    /// Both lists are sorted by binding and then name.
     pub(super) fn plan(listed: &[(String, String)], not_checkable: &[String], report: &Value) -> Plan {
-        let status = |name: &str| {
-            report
-                .opt("obligations")
-                .and_then(|o| o.opt(name))
-                .and_then(|o| o.text("status"))
-        };
         let mut sorted = listed.to_vec();
         sorted.sort_by(|a, b| order(&a.0, &b.0).then_with(|| order(&a.1, &b.1)));
-        let (reused, to_check): (Vec<_>, Vec<_>) = sorted.into_iter().partition(|(_, name)| {
-            matches!(status(name.as_str()), Some("passed" | "failed" | "conflict"))
-        });
-        Plan {
-            to_check,
-            reused,
+        let mut plan = Plan {
+            to_check: Vec::new(),
+            reused: Vec::new(),
+            known_unsupported: 0,
             obligations: listed.len(),
             not_checkable: not_checkable.len(),
+        };
+        for (binding, name) in sorted {
+            let item = report.opt("obligations").and_then(|obligations| obligations.opt(&name));
+            match item.and_then(|item| item.text("status")) {
+                Some("passed" | "failed" | "conflict") => plan.reused.push((binding, name)),
+                Some("unknown") if item.and_then(|item| item.text("reason")) == Some("unsupported") => {
+                    plan.known_unsupported += 1;
+                }
+                _ => plan.to_check.push((binding, name)),
+            }
         }
+        plan
     }
 
     /// Steps 1 to 10 of the run command: the run's input, the project as the
@@ -2545,7 +2552,7 @@ mod run_input {
         /// `strength` as the provider gave it (null when it gave none). For
         /// `passed` and `failed`, `host::final_verdict` has bounded it by the
         /// manifest's class and rank; step 13 records it with the verdict.
-        Verdict { verdict: String, strength: Value },
+        Verdict { verdict: String, strength: Value, reason: Option<String> },
         /// The check ends with no verdict, and is counted as `refused`.
         Refused(&'static str),
     }
@@ -2558,9 +2565,9 @@ mod run_input {
                     Answer::Run { number: b, run_key: l, run: s },
                 ) => a == b && k == l && json::encode(r) == json::encode(s),
                 (
-                    Answer::Verdict { verdict: a, strength: s },
-                    Answer::Verdict { verdict: b, strength: t },
-                ) => a == b && json::encode(s) == json::encode(t),
+                    Answer::Verdict { verdict: a, strength: s, reason: x },
+                    Answer::Verdict { verdict: b, strength: t, reason: y },
+                ) => a == b && x == y && json::encode(s) == json::encode(t),
                 (Answer::Refused(a), Answer::Refused(b)) => a == b,
                 _ => false,
             }
@@ -2609,6 +2616,9 @@ mod run_input {
             (None, Some(f)) => {
                 return Ok(match host::final_verdict(&check.given, check.runs, f, root) {
                     Ok(verdict) => Answer::Verdict {
+                        reason: f.text("reason").filter(|reason| {
+                            verdict == "unsupported" && crate::status::valid_unsupported_reason(reason)
+                        }).map(str::to_owned),
                         verdict,
                         strength: f.opt("strength").cloned().unwrap_or(Value::Null),
                     },
@@ -2732,7 +2742,7 @@ mod run_input {
     pub(super) enum Ended {
         /// A verdict, from the provider's `final` or from the executor, with
         /// the final's strength as the rules accepted it (null otherwise).
-        Verdict { verdict: String, strength: Value },
+        Verdict { verdict: String, strength: Value, reason: Option<String> },
         /// No verdict: counted as `refused`.
         Refused(&'static str),
     }
@@ -2761,12 +2771,14 @@ mod run_input {
     fn settle(answer: Answer, plan: usize, lane: usize, check: Check) -> Result<Open, (usize, Ended, usize)> {
         match answer {
             Answer::Run { number, run_key, run } => Ok(Open { plan, lane, check, number, run_key, run }),
-            Answer::Verdict { verdict, strength } => {
-                Err((plan, Ended::Verdict { verdict, strength }, check.runs))
+            Answer::Verdict { verdict, strength, reason } => {
+                Err((plan, Ended::Verdict { verdict, strength, reason }, check.runs))
             }
             Answer::Refused(reason) => Err((plan, Ended::Refused(reason), check.runs)),
         }
     }
+
+    type ReadIdentity<'a> = dyn FnMut(&str) -> Option<String> + 'a;
 
     /// Steps 11 and 12: take every planned check, in the plan's order, on its
     /// binding's own session, each started and its first answer read before
@@ -2775,16 +2787,17 @@ mod run_input {
     /// order, reading each provider's answer before the next report is sent;
     /// and again, until no check is open. The host rules bound each check to
     /// eight runs. An error is a session that broke: the whole run is refused
-    /// with it, nothing more is sent, and nothing is recorded.
-    pub(super) fn schedule(
+    /// with it, nothing more is sent, and nothing is recorded. An excluded retry
+    /// leaves an empty result slot so its previous outcome stays in place.
+    fn schedule_round(
         lanes: &mut [Lane],
         to_check: &[(String, String)],
         checks: &[Checkable],
         executor: &mut dyn Executor,
-        root: &Path,
-        batch_wait_floor: Duration,
+        (root, batch_wait_floor): (&Path, Duration),
         mut reader: Option<&mut host::DirectoryReader>,
-    ) -> Result<Vec<Finished>, &'static str> {
+        mut retry_identity: Option<&mut ReadIdentity<'_>>,
+    ) -> Result<Vec<Option<Finished>>, &'static str> {
         let mut ended: Vec<Option<(Ended, usize)>> = to_check.iter().map(|_| None).collect();
         let mut receipts = vec![Vec::new(); to_check.len()];
         let mut open: Vec<Open> = Vec::new();
@@ -2798,6 +2811,9 @@ mod run_input {
                     continue;
                 }
             };
+            if retry_identity.as_deref_mut().is_some_and(|read| !inputs_still_match(c, read)) {
+                continue;
+            }
             let lane = &mut lanes[l];
             let mut check = start(&mut *lane.channel, c, &lane.declared, &lane.ceiling)?;
             let a = answer(&mut *lane.channel, &mut check, root)?;
@@ -2830,7 +2846,7 @@ mod run_input {
             for (mut o, fate) in std::mem::take(&mut open).into_iter().zip(fates(&batch, &keys)) {
                 let report = match fate {
                     Fate::Verdict(v) => {
-                        let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null };
+                        let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None };
                         ended[o.plan] = Some((e, o.check.runs));
                         continue;
                     }
@@ -2838,7 +2854,7 @@ mod run_input {
                 };
                 // Read as the host checks read a report, before the provider sees it.
                 if let Some(v) = host::report_fault(root, &o.run, Some(&report), reader.as_deref_mut()) {
-                    let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null };
+                    let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None };
                     ended[o.plan] = Some((e, o.check.runs));
                     continue;
                 }
@@ -2867,10 +2883,23 @@ mod run_input {
             .zip(ended)
             .zip(receipts)
             .map(|(((binding, name), e), receipts)| {
-                let (ended, runs) = e.unwrap_or((Ended::Refused("not-offered"), 0));
-                Finished { binding: binding.clone(), name: name.clone(), runs, receipts, ended }
+                e.map(|(ended, runs)| Finished { binding: binding.clone(), name: name.clone(), runs, receipts, ended })
             })
             .collect())
+    }
+
+    #[cfg(test)]
+    fn schedule(
+        lanes: &mut [Lane],
+        to_check: &[(String, String)],
+        checks: &[Checkable],
+        executor: &mut dyn Executor,
+        root: &Path,
+        batch_wait_floor: Duration,
+        reader: Option<&mut host::DirectoryReader>,
+    ) -> Result<Vec<Finished>, &'static str> {
+        schedule_round(lanes, to_check, checks, executor, (root, batch_wait_floor), reader, None)
+            .map(|ends| ends.into_iter().flatten().collect())
     }
 
     // Step 12. The site's executor, run as a process.
@@ -3113,52 +3142,54 @@ mod run_input {
         }
     }
 
-    /// Step 13, before anything is written. For each ended check, in the order
-    /// the checks were started, whose verdict is `passed` or `failed`: every
-    /// input file is read again (`identity_of` gives a path's identity now, or
-    /// None if it cannot be read), and each must still have the identity it
-    /// was keyed with. A check one of whose inputs changed or cannot be read
-    /// becomes `error`, with no strength, and is not recorded. The evidence
-    /// bodies of the others, in that order. No other verdict is recorded.
-    pub(super) fn evidence(
+    fn inputs_still_match(check: &Checkable, identity_of: &mut dyn FnMut(&str) -> Option<String>) -> bool {
+        check.inputs.iter().all(|(path, id)| identity_of(path).as_deref() == Some(id.as_str()))
+    }
+
+    /// Prepare evidence and unsupported scheduling records in check order. A record
+    /// stands only while every input still has the identity under which the check ran.
+    pub(super) fn records(
         finished: &mut [Finished],
         checks: &[Checkable],
         platform: &str,
         writer: &str,
         identity_of: &mut dyn FnMut(&str) -> Option<String>,
-    ) -> Vec<Value> {
+    ) -> Vec<(&'static str, Value)> {
         let mut bodies = Vec::new();
         for f in finished.iter_mut() {
-            let (verdict, strength) = match &f.ended {
-                Ended::Verdict { verdict, strength } if verdict == "passed" || verdict == "failed" => {
-                    (verdict.clone(), strength.clone())
+            let Ended::Verdict { verdict, strength, reason } = &f.ended else {
+                continue;
+            };
+            let (kind, extra) = match (verdict.as_str(), reason) {
+                ("unsupported", Some(reason)) => ("unsupported", vec![("reason", json::string(reason))]),
+                ("passed" | "failed", _) => {
+                    let Some(level) = level_of(strength) else {
+                        f.ended = Ended::Verdict { verdict: "error".to_owned(), strength: Value::Null, reason: None };
+                        continue;
+                    };
+                    ("evidence", vec![
+                        ("verdict", json::string(verdict)),
+                        ("strength", strength.clone()),
+                        ("level", json::string(level)),
+                        ("runs", Value::Array(f.receipts.clone())),
+                    ])
                 }
                 _ => continue,
             };
             let checkable = checks.iter().find(|c| c.binding == f.binding && c.name == f.name);
-            let kept = checkable.filter(|c| {
-                c.inputs
-                    .iter()
-                    .all(|(path, id)| identity_of(path.as_str()).as_deref() == Some(id.as_str()))
-            });
-            let (c, level) = match (kept, level_of(&strength)) {
-                (Some(c), Some(level)) => (c, level),
-                _ => {
-                    f.ended = Ended::Verdict { verdict: "error".to_owned(), strength: Value::Null };
-                    continue;
-                }
+            let Some(c) = checkable.filter(|c| inputs_still_match(c, identity_of)) else {
+                f.ended = Ended::Verdict { verdict: "error".to_owned(), strength: Value::Null, reason: None };
+                continue;
             };
-            bodies.push(json::object(vec![
+            let mut fields = vec![
                 ("obligation", json::string(&f.name)),
                 ("preimage", c.preimage.clone()),
                 ("core_key", json::string(&canonical::identity(&c.preimage))),
                 ("platform", json::string(platform)),
-                ("verdict", json::string(&verdict)),
                 ("writer", json::string(writer)),
-                ("strength", strength),
-                ("level", json::string(level)),
-                ("runs", Value::Array(f.receipts.clone())),
-            ]));
+            ];
+            fields.extend(extra);
+            bodies.push((kind, json::object(fields)));
         }
         bodies
     }
@@ -3180,7 +3211,7 @@ mod run_input {
     /// How long the run waits for the ledger's lock.
     pub(super) const LEDGER_WAIT: Duration = Duration::from_secs(60);
 
-    /// Append the bodies to the run's ledger as entries of kind `evidence`, all
+    /// Append the evidence and scheduling records to the run's ledger, all
     /// in one append. With none, nothing is touched. Any failure is
     /// `ledger-not-written`, after which nothing is done: nothing was written,
     /// and the next run checks those obligations again.
@@ -3194,7 +3225,7 @@ mod run_input {
         root: &Path,
         ledger: &str,
         owner: &str,
-        bodies: &[Value],
+        bodies: &[(&str, Value)],
         wait: Duration,
     ) -> Step<Vec<String>> {
         if bodies.is_empty() {
@@ -3205,7 +3236,7 @@ mod run_input {
             return stop("ledger-not-written", format!("{ledger}: a path that is not UTF-8"));
         };
         let permitted = || still_permitted(root, ledger, owner);
-        crate::ledger::append_entries_if(text, "evidence", bodies, wait, &permitted).or_else(|e| {
+        crate::ledger::append_kinds_if(text, bodies.iter().map(|(kind, body)| (*kind, body)), wait, &permitted).or_else(|e| {
             let why = match e {
                 crate::ledger::NotWritten::Unconfirmed(d) => {
                     format!("{d}; the ledger may hold part of this run's entries")
@@ -3300,13 +3331,32 @@ mod run_input {
         lanes: &mut [Lane],
         executor: &mut dyn Executor,
         identity_of: &mut dyn FnMut(&str) -> Option<String>,
-        reader: Option<&mut host::DirectoryReader>,
+        mut reader: Option<&mut host::DirectoryReader>,
     ) -> Step<Vec<Finished>> {
         let input = &run.status;
         let root = input.root.as_path();
-        let mut finished = schedule(lanes, &plan.to_check, checks, executor, root, run.batch_wait_floor, reader)
-            .or_else(|reason| stop(reason, "a session broke during the checks: nothing is recorded"))?;
-        let bodies = evidence(&mut finished, checks, &input.platform, &input.writer, identity_of);
+        let mut check_round = |names: &[(String, String)], retry_identity: Option<&mut ReadIdentity<'_>>| {
+            schedule_round(lanes, names, checks, executor, (root, run.batch_wait_floor), reader.as_deref_mut(), retry_identity)
+                .or_else(|reason| stop(reason, "a session broke during the checks: nothing is recorded"))
+        };
+        let mut finished: Vec<_> = check_round(&plan.to_check, None)?.into_iter().flatten().collect();
+        let mut eligible: Vec<_> = (0..finished.len()).collect();
+        for _ in 0..run.check_retries {
+            let (positions, names): (Vec<_>, Vec<_>) = eligible.into_iter().filter_map(|index| {
+                let item = &finished[index];
+                let retryable = matches!(&item.ended, Ended::Verdict { verdict, .. } if verdict == "error" || verdict == "unavailable");
+                retryable.then(|| (index, (item.binding.clone(), item.name.clone())))
+            }).unzip();
+            if names.is_empty() {
+                break;
+            }
+            eligible = positions.into_iter().zip(check_round(&names, Some(&mut *identity_of))?)
+                .filter_map(|(index, replacement)| {
+                    finished[index] = replacement?;
+                    Some(index)
+                }).collect();
+        }
+        let bodies = records(&mut finished, checks, &input.platform, &input.writer, identity_of);
         if !bodies.is_empty() && !still_permitted(root, &run.ledger, &input.owner_ledger) {
             return stop(
                 "ledger-not-written",
@@ -3317,8 +3367,8 @@ mod run_input {
         Ok(finished)
     }
 
-    /// The counts of step 14. `reused` and `checked` add up to `obligations`,
-    /// and the verdicts and `refused` to `checked`.
+    /// The counts of step 14. Reuse, known unsupported and checks sum to obligations.
+    /// The verdicts and refusals sum to checks.
     pub(super) fn counts(plan: &Plan, finished: &[Finished]) -> Value {
         let verdicts = |v: &str| {
             finished
@@ -3334,6 +3384,7 @@ mod run_input {
         json::object(vec![
             ("obligations", n(plan.obligations)),
             ("reused", n(plan.reused.len())),
+            ("known_unsupported", n(plan.known_unsupported)),
             ("checked", n(plan.to_check.len())),
             ("passed", n(verdicts("passed"))),
             ("failed", n(verdicts("failed"))),
@@ -3467,7 +3518,7 @@ mod run_input {
             Finished { binding: "t".to_owned(), name: name.to_owned(), runs: 1, receipts: vec![receipt], ended: e }
         }
         fn verdict(v: &str, strength: Value) -> Ended {
-            Ended::Verdict { verdict: v.to_owned(), strength }
+            Ended::Verdict { verdict: v.to_owned(), strength, reason: None }
         }
         /// Every check of the scripted run, ended every way a check can end.
         fn run() -> (Vec<Finished>, Vec<Checkable>) {
@@ -3514,9 +3565,9 @@ mod run_input {
         fn only_final_passed_and_failed_verdicts_become_evidence() {
             let (mut finished, checks) = run();
             let mut now = files(&[("a.txt", Some(A)), ("b.txt", Some(B))]);
-            let bodies = evidence(&mut finished, &checks, "linux/x86_64", "w", &mut now);
+            let bodies = records(&mut finished, &checks, "linux/x86_64", "w", &mut now);
             assert_eq!(bodies.len(), 2);
-            let (first, second) = (&bodies[0], &bodies[1]);
+            let (first, second) = (&bodies[0].1, &bodies[1].1);
             assert_eq!(first.text("obligation"), Some("o1"));
             assert_eq!(second.text("obligation"), Some("o2"));
             // The key the check was measured under, and its own identity.
@@ -3534,7 +3585,7 @@ mod run_input {
             let fields: Vec<&str> = first.object().iter().map(|(k, _)| k.as_str()).collect();
             assert_eq!(
                 fields,
-                ["obligation", "preimage", "core_key", "platform", "verdict", "writer", "strength", "level", "runs"]
+                ["obligation", "preimage", "core_key", "platform", "writer", "verdict", "strength", "level", "runs"]
             );
             assert_eq!(json::encode(first.get("runs")), json::encode(&Value::Array(finished[0].receipts.clone())));
             // Nothing else changed its verdict.
@@ -3547,14 +3598,14 @@ mod run_input {
             let (mut finished, checks) = run();
             // b.txt changed: neither verdict stands.
             let mut changed = files(&[("a.txt", Some(A)), ("b.txt", Some(A))]);
-            assert!(evidence(&mut finished, &checks, "p", "w", &mut changed).is_empty());
+            assert!(records(&mut finished, &checks, "p", "w", &mut changed).is_empty());
             assert_eq!(verdict_of(&finished[0]), "error");
             assert_eq!(verdict_of(&finished[1]), "error");
             assert!(matches!(&finished[0].ended, Ended::Verdict { strength: Value::Null, .. }));
             // a.txt cannot be read.
             let (mut finished, checks) = run();
             let mut gone = files(&[("a.txt", None), ("b.txt", Some(B))]);
-            assert!(evidence(&mut finished, &checks, "p", "w", &mut gone).is_empty());
+            assert!(records(&mut finished, &checks, "p", "w", &mut gone).is_empty());
             assert_eq!(verdict_of(&finished[0]), "error");
             // With nothing to record, nothing is touched: not even the ledger's folder.
             let root = scratch("nothing");
@@ -3567,7 +3618,7 @@ mod run_input {
         fn verdicts_are_appended_in_one_append_under_one_lock() {
             let (mut finished, checks) = run();
             let mut now = files(&[("a.txt", Some(A)), ("b.txt", Some(B))]);
-            let bodies = evidence(&mut finished, &checks, "linux/x86_64", "w", &mut now);
+            let bodies = records(&mut finished, &checks, "linux/x86_64", "w", &mut now);
             let root = scratch("two");
             let ids = match record(&root, "l/run.ledger", OWNER, &bodies, Duration::from_millis(100)) {
                 Ok(ids) => ids,
@@ -3577,8 +3628,8 @@ mod run_input {
             let entries = read.get("entries").array();
             assert_eq!(entries.len(), 2);
             assert!(matches!(read.get("torn"), Value::Bool(false)));
-            for (entry, body) in entries.iter().zip(&bodies) {
-                assert_eq!(entry.text("kind"), Some("evidence"));
+            for (entry, (kind, body)) in entries.iter().zip(&bodies) {
+                assert_eq!(entry.text("kind"), Some(*kind));
                 assert_eq!(json::encode(entry.get("body")), json::encode(body));
             }
             // Chained in order, and the identities given back are theirs.
@@ -3599,7 +3650,7 @@ mod run_input {
             bytes.extend_from_slice(b"dodona1 99 abc {\"previ");
             fs::write(&ledger, &bytes).unwrap();
             assert!(matches!(read_back(&ledger).get("torn"), Value::Bool(true)));
-            record(&root, "run.ledger", OWNER, &[v(r#"{"n":2}"#), v(r#"{"n":3}"#)], Duration::ZERO).ok().unwrap();
+            record(&root, "run.ledger", OWNER, &[("unsupported", v(r#"{"n":2}"#)), ("evidence", v(r#"{"n":3}"#))], Duration::ZERO).ok().unwrap();
             let read = read_back(&ledger);
             let entries = read.get("entries").array();
             assert!(matches!(read.get("torn"), Value::Bool(false)));
@@ -3615,7 +3666,7 @@ mod run_input {
             let root = scratch("corrupt");
             let ledger = root.join("run.ledger");
             fs::write(&ledger, b"garbage\n").unwrap();
-            let got = record(&root, "run.ledger", OWNER, &[v("{}")], Duration::ZERO);
+            let got = record(&root, "run.ledger", OWNER, &[("evidence", v("{}"))], Duration::ZERO);
             assert_eq!(got.err().map(|s| s.reason), Some("ledger-not-written"));
             assert_eq!(fs::read(&ledger).unwrap(), b"garbage\n");
             assert!(!root.join("run.ledger.lock").exists());
@@ -3632,7 +3683,7 @@ mod run_input {
             let lock = root.join("run.ledger.lock");
             fs::write(&lock, b"").unwrap();
             let begun = Instant::now();
-            let got = record(&root, "run.ledger", OWNER, &[v("{}")], Duration::from_millis(50));
+            let got = record(&root, "run.ledger", OWNER, &[("evidence", v("{}"))], Duration::from_millis(50));
             assert_eq!(got.err().map(|s| s.reason), Some("ledger-not-written"));
             assert!(begun.elapsed() >= Duration::from_millis(50));
             // Nothing written, and the other holder's lock still there.
@@ -3741,7 +3792,7 @@ mod run_input {
             assert_eq!(fs::read(&ledger).unwrap(), before);
             assert!(!Path::new(&lock).exists());
             // Through `record`: a run's ledger that is the owner's by name is refused under the lock.
-            let got = record(&root, "run.ledger", "Run.Ledger", &[v("{}")], Duration::ZERO);
+            let got = record(&root, "run.ledger", "Run.Ledger", &[("evidence", v("{}"))], Duration::ZERO);
             assert_eq!(got.err().map(|s| s.reason), Some("ledger-not-written"));
             assert_eq!(fs::read(&ledger).unwrap(), before);
             let _ = fs::remove_dir_all(&root);
@@ -3770,7 +3821,7 @@ mod run_input {
             // A step that is plainly not there: nothing is there.
             assert!(still_permitted(&root, "new/deeper/run.ledger", OWNER));
             // Through `record`, a folder at the ledger's path is not written.
-            let got = record(&root, "l/dir.ledger", OWNER, &[v("{}")], Duration::ZERO);
+            let got = record(&root, "l/dir.ledger", OWNER, &[("evidence", v("{}"))], Duration::ZERO);
             assert_eq!(got.err().map(|s| s.reason), Some("ledger-not-written"));
             assert!(!root.join("l/dir.ledger.lock").exists());
             let _ = fs::remove_dir_all(&root);
@@ -4318,7 +4369,7 @@ mod run_input {
             let strength = v(r#"{"class":"model","rank":"bounded"}"#);
             assert_eq!(
                 answer(&mut ch, &mut check, Path::new(".")),
-                Ok(Answer::Verdict { verdict: "passed".into(), strength })
+                Ok(Answer::Verdict { verdict: "passed".into(), strength, reason: None })
             );
         }
 
@@ -4337,7 +4388,7 @@ mod run_input {
             // A rank below the ceiling is kept exactly, fields the rules do not read included.
             let lower = r#"{"final":{"verdict":"failed","strength":{"class":"model","rank":"sampled","note":"n"}}}"#;
             match after_one_run(lower) {
-                Ok(Answer::Verdict { verdict, strength }) => {
+                Ok(Answer::Verdict { verdict, strength, .. }) => {
                     assert_eq!(verdict, "failed");
                     assert_eq!(strength.text("rank"), Some("sampled"));
                     assert_eq!(strength.text("class"), Some("model"));
@@ -4354,7 +4405,7 @@ mod run_input {
             let error = r#"{"final":{"verdict":"error"}}"#;
             assert_eq!(
                 after_one_run(error),
-                Ok(Answer::Verdict { verdict: "error".into(), strength: Value::Null })
+                Ok(Answer::Verdict { verdict: "error".into(), strength: Value::Null, reason: None })
             );
         }
 
@@ -4483,7 +4534,7 @@ mod run_input {
         const FAIL: &str = r#"{"final":{"verdict":"failed","strength":{"class":"model","rank":"sampled"}}}"#;
         fn verdict(f: &Finished) -> (&str, Option<&str>) {
             match &f.ended {
-                Ended::Verdict { verdict, strength } => (verdict.as_str(), strength.text("rank")),
+                Ended::Verdict { verdict, strength, .. } => (verdict.as_str(), strength.text("rank")),
                 Ended::Refused(r) => (*r, None),
             }
         }
@@ -4695,6 +4746,7 @@ mod run_input {
             let plan = Plan {
                 to_check: vec![pair("a", "o1"), pair("b", "o2")],
                 reused: vec![pair("a", "o0")],
+                known_unsupported: 0,
                 obligations: 3,
                 not_checkable: 0,
             };
@@ -4747,7 +4799,7 @@ mod run_input {
             let n = |k: &str| c.get(k).number();
             assert_eq!((n("obligations"), n("reused"), n("checked")), (3, 1, 2));
             assert_eq!((n("passed"), n("failed"), n("refused")), (1, 1, 0));
-            assert_eq!(n("reused") + n("checked"), n("obligations"));
+            assert_eq!(n("reused") + n("known_unsupported") + n("checked"), n("obligations"));
             let ended = ["passed", "failed", "error", "unavailable", "unsupported", "refused"];
             assert_eq!(ended.iter().map(|k| n(k)).sum::<i64>(), n("checked"));
             let _ = fs::remove_dir_all(&root);
@@ -4902,7 +4954,7 @@ mod run_input {
             assert_eq!(p.reused, vec![pair("t.check", "o1"), pair("t.check", "o2"), pair("t.check", "o3")]);
             // Sorted by binding, then name; o5, absent from the report, is no current result.
             assert_eq!(p.to_check, vec![pair("b", "o9"), pair("t.check", "o4"), pair("t.check", "o5")]);
-            assert_eq!(p.reused.len() + p.to_check.len(), p.obligations);
+            assert_eq!(p.reused.len() + p.known_unsupported + p.to_check.len(), p.obligations);
             // A name listed and rejected is checked as listed, and counted as not checkable.
             assert_eq!((p.obligations, p.not_checkable), (6, 1));
         }

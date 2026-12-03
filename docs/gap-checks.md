@@ -265,3 +265,19 @@ What this does not do, besides the above: a new tool, a new workflow, or a renam
 
 The shard receipt controls keep comma-containing witness names whole and
 refuse contradictory outcome rows or a log placed outside its artifact.
+
+The project run judge exercises recovery after an unavailable batch, a timeout and a missing report. Its controls reject a changed retry key, retrying an already accepted result, omitting a recovered receipt and returning a status that differs from the ledger's readback. The run fixture uses the same executor command and changes only the simulated response mode.
+
+When one failed check leaves the retry set because its input changed, another check may restore that input on its own retry. The first check must stay out until a new invocation. The receipt judge checks both starts and dispatches, and the repository check `gap_retry_inputs_are_checked_at_start` requires this case and a named plant in each native inventory. A second case edits a later check's input during an earlier retry's provider exchange. It requires the host to leave that later check's previous outcome in place without sending another start or run.
+
+The same guard checks that keyed fixture edits write exact UTF-8 bytes. Text-mode writes translated line feeds on Windows, so a restoration left a different key and the unsupported replay's observed identity differed from the fixture.
+
+The automatic-recovery variants check run keys and provider starts per outcome. The named native plants omit retries for errors or unavailable checks, retry a terminal unsupported check, spend more than the configured retry budget, or dispatch a stale input key after an edit.
+
+The unsupported-reason scenario rejects notes from a foreign writer or platform, forged or stale keys, malformed reason tokens and extra fields. It also checks that a current accepted result takes precedence. Both native mutation manifests link violations to that scenario.
+
+The project run fixtures compare the first ledger's entry kinds and the reported obligation reason. They catch a dropped provider reason and a reason written for inputs that changed during a check.
+
+The restart fixture runs the project three times as separate invocations. It checks that a current unsupported record causes zero duplicate provider starts, executor batches or ledger writes, and that editing an input starts the check again under a new key.
+
+Model coverage can name a project-run trace. The repository check requires that the receipt judge selects the fixture and that each native mutation manifest names it for the declared model defect. The negative control rejects a fixture outside that selection or a missing implementation witness.

@@ -319,8 +319,10 @@ def expected_differences(out: dict, report: dict, headline: str, expect: dict) -
     status = expect.get("status", {})
     for group in ("obligations", "intents"):
         for name, want in status.get(group, {}).items():
-            if report[group].get(name, {}).get("status") != want:
-                problems.append(f"{group} {name}: expected {want}")
+            current = report[group].get(name, {})
+            observed = current if isinstance(want, dict) else current.get("status")
+            if not same(observed, want):
+                problems.append(f"{group} {name}: expected {want}, got {observed}")
     if "project" in status and report["project"]["status"] != status["project"]:
         problems.append(f"project: expected {status['project']}, got {report['project']}")
     if "project_status" in expect and headline != expect["project_status"]:

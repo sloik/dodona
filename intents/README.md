@@ -43,7 +43,6 @@ case completed, including the expected refusals and error verdicts.
 
 The same run rejected all 282 Rust plants and 326 JavaScript plants. All 16
 shards finished, and every caught name matched the corresponding manifest.
-The conformance index also records model configurations that lack a scenario.
-Those exceptions remain outside the scenario coverage count.
+The conformance index now names witnesses for 80 of 82 modelled defects. Four liveness defects use named project-run cases. A lost in-flight submission and the planner's physical artifact handoff still lack a native case. The expanded mutation inventory awaits hosted results.
 [Rust aggregate](https://github.com/sloik/dodona/actions/runs/46619997109/job/142572705360) ·
 [JavaScript aggregate](https://github.com/sloik/dodona/actions/runs/46619997109/job/142573228783)

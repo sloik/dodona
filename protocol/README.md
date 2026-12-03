@@ -120,3 +120,5 @@ What a kernel records, it appends to one file. The format, what counts as an ent
 - Sets are sorted as the [canonical encoding](canonical-encoding.md) sorts keys, so equal content encodes identically in every language.
 - Numbers are integers. No floating point takes part in any identity.
 - No wall-clock time takes part in any identity.
+
+The run command saves a current provider's valid unsupported reason in the project ledger. An unknown obligation can report that scheduling reason for the exact current key. Later runs skip a current note and count the skip as `known_unsupported`. Evidence reuse and newly attempted checks have their own counts. [The ledger](ledger.md) defines the record and [the project status schema](project-status.schema.json) defines the report fields.

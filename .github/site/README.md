@@ -14,7 +14,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [local-executor.json](local-executor.json) | The Node program and version floor for this site's test executor |
 | [local_executor.py](local_executor.py) | Stages the bound inputs and reports the exact Node runtime result |
 | [test_local_executor.py](test_local_executor.py) | Checks the local executor's inputs, pin and missing-tool behavior |
-| [test_node_project.py](test_node_project.py) | Exercises a pass, failure and skip through both kernels, including ledger reuse and a comparison of recorded capture digests with the retained bytes |
+| [test_node_project.py](test_node_project.py) | Exercises a pass, failure and provider-reported skip through both kernels. Verifies the exact run counts, including zero previously recorded unsupported results, ledger reuse, and recorded capture digests against retained bytes |
 | [renovate_preview.py](renovate_preview.py) | Previews the check selection for an exact setup-node pin update with verified Renovate metadata, upstream release evidence and a qualified base |
 | [test_renovate_preview.py](test_renovate_preview.py) | Exercises focused selection and refusal of ambiguous, mixed and unsupported inputs using committed Git fixtures |
 

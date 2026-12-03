@@ -2486,6 +2486,108 @@
       "file": "check.js",
       "find": " || !validCapturedOutput(root, report)",
       "replace": ""
+    },
+    {
+      "name": "automatic retry skips an unavailable check",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "['error', 'unavailable'].includes(end.outcome)",
+      "replace": "end.outcome === 'error'",
+      "witness": "run_run_cases: a single invocation recovers after not-ended",
+      "model_witnesses": {"liveness/mutant_no_resubmit_after_unavailable": "run_run_cases: a single invocation recovers after not-ended"}
+    },
+    {
+      "name": "automatic retry skips an errored check",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "['error', 'unavailable'].includes(end.outcome)",
+      "replace": "end.outcome === 'unavailable'",
+      "witness": "run_run_cases: a single invocation recovers after missing-report",
+      "model_witnesses": {"liveness/mutant_no_resubmit_after_error": "run_run_cases: a single invocation recovers after missing-report"}
+    },
+    {
+      "name": "automatic retry restarts an unsupported check",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "['error', 'unavailable'].includes(end.outcome)",
+      "replace": "['error', 'unavailable', 'unsupported'].includes(end.outcome)",
+      "witness": "run_run_cases: an unsupported check stays terminal within a retrying invocation"
+    },
+    {
+      "name": "automatic retry exceeds its budget",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "round < (asked.check_retries ?? 0)",
+      "replace": "round < 2 * (asked.check_retries ?? 0)",
+      "witness": "run_run_cases: automatic recovery stops when the retry budget is exhausted"
+    },
+    {
+      "name": "automatic retry dispatches a stale input key",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "  if (retry && !stillTheSame(root, body.inputs)) return null;",
+      "replace": "  if (retry && false) return null;",
+      "witness": "run_run_cases: a retry start can invalidate the next check before it starts"
+    },
+    {
+      "name": "automatic retry revives an excluded check after its input is restored",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "        eligible = retry.filter((index, at) => {\n          const replacement = checkedAgain[at];\n          if (replacement === null) return false;\n          ends[index] = replacement;\n          return true;\n        });",
+      "replace": "        retry.forEach((index, at) => {\n          if (checkedAgain[at] !== null) ends[index] = checkedAgain[at];\n        });\n        eligible = ends.map((_, index) => index);",
+      "witness": "run_run_cases: a restored input stays out of retries in the same invocation"
+    },
+    {
+      "name": "unsupported follows another writer",
+      "model_case": null,
+      "file": "status.js",
+      "find": "typeof body.writer === 'string' && body.writer === self.writer",
+      "replace": "typeof body.writer === 'string'",
+      "witness": "run_kit: status/unsupported_reason_belongs_to_the_current_key"
+    },
+    {
+      "name": "unsupported follows a stale key",
+      "model_case": null,
+      "file": "status.js",
+      "find": "&& body.obligation === name && body.core_key === key",
+      "replace": "&& body.obligation === name && typeof key === 'string'",
+      "witness": "run_kit: status/unsupported_reason_belongs_to_the_current_key"
+    },
+    {
+      "name": "run drops a valid unsupported reason",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (verdict === 'unsupported' && validUnsupportedReason(reason)) result.reason = reason;",
+      "replace": "if (false) result.reason = reason;",
+      "witness": "run_run_cases: an unsupported reason is written beside evidence"
+    },
+    {
+      "name": "run writes an unsupported reason for changed inputs",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (!stillTheSame(root, startBody(session, end.name).inputs))",
+      "replace": "if (!unsupported && !stillTheSame(root, startBody(session, end.name).inputs))",
+      "witness": "run_run_cases: an unsupported reason for changed inputs is withheld"
+    },
+    {
+      "name": "run dispatches a known unsupported key again",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "else if (own(entry, 'reason') === 'unsupported') knownUnsupported += 1;",
+      "replace": "else if (own(entry, 'reason') === 'unsupported') check.push({ binding, name });",
+      "witness": "run_run_cases: an unsupported reason is written beside evidence",
+      "model_witnesses": {"liveness/mutant_resubmits_unsupported": "run_run_cases: an unsupported reason is written beside evidence"}
+    },
+    {
+      "name": "run treats an executor error as unsupported",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "record.end = { outcome: ending.verdict };",
+      "replace": "record.end = ending.verdict === 'error'\n          ? { outcome: 'unsupported', reason: 'reported-as-unsupported' }\n          : { outcome: ending.verdict };",
+      "witness": "run_run_cases: a single invocation recovers after missing-report",
+      "model_witnesses": {
+        "liveness/mutant_gives_up_on_error": "run_run_cases: a single invocation recovers after missing-report"
+      }
     }
   ]
 }

@@ -72,6 +72,28 @@ fn counts(body: &Value, name: &str, key: Option<&str>, own: &Value, policy: &Val
         && text(body, "platform") == text(own, "platform")
         && accepted
 }
+/// A scheduling reason starts with a lowercase ASCII letter and uses only lowercase letters, digits and hyphens.
+pub(crate) fn valid_unsupported_reason(reason: &str) -> bool {
+    reason.as_bytes().split_first().is_some_and(|(first, rest)| {
+        first.is_ascii_lowercase()
+            && rest.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+    })
+}
+
+/// A scheduling note from this writer and platform for the exact current preimage.
+fn unsupported_reason<'a>(body: &'a Value, name: &str, key: Option<&str>, own: &Value) -> Option<&'a str> {
+    let reason = text(body, "reason")?;
+    (matches!(body, Value::Object(fields) if fields.len() == 6)
+        && valid_unsupported_reason(reason)
+        && text(body, "obligation") == Some(name)
+        && text(body, "writer").is_some()
+        && text(body, "writer") == text(own, "writer")
+        && text(body, "platform").is_some()
+        && text(body, "platform") == text(own, "platform")
+        && key.is_some()
+        && stated_key(body).as_deref() == key)
+        .then_some(reason)
+}
 /// A string inside an object inside the record, such as `actor.id`.
 fn sub<'a>(r: &'a Value, field: &str, name: &str) -> Option<&'a str> {
     r.opt(field).and_then(|f| text(f, name))
@@ -369,7 +391,15 @@ pub fn run(v: &Value) -> Vec<Value> {
             statuses.insert(name, (status, level));
             let mut f = vec![("status", json::string(status))];
             if status == "unknown" {
-                f.push(("reason", json::string("never-run")));
+                let reason = ledger.iter().rev()
+                    .filter(|(kind, _)| kind == "unsupported")
+                    .find_map(|(_, body)| unsupported_reason(body, name, key.as_deref(), own));
+                if let Some(reason) = reason {
+                    f.push(("reason", json::string("unsupported")));
+                    f.push(("unsupported_reason", json::string(reason)));
+                } else {
+                    f.push(("reason", json::string("never-run")));
+                }
             }
             obligations_out.push((name.clone(), json::object(f)));
         }

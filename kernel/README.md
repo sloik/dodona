@@ -6,6 +6,8 @@ It uses the standard library only. Unsafe operating-system calls in `proc.rs` en
 
 Native evidence records the submitted key and canonical digest of each accepted run report in order. It includes the measured capture digest when a report names one. Retained ledgers without these receipts remain readable.
 
+Project runs save valid unsupported reasons with the same input-identity check and ledger append used for evidence. The report keeps the obligation unknown and exposes the stable reason code. On later runs a matching key is skipped and reported in `known_unsupported`; an edit that changes the key allows the check to run. The receipt judge also catches a native plant that turns an executor error into a durable unsupported reason.
+
 ## Commands
 
 The kernel reads one JSON value on standard input, takes the command as its one argument, and prints one JSON object.
@@ -63,6 +65,8 @@ The native report uses the policy hard-gate floor at each root. Every child need
 
 It holds no status rules of its own. The scenario it judged is run through `status::run`, the code of the `scenario` command, and the report is its last result. Sessions use the check's reading (`wire.rs`, `host::manifest`); ledgers are read by `ledger-read`'s code, so a ledger is exactly as strict here as there. A provider that cannot be confined to a process tree of its own is `provider-not-started`. A claimed file whose name is outside UTF-8 is `unreadable-file`. The kernel compares ledger identity by device and file number on Unix, by volume and file number on Windows, and by resolved path on other systems. On Windows the kernel compares full 128-bit file numbers with both handles open. If either handle cannot supply an identity, it compares resolved paths.
 
+Project status can explain an unknown obligation using the latest unsupported record for its exact writer, platform and key.
+
 ## A project's run
 
 The single-check and project hosts validate [directory outputs](../protocol/README.md#directory-outputs) in `host.rs`. They enumerate the retained tree and hash every file as a stream before forwarding its report. A mismatch ends the check in error.
@@ -72,6 +76,8 @@ The single-check and project hosts validate [directory outputs](../protocol/READ
 What `run` ends is what it owns: each provider's and each batch's process group (Unix) or job (Windows), as `status` and `check` do. It promises nothing about a process that leaves its group or job, and the threads reading or writing a pipe such a process holds are left after a bounded wait. Opens are not made race-free against someone changing the project's files while it runs.
 
 The optional `batch_wait_floor_ms` extends the wait for the executor within the existing 24-hour cap. The kernel checks the floor before opening any provider and sends each run with its original limits.
+
+The optional retry budget restarts only checks with transient outcomes in the same project run. See decision 0041.
 
 ## The ledger
 

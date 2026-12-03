@@ -72,5 +72,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0038](0038-a-site-can-set-a-minimum-batch-wait.md) | A site can set a minimum batch wait | proposed |
 | [0039](0039-tree-scenarios-name-a-parent.md) | Tree scenarios name a parent for each branch below the root | proposed, owner direction |
 | [0040](0040-directory-output-reads-use-held-roots.md) | Directory output reads use held roots | proposed |
+| [0041](0041-bounded-rechecks-use-the-same-executor.md) | Bounded rechecks use the same executor | proposed |
+| [0042](0042-unsupported-reasons-are-keyed-scheduling-records.md) | Unsupported reasons are keyed scheduling records | proposed |
 | [0044](0044-renovate-pins-qualify-by-what-changed.md) | Renovate pins qualify by what changed | proposed, owner direction |
 | [0045](0045-split-windows-qualification-without-dropping-checks.md) | Split Windows qualification without dropping checks | proposed, owner direction |

@@ -76,8 +76,9 @@ def exercise(root: pathlib.Path, runner: list[str], readers: tuple[list[str], li
               if message["body"]["op"] == "start"}
     reports = {starts[message["body"]["check"]]: message["body"]["report"] for message in trace_messages
                if message["body"]["op"] == "run.result"}
-    assert first.get("counts") == {"obligations": 3, "reused": 0, "checked": 3, "refused": 0, "not_checkable": 0,
-                                   "passed": 1, "failed": 1, "error": 1, "unavailable": 0, "unsupported": 0}, first
+    assert first.get("counts") == {"obligations": 3, "reused": 0, "known_unsupported": 0, "checked": 3,
+                                   "refused": 0, "not_checkable": 0, "passed": 1, "failed": 1, "error": 1,
+                                   "unavailable": 0, "unsupported": 0}, first
     ledger = root / "checks.ledger"
     read = ask(runner + ["ledger-read"], {"ledger": str(ledger)})
     expected = {named["good"]: "passed", named["bad"]: "failed"}

@@ -29,6 +29,10 @@ def check_answer(script: dict, body: dict) -> dict:
     described from what the start request gave: the checker tool, every input, the check's platform."""
     if body.get("op") == "start":
         name = body["obligation"]["name"]
+        edit = script.get(name, {}).get("edit_input_on_retry_start")
+        if edit is not None and any(prior[0] == name for prior in STARTED.values()):
+            with open(edit, "a", encoding="utf-8") as target:
+                target.write("changed before another retry started\n")
         STARTED[CURRENT_ID[0]] = [name, body, 0]
         if script.get(name, {}).get("final_at_start"):
             return {"final": {"verdict": "passed", "strength": {"class": "c", "rank": "bounded"}}}  # no run behind it
@@ -53,7 +57,7 @@ def check_answer(script: dict, body: dict) -> dict:
     if verdict in ("passed", "failed"):
         final["strength"] = {"class": plan.get("strength_class", "c"), "rank": plan.get("strength_rank", "bounded")}
     else:
-        final["reason"] = "as the case scripts it"
+        final["reason"] = plan.get("reason", "as the case scripts it")
     return {"final": final}
 
 

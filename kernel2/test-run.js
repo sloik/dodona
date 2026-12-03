@@ -337,6 +337,7 @@ const MIXED_PLAN = {
   obligations: 5,
   check: [{ binding: 'alpha', name: 'z1' }, { binding: 'zeta', name: 'z2' }],
   reused: [{ binding: 'alpha', name: 'b1', status: 'failed' }, { binding: 'alpha', name: 'c1', status: 'conflict' }, { binding: 'zeta', name: 'a1', status: 'passed' }],
+  known_unsupported: 0,
   not_checkable: ['ghost', 'z2'],
 };
 
@@ -344,8 +345,8 @@ test('plan: unknown is checked, passed, failed and conflict reused, by binding a
   assert.deepEqual(planOf(MIXED), MIXED_PLAN);
   // A name both listed and rejected is checked as listed; one only rejected is only counted.
   const counts = countsOf(planOf(MIXED), ['passed', 'refused']);
-  assert.deepEqual(Object.keys(counts), ['obligations', 'reused', 'checked', 'passed', 'failed', 'error', 'unavailable', 'unsupported', 'refused', 'not_checkable']);
-  assert.deepEqual(counts, { obligations: 5, reused: 3, checked: 2, passed: 1, failed: 0, error: 0, unavailable: 0, unsupported: 0, refused: 1, not_checkable: 2 });
+  assert.deepEqual(Object.keys(counts), ['obligations', 'reused', 'known_unsupported', 'checked', 'passed', 'failed', 'error', 'unavailable', 'unsupported', 'refused', 'not_checkable']);
+  assert.deepEqual(counts, { obligations: 5, reused: 3, known_unsupported: 0, checked: 2, passed: 1, failed: 0, error: 0, unavailable: 0, unsupported: 0, refused: 1, not_checkable: 2 });
   assert.throws(() => countsOf(planOf(MIXED), []), /exactly one outcome/);
   assert.throws(() => countsOf(planOf(MIXED), ['passed', 'maybe']), /exactly one outcome/);
 });
@@ -363,7 +364,7 @@ test('counts: every planned check has an outcome given at its own place', () => 
   // The same outcomes in either order give the same counts, in the contract's key order.
   const counted = countsOf(plan, ['unsupported', 'unavailable']);
   assert.deepEqual(counted, countsOf(plan, ['unavailable', 'unsupported']));
-  assert.deepEqual(Object.entries(counted), [['obligations', 5], ['reused', 3], ['checked', 2], ['passed', 0], ['failed', 0], ['error', 0],
+  assert.deepEqual(Object.entries(counted), [['obligations', 5], ['reused', 3], ['known_unsupported', 0], ['checked', 2], ['passed', 0], ['failed', 0], ['error', 0],
     ['unavailable', 1], ['unsupported', 1], ['refused', 0], ['not_checkable', 2]]);
 });
 
@@ -383,11 +384,11 @@ test('plan: a listed obligation the report gives no status of its own is a fault
 
 test('plan: nothing listed, and everything current, check nothing', () => {
   const none = planOf(snapshotWith([], {}));
-  assert.deepEqual(none, { obligations: 0, check: [], reused: [], not_checkable: [] });
-  assert.deepEqual(countsOf(none, []), { obligations: 0, reused: 0, checked: 0, passed: 0, failed: 0, error: 0, unavailable: 0, unsupported: 0, refused: 0, not_checkable: 0 });
+  assert.deepEqual(none, { obligations: 0, check: [], reused: [], known_unsupported: 0, not_checkable: [] });
+  assert.deepEqual(countsOf(none, []), { obligations: 0, reused: 0, known_unsupported: 0, checked: 0, passed: 0, failed: 0, error: 0, unavailable: 0, unsupported: 0, refused: 0, not_checkable: 0 });
   const current = planOf(snapshotWith([{ binding: 'b', name: 'o1' }, { binding: 'b', name: 'o2' }], { o1: 'passed', o2: 'failed' }, ['gone']));
   assert.deepEqual(current.check, []);
-  assert.deepEqual(countsOf(current, []), { obligations: 2, reused: 2, checked: 0, passed: 0, failed: 0, error: 0, unavailable: 0, unsupported: 0, refused: 0, not_checkable: 1 });
+  assert.deepEqual(countsOf(current, []), { obligations: 2, reused: 2, known_unsupported: 0, checked: 0, passed: 0, failed: 0, error: 0, unavailable: 0, unsupported: 0, refused: 0, not_checkable: 1 });
 });
 
 test('planted: an unknown status taken as current is never checked', () => {
@@ -494,7 +495,7 @@ test('plan through the status command\'s own steps and status rules', async () =
     assert.deepEqual(second.plan.reused, [
       { binding: 'alpha', name: 'b1', status: 'failed' }, { binding: 'alpha', name: 'c1', status: 'conflict' }, { binding: 'zeta', name: 'a1', status: 'passed' }]);
     assert.deepEqual(countsOf(second.plan, ['passed', 'error']),
-      { obligations: 5, reused: 3, checked: 2, passed: 1, failed: 0, error: 1, unavailable: 0, unsupported: 0, refused: 0, not_checkable: 2 });
+      { obligations: 5, reused: 3, known_unsupported: 0, checked: 2, passed: 1, failed: 0, error: 1, unavailable: 0, unsupported: 0, refused: 0, not_checkable: 2 });
 
     // The status command, after its split, reports from the same steps what the plan read.
     const status = await projectStatus(Buffer.from(JSON.stringify(asked)));
@@ -1485,10 +1486,10 @@ function runFixture(root) {
     { a1: [{ next: RUN_M }, { final: FINAL }], a2: [{ next: RUN_M }, { final: { verdict: 'failed', strength: { class: 'c', rank: 'sampled' } } }] });
 }
 
-const COUNT_ZERO = { passed: 0, failed: 0, error: 0, unavailable: 0, unsupported: 0, refused: 0 };
+const COUNT_ZERO = { known_unsupported: 0, passed: 0, failed: 0, error: 0, unavailable: 0, unsupported: 0, refused: 0 };
 
 function countsAddUp(counts) {
-  assert.equal(counts.reused + counts.checked, counts.obligations, 'reused and checked add up to the obligations');
+  assert.equal(counts.reused + counts.known_unsupported + counts.checked, counts.obligations, 'reuse, known unsupported and checks add up to the obligations');
   assert.equal(['passed', 'failed', 'error', 'unavailable', 'unsupported', 'refused'].reduce((sum, key) => sum + counts[key], 0), counts.checked,
     'the verdicts and refusals add up to the checks');
 }

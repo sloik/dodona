@@ -13,6 +13,7 @@ exited on the run's platform with the run's tools. SCRIPT.json's `mode` breaks t
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import time
 import sys
 
@@ -41,6 +42,14 @@ def main() -> int:
     with open(sys.argv[2], "a", encoding="utf-8") as record:
         record.write(json.dumps(asked, ensure_ascii=False) + "\n")
     mode = script.get("mode", "")
+    if "recover_after_batches" in script:
+        with open(sys.argv[2], encoding="utf-8") as record:
+            batch = sum(1 for _ in record)
+        if batch > script["recover_after_batches"]:
+            mode = ""
+        change = script.get("changes_after_batch", {}).get(str(batch))
+        if change is not None:
+            Path(change["path"]).write_bytes(change["text"].encode("utf-8"))
     reports = []
     for item in asked["runs"]:
         run = item["run"]
