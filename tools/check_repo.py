@@ -1987,6 +1987,15 @@ def check_planted_defect_anchors(directory: str) -> None:
         source = sources[file]
         if source is None or defect["find"] not in source:
             problems.append(f"{directory}/defects.json: {defect['name']!r}: anchor absent from {directory}/{file}")
+        if source is not None and directory == "kernel" and file == "src/project_status.rs":
+            snapshot = defect["replace"].partition("Ok(Intents {")[2].partition("}")[0]
+            if snapshot:
+                declaration = source.partition("struct Intents {")[2].partition("\n}")[0]
+                fields = set(re.findall(r"(?m)^    (\w+):", declaration))
+                included = set(re.findall(r"\b(\w+)\s*(?=[:,]|$)", snapshot.strip()))
+                missing = sorted(fields - included)
+                if missing:
+                    problems.append(f"{directory}/defects.json: {defect['name']!r}: planted Intents result misses {', '.join(missing)}")
 
 
 

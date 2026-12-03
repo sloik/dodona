@@ -2254,7 +2254,7 @@
       "model_case": "(project status)",
       "file": "project-status.js",
       "find": "      if (seen.has(here)) throw new Stop('intent-cycle', name);",
-      "replace": "      if (seen.has(here)) return { intents: new Map(), parent: new Map(), unread };",
+      "replace": "      if (seen.has(here)) return intentsOf(root, site, [], listed, claims, record);",
       "witness": "run_status_cases: intents in a cycle"
     },
     {
