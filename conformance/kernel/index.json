@@ -29,7 +29,9 @@
     "platforms/design_stand_in_forbidden": "As above.",
     "decisions/design": "As above.",
     "liveness/design": "About what happens over unbounded time. A scenario is finite and cannot show 'eventually'.",
-    "tree/design_floor_two": "A search of the whole state space, not a behaviour."
+    "tree/design_floor_two": "A search of the whole state space, not a behaviour.",
+    "varying-samples/design": "The model searches a whole bounded sample history. The native scenarios sample finite traces.",
+    "touch-collisions/design": "The model searches all reachable states with two declarations and a complete definition index."
   },
   "project_runs": {
     "liveness/reach_unsupported": "an unsupported reason is written beside evidence",

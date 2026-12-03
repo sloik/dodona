@@ -2,6 +2,62 @@
   "about": "Planted defects for kernel2. Each entry is one exact text replacement in one file that makes the kernel wrong in one way the conformance kit is meant to catch. plant.js applies them one at a time to a temporary copy.",
   "defects": [
     {
+      "name": "varying: a summary passes before every slot completes",
+      "model_case": "varying-samples/mutant_first_agreement",
+      "witness": "run_kit: varying/wait_for_every_slot",
+      "file": "varying.js",
+      "find": "observed === runs",
+      "replace": "observed > 0"
+    },
+    {
+      "name": "varying: a repeated terminal reply counts as another sample",
+      "model_case": "varying-samples/mutant_count_replay",
+      "witness": "run_kit: varying/count_each_slot_once",
+      "file": "varying.js",
+      "find": "if (previous === undefined)",
+      "replace": "if (true)"
+    },
+    {
+      "name": "varying: an unavailable reply counts as a sample",
+      "model_case": "varying-samples/mutant_count_unavailable",
+      "witness": "run_kit: varying/unavailable_is_not_a_sample",
+      "file": "varying.js",
+      "find": "(outcome === 'passed' || outcome === 'failed')",
+      "replace": "(outcome === 'passed' || outcome === 'failed' || outcome === 'unavailable')"
+    },
+    {
+      "name": "varying: a complete sample passes below the agreement threshold",
+      "model_case": "varying-samples/mutant_ignore_threshold",
+      "witness": "run_kit: varying/insufficient_agreement_fails",
+      "file": "varying.js",
+      "find": "passed >= agree",
+      "replace": "true"
+    },
+    {
+      "name": "touch collisions: collisions compare literal references",
+      "model_case": "touch-collisions/mutant_raw_paths",
+      "file": "touch-collisions.js",
+      "find": "        if (!claimants.has(definition)) claimants.set(definition, new Set());\n        claimants.get(definition).add(intent);",
+      "replace": "        if (!claimants.has(reference)) claimants.set(reference, new Set());\n        claimants.get(reference).add(intent);",
+      "witness": "run_kit: collisions/different_references_can_collide"
+    },
+    {
+      "name": "touch collisions: one intent's aliases count twice",
+      "model_case": "touch-collisions/mutant_count_aliases_twice",
+      "file": "touch-collisions.js",
+      "find": ".add(intent);",
+      "replace": ".add(reference);",
+      "witness": "run_kit: collisions/aliases_inside_one_intent_do_not_collide"
+    },
+    {
+      "name": "touch collisions: work starts before collisions are reported",
+      "model_case": "touch-collisions/mutant_start_before_report",
+      "file": "touch-collisions.js",
+      "find": " && (collisions.length === 0 || published)",
+      "replace": "",
+      "witness": "run_kit: collisions/collisions_are_reported_before_work_starts"
+    },
+    {
       "name": "submission polling continues after an unconfirmed append",
       "file": "project-run.js",
       "find": "  if (written.refused !== undefined) {",

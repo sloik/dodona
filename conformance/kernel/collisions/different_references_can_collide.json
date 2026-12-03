@@ -1,0 +1,47 @@
+{
+  "kind": "collisions",
+  "name": "different_references_can_collide",
+  "claim": "C27",
+  "covers": [
+    "touch-collisions/mutant_raw_paths",
+    "touch-collisions/reach_report_aliases"
+  ],
+  "why": "A declaration and an implementation reference reach the same definition.",
+  "index": {
+    "declaration": [
+      "api"
+    ],
+    "implementation": [
+      "api"
+    ],
+    "combined": [
+      "api",
+      "tests"
+    ],
+    "separate": [
+      "tests"
+    ]
+  },
+  "intents": {
+    "left": [
+      "declaration"
+    ],
+    "right": [
+      "implementation"
+    ]
+  },
+  "steps": [
+    {
+      "do": {
+        "publish": {}
+      },
+      "expect": {
+        "published": true,
+        "collisions": [
+          "api"
+        ],
+        "working": false
+      }
+    }
+  ]
+}

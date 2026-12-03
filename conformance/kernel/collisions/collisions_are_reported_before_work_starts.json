@@ -1,0 +1,71 @@
+{
+  "kind": "collisions",
+  "name": "collisions_are_reported_before_work_starts",
+  "claim": "C27",
+  "covers": [
+    "touch-collisions/mutant_start_before_report"
+  ],
+  "why": "A reference may name several definitions. Both shared definitions must be shown before a start.",
+  "index": {
+    "declaration": [
+      "api"
+    ],
+    "implementation": [
+      "api"
+    ],
+    "combined": [
+      "api",
+      "tests"
+    ],
+    "separate": [
+      "tests"
+    ]
+  },
+  "intents": {
+    "left": [
+      "combined"
+    ],
+    "right": [
+      "implementation",
+      "separate"
+    ]
+  },
+  "steps": [
+    {
+      "do": {
+        "start": {}
+      },
+      "expect": {
+        "published": false,
+        "collisions": [],
+        "working": false
+      }
+    },
+    {
+      "do": {
+        "publish": {}
+      },
+      "expect": {
+        "published": true,
+        "collisions": [
+          "api",
+          "tests"
+        ],
+        "working": false
+      }
+    },
+    {
+      "do": {
+        "start": {}
+      },
+      "expect": {
+        "published": true,
+        "collisions": [
+          "api",
+          "tests"
+        ],
+        "working": true
+      }
+    }
+  ]
+}

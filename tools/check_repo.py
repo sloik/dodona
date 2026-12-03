@@ -2571,6 +2571,12 @@ def gap_model_defects_have_native_witnesses() -> None:
         cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
         mutants.update(f"{path.parent.name}/{case['config'].removesuffix('.cfg')}"
                        for case in cases if case["config"].startswith("mutant_"))
+    index = ROOT / "conformance/kernel/index.json"
+    if index.is_file():
+        uncovered = json.loads(index.read_text(encoding="utf-8")).get("not_covered", {})
+        if isinstance(uncovered, dict):
+            for case in sorted(mutants.intersection(uncovered)):
+                problems.append(f"model defect {case} is listed as uncovered by native conformance")
     witnesses: dict[str, set[str]] = {}
     for path in (ROOT / "conformance/kernel").glob("*/*.json"):
         scenario = json.loads(path.read_text(encoding="utf-8"))

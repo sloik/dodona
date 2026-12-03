@@ -13,6 +13,8 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `kernel/plan/` | What is planned to run after edits and tool changes, with per-definition and file-level identity |
 | `kernel/assurance/` | The shown level from the evidence links, and whether a check is shown able to fail |
 | `kernel/tree/` | A parent intent with children |
+| `kernel/collisions/` | Shared definitions and publication before work against a complete reference index |
+| `kernel/varying/` | Completion and agreement over distinct preassigned sample slots |
 | `kernel/attempts/` | Trying a judgement again |
 | `kernel/platforms/` | Results on more than one platform |
 | `kernel/decisions/` | A decision flagged when what it governs changes |
@@ -137,6 +139,23 @@ Each step is `{"judge": {"links": {...}, "defects": {...}}}`. The scale, weakest
 The result has `"shown"`: the weakest of the three links, on the scale `none`, `asserted`, `observed`, `sampled`, `bounded`, `proven`, where a link not reported counts as `none`. It also has `"non_vacuous"`: `none-planted` if there are no defects, `shown` if every one is `passed`, otherwise `not-shown`.
 
 Each planted defect in the assurance model names a scenario witness in both kernel manifests. These include the difference between a failed planted defect and the absence of planted defects.
+
+### Varying scenarios
+
+A `varying` scenario exercises the counting rule from [decision 0018](../decisions/0018-hard-soft-and-deferred-gates.md) and [C26](../spec/CLAIMS.md#modelled-in-varying-samplesvaryingsamplestla). Its `declaration` gives whole numbers `runs` and `agree` with `1 <= agree <= runs <= 9007199254740991`. An invalid declaration is refused before any step.
+
+- `{"observe":{"slot":N,"outcome":V}}` records the terminal result of a preassigned slot from 1 through `runs`. `passed` and `failed` occupy the slot once. Repeating an identical result leaves the counts alone. `unavailable` occupies nothing. A second, different terminal result for one slot prevents a summary from counting it. Invalid slot numbers or outcomes leave the sample history unchanged.
+- `{"summarize":{}}` publishes `{runs,agree,verdict}` only when every slot has a terminal result, counting the passed slots as agreement. The verdict is `passed` when agreement reaches the declaration and `failed` otherwise. A contradiction returns `{runs:0,agree:0,verdict:"conflict"}`. Before a completed or conflicted summary, the report is `{runs:0,agree:0,verdict:"pending"}`. The first published report is final.
+
+These scenarios exercise preassigned slots. A project run still needs to record independent assignments and prove their provenance before applying the same rule to a criterion.
+
+### Collisions scenarios
+
+A `collisions` scenario gives `index`, a complete map from reference names to the definitions they denote, and `intents`, a map from intent names to the references they claim. A reference can denote several definitions. Count distinct intents for each definition. The command refuses a missing reference or malformed map before giving any results.
+
+A `publish` step shows the complete list of definitions claimed by multiple intents in canonical order. A `start` step allows work when the list is empty or publication has already happened. An attempted start before publication leaves work stopped if the list is nonempty. Each step reports `published`, `collisions` and `working`. The collision list is empty until publication. A step after work starts leaves the report as it stands.
+
+The cases supply the complete index as data and judge alias resolution, distinct claimants and publication before work. [Claim C27](../spec/CLAIMS.md#modelled-in-touch-collisionstouchcollisionstla).
 
 ### Tree scenarios
 
@@ -498,6 +517,8 @@ The validation mutants exercise withheld refusals through an observable wrong an
 Hosted shard receipts keep each defect name and its complete witness names in
 JSON records followed by the shard completion footer. Each aggregate reads
 one receipt from each expected artifact in the runner's temporary directory.
+
+The varying scenarios count preassigned samples. Live project gates still need durable sample assignments and proven result provenance. The collision scenarios supply a complete definition index and exercise reporting before work starts. Building that index for a live native project and applying the report to work admission remain open.
 
 ## Rules for the kit
 

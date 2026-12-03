@@ -1,0 +1,108 @@
+{
+  "kind": "varying",
+  "name": "wait_for_every_slot",
+  "claim": "C26",
+  "covers": [
+    "varying-samples/mutant_first_agreement",
+    "varying-samples/reach_complete_pass"
+  ],
+  "why": "A summary attempted after two agreements remains pending until every declared slot completes.",
+  "declaration": {
+    "runs": 3,
+    "agree": 2
+  },
+  "steps": [
+    {
+      "do": {
+        "observe": {
+          "slot": 1,
+          "outcome": "passed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "summarize": {}
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 2,
+          "outcome": "passed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "summarize": {}
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 3,
+          "outcome": "failed"
+        }
+      },
+      "expect": {
+        "runs": 0,
+        "agree": 0,
+        "verdict": "pending"
+      }
+    },
+    {
+      "do": {
+        "summarize": {}
+      },
+      "expect": {
+        "runs": 3,
+        "agree": 2,
+        "verdict": "passed"
+      }
+    },
+    {
+      "do": {
+        "observe": {
+          "slot": 1,
+          "outcome": "failed"
+        }
+      },
+      "expect": {
+        "runs": 3,
+        "agree": 2,
+        "verdict": "passed"
+      }
+    },
+    {
+      "do": {
+        "summarize": {}
+      },
+      "expect": {
+        "runs": 3,
+        "agree": 2,
+        "verdict": "passed"
+      }
+    }
+  ]
+}

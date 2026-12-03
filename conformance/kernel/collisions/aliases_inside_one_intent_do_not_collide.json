@@ -1,0 +1,56 @@
+{
+  "kind": "collisions",
+  "name": "aliases_inside_one_intent_do_not_collide",
+  "claim": "C27",
+  "covers": [
+    "touch-collisions/mutant_count_aliases_twice",
+    "touch-collisions/reach_start_disjoint"
+  ],
+  "why": "Multiple references from one intent reach one shared definition name. The other intent touches a different definition.",
+  "index": {
+    "declaration": [
+      "api"
+    ],
+    "implementation": [
+      "api"
+    ],
+    "combined": [
+      "api",
+      "tests"
+    ],
+    "separate": [
+      "tests"
+    ]
+  },
+  "intents": {
+    "left": [
+      "declaration",
+      "implementation"
+    ],
+    "right": [
+      "separate"
+    ]
+  },
+  "steps": [
+    {
+      "do": {
+        "start": {}
+      },
+      "expect": {
+        "published": false,
+        "collisions": [],
+        "working": true
+      }
+    },
+    {
+      "do": {
+        "publish": {}
+      },
+      "expect": {
+        "published": false,
+        "collisions": [],
+        "working": true
+      }
+    }
+  ]
+}

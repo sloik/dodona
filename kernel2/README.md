@@ -71,6 +71,8 @@ The repository checker detects missing source anchors from `defects.json`. For e
 
 A defect with a `witness` must produce a repeated rejection from that exact judge and case. The validation witnesses cover a held ledger lock, a provider deadline and project status input. A different named rejection leaves the defect uncaught. The host witnesses also require a completed mismatch when run-description validation is removed and when the provider child survives shutdown. The cleanup mutation anchors on the provider shutdown sequence because the directory reader has its own cleanup.
 
+The collision scenarios resolve shared definitions from a supplied complete index and hold work until collisions have been published. [Collision scenarios](../conformance/README.md#collisions-scenarios).
+
 Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs. The persistent executor judge also plants acceptance of an extra field on a finished reply.
 
 The optional retry budget restarts only checks with transient outcomes in the same project run. See decision 0041.
@@ -100,3 +102,5 @@ record keeps its witness names as an array, including names with commas.
 The status kit checks amendment grant order, each grant’s counted flag and verified independence for the required confirmation and matching acts.
 
 The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger.
+
+The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios).

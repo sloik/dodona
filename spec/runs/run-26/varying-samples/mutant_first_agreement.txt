@@ -1,0 +1,36 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module VaryingSamples
+Starting... (2026-11-27 18:33:11)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-27 18:33:11.
+Error: Invariant ReportCoverage is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ booked = {}
+/\ agreementCount = 0
+/\ sampleCount = 0
+/\ journal = <<>>
+/\ report = [runs |-> 0, agree |-> 0, verdict |-> "pending"]
+
+State 2: <Next line 53, col 5 to line 54, col 85 of module VaryingSamples>
+/\ booked = {1}
+/\ agreementCount = 1
+/\ sampleCount = 1
+/\ journal = <<[slot |-> 1, outcome |-> "pass"]>>
+/\ report = [runs |-> 0, agree |-> 0, verdict |-> "pending"]
+
+State 3: <Next line 53, col 5 to line 54, col 85 of module VaryingSamples>
+/\ booked = {1}
+/\ agreementCount = 1
+/\ sampleCount = 1
+/\ journal = <<[slot |-> 1, outcome |-> "pass"]>>
+/\ report = [runs |-> 1, agree |-> 1, verdict |-> "failed"]
+
+14 states generated, 11 distinct states found, 8 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 9 (minimum is 9, the maximum 9 and the 95th percentile is 9).
+Finished in 01s at (2026-11-27 18:33:11)
