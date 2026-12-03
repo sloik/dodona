@@ -703,7 +703,7 @@ def status() -> None:
                 "intents": {"i1": {"status": "fulfilled", "gates": {"hard": 1, "soft": 1}, "exceptions": {"counted": 1}}}})],
              intents={"i1": two_hard}, pol=authored_policy, amendments=[edited_proposal])
 
-    invalid = dict(delta, changes=[*delta["changes"], {"what": "criteria/c1/gate", "from": "soft", "to": "deferred"}])
+    invalid = dict(delta, changes=[*delta["changes"], {"what": "criteria/c1/gate", "from": "soft", "to": "hard"}])
     scenario("an_authored_gate_bundle_is_atomic", "C25",
              "The first move agrees with the current gate. The second names a stale value. Neither move can apply.",
              [(authored_confirmation(two_hard), {}),
