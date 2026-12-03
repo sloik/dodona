@@ -1,25 +1,26 @@
 <!--
-Both evidence sections below are required and checked (tools/check_docs.py diff --pr-body).
-Only a pass is a pass (AGENTS.md rule 4): name each check that ran to completion
-and what it gave; say what did not run, was cut short or was not finished.
+Start from this template before pushing. For a CLI PR, copy it to your body file.
 
-A change to code needs a change to the documents that describe it
-(docs/doc-map.toml). If none has to change, a commit message (not this
-description, so that it survives the merge) carries a waiver line: the words
-Docs-unchanged, a colon, the rule's id, a colon and the reason, at the start of
-the line. docs/gap-checks.md shows the exact form.
+Check docs/doc-map.toml on current main while planning new and changed paths.
+Update a mapped document or explain in a commit message why it still applies.
+If the preflight says the change affects how changes are judged, raise the exact
+finding for owner review before publishing. See docs/gap-checks.md for the two
+owner review routes and the Docs-unchanged commit-message form.
 
-Use the documentation preflight in docs/gap-checks.md on the committed head and
-this filled-in body before opening the PR. When creating the PR from the command
-line, submit the same body file used in preflight. Record any protected
-documentation rule finding and the pending owner decision in Not verified.
+Run the trusted documentation preflight in docs/gap-checks.md on the committed
+head and this filled-in body. Use the same file with gh pr create --body-file.
 -->
 
 ## What changes
 
+<!-- Name the issue and the change reviewers should see. -->
 
 ## Verified
 
+<!-- Name completed checks and their results. Include the documentation preflight if it passed. -->
 
 ## Not verified
 
+<!-- Name pending, skipped, or failing checks and explain why. For a protected
+rule finding, name the affected rule and link the owner decision if recorded.
+A recorded owner decision can authorize the merge while the finding stays red. -->
