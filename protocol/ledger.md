@@ -52,7 +52,7 @@ A torn ending is the mark of a crash and is safe to drop. Anything else wrong is
 
 The caller supplies `kind` and `body`. A request with no `kind` that is a string, with no `body`, or whose entry would nest deeper than 64 levels (so that no reader could read it), is refused with `bad-request` and nothing is written: no entry, no file and no lock left behind. The request is judged before the lock is taken and the ledger read, so `bad-request` comes before `locked` and `corrupt`, and a request nested too deep to be read at all is `bad-request` too. The kernel supplies `previous`; a caller cannot choose it. A kernel reports a result to anyone only after the entry behind it has been written.
 
-A lock file left behind by a kernel that crashed stays until someone removes it. That is deliberate: a kernel cannot tell a crashed writer from a slow one.
+A lock file left behind by a kernel that crashed stays until someone removes it. That is deliberate: a kernel cannot tell a crashed writer from a slow one. [Decision 0047](../decisions/0047-serialise-recoverable-ledger-writes.md) proposes a separate recoverable writer that holds an operating-system lock for the duration of a write.
 
 ## What the file does not protect
 
