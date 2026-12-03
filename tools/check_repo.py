@@ -2743,9 +2743,13 @@ def gap_every_provider_message_has_an_example() -> None:
     if gate_move is None:
         problems.append("the provider guide needs a worked amendment with a gate move")
     else:
-        gate_move["from"] = gate_move["to"]
-        if not check_examples.worked_amendment_baseline_problems(planted):
-            problems.append("the provider guide check missed an amendment with a mismatched prior gate")
+        prior, destination = gate_move["from"], gate_move["to"]
+        for start, end, fault in (("deferred", destination, "mismatched prior gate"),
+                                  (prior, "invalid", "unknown destination gate"),
+                                  (prior, prior, "unchanged gate")):
+            gate_move["from"], gate_move["to"] = start, end
+            if not check_examples.worked_amendment_baseline_problems(planted):
+                problems.append(f"the provider guide check missed an amendment with {fault}")
     run_problems = check_examples.worked_run_problems(examples)
     problems.extend(run_problems)
     if not run_problems:

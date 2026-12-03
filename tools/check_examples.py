@@ -470,9 +470,14 @@ def worked_amendment_baseline_problems(examples: list[dict]) -> list[str]:
         for amendment in body.get("amendments", []):
             for change in amendment.get("changes", []):
                 target = re.fullmatch(r"criteria/([^/]+)/gate", change["what"])
-                if target and gates.get((amendment["intent"], target[1])) != change["from"]:
+                if not target:
+                    continue
+                if gates.get((amendment["intent"], target[1])) != change["from"]:
                     problems.append(f"docs/writing-a-provider.md: amendment {amendment['name']} "
                                     "does not start at the returned baseline gate")
+                if change["to"] not in ("hard", "soft", "deferred") or change["to"] == change["from"]:
+                    problems.append(f"docs/writing-a-provider.md: amendment {amendment['name']} "
+                                    "must move to a different supported gate")
     return problems
 
 
