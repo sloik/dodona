@@ -126,3 +126,5 @@ The header records the SHA-256 digest of every input. One test is ignored by def
 ```text
 cargo test --manifest-path kernel/Cargo.toml normalization_conformance -- --ignored
 ```
+
+Intent status puts self-graded amendment grants first and preserves ledger order within each group. The status kit checks grant order, the counted flag and whether the required acts verify independence.

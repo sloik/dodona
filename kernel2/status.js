@@ -163,11 +163,20 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     criterion: (criterionLevels.find((item) => item.level === shownLevel) || { name: null }).name,
   };
 
-  // Exceptions: agreed grants of an amendment, counted if the owner gave them at or above the floor.
+  // Keep the ledger order within each group of agreed grants.
   const grantFloor = (policy.floors || {})['grant-amendment'] || 'self';
-  const grants = acts.filter((act) => act.kind === 'grant-amendment');
-  const counted = grants.filter((act) => (act.actor || {}).id === intent.owner && rank(levelFor(act, intent, policy)) >= rank(grantFloor));
-  const exceptions = { counted: counted.length, below_floor: grants.length - counted.length };
+  const label = (value) => (typeof value === 'string' ? value : null);
+  const grants = acts.filter((act) => act.kind === 'grant-amendment').map((act) => {
+    const actor = label((act.actor || {}).id);
+    const separation = levelFor(act, intent, policy);
+    return {
+      ticket: label(act.ticket), target: label(act.target), actor, separation,
+      counted: actor !== null && actor === intent.owner && rank(separation) >= rank(grantFloor),
+    };
+  });
+  grants.sort((left, right) => Number(left.separation !== 'self') - Number(right.separation !== 'self'));
+  const counted = grants.filter((record) => record.counted).length;
+  const exceptions = { counted, below_floor: grants.length - counted, records: grants };
 
   const gates = {
     hard: all.filter((c) => c.gate === 'hard').length,
@@ -194,6 +203,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     act: confirmLevel === weakest ? CONFIRM : MATCH,
     apart_or_better: everyLevel.filter((level) => rank(level) >= rank('apart')).length,
     of: everyLevel.length,
+    independence_verified: rank(weakest) >= rank('apart'),
   };
   const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);
   const failed = all.some((c) => c.gate === 'hard' && c.states.some((s) => s === 'failed' || s === 'conflict'));

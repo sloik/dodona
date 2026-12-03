@@ -96,3 +96,5 @@ The lock-wait defect has a named held-lock witness. The judge keeps its lock in 
 The hosted mutation shards use `plant.js --shard INDEX COUNT --witness-log FILE`
 to retain one JSON record per named catch and a completion footer. Each
 record keeps its witness names as an array, including names with commas.
+
+The status kit checks amendment grant order, each grant’s counted flag and verified independence for the required confirmation and matching acts.

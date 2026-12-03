@@ -66,3 +66,5 @@ each of Linux and macOS. The pull request count is a preview. The protected
 push retains the native run and status, ledger, trace and captured checks.
 The Windows gate remains deferred until a separate observation following
 delivery.
+
+The text status report lists self-graded grants first and says which grants count. It shows whether the required confirmation and matching acts verify independence.

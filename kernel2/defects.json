@@ -594,6 +594,22 @@
       "replace": "      ,\n"
     },
     {
+      "name": "status: a self-graded grant follows an earlier grant",
+      "model_case": "(C32 headline)",
+      "file": "status.js",
+      "find": "  grants.sort((left, right) => Number(left.separation !== 'self') - Number(right.separation !== 'self'));\n",
+      "replace": "",
+      "witness": "run_kit: status/exceptions_are_in_the_headline"
+    },
+    {
+      "name": "status: independence is verified without apart acts",
+      "model_case": "(C32 headline)",
+      "file": "status.js",
+      "find": "independence_verified: rank(weakest) >= rank('apart'),",
+      "replace": "independence_verified: true,",
+      "witness": "run_kit: status/vouched_for_acts_are_counted_as_separate"
+    },
+    {
       "name": "status: a record whose key does not match its preimage counts",
       "model_case": "(round 2 kit)",
       "file": "status.js",
@@ -716,29 +732,29 @@
       "name": "a refused exception is counted",
       "model_case": "(round 3)",
       "file": "status.js",
-      "find": "const grants = acts.filter((act) => act.kind === 'grant-amendment');",
-      "replace": "const grants = ledger.filter((entry) => entry.kind === 'act' && entry.body.kind === 'grant-amendment' && entry.body.lineage && entry.body.lineage.intent === id).map((entry) => entry.body);"
+      "find": "const grants = acts.filter((act) => act.kind === 'grant-amendment').map((act) => {",
+      "replace": "const grants = ledger.filter((entry) => entry.kind === 'act' && entry.body.kind === 'grant-amendment' && entry.body.lineage && entry.body.lineage.intent === id).map((entry) => entry.body).map((act) => {"
     },
     {
       "name": "an exception granted by someone who is not the owner is counted",
       "model_case": "(round 3)",
       "file": "status.js",
-      "find": "(act.actor || {}).id === intent.owner && rank(levelFor(act, intent, policy)) >= rank(grantFloor)",
-      "replace": "rank(levelFor(act, intent, policy)) >= rank(grantFloor)"
+      "find": "counted: actor !== null && actor === intent.owner && rank(separation) >= rank(grantFloor),",
+      "replace": "counted: rank(separation) >= rank(grantFloor),"
     },
     {
       "name": "an exception below the floor is counted",
       "model_case": "(round 3)",
       "file": "status.js",
-      "find": "(act.actor || {}).id === intent.owner && rank(levelFor(act, intent, policy)) >= rank(grantFloor)",
-      "replace": "(act.actor || {}).id === intent.owner"
+      "find": "counted: actor !== null && actor === intent.owner && rank(separation) >= rank(grantFloor),",
+      "replace": "counted: actor !== null && actor === intent.owner,"
     },
     {
       "name": "exceptions below the floor are left out of the report",
       "model_case": "(round 3)",
       "file": "status.js",
-      "find": "below_floor: grants.length - counted.length",
-      "replace": "below_floor: 0"
+      "find": "below_floor: grants.length - counted,",
+      "replace": "below_floor: 0,"
     },
     {
       "name": "ledger: the checksum of a line is not verified",

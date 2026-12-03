@@ -560,6 +560,22 @@
       "replace": "true || "
     },
     {
+      "name": "status: a self-graded grant follows an earlier grant",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "    records.sort_by_key(|(separation, _)| *separation != 0);\n",
+      "replace": "",
+      "witness": "status/exceptions_are_in_the_headline"
+    },
+    {
+      "name": "status: independence is verified without apart acts",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "(\"independence_verified\", Value::Bool(weakest >= 2))",
+      "replace": "(\"independence_verified\", Value::Bool(true))",
+      "witness": "status/vouched_for_acts_are_counted_as_separate"
+    },
+    {
       "name": "missing acts omitted",
       "model_case": null,
       "file": "src/status.rs",
@@ -740,15 +756,15 @@
       "name": "status: an exception granted by someone who is not the owner is counted",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "if by_owner && level(r, policy, intent) >= floor {",
-      "replace": "if { let _ = by_owner; true } && level(r, policy, intent) >= floor {"
+      "find": "let counts = by_owner && separation >= floor;",
+      "replace": "let counts = { let _ = by_owner; true } && separation >= floor;"
     },
     {
       "name": "status: an exception below the floor is counted",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "if by_owner && level(r, policy, intent) >= floor {",
-      "replace": "if by_owner && { let _ = (level(r, policy, intent), floor); true } {"
+      "find": "let counts = by_owner && separation >= floor;",
+      "replace": "let counts = by_owner && { let _ = floor; true };"
     },
     {
       "name": "status: exceptions below the floor are left out of the report",

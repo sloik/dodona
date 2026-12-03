@@ -196,22 +196,42 @@
         },
         "exceptions": {
           "type": "object",
-          "required": ["counted", "below_floor"],
+          "required": ["counted", "below_floor", "records"],
           "additionalProperties": false,
           "properties": {
             "counted": { "$ref": "#/$defs/count" },
-            "below_floor": { "$ref": "#/$defs/count" }
+            "below_floor": { "$ref": "#/$defs/count" },
+            "records": {
+              "type": "array",
+              "description": "Agreed amendment records with self-graded ones first.",
+              "items": {
+                "type": "object",
+                "required": ["ticket", "target", "actor", "separation", "counted"],
+                "additionalProperties": false,
+                "properties": {
+                  "ticket": { "type": ["string", "null"] },
+                  "target": { "type": ["string", "null"] },
+                  "actor": { "type": ["string", "null"] },
+                  "separation": { "$ref": "common.schema.json#/$defs/separation" },
+                  "counted": { "type": "boolean" }
+                }
+              }
+            }
           }
         },
         "separation": {
           "type": "object",
-          "required": ["weakest", "act", "apart_or_better", "of"],
+          "required": ["weakest", "act", "apart_or_better", "of", "independence_verified"],
           "additionalProperties": false,
           "properties": {
             "weakest": { "$ref": "common.schema.json#/$defs/separation" },
             "act": { "enum": ["confirm-baseline", "match-check"] },
             "apart_or_better": { "$ref": "#/$defs/count" },
-            "of": { "$ref": "#/$defs/count" }
+            "of": { "$ref": "#/$defs/count" },
+            "independence_verified": {
+              "type": "boolean",
+              "description": "Every required confirmation and matching act is at apart or better."
+            }
           }
         }
       }

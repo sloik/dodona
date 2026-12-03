@@ -134,21 +134,44 @@ fn headline<'a>(criteria: &[(&'a str, &Criterion, usize)]) -> (usize, Option<&'a
         .min_by(|a, b| json::key_order(a, b));
     (level, criterion)
 }
-/// Agreed exceptions for the intent: how many count, and how many are below the floor.
-fn exceptions(ledger: &Ledger, name: &str, intent: &Value, policy: &Value) -> (usize, usize) {
+/// Agreed exceptions, with the self-graded records first and the rest in ledger order.
+fn exceptions(ledger: &Ledger, name: &str, intent: &Value, policy: &Value) -> Value {
     let owner = text(intent, "owner");
     let floor = floor(policy, "grant-amendment");
     let (mut counted, mut below) = (0, 0);
+    let mut records = Vec::new();
     for r in agreed(ledger, "grant-amendment").filter(|r| sub(r, "lineage", "intent") == Some(name))
     {
-        let by_owner = owner.is_some() && sub(r, "actor", "id") == owner;
-        if by_owner && level(r, policy, intent) >= floor {
+        let actor = sub(r, "actor", "id");
+        let separation = level(r, policy, intent);
+        let by_owner = owner.is_some() && actor == owner;
+        let counts = by_owner && separation >= floor;
+        if counts {
             counted += 1;
         } else {
             below += 1;
         }
+        let label = |value: Option<&str>| value.map_or(Value::Null, json::string);
+        records.push((
+            separation,
+            json::object(vec![
+                ("ticket", label(text(r, "ticket"))),
+                ("target", label(text(r, "target"))),
+                ("actor", label(actor)),
+                ("separation", json::string(acts::LEVELS[separation])),
+                ("counted", Value::Bool(counts)),
+            ]),
+        ));
     }
-    (counted, below)
+    records.sort_by_key(|(separation, _)| *separation != 0);
+    json::object(vec![
+        ("counted", count(counted)),
+        ("below_floor", count(below)),
+        (
+            "records",
+            Value::Array(records.into_iter().map(|(_, record)| record).collect()),
+        ),
+    ])
 }
 /// The level of an act record for an intent: graded as any act, but `self` when it is not about the intent's worker.
 fn level(r: &Value, policy: &Value, intent: &Value) -> usize {
@@ -219,6 +242,7 @@ fn separation(levels: &[(&str, usize)]) -> Value {
         ("act", json::string(kind)),
         ("apart_or_better", Value::Number(apart as i64)),
         ("of", Value::Number(levels.len() as i64)),
+        ("independence_verified", Value::Bool(weakest >= 2)),
     ])
 }
 /// Whether some hard criterion has an obligation that is failed or in conflict.
@@ -438,7 +462,6 @@ pub fn run(v: &Value) -> Vec<Value> {
                 .map(|((name, level), c)| (*name, c, *level))
                 .collect();
             let (shown_level, shown_criterion) = headline(&shown);
-            let (counted, below_floor) = exceptions(&ledger, name, i, policy);
             let gates = |gate: &str| criteria.iter().filter(|c| c.gate == gate).count();
             let deferred_open = criteria
                 .iter()
@@ -473,13 +496,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                             ),
                         ]),
                     ),
-                    (
-                        "exceptions",
-                        json::object(vec![
-                            ("counted", count(counted)),
-                            ("below_floor", count(below_floor)),
-                        ]),
-                    ),
+                    ("exceptions", exceptions(&ledger, name, i, policy)),
                     ("separation", separation(&levels)),
                 ],
             ));
@@ -793,21 +810,25 @@ mod tests {
             act("confirm-baseline", "agreed", "t", "o", "w"),
             ("evidence".into(), value("{}")),
         ];
-        assert_eq!(exceptions(&ledger, "i", &intent, &policy("helper")), (1, 3));
-        assert_eq!(exceptions(&ledger, "i", &intent, &policy("self")), (2, 2));
-        assert_eq!(exceptions(&ledger, "i", &intent, &policy("apart")), (0, 4));
-        assert_eq!(exceptions(&ledger, "j", &intent, &policy("self")), (0, 0));
-        assert_eq!(
-            exceptions(&ledger[1..2], "i", &intent, &policy("self")),
-            (0, 0)
-        );
+        let counts = |records: &Ledger, name, floor| {
+            let report = exceptions(records, name, &intent, &policy(floor));
+            (
+                report.get("counted").number(),
+                report.get("below_floor").number(),
+            )
+        };
+        assert_eq!(counts(&ledger, "i", "helper"), (1, 3));
+        assert_eq!(counts(&ledger, "i", "self"), (2, 2));
+        assert_eq!(counts(&ledger, "i", "apart"), (0, 4));
+        assert_eq!(counts(&ledger, "j", "self"), (0, 0));
+        assert_eq!(counts(&ledger[1..2], "i", "self"), (0, 0));
     }
     #[test]
     fn separation_report() {
         let text = |levels: &[(&str, usize)]| json::encode(&separation(levels));
         assert_eq!(
             text(&[("confirm-baseline", 1), ("match-check", 1)]),
-            r#"{"act":"confirm-baseline","apart_or_better":0,"of":2,"weakest":"helper"}"#
+            r#"{"act":"confirm-baseline","apart_or_better":0,"independence_verified":false,"of":2,"weakest":"helper"}"#
         );
         assert_eq!(
             text(&[
@@ -815,7 +836,7 @@ mod tests {
                 ("match-check", 2),
                 ("match-check", 0)
             ]),
-            r#"{"act":"match-check","apart_or_better":2,"of":3,"weakest":"self"}"#
+            r#"{"act":"match-check","apart_or_better":2,"independence_verified":false,"of":3,"weakest":"self"}"#
         );
     }
     #[test]

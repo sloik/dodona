@@ -203,12 +203,20 @@ def render(report: dict, torn: bool, entries: int, note: str) -> str:
                      f" · shown: {shown.get('level', '?')} (weakest: criterion {shown.get('criterion', '?')})"
                      f" · exceptions: {asked.get('counted', '?')}{below}"
                      f" · separation: {apart['weakest']} ({apart['act']}), {apart['apart_or_better']} of {apart['of']} acts apart or better")
+        if "independence_verified" in apart:
+            independence = "verified" if apart["independence_verified"] else "unverified"
+            lines[-1] += f" · independence: {independence}"
         mine = where["intents"].get(ident)
         if mine and mine["floor_met_only_over_tree"]:
             lines[-1] += (f" · floor: {mine['subtree_hard']} hard of its own and below, under the floor of {mine['floor']};"
                           f" met only over tree {mine['root']} ({mine['tree_hard']} hard)")
         elif mine and mine["root"] == ident and mine["tree_hard"] < mine["floor"]:
             lines[-1] += f" · root {ident} has {mine['tree_hard']} hard against the floor of {mine['floor']}"
+        for record in asked.get("records", []):
+            ticket = record["ticket"] or "unlabelled"
+            actor = record["actor"] or "unknown"
+            outcome = "counts" if record["counted"] else "recorded only"
+            lines.append(f"  grant {ticket} · actor: {actor} · separation: {record['separation']} · {outcome}")
     return "\n".join(lines)
 
 

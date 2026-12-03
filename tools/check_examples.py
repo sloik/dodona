@@ -633,6 +633,25 @@ def native_status_problems(validator) -> list[str]:
         if not validator.is_valid(valid):
             problems.append(f"{label}: rejected by project-status.schema.json")
 
+    intent = {
+        "status": "draft", "baseline": "sha256:" + "a" * 64,
+        "gates": {"hard": 1, "soft": 0, "deferred": 0, "deferred_open": 0},
+        "score": {"met": 0, "of": 1}, "shown": {"level": "none", "criterion": "1"},
+        "exceptions": {"counted": 0, "below_floor": 1, "records": [
+            {"ticket": "fixture-grant", "target": None, "actor": "worker", "separation": "self", "counted": False}
+        ]},
+        "separation": {"weakest": "self", "act": "confirm-baseline", "apart_or_better": 0, "of": 1,
+                       "independence_verified": False},
+    }
+    intent_status = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/intent"})
+    if not intent_status.is_valid(intent):
+        problems.append("native status schema refuses a complete intent headline")
+    for section, field in (("exceptions", "records"), ("separation", "independence_verified")):
+        missing = deepcopy(intent)
+        del missing[section][field]
+        if intent_status.is_valid(missing):
+            problems.append(f"native status schema accepts a headline missing {section}.{field}")
+
     output = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/output"})
     no_policy = dict(report)
     del no_policy["policy_source"]

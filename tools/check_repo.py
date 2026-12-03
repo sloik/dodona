@@ -3792,6 +3792,39 @@ class KitAdequacyTests(unittest.TestCase):
         with patch.object(kit_adequacy.subprocess, "run", side_effect=[self.result(0), *results]):
             return kit_adequacy.passes_kit(ROOT / "kernel", "src/main.rs")
 
+    def test_intent_headline_scenarios_show_order_and_independence(self):
+        directory = ROOT / "conformance" / "kernel" / "status"
+
+        def expected_intents(name):
+            case = json.loads((directory / f"{name}.json").read_text(encoding="utf-8"))
+            return [step["expect"]["intents"]["i1"] for step in case["steps"]]
+
+        grants = expected_intents("exceptions_are_in_the_headline")
+        orders = [
+            [record["separation"] for record in item["exceptions"].get("records", [])]
+            for item in grants
+        ]
+        self.assertIn(["self", "helper"], orders)
+        independence = expected_intents("vouched_for_acts_are_counted_as_separate")
+        values = [item["separation"].get("independence_verified") for item in independence]
+        self.assertTrue(any(value is False for value in values))
+        self.assertTrue(values[-1] is True)
+
+        import status
+        case = {
+            "project": {"status": "unknown"}, "obligations": {},
+            "intents": {"i1": {
+                "status": "draft", "gates": {"hard": 1, "soft": 0, "deferred": 0, "deferred_open": 0},
+                "score": {"met": 0, "of": 1}, "shown": {"level": "none", "criterion": "c1"},
+                "exceptions": grants[2]["exceptions"], "separation": independence[0]["separation"],
+            }},
+        }
+        rendered = status.render(case, False, 3, "fixture policy")
+        self.assertIn("independence: unverified", rendered)
+        self.assertLess(rendered.index("grant grant-3"), rendered.index("grant grant-2"))
+        self.assertIn("self · recorded only", rendered)
+        self.assertIn("helper · counts", rendered)
+
     def test_crashed_scenario_judge_ends_unfinished(self):
         traceback = "Traceback (most recent call last):\n"
         for stdout in ("", "MISMATCH plan/example\n", self.rejected("plan/example").stdout):
