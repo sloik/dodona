@@ -34,7 +34,7 @@ why = "The test provider's input order, verdict and limits are described with th
 
 [[rule]]
 id = "site"
-code = [".github/site/*.py", ".github/site/*.json"]
+code = [".github/site/*.py", ".github/site/*.json", ".github/workflows/renovate-shadow.yml"]
 docs = [".github/site/README.md"]
 why = "The site binding is described only under .github/ (AGENTS.md rule 9)."
 

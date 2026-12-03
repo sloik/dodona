@@ -3034,23 +3034,74 @@ def gap_provider_receipts_stay_with_their_producers() -> None:
         problems.append("checks.yml: count evidence on the pull request test merge and on protected main")
 
 
-def gap_counted_evidence_shares_node_pin() -> None:
-    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
+def node_fixture_problems(workflow: dict) -> list[str]:
+    errors = []
     jobs = workflow_jobs(workflow)
     pin = workflow.get("env", {}).get("DODONA_NODE_FIXTURE_VERSION")
     if not isinstance(pin, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", pin):
-        problems.append("checks.yml: use one shared exact Node fixture version")
-    node_version = "${{ env.DODONA_NODE_FIXTURE_VERSION }}"
-    for job in ("checks", "mutation-evidence"):
-        setups = [step.get("with", {}).get("node-version") for step in jobs[job]["steps"]
+        errors.append("use one shared exact Node fixture version")
+    partition = "${{ matrix.part != 'kernel' }}"
+    python = "${{ matrix.python }}"
+    routes = {
+        "checks": (partition, python, ("tools/run_kit.py -- node", "providers/node-test/test_provider.py")),
+        "mutation-evidence": (None, "python3", (".github/site/mutation_status.py",)),
+        "vector-evidence": (None, "python3", (".github/site/vector_status.py",)),
+    }
+    for job, (condition, interpreter, commands) in routes.items():
+        steps = jobs[job]["steps"]
+        setups = [(i, step) for i, step in enumerate(steps)
                   if step.get("uses", "").startswith("actions/setup-node@")]
-        if setups != [node_version]:
-            problems.append(f"checks.yml: {job} must use the shared exact Node fixture version")
-    counted_runs = [step.get("run", "") for step in jobs["mutation-evidence"]["steps"]]
-    guard = 'test "$(node --version)" = "v$DODONA_NODE_FIXTURE_VERSION"'
-    if guard not in counted_runs or not any(" .github/site/mutation_status.py " in run
-                                           for run in counted_runs[counted_runs.index(guard) + 1:]):
-        problems.append("checks.yml: verify the exact Node version before counting evidence")
+        guards = [(i, step) for i, step in enumerate(steps)
+                  if step.get("run") == f"{interpreter} .github/site/check_node_runtime.py"]
+        consumers = [[(i, step) for i, step in enumerate(steps) if command in step.get("run", "")]
+                     for command in commands]
+        if (len(setups) != 1 or len(guards) != 1 or any(len(group) != 1 for group in consumers)
+                or setups[0][1].get("with", {}).get("node-version") != "${{ env.DODONA_NODE_FIXTURE_VERSION }}"
+                or setups[0][1].get("if") != condition or guards[0][1].get("if") != condition
+                or any(step.get("continue-on-error", False) for _, step in (*setups, *guards))
+                or not all(setups[0][0] < guards[0][0] < group[0][0] for group in consumers)
+                or any(group[0][1].get("if") != condition for group in consumers)):
+            errors.append(f"{job} must install and verify the shared exact Node pin before its consumers")
+    return errors
+
+
+def gap_counted_evidence_shares_node_pin() -> None:
+    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
+    errors = node_fixture_problems(workflow)
+    problems.extend(f"checks.yml: {error}" for error in errors)
+    if not errors:
+        wrong_pin = copy.deepcopy(workflow)
+        for step in wrong_pin["jobs"]["vector-evidence"]["steps"]:
+            if step.get("uses", "").startswith("actions/setup-node@"):
+                step["with"]["node-version"] = "24"
+        ignored_mismatch = copy.deepcopy(workflow)
+        for step in ignored_mismatch["jobs"]["checks"]["steps"]:
+            if step.get("name") == "Check the exact Node fixture runtime":
+                step["continue-on-error"] = True
+        early_kit = copy.deepcopy(workflow)
+        steps = early_kit["jobs"]["checks"]["steps"]
+        kit, = [step for step in steps if "tools/run_kit.py -- node" in step.get("run", "")]
+        steps.remove(kit)
+        steps.insert(0, kit)
+        if not all(node_fixture_problems(control) for control in (wrong_pin, ignored_mismatch, early_kit)):
+            problems.append("the Node fixture guard accepted a different version, an ignored mismatch, or an early kit run")
+
+
+def gap_renovate_shadow_requires_exact_receipts() -> None:
+    """The Renovate preview must reject incomplete, stale or unrelated workflow evidence."""
+    pinned_workflow_reader()
+    yaml_root = pathlib.Path(sys.modules["ruamel"].__file__).resolve().parent.parent
+    env = {**os.environ, "PYTHONPATH": str(yaml_root)}
+    site = ROOT / ".github" / "site"
+    cases = (
+        [str(site / "test_renovate_shadow.py")],
+        [str(site / "test_renovate_preview.py"),
+         "RenovatePreviewTests.test_refuses_a_pin_shared_with_an_unrecognized_platform_job"],
+    )
+    for args in cases:
+        result = subprocess.run([sys.executable, *args], cwd=ROOT, env=env, capture_output=True, text=True)
+        if result.returncode:
+            problems.append("Renovate shadow or shared-setup fixtures failed: " + result.stderr.strip())
 
 
 def gap_site_executor_keeps_system_root() -> None:
@@ -3365,6 +3416,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_provider_cases_match_the_provider, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
+               gap_renovate_shadow_requires_exact_receipts,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,

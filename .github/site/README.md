@@ -16,6 +16,9 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [test_local_executor.py](test_local_executor.py) | Checks the local executor's inputs, pin and missing-tool behavior |
 | [test_node_project.py](test_node_project.py) | Exercises a pass, failure and provider-reported skip through both kernels. Verifies the exact run counts, including zero previously recorded unsupported results, ledger reuse, and recorded capture digests against retained bytes |
 | [renovate_preview.py](renovate_preview.py) | Previews the check selection for an exact setup-node pin update with verified Renovate metadata, upstream release evidence and a qualified base |
+| [renovate_shadow.py](renovate_shadow.py) | Reads the exact PR, upstream release and protected workflow results for the preview |
+| [test_renovate_shadow.py](test_renovate_shadow.py) | Checks evidence provenance and refusal of stale events |
+| [check_node_runtime.py](check_node_runtime.py) | Checks the installed Node executable against the exact shared fixture version |
 | [vector_kernel.py](vector_kernel.py) | Builds the Rust seed from the checked-out source in a fresh Cargo target and records its executable digest and source tree |
 | [vector_receipts.py](vector_receipts.py) | Runs a canonical or path judge and records its completed result with the checkout, measured platform, committed judge, kernel identity and exact vector file |
 | [vector_status.py](vector_status.py) | Stages Linux and macOS vector receipts and counts the two hard criteria of intent 0004 with both native status readers |
@@ -30,7 +33,11 @@ python -m pip install --no-index --require-hashes -r .github/yaml-reader.txt
 python .github/site/test_renovate_preview.py
 ```
 
-The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. Its repository matrix and counted evidence job install the same exact Node version pinned in [Repository checks](../workflows/checks.yml). The counted job checks the installed version before running the native evidence project. On Windows, this setup runs in the [project partition](../../decisions/0045-split-windows-qualification-without-dropping-checks.md).
+The [qualification preview workflow](../workflows/renovate-shadow.yml) runs on a schedule or by manual dispatch on this repository's protected main and looks up open Renovate PRs from that checkout. It rechecks branch protection against GitHub before reporting. It publishes the selected profile in the run summary. No check or merge uses that profile as an approval. A closed or advanced PR, stale base, loss of protection, unavailable evidence or incomplete result selects full qualification.
+
+The repo-checks workflow may contain additional uses of setup-node. A change to a counted evidence job's setup, to multiple uses, or to a setup step shared with an unrecognized job through a YAML alias selects full qualification. A focused preview requires exactly the six supported GitHub Actions contexts in the active branch rulesets. The preview checks the current branch and rules through read-only endpoints and selects full qualification if it detects classic protection, required workflows, missing evidence or a different context or App.
+
+The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. The platform matrix and the mutation and vector evidence jobs install the same exact Node version pinned in [Repository checks](../workflows/checks.yml). Each checks the installed version before running its consumers. The JavaScript conformance kit and Node provider tests use the verified version. On Windows, this setup and these tests run in the [project partition](../../decisions/0045-split-windows-qualification-without-dropping-checks.md).
 
 To run staged Node from a generated draft lock, give the local executor a site configuration of this form.
 

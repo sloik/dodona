@@ -9,6 +9,7 @@ import check_docs  # noqa: E402
 
 
 WORKFLOW = ".github/workflows/checks.yml"
+VERSION_ENV = "DODONA_NODE_FIXTURE_VERSION"
 REPOSITORY = "sloik/dodona"
 RENOVATE = {"id": 29139614, "login": "renovate[bot]", "type": "Bot"}
 PUBLISHER = "actions/setup-node"
@@ -78,11 +79,21 @@ def preview(root: pathlib.Path, base: str, head: str, pr: dict, release: dict, b
         old_commit = old_step["uses"].removeprefix(SETUP_NODE)
         if not SHA.fullmatch(old_commit) or old_commit == commit:
             return full("The setup-node update must replace one exact action commit with a different commit.")
+        # Normalizing an aliased step changes every job that references it.
+        platform_jobs = {"checks", "windows_kernel", "windows_project"}
+        for name, job in after["jobs"].items():
+            if name not in platform_jobs and job != before["jobs"].get(name):
+                return full(f"The setup-node pin affects an unsupported job: {name}.")
         new_step["uses"] = old_step["uses"]
         if after != before:
             return full("The update changes more than the one setup-node step in repository checks.")
         options = old_step["with"]
         node_version = options.get("node-version", "")
+        if node_version == "${{ env.DODONA_NODE_FIXTURE_VERSION }}":
+            if any(VERSION_ENV in before["jobs"][job].get("env", {})
+                   for job in ("checks", "windows_project") if job in before["jobs"]):
+                return full("The workflow's exact Node fixture version is overridden by a selected job.")
+            node_version = before.get("env", {}).get(VERSION_ENV, "")
         rows = selected_rows(before, old_job, old_step)
         runners = {row["system"]: row["os"] for row in rows}
         if (set(options) != {"node-version", "package-manager-cache"}
