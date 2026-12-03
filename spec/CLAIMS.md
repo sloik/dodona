@@ -988,3 +988,7 @@ Both kernels agreed on all 71,744 evidence states and 78,894 intent states in fo
 ### Run 103 — retained states with native sample and collision witnesses
 
 Both kernels agreed on all 71,744 evidence states and 78,894 intent states in four self comparisons using retained dumps. The conformance scenarios for C26 and C27 separately judge sampling and collision behavior for bounded inputs. [Comparison record](runs/run-103/every-state/).
+
+### Run 108 — retained states with exact owner grants and restored model witnesses
+
+Both kernels agreed on all 71,744 evidence states and 78,894 intent states in four self comparisons using retained dumps. The tested tree combines the restored native model witnesses with the exact owner grant and reconfirmation rules. [Comparison record](runs/run-108/every-state/).
