@@ -119,6 +119,9 @@ async function executeResumable(asked, batch, journal, record) {
   try {
     const manifest = await openHello(wire, deadline, CAPABILITY);
     if (!manifest.capabilities.some((item) => item.capability === CAPABILITY)) throw new Stop('bad-manifest', CAPABILITY);
+    if (manifest['x-run-submit-store'] !== asked.submission_executor) {
+      throw new Stop('executor-mismatch', 'the executor opened a different submission store');
+    }
     for (const request of batch.runs) {
       const recovered = recover(asked.submission_executor, request, journal.read());
       const { preparation, prepared } = recovered;

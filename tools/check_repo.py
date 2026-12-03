@@ -2845,6 +2845,7 @@ def gap_executor_fixture_keeps_accepted_submissions() -> None:
     plants = {
         "a finished executor reply with extra fields is accepted",
         "a finished run report with extra fields is accepted",
+        "a resumable executor with a different store is accepted",
     }
     for folder, judge in (("kernel", "native-executor-recovery-judge"), ("kernel2", "native-executor-recovery")):
         manifest = ROOT / folder / "defects.json"

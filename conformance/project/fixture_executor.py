@@ -81,14 +81,24 @@ def poll(store: sqlite3.Connection, body: dict, mode: str) -> dict:
     return {"body": reply}
 
 
+def store_identity(store: sqlite3.Connection) -> str:
+    with store:
+        store.execute("CREATE TABLE IF NOT EXISTS instance (slot INTEGER PRIMARY KEY, identity TEXT NOT NULL)")
+        store.execute("INSERT OR IGNORE INTO instance VALUES (1, ?)", (canonical.identity(uuid.uuid4().hex),))
+        return store.execute("SELECT identity FROM instance WHERE slot = 1").fetchone()[0]
+
+
 def serve(store: sqlite3.Connection, mode: str, requests: tuple[Path, Path] | None) -> None:
+    manifest = dict(MANIFEST)
+    if mode != "missing-store-identity":
+        manifest["x-run-submit-store"] = store_identity(store)
     for raw in sys.stdin.buffer:
         message = strict_load(raw)
         kind = message["type"]
         if kind == "shutdown":
             return
         if kind == "hello":
-            answer = {"type": "manifest", "echo": message["echo"], "manifest": MANIFEST}
+            answer = {"type": "manifest", "echo": message["echo"], "manifest": manifest}
         elif kind == "request":
             body = message["body"]
             if requests is not None:

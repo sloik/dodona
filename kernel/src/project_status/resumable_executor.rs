@@ -211,10 +211,15 @@ impl Executor for Resumable<'_> {
             Err(error) if matches!(error.reason, "closed" | "deadline" | "provider-not-started") => None,
             Err(error) => return Err(error),
         };
-        if session.as_ref().is_some_and(|session| !session.manifest.get("capabilities").array().iter()
-            .any(|item| item.text("capability") == Some(CAPABILITY)))
-        {
-            return stop("bad-manifest", CAPABILITY);
+        if let Some(session) = &session {
+            if !session.manifest.get("capabilities").array().iter()
+                .any(|item| item.text("capability") == Some(CAPABILITY))
+            {
+                return stop("bad-manifest", CAPABILITY);
+            }
+            if session.manifest.text("x-run-submit-store") != Some(self.identity) {
+                return stop("executor-mismatch", "the executor opened a different submission store");
+            }
         }
         let mut reports = Vec::new();
         for request in batch.get("runs").array() {

@@ -7,32 +7,40 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import canonical  # noqa: E402
-from probe_executor_resume import Mismatch, require  # noqa: E402
+from probe_executor_resume import HELLO, Mismatch, require  # noqa: E402
 from run_run_cases import CASES, ledger_entries, set_up  # noqa: E402
 from run_status_cases import Unfinished, answer  # noqa: E402
 
 FIXTURE = Path(__file__).with_name("fixture_executor.py")
-EXECUTOR = "sha256:" + "a" * 64
 RESTART_CASES = {
     "saved handles survive outage and confirmed loss": False,
     "dropped acknowledgment reuses the same submission key": True,
 }
 
 
+def read_store_identity(store: Path) -> str:
+    hello = (json.dumps(HELLO) + "\n").encode("utf-8")
+    result = subprocess.check_output([sys.executable, str(FIXTURE), str(store), "normal"], input=hello, timeout=10)
+    return json.loads(result)["manifest"]["x-run-submit-store"]
+
+
 def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool) -> None:
     with tempfile.TemporaryDirectory() as work:
         request, _, root, aux = set_up(case, site, Path(work))
-        asked = dict(json.loads(request), executor_transport="session", submission_executor=EXECUTOR)
+        asked = dict(json.loads(request), executor_transport="session")
         ledger = asked["ledger"]
         (root / "capture.txt").touch()
         store, record = aux / "state.db", aux / "executor-wire.jsonl"
 
-        def run(mode, outcome, expected):
-            asked["executor"] = [sys.executable, str(FIXTURE), str(store), mode, str(record), str(root / ledger)]
+        asked["submission_executor"] = read_store_identity(store)
+
+        def run(mode, outcome, expected, backend=store):
+            asked["executor"] = [sys.executable, str(FIXTURE), str(backend), mode, str(record), str(root / ledger)]
             before = len(record.read_bytes().splitlines()) if record.exists() else 0
             result = answer(command, json.dumps(asked).encode("utf-8"), mode, timeout=30)
             seen = [json.loads(line) for line in record.read_bytes().splitlines()[before:]] if record.exists() else []
@@ -46,7 +54,7 @@ def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool) -> None
                     field, phase, value = "handle", "accepted", request["handle"]
                 require(any(entry["phase"] == phase and entry.get(field) == value for entry in item["journal"]),
                         f"{mode}: executor received {request['op']} before its {phase} record")
-            if outcome == "unexpected":
+            if outcome in ("unexpected", "executor-mismatch"):
                 require(result.get("refused") == outcome, f"{mode}: wrong refusal in {result}")
             else:
                 require(result.get("counts", {}).get(outcome) == 2, f"{mode}: wrong outcome in {result.get('counts', result)}")
@@ -67,6 +75,10 @@ def probe(command: list[str], case: dict, site: dict, *, lost_ack: bool) -> None
                 if entry["kind"] == "submission" and entry["body"]["phase"] == "accepted"]
         require(kept == [item["handle"] for item in submitted if item["op"] == "poll"], "the journal omitted an acknowledged handle")
         require(len(kept) == 2, "the journal lacks two independent handles")
+        _, afterward = run("normal", "executor-mismatch", [], aux / "other-store.db")
+        require(afterward == entries, "another store changed the saved submission journal")
+        _, afterward = run("missing-store-identity", "executor-mismatch", [])
+        require(afterward == entries, "a missing store identity changed the saved submission journal")
         wrong, afterward = run("wrong-loss", "unexpected", ["poll"])
         require(wrong[0]["handle"] == kept[0] and afterward == entries, "a loss on another handle affected the journal")
         malformed, afterward = run("extra-finished-field", "unexpected", ["poll"])

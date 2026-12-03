@@ -2647,6 +2647,14 @@
       "find": "fields(value, ['handle', 'end', 'platform', 'tools_ran', 'isolation', 'captured_output', 'outputs'], ['exit_status'])",
       "replace": "fields(value, ['handle', 'end', 'platform', 'tools_ran', 'isolation', 'captured_output', 'outputs'], ['exit_status', 'note'])",
       "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a resumable executor with a different store is accepted",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "if (manifest['x-run-submit-store'] !== asked.submission_executor)",
+      "replace": "if (false)",
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
     }
   ]
 }
