@@ -17,10 +17,12 @@ with mismatches, and 2 if a process did not complete or no scenarios ran.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -38,9 +40,43 @@ def question(scenario: dict) -> dict:
     The first version of this judge sent the whole scenario, expected results
     included, and a program that echoed them back passed every scenario.
     """
-    asked = {k: v for k, v in scenario.items() if k not in ("claim", "covers", "why")}
+    asked = {k: v for k, v in scenario.items() if k not in ("claim", "covers", "why", "artifact_files")}
     asked["steps"] = [{"do": step["do"]} for step in scenario["steps"]]
     return asked
+
+
+def judge_artifacts(files: dict, steps: list, results: list) -> list[str]:
+    """Read the actual bytes at the location named by the kernel."""
+    differences = []
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work)
+        staged = {}
+        for identity, content in files.items():
+            if not isinstance(content, str):
+                raise ValueError(f"fixture artifact {identity} must contain text")
+            body = content.encode("utf-8")
+            if identity != "sha256:" + hashlib.sha256(body).hexdigest():
+                raise ValueError(f"fixture artifact bytes differ from {identity}")
+            path = root / identity.removeprefix("sha256:")
+            path.write_bytes(body)
+            staged[identity] = path
+        for number, (step, result) in enumerate(zip(steps, results, strict=True), start=1):
+            if "artifact_check" not in step:
+                continue
+            actual = result.get("artifact") if isinstance(result, dict) else None
+            expected = step["artifact_check"]
+            if expected is None:
+                if isinstance(result, dict) and "artifact" in result:
+                    differences.append(f"step {number}: the kernel handed off an artifact without a run")
+                continue
+            if not isinstance(expected, str):
+                raise ValueError(f"step {number}: expected artifact bytes must be text or null")
+            path = staged.get(actual) if isinstance(actual, str) else None
+            if path is None:
+                differences.append(f"step {number}: the kernel did not hand off a staged artifact")
+            elif path.read_bytes() != expected.encode("utf-8"):
+                differences.append(f"step {number}: the handed-off bytes came from the wrong build")
+    return differences
 
 
 def judge(scenario: dict, output: str) -> list[str]:
@@ -57,6 +93,11 @@ def judge(scenario: dict, output: str) -> list[str]:
         if not contains(result, step["expect"]):
             diffs.append(f"step {number}: expected {json.dumps(step['expect'], sort_keys=True)}, "
                          f"got {json.dumps(result, sort_keys=True)}")
+    if "artifact_files" in scenario or any("artifact_check" in step for step in steps):
+        files = scenario.get("artifact_files")
+        if not isinstance(files, dict) or not files:
+            raise ValueError("artifact checks need staged fixture files")
+        diffs.extend(judge_artifacts(files, steps, results))
     return diffs
 
 
@@ -82,7 +123,12 @@ def main() -> int:
             unfinished += 1
             print(f"UNFINISHED {name}: kernel exited with {done.returncode}")
             continue
-        diffs = judge(scenario, done.stdout)
+        try:
+            diffs = judge(scenario, done.stdout)
+        except (OSError, ValueError) as err:
+            unfinished += 1
+            print(f"UNFINISHED {name}: {type(err).__name__}: {err}")
+            continue
         if diffs:
             rejected.append(name)
             print(f"MISMATCH {name}")

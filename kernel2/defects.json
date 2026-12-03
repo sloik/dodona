@@ -2,6 +2,30 @@
   "about": "Planted defects for kernel2. Each entry is one exact text replacement in one file that makes the kernel wrong in one way the conformance kit is meant to catch. plant.js applies them one at a time to a temporary copy.",
   "defects": [
     {
+      "name": "restart forgets only the second run's accepted handle",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "if (!lost) return { preparation, prepared, handle };",
+      "replace": "if (!lost) return { preparation, prepared, handle: request.number > 1 ? null : handle };",
+      "witness": "native-executor-recovery: a continued check resumes both original submissions"
+    },
+    {
+      "name": "check accepts a reply to the previous continuation",
+      "model_case": "(host checks)",
+      "file": "check.js",
+      "find": "    const wrong = answerProblem(answer.message, String(sent));",
+      "replace": "    const previous = String(sent - 1);\n    const expected = sent > 2 && answer.message.id === previous ? previous : String(sent);\n    const wrong = answerProblem(answer.message, expected);",
+      "witness": "run_check_cases: replays-a-continuation-id (exited) [38debd36676eeefd]"
+    },
+    {
+      "name": "test takes an artifact from the wrong compiler key",
+      "model_case": "planner/mutant_lookup_wrong_key",
+      "file": "plan.js",
+      "find": "artifacts.get(source)?.get(keyOf(scenario, state, source))",
+      "replace": "artifacts.get(source)?.values().next().value",
+      "witness": "run_kit: plan/a_test_receives_the_current_compilers_artifact"
+    },
+    {
       "name": "key leaves out the tool",
       "model_case": "kernel/mutant_key_omits_tool",
       "file": "evidence.js",

@@ -43,6 +43,10 @@ def poll(store: sqlite3.Connection, body: dict, mode: str) -> dict:
     if body["op"] == "cancel":
         transition = "cancelled"
     with store:
+        if mode == "finish-first":
+            earliest = store.execute("SELECT handle FROM jobs ORDER BY rowid LIMIT 1").fetchone()
+            if earliest == (handle,):
+                transition = "finished"
         if transition is not None:
             store.execute("UPDATE jobs SET state = ? WHERE handle = ? AND state = 'running'", (transition, handle))
         row = store.execute("SELECT run, state FROM jobs WHERE handle = ?", (handle,)).fetchone()

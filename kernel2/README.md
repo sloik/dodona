@@ -51,6 +51,8 @@ From the repository root:
 
 The `run` command uses the status command's project snapshot, keeps only checking provider sessions open and records completed verdicts in the selected ledger. The project-run judge compares its report with the subsequent `status` report and verifies that current results are reused. Focused tests for the scheduling and ledger paths run with `node --test kernel2/test-run.js`.
 
+The planner scenario can record an artifact digest for a producer's current key. A consumer that asks for an artifact receives the digest under the producer's current key. The kit reads the selected staged file to check the bytes. [Planner scenarios](../conformance/README.md).
+
 The tree scenario runner validates parent links before answering any step. It counts hard gates through each subtree and forgets every descendant when a branch is removed.
 
 The single-check and project hosts share the [directory output check](../protocol/README.md#directory-outputs). It enumerates the retained tree and hashes each file before passing its report to the provider. A mismatch ends the check in error.

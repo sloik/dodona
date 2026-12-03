@@ -1167,6 +1167,15 @@
       "reason": "tool-not-in-run",
       "runs": 0,
       "why": "Rule 4's clauses in order: the program's tool missing from the run's tools is found before an entry of those tools that is not in the key."
+    },
+    {
+      "mode": "replays-a-continuation-id",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "wrong-id",
+      "distinct_run_keys": 2,
+      "why": "After two completed runs a plausible final verdict names the previous continuation request, so it cannot answer the current one.",
+      "runs": 2
     }
   ]
 }

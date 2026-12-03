@@ -1942,7 +1942,31 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
                 path.write_text(row + "\n" + json.dumps({**footer, "shard_index": index}) + "\n", encoding="utf-8")
             if reconcile_shards(manifest, downloads, kernel, 2) != {"defects": 2, "caught": 2, "all_caught": True}:
                 problems.append(f"mutation receipts: {kernel} did not count both named results")
-            original = first.read_bytes()
+            commit = "1" * 40
+            source = f"source {commit}\n".encode()
+            logs = (first, second)
+            original_logs = tuple(log.read_bytes() for log in logs)
+            for log, raw in zip(logs, original_logs, strict=True):
+                log.write_bytes(source + raw)
+            bound = reconcile_shards(manifest, downloads, kernel, 2, commit=commit)
+            expected = {
+                "commit": commit, "kernel": kernel, "defects": 2, "caught": 2, "all_caught": True,
+                "manifest": "sha256:" + hashlib.sha256(manifest.read_bytes()).hexdigest(),
+                "shards": {log.name: "sha256:" + hashlib.sha256(log.read_bytes()).hexdigest() for log in logs},
+                "witnesses": {"first": sorted((declared, extra_declared)), "second": ["other"]},
+            }
+            if bound != expected:
+                problems.append(f"mutation receipts: {kernel} did not bind the exact revision and named catches")
+            for bad_source in (b"", b"source " + b"2" * 40 + b"\n", source + source):
+                first.write_bytes(bad_source + original_logs[0])
+                try:
+                    reconcile_shards(manifest, downloads, kernel, 2, commit=commit)
+                except ValueError:
+                    continue
+                problems.append(f"mutation receipts: {kernel} accepted a missing, foreign, or duplicate source")
+            for log, raw in zip(logs, original_logs, strict=True):
+                log.write_bytes(raw)
+            original = original_logs[0]
             missing_secondary = json.dumps({"defect": "first", "witnesses": [declared]})
             for bad in (other, "", missing_secondary, caught.replace(witness, "unrelated"), caught + "\n" + caught,
                         caught.replace(witness, witness + ", not the declared case"), caught + "\nMISSED   first"):
@@ -1969,6 +1993,17 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
             except ValueError:
                 continue
             problems.append(f"mutation receipts: {kernel} credited a log outside its artifact")
+
+
+def gap_mutation_receipt_evidence_is_current() -> None:
+    """The site must refuse a receipt for different source or raw shards."""
+    tests = ROOT / ".github/site/test_mutation_status.py"
+    if not tests.is_file():
+        problems.append("the mutation evidence consumer has no current-source controls")
+        return
+    result = subprocess.run([sys.executable, str(tests)], cwd=ROOT, capture_output=True, text=True)
+    if result.returncode:
+        problems.append("mutation evidence staging conformance failed: " + result.stderr.strip())
 
 
 def gap_ledger_judge_keeps_held_lock_result() -> None:
@@ -2166,13 +2201,27 @@ def native_executor_model_cases(index: dict) -> set[str]:
         return set()
     if not bindings:
         return set()
+    prefixes = (("kernel", "native-executor-recovery-judge: "), ("kernel2", "native-executor-recovery: "))
+    return check_project_witnesses(bindings, native_executor_probe_labels(), prefixes, "restart probe")
+
+
+def native_executor_probe_labels() -> set[str]:
     path = ROOT / "conformance/project/probe_native_executor_resume.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
     labels = next((node.value for node in tree.body if isinstance(node, ast.Assign)
                    and any(isinstance(target, ast.Name) and target.id == "RESTART_CASES" for target in node.targets)), None)
-    selected = set(ast.literal_eval(labels)) if labels is not None else set()
-    prefixes = (("kernel", "native-executor-recovery-judge: "), ("kernel2", "native-executor-recovery: "))
-    return check_project_witnesses(bindings, selected, prefixes, "restart probe")
+    return set(ast.literal_eval(labels)) if labels is not None else set()
+
+
+def gap_native_executor_replays_both_rounds() -> None:
+    label = "a continued check resumes both original submissions"
+    if label not in native_executor_probe_labels():
+        problems.append(f"native executor probe is missing {label!r}")
+    for directory, judge in (("kernel", "native-executor-recovery-judge"), ("kernel2", "native-executor-recovery")):
+        manifest = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))
+        if not any(item.get("witness") == f"{judge}: {label}" for item in manifest["defects"]):
+            problems.append(f"{directory}: no mutation witness for {label!r}")
+
 
 
 def check_project_witnesses(bindings: dict, selected: set[str], prefixes: tuple, judge: str) -> set[str]:
@@ -2396,6 +2445,39 @@ def gap_kit_judge_is_strict() -> None:
     for output, should_match in cases:
         if (run_kit.judge(scenario, output) == []) != should_match:
             problems.append(f"kit judge: wrong answer for kernel output {output!r}")
+
+
+def gap_kit_judge_reads_the_selected_artifact() -> None:
+    path = ROOT / "conformance/kernel/plan/a_test_receives_the_current_compilers_artifact.json"
+    scenario = json.loads(path.read_text(encoding="utf-8"))
+    question = run_kit.question(scenario)
+    if "artifact_files" in question or any(set(step) != {"do"} for step in question["steps"]):
+        problems.append("kit judge: the artifact question exposes its expected observations")
+
+    files = scenario["artifact_files"]
+    identities = {body: identity for identity, body in files.items()}
+    results = [step["expect"].copy() for step in scenario["steps"]]
+    consumers = [i for i, step in enumerate(scenario["steps"]) if step.get("artifact_check") is not None]
+    for i in consumers:
+        results[i]["artifact"] = identities[scenario["steps"][i]["artifact_check"]]
+    def encode() -> str:
+        return json.dumps({"results": results})
+
+    if run_kit.judge(scenario, encode()):
+        problems.append("kit judge: rejected the selected artifact even though its bytes match")
+    current, old = consumers
+    results[current]["artifact"] = results[old]["artifact"]
+    if run_kit.judge(scenario, encode()) != [
+        f"step {current + 1}: the handed-off bytes came from the wrong build"
+    ]:
+        problems.append("kit judge: accepted the older build for the current compiler")
+    incomplete = {key: value for key, value in scenario.items() if key != "artifact_files"}
+    try:
+        run_kit.judge(incomplete, encode())
+    except ValueError:
+        pass
+    else:
+        problems.append("kit judge: an artifact check without staged fixture files must be unfinished")
 
 
 def gap_status_report_names_policy_on_pass() -> None:
@@ -2695,6 +2777,39 @@ def gap_windows_qualification_requires_both_parts() -> None:
         controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored)
         if not all(windows_qualification_problems(plant) for plant in controls):
             problems.append("the Windows qualification guard accepted a missing part, marker, test, or ignored failure")
+
+
+def gap_provider_receipts_stay_with_their_producers() -> None:
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    jobs = workflow_jobs(pinned_workflow_reader()().load(workflow))
+    steps = jobs["checks"]["steps"]
+    producers = [step for step in steps if " .github/site/provider_receipts.py " in step.get("run", "")]
+    uploads = [step for step in steps if step.get("with", {}).get("path") == "out/provider-evidence"]
+    partition = "${{ matrix.part != 'project' }}"
+    if (len(producers) != 6 or len(uploads) != 1
+            or any(step.get("if") != partition for step in (*producers, *uploads))):
+        problems.append("checks.yml: provider receipt production and upload must run together on full and kernel jobs")
+    if "windows-check" not in jobs.get("mutation-evidence", {}).get("needs", []):
+        problems.append("checks.yml: counting provider receipts must wait for successful Windows qualification")
+
+
+def gap_counted_evidence_shares_node_pin() -> None:
+    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
+    jobs = workflow_jobs(workflow)
+    pin = workflow.get("env", {}).get("DODONA_NODE_FIXTURE_VERSION")
+    if not isinstance(pin, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", pin):
+        problems.append("checks.yml: use one shared exact Node fixture version")
+    node_version = "${{ env.DODONA_NODE_FIXTURE_VERSION }}"
+    for job in ("checks", "mutation-evidence"):
+        setups = [step.get("with", {}).get("node-version") for step in jobs[job]["steps"]
+                  if step.get("uses", "").startswith("actions/setup-node@")]
+        if setups != [node_version]:
+            problems.append(f"checks.yml: {job} must use the shared exact Node fixture version")
+    counted_runs = [step.get("run", "") for step in jobs["mutation-evidence"]["steps"]]
+    guard = 'test "$(node --version)" = "v$DODONA_NODE_FIXTURE_VERSION"'
+    if guard not in counted_runs or not any(" .github/site/mutation_status.py " in run
+                                           for run in counted_runs[counted_runs.index(guard) + 1:]):
+        problems.append("checks.yml: verify the exact Node version before counting evidence")
 
 
 def gap_site_executor_keeps_system_root() -> None:
@@ -2997,9 +3112,11 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_repository_paths_are_portable, gap_lock_platform_pins_are_unique, gap_canonical_vectors_are_consistent,
               gap_every_modelled_case_has_a_scenario, gap_model_defects_have_native_witnesses, gap_tree_depth_plants_are_registered,
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
+              gap_kit_judge_reads_the_selected_artifact,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_executor_fixture_keeps_accepted_submissions,
+              gap_provider_cases_match_the_provider, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
+               gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,
@@ -3008,7 +3125,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_js_status_exercises_retained_ledger_work,
-              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result,
+              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result,
               gap_site_driver_applies_case_timeouts,
               gap_site_model_requests_use_protected_policy,
               gap_native_model_results_need_raw_evidence,
@@ -3161,13 +3278,17 @@ class KitSupervisorTests(unittest.TestCase):
             kernel = root / "kernel"
             kernel.mkdir()
             (kernel / "rule.rs").write_text("true", encoding="utf-8")
-            (kernel / "defects.json").write_text(json.dumps({"defects": [defect]}), encoding="utf-8")
-            receipt = root / "shard-0.log"
+            manifest = kernel / "defects.json"
+            manifest.write_text(json.dumps({"defects": [defect]}), encoding="utf-8")
+            downloads = root / "downloads"
+            receipt = downloads / "plant-rust-0/shard-0.log"
+            receipt.parent.mkdir(parents=True)
             with patch.object(kit_adequacy, "ROOT", root), contextlib.redirect_stdout(io.StringIO()), \
                     patch.object(kit_adequacy, "passes_kit", side_effect=[(True, []), (False, [witness])]):
                 code = kit_adequacy.main(["--shard", "0", "1", "--witness-log", str(receipt)])
             self.assertEqual(code, 0)
-            kit_adequacy.reconcile_shard(receipt, [defect], "rust", 0, 1)
+            self.assertEqual(kit_adequacy.reconcile_shards(manifest, downloads, "rust", 1),
+                             {"defects": 1, "caught": 1, "all_caught": True})
             record, _ = [json.loads(line) for line in receipt.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(record, {"defect": "first", "witnesses": [witness]})
 
@@ -3449,7 +3570,7 @@ class KitAdequacyTests(unittest.TestCase):
         self.assertEqual(self.at_run_receipts(first, other), (False, ["run-receipts-judge unsteady"]))
 
     def host_check_report(self, code, rejected, *, unfinished=0, **fields):
-        report = {"cases": 140, "judged": 137, "skipped": 3, "matched": 137 - len(rejected) - unfinished,
+        report = {"cases": 141, "judged": 138, "skipped": 3, "matched": 138 - len(rejected) - unfinished,
                   "unfinished": unfinished, "rejected": rejected, "all_matched": not rejected and not unfinished}
         report.update(fields)
         return self.result(code, "".join(f"MISMATCH {name}: detail\n" for name in rejected) + json.dumps(report) + "\n")
@@ -5093,7 +5214,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 140)
+        self.assertEqual(len(cases), 141)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
@@ -5104,6 +5225,17 @@ class CheckHostJudgeTests(unittest.TestCase):
         ids = [run_check_cases.case_id(c) for c in cases]
         self.assertEqual(len(set(ids)), len(cases))
         self.assertEqual(ids, [run_check_cases.case_id(json.loads(json.dumps(c))) for c in cases])
+
+    def test_a_replayed_continuation_has_both_native_witnesses(self):
+        cases = [case for case in self.spec["cases"] if case["mode"] == "replays-a-continuation-id"]
+        self.assertEqual(len(cases), 1)
+        case = cases[0]
+        self.assertEqual((case["outcome"], case["reason"], case["runs"]), ("refused", "wrong-id", 2))
+        self.assertEqual(case["distinct_run_keys"], 2)
+        for directory, judge in (("kernel", "host-check-judge"), ("kernel2", "run_check_cases")):
+            with self.subTest(kernel=directory):
+                defects = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+                self.assertIn(f"{judge}: {self.label(case)}", [entry.get("witness") for entry in defects])
 
     def test_valid_refusals_with_exit_0_match_and_the_report_is_typed(self):
         code, summary, lines, _, destructive = self.judge(self.only_preflight())

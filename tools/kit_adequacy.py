@@ -3,7 +3,7 @@
 Stage-0 helper (decision 0023).
 
     python tools/kit_adequacy.py [--shard INDEX COUNT [--witness-log FILE]]
-    python tools/kit_adequacy.py --reconcile MANIFEST DIRECTORY KERNEL COUNT
+    python tools/kit_adequacy.py --reconcile MANIFEST DIRECTORY KERNEL COUNT [--commit COMMIT]
 
 Copies kernel/ to a temporary directory, checks that the unchanged copy passes
 the kit, then plants each defect listed in kernel/defects.json, one at a time,
@@ -34,9 +34,11 @@ about defects nobody thought of.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -208,33 +210,52 @@ def named_witnesses(defect: dict) -> set[str]:
     return set(witnesses)
 
 
-def reconcile_shards(manifest: pathlib.Path, directory: pathlib.Path, kernel: str, count: int) -> dict:
-    defects = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=distinct_fields)["defects"]
+def reconcile_shards(manifest: pathlib.Path, directory: pathlib.Path, kernel: str, count: int,
+                     *, commit: str | None = None) -> dict:
+    manifest_bytes = manifest.read_bytes()
+    defects = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=distinct_fields)["defects"]
     names = [defect["name"] for defect in defects]
     if len(set(names)) != len(names) or not 1 <= count <= len(names):
         raise ValueError("the manifest needs distinct defect names and a valid shard count")
     if kernel not in ("rust", "javascript"):
         raise ValueError("the shard kernel must be rust or javascript")
+    if commit is not None and not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", commit):
+        raise ValueError("a receipt needs the full lowercase checkout commit")
+    summary = {"defects": len(names), "caught": len(names), "all_caught": True}
+    shards = {}
+    witnesses = {}
     artifacts = [f"plant-{kernel}-{index}" for index in range(count)]
     if {path.name for path in directory.iterdir()} != set(artifacts):
         raise ValueError("shard artifacts do not match the complete partition")
     for index, artifact in enumerate(artifacts):
         folder = directory / artifact
         filename = f"shard-{index}.log"
-        if not folder.is_dir() or {path.name for path in folder.iterdir()} != {filename}:
+        log = folder / filename
+        if folder.is_symlink() or not folder.is_dir() or {path.name for path in folder.iterdir()} != {filename}:
             raise ValueError(f"{artifact} must contain exactly {filename}")
+        if log.is_symlink() or not log.is_file():
+            raise ValueError(f"{artifact}/{filename} must be a regular file")
         try:
-            reconcile_shard(folder / filename, defects, kernel, index, count)
+            raw = log.read_bytes()
+            lines = raw.decode("utf-8").removesuffix("\n").split("\n")
+            if commit is not None:
+                if lines[0] != f"source {commit}":
+                    raise ValueError("expected an initial source line naming the checkout commit")
+                lines = lines[1:]
+            witnesses.update(reconcile_shard(lines, defects, kernel, index, count))
+            shards[filename] = "sha256:" + hashlib.sha256(raw).hexdigest()
         except (ValueError, KeyError) as err:
             raise ValueError(f"shard {index}: {err}") from err
-    return {"defects": len(names), "caught": len(names), "all_caught": True}
+    if commit is None:
+        return summary
+    return {**summary, "commit": commit, "kernel": kernel,
+            "manifest": "sha256:" + hashlib.sha256(manifest_bytes).hexdigest(),
+            "shards": shards, "witnesses": witnesses}
 
 
-def reconcile_shard(path: pathlib.Path, defects: list, kernel: str, index: int, count: int) -> None:
-    content = path.read_text(encoding="utf-8").removesuffix("\n")
-    if not content:
+def reconcile_shard(lines: list[str], defects: list, kernel: str, index: int, count: int) -> dict[str, list[str]]:
+    if not lines:
         raise ValueError("missing completion footer")
-    lines = content.split("\n")
     footer = json.loads(lines[-1], object_pairs_hook=distinct_fields)
     assigned = select_shard(defects, index, count)
     numbers = {"defects": len(assigned), "caught": len(assigned), "unfinished": 0,
@@ -249,6 +270,7 @@ def reconcile_shard(path: pathlib.Path, defects: list, kernel: str, index: int, 
         raise ValueError("completion footer differs from the partition")
     if len(lines) != len(assigned) + 1:
         raise ValueError("wrong number of named catches")
+    observed = {}
     for line, defect in zip(lines[:-1], assigned, strict=True):
         record = json.loads(line, object_pairs_hook=distinct_fields)
         if not isinstance(record, dict) or record.keys() != {"defect", "witnesses"} or record["defect"] != defect["name"]:
@@ -262,14 +284,18 @@ def reconcile_shard(path: pathlib.Path, defects: list, kernel: str, index: int, 
         missing = named_witnesses(defect).difference(witnesses)
         if missing:
             raise ValueError(f"missing declared witnesses for {defect['name']}: {', '.join(sorted(missing))}")
+        observed[defect["name"]] = sorted(witnesses)
+    return observed
 
 
 def reconcile_cli(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Reconcile the named catches from a complete shard run.")
     parser.add_argument("--reconcile", required=True, nargs=4, metavar=("MANIFEST", "DIRECTORY", "KERNEL", "COUNT"))
-    manifest, directory, kernel, count = parser.parse_args(argv).reconcile
+    parser.add_argument("--commit", help="require the same source commit in all logs and emit a named receipt")
+    args = parser.parse_args(argv)
+    manifest, directory, kernel, count = args.reconcile
     try:
-        summary = reconcile_shards(pathlib.Path(manifest), pathlib.Path(directory), kernel, int(count))
+        summary = reconcile_shards(pathlib.Path(manifest), pathlib.Path(directory), kernel, int(count), commit=args.commit)
     except (OSError, ValueError, TypeError, KeyError) as err:
         print(f"mutation receipts refused: {err}", file=sys.stderr)
         return 1

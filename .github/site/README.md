@@ -27,7 +27,7 @@ python -m pip install --no-index --require-hashes -r .github/yaml-reader.txt
 python .github/site/test_renovate_preview.py
 ```
 
-The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. Its repository matrix installs the Node version pinned in [Repository checks](../workflows/checks.yml). On Windows, this setup runs in the [project partition](../../decisions/0045-split-windows-qualification-without-dropping-checks.md).
+The local executor measures the runtime's Node version, operating system and architecture. It also measures glibc when available on Linux. A request for a different platform is unavailable. It uses the configured floor's key only when the running version satisfies that floor. The qualification fixture uses this local executor. Its repository matrix and counted evidence job install the same exact Node version pinned in [Repository checks](../workflows/checks.yml). The counted job checks the installed version before running the native evidence project. On Windows, this setup runs in the [project partition](../../decisions/0045-split-windows-qualification-without-dropping-checks.md).
 
 To run staged Node from a generated draft lock, give the local executor a site configuration of this form.
 
@@ -58,3 +58,7 @@ The model result gate requires a current pass for every case listed in the prote
 The dump plan contains only state-dump work. It reuses a dump when its existing key matches and the state file is still present. The model obligations are planned by native `run`.
 
 The protected workflow builds a static ARM64 seed and checks the archive digest before invoking it on the project runner. It keeps the native ledger, captured outputs and both provider transcripts with the run. The hosted comparison reads that ledger with the second kernel and validates those transcripts before publishing the next retained ledger.
+
+The Windows kernel job produces and uploads the provider judge logs. The counting job waits for both Windows jobs to pass and verifies the installed Node version against `DODONA_NODE_FIXTURE_VERSION` in the workflow before reading evidence.
+
+The workflow downloads each named receipt and keeps each shard log in its own artifact directory for the current checkout. The [mutation evidence collector](mutation_status.py) reconstructs the receipts against the committed manifests, then stages the Node checks of the receipts and modeled defect witnesses. It uses the actual intent files and validates the policy from the protected push checkout. The Rust kernel writes the sampled evidence and both native status commands must read the same result. The kept artifact contains the source identity, run and status reports, ledger, transcript and the captured test bytes for all three checks. [Source and artifact controls](test_mutation_status.py). The platform jobs keep their six [named provider judge logs](provider_receipts.py). The consumer checks the source, outcomes and declared skips from all three platforms before counting criterion 2.

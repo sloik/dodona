@@ -43,6 +43,8 @@ case completed, including the expected refusals and error verdicts.
 
 The same run rejected all 282 Rust plants and 326 JavaScript plants. All 16
 shards finished, and every caught name matched the corresponding manifest.
-The conformance index now names witnesses for 81 of 82 modelled defects. Five liveness defects use named project-run or restart cases in both native kernels. The planner's physical artifact handoff still lacks a native case. The expanded mutation inventory awaits hosted results.
+The conformance index now names witnesses for 82 of 82 modelled defects. Five liveness defects use named project-run or restart cases in both native kernels. The planner scenario checks which staged bytes a test receives when two compiler keys have results for the same source. The expanded mutation inventory awaits hosted results.
 [Rust aggregate](https://github.com/sloik/dodona/actions/runs/46619997109/job/142572705360) ·
 [JavaScript aggregate](https://github.com/sloik/dodona/actions/runs/46619997109/job/142573228783)
+
+The dedicated evidence report reads the checkout's intent definitions and policy. Criterion 1 links a named catch in each native kernel to every modeled defect. Criterion 3 checks the complete source-bound mutation receipts, including their caught fractions. Criterion 2 checks every named provider outcome and the declared skips from all three platforms. The complete self-status report still needs to read these checks.
