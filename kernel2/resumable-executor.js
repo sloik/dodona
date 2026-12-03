@@ -1,0 +1,112 @@
+'use strict';
+// A batch-shaped interface to a provider with durable submit and poll operations.
+
+const { identityOf } = require('./identity');
+const { Wire, isObject } = require('./wire');
+const processes = require('./processes');
+const { endSession, openHello, recordOn, Stop, MAX_LINE_BYTES, MAX_LOG_BYTES } = require('./project-status');
+
+const CAPABILITY = 'run.submit';
+
+function preparationOf(executor, request, afterLost = null) {
+  const binding = { executor, request_identity: identityOf(request) };
+  const submissionKey = identityOf(afterLost === null ? binding : { ...binding, after_lost: afterLost });
+  return { phase: 'prepared', run_key: request.run_key, ...binding, submission_key: submissionKey };
+}
+
+function recover(executor, request, entries) {
+  let afterLost = null;
+  for (;;) {
+    const preparation = preparationOf(executor, request, afterLost);
+    const preparedId = identityOf(preparation);
+    let prepared = false;
+    let handle = null;
+    let lost = false;
+    for (const { kind, body } of entries) {
+      if (kind !== 'submission' || !isObject(body) || body.submission_key !== preparation.submission_key) continue;
+      if (identityOf(body) === preparedId) {
+        prepared = true;
+        continue;
+      }
+      if (!prepared || typeof body.handle !== 'string' || body.handle.length === 0) continue;
+      if (identityOf(body) === identityOf({ ...preparation, phase: 'accepted', handle: body.handle })) {
+        if (handle !== null && handle !== body.handle) throw new Stop('bad-submission-ledger', 'one submission has conflicting handles');
+        handle = body.handle;
+      }
+      if (handle !== null && identityOf(body) === identityOf({ ...preparation, phase: 'lost', handle })) lost = true;
+    }
+    if (!lost) return { preparation, prepared, handle };
+    afterLost = preparation.submission_key;
+  }
+}
+
+async function exchange(wire, deadline, id, body) {
+  if (wire.hasMore()) throw new Stop('unexpected', CAPABILITY);
+  const sent = await wire.send({ type: 'request', id, deadline_ms: deadline, capability: CAPABILITY, body }, performance.now() + deadline);
+  if (sent !== null) throw new Stop(sent, CAPABILITY);
+  const received = await wire.next(performance.now() + deadline);
+  if (received.reason !== undefined) throw new Stop(received.reason, CAPABILITY);
+  const reply = received.message;
+  if (reply.id !== id) throw new Stop('wrong-id', CAPABILITY);
+  if (reply.type === 'error') {
+    if (reply.code === 'unavailable' || reply.code === 'unknown-handle') return null;
+    throw new Stop('provider-error', CAPABILITY);
+  }
+  if (reply.type !== 'result' || reply.capability !== CAPABILITY || !isObject(reply.body)) throw new Stop('unexpected', CAPABILITY);
+  return reply.body;
+}
+
+async function executeResumable(asked, batch, journal, record) {
+  const child = processes.start(asked.executor, asked.root);
+  if (child.pid === undefined) {
+    await child.exited;
+    return {};
+  }
+  const wire = new Wire(child, { maxLine: MAX_LINE_BYTES, maxLog: MAX_LOG_BYTES, strict: true });
+  if (record !== null) recordOn(wire, record);
+  const deadline = asked.site.deadline_ms;
+  const reports = [];
+  let nextId = 0;
+  const ask = (body) => exchange(wire, deadline, String(++nextId), body);
+  try {
+    const manifest = await openHello(wire, deadline, CAPABILITY);
+    if (!manifest.capabilities.some((item) => item.capability === CAPABILITY)) throw new Stop('bad-manifest', CAPABILITY);
+    for (const request of batch.runs) {
+      const recovered = recover(asked.submission_executor, request, journal.read());
+      const { preparation, prepared } = recovered;
+      let { handle } = recovered;
+      if (!prepared) journal.append(preparation);
+      if (handle === null) {
+        const accepted = await ask({ op: 'submit', key: preparation.submission_key, run: request.run });
+        if (accepted !== null) {
+          if (typeof accepted.handle !== 'string' || accepted.handle.length === 0 || Object.keys(accepted).length !== 1) {
+            throw new Stop('unexpected', 'executor acceptance has no usable handle');
+          }
+          handle = accepted.handle;
+          journal.append({ ...preparation, phase: 'accepted', handle });
+        }
+      }
+      const result = handle === null ? null : await ask({ op: 'poll', handle });
+      let report = { end: 'unavailable' };
+      if (result !== null && result.state === 'lost' && result.handle === handle && Object.keys(result).length === 2) {
+        journal.append({ ...preparation, phase: 'lost', handle });
+        report = { end: 'lost' };
+      } else if (result !== null && result.state === 'finished' && Object.keys(result).length === 2 && isObject(result.report) && result.report.handle === handle) {
+        report = result.report;
+      } else if (result !== null && !(result.state === 'running' && Object.keys(result).length === 1)) {
+        throw new Stop('unexpected', 'executor poll did not answer for its handle');
+      }
+      reports.push({ run_key: request.run_key, report });
+    }
+  } catch (error) {
+    if (!(error instanceof Stop) || !['closed', 'deadline'].includes(error.reason)) throw error;
+    for (const request of batch.runs.slice(reports.length)) {
+      reports.push({ run_key: request.run_key, report: { end: 'unavailable' } });
+    }
+  } finally {
+    await endSession(wire, child);
+  }
+  return { answer: { ended: true, reports } };
+}
+
+module.exports = { executeResumable, preparationOf };

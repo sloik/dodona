@@ -60,6 +60,10 @@ The chain and the checksums show that a ledger has not been damaged or edited in
 
 An `unsupported` entry carries exactly six fields in its body. `obligation`, `core_key`, `writer`, `platform` and `reason` are strings, and `preimage` is the canonical core-key input object. The reason starts with an ASCII lowercase letter and otherwise uses only lowercase letters, digits and hyphens. Status reads the latest matching entry from the current writer and platform for the exact current core key. A current accepted verdict takes precedence. A later run skips the current unsupported key and counts it in `known_unsupported`. A changed key can be checked. An unsupported entry gives no verification credit. The run command writes it beside evidence under the same ledger lock when an accepted unsupported final supplies a valid reason and the keyed inputs still match. See [decision 0042](../decisions/0042-unsupported-reasons-are-keyed-scheduling-records.md).
 
+## Submission preparation and recovery
+
+[Decision 0043](../decisions/0043-recover-submissions-by-key-and-handle.md) specifies keyed preparation records before submission and later records for an acknowledged handle and its confirmed loss. Batch runs can opt in by setting `submission_executor`. These records coordinate sending and recovery. Evidence still comes from a validated result. The batch interruption probe tests the preparation boundary. In session transport, `accepted` and `lost` entries carry the preparation fields and the handle. The exact accepted handle lets either native host resume polling. Only a matching loss permits deriving a new submission key.
+
 ## Test cases
 
 `conformance/ledger/cases.json` describes ledgers and what a reader must make of them, including a torn ending at every possible byte and each kind of corruption. `conformance/ledger/more-damage.json` gives more damaged ledgers, each as a whole file, and requests to append that must be refused. `tools/run_ledger_cases.py` builds the files itself, byte for byte, from the reference encoding, so a kernel's output is compared with something no kernel produced.

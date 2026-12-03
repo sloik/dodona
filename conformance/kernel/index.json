@@ -1,5 +1,5 @@
 {
-  "about": "Which modelled cases have no scenario, and why. Every other case in spec/*/expected.json must appear in a kernel scenario's covers list or have a project run witness. tools/check_repo.py enforces the bindings.",
+  "about": "Which modelled cases have no scenario, and why. Every other case in spec/*/expected.json must appear in a kernel scenario's covers list or have a project run or native executor witness. tools/check_repo.py enforces the bindings.",
   "not_covered": {
     "kernel/design": "A search of the whole state space, not a behaviour. The scenarios sample it.",
     "kernel/design_three_hashes": "As above.",
@@ -31,7 +31,6 @@
     "platforms/design_stand_in_forbidden": "As above.",
     "decisions/design": "As above.",
     "liveness/design": "About what happens over unbounded time. A scenario is finite and cannot show 'eventually'.",
-    "liveness/mutant_no_resubmit_after_loss": "A bounded run retries a missing report. A scenario for a lost in-flight submission needs durable request state and backend recovery.",
     "tree/design_floor_two": "A search of the whole state space, not a behaviour."
   },
   "project_runs": {
@@ -40,5 +39,8 @@
     "liveness/mutant_no_resubmit_after_error": "a single invocation recovers after missing-report",
     "liveness/mutant_resubmits_unsupported": "an unsupported reason is written beside evidence",
     "liveness/mutant_gives_up_on_error": "a single invocation recovers after missing-report"
+  },
+  "native_executor_runs": {
+    "liveness/mutant_no_resubmit_after_loss": "saved handles survive outage and confirmed loss"
   }
 }

@@ -6,6 +6,8 @@ It uses the standard library only. Unsafe operating-system calls in `proc.rs` en
 
 Native evidence records the submitted key and canonical digest of each accepted run report in order. It includes the measured capture digest when a report names one. Retained ledgers without these receipts remain readable.
 
+A batch run with `submission_executor` flushes each batch's keyed preparations before starting its executor. A failed append withholds that batch. With `executor_transport: "session"`, the host records each acknowledgment before polling. It resumes a saved handle and permits a fresh key after confirmed loss of the exact old handle.
+
 Project runs save valid unsupported reasons with the same input-identity check and ledger append used for evidence. The report keeps the obligation unknown and exposes the stable reason code. On later runs a matching key is skipped and reported in `known_unsupported`; an edit that changes the key allows the check to run. The receipt judge also catches a native plant that turns an executor error into a durable unsupported reason.
 
 ## Commands
@@ -108,7 +110,7 @@ python3 tools/kit_adequacy.py
 
 A defect with a `witness` names the exact judge and case that must reject the planted kernel on both runs. The repository checker also requires every planted defect to match source text. The validation witnesses cover run description shape, attachment shape and type, and refusal of invalid project status input. The output-list witness requires a completed mismatch when the list-shape guard is removed. Later directory checks enumerate output entries without assuming the value is a list.
 
-Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs.
+Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs. The persistent executor judge also plants acceptance of an extra field on a finished reply.
 
 ## Unicode tables
 

@@ -2152,15 +2152,36 @@ def project_model_cases(index: dict) -> set[str]:
         return set()
     spec = json.loads((ROOT / "conformance/project/run-cases.json").read_text(encoding="utf-8"))
     selected = {case["name"] for case in project_cases(spec, receipts_only=True)}
+    prefixes = (("kernel", "run-receipts-judge: "), ("kernel2", "run_run_cases: "))
+    return check_project_witnesses(bindings, selected, prefixes, "receipt judge")
+
+
+def native_executor_model_cases(index: dict) -> set[str]:
+    bindings = index.get("native_executor_runs", {})
+    if not isinstance(bindings, dict):
+        problems.append("conformance/kernel/index.json: native_executor_runs must map a model case to a restart probe case")
+        return set()
+    if not bindings:
+        return set()
+    path = ROOT / "conformance/project/probe_native_executor_resume.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    labels = next((node.value for node in tree.body if isinstance(node, ast.Assign)
+                   and any(isinstance(target, ast.Name) and target.id == "RESTART_CASES" for target in node.targets)), None)
+    selected = set(ast.literal_eval(labels)) if labels is not None else set()
+    prefixes = (("kernel", "native-executor-recovery-judge: "), ("kernel2", "native-executor-recovery: "))
+    return check_project_witnesses(bindings, selected, prefixes, "restart probe")
+
+
+def check_project_witnesses(bindings: dict, selected: set[str], prefixes: tuple, judge: str) -> set[str]:
     manifests = {}
-    for directory, prefix in (("kernel", "run-receipts-judge: "), ("kernel2", "run_run_cases: ")):
+    for directory, prefix in prefixes:
         defects = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
         manifests[directory] = {(key, witness.removeprefix(prefix)) for defect in defects
                                 for key, witness in defect.get("model_witnesses", {}).items()
                                 if isinstance(witness, str) and witness.startswith(prefix)}
     for case, fixture in bindings.items():
         if not isinstance(fixture, str) or fixture not in selected:
-            problems.append(f"model case {case}: project run witness {fixture!r} is not selected by the receipt judge")
+            problems.append(f"model case {case}: project run witness {fixture!r} is not selected by the {judge}")
             continue
         if case.rsplit("/", 1)[-1].startswith("mutant_"):
             for directory, witnesses in manifests.items():
@@ -2181,7 +2202,7 @@ def gap_every_modelled_case_has_a_scenario() -> None:
         if not isinstance(reason, str) or not reason.strip():
             problems.append(f"model case {case} is listed as not covered without a stated reason")
     excused = reasons.keys()
-    covered = project_model_cases(index)
+    covered = project_model_cases(index) | native_executor_model_cases(index)
     for path in sorted(kit.glob("*/*.json")):
         scenario = json.loads(path.read_text(encoding="utf-8"))
         for key in ("kind", "name", "claim", "covers", "why", "steps"):
@@ -2613,6 +2634,13 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
     run_module = [step.get("if") for step in full["steps"] if step.get("run") == "node --test kernel2/test-run.js"]
     if run_module != ["${{ matrix.part != 'kernel' }}"]:
         errors.append("the second kernel run module tests must run in project and full qualification")
+    restart_guard = "${{ !cancelled() && steps.build_seed.outcome == 'success' && matrix.part != 'kernel' }}"
+    for probe in ("probe_run_restart.py", "probe_native_executor_resume.py"):
+        for kernel in ("${{ matrix.rust_kernel }}", "node kernel2/dodona-kernel2.js"):
+            command = "${{ matrix.python }} " + f"conformance/project/{probe} -- {kernel} run"
+            steps = [step for step in full["steps"] if step.get("run") == command]
+            if len(steps) != 1 or steps[0].get("if") != restart_guard or "continue-on-error" in steps[0]:
+                errors.append(f"{probe} must judge {kernel} in project and full qualification")
     for part in ("kernel", "project"):
         job = jobs.get(f"windows_{part}", {})
         matrix = job.get("strategy", {}).get("matrix", {})
@@ -2653,10 +2681,15 @@ def gap_windows_qualification_requires_both_parts() -> None:
         omitted_test = copy.deepcopy(jobs)
         run_module, = [step for step in omitted_test["checks"]["steps"] if step.get("run") == "node --test kernel2/test-run.js"]
         run_module["if"] = "matrix.os == 'ubuntu-26.04'"
+        ignored_restart = copy.deepcopy(jobs)
+        restart, = [step for step in ignored_restart["checks"]["steps"]
+                    if "probe_native_executor_resume.py -- node" in step.get("run", "")]
+        restart["continue-on-error"] = True
         ignored = copy.deepcopy(jobs)
         aggregate_step = ignored["windows-check"]["steps"][0]
         aggregate_step["run"] = aggregate_step["run"].rstrip() + " || true\n"
-        if not all(windows_qualification_problems(plant) for plant in (missing_part, missing_completion, omitted_test, ignored)):
+        controls = (missing_part, missing_completion, omitted_test, ignored_restart, ignored)
+        if not all(windows_qualification_problems(plant) for plant in controls):
             problems.append("the Windows qualification guard accepted a missing part, marker, test, or ignored failure")
 
 
@@ -2797,6 +2830,27 @@ def gap_provider_cases_match_the_provider() -> None:
         problems.append("conformance/provider/cases.json: a mode is listed twice")
 
 
+def gap_executor_fixture_keeps_accepted_submissions() -> None:
+    """A fresh fixture process must recover accepted, lost and finished handles."""
+    probe = ROOT / "conformance/project/probe_executor_resume.py"
+    try:
+        done = subprocess.run([sys.executable, str(probe)], capture_output=True, timeout=30, text=True)
+        summary = json.loads(done.stdout.splitlines()[-1])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as error:
+        problems.append(f"executor recovery fixture did not finish: {error}")
+        return
+    if done.returncode != 0 or summary != {"cases": 3, "matched": 3, "rejected": [], "unfinished": 0}:
+        problems.append(f"executor recovery fixture did not pass all three cases: {done.stdout.strip()[-600:]}")
+
+    plant = "a finished executor reply with extra fields is accepted"
+    for folder, judge in (("kernel", "native-executor-recovery-judge"), ("kernel2", "native-executor-recovery")):
+        manifest = ROOT / folder / "defects.json"
+        if not any(defect["name"] == plant and defect.get("witness") == f"{judge}: saved handles survive outage and confirmed loss"
+                   for defect in json.loads(manifest.read_text(encoding="utf-8"))["defects"]):
+            problems.append(f"{folder}: the recovery probe must catch a finished executor reply with extra fields")
+
+
+
 def gap_enumeration_transcript_keeps_inputs() -> None:
     """Normalizing an obligation must not change the recorded provider result."""
     import host
@@ -2911,7 +2965,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_modelled_case_has_a_scenario, gap_model_defects_have_native_witnesses, gap_tree_depth_plants_are_registered,
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
+              gap_provider_cases_match_the_provider, gap_executor_fixture_keeps_accepted_submissions,
+              gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
@@ -3349,7 +3404,8 @@ class KitAdequacyTests(unittest.TestCase):
     def at_untyped(self, *results):
         stand_in = ("stand-in", "stand_in.py", [])
         with patch.object(kit_adequacy, "JUDGES", (*kit_adequacy.JUDGES, stand_in)):
-            return self.at_run_receipts(self.case_report(0, [], project=True), *results)
+            return self.at_run_receipts(self.case_report(0, [], project=True),
+                                        self.case_report(0, [], cases=2, matched=2), *results)
 
     def test_run_receipt_replay_credits_the_same_named_run(self):
         name = "a check with two runs takes two batches"

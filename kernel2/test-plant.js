@@ -95,6 +95,7 @@ function fake(answers, onJudge = () => {}) {
     if (name === 'run_provider_cases') return session([]);
     if (name === 'run_status_cases') return projectStatus([]);
     if (name === 'run_run_cases') return runReceipts([]);
+    if (name === 'probe_native_executor_resume') return caseReport([], { cases: 2 });
     if (name === 'run_check_cases') return hostCheck([]);
     if (name === 'run_vectors') return canonical([]);
     if (name === 'run_path_vectors') return paths([]);

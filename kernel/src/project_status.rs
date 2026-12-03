@@ -54,6 +54,7 @@ const MAX_DEADLINE_MS: i64 = 86_400_000;
 const MAX_LOG: usize = 65536;
 
 /// Why the project gets no report: the reason the contract names, and words for a person.
+#[derive(Debug)]
 struct Stop {
     reason: &'static str,
     detail: String,
@@ -799,6 +800,10 @@ impl Session {
             Some(p) => &p.command,
             None => return stop("no-provider", binding.provider.clone()),
         };
+        Self::open_command(input, command, &binding.provider, Some(&binding.provider))
+    }
+
+    fn open_command(input: &Input, command: &[String], subject: &str, expected_name: Option<&str>) -> Step<Self> {
         let tree = Tree::spawn(
             Command::new(&command[0])
                 .args(&command[1..])
@@ -818,13 +823,13 @@ impl Session {
                 };
                 return stop(
                     "provider-not-started",
-                    format!("{}: {why}: {e}", binding.provider),
+                    format!("{}: {why}: {e}", subject),
                 );
             }
         };
         let log = match tree.child.stderr.take() {
             Some(stderr) => Log::drain(stderr, MAX_LOG),
-            None => return stop("provider-not-started", binding.provider.clone()),
+            None => return stop("provider-not-started", subject.to_owned()),
         };
         let mut s = Session {
             peer: Peer::new(tree, host::MAX_LINE, true),
@@ -841,15 +846,15 @@ impl Session {
         // session refused at its deadline is closed while that answer may
         // still be on its way. The late answer is never read as one.
         s.peer.wait_out_grace();
-        match s.greet(binding) {
+        match s.greet(expected_name) {
             Ok(()) => Ok(s),
             Err(reason) => {
                 s.close();
-                stop(reason, binding.provider.clone())
+                stop(reason, subject.to_owned())
             }
         }
     }
-    fn greet(&mut self, binding: &Binding) -> Result<(), &'static str> {
+    fn greet(&mut self, expected_name: Option<&str>) -> Result<(), &'static str> {
         self.send_and_note(
             &hello(host::MAX_LINE, self.deadline_ms),
         )?;
@@ -865,7 +870,7 @@ impl Session {
         if !strings || manifest.text("protocol") != Some("0.2") {
             return Err("bad-manifest");
         }
-        if manifest.text("name") != Some(binding.provider.as_str()) {
+        if expected_name.is_some_and(|name| manifest.text("name") != Some(name)) {
             return Err("provider-mismatch");
         }
         self.manifest = manifest.clone();
@@ -883,8 +888,8 @@ impl Session {
         ]);
         (id, request)
     }
-    /// One request, and the body of its result.
-    fn ask(&mut self, capability: &str, body: Value) -> Result<Value, &'static str> {
+    /// One request and the raw reply with its request id checked.
+    fn reply(&mut self, capability: &str, body: Value) -> Result<Value, &'static str> {
         let (id, request) = self.request(capability, body);
         self.peer.send(&request, Instant::now() + self.wait)?;
         self.note("provider", &request);
@@ -893,6 +898,11 @@ impl Session {
         if a.text("id") != Some(id.as_str()) {
             return Err("wrong-id");
         }
+        Ok(a)
+    }
+
+    fn ask(&mut self, capability: &str, body: Value) -> Result<Value, &'static str> {
+        let a = self.reply(capability, body)?;
         if a.text("type") == Some("error") {
             return Err("provider-error");
         }
@@ -2247,6 +2257,8 @@ mod run_cli_tests {
     }
 }
 
+mod resumable_executor;
+
 /// The run command (conformance/README.md, "How a project's run is judged"):
 /// its input, plan, checks, batches, record, report and transcript. `main`
 /// reaches it through `run_answer` alone.
@@ -2266,6 +2278,8 @@ mod run_input {
         pub(super) transcript: Option<String>,
         pub(super) batch_wait_floor: Duration,
         pub(super) check_retries: usize,
+        pub(super) submission_executor: Option<String>,
+        pub(super) resumable_executor: bool,
     }
 
     /// Full case folding, one character at a time, with no normalization.
@@ -2330,6 +2344,18 @@ mod run_input {
             None => 0,
             Some(Value::Number(n)) if (0..=8).contains(n) => *n as usize,
             _ => return bad("check_retries must be an integer from 0 to 8"),
+        };
+        let submission_executor = match v.opt("submission_executor") {
+            None => None,
+            Some(Value::String(id)) if id.strip_prefix("sha256:").is_some_and(|digest| {
+                digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            }) => Some(id.clone()),
+            Some(_) => return bad("submission_executor must be a SHA-256 identity"),
+        };
+        let resumable_executor = match v.opt("executor_transport") {
+            None => false,
+            Some(Value::String(mode)) if mode == "session" && submission_executor.is_some() => true,
+            Some(_) => return bad("executor_transport must be session and requires submission_executor"),
         };
         let transcript = match v.opt("transcript") {
             None => None,
@@ -2405,6 +2431,8 @@ mod run_input {
             transcript,
             batch_wait_floor,
             check_retries,
+            submission_executor,
+            resumable_executor,
         })
     }
 
@@ -2674,7 +2702,10 @@ mod run_input {
     /// may take. The real one starts the executor command in `root`; tests give
     /// a scripted one.
     pub(super) trait Executor {
-        fn batch(&mut self, runs: &Value, wait: Duration) -> Batch;
+        fn prepare(&mut self, _runs: &Value) -> Step<()> {
+            Ok(())
+        }
+        fn batch(&mut self, runs: &Value, wait: Duration) -> Step<Batch>;
     }
 
     /// What a batch gives one of its runs: a verdict that ends its check, or a
@@ -2797,7 +2828,8 @@ mod run_input {
         (root, batch_wait_floor): (&Path, Duration),
         mut reader: Option<&mut host::DirectoryReader>,
         mut retry_identity: Option<&mut ReadIdentity<'_>>,
-    ) -> Result<Vec<Option<Finished>>, &'static str> {
+    ) -> Step<Vec<Option<Finished>>> {
+        let session_broke = |reason| Stop { reason, detail: "a session broke during the checks".to_owned() };
         let mut ended: Vec<Option<(Ended, usize)>> = to_check.iter().map(|_| None).collect();
         let mut receipts = vec![Vec::new(); to_check.len()];
         let mut open: Vec<Open> = Vec::new();
@@ -2815,8 +2847,8 @@ mod run_input {
                 continue;
             }
             let lane = &mut lanes[l];
-            let mut check = start(&mut *lane.channel, c, &lane.declared, &lane.ceiling)?;
-            let a = answer(&mut *lane.channel, &mut check, root)?;
+            let mut check = start(&mut *lane.channel, c, &lane.declared, &lane.ceiling).map_err(session_broke)?;
+            let a = answer(&mut *lane.channel, &mut check, root).map_err(session_broke)?;
             match settle(a, i, l, check) {
                 Ok(o) => open.push(o),
                 Err((p, e, runs)) => ended[p] = Some((e, runs)),
@@ -2841,7 +2873,9 @@ mod run_input {
                 .unwrap_or_default()
                 .max(batch_wait_floor);
             let keys: Vec<String> = open.iter().map(|o| o.run_key.clone()).collect();
-            let batch = executor.batch(&json::object(vec![("runs", runs)]), wait);
+            let request = json::object(vec![("runs", runs)]);
+            executor.prepare(&request)?;
+            let batch = executor.batch(&request, wait)?;
             let mut next = Vec::new();
             for (mut o, fate) in std::mem::take(&mut open).into_iter().zip(fates(&batch, &keys)) {
                 let report = match fate {
@@ -2868,9 +2902,9 @@ mod run_input {
                 }
                 let receipt = json::object(fields);
                 let channel = &mut *lanes[o.lane].channel;
-                pass_back(channel, &mut o.check, o.number, report)?;
+                pass_back(channel, &mut o.check, o.number, report).map_err(session_broke)?;
                 receipts[o.plan].push(receipt);
-                let a = answer(channel, &mut o.check, root)?;
+                let a = answer(channel, &mut o.check, root).map_err(session_broke)?;
                 match settle(a, o.plan, o.lane, o.check) {
                     Ok(still) => next.push(still),
                     Err((p, e, runs)) => ended[p] = Some((e, runs)),
@@ -2897,7 +2931,7 @@ mod run_input {
         root: &Path,
         batch_wait_floor: Duration,
         reader: Option<&mut host::DirectoryReader>,
-    ) -> Result<Vec<Finished>, &'static str> {
+    ) -> Step<Vec<Finished>> {
         schedule_round(lanes, to_check, checks, executor, (root, batch_wait_floor), reader, None)
             .map(|ends| ends.into_iter().flatten().collect())
     }
@@ -3092,13 +3126,22 @@ mod run_input {
     pub(super) struct Native<'a> {
         pub(super) command: &'a [String],
         pub(super) root: &'a Path,
+        pub(super) journal: Option<(&'a RunInput, &'a str)>,
     }
     impl Executor for Native<'_> {
-        fn batch(&mut self, runs: &Value, wait: Duration) -> Batch {
+        fn prepare(&mut self, runs: &Value) -> Step<()> {
+            let Some((run, executor)) = self.journal else { return Ok(()); };
+            let records: Vec<_> = runs.get("runs").array().iter()
+                .map(|request| resumable_executor::preparation(executor, request, None))
+                .collect();
+            write_submissions(run, records)
+        }
+
+        fn batch(&mut self, runs: &Value, wait: Duration) -> Step<Batch> {
             let until = Instant::now() + wait;
             let (program, args) = match self.command.split_first() {
                 Some(p) => p,
-                None => return Batch::Failed,
+                None => return Ok(Batch::Failed),
             };
             let spawned = Tree::spawn(
                 Command::new(program)
@@ -3112,7 +3155,7 @@ mod run_input {
             // ended, answers nothing: `unavailable`.
             let mut tree = match spawned {
                 Ok(t) => t,
-                Err(_) => return Batch::Failed,
+                Err(_) => return Ok(Batch::Failed),
             };
             let stdin = tree
                 .child
@@ -3121,11 +3164,30 @@ mod run_input {
                 .map(|w| Box::new(w) as Box<dyn IoWrite + Send>);
             let stdout = match tree.child.stdout.take() {
                 Some(r) => r,
-                None => return Batch::Failed, // `tree` is ended as it is dropped
+                None => return Ok(Batch::Failed), // `tree` is ended as it is dropped
             };
             let input = json::encode(runs).into_bytes();
-            await_batch(&mut tree, stdin, Box::new(stdout), input, until)
+            Ok(await_batch(&mut tree, stdin, Box::new(stdout), input, until))
         }
+    }
+
+    pub(super) fn submission_ledger(run: &RunInput) -> Step<Read> {
+        let root = &run.status.root;
+        if !still_permitted(root, &run.ledger, &run.status.owner_ledger) {
+            return stop("ledger-not-written", format!("{}: no longer a ledger this run may write", run.ledger));
+        }
+        read_ledger(root, &run.ledger).or_else(|error| stop("ledger-not-written", error.detail))
+    }
+
+    pub(super) fn write_submissions(run: &RunInput, bodies: Vec<Value>) -> Step<()> {
+        let root = &run.status.root;
+        let owner = &run.status.owner_ledger;
+        if !still_permitted(root, &run.ledger, owner) {
+            return stop("ledger-not-written", format!("{}: no longer a ledger this run may write", run.ledger));
+        }
+        let records = bodies.into_iter().map(|body| ("submission", body)).collect::<Vec<_>>();
+        record(root, &run.ledger, owner, &records, LEDGER_WAIT)?;
+        Ok(())
     }
 
     // Step 13. What a run records.
@@ -3337,7 +3399,6 @@ mod run_input {
         let root = input.root.as_path();
         let mut check_round = |names: &[(String, String)], retry_identity: Option<&mut ReadIdentity<'_>>| {
             schedule_round(lanes, names, checks, executor, (root, run.batch_wait_floor), reader.as_deref_mut(), retry_identity)
-                .or_else(|reason| stop(reason, "a session broke during the checks: nothing is recorded"))
         };
         let mut finished: Vec<_> = check_round(&plan.to_check, None)?.into_iter().flatten().collect();
         let mut eligible: Vec<_> = (0..finished.len()).collect();
@@ -3480,9 +3541,15 @@ mod run_input {
     /// input names one: what `run_answer` answers.
     pub(super) fn run_native(raw: &[u8]) -> Step<Value> {
         let (run, snapshot, plan, mut reader) = prepare(raw)?;
+        if run.resumable_executor {
+            let identity = run.submission_executor.as_deref().expect("session input has an executor identity");
+            let mut executor = resumable_executor::Resumable { run: &run, identity };
+            return complete(&run, snapshot, &plan, &mut executor, reader.as_mut());
+        }
         let mut executor = Native {
             command: &run.executor,
             root: &run.status.root,
+            journal: run.submission_executor.as_deref().map(|executor| (&run, executor)),
         };
         complete(&run, snapshot, &plan, &mut executor, reader.as_mut())
     }
@@ -4223,8 +4290,8 @@ mod run_input {
         #[test]
         fn an_executor_that_cannot_start_is_unavailable() {
             let empty: [String; 0] = [];
-            let mut none = Native { command: &empty, root: Path::new(".") };
-            let b = none.batch(&json::object(vec![("runs", Value::Array(vec![]))]), Duration::from_millis(100));
+            let mut none = Native { command: &empty, root: Path::new("."), journal: None };
+            let b = none.batch(&json::object(vec![("runs", Value::Array(vec![]))]), Duration::from_millis(100)).unwrap();
             assert_eq!(kind(&b), "failed");
         }
     }
@@ -4505,14 +4572,14 @@ mod run_input {
             ]))
         }
         impl Executor for FakeExecutor {
-            fn batch(&mut self, runs: &Value, wait: Duration) -> Batch {
+            fn batch(&mut self, runs: &Value, wait: Duration) -> Step<Batch> {
                 self.sent.push(runs.clone());
                 self.waits.push(wait);
-                if self.scripted.is_empty() {
+                Ok(if self.scripted.is_empty() {
                     answered(runs, |_| true)
                 } else {
                     self.scripted.remove(0)
-                }
+                })
             }
         }
         fn lane<'a>(binding: &str, ch: &'a mut Scripted) -> Lane<'a> {
@@ -4646,8 +4713,8 @@ mod run_input {
             /// An executor whose ended batch reports the first run only.
             struct FirstOnly;
             impl Executor for FirstOnly {
-                fn batch(&mut self, runs: &Value, _wait: Duration) -> Batch {
-                    answered(runs, |i| i == 0)
+                fn batch(&mut self, runs: &Value, _wait: Duration) -> Step<Batch> {
+                    Ok(answered(runs, |i| i == 0))
                 }
             }
             let mut ex = FirstOnly;
@@ -4696,7 +4763,7 @@ mod run_input {
                 let mut lanes = vec![lane("a", &mut a), lane("b", &mut b)];
                 schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO, None).map(|_| ())
             };
-            assert_eq!(got, Err("wrong-id"));
+            assert_eq!(got.err().map(|stop| stop.reason), Some("wrong-id"));
             // Nothing more is sent once a session has broken: b never gets its report.
             assert_eq!(b.sent.len(), 1);
         }
