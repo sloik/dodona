@@ -2619,10 +2619,69 @@ def gap_native_amendment_doubt_is_exercised() -> None:
     run = next((case for case in run_cases if case["name"] == "run keeps the authored amendment doubt after replacing the ledger view"), {})
     if run.get("expect", {}).get("project_status") != "unknown":
         problems.append("project run conformance must keep the authored amendment doubt through the final ledger reread")
+    application_cases = {
+        "an exact owner grant moves an authored hard gate": "passed",
+        "an authored grant below the policy floor leaves the hard gate in force": "unknown",
+        "editing an authored amendment invalidates its grant target": "unknown",
+        "a gate grant cannot precede confirmation of its baseline": "unknown",
+        "an authored grant in an evidence ledger cannot move a hard gate": "unknown",
+        "someone other than the owner cannot grant an authored gate change": "unknown",
+        "an empty worker identity cannot authorize an authored gate change": "unknown",
+        "ordinary evidence cannot fulfill a newly deferred authored gate": "unknown",
+    }
+    observed = {case["name"]: case["expect"].get("project_status") for case in cases}
+    for name, verdict in application_cases.items():
+        if observed.get(name) != verdict:
+            problems.append(f"project amendment coverage lacks a {verdict} verdict for {name}")
+    retained_name = "a retained owner grant survives withdrawal by the intent provider"
+    retained = next((case for case in cases if case["name"] == retained_name), {})
+    owner_records = retained.get("owner_ledger", {}).get("entries", [])
+    retained_act = next((entry["body"] for entry in owner_records
+                         if entry.get("kind") == "act" and entry.get("body", {}).get("kind") == "grant-amendment"), {})
+    provider_answers = [provider.get("answers", {}).get("intent.index", {})
+                        for provider in retained.get("providers", {}).values()]
+    if (retained.get("expect", {}).get("project_status") != "unknown"
+            or retained.get("expect", {}).get("coverage", {}).get("i1", {}).get("own_hard") != 2
+            or not retained_act.get("amendment") or any(answer.get("amendments") for answer in provider_answers)):
+        problems.append("project amendment coverage must retain a hard gate when the provider withdraws the delta")
+    run_name = "run retains an applied authored grant after the ledger reread"
+    if not any(case["name"] == run_name and case["expect"].get("project_status") == "passed" for case in run_cases):
+        problems.append("project run conformance must retain the applied grant through the final ledger reread")
+    historical_cases = {
+        "a_new_baseline_settles_an_exact_historical_grant": 0,
+        "a_new_baseline_does_not_settle_an_unbound_grant": 1,
+        "a_new_baseline_does_not_settle_malformed_history": 4,
+    }
+    for name, count in historical_cases.items():
+        fixture = ROOT / "conformance" / "kernel" / "status" / f"{name}.json"
+        steps = json.loads(fixture.read_text(encoding="utf-8"))["steps"] if fixture.is_file() else []
+        if not steps or steps[-1].get("expect", {}).get("project", {}).get("amendments_pending") != count:
+            problems.append(f"project amendment coverage lacks a rebaseline result for {name}")
+    required_plants = {
+        "status: an authored amendment is silently ignored",
+        "status: an exact authored gate grant moves nothing",
+        "status: an authored grant below the policy floor moves the gate",
+        "status: an authored grant can target a different delta",
+        "status: an authored grant moves a gate before baseline confirmation",
+        "status: a non-owner can grant an authored gate change",
+        "status: a stale change can apply inside an authored gate bundle",
+        "status: an authored gate change keeps bounded assurance",
+        "status: a missing worker identity authorizes an authored grant",
+        "status: a gate-only grant can add an unscheduled deferred gate",
+        "status: coverage uses baseline gates after an authored grant",
+        "status: an owner grant tightening is ignored",
+        "status: opening and closing count one grant twice",
+        "status: an unticketed authored grant counts as a legacy grant",
+        "status: an unbound grant disappears after reconfirmation",
+        "status: a historical grant disappears before reconfirmation",
+        "status: an opaque identity confirms an earlier baseline",
+        "status: a malformed act confirms an earlier baseline",
+        "status: a ticketless act confirms an earlier baseline",
+    }
     for directory in ("kernel", "kernel2"):
         plants = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
-        if not any(plant["name"] == "status: an authored amendment is silently ignored" for plant in plants):
-            problems.append(f"{directory} has no planted defect for an unread amendment")
+        for name in sorted(required_plants - {plant["name"] for plant in plants if plant.get("witness")}):
+            problems.append(f"{directory} has no amendment witness for {name}")
 
 
 def gap_planner_keeps_artifact_and_depth_cases() -> None:
@@ -2810,6 +2869,14 @@ def gap_native_status_schema_is_exercised() -> None:
         output = schema.get("$defs", {}).get("output", {})
         if set(output.get("required", [])) != run_status_cases.OUT_KEYS:
             problems.append("the native status schema must require the exact status output fields")
+    cases = json.loads((ROOT / "conformance/project/cases.json").read_text(encoding="utf-8"))["cases"]
+    empty = next((case for case in cases if case["name"] == "an empty ledger has a report"), {})
+    if empty.get("ledgers") != [] or empty.get("owner_ledger", True) is not None or not empty.get("expect", {}).get("status"):
+        problems.append("native status conformance must require a report when no ledger entries were read")
+    defects = json.loads((ROOT / "kernel/defects.json").read_text(encoding="utf-8"))["defects"]
+    if not any(defect["name"] == "status step 10: no step that names nothing at the end"
+               and defect.get("witness") == "status-judge: an empty ledger has a report" for defect in defects):
+        problems.append("Rust status needs a named empty-ledger witness for omitting the final step")
     commands = {
         ".venv-examples/bin/python tools/run_status_cases.py --schema-check --jobs 2 "
         "--kernel node kernel2/dodona-kernel2.js -- ${{ matrix.rust_kernel }} status",
@@ -5776,8 +5843,9 @@ class StatusJudgeTests(unittest.TestCase):
     """A project status mismatch requires three completed processes and a sound reference premise."""
 
     case = {"name": "an empty ledger has a report", "files": {}, "providers": {}, "ledgers": [], "policy": {}, "expect": {}}
-    reference = {"judged": {"kind": "status", "name": "this-project", "self": {}, "policy": {},
-                            "obligations": {}, "intents": {}, "steps": [{}]}, "coverage": {}, "ledger": {},
+    reference = {"judged": {"kind": "status", "name": "this-project", "self": {}, "policy": {"min_hard_gates": 1},
+                            "obligations": {}, "intents": {}, "steps": [{}]},
+                 "coverage": {"intents": {}, "thinnest": {}}, "ledger": {},
                  "not_served": [], "not_checkable": [], "policy_not_applied": [], "policy_source": "policy",
                  "project_doubts": []}
     report = {"obligations": {}, "intents": {}, "project": {"status": "nothing-required"}, "rejected": 0}
@@ -5826,6 +5894,18 @@ class StatusJudgeTests(unittest.TestCase):
                     self.assertEqual(code, 2)
                     self.assertEqual((summary["matched"], summary["unfinished"], summary["rejected"]), (0, 1, []))
                     self.assertIn(role, lines[0])
+
+    def test_final_report_adds_a_new_amendment_doubt_before_ledger_doubts(self):
+        reason = "an authored amendment has no native status judgement"
+        prior = "policy no status rule applies"
+        ledger = "a ledger ends in an entry cut short"
+        out = dict(self.reference, project_doubts=[prior, ledger])
+        report = dict(self.report, project={"status": "passed", "amendments_pending": 1})
+        run_status_cases.reconcile_report(out, report)
+        self.assertEqual(out["project_doubts"], [prior, reason, ledger])
+        report["project"]["amendments_pending"] = 0
+        run_status_cases.reconcile_report(out, report)
+        self.assertEqual(out["project_doubts"], [prior, ledger])
 
     def test_completed_wrong_status_is_named(self):
         answers = self.replies()

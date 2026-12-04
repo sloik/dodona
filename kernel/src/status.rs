@@ -4,7 +4,7 @@ use crate::{
     intent::{self, Criterion},
     json::{self, Value},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 type Ledger = [(String, Value)];
 fn list(v: Option<&Value>) -> &[Value] {
     match v {
@@ -134,18 +134,200 @@ fn headline<'a>(criteria: &[(&'a str, &Criterion, usize)]) -> (usize, Option<&'a
         .min_by(|a, b| json::key_order(a, b));
     (level, criterion)
 }
+#[derive(Default)]
+struct AmendmentEffects<'a> {
+    gates: BTreeMap<&'a str, &'a str>,
+    tickets: BTreeSet<&'a str>,
+    applied: BTreeMap<usize, usize>,
+    resolved: usize,
+}
+
+fn gate_changes<'a>(
+    delta: &'a Value,
+    intent: Option<&Value>,
+    effective: &BTreeMap<&str, &str>,
+) -> Option<BTreeMap<&'a str, &'a str>> {
+    let changes = list(delta.opt("changes"));
+    if changes.is_empty() {
+        return None;
+    }
+    let mut gates = BTreeMap::new();
+    for change in changes {
+        let Value::Object(fields) = change else {
+            return None;
+        };
+        if fields.len() != 3 {
+            return None;
+        }
+        let path = text(change, "what")?;
+        let criterion = path.strip_prefix("criteria/")?.strip_suffix("/gate")?;
+        let from = text(change, "from")?;
+        let to = text(change, "to")?;
+        // A historical declaration can be checked for shape without applying its gates.
+        let before = match intent {
+            Some(intent) => text(intent.get("criteria").opt(criterion)?, "gate")?,
+            None => from,
+        };
+        if criterion.is_empty() || criterion.contains('/')
+            || !intent::GATES.contains(&from)
+            || !intent::GATES.contains(&to)
+            || to == "deferred"
+            || from == to
+            || effective.get(criterion).copied().unwrap_or(before) != from
+            || gates.insert(criterion, to).is_some()
+        {
+            return None;
+        }
+    }
+    Some(gates)
+}
+
+fn retained_amendment<'a>(kind: &str, record: &'a Value) -> Option<&'a Value> {
+    if kind == "act" && text(record, "kind") == Some("grant-amendment") {
+        return record.opt("amendment");
+    }
+    None
+}
+
+fn amendment_count(proposals: &[Value], ledger: &Ledger) -> usize {
+    let retained: BTreeSet<_> = ledger.iter().filter_map(|(kind, record)| {
+        let delta = retained_amendment(kind, record)?;
+        Some((text(record, "ticket"), canonical::identity(delta)))
+    }).collect();
+    retained.len() + proposals.iter().filter(|delta| {
+        !retained.contains(&(text(delta, "ticket"), canonical::identity(delta)))
+    }).count()
+}
+
+fn exact_grant_target(base: &str, delta: &Value) -> String {
+    canonical::identity(&json::object(vec![
+        ("baseline", json::string(base)),
+        ("amendment", delta.clone()),
+    ]))
+}
+
+fn history_confirmation(record: &Value, name: &str, intent: &Value, policy: &Value) -> bool {
+    let target_digest = text(record, "target")
+        .and_then(|target| target.strip_prefix("sha256:"))
+        .filter(|digest| digest.len() == 64);
+    target_digest.and_then(canonical::unhex).is_some()
+        && text(record, "ticket").is_some_and(|ticket| !ticket.is_empty())
+        && !acts::malformed(record)
+        && sub(record, "lineage", "intent") == Some(name)
+        && sub(record, "lineage", "kind") == Some("confirm-baseline")
+        && sub(record, "actor", "id") == text(intent, "owner")
+        && sub(record, "worker", "id") == text(intent, "worker")
+        && level(record, policy, intent) >= floor(policy, "confirm-baseline")
+}
+
+fn amendment_effects<'a>(
+    ledger: &'a Ledger,
+    name: &str,
+    intent: &Value,
+    base: &str,
+    policy: &Value,
+) -> AmendmentEffects<'a> {
+    let mut effects = AmendmentEffects::default();
+    for (index, (kind, r)) in ledger.iter().enumerate() {
+        let Some(delta) = retained_amendment(kind, r) else {
+            continue;
+        };
+        let Some(ticket) = text(r, "ticket").filter(|ticket| !ticket.is_empty()) else {
+            continue;
+        };
+        effects.tickets.insert(ticket);
+        if text(delta, "ticket") != Some(ticket)
+            || text(delta, "intent") != Some(name)
+            || !matches!(delta, Value::Object(fields) if fields.len() == 6)
+            || !text(delta, "name").is_some_and(|s| !s.is_empty())
+            || text(delta, "reason").is_none()
+            || !text(intent, "owner").is_some_and(|id| !id.is_empty())
+            || !text(intent, "worker").is_some_and(|id| !id.is_empty())
+            || text(delta, "granted_by") != text(intent, "owner")
+            || !matches!(text(r, "result"), Some("agreed" | "refused"))
+        {
+            continue;
+        }
+        let closes = ledger.iter().filter(|(kind, record)| {
+            kind == "act"
+                && text(record, "kind") == Some("grant-amendment")
+                && text(record, "ticket") == Some(ticket)
+                && matches!(text(record, "result"), Some("agreed" | "refused"))
+        });
+        if closes.count() != 1
+            || acts::malformed(r)
+            || sub(r, "lineage", "intent") != Some(name)
+            || sub(r, "lineage", "kind") != Some("grant-amendment")
+            || sub(r, "actor", "id") != text(intent, "owner")
+            || sub(r, "worker", "id") != text(intent, "worker")
+        {
+            continue;
+        }
+        let target = exact_grant_target(base, delta);
+        if text(r, "target") != Some(target.as_str()) {
+            let new_confirmation = agreed(&ledger[index + 1..], "confirm-baseline").any(|record| {
+                text(record, "target") == Some(base) && history_confirmation(record, name, intent, policy)
+            });
+            let old_confirmation = agreed(&ledger[..index], "confirm-baseline").any(|record| {
+                history_confirmation(record, name, intent, policy)
+                    && text(record, "target").is_some_and(|earlier| {
+                        earlier != base && text(r, "target") == Some(exact_grant_target(earlier, delta).as_str())
+                    })
+            });
+            if new_confirmation && old_confirmation && gate_changes(delta, None, &BTreeMap::new()).is_some() {
+                effects.resolved += 1;
+            }
+            continue;
+        }
+        let had_confirmation = confirmations(&ledger[..index], name, intent, base, policy)
+            .into_iter()
+            .any(|grade| grade >= floor(policy, "confirm-baseline"));
+        if !had_confirmation {
+            continue;
+        }
+        let Some(changes) = gate_changes(delta, Some(intent), &effects.gates) else {
+            continue;
+        };
+        effects.resolved += 1;
+        let grade = level(r, policy, intent);
+        if text(r, "result") == Some("agreed") && grade >= floor(policy, "grant-amendment") {
+            effects.gates.extend(changes);
+            effects.applied.insert(index, grade);
+        }
+    }
+    effects
+}
+
 /// Agreed exceptions, with the self-graded records first and the rest in ledger order.
-fn exceptions(ledger: &Ledger, name: &str, intent: &Value, policy: &Value) -> Value {
+fn exceptions(
+    ledger: &Ledger,
+    name: &str,
+    intent: &Value,
+    policy: &Value,
+    effects: &AmendmentEffects,
+) -> Value {
     let owner = text(intent, "owner");
     let floor = floor(policy, "grant-amendment");
     let (mut counted, mut below) = (0, 0);
     let mut records = Vec::new();
-    for r in agreed(ledger, "grant-amendment").filter(|r| sub(r, "lineage", "intent") == Some(name))
-    {
+    for (index, (kind, r)) in ledger.iter().enumerate() {
+        if kind != "act"
+            || text(r, "kind") != Some("grant-amendment")
+            || text(r, "result") != Some("agreed")
+            || sub(r, "lineage", "intent") != Some(name)
+        {
+            continue;
+        }
         let actor = sub(r, "actor", "id");
         let separation = level(r, policy, intent);
         let by_owner = owner.is_some() && actor == owner;
-        let counts = by_owner && separation >= floor;
+        let counts = if r.opt("amendment").is_some()
+            || text(r, "ticket").is_some_and(|ticket| effects.tickets.contains(ticket))
+        {
+            effects.applied.contains_key(&index)
+        } else {
+            by_owner && separation >= floor
+        };
         if counts {
             counted += 1;
         } else {
@@ -373,6 +555,7 @@ pub fn run(v: &Value) -> Vec<Value> {
     let floor = floor(policy, "confirm-baseline");
     let min = policy.get("min_hard_gates").number().max(1);
     let (parents, tree_order) = tree_order(v.get("intents"));
+    let amendments = list(v.opt("amendments"));
     let mut ledger: Vec<(String, Value)> = Vec::new();
     let mut out = Vec::new();
     for step in v.get("steps").array() {
@@ -429,10 +612,14 @@ pub fn run(v: &Value) -> Vec<Value> {
         }
         let mut details = Vec::new();
         let mut totals = BTreeMap::new();
+        let amendment_total = amendment_count(amendments, &ledger);
+        let mut pending = amendment_total;
         for (name, i) in intents.object() {
             let base = baseline(i);
             let confirmations = confirmations(&ledger, name, i, &base, policy);
             let confirmed = confirmations.iter().any(|l| *l >= floor);
+            let effects = amendment_effects(&ledger, name, i, &base, policy);
+            pending -= effects.resolved;
             let mut levels = vec![(
                 "confirm-baseline",
                 confirmations.into_iter().max().unwrap_or(0),
@@ -448,14 +635,29 @@ pub fn run(v: &Value) -> Vec<Value> {
                 // An obligation the project does not have is never passed, and shows nothing.
                 let of = |o: &Value| *statuses.get(o.str()).unwrap_or(&("unknown", 0));
                 criteria.push(Criterion {
-                    gate: intent::gate_as_read(c.opt("gate")).into(),
+                    gate: effects
+                        .gates
+                        .get(cn.as_str())
+                        .copied()
+                        .unwrap_or_else(|| intent::gate_as_read(c.opt("gate")))
+                        .into(),
                     checks: checked_by.iter().map(|o| of(o).0.to_owned()).collect(),
                 });
-                shown.push((
-                    cn.as_str(),
-                    criterion_level(checked_by.iter().map(|o| of(o).1)),
-                ));
+                shown.push((cn.as_str(), {
+                    let shown = criterion_level(checked_by.iter().map(|o| of(o).1));
+                    if effects.gates.contains_key(cn.as_str()) {
+                        shown.min(1)
+                    } else {
+                        shown
+                    }
+                }));
             }
+            levels.extend(
+                effects
+                    .applied
+                    .values()
+                    .map(|grade| ("grant-amendment", *grade)),
+            );
             let shown: Vec<_> = shown
                 .iter()
                 .zip(&criteria)
@@ -496,7 +698,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                             ),
                         ]),
                     ),
-                    ("exceptions", exceptions(&ledger, name, i, policy)),
+                    ("exceptions", exceptions(&ledger, name, i, policy, &effects)),
                     ("separation", separation(&levels)),
                 ],
             ));
@@ -554,13 +756,14 @@ pub fn run(v: &Value) -> Vec<Value> {
                 _ => None,
             })
             .collect();
+        let mut project_fields = vec![("status", json::string(project(&required)))];
+        if amendment_total > 0 {
+            project_fields.push(("amendments_pending", count(pending)));
+        }
         out.push(json::object(vec![
             ("obligations", Value::Object(obligations_out)),
             ("intents", Value::Object(intents_out)),
-            (
-                "project",
-                json::object(vec![("status", json::string(project(&required)))]),
-            ),
+            ("project", json::object(project_fields)),
             ("rejected", count(rejected)),
         ]));
     }
@@ -811,7 +1014,13 @@ mod tests {
             ("evidence".into(), value("{}")),
         ];
         let counts = |records: &Ledger, name, floor| {
-            let report = exceptions(records, name, &intent, &policy(floor));
+            let report = exceptions(
+                records,
+                name,
+                &intent,
+                &policy(floor),
+                &AmendmentEffects::default(),
+            );
             (
                 report.get("counted").number(),
                 report.get("below_floor").number(),

@@ -318,9 +318,9 @@ def intent_shape(it) -> bool:
             for c in it["criteria"])
 
 
-def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: list, claims: dict) -> tuple[dict, bool, bool]:
+def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: list, claims: dict) -> tuple[dict, bool, list]:
     answers = []
-    unread_amendments = False
+    authored = []
     for binding in sorted((b for b in bindings if "intent.index" in b["capabilities"]), key=lambda b: sort_key(b["name"])):
         sess = session(root, site, binding)
         try:
@@ -336,7 +336,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
         if rejected:
             raise Stop("intent-unreadable", ", ".join(r["path"] for r in rejected))
         answers += items
-        unread_amendments |= bool(amendments)
+        authored.extend(amendments)
     unread_criteria = any("limit_days" in c or "not_applicable" in c or any("varying" in link for link in c["links"])
                           for it in answers for c in it["criteria"])
     known = {(o["binding"], o["name"]) for o in listed}
@@ -371,7 +371,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
             if here in seen:
                 raise Stop("intent-cycle", name)
             seen.add(here)
-    return intents, unread_criteria, unread_amendments
+    return intents, unread_criteria, authored
 
 
 # Step 8. Ledgers.
@@ -466,7 +466,7 @@ def policy_of(policy: dict) -> dict:
 
 # Step 11. Coverage.
 
-def coverage(intents: dict, floor: int) -> dict:
+def coverage(intents: dict, floor: int, report: dict | None = None) -> dict:
     floor = max(floor, 1)
     parent = {c: p for p, it in intents.items() for c in it["children"]}
 
@@ -484,7 +484,11 @@ def coverage(intents: dict, floor: int) -> dict:
                 todo.extend(intents[here]["children"])
         return found
 
-    own = {i: sum(1 for c in it["criteria"].values() if c["gate"] not in ("soft", "deferred")) for i, it in intents.items()}
+    if report is None:
+        own = {i: sum(c["gate"] not in ("soft", "deferred") for c in it["criteria"].values()) for i, it in intents.items()}
+    else:
+        subtree = {i: item["gates"]["hard"] for i, item in report["intents"].items()}
+        own = {i: subtree[i] - sum(subtree.get(child, 0) for child in it["children"]) for i, it in intents.items()}
     out = {}
     for ident in intents:
         root = root_of(ident)
@@ -513,6 +517,17 @@ def required_tree_has_undefined_child(required: list, intents: dict) -> bool:
     return False
 
 
+AMENDMENT_DOUBT = "an authored amendment has no native status judgement"
+TORN_LEDGER_DOUBT = "a ledger ends in an entry cut short"
+MISSING_LEDGER_DOUBT = "a ledger the site names does not exist"
+
+
+def has_authored_amendments(proposals: list | None, entries: list) -> bool:
+    return bool(proposals) or any(entry["kind"] == "act" and isinstance(entry["body"], dict)
+                                  and entry["body"].get("kind") == "grant-amendment" and "amendment" in entry["body"]
+                                  for entry in entries)
+
+
 def doubts(out: dict, unread_criteria: bool, unread_amendments: bool) -> list[str]:
     """What keeps the report's passed or nothing-required from being the project's: each could hide a failure."""
     found = []
@@ -525,15 +540,33 @@ def doubts(out: dict, unread_criteria: bool, unread_amendments: bool) -> list[st
     if unread_criteria:
         found.append("criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable")
     if unread_amendments:
-        found.append("an authored amendment has no native status judgement")
+        found.append(AMENDMENT_DOUBT)
     return found
 
 
 def ledger_doubts(note: dict, absent: list) -> list[str]:
     return [reason for present, reason in (
-        (note["torn"], "a ledger ends in an entry cut short"),
-        (absent, "a ledger the site names does not exist"),
+        (note["torn"], TORN_LEDGER_DOUBT),
+        (absent, MISSING_LEDGER_DOUBT),
     ) if present]
+
+
+def set_amendment_doubt(doubts: list[str], pending: bool) -> None:
+    if AMENDMENT_DOUBT in doubts:
+        if not pending:
+            doubts.remove(AMENDMENT_DOUBT)
+    elif pending:
+        after = (TORN_LEDGER_DOUBT, MISSING_LEDGER_DOUBT)
+        position = next((index for index, reason in enumerate(doubts) if reason in after), len(doubts))
+        doubts.insert(position, AMENDMENT_DOUBT)
+
+
+def reconcile_report(out: dict, report: dict) -> None:
+    judged = out["judged"]
+    out["coverage"] = coverage(judged["intents"], judged["policy"]["min_hard_gates"], report)
+    pending = report["project"].get("amendments_pending")
+    if type(pending) is int and pending >= 0:
+        set_amendment_doubt(out["project_doubts"], pending > 0)
 
 
 def headline(status: str, doubt: list) -> str:
@@ -572,17 +605,19 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
                         raise Stop("overlapping-bindings", f"{f['path']} is claimed by {owners[f['path']]} and {b['name']} for {capability}")
                     owners[f["path"]] = b["name"]
     obligations, listed, unchecked = obligations_of(root, site, bindings, claims)
-    intents, unread_criteria, unread_amendments = intents_of(root, site, bindings, listed, claims)
+    intents, unread_criteria, authored = intents_of(root, site, bindings, listed, claims)
     entries, ledger_note, absent = entries_of(root, asked)
     policy = policy_of(asked["policy"])
     judged = {"kind": "status", "name": "this-project",
               "self": {"writer": site["writer"], "platform": f"{site['platform']['os']}/{site['platform']['arch']}"},
               "policy": policy, "obligations": obligations, "intents": intents,
               "steps": [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in entries] + [NOTHING]}
+    if authored:
+        judged["amendments"] = authored
     out = {"judged": judged, "coverage": coverage(intents, policy["min_hard_gates"]), "policy_source": asked["policy_source"],
            "ledger": ledger_note, "not_served": not_served, "not_checkable": unchecked,
            "policy_not_applied": asked["policy"]["not_applied"]}
-    out["project_doubts"] = doubts(out, unread_criteria, unread_amendments)
+    out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries))
     if include_ledger_doubts:
         out["project_doubts"].extend(ledger_doubts(ledger_note, absent))
     return out
@@ -612,6 +647,7 @@ def main() -> int:
     if kernel:
         answer = subprocess.run(kernel + ["scenario"], input=json.dumps(out["judged"]).encode("utf-8"), capture_output=True, check=True)
         out["report"] = json.loads(answer.stdout)["results"][-1]
+        reconcile_report(out, out["report"])
         out["project_status"] = headline(out["report"]["project"]["status"], out["project_doubts"])
     emit(out)
     return 0

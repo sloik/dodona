@@ -795,15 +795,15 @@
       "name": "an exception granted by someone who is not the owner is counted",
       "model_case": "(round 3)",
       "file": "status.js",
-      "find": "counted: actor !== null && actor === intent.owner && rank(separation) >= rank(grantFloor),",
-      "replace": "counted: rank(separation) >= rank(grantFloor),"
+      "find": ": actor !== null && actor === intent.owner && rank(separation) >= rank(grantFloor),",
+      "replace": ": rank(separation) >= rank(grantFloor),"
     },
     {
       "name": "an exception below the floor is counted",
       "model_case": "(round 3)",
       "file": "status.js",
-      "find": "counted: actor !== null && actor === intent.owner && rank(separation) >= rank(grantFloor),",
-      "replace": "counted: actor !== null && actor === intent.owner,"
+      "find": ": actor !== null && actor === intent.owner && rank(separation) >= rank(grantFloor),",
+      "replace": ": actor !== null && actor === intent.owner,"
     },
     {
       "name": "exceptions below the floor are left out of the report",
@@ -1119,8 +1119,8 @@
       "name": "status: the baseline leaves out the words",
       "model_case": "(round 6)",
       "file": "status.js",
-      "find": "criteria[name] = { words: typeof criterion.words === 'string' ? criterion.words : '', gate: criterion.gate,",
-      "replace": "criteria[name] = { gate: criterion.gate,"
+      "find": "put(criteria, name, { words: typeof criterion.words === 'string' ? criterion.words : '', gate: criterion.gate,",
+      "replace": "put(criteria, name, { gate: criterion.gate,"
     },
     {
       "name": "the scenario input is read leniently",
@@ -2444,8 +2444,8 @@
       "name": "status step 11: a deferred gate counts as hard in coverage",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "filter((criterion) => criterion.gate !== 'soft' && criterion.gate !== 'deferred').length",
-      "replace": "filter((criterion) => criterion.gate !== 'soft').length"
+      "find": "report.intents[name].gates.hard : 0",
+      "replace": "report.intents[name].gates.hard + report.intents[name].gates.deferred : 0"
     },
     {
       "name": "status step 11: the thinnest intent on a tie is the last",
@@ -2771,8 +2771,152 @@
       "witness": "run_status_cases: an unjudged authored amendment prevents a native project pass",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "    unreadAmendments ||= amendments.length > 0;",
-      "replace": "    unreadAmendments &&= amendments.length > 0;"
+      "find": "if (report.project.amendments_pending > 0) doubts.push(DOUBTS.amendments);",
+      "replace": "if (report.project.amendments_pending < 0) doubts.push(DOUBTS.amendments);"
+    },
+    {
+      "name": "status: an exact authored gate grant moves nothing",
+      "witness": "run_kit: status/an_attested_authored_grant_keeps_the_baseline",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "      for (const [criterion, gate] of moves) effects.gates.set(criterion, gate);",
+      "replace": "      void moves;"
+    },
+    {
+      "name": "status: an authored grant below the policy floor moves the gate",
+      "witness": "run_status_cases: an authored grant below the policy floor leaves the hard gate in force",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": " && rank(grade) >= rank(grantFloor)) {",
+      "replace": ") {"
+    },
+    {
+      "name": "status: an authored grant can target a different delta",
+      "witness": "run_kit: status/a_new_baseline_settles_an_exact_historical_grant",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "if (act.target !== identityOf({ baseline, amendment: delta })) {",
+      "replace": "if (false && act.target !== identityOf({ baseline, amendment: delta })) {"
+    },
+    {
+      "name": "status: an authored grant moves a gate before baseline confirmation",
+      "witness": "run_status_cases: a gate grant cannot precede confirmation of its baseline",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "if (!hadConfirmation) continue;",
+      "replace": "if (!hadConfirmation && index >= ledger.length) continue;"
+    },
+    {
+      "name": "status: a non-owner can grant an authored gate change",
+      "witness": "run_kit: status/an_authored_gate_refusal_never_applies",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": " || act.actor.id !== intent.owner || act.worker.id",
+      "replace": " || act.worker.id"
+    },
+    {
+      "name": "status: a stale change can apply inside an authored gate bundle",
+      "witness": "run_kit: status/an_authored_gate_bundle_is_atomic",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": " || before !== change.from",
+      "replace": ""
+    },
+    {
+      "name": "status: an authored gate change keeps bounded assurance",
+      "witness": "run_kit: status/an_attested_authored_grant_keeps_the_baseline",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "effects.gates.has(name) ? weakestOf([level, 'asserted']) : level",
+      "replace": "level"
+    },
+    {
+      "name": "status: a missing worker identity authorizes an authored grant",
+      "witness": "run_status_cases: an empty worker identity cannot authorize an authored gate change",
+      "model_case": null,
+      "file": "status.js",
+      "find": " || !intent.worker",
+      "replace": ""
+    },
+    {
+      "name": "status: a gate-only grant can add an unscheduled deferred gate",
+      "model_case": "(project status)",
+      "file": "status.js",
+      "find": "change.to === 'deferred' || ",
+      "replace": "",
+      "witness": "run_status_cases: ordinary evidence cannot fulfill a newly deferred authored gate"
+    },
+    {
+      "name": "status: coverage uses baseline gates after an authored grant",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const count = report === null",
+      "replace": "    const count = report === null || report.intents !== undefined",
+      "witness": "run_status_cases: an exact owner grant moves an authored hard gate"
+    },
+    {
+      "name": "status: an owner grant tightening is ignored",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "    effects.resolved += 1;\n    const grade",
+      "replace": "    effects.resolved += 1;\n    if (delta.changes.some((change) => change.to === 'hard')) continue;\n    const grade",
+      "witness": "run_kit: status/authored_grants_follow_owner_ledger_order"
+    },
+    {
+      "name": "status: opening and closing count one grant twice",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "return saved.size + proposals.filter",
+      "replace": "return ledger.filter(retainsAmendment).length + proposals.filter",
+      "witness": "run_kit: status/opening_and_closing_a_retained_grant_count_one_delta"
+    },
+    {
+      "name": "status: an unticketed authored grant counts as a legacy grant",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "(Object.hasOwn(act, 'amendment') || effects.tickets.has(act.ticket))",
+      "replace": "effects.tickets.has(act.ticket)",
+      "witness": "run_kit: status/a_retained_grant_without_a_ticket_is_not_counted"
+    },
+    {
+      "name": "status: an unbound grant disappears after reconfirmation",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "\n        && act.target === identityOf({ baseline: body.target, amendment: delta })",
+      "replace": "",
+      "witness": "run_kit: status/a_new_baseline_does_not_settle_an_unbound_grant"
+    },
+    {
+      "name": "status: a historical grant disappears before reconfirmation",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "if (later && earlier && gateChanges",
+      "replace": "if ((later || index < ledger.length) && earlier && gateChanges",
+      "witness": "run_kit: status/a_new_baseline_settles_an_exact_historical_grant"
+    },
+    {
+      "name": "status: an opaque identity confirms an earlier baseline",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "typeof body.target === 'string' && /^sha256:[0-9a-f]{64}(?![\\s\\S])/u.test(body.target)",
+      "replace": "typeof body.target === 'string'",
+      "witness": "run_kit: status/a_new_baseline_does_not_settle_malformed_history"
+    },
+    {
+      "name": "status: a malformed act confirms an earlier baseline",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "    && !isMalformed(body)\n    && body.lineage?.intent",
+      "replace": "    && body.lineage?.intent",
+      "witness": "run_kit: status/a_new_baseline_does_not_settle_malformed_history"
+    },
+    {
+      "name": "status: a ticketless act confirms an earlier baseline",
+      "model_case": "(authored amendments)",
+      "file": "status.js",
+      "find": "    && typeof body.ticket === 'string' && body.ticket.length > 0\n",
+      "replace": "",
+      "witness": "run_kit: status/a_new_baseline_does_not_settle_malformed_history"
     }
   ]
 }

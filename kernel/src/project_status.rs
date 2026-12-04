@@ -1364,8 +1364,8 @@ struct Intents {
     judged: Vec<(String, Value)>,
     /// A criterion declares what no status rule reads yet.
     unread: bool,
-    /// A provider returned authored amendments that are not judged yet.
-    unread_amendments: bool,
+    /// Authored deltas, in provider and reply order. Status judges their owner acts.
+    amendments: Vec<Value>,
 }
 
 fn intents(
@@ -1375,7 +1375,7 @@ fn intents(
     listed: &[(String, String)],
 ) -> Step<Intents> {
     let mut answers: Vec<Value> = Vec::new();
-    let mut unread_amendments = false;
+    let mut authored = Vec::new();
     let obligations = Value::Array(
         listed
             .iter()
@@ -1426,7 +1426,7 @@ fn intents(
             return stop("intent-unreadable", paths.join(", "));
         }
         answers.extend(items.iter().cloned());
-        unread_amendments |= !amendments.is_empty();
+        authored.extend(amendments.iter().cloned());
     }
     let criteria = |i: &Value| i.get("criteria").array().to_vec();
     let unread = answers.iter().flat_map(criteria).any(|c| {
@@ -1535,7 +1535,7 @@ fn intents(
     Ok(Intents {
         judged,
         unread,
-        unread_amendments,
+        amendments: authored,
     })
 }
 
@@ -1775,7 +1775,7 @@ fn ledgers(input: &Input) -> Step<Ledgers> {
 
 // Step 11. Coverage.
 
-fn coverage(intents: &[(String, Value)], floor: i64) -> Value {
+fn coverage(intents: &[(String, Value)], floor: i64, report: &Value) -> Value {
     let floor = floor.max(1);
     let children = |name: &str| -> Vec<String> {
         intents
@@ -1797,26 +1797,11 @@ fn coverage(intents: &[(String, Value)], floor: i64) -> Value {
         }
         here.to_owned()
     };
-    let own = |name: &str| -> i64 {
-        intents.iter().find(|(n, _)| n == name).map_or(0, |(_, i)| {
-            i.get("criteria")
-                .object()
-                .iter()
-                .filter(|(_, c)| !matches!(c.text("gate"), Some("soft" | "deferred")))
-                .count() as i64
-        })
-    };
-    // It and every intent below it, each once and only if defined.
-    let below = |name: &str| -> i64 {
-        let mut found: Vec<String> = Vec::new();
-        let mut todo = vec![name.to_owned()];
-        while let Some(here) = todo.pop() {
-            if !found.contains(&here) && intents.iter().any(|(n, _)| *n == here) {
-                todo.extend(children(&here));
-                found.push(here);
-            }
-        }
-        found.iter().map(|n| own(n)).sum()
+    let gates = report.get("intents");
+    let below = |name: &str| gates.opt(name).map_or(0, |intent| intent.get("gates").get("hard").number());
+    let own = |name: &str| {
+        let unique: BTreeSet<_> = children(name).into_iter().collect();
+        below(name) - unique.iter().map(|child| below(child)).sum::<i64>()
     };
     let mut each = Vec::new();
     let mut thinnest: Vec<(String, (String, i64))> = Vec::new();
@@ -1957,7 +1942,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
     ]);
     // Step 10.
     let steps = steps_of(&read.entries);
-    let judged = json::object(vec![
+    let mut fields = vec![
         ("kind", json::string("status")),
         ("name", json::string("this-project")),
         (
@@ -1972,9 +1957,13 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
         ("obligations", sorted_object(std::mem::take(&mut obligations.found))),
         ("intents", sorted_object(intents.judged.clone())),
         ("steps", steps),
-    ]);
+    ];
+    if !intents.amendments.is_empty() {
+        fields.push(("amendments", Value::Array(intents.amendments.clone())));
+    }
+    let judged = json::object(fields);
     // The report is what the status rules give for J, and nothing else.
-    let report = status::run(&judged).pop().unwrap_or(Value::Null);
+    let report = final_report(&judged)?;
     Ok(Snapshot {
         not_served,
         obligations,
@@ -1983,6 +1972,14 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
         judged,
         report,
     })
+}
+
+/// Step 10 provides a final result even when the ledger is empty.
+fn final_report(judged: &Value) -> Step<Value> {
+    match status::run(judged).pop() {
+        Some(report) => Ok(report),
+        None => stop("status-unavailable", "the judged project produced no final report"),
+    }
 }
 
 /// The steps of J (step 10): one `append` for each entry read, in order, and
@@ -2060,7 +2057,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
         report,
     } = snapshot;
     // Step 11.
-    let coverage = coverage(&intents.judged, input.min_hard_gates);
+    let coverage = coverage(&intents.judged, input.min_hard_gates, &report);
     // What could hide a failure the report does not show, in the contract's order and words.
     let doubts: Vec<&str> = [
         (!input.not_applied.is_empty(), "policy no status rule applies"),
@@ -2076,7 +2073,10 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
             intents.unread,
             "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable",
         ),
-        (intents.unread_amendments, "an authored amendment has no native status judgement"),
+        (
+            report.get("project").opt("amendments_pending").is_some_and(|n| n.number() > 0),
+            "an authored amendment has no native status judgement",
+        ),
         (read.torn, "a ledger ends in an entry cut short"),
         (read.absent, "a ledger the site names does not exist"),
     ]
@@ -3507,7 +3507,7 @@ mod run_input {
         if let Some(steps) = s.judged.opt_mut("steps") {
             *steps = steps_of(&read.entries);
         }
-        s.report = status::run(&s.judged).pop().unwrap_or(Value::Null);
+        s.report = final_report(&s.judged)?;
         s.read = read;
         Ok(s)
     }
@@ -4972,7 +4972,7 @@ mod run_input {
                 intents: Intents {
                     judged: vec![],
                     unread: false,
-                    unread_amendments: false,
+                    amendments: vec![],
                 },
                 read: Ledgers { entries: vec![], torn: false, absent: false },
                 judged: v(r#"{"kind":"status","name":"this-project","self":{"writer":"w","platform":"linux/x86_64"},"policy":{"min_hard_gates":1,"required":[],"trusted_writers":[],"floors":{},"attestors":{},"makes":[]},"obligations":{},"intents":{},"steps":[]}"#),

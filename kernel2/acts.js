@@ -34,7 +34,7 @@ const BOUND_FIELDS = ['ticket', 'kind', 'target', 'result', 'lineage'];
 const ATTESTATION_FIELDS = ['harness', 'key', 'covers', 'mac'];
 
 // The fields an act record may have at the top level.
-const RECORD_FIELDS = [...BOUND_FIELDS, 'actor', 'worker', 'brief', 'given', 'fresh_context', 'known_bad', 'attempt', 'transcript', 'attestation'];
+const RECORD_FIELDS = [...BOUND_FIELDS, 'actor', 'worker', 'brief', 'given', 'fresh_context', 'known_bad', 'attempt', 'transcript', 'attestation', 'amendment'];
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -77,6 +77,7 @@ function isMalformed(record) {
     absentOr(record.target, isString),
     absentOr(record.result, isString),
     absentOr(record.lineage, isObject),
+    absentOr(record.amendment, (delta) => record.kind === 'grant-amendment' && isObject(delta)),
   ];
   return checks.some((ok) => !ok);
 }

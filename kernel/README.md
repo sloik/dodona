@@ -68,7 +68,7 @@ The native report uses the policy hard-gate floor at each root. Every child need
 
 It holds no status rules of its own. The scenario it judged is run through `status::run`, the code of the `scenario` command, and the report is its last result. Sessions use the check's reading (`wire.rs`, `host::manifest`); ledgers are read by `ledger-read`'s code, so a ledger is exactly as strict here as there. A provider that cannot be confined to a process tree of its own is `provider-not-started`. A claimed file whose name is outside UTF-8 is `unreadable-file`. The kernel compares ledger identity by device and file number on Unix, by volume and file number on Windows, and by resolved path on other systems. On Windows the kernel compares full 128-bit file numbers with both handles open. If either handle cannot supply an identity, it compares resolved paths.
 
-Project status can explain an unknown obligation using the latest unsupported record for its exact writer, platform and key.
+Project status can explain an unknown obligation using the latest unsupported record for its exact writer, platform and key. A project with no ledger entries still has a final status report. If the scenario produces no final report, the kernel refuses with `status-unavailable` before using its coverage. The same guard applies when `run` judges the reread ledgers.
 
 ## A project's run
 
@@ -131,6 +131,8 @@ cargo test --manifest-path kernel/Cargo.toml normalization_conformance -- --igno
 
 Intent status puts self-graded amendment grants first and preserves ledger order within each group. The status kit checks grant order, the counted flag and whether the required acts verify independence.
 
-The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger.
+The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger. The reconfirmation scenarios preserve exact grants in history while judging the current baseline.
+
+Native status applies an exact owner-granted gate delta to a confirmed baseline in ledger order. The kit checks grant order, atomicity, refusals, authority and the effect on assurance.
 
 The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios).
