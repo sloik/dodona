@@ -10,6 +10,7 @@ An intent's criteria are data, kept in its front matter as one JSON line:
 
     criteria: [{"id": "1", "words": "...", "gate": "hard", "checks": ["*/design*"], "checked_by": "..."}]
 
+A varying check declares its counts in a `varying` object keyed by a pattern also listed in `checks`.
 A deferred criterion also says what is to be observed and within how many days of delivery
 (decision 0018): "condition" and "limit_days". No other criterion has them.
 
@@ -23,6 +24,8 @@ so that a person and the reader saw different things; this removes the choice.
 """
 from __future__ import annotations
 
+import fnmatch
+from collections.abc import Iterable
 import json
 import pathlib
 import re
@@ -30,6 +33,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 GATES = ("hard", "soft", "deferred")
+MAX_EXACT_INTEGER = 9_007_199_254_740_991
 # What a criterion's words and note may hold: plain text that Markdown and HTML render as itself.
 PLAIN = re.compile(r"[A-Za-z0-9 .,;:'()/+?%-]+")
 # What a pattern naming checks may hold.
@@ -119,8 +123,8 @@ def criteria_of(fields: dict) -> list[dict]:
         raise Unreadable("the criteria line must be a list with at least one criterion")
     seen = set()
     for item in items:
-        if not isinstance(item, dict) or set(item) - {"id", "words", "gate", "checks", "checked_by", "condition", "limit_days"}:
-            raise Unreadable("each criterion has only id, words, gate, checks, checked_by, condition and limit_days")
+        if not isinstance(item, dict) or set(item) - {"id", "words", "gate", "checks", "checked_by", "condition", "limit_days", "varying"}:
+            raise Unreadable("each criterion has only id, words, gate, checks, checked_by, condition, limit_days and varying")
         ident, words, gate = item.get("id"), item.get("words"), item.get("gate")
         if not (isinstance(ident, str) and ident.isascii() and ident.isdigit()) or ident in seen:
             raise Unreadable(f"criterion id {ident!r} is not a new number written in plain digits")
@@ -132,6 +136,17 @@ def criteria_of(fields: dict) -> list[dict]:
         checks = item.get("checks", [])
         if not isinstance(checks, list) or not all(isinstance(c, str) and PATTERN.fullmatch(c) for c in checks):
             raise Unreadable(f"criterion {ident}: checks must be a list of name patterns")
+        varying = item.get("varying", {})
+        if not isinstance(varying, dict) or ("varying" in item and not varying):
+            raise Unreadable(f"criterion {ident}: varying must be a nonempty object keyed by check pattern")
+        for pattern, counts in varying.items():
+            if pattern not in checks:
+                raise Unreadable(f"criterion {ident}: varying pattern {pattern!r} is not listed in checks")
+            if not isinstance(counts, dict) or counts.keys() != {"runs", "agree"}:
+                raise Unreadable(f"criterion {ident}: varying pattern {pattern!r} must give runs and agree")
+            runs, agree = counts["runs"], counts["agree"]
+            if type(runs) is not int or type(agree) is not int or not 1 <= agree <= runs <= MAX_EXACT_INTEGER:
+                raise Unreadable(f"criterion {ident}: varying pattern {pattern!r} needs whole counts with 1 <= agree <= runs <= {MAX_EXACT_INTEGER}")
         note = item.get("checked_by", "")
         if not isinstance(note, str) or (note and not plain(note)):
             raise Unreadable(f"criterion {ident}: checked_by must be plain text")
@@ -146,10 +161,33 @@ def criteria_of(fields: dict) -> list[dict]:
     return items
 
 
+def resolved_checks(item: dict, obligations: Iterable[str]) -> dict[str, dict | None]:
+    """The matched obligation names and their sample declarations, if any."""
+    patterns = item.get("checks", [])
+    matches = {name: None for name in sorted(set(obligations)) if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)}
+    for pattern, declaration in item.get("varying", {}).items():
+        selected = [name for name in matches if fnmatch.fnmatchcase(name, pattern)]
+        if not selected:
+            raise Unreadable(f"criterion {item['id']}: varying pattern {pattern!r} matches no obligation")
+        for name in selected:
+            if matches[name] is not None and matches[name] != declaration:
+                raise Unreadable(f"criterion {item['id']}: overlapping varying patterns disagree on {name!r}")
+            matches[name] = declaration
+    return matches
+
+
 def shown_checks(item: dict) -> str:
     """The Checked by cell: exactly the patterns that are read, then the note, which is only a note."""
     patterns = item.get("checks", [])
-    cell = ("checks named " + ", ".join(f"`{p}`" for p in patterns)) if patterns else "nothing a kernel reads yet"
+    varying = item.get("varying", {})
+    shown = []
+    for pattern in patterns:
+        label = f"`{pattern}`"
+        if pattern in varying:
+            counts = varying[pattern]
+            label += f" ({counts['runs']} runs, {counts['agree']} must agree)"
+        shown.append(label)
+    cell = "checks named " + ", ".join(shown) if shown else "nothing a kernel reads yet"
     return cell + (f". {item['checked_by']}" if item.get("checked_by") else "")
 
 

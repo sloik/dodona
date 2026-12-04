@@ -4,20 +4,20 @@ It speaks the provider protocol on standard input and output. Asked for the inte
 files it is given, it reads each with intents_md.py, which refuses a file that could be read more
 than one way, and answers each intent with its whole text, its owner and worker, its children and
 its touched paths and criteria. Each criterion names the obligations that check it: the obligations the request
-lists whose names its `checks` patterns match. So the kernel matches no patterns.
+lists whose names its `checks` patterns match. A selected pattern's authored sample counts are
+attached to every matching link. The kernel matches no patterns.
 
     python providers/intents/provider.py
 """
 from __future__ import annotations
 
-import fnmatch
 import json
 import pathlib
 import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from intents_md import Unreadable, read as read_intent  # noqa: E402
+from intents_md import Unreadable, read as read_intent, resolved_checks  # noqa: E402
 
 NAME, VERSION, PROTOCOL = "dodona.intent.markdown", "0.1.0", "0.2"
 
@@ -42,6 +42,7 @@ def index(body: dict) -> dict:
             continue
         try:
             fields, items, text = read_intent(pathlib.Path(path))
+            resolved = [resolved_checks(item, (name for _, name in obligations)) for item in items]
         except Unreadable as err:
             rejected.append({"path": path, "code": "read-more-than-one-way", "detail": str(err)})
             continue
@@ -50,10 +51,15 @@ def index(body: dict) -> dict:
             rejected.append({"path": path, "code": "no-id", "detail": "the front matter gives no id"})
             continue
         criteria = []
-        for item in items:
-            links = sorted({(b, n) for pattern in item.get("checks", []) for b, n in obligations if fnmatch.fnmatchcase(n, pattern)})
-            criterion = {"id": item["id"], "statement": item["words"], "gate": item["gate"],
-                         "links": [{"binding": b, "obligation": n} for b, n in links]}
+        for item, matches in zip(items, resolved, strict=True):
+            links = []
+            for binding, name in obligations:
+                if name in matches:
+                    link = {"binding": binding, "obligation": name}
+                    if matches[name] is not None:
+                        link["varying"] = matches[name]
+                    links.append(link)
+            criterion = {"id": item["id"], "statement": item["words"], "gate": item["gate"], "links": links}
             if item["gate"] == "deferred":  # the reader requires both on a deferred criterion
                 criterion["condition"], criterion["limit_days"] = item["condition"], item["limit_days"]
             criteria.append(criterion)

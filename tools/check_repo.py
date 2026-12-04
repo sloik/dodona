@@ -718,7 +718,7 @@ def gap_an_intent_reads_one_way_only() -> None:
         for name in (sample.name, sample.name[:5] + "twin.md"):
             (pathlib.Path(tmp) / name).write_text(sample.read_text(encoding="utf-8"), encoding="utf-8")
         try:
-            status.read_intents([], pathlib.Path(tmp))
+            status.read_intents(None, pathlib.Path(tmp))
             problems.append("tools/status.py reports a status when two intent files have one id")
         except SystemExit:
             pass
@@ -3543,6 +3543,12 @@ def gap_lock_platform_pins_are_unique() -> None:
     problems.extend(check_examples.check_lock_platform_fixtures())
 
 
+def gap_markdown_varying_checks_are_exercised() -> None:
+    """The author, provider and confirmation reader must agree about required samples."""
+    import check_intents_provider
+    problems.extend(check_intents_provider.check_varying_markdown())
+
+
 def gap_project_intent_criteria_have_a_schema() -> None:
     """The shape of the criteria in a project file differs from the provider's wire format."""
     if not (ROOT / "protocol/project-intent-criteria.schema.json").is_file():
@@ -3665,7 +3671,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
-              gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable]
+              gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable]
 
 
 class ToolPinTests(unittest.TestCase):
