@@ -8,7 +8,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [pins.json](pins.json) | The digest the executor must measure for each of those files before a result from it is accepted, and where each digest came from |
 | [batch_driver.py](batch_driver.py) | Runs the cases of one job one after another inside the executor, writing each case's output and exit status. It refuses to run outside a job of the queue |
 | [kernel_executor.py](kernel_executor.py) | Sends batches from the kernel's `run` command to the site's executor and returns reports from their recorded outcomes |
-| [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests from that policy |
+| [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. |
 | [model_results.py](model_results.py) | Checks the independently read ledger, the complete expected model inventory and the raw outcome of every newly run case |
 | [test_kernel_executor.py](test_kernel_executor.py) | Exercises the batch executor against a fake queue. The fixture hashes the exact input bytes it writes on each platform |
 | [local-executor.json](local-executor.json) | The Node program and version floor for this site's test executor |

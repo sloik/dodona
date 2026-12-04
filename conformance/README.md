@@ -151,6 +151,8 @@ These scenarios exercise preassigned slots. A project run still needs to record 
 
 ### Collisions scenarios
 
+When a project configures a definition binding, native status and run read its complete index. A touch reference matches a local definition name, an exact source path or a directory prefix at a path boundary. The response names each collision by binding and definition with its distinct claiming intents, and lists unresolved intent references. The project fixture exercises separate bindings with an identical local name. The run fixture checks the same report after a ledger update.
+
 A `collisions` scenario gives `index`, a complete map from reference names to the definitions they denote, and `intents`, a map from intent names to the references they claim. A reference can denote several definitions. Count distinct intents for each definition. The command refuses a missing reference or malformed map before giving any results.
 
 A `publish` step shows the complete list of definitions claimed by multiple intents in canonical order. A `start` step allows work when the list is empty or publication has already happened. An attempted start before publication leaves work stopped if the list is nonempty. Each step reports `published`, `collisions` and `working`. The collision list is empty until publication. A step after work starts leaves the report as it stands.
@@ -520,7 +522,7 @@ Hosted shard receipts keep each defect name and its complete witness names in
 JSON records followed by the shard completion footer. Each aggregate reads
 one receipt from each expected artifact in the runner's temporary directory.
 
-The varying scenarios count preassigned samples. Live project gates still need durable sample assignments and proven result provenance. The collision scenarios supply a complete definition index and exercise reporting before work starts. Building that index for a live native project and applying the report to work admission remain open.
+The varying scenarios count preassigned samples. Live project gates still need durable sample assignments and proven result provenance. Native project status and run read the configured definition index and retain the same collision report. Applying the report to work admission remains open.
 
 ## Rules for the kit
 

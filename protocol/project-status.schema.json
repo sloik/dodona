@@ -56,6 +56,39 @@
         "not_checkable": { "$ref": "#/$defs/names" },
         "policy_not_applied": { "$ref": "#/$defs/names" },
         "project_doubts": { "$ref": "#/$defs/names" },
+        "touch_collisions": {
+          "type": "object",
+          "description": "Definitions claimed by different intents, and touch references unresolved by the complete configured index.",
+          "required": ["collisions", "unresolved"],
+          "additionalProperties": false,
+          "properties": {
+            "collisions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["binding", "definition", "intents"],
+                "additionalProperties": false,
+                "properties": {
+                  "binding": { "type": "string", "minLength": 1 },
+                  "definition": { "type": "string", "minLength": 1 },
+                  "intents": { "$ref": "#/$defs/names", "minItems": 2, "uniqueItems": true }
+                }
+              }
+            },
+            "unresolved": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["intent", "reference"],
+                "additionalProperties": false,
+                "properties": {
+                  "intent": { "type": "string", "minLength": 1 },
+                  "reference": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        },
         "project_status": {
           "$ref": "#/$defs/project_verdict",
           "description": "The verdict the command states after accounting for doubts about the judged report."

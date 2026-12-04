@@ -113,6 +113,8 @@ A defect with a `witness` names the exact judge and case that must reject the pl
 
 The collision scenarios resolve shared definitions from a supplied complete index and hold work until collisions have been published. [Collision scenarios](../conformance/README.md#collisions-scenarios).
 
+Native project status and run report binding-scoped collisions and unresolved touch references when a definition index is configured. [Native project cases](../conformance/README.md).
+
 Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs. The persistent executor judge also plants acceptance of an extra field on a finished reply.
 
 ## Unicode tables

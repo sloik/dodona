@@ -87,6 +87,8 @@ def request(policy: dict, *, run: bool) -> dict:
             "providers": {
                 "dodona.tla": {"command": [sys.executable, "providers/tlc/provider.py"],
                                "code": ["providers/tlc/provider.py", "providers/tlc/judge.py"]},
+                "dodona.tla.file-index": {"command": [sys.executable, "providers/tlc/definition_index.py"],
+                                          "code": ["providers/tlc/definition_index.py", "providers/tlc/provider.py", "providers/tlc/judge.py"]},
                 "dodona.intent.markdown": {"command": [sys.executable, "providers/intents/provider.py"],
                                            "code": ["providers/intents/provider.py", "providers/intents/intents_md.py"]},
             },

@@ -59,8 +59,12 @@ def same(a, b) -> bool:
 
 REFERENCE_FIELDS = {"judged": dict, "coverage": dict, "ledger": dict, "not_served": list, "not_checkable": list,
                     "policy_not_applied": list, "policy_source": str, "project_doubts": list}
-COMPARED = tuple(REFERENCE_FIELDS)
-OUT_KEYS = set(COMPARED) | {"report", "project_status"}
+COMPARED = (*REFERENCE_FIELDS, "touch_collisions")
+OUT_KEYS = set(REFERENCE_FIELDS) | {"report", "project_status"}
+
+
+def output_keys(value: dict) -> set[str]:
+    return OUT_KEYS | (value.keys() & {"touch_collisions"})
 
 
 def ledger_bytes(entries: list[dict]) -> bytes:
@@ -275,7 +279,10 @@ def reference_status(case: dict, site: dict, preimages: dict) -> tuple[dict, dic
         if not refusal(ref):
             raise Unfinished("the reference gave a malformed refusal")
         return ref, asked
-    if set(ref) != set(COMPARED) or any(not isinstance(ref[key], kind) for key, kind in REFERENCE_FIELDS.items()):
+    keys = output_keys(ref) - {"report", "project_status"}
+    if set(ref) != keys or not isinstance(ref.get("touch_collisions", {}), dict) or any(
+        not isinstance(ref[key], kind) for key, kind in REFERENCE_FIELDS.items()
+    ):
         raise Unfinished("the reference gave no complete status premise")
     view = ref["judged"]
     if not (view.get("kind") == "status" and view.get("name") == "this-project"
@@ -328,9 +335,9 @@ def expected_differences(out: dict, report: dict, headline: str, expect: dict) -
         problems.append(f"project: expected {status['project']}, got {report['project']}")
     if "project_status" in expect and headline != expect["project_status"]:
         problems.append(f"project_status: expected {expect['project_status']}, got {headline}")
-    for field in ("not_served", "not_checkable", "ledger", "policy_not_applied", "project_doubts"):
-        if field in expect and not same(out[field], expect[field]):
-            problems.append(f"{field}: expected {expect[field]}, got {out[field]}")
+    for field in ("not_served", "not_checkable", "ledger", "policy_not_applied", "project_doubts", "touch_collisions"):
+        if field in expect and not same(out.get(field), expect[field]):
+            problems.append(f"{field}: expected {expect[field]}, got {out.get(field)}")
     for name, want in expect.get("coverage", {}).items():
         if not same(out["coverage"]["intents"].get(name), want):
             problems.append(f"coverage {name}: expected {want}")
@@ -384,10 +391,11 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
         raise Unfinished("the reference and independent scenario disagree with the fixture: " + "; ".join(wrong_premises))
     if "refused" in got:
         return problems + [f"refused {got['refused']} ({got.get('detail')}), expected a report"]
-    if set(got) != OUT_KEYS:
-        problems.append(f"the answer holds {sorted(set(got) ^ OUT_KEYS)} where it should not or does not")
+    keys = output_keys(ref)
+    if set(got) != keys:
+        problems.append(f"the answer holds {sorted(set(got) ^ keys)} where it should not or does not")
     for field in COMPARED:
-        if not same(got.get(field), ref[field]):
+        if not same(got.get(field), ref.get(field)):
             problems.append(f"{field} differs from the reference")
     if not same(asked, ref_asked):
         problems.append("the requests sent to the providers differ from the reference's")

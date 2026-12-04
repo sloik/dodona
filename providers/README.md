@@ -4,6 +4,7 @@ Reference providers are examples of the [protocol](../protocol/README.md); none 
 
 | Provider | Name in its manifest | Capabilities | What it reads |
 |---|---|---|---|
+| [tlc/definition_index.py](tlc/definition_index.py) | `dodona.tla.file-index` | `definition.index` | The kernel’s file references for the model definition binding, at file granularity |
 | [tlc/](tlc/) | `dodona.tla` | `obligation.enumerate`, `obligation.check` | Each model folder's `expected.json`, and what the model checker printed |
 | [intents/](intents/) | `dodona.intent.markdown` | `intent.index` | `intents/*.md`, refusing a file that could be read more than one way |
 | [node-test/](node-test/provider.py) | `dodona.node-test` | `obligation.enumerate`, `obligation.check` | One top-level test with a literal name per bound test file and its stock Node TAP result |

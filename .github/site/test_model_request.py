@@ -63,7 +63,13 @@ class ModelRequest(unittest.TestCase):
         self.assertIn(self.commit, status["policy_source"])
         self.assertIn(policy["identity"], status["policy_source"])
         self.assertEqual(run["batch_wait_floor_ms"], 3_660_000)
-        self.assertEqual(set(status["site"]["providers"]), {"dodona.tla", "dodona.intent.markdown"})
+        providers = status["site"]["providers"]
+        self.assertEqual(set(providers), {"dodona.tla", "dodona.tla.file-index", "dodona.intent.markdown"})
+        self.assertEqual(providers["dodona.tla"]["code"], ["providers/tlc/provider.py", "providers/tlc/judge.py"])
+        index = providers["dodona.tla.file-index"]
+        self.assertEqual(index["command"][1:], ["providers/tlc/definition_index.py"])
+        self.assertEqual(index["code"],
+                         ["providers/tlc/definition_index.py", "providers/tlc/provider.py", "providers/tlc/judge.py"])
 
     def test_dump_plan_never_schedules_obligations_and_checks_the_kept_dump(self):
         current = {}

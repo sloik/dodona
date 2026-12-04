@@ -23,7 +23,7 @@ import canonical  # noqa: E402
 import host  # noqa: E402
 import ledger  # noqa: E402
 
-SERVED = ("obligation.enumerate", "intent.index")
+SERVED = ("definition.index", "obligation.enumerate", "intent.index")
 ENUMERATED: dict = {}  # step 5: each obligation's binding, as enumerated, and the files of F, for a run command
 TRANSCRIPT: list = []  # every message sent to and read from a provider, in order, for a run command that keeps one
 KEEP_OPEN: dict | None = None  # a run command sets this: step 5's sessions of bindings that check are kept open
@@ -250,6 +250,59 @@ def obligation_shape(item) -> bool:
         and isinstance(item.get("config"), dict) and "inputs" in item and isinstance(item.get("defect_of", ""), str)
 
 
+def definitions_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict) -> list[dict] | None:
+    """Read complete definition bindings. Identity is scoped by the binding and the name."""
+    selected = sorted((b for b in bindings if "definition.index" in b["capabilities"]), key=lambda b: sort_key(b["name"]))
+    if not selected:
+        return None
+    indexed = []
+    for binding in selected:
+        name = binding["name"]
+        files = claims[name]
+        sess = session(root, site, binding)
+        try:
+            body = ask(sess, "definition.index", {"binding": name, "files": files})
+        finally:
+            sess.close()
+        definitions, rejected = body.get("definitions"), body.get("rejected")
+        if not isinstance(definitions, list) or not isinstance(rejected, list) or not all(
+            isinstance(d, dict) and isinstance(d.get("name"), str) and d["name"]
+            and isinstance(d.get("identity"), str) and re.fullmatch(r"sha256:[0-9a-f]{64}", d["identity"])
+            and d.get("granularity") in ("file", "module", "definition") and strings(d.get("depends_on"))
+            and strings(d.get("files")) and d["files"] for d in definitions
+        ) or not all(isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"] for item in rejected):
+            raise Stop("bad-answer", f"binding {name}: malformed definition index")
+        names = {d["name"] for d in definitions}
+        claimed_files = {file["path"] for file in files}
+        materialised = {file for d in definitions for file in d["files"]}
+        if len(names) != len(definitions) or not materialised <= claimed_files:
+            raise Stop("bad-answer", f"binding {name}: duplicate definition or unclaimed file")
+        if rejected or materialised != claimed_files:
+            raise Stop("definition-index-incomplete", f"binding {name}: some claimed files have no complete definition index")
+        indexed.extend({"binding": name, "definition": d["name"], "files": d["files"]} for d in definitions)
+    return sorted(indexed, key=lambda d: (sort_key(d["binding"]), sort_key(d["definition"])))
+
+
+def touch_report(definitions: list[dict], touches: dict) -> dict:
+    declarations = {(name, reference) for name, refs in touches.items() for reference in refs}
+    unresolved = set(declarations)
+    collisions = []
+    for definition in definitions:
+        claimants = set()
+        for intent, reference in declarations:
+            prefix = reference if reference.endswith("/") else reference + "/"
+            if reference == definition["definition"] or any(
+                    file == reference or file.startswith(prefix) for file in definition["files"]):
+                claimants.add(intent)
+                unresolved.discard((intent, reference))
+        if len(claimants) > 1:
+            collisions.append({"binding": definition["binding"], "definition": definition["definition"],
+                               "intents": canonical_sorted(claimants)})
+    return {"collisions": collisions,
+            "unresolved": [{"intent": name, "reference": ref}
+                           for name, ref in sorted(unresolved, key=lambda pair: tuple(map(sort_key, pair)))]}
+
+
 def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict) -> tuple[dict, list, list]:
     found, listed, unchecked = {}, [], []
     for binding in sorted((b for b in bindings if "obligation.enumerate" in b["capabilities"]), key=lambda b: sort_key(b["name"])):
@@ -318,7 +371,8 @@ def intent_shape(it) -> bool:
             for c in it["criteria"])
 
 
-def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: list, claims: dict) -> tuple[dict, bool, list]:
+def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: list, claims: dict,
+               *, require_touches: bool) -> tuple[dict, dict, bool, list]:
     answers = []
     authored = []
     for binding in sorted((b for b in bindings if "intent.index" in b["capabilities"]), key=lambda b: sort_key(b["name"])):
@@ -331,7 +385,8 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
         amendments = body.get("amendments", [])
         if not isinstance(items, list) or not isinstance(rejected, list) or not isinstance(amendments, list) \
                 or not all(isinstance(r, dict) and isinstance(r.get("path"), str) and r["path"] != "" for r in rejected) \
-                or not all(intent_shape(it) for it in items):
+                or not all(intent_shape(it) and (not require_touches or "touches" in it)
+                           and strings(it.get("touches", [])) and all(it.get("touches", [])) for it in items):
             raise Stop("bad-answer", f"binding {binding['name']}: the answer does not have the shape the contract gives")
         if rejected:
             raise Stop("intent-unreadable", ", ".join(r["path"] for r in rejected))
@@ -371,7 +426,8 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
             if here in seen:
                 raise Stop("intent-cycle", name)
             seen.add(here)
-    return intents, unread_criteria, authored
+    touches = {intent["name"]: intent.get("touches", []) for intent in answers}
+    return intents, touches, unread_criteria, authored
 
 
 # Step 8. Ledgers.
@@ -604,8 +660,10 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
                     if f["path"] in owners:
                         raise Stop("overlapping-bindings", f"{f['path']} is claimed by {owners[f['path']]} and {b['name']} for {capability}")
                     owners[f["path"]] = b["name"]
+    definitions = definitions_of(root, site, bindings, claims)
     obligations, listed, unchecked = obligations_of(root, site, bindings, claims)
-    intents, unread_criteria, authored = intents_of(root, site, bindings, listed, claims)
+    intents, touches, unread_criteria, authored = intents_of(
+        root, site, bindings, listed, claims, require_touches=definitions is not None)
     entries, ledger_note, absent = entries_of(root, asked)
     policy = policy_of(asked["policy"])
     judged = {"kind": "status", "name": "this-project",
@@ -620,6 +678,8 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries))
     if include_ledger_doubts:
         out["project_doubts"].extend(ledger_doubts(ledger_note, absent))
+    if definitions is not None:
+        out["touch_collisions"] = touch_report(definitions, touches)
     return out
 
 

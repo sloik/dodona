@@ -230,6 +230,8 @@ A language provider names each definition, gives its identity, lists what it dep
 {"type":"result","id":"1","capability":"definition.index","body":{"definitions":[{"name":"area.sheet#rate","identity":"sha256:45e84635bc4803c5cc5d456c798a13d37a7fd184f76b012b01c01676d5ce46c0","depends_on":[],"granularity":"definition","files":["src/area.sheet"]},{"name":"area.sheet#total","identity":"sha256:d92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23","depends_on":["area.sheet#rate"],"granularity":"definition","files":["src/area.sheet"]}],"rejected":[{"path":"src/broken.sheet","code":"parse-error","detail":"line 3: unexpected end of formula"}]}}
 ```
 
+For a file-level index, give one definition per claimed file. Use the file path as its name, copy the supplied content identity, and put the same path in its `files` list. The model file index demonstrates this fallback with no semantic dependencies. [File index provider](../providers/tlc/definition_index.py).
+
 ## Example: decision.index
 
 A decision provider maps its own status words onto `proposed`, `accepted`, `superseded` and `rejected`. `governs` names definitions, with the identity each had when the decision was written. When that identity changes, the kernel flags the decision for review.

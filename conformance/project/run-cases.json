@@ -17,6 +17,381 @@
   "deadline_ms": 20000
  },
  "cases": [
+    {
+      "files": {
+        "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"definitions\"\ncapabilities = [\"definition.index\"]\nprovider = \"t.definitions\"\nmatch = [\"src/*.txt\"]\n\n[[binding]]\nname = \"other\"\ncapabilities = [\"definition.index\"]\nprovider = \"t.other\"\nmatch = [\"lib/*.txt\"]\n",
+        "m/a.txt": "a\n",
+        "m/b.txt": "b\n",
+        "m/c.txt": "c\n",
+        "intents/1.md": "one\n",
+        "code/check.py": "print(1)\n",
+        "code/intents.py": "print(2)\n",
+        "src/decl.txt": "declaration\n",
+        "src/impl.txt": "implementation\n",
+        "src/test.txt": "test\n",
+        "lib/api.txt": "another API\n",
+        "intents/2.md": "two\n",
+        "intents/3.md": "three\n",
+        "code/defs.py": "print(3)\n",
+        "code/other.py": "print(4)\n"
+      },
+      "providers": {
+        "t.check": {
+          "code": [
+            "code/check.py"
+          ],
+          "answers": {
+            "manifest": {
+              "protocol": "0.2",
+              "name": "t.check",
+              "version": "1.0.0",
+              "capabilities": [
+                {
+                  "capability": "obligation.enumerate",
+                  "determinism": "deterministic"
+                },
+                {
+                  "capability": "obligation.check",
+                  "determinism": "deterministic",
+                  "strength": {
+                    "class": "c",
+                    "rank": "bounded"
+                  }
+                }
+              ],
+              "tools": [
+                {
+                  "name": "checker",
+                  "constraint": "=1"
+                }
+              ],
+              "trusted_base": []
+            },
+            "obligation.enumerate": {
+              "obligations": [
+                {
+                  "name": "o1",
+                  "kind": "check",
+                  "specified_by": [
+                    "m/a.txt"
+                  ],
+                  "targets": [
+                    "m/b.txt"
+                  ],
+                  "expect": "holds",
+                  "config": {
+                    "n": 1
+                  },
+                  "inputs": [
+                    "m/a.txt",
+                    "m/b.txt"
+                  ]
+                },
+                {
+                  "name": "o2",
+                  "kind": "check",
+                  "specified_by": [
+                    "m/a.txt"
+                  ],
+                  "targets": [
+                    "m/c.txt"
+                  ],
+                  "expect": "holds",
+                  "config": {
+                    "n": 2
+                  },
+                  "inputs": [
+                    "m/a.txt",
+                    "m/c.txt"
+                  ]
+                }
+              ],
+              "rejected": []
+            },
+            "checks": {}
+          }
+        },
+        "t.intents": {
+          "code": [
+            "code/intents.py"
+          ],
+          "answers": {
+            "manifest": {
+              "protocol": "0.2",
+              "name": "t.intents",
+              "version": "1.0.0",
+              "capabilities": [
+                {
+                  "capability": "intent.index",
+                  "determinism": "deterministic"
+                }
+              ],
+              "tools": [],
+              "trusted_base": []
+            },
+            "intent.index": {
+              "intents": [
+                {
+                  "name": "i1",
+                  "file": "intents/1.md",
+                  "statement": "s",
+                  "text": "the intent as written",
+                  "owner": {
+                    "id": "owner"
+                  },
+                  "worker": {
+                    "id": "worker"
+                  },
+                  "criteria": [
+                    {
+                      "id": "1",
+                      "statement": "c",
+                      "gate": "hard",
+                      "links": [
+                        {
+                          "binding": "checks",
+                          "obligation": "o1"
+                        },
+                        {
+                          "binding": "checks",
+                          "obligation": "o2"
+                        }
+                      ]
+                    }
+                  ],
+                  "children": [],
+                  "touches": [
+                    "src/decl.txt",
+                    "src/impl.txt",
+                    "missing/"
+                  ]
+                },
+                {
+                  "name": "i2",
+                  "file": "intents/2.md",
+                  "statement": "s",
+                  "text": "the intent as written",
+                  "owner": {
+                    "id": "owner"
+                  },
+                  "worker": {
+                    "id": "worker"
+                  },
+                  "criteria": [
+                    {
+                      "id": "1",
+                      "statement": "c",
+                      "gate": "hard",
+                      "links": [
+                        {
+                          "binding": "checks",
+                          "obligation": "o1"
+                        },
+                        {
+                          "binding": "checks",
+                          "obligation": "o2"
+                        }
+                      ]
+                    }
+                  ],
+                  "children": [],
+                  "touches": [
+                    "src/"
+                  ]
+                },
+                {
+                  "name": "i3",
+                  "file": "intents/3.md",
+                  "statement": "s",
+                  "text": "the intent as written",
+                  "owner": {
+                    "id": "owner"
+                  },
+                  "worker": {
+                    "id": "worker"
+                  },
+                  "criteria": [
+                    {
+                      "id": "1",
+                      "statement": "c",
+                      "gate": "hard",
+                      "links": [
+                        {
+                          "binding": "checks",
+                          "obligation": "o1"
+                        },
+                        {
+                          "binding": "checks",
+                          "obligation": "o2"
+                        }
+                      ]
+                    }
+                  ],
+                  "children": [],
+                  "touches": [
+                    "lib/api.txt"
+                  ]
+                }
+              ],
+              "amendments": [],
+              "rejected": []
+            }
+          }
+        },
+        "t.definitions": {
+          "code": [
+            "code/defs.py"
+          ],
+          "answers": {
+            "manifest": {
+              "protocol": "0.2",
+              "name": "t.definitions",
+              "version": "1",
+              "tools": [],
+              "trusted_base": [],
+              "capabilities": [
+                {
+                  "capability": "definition.index",
+                  "determinism": "deterministic"
+                }
+              ]
+            },
+            "definition.index": {
+              "definitions": [
+                {
+                  "name": "api",
+                  "files": [
+                    "src/decl.txt",
+                    "src/impl.txt"
+                  ],
+                  "depends_on": [],
+                  "granularity": "definition",
+                  "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                },
+                {
+                  "name": "tests",
+                  "files": [
+                    "src/test.txt"
+                  ],
+                  "depends_on": [],
+                  "granularity": "definition",
+                  "identity": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              ],
+              "rejected": []
+            }
+          }
+        },
+        "t.other": {
+          "code": [
+            "code/other.py"
+          ],
+          "answers": {
+            "manifest": {
+              "protocol": "0.2",
+              "name": "t.other",
+              "version": "1",
+              "tools": [],
+              "trusted_base": [],
+              "capabilities": [
+                {
+                  "capability": "definition.index",
+                  "determinism": "deterministic"
+                }
+              ]
+            },
+            "definition.index": {
+              "definitions": [
+                {
+                  "name": "api",
+                  "files": [
+                    "lib/api.txt"
+                  ],
+                  "depends_on": [],
+                  "granularity": "definition",
+                  "identity": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              ],
+              "rejected": []
+            }
+          }
+        }
+      },
+      "policy": {
+        "required": [
+          "i1"
+        ],
+        "min_hard_gates": 1,
+        "floors": {
+          "grant-amendment": "apart",
+          "change-policy": "apart",
+          "close-deferred": "helper"
+        },
+        "not_applied": []
+      },
+      "ledgers": [
+        {
+          "path": "l/run.ledger",
+          "absent": true
+        }
+      ],
+      "owner_ledger": null,
+      "name": "native run preserves the definition collision report",
+      "why": "After the checks run and the ledger is reread, the same configured definitions and unresolved declarations are reported.",
+      "expect": {
+        "batches": 1,
+        "recorded": {
+          "o1": "passed",
+          "o2": "passed"
+        },
+        "counts": {
+          "obligations": 2,
+          "not_checkable": 0,
+          "reused": 0,
+          "checked": 2,
+          "passed": 2
+        },
+        "status": {
+          "obligations": {
+            "o1": "passed",
+            "o2": "passed"
+          }
+        },
+        "policy": {
+          "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "reference": "differs"
+        },
+        "touch_collisions": {
+          "collisions": [
+            {
+              "binding": "definitions",
+              "definition": "api",
+              "intents": [
+                "i1",
+                "i2"
+              ]
+            }
+          ],
+          "unresolved": [
+            {
+              "intent": "i1",
+              "reference": "missing/"
+            }
+          ]
+        }
+      },
+      "input_edit": [
+        [
+          [
+            "policy_reference"
+          ],
+          {
+            "identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "reference": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      ]
+    },
   {
    "files": {
     "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n",
