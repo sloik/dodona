@@ -37207,10 +37207,11 @@
     ]
    },
    "name": "a deferred limit no status rule reads keeps the project from passing",
-   "why": "A criterion declaring a deferred gate's limit, which no status rule reads yet, leaves the project unknown.",
+   "why": "The provider's condition and limit reach the confirmed baseline. The ordinary pass delivers the intent while the observation stays open.",
    "expect": {
     "status": {
-     "project": "passed"
+     "project": "passed",
+     "intents": { "i1": "delivered" }
     },
     "project_status": "unknown",
     "project_doubts": [
@@ -37401,10 +37402,11 @@
     ]
    },
    "name": "a deferred limit given as null still keeps the project from passing",
-   "why": "A criterion that has limit_days, even null, declares what no status rule reads yet: a null is given, not absent.",
+   "why": "An explicit null limit remains in the baseline and keeps the observation unresolved.",
    "expect": {
     "status": {
-     "project": "passed"
+     "project": "passed",
+     "intents": { "i1": "delivered" }
     },
     "project_status": "unknown",
     "project_doubts": [

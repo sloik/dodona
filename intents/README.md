@@ -21,6 +21,8 @@ The project commands obtain intents from the Markdown provider. The provider sha
 
 Add `"varying": {"quality/*": {"runs": 5, "agree": 4}}` to a criterion to require five runs, of which four must agree, for every obligation matched by `quality/*`. List the same pattern in `checks`. Each varying pattern must match an obligation, and overlapping varying patterns must agree on both counts for every shared obligation. The criteria table shows the counts. Owner confirmation includes the matched obligation, its binding and the counts in the baseline.
 
+The condition and limit of a dated observation enter the baseline the owner confirms. A result from a linked check leaves the dated observation open.
+
 An attached child can be fulfilled with one hard gate in its subtree. Promoting it makes it a root, with the full policy floor. The status report names the root and shows the count against that floor. The child's own confirmation and check identities still match if only the parent link changed. [Tree floor decision](../decisions/0030-the-hard-gate-floor-is-counted-over-the-tree.md).
 
 The project intent schema describes the decoded front matter and refers to the criterion schema for the JSON list. Write touched paths as indented items under `touches:`. The reader uses the same list for the provider output and refuses an inline value or list items under any other field. The Markdown reader also checks plain text, number spelling, repeated keys, unique criterion IDs and agreement with the displayed table. The provider's `intent.index` result uses a separate wire schema. [Project intent schema](../protocol/project-intent.schema.json), [Criterion schema](../protocol/project-intent-criteria.schema.json), [Protocol messages](../protocol/messages.schema.json).

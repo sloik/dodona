@@ -2741,6 +2741,22 @@
       "find": "i128::from(agree) * 100 < i128::from(runs) * i128::from(percent)",
       "replace": "(agree as f64) * 100.0 < (runs as f64) * (percent as f64)",
       "witness": "status/a_large_agreement_ratio_does_not_round_up"
+    },
+    {
+      "name": "status: a baseline leaves out the deferred timing fields",
+      "witness": "status/a_current_deferred_schedule_stays_open_after_ordinary_evidence",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": ".filter_map(|key| criterion.opt(key).map(|value| (key, value.clone())))",
+      "replace": ".filter_map(|key| criterion.opt(key).filter(|_| false).map(|value| (key, value.clone())))"
+    },
+    {
+      "name": "status: an ordinary check closes a dated deferred observation",
+      "witness": "status/a_current_deferred_schedule_stays_open_after_ordinary_evidence",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "                    if scheduled {\n                        return (\"unknown\", 0);\n                    }",
+      "replace": "                    if scheduled && o.str().is_empty() {\n                        return (\"unknown\", 0);\n                    }"
     }
   ]
 }

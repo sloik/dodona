@@ -72,6 +72,8 @@ A **run description** (see [messages.schema.json](messages.schema.json)) names: 
 | [project-status.schema.json](project-status.schema.json) | The implemented native project status output and refusal, with the judged scenario, per-link progress and unresolved varying samples, optional binding-scoped touch reports, coverage and stated project verdict |
 | [status.schema.json](status.schema.json) | The draft agent-facing status report, with its error object and codes. A passed project report identifies the policy it was judged against |
 
+The implemented project status report exposes `deferred_unresolved` when a dated observation remains open.
+
 A status can show `weakest_link: null` when its evidence level is `none` and no link is known. A recorded separation act names its fact source. When the report uses the default `self` level and has no act to name, the source can be `null`.
 
 Two documents sit beside the schemas: the [configuration reference](../docs/configuration.md) for `dodona.toml`, and [writing a provider](../docs/writing-a-provider.md), a walkthrough with a worked session whose every JSON line validates against these schemas.

@@ -3286,6 +3286,32 @@ def gap_recoverable_ledger_writer_is_exercised() -> None:
             problems.append(f"checks.yml: the {language} mutation shards must use the recoverable writer")
 
 
+def gap_dated_deferred_baselines_are_exercised() -> None:
+    """A dated observation must bind the agreed schedule and stay open without observation evidence."""
+    root = ROOT / "conformance/kernel/status"
+    probes = {
+        "a_current_deferred_schedule_stays_open_after_ordinary_evidence": "delivered",
+        "a_direct_edit_to_the_deferred_limit_voids_confirmation": "draft",
+    }
+    for name, verdict in probes.items():
+        path = root / (name + ".json")
+        if not path.is_file():
+            problems.append(f"missing dated deferred scenario: {name}")
+            continue
+        result = json.loads(path.read_text(encoding="utf-8"))["steps"][-1]["expect"]
+        if result["intents"]["i1"]["status"] != verdict or result["project"].get("deferred_unresolved") is not True:
+            problems.append(f"dated deferred scenario no longer judges its open schedule: {name}")
+    plants = {
+        "status: a baseline leaves out the deferred timing fields",
+        "status: an ordinary check closes a dated deferred observation",
+    }
+    for kernel in ("kernel", "kernel2"):
+        cases = json.loads((ROOT / kernel / "defects.json").read_text(encoding="utf-8"))["defects"]
+        missing = sorted(plants - {case["name"] for case in cases})
+        if missing:
+            problems.append(f"{kernel}: missing dated deferred plants: {', '.join(missing)}")
+
+
 def gap_sampling_policy_floors_are_exercised() -> None:
     """Compare exact agreement and keep policy-blocked samples out of dispatch."""
     required = {
@@ -3646,7 +3672,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
-               gap_sampling_policy_floors_are_exercised,
+               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,

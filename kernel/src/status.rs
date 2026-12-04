@@ -18,6 +18,8 @@ fn sorted(v: &Value) -> Value {
     a.sort_by(|x, y| json::key_order(x.str(), y.str()));
     Value::Array(a)
 }
+const SCHEDULE_FIELDS: [&str; 2] = ["condition", "limit_days"];
+
 fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
     let mut fields = vec![
         ("words", json::string(text(criterion, "words").unwrap_or(""))),
@@ -27,6 +29,7 @@ fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
     if let Some(varying) = criterion.opt("varying") {
         fields.push(("varying", varying.clone()));
     }
+    fields.extend(SCHEDULE_FIELDS.into_iter().filter_map(|key| criterion.opt(key).map(|value| (key, value.clone()))));
     json::object(fields)
 }
 
@@ -635,6 +638,7 @@ pub fn run(v: &Value) -> Vec<Value> {
         }
         let mut details = Vec::new();
         let mut totals = BTreeMap::new();
+        let mut deferred_unresolved = false;
         let mut varying_known = false;
         let mut varying_unresolved = false;
         let amendment_total = amendment_count(amendments, &ledger);
@@ -658,6 +662,9 @@ pub fn run(v: &Value) -> Vec<Value> {
                     && confirmation_grade(body, name, i, &base, policy).is_some_and(|grade| grade >= floor)
             });
             for (cn, c) in i.get("criteria").object() {
+                let scheduled = text(c, "gate") == Some("deferred")
+                    && SCHEDULE_FIELDS.iter().any(|key| c.opt(key).is_some());
+                deferred_unresolved |= scheduled;
                 let checked_by = c.get("checked_by").array();
                 for o in checked_by {
                     let best = match_check(&ledger, name, cn, o, i, policy);
@@ -706,6 +713,9 @@ pub fn run(v: &Value) -> Vec<Value> {
                 }
                 // An obligation the project does not have is never passed, and shows nothing.
                 let of = |o: &Value| {
+                    if scheduled {
+                        return ("unknown", 0);
+                    }
                     if let Some(sample) = samples.get(o.str()) {
                         match sample.verdict {
                             "pending" => ("unknown", 0),
@@ -846,6 +856,9 @@ pub fn run(v: &Value) -> Vec<Value> {
             })
             .collect();
         let mut project_fields = vec![("status", json::string(project(&required)))];
+        if deferred_unresolved {
+            project_fields.push(("deferred_unresolved", Value::Bool(true)));
+        }
         if varying_known {
             project_fields.push(("varying_unresolved", Value::Bool(varying_unresolved)));
         }

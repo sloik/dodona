@@ -90,7 +90,7 @@ def fill(value, preimages: dict):
         it = preimages.get("$intents", {}).get(value[len("$baseline:"):], {})
         return canonical.identity({"owner": it.get("owner"), "words": it.get("words", ""), "children": canonical.sort_set(it.get("children", [])),
                                    "criteria": {c: {"words": v.get("words", ""), "gate": v["gate"], "checked_by": canonical.sort_set(v["checked_by"]),
-                                                    **({"varying": v["varying"]} if "varying" in v else {})}
+                                                    **{key: v[key] for key in ("varying", "condition", "limit_days") if key in v}}
                                                 for c, v in it.get("criteria", {}).items()}})
     if isinstance(value, dict):
         if set(value) == {"$identity"}:

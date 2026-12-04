@@ -15,9 +15,18 @@ function sortedCopy(list) {
   return [...list].sort();
 }
 
+const SCHEDULE_FIELDS = ['condition', 'limit_days'];
+
+function scheduled(criterion) {
+  return criterion.gate === 'deferred' && SCHEDULE_FIELDS.some((key) => Object.hasOwn(criterion, key));
+}
+
 function criterionView(criterion, gate = criterion.gate) {
   const fields = { words: typeof criterion.words === 'string' ? criterion.words : '', gate, checked_by: sortedCopy(criterion.checked_by) };
   if (Object.hasOwn(criterion, 'varying')) fields.varying = criterion.varying;
+  for (const key of SCHEDULE_FIELDS) {
+    if (Object.hasOwn(criterion, key)) fields[key] = criterion[key];
+  }
   return fields;
 }
 
@@ -280,6 +289,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       varyingUnresolved ||= reported.length === 0 || reported.some((sample) => sample.verdict === 'pending');
     }
     const states = criterion.checked_by.map((obligation) => {
+      if (scheduled(criterion)) return 'unknown';
       if (needsSample(criterion, obligation)) {
         const { verdict } = samples[obligation];
         return verdict === 'pending' ? 'unknown' : verdict;
@@ -296,6 +306,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const criterionLevels = Object.keys(intent.criteria).sort().map((name) => {
     const criterion = intent.criteria[name];
     const own = criterion.checked_by.map((obligation) => {
+      if (scheduled(criterion)) return 'none';
       if (needsSample(criterion, obligation)) return varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'sampled' : 'none';
       return Object.hasOwn(levels, obligation) ? levels[obligation] : 'none';
     });
@@ -456,6 +467,9 @@ function report(state, ledger) {
   }
   const rejected = checked.filter((record) => record.rejected).length;
   const project = { status: projectStatus(state.policy, reports) };
+  if (Object.values(state.intents).some((intent) => Object.values(intent.criteria).some(scheduled))) {
+    project.deferred_unresolved = true;
+  }
   if (Object.values(state.intents).some((intent) => Object.values(intent.criteria).some((criterion) => Object.hasOwn(criterion, 'varying')))) {
     project.varying_unresolved = Object.values(reports).some((item) => item.varyingUnresolved);
   }
