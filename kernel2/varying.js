@@ -1,8 +1,13 @@
 'use strict';
 
+function validDeclaration(value) {
+  const { runs, agree } = value ?? {};
+  return Number.isSafeInteger(runs) && Number.isSafeInteger(agree)
+    && agree >= 1 && agree <= runs && Object.keys(value).length === 2;
+}
+
 function validate(scenario) {
-  const { runs, agree } = scenario.declaration ?? {};
-  if (!Number.isSafeInteger(runs) || !Number.isSafeInteger(agree) || agree < 1 || agree > runs) {
+  if (!validDeclaration(scenario.declaration)) {
     throw new Error('varying sample needs a valid runs and agreement declaration');
   }
 }
@@ -39,4 +44,4 @@ function runScenario(scenario) {
   });
 }
 
-module.exports = { runScenario, validate };
+module.exports = { runScenario, validate, validDeclaration };

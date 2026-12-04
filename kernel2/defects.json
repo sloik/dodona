@@ -1119,8 +1119,8 @@
       "name": "status: the baseline leaves out the words",
       "model_case": "(round 6)",
       "file": "status.js",
-      "find": "put(criteria, name, { words: typeof criterion.words === 'string' ? criterion.words : '', gate: criterion.gate,",
-      "replace": "put(criteria, name, { gate: criterion.gate,"
+      "find": "const fields = { words: typeof criterion.words === 'string' ? criterion.words : '', gate: criterion.gate,",
+      "replace": "const fields = { gate: criterion.gate,"
     },
     {
       "name": "the scenario input is read leniently",
@@ -2295,8 +2295,8 @@
       "name": "status step 7: a criterion's words are the intent's text",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "put(criteria, criterion.id, { words: criterion.statement,",
-      "replace": "put(criteria, criterion.id, { words: it.text,"
+      "find": "const item = { words: criterion.statement,",
+      "replace": "const item = { words: it.text,"
     },
     {
       "name": "status step 7: runs that must agree are not a doubt",
@@ -2931,6 +2931,22 @@
       "file": "project-status.js",
       "find": "  return indexed;",
       "replace": "  return indexed.filter((definition, index) => indexed.findIndex((other) => other.definition === definition.definition) === index);"
+    },
+    {
+      "name": "status: an ordinary pass fulfils a criterion with planned samples",
+      "model_case": "(varying declaration)",
+      "witness": "run_kit: status/a_varying_gate_does_not_count_an_ordinary_pass",
+      "file": "status.js",
+      "find": "return Object.hasOwn(criterion, 'varying') && (!isObject(criterion.varying) || Object.hasOwn(criterion.varying, obligation));",
+      "replace": "return false;"
+    },
+    {
+      "name": "status: the baseline omits the varying declaration",
+      "model_case": "(varying declaration)",
+      "witness": "run_kit: status/editing_varying_counts_voids_confirmation",
+      "file": "status.js",
+      "find": "    if (Object.hasOwn(criterion, 'varying')) fields.varying = criterion.varying;\n",
+      "replace": ""
     }
   ]
 }

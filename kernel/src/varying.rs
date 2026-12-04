@@ -11,18 +11,27 @@ fn report(runs: i64, agree: i64, verdict: &str) -> Value {
     ])
 }
 
-pub fn run(scenario: &Value) -> Result<Vec<Value>, String> {
-    let invalid = || "varying sample needs a valid runs and agreement declaration".to_owned();
-    let declaration = scenario.opt("declaration").ok_or_else(invalid)?;
-    let (Some(Value::Number(runs)), Some(Value::Number(agree))) =
-        (declaration.opt("runs"), declaration.opt("agree"))
-    else {
-        return Err(invalid());
+pub fn declaration(value: &Value) -> Option<(i64, i64)> {
+    let Value::Object(fields) = value else {
+        return None;
     };
-    let (runs, agree) = (*runs, *agree);
-    if !(1..=MAX_EXACT_INTEGER).contains(&runs) || !(1..=runs).contains(&agree) {
-        return Err(invalid());
+    if fields.len() != 2 {
+        return None;
     }
+    let (Some(Value::Number(runs)), Some(Value::Number(agree))) =
+        (value.opt("runs"), value.opt("agree"))
+    else {
+        return None;
+    };
+    ((1..=MAX_EXACT_INTEGER).contains(runs) && (1..=*runs).contains(agree))
+        .then_some((*runs, *agree))
+}
+
+pub fn run(scenario: &Value) -> Result<Vec<Value>, String> {
+    let (runs, agree) = scenario
+        .opt("declaration")
+        .and_then(declaration)
+        .ok_or_else(|| "varying sample needs a valid runs and agreement declaration".to_owned())?;
     let mut slots = BTreeMap::new();
     let mut observed = 0;
     let mut passed = 0;

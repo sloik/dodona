@@ -18,9 +18,15 @@ function sortedCopy(list) {
 function baselineOf(intent) {
   const criteria = {};
   for (const [name, criterion] of Object.entries(intent.criteria)) {
-    put(criteria, name, { words: typeof criterion.words === 'string' ? criterion.words : '', gate: criterion.gate, checked_by: sortedCopy(criterion.checked_by) });
+    const fields = { words: typeof criterion.words === 'string' ? criterion.words : '', gate: criterion.gate, checked_by: sortedCopy(criterion.checked_by) };
+    if (Object.hasOwn(criterion, 'varying')) fields.varying = criterion.varying;
+    put(criteria, name, fields);
   }
   return identityOf({ owner: intent.owner, words: typeof intent.words === 'string' ? intent.words : '', children: sortedCopy(intent.children), criteria });
+}
+
+function needsSample(criterion, obligation) {
+  return Object.hasOwn(criterion, 'varying') && (!isObject(criterion.varying) || Object.hasOwn(criterion.varying, obligation));
 }
 
 // The target of an act that says a check tests a criterion.
@@ -229,7 +235,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const effects = amendmentEffects(ledger, id, intent, baseline, policy);
   // Checks of this intent's criteria. Descendant totals are folded separately.
   const all = Object.entries(intent.criteria).map(([name, criterion]) => {
-    const states = criterion.checked_by.map((obligation) => statusOf(obligations, obligation));
+    const states = criterion.checked_by.map((obligation) => (needsSample(criterion, obligation) ? 'unknown' : statusOf(obligations, obligation)));
     // A criterion is met only if something checks it and every obligation passed.
     const met = states.length > 0 && states.every((state) => state === 'passed');
     return { gate: effects.gates.get(name) ?? effectiveGate(criterion.gate), met, states };
@@ -238,7 +244,8 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
 
   // The level shown: the weakest criterion, each the weakest of its obligations.
   const criterionLevels = Object.keys(intent.criteria).sort().map((name) => {
-    const own = intent.criteria[name].checked_by.map((obligation) => (Object.hasOwn(levels, obligation) ? levels[obligation] : 'none'));
+    const criterion = intent.criteria[name];
+    const own = criterion.checked_by.map((obligation) => (!needsSample(criterion, obligation) && Object.hasOwn(levels, obligation) ? levels[obligation] : 'none'));
     const level = own.length === 0 ? 'none' : weakestOf(own);
     return { name, level: effects.gates.has(name) ? weakestOf([level, 'asserted']) : level };
   });
@@ -395,6 +402,9 @@ function report(state, ledger) {
   }
   const rejected = checked.filter((record) => record.rejected).length;
   const project = { status: projectStatus(state.policy, reports) };
+  if (Object.values(state.intents).some((intent) => Object.values(intent.criteria).some((criterion) => Object.hasOwn(criterion, 'varying')))) {
+    project.varying_unresolved = true;
+  }
   if (amendmentTotal > 0) {
     const resolved = Object.values(reports).reduce((sum, item) => sum + item.amendmentsResolved, 0);
     project.amendments_pending = amendmentTotal - resolved;

@@ -3286,6 +3286,26 @@ def gap_recoverable_ledger_writer_is_exercised() -> None:
             problems.append(f"checks.yml: the {language} mutation shards must use the recoverable writer")
 
 
+def gap_varying_criterion_cannot_reuse_an_ordinary_pass() -> None:
+    """The native fixture holds a current ordinary pass while a declared varying link stays pending."""
+    cases = json.loads((ROOT / "conformance" / "project" / "cases.json").read_text(encoding="utf-8"))["cases"]
+    name = "runs that must agree keep the project from passing"
+    case = next((case for case in cases if case["name"] == name), {})
+    expect = case.get("expect", {})
+    if expect.get("status") != {"obligations": {"o1": "passed"}, "intents": {"i1": "open"}, "project": "unknown"}:
+        problems.append("native varying conformance must keep the intent open despite an ordinary pass")
+    scenario = "status/a_varying_gate_does_not_count_an_ordinary_pass"
+    path = ROOT / "conformance" / "kernel" / f"{scenario}.json"
+    if not path.is_file():
+        problems.append("varying conformance needs its ordinary-pass scenario")
+    for directory, witness in (("kernel", scenario), ("kernel2", f"run_kit: {scenario}")):
+        plants = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+        if not any(plant["name"] == "status: an ordinary pass fulfils a criterion with planned samples"
+                   and plant.get("witness") == witness for plant in plants):
+            problems.append(f"{directory} must name the first judge of the pending varying criterion")
+
+
+
 def gap_native_touch_report_preserves_definition_scope() -> None:
     """The native project fixture distinguishes bindings that use the same local definition name."""
     cases = json.loads((ROOT / "conformance" / "project" / "cases.json").read_text(encoding="utf-8"))["cases"]
@@ -3575,6 +3595,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,
                gap_model_definition_binding_can_be_indexed,
                gap_native_touch_report_preserves_definition_scope,
+               gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,

@@ -522,7 +522,7 @@ Hosted shard receipts keep each defect name and its complete witness names in
 JSON records followed by the shard completion footer. Each aggregate reads
 one receipt from each expected artifact in the runner's temporary directory.
 
-The varying scenarios count preassigned samples. Live project gates still need durable sample assignments and proven result provenance. Native project status and run read the configured definition index and retain the same collision report. Applying the report to work admission remains open.
+Project status binds each varying declaration to the confirmed intent baseline. Ordinary passing evidence leaves a varying gate open and gives it no assurance. The run fixture checks the same judgment after recording ordinary results. Durable sample assignments and proven result provenance remain open. The collision scenarios supply a complete definition index and exercise reporting before work starts. Native project status and run read the configured definition index and retain the same collision report. Applying the report to work admission remains open.
 
 ## Rules for the kit
 

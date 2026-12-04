@@ -75,6 +75,8 @@ The collision scenarios resolve shared definitions from a supplied complete inde
 
 Native project status and run report binding-scoped collisions and unresolved touch references when a definition index is configured. [Native project cases](../conformance/README.md).
 
+The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios). The live status baseline includes the declared binding and counts. An ordinary verdict leaves the varying link open.
+
 Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs. The persistent executor judge also plants acceptance of an extra field on a finished reply.
 
 The optional retry budget restarts only checks with transient outcomes in the same project run. See decision 0041.
@@ -107,4 +109,4 @@ The project status and run fixtures keep an unresolved authored amendment visibl
 
 Native status applies an exact owner-granted gate delta to a confirmed baseline in ledger order. The kit checks grant order, atomicity, refusals, authority and the effect on assurance.
 
-The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios).
+The varying-criterion mutation names the direct kernel scenario that rejects reusing an ordinary pass. The native status fixture also exercises this rule.

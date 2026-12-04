@@ -174,7 +174,8 @@
           "additionalProperties": false,
           "properties": {
             "status": { "$ref": "#/$defs/project_verdict" },
-            "amendments_pending": { "$ref": "#/$defs/count" }
+            "amendments_pending": { "$ref": "#/$defs/count" },
+            "varying_unresolved": { "type": "boolean" }
           }
         },
         "rejected": { "$ref": "#/$defs/count" }

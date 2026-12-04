@@ -23,6 +23,7 @@ const { identityOf } = require('./identity');
 const ledgerFormat = require('./ledger');
 const processes = require('./processes');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
+const { validDeclaration } = require('./varying');
 const hostRules = require('./host-rules');
 const { ECHO } = require('./session');
 const { runScenario } = require('./scenario');
@@ -547,6 +548,21 @@ function isPerson(value) {
   return isString(own(value, 'id'));
 }
 
+function varyingLinks(links) {
+  const varying = new Map();
+  for (const link of links) {
+    if (!isString(own(link, 'binding')) || !isString(own(link, 'obligation'))) return null;
+    if (!Object.hasOwn(link, 'varying')) continue;
+    const { varying: plan, binding, obligation } = link;
+    if (!validDeclaration(plan)) return null;
+    const { runs, agree } = plan;
+    const prior = varying.get(obligation);
+    if (prior && (prior.binding !== binding || prior.runs !== runs || prior.agree !== agree)) return null;
+    varying.set(obligation, { binding, runs, agree });
+  }
+  return Object.fromEntries(varying);
+}
+
 function intentHasShape(it) {
   return isObject(it) && isString(own(it, 'name')) && it.name !== '' && isString(own(it, 'text'))
     && isPerson(own(it, 'owner')) && (!Object.hasOwn(it, 'worker') || isPerson(it.worker))
@@ -554,7 +570,7 @@ function intentHasShape(it) {
     && Array.isArray(own(it, 'criteria')) && it.criteria.every((criterion) => isObject(criterion)
       && isString(own(criterion, 'id')) && criterion.id !== '' && isString(own(criterion, 'statement'))
       && isString(own(criterion, 'gate')) && Array.isArray(own(criterion, 'links'))
-      && criterion.links.every((link) => isString(own(link, 'binding')) && isString(own(link, 'obligation'))));
+      && varyingLinks(criterion.links) !== null);
 }
 
 function definitionHasShape(item) {
@@ -653,7 +669,10 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
     if (intents.has(it.name)) throw new Stop('duplicate-intent', it.name);
     const criteria = {};
     for (const criterion of it.criteria) {
-      put(criteria, criterion.id, { words: criterion.statement, gate: criterion.gate, checked_by: sortedSet(criterion.links.map((link) => link.obligation)) });
+      const item = { words: criterion.statement, gate: criterion.gate, checked_by: sortedSet(criterion.links.map((link) => link.obligation)) };
+      const varying = varyingLinks(criterion.links);
+      if (Object.keys(varying).length > 0) item.varying = varying;
+      put(criteria, criterion.id, item);
     }
     intents.set(it.name, {
       owner: it.owner.id, worker: Object.hasOwn(it, 'worker') ? it.worker.id : '', children: sortedSet(it.children), words: it.text, criteria,

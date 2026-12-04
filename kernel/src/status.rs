@@ -23,15 +23,16 @@ fn baseline(i: &Value) -> String {
             .object()
             .iter()
             .map(|(n, c)| {
-                (
-                    n.clone(),
-                    json::object(vec![
-                        // The criterion as written; the empty string when the scenario gives none.
-                        ("words", json::string(text(c, "words").unwrap_or(""))),
-                        ("gate", c.get("gate").clone()),
-                        ("checked_by", sorted(c.get("checked_by"))),
-                    ]),
-                )
+                let mut fields = vec![
+                    // The criterion as written; the empty string when the scenario gives none.
+                    ("words", json::string(text(c, "words").unwrap_or(""))),
+                    ("gate", c.get("gate").clone()),
+                    ("checked_by", sorted(c.get("checked_by"))),
+                ];
+                if let Some(varying) = c.opt("varying") {
+                    fields.push(("varying", varying.clone()));
+                }
+                (n.clone(), json::object(fields))
             })
             .collect(),
     );
@@ -42,6 +43,13 @@ fn baseline(i: &Value) -> String {
         ("children", sorted(i.get("children"))),
         ("criteria", criteria),
     ]))
+}
+fn needs_sample(criterion: &Value, obligation: &str) -> bool {
+    match criterion.opt("varying") {
+        Some(Value::Object(fields)) => fields.iter().any(|(name, _)| name == obligation),
+        Some(_) => true,
+        None => false,
+    }
 }
 /// Whether an evidence entry is a record at all. One that is not counts for
 /// nothing and is not counted as rejected either.
@@ -612,6 +620,7 @@ pub fn run(v: &Value) -> Vec<Value> {
         }
         let mut details = Vec::new();
         let mut totals = BTreeMap::new();
+        let mut varying_unresolved = false;
         let amendment_total = amendment_count(amendments, &ledger);
         let mut pending = amendment_total;
         for (name, i) in intents.object() {
@@ -627,13 +636,20 @@ pub fn run(v: &Value) -> Vec<Value> {
             let mut criteria = Vec::new();
             let mut shown = Vec::new();
             for (cn, c) in i.get("criteria").object() {
+                varying_unresolved |= c.opt("varying").is_some();
                 let checked_by = c.get("checked_by").array();
                 for o in checked_by {
                     let best = match_check(&ledger, name, cn, o, i, policy);
                     levels.push(("match-check", best));
                 }
                 // An obligation the project does not have is never passed, and shows nothing.
-                let of = |o: &Value| *statuses.get(o.str()).unwrap_or(&("unknown", 0));
+                let of = |o: &Value| {
+                    if needs_sample(c, o.str()) {
+                        ("unknown", 0)
+                    } else {
+                        *statuses.get(o.str()).unwrap_or(&("unknown", 0))
+                    }
+                };
                 criteria.push(Criterion {
                     gate: effects
                         .gates
@@ -757,6 +773,9 @@ pub fn run(v: &Value) -> Vec<Value> {
             })
             .collect();
         let mut project_fields = vec![("status", json::string(project(&required)))];
+        if varying_unresolved {
+            project_fields.push(("varying_unresolved", Value::Bool(true)));
+        }
         if amendment_total > 0 {
             project_fields.push(("amendments_pending", count(pending)));
         }

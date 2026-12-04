@@ -69,7 +69,7 @@ A **run description** (see [messages.schema.json](messages.schema.json)) names: 
 | [project-intent-criteria.schema.json](project-intent-criteria.schema.json) | The decoded `criteria` value in a project intent file, including the ASCII digits in criterion IDs and the required fields for deferred gates |
 | [lock.schema.json](lock.schema.json) | The lock: providers and tools pinned to exact versions, one digest and entry point per platform, upstream source, requirement closure |
 | [policy.schema.json](policy.schema.json) | What must pass: required obligations and intents, minimum evidence, the gate floor, acceptable providers, executors and record origins, the separation floor per kind of act |
-| [project-status.schema.json](project-status.schema.json) | The implemented native project status output and refusal, with the judged scenario, optional binding-scoped touch reports, coverage and stated project verdict |
+| [project-status.schema.json](project-status.schema.json) | The implemented native project status output and refusal, with the judged scenario, a flag for unresolved varying samples, optional binding-scoped touch reports, coverage and stated project verdict |
 | [status.schema.json](status.schema.json) | The draft agent-facing status report, with its error object and codes. A passed project report identifies the policy it was judged against |
 
 A status can show `weakest_link: null` when its evidence level is `none` and no link is known. A recorded separation act names its fact source. When the report uses the default `self` level and has no act to name, the source can be `null`.

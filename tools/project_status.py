@@ -357,6 +357,27 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
 
 # Step 7. Intents.
 
+def varying_links(links: list) -> dict | None:
+    varying = {}
+    for link in links:
+        if not isinstance(link, dict) or not isinstance(link.get("binding"), str) or not isinstance(link.get("obligation"), str):
+            return None
+        if "varying" not in link:
+            continue
+        plan = link["varying"]
+        if not isinstance(plan, dict) or set(plan) != {"runs", "agree"}:
+            return None
+        runs, agree = plan["runs"], plan["agree"]
+        if type(runs) is not int or type(agree) is not int or not 1 <= agree <= runs <= 9_007_199_254_740_991:
+            return None
+        declaration = {"binding": link["binding"], "runs": runs, "agree": agree}
+        obligation = link["obligation"]
+        if obligation in varying and varying[obligation] != declaration:
+            return None
+        varying[obligation] = declaration
+    return varying
+
+
 def intent_shape(it) -> bool:
     def person(p):
         return isinstance(p, dict) and isinstance(p.get("id"), str)
@@ -366,8 +387,7 @@ def intent_shape(it) -> bool:
         and isinstance(it.get("criteria"), list) and all(
             isinstance(c, dict) and isinstance(c.get("id"), str) and c["id"] != "" and isinstance(c.get("statement"), str)
             and isinstance(c.get("gate"), str) and isinstance(c.get("links"), list)
-            and all(isinstance(link, dict) and isinstance(link.get("binding"), str) and isinstance(link.get("obligation"), str)
-                    for link in c["links"])
+            and varying_links(c["links"]) is not None
             for c in it["criteria"])
 
 
@@ -408,11 +428,17 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
     for it in answers:
         if it["name"] in intents:
             raise Stop("duplicate-intent", it["name"])
+        criteria = {}
+        for criterion in it["criteria"]:
+            links = criterion["links"]
+            item = {"words": criterion["statement"], "gate": criterion["gate"],
+                    "checked_by": canonical_sorted(link["obligation"] for link in links)}
+            varying = varying_links(links)
+            if varying:
+                item["varying"] = varying
+            criteria[criterion["id"]] = item
         intents[it["name"]] = {"owner": it["owner"]["id"], "worker": it.get("worker", {}).get("id", ""),
-                               "children": canonical_sorted(it["children"]), "words": it["text"],
-                               "criteria": {c["id"]: {"words": c["statement"], "gate": c["gate"],
-                                                      "checked_by": canonical_sorted(link["obligation"] for link in c["links"])}
-                                            for c in it["criteria"]}}
+                               "children": canonical_sorted(it["children"]), "words": it["text"], "criteria": criteria}
     parent: dict = {}
     for name, it in intents.items():
         for child in it["children"]:
