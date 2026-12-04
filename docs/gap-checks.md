@@ -233,7 +233,16 @@ python3 -m venv ../dodona-docs-yaml
 
 Use the virtual environment's `Scripts/python.exe` on Windows. The same pinned interpreter runs the documentation self-test.
 
-Fix missing documentation, binding coverage and PR-body findings before opening the PR. If all remaining findings say the change affects how changes are judged, record them in `## Not verified` and route the change to the owner.
+Use the result to decide the route before opening the PR:
+
+| Preflight finding | Before publishing |
+|---|---|
+| A document, binding, or PR-body section is missing | Fix the finding and rerun the preflight. If it takes a protected rule edit to bind a new path, take that edit to the owner. |
+| The change affects how changes are judged | Fix any ordinary findings first, then bring the exact protected finding to the owner. Record it and the owner decision, when available, under `## Not verified`. An owner-authorized merge can still have a red documentation check. |
+
+Adding paths to an existing rule also changes what is judged. The new model directories in PR 109 and the workflow added to the `site` rule in PR 97 both needed owner review even though the affected documents had been updated. [PR 109 documentation result](https://github.com/sloik/dodona/actions/runs/47202486398/job/144597655287) · [PR 97 documentation result](https://github.com/sloik/dodona/actions/runs/47107057084).
+
+GitHub reruns this workflow when the head or body changes and can cancel the superseded run. Use the latest run for the current candidate when checking its result.
 
 When a binding can land first, have the owner review it in a prerequisite PR. Each pattern has to match a file, so a new area needs an initial file and its documentation in the prerequisite. Start the feature PR from `main` once the binding is there. If the binding and feature need to land together, [advance approval](../decisions/owner-approvals/0040-documentation-bindings.md) can satisfy the map-rule check. The accepted owner record and the corresponding approval entry in `tools/check_docs.py` must already be on `main`. The entry names the exact feature head, merge base and before and after map digests. The map on `main` must still match that baseline.
 
