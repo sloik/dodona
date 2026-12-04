@@ -24270,6 +24270,45 @@
      "corrupt_ledger_bytes": "corrupt\n"
     }
    }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "a run preserves policy drift after the ledger reread",
+    "run_input_edit": [
+     [
+      [
+       "reference_policy_identity"
+      ],
+      "sha256:263e284ea06b3387b7d69a647e48c196ca1f2edfee0e10486595d3d8ef60dac7"
+     ]
+    ],
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "status": {
+      "obligations": {
+       "o1": "passed",
+       "o2": "passed"
+      }
+     },
+     "policy_comparison": {
+      "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+      "reference_identity": "sha256:263e284ea06b3387b7d69a647e48c196ca1f2edfee0e10486595d3d8ef60dac7",
+      "comparison": "differs"
+     }
+    }
+   }
   }
  ]
 }

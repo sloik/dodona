@@ -187,6 +187,7 @@ struct Input {
     root: PathBuf,
     project: String,
     policy_source: String,
+    policy_comparison: Option<Value>,
     ledgers: Vec<String>,
     owner_ledger: String,
     as_of: Option<i64>,
@@ -282,6 +283,24 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     }
 }
 
+fn compare_policy(policy: &Value, reference: &Value) -> Step<Value> {
+    let identity = canonical::identity(policy);
+    let comparison = match reference {
+        Value::Null => "unavailable",
+        Value::String(value) if value.strip_prefix("sha256:").is_some_and(|hex| {
+            hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        }) => {
+            if identity == *value { "same" } else { "differs" }
+        }
+        _ => return stop("bad-input", "reference_policy_identity needs a SHA-256 identity or null"),
+    };
+    Ok(json::object(vec![
+        ("judged_identity", json::string(&identity)),
+        ("reference_identity", reference.clone()),
+        ("comparison", json::string(comparison)),
+    ]))
+}
+
 fn read_input(input: &[u8]) -> Step<Input> {
     let bad = |why: &str| stop("bad-input", why);
     let v = match framed(input) {
@@ -373,6 +392,9 @@ fn read_input(input: &[u8]) -> Step<Input> {
     if let Some(why) = policy_problem(policy) {
         return bad(why);
     }
+    let policy_comparison = v.opt("reference_policy_identity")
+        .map(|reference| compare_policy(policy, reference))
+        .transpose()?;
     let root = PathBuf::from(root);
     if !fs::metadata(&root).is_ok_and(|m| m.is_dir()) {
         return bad("root is not a directory");
@@ -411,6 +433,7 @@ fn read_input(input: &[u8]) -> Step<Input> {
         root,
         project,
         policy_source,
+        policy_comparison,
         ledgers,
         owner_ledger,
         as_of,
@@ -2347,6 +2370,9 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
         ),
         ("project_status", json::string(project_status)),
     ];
+    if let Some(comparison) = &input.policy_comparison {
+        fields.push(("policy_comparison", comparison.clone()));
+    }
     if let Some(touches) = touch_collisions {
         fields.push(("touch_collisions", touches));
     }

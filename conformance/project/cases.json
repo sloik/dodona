@@ -45939,6 +45939,630 @@
         86501
       ]
     ]
-  }
+  },
+    {
+      "files": {
+        "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+        "m/a.txt": "a\n",
+        "m/b.txt": "b\n",
+        "m/notes.md": "not claimed\n",
+        "intents/1.md": "one\n",
+        "code/check.py": "print(1)\n",
+        "code/intents.py": "print(2)\n"
+      },
+      "providers": {
+        "t.check": {
+          "code": [
+            "code/check.py"
+          ],
+          "answers": {
+            "manifest": {
+              "protocol": "0.2",
+              "name": "t.check",
+              "version": "1.0.0",
+              "capabilities": [
+                {
+                  "capability": "obligation.enumerate",
+                  "determinism": "deterministic"
+                },
+                {
+                  "capability": "obligation.check",
+                  "determinism": "deterministic",
+                  "strength": {
+                    "class": "c",
+                    "rank": "bounded"
+                  }
+                }
+              ],
+              "tools": [],
+              "trusted_base": []
+            },
+            "obligation.enumerate": {
+              "obligations": [
+                {
+                  "name": "o1",
+                  "kind": "check",
+                  "specified_by": [
+                    "m/a.txt"
+                  ],
+                  "targets": [
+                    "m/b.txt"
+                  ],
+                  "expect": "holds",
+                  "config": {
+                    "n": 1
+                  },
+                  "inputs": [
+                    "m/a.txt",
+                    "m/b.txt"
+                  ]
+                }
+              ],
+              "rejected": []
+            }
+          }
+        },
+        "t.intents": {
+          "code": [
+            "code/intents.py"
+          ],
+          "answers": {
+            "manifest": {
+              "protocol": "0.2",
+              "name": "t.intents",
+              "version": "1.0.0",
+              "capabilities": [
+                {
+                  "capability": "intent.index",
+                  "determinism": "deterministic"
+                }
+              ],
+              "tools": [],
+              "trusted_base": []
+            },
+            "intent.index": {
+              "intents": [
+                {
+                  "name": "i1",
+                  "file": "intents/1.md",
+                  "statement": "s",
+                  "text": "the intent as written",
+                  "owner": {
+                    "id": "owner"
+                  },
+                  "worker": {
+                    "id": "worker"
+                  },
+                  "criteria": [
+                    {
+                      "id": "1",
+                      "statement": "c",
+                      "gate": "hard",
+                      "links": [
+                        {
+                          "binding": "checks",
+                          "obligation": "o1",
+                          "varying": {
+                            "runs": 3,
+                            "agree": 2
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "children": [],
+                  "touches": []
+                }
+              ],
+              "amendments": [],
+              "rejected": []
+            }
+          }
+        }
+      },
+      "policy": {
+        "required": [
+          "i1"
+        ],
+        "min_hard_gates": 1,
+        "floors": {
+          "grant-amendment": "apart",
+          "change-policy": "apart",
+          "close-deferred": "helper"
+        },
+        "not_applied": [],
+        "varying": {
+          "min_runs": 3,
+          "min_agree_percent": 66
+        }
+      },
+      "ledgers": [
+        {
+          "path": "l/run.ledger",
+          "entries": [
+            {
+              "kind": "evidence",
+              "body": {
+                "obligation": "o1",
+                "preimage": "$preimage:o1",
+                "core_key": "$key:o1",
+                "platform": "linux/x86_64",
+                "verdict": "passed",
+                "writer": "w"
+              }
+            },
+            {
+              "kind": "sample-assignment",
+              "body": {
+                "target": {
+                  "$identity": {
+                    "intent": "i1",
+                    "baseline": "$baseline:i1",
+                    "criterion": "1",
+                    "criterion_identity": {
+                      "$identity": {
+                        "words": "c",
+                        "gate": "hard",
+                        "checked_by": [
+                          "o1"
+                        ],
+                        "varying": {
+                          "o1": {
+                            "runs": 3,
+                            "agree": 2,
+                            "binding": "checks"
+                          }
+                        }
+                      }
+                    },
+                    "obligation": "o1",
+                    "core_key": "$key:o1",
+                    "platform": "linux/x86_64",
+                    "confirmation": {
+                      "$identity": {
+                        "ticket": "t-1",
+                        "kind": "confirm-baseline",
+                        "target": "$baseline:i1",
+                        "lineage": {
+                          "intent": "i1",
+                          "kind": "confirm-baseline"
+                        },
+                        "result": "agreed",
+                        "actor": {
+                          "id": "owner"
+                        },
+                        "worker": {
+                          "id": "worker"
+                        }
+                      }
+                    },
+                    "grant": null
+                  }
+                },
+                "slot": 1,
+                "writer": "w"
+              }
+            },
+            {
+              "kind": "sample-result",
+              "body": {
+                "assignment": {
+                  "$identity": {
+                    "target": {
+                      "$identity": {
+                        "intent": "i1",
+                        "baseline": "$baseline:i1",
+                        "criterion": "1",
+                        "criterion_identity": {
+                          "$identity": {
+                            "words": "c",
+                            "gate": "hard",
+                            "checked_by": [
+                              "o1"
+                            ],
+                            "varying": {
+                              "o1": {
+                                "runs": 3,
+                                "agree": 2,
+                                "binding": "checks"
+                              }
+                            }
+                          }
+                        },
+                        "obligation": "o1",
+                        "core_key": "$key:o1",
+                        "platform": "linux/x86_64",
+                        "confirmation": {
+                          "$identity": {
+                            "ticket": "t-1",
+                            "kind": "confirm-baseline",
+                            "target": "$baseline:i1",
+                            "lineage": {
+                              "intent": "i1",
+                              "kind": "confirm-baseline"
+                            },
+                            "result": "agreed",
+                            "actor": {
+                              "id": "owner"
+                            },
+                            "worker": {
+                              "id": "worker"
+                            }
+                          }
+                        },
+                        "grant": null
+                      }
+                    },
+                    "slot": 1,
+                    "writer": "w"
+                  }
+                },
+                "writer": "w",
+                "receipt": "sha256:4358a484d8e18560a36e755a7ced712e25c3b23a357fbb9e098f6c4ae5a25d17",
+                "verdict": "passed"
+              }
+            },
+            {
+              "kind": "sample-assignment",
+              "body": {
+                "target": {
+                  "$identity": {
+                    "intent": "i1",
+                    "baseline": "$baseline:i1",
+                    "criterion": "1",
+                    "criterion_identity": {
+                      "$identity": {
+                        "words": "c",
+                        "gate": "hard",
+                        "checked_by": [
+                          "o1"
+                        ],
+                        "varying": {
+                          "o1": {
+                            "runs": 3,
+                            "agree": 2,
+                            "binding": "checks"
+                          }
+                        }
+                      }
+                    },
+                    "obligation": "o1",
+                    "core_key": "$key:o1",
+                    "platform": "linux/x86_64",
+                    "confirmation": {
+                      "$identity": {
+                        "ticket": "t-1",
+                        "kind": "confirm-baseline",
+                        "target": "$baseline:i1",
+                        "lineage": {
+                          "intent": "i1",
+                          "kind": "confirm-baseline"
+                        },
+                        "result": "agreed",
+                        "actor": {
+                          "id": "owner"
+                        },
+                        "worker": {
+                          "id": "worker"
+                        }
+                      }
+                    },
+                    "grant": null
+                  }
+                },
+                "slot": 2,
+                "writer": "w"
+              }
+            },
+            {
+              "kind": "sample-result",
+              "body": {
+                "assignment": {
+                  "$identity": {
+                    "target": {
+                      "$identity": {
+                        "intent": "i1",
+                        "baseline": "$baseline:i1",
+                        "criterion": "1",
+                        "criterion_identity": {
+                          "$identity": {
+                            "words": "c",
+                            "gate": "hard",
+                            "checked_by": [
+                              "o1"
+                            ],
+                            "varying": {
+                              "o1": {
+                                "runs": 3,
+                                "agree": 2,
+                                "binding": "checks"
+                              }
+                            }
+                          }
+                        },
+                        "obligation": "o1",
+                        "core_key": "$key:o1",
+                        "platform": "linux/x86_64",
+                        "confirmation": {
+                          "$identity": {
+                            "ticket": "t-1",
+                            "kind": "confirm-baseline",
+                            "target": "$baseline:i1",
+                            "lineage": {
+                              "intent": "i1",
+                              "kind": "confirm-baseline"
+                            },
+                            "result": "agreed",
+                            "actor": {
+                              "id": "owner"
+                            },
+                            "worker": {
+                              "id": "worker"
+                            }
+                          }
+                        },
+                        "grant": null
+                      }
+                    },
+                    "slot": 2,
+                    "writer": "w"
+                  }
+                },
+                "writer": "w",
+                "receipt": "sha256:35098afce8faa1a39004b842d74ade87ddcaaf8b9f9081447f2485eaf2ab8a67",
+                "verdict": "failed"
+              }
+            },
+            {
+              "kind": "sample-assignment",
+              "body": {
+                "target": {
+                  "$identity": {
+                    "intent": "i1",
+                    "baseline": "$baseline:i1",
+                    "criterion": "1",
+                    "criterion_identity": {
+                      "$identity": {
+                        "words": "c",
+                        "gate": "hard",
+                        "checked_by": [
+                          "o1"
+                        ],
+                        "varying": {
+                          "o1": {
+                            "runs": 3,
+                            "agree": 2,
+                            "binding": "checks"
+                          }
+                        }
+                      }
+                    },
+                    "obligation": "o1",
+                    "core_key": "$key:o1",
+                    "platform": "linux/x86_64",
+                    "confirmation": {
+                      "$identity": {
+                        "ticket": "t-1",
+                        "kind": "confirm-baseline",
+                        "target": "$baseline:i1",
+                        "lineage": {
+                          "intent": "i1",
+                          "kind": "confirm-baseline"
+                        },
+                        "result": "agreed",
+                        "actor": {
+                          "id": "owner"
+                        },
+                        "worker": {
+                          "id": "worker"
+                        }
+                      }
+                    },
+                    "grant": null
+                  }
+                },
+                "slot": 3,
+                "writer": "w"
+              }
+            },
+            {
+              "kind": "sample-result",
+              "body": {
+                "assignment": {
+                  "$identity": {
+                    "target": {
+                      "$identity": {
+                        "intent": "i1",
+                        "baseline": "$baseline:i1",
+                        "criterion": "1",
+                        "criterion_identity": {
+                          "$identity": {
+                            "words": "c",
+                            "gate": "hard",
+                            "checked_by": [
+                              "o1"
+                            ],
+                            "varying": {
+                              "o1": {
+                                "runs": 3,
+                                "agree": 2,
+                                "binding": "checks"
+                              }
+                            }
+                          }
+                        },
+                        "obligation": "o1",
+                        "core_key": "$key:o1",
+                        "platform": "linux/x86_64",
+                        "confirmation": {
+                          "$identity": {
+                            "ticket": "t-1",
+                            "kind": "confirm-baseline",
+                            "target": "$baseline:i1",
+                            "lineage": {
+                              "intent": "i1",
+                              "kind": "confirm-baseline"
+                            },
+                            "result": "agreed",
+                            "actor": {
+                              "id": "owner"
+                            },
+                            "worker": {
+                              "id": "worker"
+                            }
+                          }
+                        },
+                        "grant": null
+                      }
+                    },
+                    "slot": 3,
+                    "writer": "w"
+                  }
+                },
+                "writer": "w",
+                "receipt": "sha256:70f9890666f08944ef669d23f340dc04ffd7cdfd00369425d3f2e840c20a427f",
+                "verdict": "passed"
+              }
+            }
+          ]
+        }
+      ],
+      "owner_ledger": {
+        "entries": [
+          {
+            "kind": "act",
+            "body": {
+              "ticket": "t-1",
+              "kind": "confirm-baseline",
+              "target": "$baseline:i1",
+              "lineage": {
+                "intent": "i1",
+                "kind": "confirm-baseline"
+              },
+              "result": "agreed",
+              "actor": {
+                "id": "owner"
+              },
+              "worker": {
+                "id": "worker"
+              }
+            }
+          }
+        ]
+      },
+      "name": "a lower sampling floor remains visibly different from the reference",
+      "why": "Meeting the minimum run count and agreement leaves existing samples eligible under the same target.",
+      "expect": {
+        "status": {
+          "project": "passed",
+          "intents": {
+            "i1": "fulfilled"
+          },
+          "obligations": {
+            "o1": "passed"
+          }
+        },
+        "project_status": "passed",
+        "project_doubts": [],
+        "policy_comparison": {
+          "judged_identity": "sha256:a0959527e3e5e2fb71ee47886b31818608f35f20c265a2cc6eee8c33a611ba7e",
+          "reference_identity": "sha256:8b593b3d33f8baf8f96989adad360c0a1ec57bef2cf70587dc9d640616e7c5fc",
+          "comparison": "differs"
+        }
+      },
+      "input_edit": [
+        [
+          [
+            "reference_policy_identity"
+          ],
+          "sha256:8b593b3d33f8baf8f96989adad360c0a1ec57bef2cf70587dc9d640616e7c5fc"
+        ]
+      ]
+    },
+    {
+      "files": {
+        "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n"
+      },
+      "providers": {},
+      "ledgers": [],
+      "policy": {
+        "not_applied": [],
+        "floors": {},
+        "min_hard_gates": 1,
+        "required": []
+      },
+      "name": "the judged policy matches its reference identity by canonical content",
+      "input_edit": [
+        [
+          [
+            "reference_policy_identity"
+          ],
+          "sha256:d7302c57806b8629ae5366787e590dbf50378cacb261603d3e05973302a28f68"
+        ]
+      ],
+      "expect": {
+        "project_status": "nothing-required",
+        "policy_comparison": {
+          "judged_identity": "sha256:d7302c57806b8629ae5366787e590dbf50378cacb261603d3e05973302a28f68",
+          "reference_identity": "sha256:d7302c57806b8629ae5366787e590dbf50378cacb261603d3e05973302a28f68",
+          "comparison": "same"
+        }
+      }
+    },
+    {
+      "files": {
+        "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n"
+      },
+      "providers": {},
+      "ledgers": [],
+      "policy": {
+        "not_applied": [],
+        "floors": {},
+        "min_hard_gates": 1,
+        "required": []
+      },
+      "name": "an explicit unavailable policy reference has no identity",
+      "input_edit": [
+        [
+          [
+            "reference_policy_identity"
+          ],
+          null
+        ]
+      ],
+      "expect": {
+        "project_status": "nothing-required",
+        "policy_comparison": {
+          "judged_identity": "sha256:d7302c57806b8629ae5366787e590dbf50378cacb261603d3e05973302a28f68",
+          "reference_identity": null,
+          "comparison": "unavailable"
+        }
+      }
+    },
+    {
+      "files": {
+        "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n"
+      },
+      "providers": {},
+      "ledgers": [],
+      "policy": {
+        "not_applied": [],
+        "floors": {},
+        "min_hard_gates": 1,
+        "required": []
+      },
+      "name": "a malformed policy reference identity is refused",
+      "input_edit": [
+        [
+          [
+            "reference_policy_identity"
+          ],
+          "sha256:invalid"
+        ]
+      ],
+      "expect": {
+        "refused": "bad-input"
+      }
+    }
  ]
 }

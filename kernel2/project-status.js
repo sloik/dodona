@@ -189,6 +189,12 @@ function isDirectory(root) {
   }
 }
 
+function comparePolicy(policy, reference) {
+  const identity = identityOf(policy);
+  const comparison = reference === null ? 'unavailable' : (identity === reference ? 'same' : 'differs');
+  return { judged_identity: identity, reference_identity: reference, comparison };
+}
+
 // Step 1. Returns the code digest of each provider, by name.
 function checkInput(asked) {
   if (!isObject(asked)) throw new Stop('bad-input', 'the input is not one JSON object read strictly');
@@ -202,6 +208,11 @@ function checkInput(asked) {
   }
   const problem = policyProblem(own(asked, 'policy'));
   if (problem !== null) throw new Stop('bad-input', problem);
+  const reference = own(asked, 'reference_policy_identity');
+  if (Object.hasOwn(asked, 'reference_policy_identity') && reference !== null
+      && (!isString(reference) || reference.length !== 71 || !/^sha256:[0-9a-f]{64}$/u.test(reference))) {
+    throw new Stop('bad-input', 'reference_policy_identity needs a SHA-256 identity or null');
+  }
   const root = asked.root;
   if (!isDirectory(root)) throw new Stop('bad-input', 'root is not a directory');
   const providers = Object.entries(asked.site.providers).sort(([a], [b]) => compareUnits(a, b));
@@ -983,6 +994,8 @@ function reportOf(asked, { judged, report, policy, obligations, intents, parent,
     report,
     coverage: coverageOf(intents, parent, policy.min_hard_gates, report), // step 11
     policy_source: asked.policy_source,
+    ...(Object.hasOwn(asked, 'reference_policy_identity')
+      && { policy_comparison: comparePolicy(asked.policy, asked.reference_policy_identity) }),
     ledger: read.note,
     not_served: notServed,
     not_checkable: obligations.unchecked,

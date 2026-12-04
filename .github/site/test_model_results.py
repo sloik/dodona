@@ -34,6 +34,7 @@ class ModelResults(unittest.TestCase):
                  "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Protect fixture intent")
         self.commit = self.git("rev-parse", "HEAD").decode("ascii").strip()
         self.policy_source = "protected fixture policy"
+        self.policy_identity = canonical.identity({"required": ["0001"]})
         files = self.root / "spec" / "example"
         files.mkdir(parents=True)
         self.clean = {"config": "design.cfg", "expect": "no-violation", "expect_exit": 0}
@@ -55,6 +56,8 @@ class ModelResults(unittest.TestCase):
         self.status["coverage"] = {"intents": {"0001": {}}}
         self.status["judged"] = {"intents": {"0001": {"words": self.words}}}
         self.status["policy_source"] = self.policy_source
+        self.status["policy_comparison"] = {"judged_identity": self.policy_identity,
+                                            "reference_identity": self.policy_identity, "comparison": "same"}
         self.run = {**copy.deepcopy(self.status),
                     "counts": dict.fromkeys(("failed", "error", "unavailable", "unsupported", "refused", "not_checkable"), 0)
                     | {"obligations": 2, "checked": 1, "passed": 1, "reused": 1}}
@@ -93,7 +96,7 @@ class ModelResults(unittest.TestCase):
 
     def verify(self):
         return model_results.verify(self.root, self.run, self.status, self.events, expected_policy_source=self.policy_source,
-                                    commit=self.commit)
+                                    expected_policy_identity=self.policy_identity, commit=self.commit)
 
     def test_fresh_and_reused(self):
         report = self.verify()
@@ -121,7 +124,7 @@ class ModelResults(unittest.TestCase):
         ledger.write_bytes(b"fixture ledger")
         bundle = self.root / self_status.SELF_STATUS
         bundle.mkdir()
-        policy = {"commit": self.commit, "identity": self.identity(b"policy")}
+        policy = {"commit": self.commit, "identity": self.identity(b"policy"), "policy": {"required": ["0001"]}}
         models = self.status["report"]["obligations"]
         seal = {"commit": policy["commit"], "policy": policy["identity"], "intents": ["0001"],
                 "ledger": self.identity(ledger.read_bytes()), "obligations": sorted(models)}
@@ -201,6 +204,16 @@ class ModelResults(unittest.TestCase):
         self.intent.unlink()
         with self.assertRaisesRegex(ValueError, "protected intent paths"):
             self.verify()
+
+    def test_matching_source_labels_cannot_hide_a_different_judged_policy(self):
+        for changed in ("judged_identity", "reference_identity", "comparison"):
+            with self.subTest(changed=changed):
+                for view in (self.run, self.status):
+                    view["policy_comparison"] = {"judged_identity": self.policy_identity,
+                                                 "reference_identity": self.policy_identity, "comparison": "same"}
+                    view["policy_comparison"][changed] = "differs" if changed == "comparison" else self.identity(b"other")
+                with self.assertRaisesRegex(ValueError, "protected policy comparison"):
+                    self.verify()
 
     def test_inventory_cannot_drop_a_case(self):
         for view in (self.run, self.status):

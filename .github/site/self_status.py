@@ -14,8 +14,10 @@ import pathlib
 import subprocess
 import sys
 
-from model_request import LEDGER, ROOT, SELF_STATUS, host, policy_at, policy_source
-from model_results import Unreadable, expected_cases, native_counts_match, protected_intent_documents, require_intent_report
+from model_request import LEDGER, ROOT, SELF_STATUS, canonical, host, policy_at, policy_source
+from model_results import (
+    Unreadable, expected_cases, native_counts_match, protected_intent_documents, require_intent_report, require_policy_report,
+)
 
 from check_examples import protocol_validator
 
@@ -45,6 +47,7 @@ def stage(root: pathlib.Path, commit: str, rust: pathlib.Path, javascript: pathl
         errors = list(validator.iter_errors(report))
         if errors:
             raise ValueError(f"{name} does not match the project status schema: {errors[0].message}")
+        require_policy_report(report, policy_source(policy), canonical.identity(policy["policy"]))
         require_intent_report(report, documents)
     expected = {"commit": commit, "policy": policy["identity"], "ledger": identity(ledger),
                 "intents": sorted(documents), "obligations": sorted(expected_cases(root))}
@@ -57,8 +60,9 @@ def stage(root: pathlib.Path, commit: str, rust: pathlib.Path, javascript: pathl
 
 def checked_seal(root: pathlib.Path, commit: str, status: dict) -> dict:
     policy = policy_at(commit)
-    if status["policy_source"] != policy_source(policy) or status["ledger"]["torn"] is not False:
-        raise ValueError("the combined status lacks the protected policy or a whole ledger")
+    require_policy_report(status, policy_source(policy), canonical.identity(policy["policy"]))
+    if status["ledger"]["torn"] is not False:
+        raise ValueError("the combined status has a torn ledger")
     sealed = read(root / SELF_STATUS / "expected.json")
     if (sealed["commit"], sealed["policy"]) != (commit, policy["identity"]):
         raise ValueError("the seal differs from the protected checkout or policy")

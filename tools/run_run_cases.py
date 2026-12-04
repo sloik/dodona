@@ -45,7 +45,8 @@ EXECUTOR = ROOT / "conformance" / "project" / "fake_batch_executor.py"
 REFERENCE = [sys.executable, str(ROOT / "tools" / "project_run.py")]
 REFERENCE_STATUS = [sys.executable, str(ROOT / "tools" / "project_status.py")]
 TIMEOUT = 300
-COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "policy_not_applied", "project_doubts", "touch_collisions", "counts")
+COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "policy_not_applied", "project_doubts", "touch_collisions",
+            "policy_comparison", "counts")
 COUNT_KEYS = ("obligations", "reused", "known_unsupported", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "not_checkable")
 
 

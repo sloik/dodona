@@ -3227,6 +3227,22 @@
       "find": "({ name, level }) => [name, level]",
       "replace": "({ name, level }) => [name, level === 'asserted' ? 'observed' : level]",
       "witness": "run_kit: status/a_timely_helper_observation_closes_a_dated_gate"
+    },
+    {
+      "name": "status: policy drift is reported as a match",
+      "model_case": null,
+      "file": "project-status.js",
+      "find": "const comparison = reference === null ? 'unavailable' : (identity === reference ? 'same' : 'differs');",
+      "replace": "const comparison = reference === null ? 'unavailable' : 'same';",
+      "witness": "run_status_cases: a lower sampling floor remains visibly different from the reference"
+    },
+    {
+      "name": "status: an unavailable policy reference is reported as a match",
+      "model_case": null,
+      "file": "project-status.js",
+      "find": "const comparison = reference === null ? 'unavailable' : (identity === reference ? 'same' : 'differs');",
+      "replace": "const comparison = reference === null || identity === reference ? 'same' : 'differs';",
+      "witness": "run_status_cases: an explicit unavailable policy reference has no identity"
     }
   ]
 }

@@ -155,14 +155,21 @@ def require_intent_report(status: dict, documents: dict[str, str]) -> None:
         raise ValueError("the native status differs from the protected intent words")
 
 
+def require_policy_report(status: dict, source: str, identity: str) -> None:
+    if status["policy_source"] != source:
+        raise ValueError("the native status does not name the protected policy")
+    expected = {"judged_identity": identity, "reference_identity": identity, "comparison": "same"}
+    if status.get("policy_comparison") != expected:
+        raise ValueError("the native status lacks the exact protected policy comparison")
+
+
 def verify(root: pathlib.Path, run: dict, status: dict, events: list, *,
-           expected_policy_source: str, commit: str) -> dict:
+           expected_policy_source: str, expected_policy_identity: str, commit: str) -> dict:
     root = root.resolve()
     cases = expected_cases(root)
     if "refused" in run or "refused" in status or {k: v for k, v in run.items() if k != "counts"} != status:
         raise ValueError("the independent status disagrees with the native run")
-    if status["policy_source"] != expected_policy_source:
-        raise ValueError("the native status does not name the protected policy")
+    require_policy_report(status, expected_policy_source, expected_policy_identity)
     require_intent_report(status, protected_intent_documents(root, commit))
     obligations = status["report"]["obligations"]
     if not cases or obligations.keys() != cases.keys():
@@ -193,7 +200,9 @@ def main() -> int:
     try:
         run, status, transcript = [json.loads(path.read_text(encoding="utf-8")) for path in (args.run, args.status, args.transcript)]
         commit = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
-        verified = verify(ROOT, run, status, transcript, expected_policy_source=policy_source(policy_at(commit)), commit=commit)
+        policy = policy_at(commit)
+        verified = verify(ROOT, run, status, transcript, expected_policy_source=policy_source(policy),
+                          expected_policy_identity=canonical.identity(policy["policy"]), commit=commit)
         if args.report:
             args.report.write_text(json.dumps(verified, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, TypeError, AttributeError, KeyError, Unreadable, subprocess.CalledProcessError) as err:

@@ -62,6 +62,7 @@ class ModelRequest(unittest.TestCase):
         self.assertIn(run["ledger"], status["ledgers"])
         self.assertIn(self.commit, status["policy_source"])
         self.assertIn(policy["identity"], status["policy_source"])
+        self.assertEqual(status["reference_policy_identity"], model_request.canonical.identity(status["policy"]))
         self.assertEqual(run["batch_wait_floor_ms"], 3_660_000)
         providers = status["site"]["providers"]
         self.assertEqual(set(providers), {"dodona.tla", "dodona.tla.file-index", "dodona.intent.markdown", "dodona.node-test"})
