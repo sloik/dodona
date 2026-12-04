@@ -2147,6 +2147,7 @@
     },
     {
       "name": "status step 10: no step that names nothing at the end",
+      "witness": "status-judge: an empty ledger has a report",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "    steps.push(json::object(vec![(\n",

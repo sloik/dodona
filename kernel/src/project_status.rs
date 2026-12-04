@@ -1963,7 +1963,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
     }
     let judged = json::object(fields);
     // The report is what the status rules give for J, and nothing else.
-    let report = status::run(&judged).pop().unwrap_or(Value::Null);
+    let report = final_report(&judged)?;
     Ok(Snapshot {
         not_served,
         obligations,
@@ -1972,6 +1972,14 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
         judged,
         report,
     })
+}
+
+/// Step 10 provides a final result even when the ledger is empty.
+fn final_report(judged: &Value) -> Step<Value> {
+    match status::run(judged).pop() {
+        Some(report) => Ok(report),
+        None => stop("status-unavailable", "the judged project produced no final report"),
+    }
 }
 
 /// The steps of J (step 10): one `append` for each entry read, in order, and
@@ -3499,7 +3507,7 @@ mod run_input {
         if let Some(steps) = s.judged.opt_mut("steps") {
             *steps = steps_of(&read.entries);
         }
-        s.report = status::run(&s.judged).pop().unwrap_or(Value::Null);
+        s.report = final_report(&s.judged)?;
         s.read = read;
         Ok(s)
     }

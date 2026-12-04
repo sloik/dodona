@@ -375,3 +375,5 @@ The reconfirmation scenarios distinguish an exact historical grant from an unbou
 The malformed-history control keeps grants pending when the apparent earlier confirmation names an opaque target or has a malformed actor. The first implementation cleared these grants after the new confirmation.
 
 A confirmation missing its required ticket cannot settle retained grant history. The malformed-history fixture includes a valid-looking exact confirmation that differs only in the missing ticket. Both kernels previously cleared the associated grant after reconfirmation.
+
+The Rust status mutation that omits the final neutral step panicked when coverage read an absent report. The native status gap check requires the existing empty-ledger report case and its named Rust plant. The repository check first failed on the missing named witness. An absent final result now produces a structured refusal from both the first status read and the post-run ledger reread. The ordinary empty-ledger case requires a report, so the existing omission is judged and rejected under its name. Process crashes still leave the judge unfinished.

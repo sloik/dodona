@@ -2869,6 +2869,14 @@ def gap_native_status_schema_is_exercised() -> None:
         output = schema.get("$defs", {}).get("output", {})
         if set(output.get("required", [])) != run_status_cases.OUT_KEYS:
             problems.append("the native status schema must require the exact status output fields")
+    cases = json.loads((ROOT / "conformance/project/cases.json").read_text(encoding="utf-8"))["cases"]
+    empty = next((case for case in cases if case["name"] == "an empty ledger has a report"), {})
+    if empty.get("ledgers") != [] or empty.get("owner_ledger", True) is not None or not empty.get("expect", {}).get("status"):
+        problems.append("native status conformance must require a report when no ledger entries were read")
+    defects = json.loads((ROOT / "kernel/defects.json").read_text(encoding="utf-8"))["defects"]
+    if not any(defect["name"] == "status step 10: no step that names nothing at the end"
+               and defect.get("witness") == "status-judge: an empty ledger has a report" for defect in defects):
+        problems.append("Rust status needs a named empty-ledger witness for omitting the final step")
     commands = {
         ".venv-examples/bin/python tools/run_status_cases.py --schema-check --jobs 2 "
         "--kernel node kernel2/dodona-kernel2.js -- ${{ matrix.rust_kernel }} status",
