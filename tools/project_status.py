@@ -665,16 +665,21 @@ def reconcile_report(out: dict, report: dict) -> None:
     judged = out["judged"]
     out["coverage"] = coverage(judged["intents"], judged["policy"]["min_hard_gates"], report)
     doubts = out["project_doubts"]
+    after = (AMENDMENT_DOUBT, TORN_LEDGER_DOUBT, MISSING_LEDGER_DOUBT)
     for field, marker in (("varying_unresolved", VARYING_UNJUDGED), ("deferred_unresolved", DEFERRED_UNJUDGED)):
         unresolved = report["project"].get(field)
-        if type(unresolved) is bool and marker in doubts:
+        if type(unresolved) is not bool:
+            continue
+        if marker in doubts:
             index = doubts.index(marker)
             doubts.pop(index)
-            if unresolved and CRITERIA_DOUBT not in doubts:
-                doubts.insert(index, CRITERIA_DOUBT)
+        else:
+            index = next((i for i, reason in enumerate(doubts) if reason in after), len(doubts))
+        if unresolved and CRITERIA_DOUBT not in doubts:
+            doubts.insert(index, CRITERIA_DOUBT)
     pending = report["project"].get("amendments_pending")
     if type(pending) is int and pending >= 0:
-        set_amendment_doubt(out["project_doubts"], pending > 0)
+        set_amendment_doubt(doubts, pending > 0)
 
 
 def headline(status: str, doubt: list) -> str:

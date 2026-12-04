@@ -2785,8 +2785,8 @@
       "witness": "run_kit: status/an_attested_authored_grant_keeps_the_baseline",
       "model_case": "(authored amendments)",
       "file": "status.js",
-      "find": "        effects.gates.set(criterion, gate);",
-      "replace": "        void gate;"
+      "find": "effects.criteria.set(id, criterion);",
+      "replace": "void criterion;"
     },
     {
       "name": "status: an authored grant below the policy floor moves the gate",
@@ -2825,15 +2825,15 @@
       "witness": "run_kit: status/an_authored_gate_bundle_is_atomic",
       "model_case": "(authored amendments)",
       "file": "status.js",
-      "find": " || before !== change.from",
-      "replace": ""
+      "find": "if ((Object.hasOwn(current, field) ? current[field] : null) !== before) return null;",
+      "replace": "if (field !== \"gate\" && (Object.hasOwn(current, field) ? current[field] : null) !== before) return null;"
     },
     {
       "name": "status: an authored gate change keeps bounded assurance",
       "witness": "run_kit: status/an_attested_authored_grant_keeps_the_baseline",
       "model_case": "(authored amendments)",
       "file": "status.js",
-      "find": "effects.gates.has(name) ? weakestOf([level, 'asserted']) : level",
+      "find": "effects.criteria.has(name) ? weakestOf([level, 'asserted']) : level",
       "replace": "level"
     },
     {
@@ -2848,8 +2848,8 @@
       "name": "status: a gate-only grant can add an unscheduled deferred gate",
       "model_case": "(project status)",
       "file": "status.js",
-      "find": "change.to === 'deferred' || ",
-      "replace": "",
+      "find": "if (!hasSchedule(current)) return before.gate === 'deferred' && !hasSchedule(before);",
+      "replace": "if (!hasSchedule(current)) return !hasSchedule(before);",
       "witness": "run_status_cases: ordinary evidence cannot fulfill a newly deferred authored gate"
     },
     {
@@ -2896,8 +2896,8 @@
       "name": "status: a historical grant disappears before reconfirmation",
       "model_case": "(authored amendments)",
       "file": "status.js",
-      "find": "if (later && earlier && gateChanges",
-      "replace": "if ((later || index < ledger.length) && earlier && gateChanges",
+      "find": "if (later && earlier && criterionChanges",
+      "replace": "if ((later || index < ledger.length) && earlier && criterionChanges",
       "witness": "run_kit: status/a_new_baseline_settles_an_exact_historical_grant"
     },
     {
@@ -3153,8 +3153,40 @@
       "witness": "run_kit: status/only_observations_in_the_delivered_window_close",
       "model_case": null,
       "file": "status.js",
-      "find": "of ledger.slice(index + 1))",
-      "replace": "of ledger.slice(0))"
+      "find": "const after = Math.max(index, scope.grant ?? index);",
+      "replace": "const after = scope.grant ?? 0;"
+    },
+    {
+      "name": "status: an amended deferred gate can discard its schedule",
+      "witness": "run_kit: status/a_dated_deferred_gate_cannot_discard_its_schedule",
+      "model_case": null,
+      "file": "status.js",
+      "find": "if (!hasSchedule(current)) return before.gate === 'deferred' && !hasSchedule(before);",
+      "replace": "if (!hasSchedule(current)) return before.gate === 'deferred';"
+    },
+    {
+      "name": "status: an authored deferred limit accepts noncanonical days",
+      "witness": "run_kit: status/an_authored_deferred_limit_must_use_canonical_days",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return String(value) === encoded ? Number(value) : undefined;",
+      "replace": "return Number(value);"
+    },
+    {
+      "name": "status: an observation ignores the current schedule grant",
+      "witness": "run_kit: status/an_amended_observation_needs_a_fresh_act",
+      "model_case": null,
+      "file": "status.js",
+      "find": "grant: schedule.binding.grant,",
+      "replace": "grant: null,"
+    },
+    {
+      "name": "status: an observation entered before its schedule grant can close",
+      "witness": "run_kit: status/an_amended_observation_needs_a_fresh_act",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const after = Math.max(index, scope.grant ?? index);",
+      "replace": "const after = index;"
     }
   ]
 }

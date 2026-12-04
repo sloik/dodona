@@ -104,6 +104,7 @@ struct ObservationScope<'a> {
     baseline: &'a str,
     criterion: &'a str,
     binding: &'a Value,
+    grant: Option<usize>,
 }
 
 fn close_deferred<'a>(
@@ -122,7 +123,8 @@ fn close_deferred<'a>(
         Some(Value::String(source)) if source == "attested" => grade >= 2,
         _ => false,
     };
-    agreed(&ledger[index + 1..], "close-deferred")
+    let after = index.max(scope.grant.unwrap_or(index));
+    agreed(&ledger[after + 1..], "close-deferred")
         .enumerate()
         .filter_map(|(order, act)| {
             let at = act.opt("observed_at").and_then(whole_second)?;
@@ -265,23 +267,52 @@ fn headline<'a>(criteria: &[(&'a str, &Criterion, usize)]) -> (usize, Option<&'a
 }
 #[derive(Default)]
 struct AmendmentEffects<'a> {
-    gates: BTreeMap<&'a str, &'a str>,
-    gate_sources: BTreeMap<&'a str, usize>,
+    criteria: BTreeMap<&'a str, Value>,
+    criterion_sources: BTreeMap<&'a str, usize>,
     tickets: BTreeSet<&'a str>,
     applied: BTreeMap<usize, usize>,
     resolved: usize,
 }
 
-fn gate_changes<'a>(
+fn timing_value(field: &str, value: &str) -> Option<Value> {
+    let parsed = crate::wire::strict(value).ok()?;
+    if json::encode(&parsed) != value {
+        return None;
+    }
+    match (field, &parsed) {
+        (_, Value::Null) => Some(parsed),
+        ("condition", Value::String(condition)) if !condition.is_empty() => Some(parsed),
+        ("limit_days", Value::Number(days)) if whole_second(&parsed).is_some() && *days > 0 => Some(parsed),
+        _ => None,
+    }
+}
+
+fn has_schedule(criterion: &Value) -> bool {
+    SCHEDULE_FIELDS.iter().any(|key| criterion.opt(key).is_some())
+}
+
+fn valid_schedule_change(before: &Value, current: &Value) -> bool {
+    if text(current, "gate") != Some("deferred") {
+        return !has_schedule(current);
+    }
+    if !has_schedule(current) {
+        return text(before, "gate") == Some("deferred") && !has_schedule(before);
+    }
+    current.text("condition").is_some_and(|text| !text.is_empty())
+        && current.opt("limit_days").and_then(whole_second).is_some_and(|days| days > 0)
+}
+
+fn criterion_changes<'a>(
     delta: &'a Value,
     intent: Option<&Value>,
-    effective: &BTreeMap<&str, &str>,
-) -> Option<BTreeMap<&'a str, &'a str>> {
+    effective: &BTreeMap<&str, Value>,
+) -> Option<BTreeMap<&'a str, Value>> {
     let changes = list(delta.opt("changes"));
     if changes.is_empty() {
         return None;
     }
-    let mut gates = BTreeMap::new();
+    let mut edits = BTreeMap::new();
+    let mut seen = BTreeSet::new();
     for change in changes {
         let Value::Object(fields) = change else {
             return None;
@@ -289,27 +320,45 @@ fn gate_changes<'a>(
         if fields.len() != 3 {
             return None;
         }
-        let path = text(change, "what")?;
-        let criterion = path.strip_prefix("criteria/")?.strip_suffix("/gate")?;
+        let (criterion, field) = text(change, "what")?.strip_prefix("criteria/")?.split_once('/')?;
         let from = text(change, "from")?;
         let to = text(change, "to")?;
-        // A historical declaration can be checked for shape without applying its gates.
-        let before = match intent {
-            Some(intent) => text(intent.get("criteria").opt(criterion)?, "gate")?,
-            None => from,
-        };
-        if criterion.is_empty() || criterion.contains('/')
-            || !intent::GATES.contains(&from)
-            || !intent::GATES.contains(&to)
-            || to == "deferred"
-            || from == to
-            || effective.get(criterion).copied().unwrap_or(before) != from
-            || gates.insert(criterion, to).is_some()
-        {
+        if criterion.is_empty() || from == to || !seen.insert((criterion, field)) {
             return None;
         }
+        let (previous, replacement) = match field {
+            "gate" if intent::GATES.contains(&from) && intent::GATES.contains(&to) => {
+                (json::string(from), json::string(to))
+            }
+            field if SCHEDULE_FIELDS.contains(&field) => (timing_value(field, from)?, timing_value(field, to)?),
+            _ => return None,
+        };
+        // A historical declaration can be judged for shape without applying it to today's baseline.
+        if let Some(intent) = intent {
+            let original = intent.get("criteria").opt(criterion)?;
+            let current = edits.entry(criterion).or_insert_with(|| {
+                effective.get(criterion).cloned().unwrap_or_else(|| criterion_view(original, None))
+            });
+            if json::encode(current.opt(field).unwrap_or(&Value::Null)) != json::encode(&previous) {
+                return None;
+            }
+            if let Value::Object(fields) = current {
+                fields.retain(|(key, _)| key != field);
+                if !matches!(replacement, Value::Null) {
+                    fields.push((field.to_owned(), replacement));
+                }
+            }
+        }
     }
-    Some(gates)
+    if let Some(intent) = intent {
+        for (criterion, current) in &edits {
+            let before = effective.get(criterion).unwrap_or_else(|| intent.get("criteria").get(criterion));
+            if !valid_schedule_change(before, current) {
+                return None;
+            }
+        }
+    }
+    Some(edits)
 }
 
 fn retained_amendment<'a>(kind: &str, record: &'a Value) -> Option<&'a Value> {
@@ -404,7 +453,7 @@ fn amendment_effects<'a>(
                         earlier != base && text(r, "target") == Some(exact_grant_target(earlier, delta).as_str())
                     })
             });
-            if new_confirmation && old_confirmation && gate_changes(delta, None, &BTreeMap::new()).is_some() {
+            if new_confirmation && old_confirmation && criterion_changes(delta, None, &BTreeMap::new()).is_some() {
                 effects.resolved += 1;
             }
             continue;
@@ -415,14 +464,14 @@ fn amendment_effects<'a>(
         if !had_confirmation {
             continue;
         }
-        let Some(changes) = gate_changes(delta, Some(intent), &effects.gates) else {
+        let Some(changes) = criterion_changes(delta, Some(intent), &effects.criteria) else {
             continue;
         };
         effects.resolved += 1;
         let grade = level(r, policy, intent);
         if text(r, "result") == Some("agreed") && grade >= floor(policy, "grant-amendment") {
-            effects.gate_sources.extend(changes.keys().map(|name| (*name, index)));
-            effects.gates.extend(changes);
+            effects.criterion_sources.extend(changes.keys().map(|name| (*name, index)));
+            effects.criteria.extend(changes);
             effects.applied.insert(index, grade);
         }
     }
@@ -782,12 +831,13 @@ pub fn run(v: &Value) -> Vec<Value> {
             let confirmation = confirmation();
             let selected = first_delivery(&ledger, confirmation, name, &base);
             let delivery = selected.filter(|(_, _, at)| as_of.is_none_or(|now| *at <= now));
-            for (cn, c) in i.get("criteria").object() {
-                let scheduled = text(c, "gate") == Some("deferred")
-                    && SCHEDULE_FIELDS.iter().any(|key| c.opt(key).is_some());
-                let live_schedule = scheduled && !effects.gates.contains_key(cn.as_str());
+            for (cn, original) in i.get("criteria").object() {
+                let changed = effects.criteria.get(cn.as_str());
+                let c = changed.unwrap_or(original);
+                let grant = effects.criterion_sources.get(cn.as_str()).copied();
+                let live_schedule = text(c, "gate") == Some("deferred") && has_schedule(c);
                 let mut observed = false;
-                scheduled_known |= scheduled;
+                scheduled_known |= live_schedule || (text(original, "gate") == Some("deferred") && has_schedule(original));
                 if live_schedule {
                     let (state, mut details) = deferred_schedule(c, delivery.map(|(_, _, at)| at), as_of, maximum);
                     if let Some((_, (_, confirmed))) = confirmation {
@@ -795,12 +845,12 @@ pub fn run(v: &Value) -> Vec<Value> {
                             ("confirmation", json::string(&canonical::identity(confirmed))),
                             ("criterion_identity", json::string(&canonical::identity(&criterion_view(c, None)))),
                             ("delivery", selected.map_or(Value::Null, |(_, record, _)| json::string(&canonical::identity(record)))),
-                            ("grant", Value::Null),
+                            ("grant", grant.map_or(Value::Null, |idx| json::string(&canonical::identity(&ledger[idx].1)))),
                         ]);
                         let observation = delivery.zip(as_of).zip(details.opt("due_at").and_then(whole_second))
                             .and_then(|(((index, _, delivered), now), deadline)| close_deferred(
                                 &ledger, policy, ObservationScope {
-                                    intent: i, name, baseline: &base, criterion: cn, binding: &binding,
+                                    intent: i, name, baseline: &base, criterion: cn, binding: &binding, grant,
                                 }, (index, delivered), deadline, now,
                             ));
                         if let Some((at, grade, act)) = observation {
@@ -823,7 +873,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                     overdue |= !observed && state == "overdue";
                     schedules.push((cn.clone(), details));
                 }
-                deferred_unresolved |= scheduled && !observed;
+                deferred_unresolved |= live_schedule && !observed;
                 let checked_by = c.get("checked_by").array();
                 for o in checked_by {
                     let best = match_check(&ledger, name, cn, o, i, policy);
@@ -833,7 +883,6 @@ pub fn run(v: &Value) -> Vec<Value> {
                 if let Some(plans) = c.opt("varying") {
                     varying_known = true;
                     let authorized = confirmation;
-                    let grant = effects.gate_sources.get(cn.as_str()).copied();
                     let start = authorized.map_or(ledger.len(), |(idx, _)| idx.max(grant.unwrap_or(idx)) + 1);
                     for o in checked_by.iter().filter(|o| needs_sample(c, o.str())) {
                         let obligation = o.str();
@@ -845,7 +894,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                                 return None;
                             }
                             let key = canonical::core_key(obligations.opt(obligation)?.opt("preimage")?).ok()?;
-                            let effective = criterion_view(c, effects.gates.get(cn.as_str()).copied());
+                            let effective = criterion_view(c, None);
                             Some(canonical::identity(&json::object(vec![
                                 ("intent", json::string(name)),
                                 ("baseline", json::string(&base)),
@@ -872,7 +921,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                 }
                 // An obligation the project does not have is never passed, and shows nothing.
                 let of = |o: &Value| {
-                    if scheduled {
+                    if live_schedule {
                         return ("unknown", 0);
                     }
                     if let Some(sample) = samples.get(o.str()) {
@@ -886,12 +935,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                     }
                 };
                 criteria.push(Criterion {
-                    gate: effects
-                        .gates
-                        .get(cn.as_str())
-                        .copied()
-                        .unwrap_or_else(|| intent::gate_as_read(c.opt("gate")))
-                        .into(),
+                    gate: intent::gate_as_read(c.opt("gate")).into(),
                     checks: if live_schedule {
                         vec![if observed { "passed" } else { "unknown" }.to_owned()]
                     } else {
@@ -901,7 +945,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                 shown.push((cn.as_str(), {
                     let shown = if observed { assurance::rank("asserted").unwrap_or(0) }
                         else { criterion_level(checked_by.iter().map(|o| of(o).1)) };
-                    if effects.gates.contains_key(cn.as_str()) {
+                    if changed.is_some() {
                         shown.min(1)
                     } else {
                         shown
@@ -963,7 +1007,9 @@ pub fn run(v: &Value) -> Vec<Value> {
                     ),
                     ("exceptions", exceptions(&ledger, name, i, policy, &effects)),
                     ("separation", separation(&levels)),
-                ].into_iter().chain((!schedules.is_empty()).then_some(
+                ].into_iter().chain((!effects.criteria.is_empty()).then_some((
+                    "amended_criteria", Value::Object(effects.criteria.into_iter().map(|(name, criterion)| (name.to_owned(), criterion)).collect()),
+                ))).chain((!schedules.is_empty()).then_some(
                     ("deferred_schedule", Value::Object(schedules)),
                 )).chain((!varying_samples.is_empty()).then_some(
                     ("varying_samples", Value::Object(varying_samples)),

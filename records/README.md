@@ -11,3 +11,5 @@ Run `python3 tools/confirm.py --intent ID --native-request REQUEST --delivered-a
 Native status can judge a dated `close-deferred` act in this owner ledger. The act's target includes the confirmed baseline, criterion, selected delivery and observation time. The kernel applies the current separation and fact-source policy. A declared observation is reported as asserted assurance.
 
 For a declared observation, run `python3 tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...`. The JSON declaration names `criterion`, `observed_at`, `actor` and `worker`. Both people have an `id` and a `session`. The command previews whether the kernel will accept this observation and asks the owner to type the intent and criterion before writing the act. A policy that requires checked evidence stays open on this declaration.
+
+The terminal previews the effective condition and limit when a retained owner grant revises a dated schedule. The recorded observation binds that grant and the original delivery. The preview and write still require the same owner ledger head.
