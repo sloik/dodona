@@ -3286,6 +3286,19 @@ def gap_recoverable_ledger_writer_is_exercised() -> None:
             problems.append(f"checks.yml: the {language} mutation shards must use the recoverable writer")
 
 
+def gap_varying_dispatch_retains_assignments() -> None:
+    """Observe the durable assignment inside each executor invocation."""
+    cases = json.loads((ROOT / "conformance/project/run-cases.json").read_bytes())["cases"]
+    expected = {
+        "run records a distinct slot on each invocation until its sample is complete": ([1, 2], 2),
+        "run resumes the same slot after an unavailable sample": ([1, 1], 0),
+    }
+    found = {case["name"]: (case["expect"].get("sample_slots"), case["expect"].get("sample_results", 2))
+             for case in cases if case["name"] in expected and case.get("executor", {}).get("observe_ledger")}
+    if found != expected:
+        problems.append("varying dispatch needs cases for a new slot and the same slot after unavailability")
+
+
 def gap_varying_receipts_follow_current_assignments() -> None:
     """Count evidence only for the confirmed plan, after assignment, and once per receipt."""
     required = {
@@ -3612,6 +3625,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_native_touch_report_preserves_definition_scope,
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
+               gap_varying_dispatch_retains_assignments,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,

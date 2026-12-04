@@ -2677,6 +2677,46 @@
       "find": "&& body.text(\"target\") == Some(target.as_str())",
       "replace": "",
       "witness": "status/sample_assignments_are_current_and_after_owner_confirmation"
+    },
+    {
+      "name": "run: a sample starts before its booking is recorded",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        record(root, &run.ledger, &input.owner_ledger, &bookings, LEDGER_WAIT, writer_for(run))?;",
+      "replace": "",
+      "witness": "run-receipts-judge: run records a distinct slot on each invocation until its sample is complete"
+    },
+    {
+      "name": "run: ordinary evidence prevents a missing sample",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "if plan.samples.contains_key(&name) && item.and_then(|item| item.text(\"reason\")) != Some(\"unsupported\") {",
+      "replace": "if false {",
+      "witness": "run-receipts-judge: run records a distinct slot on each invocation until its sample is complete"
+    },
+    {
+      "name": "run: a sample is submitted without its assignment key",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "assignments.get(&to_check[active.plan].1)",
+      "replace": "assignments.get(&to_check[active.plan].1).filter(|_| false)",
+      "witness": "run-receipts-judge: run records a distinct slot on each invocation until its sample is complete"
+    },
+    {
+      "name": "run: a terminal sample result is not retained",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                bodies.push((\"sample-result\", sample));",
+      "replace": "                let _ = sample;",
+      "witness": "run-receipts-judge: run records a distinct slot on each invocation until its sample is complete"
+    },
+    {
+      "name": "run: retry appends a duplicate booking",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "if !retained.insert(canonical::identity(body)) {",
+      "replace": "if false && !retained.insert(canonical::identity(body)) {",
+      "witness": "run-receipts-judge: run resumes the same slot after an unavailable sample"
     }
   ]
 }

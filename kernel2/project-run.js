@@ -194,11 +194,31 @@ function preflight(asked) {
 // providers listed is either reused (passed, failed or conflict) or to be checked
 // (unknown without a current unsupported reason), taken sorted by binding and then name. A name both listed and rejected is
 // checked as listed; a rejected name not listed is never checked, and only counted.
+function plannedSamples(report) {
+  const planned = new Map();
+  for (const id of Object.keys(report.intents ?? {}).sort(compareUnits)) {
+    const criteria = report.intents[id].varying_samples ?? {};
+    for (const criterion of Object.keys(criteria).sort(compareUnits)) {
+      for (const [name, sample] of Object.entries(criteria[criterion])) {
+        if (sample.verdict !== 'pending' || typeof sample.target !== 'string' || planned.has(name)) continue;
+        let slot = 1;
+        for (const done of sample.completed) {
+          if (done !== slot) break;
+          slot += 1;
+        }
+        planned.set(name, { target: sample.target, slot });
+      }
+    }
+  }
+  return planned;
+}
+
 function planOf(snapshot) {
   const listed = [...snapshot.obligations.listed].sort((a, b) => compareUnits(a.binding, b.binding) || compareUnits(a.name, b.name));
   const check = [];
   const reused = [];
   let knownUnsupported = 0;
+  const samples = plannedSamples(snapshot.report);
   for (const { binding, name } of listed) {
     const entry = own(snapshot.report.obligations, name);
     const status = own(entry, 'status');
@@ -208,11 +228,13 @@ function planOf(snapshot) {
     if (!CURRENT.includes(status) && status !== 'unknown') {
       throw new Error(`the status report gives no status of its own for the listed obligation ${JSON.stringify(name)}`);
     }
-    if (CURRENT.includes(status)) reused.push({ binding, name, status });
+    if (samples.has(name) && own(entry, 'reason') !== 'unsupported') check.push({ binding, name });
+    else if (CURRENT.includes(status)) reused.push({ binding, name, status });
     else if (own(entry, 'reason') === 'unsupported') knownUnsupported += 1;
     else check.push({ binding, name });
   }
-  return { obligations: listed.length, check, reused, known_unsupported: knownUnsupported, not_checkable: snapshot.obligations.unchecked };
+  return { obligations: listed.length, check, reused, known_unsupported: knownUnsupported, not_checkable: snapshot.obligations.unchecked,
+    ...(samples.size ? { samples } : {}) };
 }
 
 // `counts`, once each planned check has its outcome, in the order the checks were taken.
@@ -493,7 +515,11 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
   for (;;) {
     const waiting = open.filter((record) => record.end === null);
     if (waiting.length === 0) break;
-    const runs = waiting.map((record) => ({ number: record.step.number, run_key: record.step.run_key, run: record.step.run }));
+    const runs = waiting.map((record) => {
+      const assignment = plan.assignments?.get(record.planned.name);
+      const key = record.step.run_key;
+      return { number: record.step.number, run_key: assignment ? identityOf({ assignment, run_key: key }) : key, run: record.step.run };
+    });
     const given = batchReports(runs, await execute({ runs }, batchWait(runs, floorMs)));
     for (let at = 0; at < waiting.length; at += 1) {
       const record = waiting[at];
@@ -503,7 +529,7 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
         continue;
       }
       const report = given[at].report;
-      const { number, run_key: key } = record.step;
+      const { number, run_key: key } = runs[at];
       record.step = await exchange(record.check, { op: 'run.result', check: record.check.start_id, run: number, report });
       const receipt = { number, key, report: identityOf(report) };
       if (Object.hasOwn(report, 'captured_output')) receipt.output = report.captured_output.identity;
@@ -538,7 +564,7 @@ function stillTheSame(root, inputs) {
 
 // Keep accepted verdicts and unsupported scheduling reasons for the inputs measured.
 // Append records together in check order. Return each check's outcome for countsOf.
-function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_MS, io = fs, release } = {}) {
+function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_MS, io = fs, release, assignments } = {}) {
   const { root, site } = asked;
   const outcomes = [];
   const entries = [];
@@ -575,6 +601,11 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
           runs: end.runs,
         },
       });
+      const assignment = assignments?.get(end.name);
+      if (assignment && end.runs.length > 0) {
+        const receipt = identityOf({ assignment, runs: end.runs });
+        entries.push({ kind: 'sample-result', body: { assignment, writer: site.writer, receipt, verdict: end.outcome } });
+      }
     }
   }
   const pending = appendRunEntries(asked, entries, { waitMs, io, release });
@@ -600,6 +631,24 @@ function appendRunEntries(asked, entries, { waitMs = LEDGER_WAIT_MS, io = fs, re
     throw new Stop('ledger-not-written', `${asked.ledger}: ${error.code || error.message}`);
   }
   requireAppend(asked.ledger, written);
+}
+
+async function bookSamples(asked, sessions, plan, options) {
+  const assignments = new Map();
+  if (!plan.samples?.size) return assignments;
+  const problem = ledgerProblem(asked.root, asked.ledger, asked.owner_ledger);
+  if (problem !== null) throw new Stop('ledger-not-written', problem);
+  const bookings = [];
+  for (const { binding, name } of plan.check) {
+    const sample = plan.samples.get(name);
+    if (!sample || !sessions.some((session) => session.binding.name === binding && session.offers_check)) continue;
+    const body = { ...sample, writer: asked.site.writer };
+    const identity = identityOf(body);
+    assignments.set(name, identity);
+    bookings.push({ kind: 'sample-assignment', body });
+  }
+  await appendRunEntries(asked, bookings, options);
+  return assignments;
 }
 
 function requireAppend(relative, written) {
@@ -703,7 +752,8 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
     const { snapshot, plan, sessions } = await planStage(asked, record);
     let outcomes;
     try {
-      const checkRound = (checks, retry = false) => checkAll(sessions, { check: checks }, asked.root, run, asked.batch_wait_floor_ms, reader, retry);
+      const assignments = await bookSamples(asked, sessions, plan, { waitMs, io, release });
+      const checkRound = (checks, retry = false) => checkAll(sessions, { check: checks, assignments }, asked.root, run, asked.batch_wait_floor_ms, reader, retry);
       const ends = await checkRound(plan.check);
       let eligible = ends.map((_, index) => index);
       for (let round = 0; round < (asked.check_retries ?? 0); round += 1) {
@@ -720,7 +770,7 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
           return true;
         });
       }
-      outcomes = await recordVerdicts(asked, sessions, snapshot, ends, { waitMs, io, release });
+      outcomes = await recordVerdicts(asked, sessions, snapshot, ends, { waitMs, io, release, assignments });
     } catch (failure) {
       const refusal = await afterClosing(failure, sessions);
       throw refusal;

@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const processes = require('./processes');
 const { Wire } = require('./wire');
 const ledger = require('./ledger');
+const { identityOf } = require('./identity');
 
 // Errors that mean "the lock is held (or Windows is busy with it)", so try again.
 const BUSY = ['EEXIST', 'EPERM', 'EACCES', 'EBUSY'];
@@ -152,6 +153,7 @@ function appendHeld(path, entries, check, io) {
     const before = ledger.readLedger(readBytes(path));
     if (before.refused !== undefined) return { refused: 'corrupt' };
     const { bytes, identities } = pack(before, entries);
+    if (bytes.length === 0) return { appended: identities };
     const whole = before.keep;
     const descriptor = io.openSync(path, fs.constants.O_RDWR | fs.constants.O_CREAT);
     try {
@@ -179,7 +181,14 @@ function pack(before, entries) {
   const lines = [];
   const identities = [];
   let previous = before.last;
+  let retained;
   for (const { kind, body } of entries) {
+    if (kind === 'sample-assignment') {
+      retained ??= new Set(before.entries.filter((entry) => entry.kind === 'sample-assignment').map((entry) => identityOf(entry.body)));
+      const key = identityOf(body);
+      if (retained.has(key)) continue;
+      retained.add(key);
+    }
     const entry = ledger.encodeEntry({ previous, kind, body });
     lines.push(entry.line);
     identities.push(entry.identity);
@@ -210,6 +219,7 @@ async function appendRecoverable(root, relative, command, deadline, entries, wai
     const before = ledger.readLedger(data);
     if (before.refused !== undefined) return { refused: 'corrupt' };
     const { bytes, identities } = pack(before, entries);
+    if (bytes.length === 0) return { appended: identities };
     const commitUntil = performance.now() + deadline;
     if (await wire.send({ type: 'commit', snapshot, bytes: bytes.length }, commitUntil)) return unconfirmed;
     if (await wire.sendBytes(bytes, commitUntil)) return unconfirmed;

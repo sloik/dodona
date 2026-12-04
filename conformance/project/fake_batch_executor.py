@@ -58,7 +58,14 @@ def main() -> int:
     script = json.loads(open(sys.argv[1], encoding="utf-8").read())
     asked = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     with open(sys.argv[2], "a", encoding="utf-8") as record:
-        record.write(json.dumps(asked, ensure_ascii=False) + "\n")
+        if observed := script.get("observe_ledger"):
+            target = Path(observed)
+            lines = target.read_bytes().split(b"\n")[:-1] if target.exists() else []
+            entries = [json.loads(line.split(b" ", 3)[3]) for line in lines]
+            recorded = dict(asked, observed_assignments=[entry["body"] for entry in entries if entry["kind"] == "sample-assignment"])
+        else:
+            recorded = asked
+        record.write(json.dumps(recorded, ensure_ascii=False) + "\n")
     if script.get("restart_probe") in ("before-acceptance", "after-acceptance"):
         return stop_before_reply(script["restart_probe"], asked, Path(sys.argv[1]).parent, Path(script["run_ledger"]))
     mode = script.get("mode", "")

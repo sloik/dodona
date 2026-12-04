@@ -2660,6 +2660,32 @@ mod run_input {
         pub(super) obligations: usize,
         /// How many names are not checkable, those both listed and rejected included.
         pub(super) not_checkable: usize,
+        samples: BTreeMap<String, (String, i64)>,
+    }
+
+    /// One pending target per obligation in canonical intent and criterion order.
+    fn planned_samples(report: &Value) -> BTreeMap<String, (String, i64)> {
+        let mut samples = BTreeMap::new();
+        let mut intents: Vec<_> = report.opt("intents").map(|value| value.object().iter().collect()).unwrap_or_default();
+        intents.sort_by(|(a, _), (b, _)| order(a, b));
+        for (_, intent) in intents {
+            let Some(varying) = intent.opt("varying_samples") else { continue };
+            let mut criteria: Vec<_> = varying.object().iter().collect();
+            criteria.sort_by(|(a, _), (b, _)| order(a, b));
+            for (_, links) in criteria {
+                for (name, sample) in links.object() {
+                    let Some(target) = sample.text("target") else { continue };
+                    if sample.text("verdict") != Some("pending") { continue; }
+                    let mut slot = 1;
+                    for completed in sample.get("completed").array() {
+                        if completed.number() != slot { break; }
+                        slot += 1;
+                    }
+                    samples.entry(name.clone()).or_insert_with(|| (target.to_owned(), slot));
+                }
+            }
+        }
+        samples
     }
 
     /// Step 10 uses the statuses and reasons already judged by the status rules.
@@ -2673,9 +2699,14 @@ mod run_input {
             known_unsupported: 0,
             obligations: listed.len(),
             not_checkable: not_checkable.len(),
+            samples: planned_samples(report),
         };
         for (binding, name) in sorted {
             let item = report.opt("obligations").and_then(|obligations| obligations.opt(&name));
+            if plan.samples.contains_key(&name) && item.and_then(|item| item.text("reason")) != Some("unsupported") {
+                plan.to_check.push((binding, name));
+                continue;
+            }
             match item.and_then(|item| item.text("status")) {
                 Some("passed" | "failed" | "conflict") => plan.reused.push((binding, name)),
                 Some("unknown") if item.and_then(|item| item.text("reason")) == Some("unsupported") => {
@@ -3036,7 +3067,7 @@ mod run_input {
         to_check: &[(String, String)],
         checks: &[Checkable],
         executor: &mut dyn Executor,
-        (root, batch_wait_floor): (&Path, Duration),
+        (root, batch_wait_floor, assignments): (&Path, Duration, &BTreeMap<String, String>),
         mut reader: Option<&mut host::DirectoryReader>,
         mut retry_identity: Option<&mut ReadIdentity<'_>>,
     ) -> Step<Vec<Option<Finished>>> {
@@ -3066,6 +3097,14 @@ mod run_input {
             }
         }
         while !open.is_empty() {
+            for active in &mut open {
+                if let Some(assignment) = assignments.get(&to_check[active.plan].1) {
+                    active.run_key = canonical::identity(&json::object(vec![
+                        ("assignment", json::string(assignment)),
+                        ("run_key", json::string(&active.run_key)),
+                    ]));
+                }
+            }
             let runs = Value::Array(
                 open.iter()
                     .map(|o| {
@@ -3143,7 +3182,7 @@ mod run_input {
         batch_wait_floor: Duration,
         reader: Option<&mut host::DirectoryReader>,
     ) -> Step<Vec<Finished>> {
-        schedule_round(lanes, to_check, checks, executor, (root, batch_wait_floor), reader, None)
+        schedule_round(lanes, to_check, checks, executor, (root, batch_wait_floor, &BTreeMap::new()), reader, None)
             .map(|ends| ends.into_iter().flatten().collect())
     }
 
@@ -3614,6 +3653,55 @@ mod run_input {
     /// to the executor in batches, and the verdicts that stand appended to the
     /// run's ledger. A session that breaks refuses the run before anything is
     /// written. The re-reading of inputs is `identity_of` (`reread` in a run).
+    fn book_samples(run: &RunInput, plan: &Plan, checks: &[Checkable], lanes: &[Lane]) -> Step<BTreeMap<String, String>> {
+        let mut assignments = BTreeMap::new();
+        if plan.samples.is_empty() {
+            return Ok(assignments);
+        }
+        let input = &run.status;
+        let root = input.root.as_path();
+        if !still_permitted(root, &run.ledger, &input.owner_ledger) {
+            return stop("ledger-not-written", format!("{}: no longer a ledger this run may write", run.ledger));
+        }
+        let mut bookings = Vec::new();
+        for (binding, name) in &plan.to_check {
+            let Some((target, slot)) = plan.samples.get(name) else { continue };
+            if !checks.iter().any(|check| &check.binding == binding && &check.name == name)
+                || !lanes.iter().any(|lane| &lane.binding == binding && can_check(Some(lane.offers_check)))
+            {
+                continue;
+            }
+            let body = json::object(vec![
+                ("target", json::string(target)),
+                ("slot", Value::Number(*slot)),
+                ("writer", json::string(&input.writer)),
+            ]);
+            let identity = canonical::identity(&body);
+            bookings.push(("sample-assignment", body));
+            assignments.insert(name.clone(), identity);
+        }
+        record(root, &run.ledger, &input.owner_ledger, &bookings, LEDGER_WAIT, writer_for(run))?;
+        Ok(assignments)
+    }
+
+    fn sample_result(body: &Value, assignments: &BTreeMap<String, String>) -> Option<Value> {
+        let assignment = assignments.get(body.text("obligation")?)?;
+        let runs = body.opt("runs")?;
+        if runs.array().is_empty() {
+            return None;
+        }
+        let receipt = canonical::identity(&json::object(vec![
+            ("assignment", json::string(assignment)),
+            ("runs", runs.clone()),
+        ]));
+        Some(json::object(vec![
+            ("assignment", json::string(assignment)),
+            ("writer", json::string(body.text("writer")?)),
+            ("receipt", json::string(&receipt)),
+            ("verdict", json::string(body.text("verdict")?)),
+        ]))
+    }
+
     pub(super) fn finish(
         run: &RunInput,
         plan: &Plan,
@@ -3625,8 +3713,9 @@ mod run_input {
     ) -> Step<Vec<Finished>> {
         let input = &run.status;
         let root = input.root.as_path();
+        let assignments = book_samples(run, plan, checks, lanes)?;
         let mut check_round = |names: &[(String, String)], retry_identity: Option<&mut ReadIdentity<'_>>| {
-            schedule_round(lanes, names, checks, executor, (root, run.batch_wait_floor), reader.as_deref_mut(), retry_identity)
+            schedule_round(lanes, names, checks, executor, (root, run.batch_wait_floor, &assignments), reader.as_deref_mut(), retry_identity)
         };
         let mut finished: Vec<_> = check_round(&plan.to_check, None)?.into_iter().flatten().collect();
         let mut eligible: Vec<_> = (0..finished.len()).collect();
@@ -3645,7 +3734,14 @@ mod run_input {
                     Some(index)
                 }).collect();
         }
-        let bodies = records(&mut finished, checks, &input.platform, &input.writer, identity_of);
+        let mut bodies = Vec::new();
+        for (kind, body) in records(&mut finished, checks, &input.platform, &input.writer, identity_of) {
+            let sample = (kind == "evidence").then(|| sample_result(&body, &assignments)).flatten();
+            bodies.push((kind, body));
+            if let Some(sample) = sample {
+                bodies.push(("sample-result", sample));
+            }
+        }
         if !bodies.is_empty() && !still_permitted(root, &run.ledger, &input.owner_ledger) {
             return stop(
                 "ledger-not-written",
@@ -5044,6 +5140,7 @@ mod run_input {
                 known_unsupported: 0,
                 obligations: 3,
                 not_checkable: 0,
+                samples: BTreeMap::new(),
             };
             (plan, [checkable("a", "o1"), checkable("b", "o2")])
         }

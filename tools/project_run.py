@@ -205,7 +205,15 @@ def packed_records(data: bytes, records: list[tuple[str, dict]]) -> tuple[int, b
         last = data[:keep - 1].rsplit(b"\n", 1)[-1]
         previous = canonical.identity(host.strict_load(last.split(b" ", 3)[3]))
     lines = bytearray()
+    retained = None
     for kind, body in records:
+        if kind == "sample-assignment":
+            if retained is None:
+                retained = {canonical.identity(entry["body"]) for entry in read["entries"] if entry["kind"] == "sample-assignment"}
+            identity = canonical.identity(body)
+            if identity in retained:
+                continue
+            retained.add(identity)
         entry = {"previous": previous, "kind": kind, "body": body}
         raw = canonical.encode(entry).encode("utf-8")
         lines.extend(b"dodona1 %d %s " % (len(raw), hashlib.sha256(raw).hexdigest().encode("ascii")) + raw + b"\n")
@@ -278,6 +286,8 @@ def append_recoverable(root, rel, records, check_write, command, deadline_s):
         if opened.get("snapshot") != snapshot:
             raise OSError("the host and writer read different ledger bytes")
         _, payload = packed_records(data, records)
+        if not payload:
+            return
         until = time.monotonic() + deadline_s
         sent_commit = True
         send({"type": "commit", "snapshot": snapshot, "bytes": len(payload)}, until, payload)
@@ -326,6 +336,8 @@ def append(root: pathlib.Path, rel: str, records: list[tuple[str, dict]], *, che
             check_write()
         try:
             keep, lines = packed_records(existing_bytes(path), records)
+            if not lines:
+                return
         except ledger.Corrupt:
             raise Stop("ledger-not-written", f"{rel} is corrupt") from None
         with open(path, "r+b" if path.exists() else "wb") as f:
@@ -376,7 +388,50 @@ def prepare_submissions(asked: dict, root: pathlib.Path, batch: list[dict]) -> N
     append_project(asked, root, records)
 
 
-def run(asked) -> dict:
+def scenario_report(kernel: list[str], judged: dict) -> dict:
+    answer = subprocess.run(kernel + ["scenario"], input=json.dumps(judged).encode("utf-8"),
+                            capture_output=True, check=True)
+    return json.loads(answer.stdout)["results"][-1]
+
+
+def planned_samples(report: dict) -> dict:
+    planned = {}
+    for intent in sorted(report["intents"], key=ps.sort_key):
+        criteria = report["intents"][intent].get("varying_samples", {})
+        for criterion in sorted(criteria, key=ps.sort_key):
+            for name, sample in criteria[criterion].items():
+                if sample["verdict"] != "pending" or sample["target"] is None or name in planned:
+                    continue
+                slot = 1
+                for done in sample["completed"]:
+                    if done != slot:
+                        break
+                    slot += 1
+                planned[name] = {"target": sample["target"], "slot": slot}
+    return planned
+
+
+def book_samples(asked: dict, root: pathlib.Path, plan: list[str], samples: dict, writer: str) -> dict:
+    if not samples:
+        return {}
+    assignments, records = {}, []
+    for name in plan:
+        if name not in samples:
+            continue
+        binding = ps.ENUMERATED[name]["binding"]
+        session = ps.KEEP_OPEN.get(binding["name"])
+        if session is None or not any(capability.get("capability") == "obligation.check"
+                                      for capability in session.manifest.get("capabilities", [])):
+            continue
+        body = dict(samples[name], writer=writer)
+        identity = canonical.identity(body)
+        records.append(("sample-assignment", body))
+        assignments[name] = identity
+    append_project(asked, root, records)
+    return assignments
+
+
+def run(asked, kernel: list[str] | None = None) -> dict:
     check_run_input(asked)
     ps.ENUMERATED.clear()
     ps.KEEP_OPEN = {}
@@ -387,7 +442,7 @@ def run(asked) -> dict:
                 reader = host.DirectoryReader(asked["output_reader"], pathlib.Path(asked["root"]))
             except (OSError, host.Refused) as err:
                 raise Stop("output-reader-not-ready", "the configured backend did not open the project root") from err
-        return run_with_sessions(asked, reader)
+        return run_with_sessions(asked, reader, kernel)
     finally:
         try:
             for sess in ps.KEEP_OPEN.values():
@@ -398,7 +453,7 @@ def run(asked) -> dict:
                 reader.close()
 
 
-def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
+def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[str] | None = None) -> dict:
     # Steps 1 to 9 keep checking sessions open. Ledger doubts come from the final reread.
     out = ps.run(asked, include_ledger_doubts=False)
     root, site = pathlib.Path(asked["root"]), asked["site"]
@@ -406,12 +461,16 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
     entries = [s["do"]["append"] for s in judged["steps"] if "append" in s["do"]]
     writer, platform = judged["self"]["writer"], judged["self"]["platform"]
     names = sorted(judged["obligations"], key=lambda n: (ps.sort_key(ps.ENUMERATED[n]["binding"]["name"]), ps.sort_key(n)))
+    has_samples = any("varying" in criterion for intent in judged["intents"].values() for criterion in intent["criteria"].values())
+    samples = planned_samples(scenario_report(kernel, judged)) if kernel and has_samples else {}
     # Step 10: evidence takes precedence over a scheduling note.
     plan = []
     reused = known_unsupported = 0
     for name in names:
         preimage = judged["obligations"][name]["preimage"]
-        if counts_for(entries, name, preimage, writer, platform):
+        if name in samples and not unsupported_for(entries, name, preimage, writer, platform):
+            plan.append(name)
+        elif counts_for(entries, name, preimage, writer, platform):
             reused += 1
         elif unsupported_for(entries, name, preimage, writer, platform):
             known_unsupported += 1
@@ -420,6 +479,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
     counts = {"obligations": len(names), "reused": reused, "known_unsupported": known_unsupported,
               "checked": len(plan), "refused": 0, "not_checkable": len(out["not_checkable"])}
     counts.update({v: 0 for v in VERDICTS})
+    assignments = book_samples(asked, root, plan, samples, writer)
     finals = {}
     receipts = {}
     pending = plan
@@ -449,6 +509,9 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
         # Step 12: batches until no check waits for a run.
         while waiting:
             batch = [{"name": n, "number": waiting[n][0], "run": waiting[n][1], "run_key": waiting[n][2]} for n in pending if n in waiting]
+            for request in batch:
+                if assignment := assignments.get(request["name"]):
+                    request["run_key"] = canonical.identity({"assignment": assignment, "run_key": request["run_key"]})
             prepare_submissions(asked, root, batch)
             answer = run_batch(root, asked["executor"], batch, floor_ms=asked.get("batch_wait_floor_ms", 0))
             waiting = {}
@@ -503,6 +566,10 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None) -> dict:
                 strength = final["strength"]
                 records.append(("evidence", dict(identity, verdict=verdict, strength=strength,
                                                 level=host.LEVEL_OF_RANK.get(strength.get("rank"), "asserted"), runs=receipts[name])))
+                if name in assignments and receipts[name]:
+                    assignment = assignments[name]
+                    receipt = canonical.identity({"assignment": assignment, "runs": receipts[name]})
+                    records.append(("sample-result", {"assignment": assignment, "writer": writer, "receipt": receipt, "verdict": verdict}))
     append_project(asked, root, records)
     # Step 14: the ledgers read again, the status view made from them.
     new_entries, note, absent = ps.entries_of(root, asked)
@@ -570,15 +637,14 @@ def main() -> int:
         asked = None
     ps.TRANSCRIPT.clear()
     try:
-        out = run(asked)
+        out = run(asked, kernel)
         if "transcript" in asked:
             keep_transcript(asked)
     except Stop as stop:
         emit({"refused": stop.reason, "detail": stop.detail})
         return 0
     if kernel:
-        answer = subprocess.run(kernel + ["scenario"], input=json.dumps(out["judged"]).encode("utf-8"), capture_output=True, check=True)
-        out["report"] = json.loads(answer.stdout)["results"][-1]
+        out["report"] = scenario_report(kernel, out["judged"])
         ps.reconcile_report(out, out["report"])
         out["project_status"] = ps.headline(out["report"]["project"]["status"], out["project_doubts"])
     emit(out)

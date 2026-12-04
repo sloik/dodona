@@ -351,6 +351,9 @@ pub fn append_kinds_if<'a>(
     let data = load(path).map_err(NotWritten::Failed)?;
     let contents = parse(&data).map_err(NotWritten::Corrupt)?;
     let (lines, appended) = pack(&contents, entries);
+    if lines.is_empty() {
+        return Ok(appended);
+    }
     let mut f = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -369,7 +372,17 @@ fn pack<'a>(
     let mut previous = contents.entries.last().map(canonical::identity);
     let mut lines = String::new();
     let mut appended = Vec::new();
+    let mut ready = None;
     for (kind, body) in entries {
+        if kind == "sample-assignment" {
+            let retained = ready.get_or_insert_with(|| contents.entries.iter()
+                .filter(|entry| entry.text("kind") == Some("sample-assignment"))
+                .filter_map(|entry| entry.opt("body").map(canonical::identity))
+                .collect::<std::collections::BTreeSet<_>>());
+            if !retained.insert(canonical::identity(body)) {
+                continue;
+            }
+        }
         let entry = json::object(vec![
             (
                 "previous",
@@ -456,6 +469,9 @@ pub(crate) fn append_recoverable_if<'a>(
     }
     let contents = parse(&data).map_err(NotWritten::Corrupt)?;
     let (lines, appended) = pack(&contents, entries);
+    if lines.is_empty() {
+        return Ok(appended);
+    }
     let commit_until = Instant::now() + writer.deadline;
     peer.send(
         &json::object(vec![
