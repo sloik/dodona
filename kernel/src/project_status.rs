@@ -20,6 +20,7 @@ use crate::ledger;
 use crate::proc::{self, Tree};
 use crate::session::{hello, manifest_ok};
 use crate::status;
+use crate::varying;
 use crate::wire::{self, Log, Peer};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1335,16 +1336,33 @@ fn obligations(
 fn person(v: Option<&Value>) -> bool {
     is_object(v) && v.is_some_and(|p| p.text("id").is_some())
 }
+/// Read declared sample plans, keyed by the globally unique obligation name.
+fn varying_links(links: &[Value]) -> Option<Vec<(String, Value)>> {
+    let mut varying = BTreeMap::new();
+    for link in links {
+        let binding = link.text("binding")?;
+        let name = link.text("obligation")?;
+        let Some(plan) = link.opt("varying") else {
+            continue;
+        };
+        let (runs, agree) = varying::declaration(plan)?;
+        let declaration = (binding, runs, agree);
+        if varying.insert(name, declaration).is_some_and(|prior| prior != declaration) {
+            return None;
+        }
+    }
+    Some(varying.into_iter().map(|(name, (binding, runs, agree))| {
+        (name.to_owned(), json::object(vec![
+            ("binding", json::string(binding)), ("runs", Value::Number(runs)), ("agree", Value::Number(agree)),
+        ]))
+    }).collect())
+}
 fn criterion_shaped(c: &Value) -> bool {
     is_object(Some(c))
         && named(c, "id")
         && c.text("statement").is_some()
         && c.text("gate").is_some()
-        && list(c.opt("links")).is_some_and(|links| {
-            links.iter().all(|l| {
-                is_object(Some(l)) && l.text("binding").is_some() && l.text("obligation").is_some()
-            })
-        })
+        && list(c.opt("links")).is_some_and(|links| varying_links(links).is_some())
 }
 fn intent_shaped(i: &Value) -> bool {
     is_object(Some(i))
@@ -1664,14 +1682,16 @@ fn intents(
                             .map(|l| l.get("obligation").str().to_owned())
                             .collect(),
                     );
-                    (
-                        c.get("id").str().to_owned(),
-                        json::object(vec![
-                            ("words", c.get("statement").clone()),
-                            ("gate", c.get("gate").clone()),
-                            ("checked_by", texts(&checked_by)),
-                        ]),
-                    )
+                    let mut fields = vec![
+                        ("words", c.get("statement").clone()),
+                        ("gate", c.get("gate").clone()),
+                        ("checked_by", texts(&checked_by)),
+                    ];
+                    let varying = varying_links(c.get("links").array()).expect("validated intent links");
+                    if !varying.is_empty() {
+                        fields.push(("varying", sorted_object(varying)));
+                    }
+                    (c.get("id").str().to_owned(), json::object(fields))
                 })
                 .collect();
             let worker = i.opt("worker").and_then(|w| w.text("id")).unwrap_or("");

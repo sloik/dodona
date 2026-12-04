@@ -2629,6 +2629,22 @@
       "file": "src/project_status.rs",
       "find": "    Ok(Some(indexed))",
       "replace": "    let mut names = BTreeSet::new();\n    indexed.retain(|definition| names.insert(definition.name.clone()));\n    Ok(Some(indexed))"
+    },
+    {
+      "name": "status: an ordinary pass fulfils a criterion with planned samples",
+      "model_case": null,
+      "witness": "status-judge: runs that must agree keep the project from passing",
+      "file": "src/status.rs",
+      "find": "if needs_sample(c, o.str()) {",
+      "replace": "if false {"
+    },
+    {
+      "name": "status: the baseline omits the varying declaration",
+      "model_case": null,
+      "witness": "status/editing_varying_counts_voids_confirmation",
+      "file": "src/status.rs",
+      "find": "                if let Some(varying) = c.opt(\"varying\") {\n                    fields.push((\"varying\", varying.clone()));\n                }\n",
+      "replace": ""
     }
   ]
 }

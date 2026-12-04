@@ -88,7 +88,8 @@ def fill(value, preimages: dict):
     if isinstance(value, str) and value.startswith("$baseline:"):
         it = preimages.get("$intents", {}).get(value[len("$baseline:"):], {})
         return canonical.identity({"owner": it.get("owner"), "words": it.get("words", ""), "children": canonical.sort_set(it.get("children", [])),
-                                   "criteria": {c: {"words": v.get("words", ""), "gate": v["gate"], "checked_by": canonical.sort_set(v["checked_by"])}
+                                   "criteria": {c: {"words": v.get("words", ""), "gate": v["gate"], "checked_by": canonical.sort_set(v["checked_by"]),
+                                                    **({"varying": v["varying"]} if "varying" in v else {})}
                                                 for c, v in it.get("criteria", {}).items()}})
     if isinstance(value, dict):
         return {k: fill(v, preimages) for k, v in value.items()}
