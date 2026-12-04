@@ -5,7 +5,7 @@
 
 The full policy is checked against protocol/policy.schema.json first: a policy that does not fit it is refused,
 so a misspelt field is never read as no field. Then it is reduced to what the status rules apply, the intents
-required, the least number of hard gates and the floors (with the defaults the schema gives), and every other
+required, the least number of hard gates, the varying bounds and the separation floors (with the defaults the schema gives), and every other
 field the policy holds is named in `not_applied`, so that a reader of the status sees what was not applied and a
 project holding such fields is never reported as passed. Validating needs the `jsonschema` package; without it
 this refuses, which is never a pass.
@@ -23,6 +23,7 @@ FLOOR_DEFAULTS = {"grant-amendment": "apart", "change-policy": "apart", "close-d
 # What the status rules apply. Every other field present is named in not_applied.
 # `reference` (the line whose policy is the reference) is not compared with anything yet, so it is named too.
 APPLIED = {("policy",), ("required", "intents"), ("gates", "min_hard"),
+           ("gates", "varying"), ("gates", "varying", "min_runs"), ("gates", "varying", "min_agree_percent"),
            ("separation", "floor", "confirm-baseline", "level"), ("separation", "floor", "grant-amendment", "level")}
 
 
@@ -68,8 +69,12 @@ def reduce(policy: dict) -> dict:
     floors = dict(FLOOR_DEFAULTS)
     floors.update({kind: entry["level"] for kind, entry in policy.get("separation", {}).get("floor", {}).items()})
     not_applied = sorted({".".join(p) for p in leaves(policy) if p not in APPLIED}, key=sort_key)
-    return {"required": policy.get("required", {}).get("intents", []), "min_hard_gates": policy.get("gates", {}).get("min_hard", 1),
-            "floors": floors, "not_applied": not_applied}
+    gates = policy.get("gates", {})
+    result = {"required": policy.get("required", {}).get("intents", []), "min_hard_gates": gates.get("min_hard", 1),
+              "floors": floors, "not_applied": not_applied}
+    if "varying" in gates:
+        result["varying"] = gates["varying"]
+    return result
 
 
 def self_test() -> list[str]:
@@ -79,7 +84,7 @@ def self_test() -> list[str]:
     except ImportError:
         raise NotValid("the jsonschema package is needed to check the policy against its schema") from None
     good = {"policy": "0.2", "required": {"intents": ["i1"], "obligations": [{"binding": "b", "name": "o"}]},
-            "gates": {"min_hard": 2, "max_deferred_days": 30}, "separation": {"floor": {"confirm-baseline": {"level": "apart"}}}}
+            "gates": {"min_hard": 2, "max_deferred_days": 30, "varying": {"min_runs": 3, "min_agree_percent": 67}}, "separation": {"floor": {"confirm-baseline": {"level": "apart"}}}}
     try:
         validate(good)
     except NotValid as err:
@@ -97,7 +102,8 @@ def self_test() -> list[str]:
     reduced = reduce(good)
     want = {"required": ["i1"], "min_hard_gates": 2,
             "floors": {"grant-amendment": "apart", "change-policy": "apart", "close-deferred": "helper", "confirm-baseline": "apart"},
-            "not_applied": ["gates.max_deferred_days", "required.obligations"]}
+            "not_applied": ["gates.max_deferred_days", "required.obligations"],
+            "varying": {"min_runs": 3, "min_agree_percent": 67}}
     if reduced != want:
         problems.append(f"the reduced policy is {reduced}, not {want}")
     if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "floors": dict(FLOOR_DEFAULTS), "not_applied": []}:

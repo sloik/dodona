@@ -75,7 +75,7 @@ The collision scenarios resolve shared definitions from a supplied complete inde
 
 Native project status and run report binding-scoped collisions and unresolved touch references when a definition index is configured. [Native project cases](../conformance/README.md).
 
-The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios). The live status baseline includes the declared binding and counts. An ordinary verdict leaves the varying link open. Status judges recorded assignment and result entries against the current sample target. The run command writes assignments before dispatch and keeps the accepted result with its execution receipts.
+The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios). The live status baseline includes the declared binding and counts. An ordinary verdict leaves the varying link open. The configured minimum run count and exact agreement percentage govern whether the sample can start. Status judges recorded assignment and result entries against the current sample target. The run command writes assignments before dispatch and keeps the accepted result with its execution receipts.
 
 Model plants name their executable mismatch witnesses in the manifest. A shared plant uses `model_witnesses` to associate additional model cases with scenarios. Every named witness must reject on both runs. The persistent executor judge also plants acceptance of an extra field on a finished reply.
 

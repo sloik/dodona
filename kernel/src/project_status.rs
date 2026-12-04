@@ -209,6 +209,7 @@ struct Input {
     recorder: Option<Recorder>,
     required: Vec<String>,
     min_hard_gates: i64,
+    varying_policy: Option<Value>,
     floors: Value,
     not_applied: Vec<String>,
 }
@@ -238,10 +239,14 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
         _ => return Some("the policy is not an object"),
     };
     let expected = ["required", "min_hard_gates", "floors", "not_applied"];
-    if fields.len() != expected.len() || !expected.iter().all(|k| p.opt(k).is_some()) {
+    let sampling = p.opt("varying");
+    if fields.len() != expected.len() + usize::from(sampling.is_some()) || !expected.iter().all(|k| p.opt(k).is_some()) {
         return Some(
             "the policy must hold exactly required, min_hard_gates, floors and not_applied",
         );
+    }
+    if sampling.is_some_and(|value| varying::policy(value).is_none()) {
+        return Some("policy.varying has invalid sampling floors");
     }
     if strings(p.opt("required")).is_none() {
         return Some("policy.required is not a list of strings");
@@ -400,6 +405,7 @@ fn read_input(input: &[u8]) -> Step<Input> {
         recorder: None,
         required: strings(policy.opt("required")).unwrap_or_default(),
         min_hard_gates: policy.get("min_hard_gates").number(),
+        varying_policy: policy.opt("varying").cloned(),
         floors: policy.get("floors").clone(),
         not_applied: strings(policy.opt("not_applied")).unwrap_or_default(),
     })
@@ -2112,14 +2118,16 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
     // Step 8.
     let read = ledgers(input)?;
     // Step 9.
-    let policy = json::object(vec![
+    let mut policy_fields = vec![
         ("min_hard_gates", Value::Number(input.min_hard_gates.max(1))),
         ("required", texts(&input.required)),
         ("trusted_writers", Value::Array(vec![])),
         ("floors", input.floors.clone()),
         ("attestors", Value::Object(vec![])),
         ("makes", Value::Array(vec![])),
-    ]);
+    ];
+    policy_fields.extend(input.varying_policy.iter().cloned().map(|value| ("varying", value)));
+    let policy = json::object(policy_fields);
     // Step 10.
     let steps = steps_of(&read.entries);
     let mut fields = vec![

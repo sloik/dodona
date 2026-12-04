@@ -23,7 +23,7 @@ const { identityOf } = require('./identity');
 const ledgerFormat = require('./ledger');
 const processes = require('./processes');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
-const { validDeclaration } = require('./varying');
+const { validDeclaration, validPolicy } = require('./varying');
 const hostRules = require('./host-rules');
 const { ECHO } = require('./session');
 const { runScenario } = require('./scenario');
@@ -144,9 +144,10 @@ function readInput(bytes) {
 
 // Step 1, the policy as the site hands it over: why it cannot be read, or null.
 function policyProblem(policy) {
-  if (!isObject(policy) || Object.keys(policy).sort().join(',') !== POLICY_FIELDS.join(',')) {
+  if (!isObject(policy) || Object.keys(policy).filter((key) => key !== 'varying').sort().join(',') !== POLICY_FIELDS.join(',')) {
     return 'the policy must be an object holding exactly required, min_hard_gates, floors and not_applied';
   }
+  if (Object.hasOwn(policy, 'varying') && !validPolicy(policy.varying)) return 'policy.varying has invalid sampling floors';
   if (!isStrings(policy.required)) return 'policy.required is not a list of strings';
   if (!Number.isSafeInteger(policy.min_hard_gates) || policy.min_hard_gates < 0) return 'policy.min_hard_gates is not a whole number of at least 0';
   const floors = policy.floors;
@@ -918,6 +919,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     floors: asked.policy.floors,
     attestors: {},
     makes: [],
+    ...(Object.hasOwn(asked.policy, 'varying') ? { varying: asked.policy.varying } : {}),
   };
   // Step 10.
   const judged = {

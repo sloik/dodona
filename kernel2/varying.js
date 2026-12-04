@@ -8,6 +8,21 @@ function validDeclaration(value) {
     && agree >= 1 && agree <= runs && Object.keys(value).length === 2;
 }
 
+function validPolicy(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.entries(value).every(([key, amount]) => Number.isSafeInteger(amount) && amount >= 1
+      && (key === 'min_runs' || (key === 'min_agree_percent' && amount <= 100)));
+}
+
+function policyViolations({ runs, agree }, policy) {
+  if (!validPolicy(policy)) return ['invalid_policy'];
+  const { min_runs: minimum = 1, min_agree_percent: percent = 0 } = policy;
+  const violations = [];
+  if (runs < minimum) violations.push('min_runs');
+  if (BigInt(agree) * 100n < BigInt(runs) * BigInt(percent)) violations.push('min_agree_percent');
+  return violations;
+}
+
 function validate(scenario) {
   if (!validDeclaration(scenario.declaration)) {
     throw new Error('varying sample needs a valid runs and agreement declaration');
@@ -87,4 +102,4 @@ function runScenario(scenario) {
   });
 }
 
-module.exports = { runScenario, validate, validDeclaration, projectSample };
+module.exports = { runScenario, validate, validDeclaration, projectSample, validPolicy, policyViolations };
