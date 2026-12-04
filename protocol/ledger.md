@@ -75,3 +75,8 @@ An `unsupported` entry carries exactly six fields in its body. `obligation`, `co
 ## Test cases
 
 `conformance/ledger/cases.json` describes ledgers and what a reader must make of them, including a torn ending at every possible byte and each kind of corruption. `conformance/ledger/more-damage.json` gives more damaged ledgers, each as a whole file, and requests to append that must be refused. `tools/run_ledger_cases.py` builds the files itself, byte for byte, from the reference encoding, so a kernel's output is compared with something no kernel produced.
+
+
+## Recorded varying samples
+
+A `sample-assignment` names the exact sample target, planned slot and writer. The target binds the intent baseline, effective criterion, obligation core key, platform and confirming owner act. It also binds the effective gate grant when there is one. An assignment must appear after its authorization. A `sample-result` binds a terminal verdict and execution receipt identity to that assignment and writer. Before counting it, status checks the current target, ledger order and writer. A repeated identical result cannot fill another slot. A receipt used for two slots or contradictory results for one slot makes the sample conflict.

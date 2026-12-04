@@ -45,6 +45,27 @@
     }
   },
   "$defs": {
+    "sample_assignment": {
+      "type": "object",
+      "required": ["target", "slot", "writer"],
+      "additionalProperties": false,
+      "properties": {
+        "target": { "$ref": "common.schema.json#/$defs/identity" },
+        "slot": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "writer": { "type": "string" }
+      }
+    },
+    "sample_result": {
+      "type": "object",
+      "required": ["assignment", "writer", "receipt", "verdict"],
+      "additionalProperties": false,
+      "properties": {
+        "assignment": { "$ref": "common.schema.json#/$defs/identity" },
+        "writer": { "type": "string" },
+        "receipt": { "$ref": "common.schema.json#/$defs/identity" },
+        "verdict": { "enum": ["passed", "failed"] }
+      }
+    },
     "identities": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/identity" } },
     "preimage": {
       "type": "object",

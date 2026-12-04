@@ -1,4 +1,7 @@
-use crate::json::{self, Value};
+use crate::{
+    canonical,
+    json::{self, Value},
+};
 use std::collections::BTreeMap;
 
 const MAX_EXACT_INTEGER: i64 = 9_007_199_254_740_991;
@@ -27,15 +30,147 @@ pub fn declaration(value: &Value) -> Option<(i64, i64)> {
         .then_some((*runs, *agree))
 }
 
+pub struct Sample {
+    slots: BTreeMap<i64, bool>,
+    observed: i64,
+    passed: i64,
+    inconsistent: bool,
+    runs: i64,
+    agree: i64,
+}
+
+impl Sample {
+    fn new((runs, agree): (i64, i64)) -> Self {
+        Self {
+            slots: BTreeMap::new(),
+            observed: 0,
+            passed: 0,
+            inconsistent: false,
+            runs,
+            agree,
+        }
+    }
+
+    fn observe(&mut self, slot: i64, outcome: &str) {
+        if (1..=self.runs).contains(&slot) && matches!(outcome, "passed" | "failed") {
+            let passed = outcome == "passed";
+            let previous = self.slots.insert(slot, passed);
+            if previous.is_none() {
+                self.observed += 1;
+                self.passed += i64::from(passed);
+            }
+            self.inconsistent |= previous.is_some_and(|earlier| earlier != passed);
+        }
+    }
+
+    fn verdict(&self) -> &'static str {
+        if self.inconsistent {
+            "conflict"
+        } else if self.observed == self.runs {
+            if self.passed >= self.agree {
+                "passed"
+            } else {
+                "failed"
+            }
+        } else {
+            "pending"
+        }
+    }
+}
+
+pub struct SampleReport {
+    pub verdict: &'static str,
+    pub details: Value,
+}
+
+pub fn project_sample(
+    target: Option<String>,
+    declaration: Option<(i64, i64)>,
+    ledger: &[(String, Value)],
+    trusted_writer: impl Fn(&str) -> bool,
+) -> SampleReport {
+    let mut sample = Sample::new(declaration.unwrap_or((1, 1)));
+    let mut assignments = BTreeMap::new();
+    let mut receipts = BTreeMap::new();
+    if let Some(target) = &target {
+        for (kind, body) in ledger {
+            let Value::Object(fields) = body else {
+                continue;
+            };
+            let Some(writer) = body.text("writer").filter(|writer| trusted_writer(writer)) else {
+                continue;
+            };
+            if kind == "sample-assignment"
+                && fields.len() == 3
+                && body.text("target") == Some(target.as_str())
+            {
+                if let Some(Value::Number(slot)) = body.opt("slot") {
+                    if (1..=sample.runs).contains(slot) {
+                        assignments.insert(canonical::identity(body), (writer, *slot));
+                    }
+                }
+            } else if kind == "sample-result" && fields.len() == 4 {
+                let Some((assigned_writer, slot)) =
+                    body.text("assignment").and_then(|id| assignments.get(id))
+                else {
+                    continue;
+                };
+                let (Some(receipt), Some(outcome @ ("passed" | "failed"))) = (
+                    body.text("receipt").filter(|value| is_receipt(value)),
+                    body.text("verdict"),
+                ) else {
+                    continue;
+                };
+                if *assigned_writer != writer {
+                    continue;
+                }
+                let previous = receipts.insert(receipt, *slot);
+                sample.inconsistent |= previous.is_some_and(|earlier| earlier != *slot);
+                sample.observe(*slot, outcome);
+            }
+        }
+    }
+    let verdict = sample.verdict();
+    let conflict = verdict == "conflict";
+    let completed = if conflict {
+        Vec::new()
+    } else {
+        sample.slots.keys().copied().map(Value::Number).collect()
+    };
+    let details = json::object(vec![
+        (
+            "target",
+            target.map_or(Value::Null, |value| json::string(&value)),
+        ),
+        ("completed", Value::Array(completed)),
+        (
+            "runs",
+            Value::Number(if conflict { 0 } else { sample.observed }),
+        ),
+        (
+            "agree",
+            Value::Number(if conflict { 0 } else { sample.passed }),
+        ),
+        ("verdict", json::string(verdict)),
+    ]);
+    SampleReport { verdict, details }
+}
+
+fn is_receipt(value: &str) -> bool {
+    value.strip_prefix("sha256:").is_some_and(|digest| {
+        digest.len() == 64
+            && digest
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    })
+}
+
 pub fn run(scenario: &Value) -> Result<Vec<Value>, String> {
-    let (runs, agree) = scenario
+    let declaration = scenario
         .opt("declaration")
         .and_then(declaration)
         .ok_or_else(|| "varying sample needs a valid runs and agreement declaration".to_owned())?;
-    let mut slots = BTreeMap::new();
-    let mut observed = 0;
-    let mut passed = 0;
-    let mut inconsistent = false;
+    let mut sample = Sample::new(declaration);
     let mut published = None;
     let pending = report(0, 0, "pending");
     let mut answers = Vec::new();
@@ -43,26 +178,16 @@ pub fn run(scenario: &Value) -> Result<Vec<Value>, String> {
         let action = step.opt("do").unwrap_or(&Value::Null);
         if published.is_none() {
             if let Some(reply) = action.opt("observe") {
-                match (reply.opt("slot"), reply.opt("outcome")) {
-                    (Some(Value::Number(slot)), Some(Value::String(outcome)))
-                        if (1..=runs).contains(slot)
-                            && matches!(outcome.as_str(), "passed" | "failed") =>
-                    {
-                        let previous = slots.insert(*slot, outcome);
-                        if previous.is_none() {
-                            observed += 1;
-                            passed += i64::from(outcome == "passed");
-                        }
-                        inconsistent |= previous.is_some_and(|earlier| earlier != outcome);
-                    }
-                    _ => {}
+                if let (Some(Value::Number(slot)), Some(outcome)) =
+                    (reply.opt("slot"), reply.text("outcome"))
+                {
+                    sample.observe(*slot, outcome);
                 }
             } else if matches!(action.opt("summarize"), Some(Value::Object(_))) {
-                if inconsistent {
-                    published = Some(report(0, 0, "conflict"));
-                } else if observed == runs {
-                    let verdict = if passed >= agree { "passed" } else { "failed" };
-                    published = Some(report(observed, passed, verdict));
+                match sample.verdict() {
+                    "pending" => {}
+                    "conflict" => published = Some(report(0, 0, "conflict")),
+                    terminal => published = Some(report(sample.observed, sample.passed, terminal)),
                 }
             }
         }

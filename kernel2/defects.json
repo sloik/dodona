@@ -6,8 +6,8 @@
       "model_case": "varying-samples/mutant_first_agreement",
       "witness": "run_kit: varying/wait_for_every_slot",
       "file": "varying.js",
-      "find": "observed === runs",
-      "replace": "observed > 0"
+      "find": "this.observed === this.runs",
+      "replace": "this.observed > 0"
     },
     {
       "name": "varying: a repeated terminal reply counts as another sample",
@@ -30,7 +30,7 @@
       "model_case": "varying-samples/mutant_ignore_threshold",
       "witness": "run_kit: varying/insufficient_agreement_fails",
       "file": "varying.js",
-      "find": "passed >= agree",
+      "find": "this.passed >= this.agree",
       "replace": "true"
     },
     {
@@ -704,8 +704,8 @@
       "name": "status: a confirmation below the floor counts",
       "model_case": "(round 2 kit)",
       "file": "status.js",
-      "find": "confirmLevels.some((level) => rank(level) >= rank(floor))",
-      "replace": "confirmLevels.length > 0"
+      "find": "confirmations.find((_, index) => rank(confirmLevels[index]) >= rank(floor))",
+      "replace": "confirmations[0]"
     },
     {
       "name": "status: missing acts are left out of the separation count",
@@ -1119,8 +1119,8 @@
       "name": "status: the baseline leaves out the words",
       "model_case": "(round 6)",
       "file": "status.js",
-      "find": "const fields = { words: typeof criterion.words === 'string' ? criterion.words : '', gate: criterion.gate,",
-      "replace": "const fields = { gate: criterion.gate,"
+      "find": "const fields = { words: typeof criterion.words === 'string' ? criterion.words : '', gate,",
+      "replace": "const fields = { gate,"
     },
     {
       "name": "the scenario input is read leniently",
@@ -2302,8 +2302,8 @@
       "name": "status step 7: runs that must agree are not a doubt",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "\n    || criterion.links.some((link) => Object.hasOwn(link, 'varying'))));",
-      "replace": "));"
+      "find": "if (unread || report.project.varying_unresolved === true)",
+      "replace": "if (unread)"
     },
     {
       "name": "status step 7: intents in a cycle are accepted",
@@ -2785,8 +2785,8 @@
       "witness": "run_kit: status/an_attested_authored_grant_keeps_the_baseline",
       "model_case": "(authored amendments)",
       "file": "status.js",
-      "find": "      for (const [criterion, gate] of moves) effects.gates.set(criterion, gate);",
-      "replace": "      void moves;"
+      "find": "        effects.gates.set(criterion, gate);",
+      "replace": "        void gate;"
     },
     {
       "name": "status: an authored grant below the policy floor moves the gate",
@@ -2937,16 +2937,48 @@
       "model_case": "(varying declaration)",
       "witness": "run_kit: status/a_varying_gate_does_not_count_an_ordinary_pass",
       "file": "status.js",
-      "find": "return Object.hasOwn(criterion, 'varying') && (!isObject(criterion.varying) || Object.hasOwn(criterion.varying, obligation));",
-      "replace": "return false;"
+      "find": "if (needsSample(criterion, obligation)) {\n        const { verdict } = samples[obligation];",
+      "replace": "if (false) {\n        const { verdict } = samples[obligation];"
     },
     {
       "name": "status: the baseline omits the varying declaration",
       "model_case": "(varying declaration)",
       "witness": "run_kit: status/editing_varying_counts_voids_confirmation",
       "file": "status.js",
-      "find": "    if (Object.hasOwn(criterion, 'varying')) fields.varying = criterion.varying;\n",
+      "find": "  if (Object.hasOwn(criterion, 'varying')) fields.varying = criterion.varying;\n",
       "replace": ""
+    },
+    {
+      "name": "status: a sample result arrives before its assignment",
+      "model_case": null,
+      "file": "varying.js",
+      "find": "target === null ? [] : ledger",
+      "replace": "target === null ? [] : ledger.toSorted((a, b) => Number(a.kind !== 'sample-assignment') - Number(b.kind !== 'sample-assignment'))",
+      "witness": "run_kit: status/a_sample_closes_only_after_distinct_assigned_results"
+    },
+    {
+      "name": "status: an assignment predates confirmation",
+      "model_case": null,
+      "file": "status.js",
+      "find": "ledger.slice(start)",
+      "replace": "ledger",
+      "witness": "run_kit: status/sample_assignments_are_current_and_after_owner_confirmation"
+    },
+    {
+      "name": "status: an execution receipt fills two slots",
+      "model_case": null,
+      "file": "varying.js",
+      "find": "sample.inconsistent ||= previous !== undefined && previous !== assignment.slot;",
+      "replace": "",
+      "witness": "run_kit: status/a_sample_receipt_cannot_fill_two_slots"
+    },
+    {
+      "name": "status: a sample assignment crosses check targets",
+      "model_case": null,
+      "file": "varying.js",
+      "find": "&& body.target === target",
+      "replace": "",
+      "witness": "run_kit: status/sample_assignments_are_current_and_after_owner_confirmation"
     }
   ]
 }

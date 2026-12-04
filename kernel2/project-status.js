@@ -649,8 +649,7 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
     answers.push(...items);
     for (const amendment of amendments) authored.push(amendment);
   }
-  const unread = answers.some((it) => it.criteria.some((criterion) => Object.hasOwn(criterion, 'limit_days') || Object.hasOwn(criterion, 'not_applicable')
-    || criterion.links.some((link) => Object.hasOwn(link, 'varying'))));
+  const unread = answers.some((it) => it.criteria.some((criterion) => Object.hasOwn(criterion, 'limit_days') || Object.hasOwn(criterion, 'not_applicable')));
   for (const it of answers) {
     if (new Set(it.criteria.map((criterion) => criterion.id)).size !== it.criteria.length) throw new Stop('duplicate-criterion', it.name);
   }
@@ -955,7 +954,7 @@ function reportOf(asked, { judged, report, policy, obligations, intents, parent,
   if (asked.policy.not_applied.length > 0) doubts.push(DOUBTS.policy);
   if (requiredTreeHasUndefinedChild(policy.required, intents)) doubts.push(DOUBTS.children);
   if (obligations.unchecked.length > 0) doubts.push(DOUBTS.unchecked);
-  if (unread) doubts.push(DOUBTS.unread);
+  if (unread || report.project.varying_unresolved === true) doubts.push(DOUBTS.unread);
   if (report.project.amendments_pending > 0) doubts.push(DOUBTS.amendments);
   if (read.note.torn) doubts.push(DOUBTS.torn);
   if (read.absent.length > 0) doubts.push(DOUBTS.absent);

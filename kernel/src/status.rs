@@ -3,6 +3,7 @@ use crate::{
     assurance, canonical, evidence,
     intent::{self, Criterion},
     json::{self, Value},
+    varying,
 };
 use std::collections::{BTreeMap, BTreeSet};
 type Ledger = [(String, Value)];
@@ -17,23 +18,22 @@ fn sorted(v: &Value) -> Value {
     a.sort_by(|x, y| json::key_order(x.str(), y.str()));
     Value::Array(a)
 }
+fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
+    let mut fields = vec![
+        ("words", json::string(text(criterion, "words").unwrap_or(""))),
+        ("gate", gate.map_or_else(|| criterion.get("gate").clone(), json::string)),
+        ("checked_by", sorted(criterion.get("checked_by"))),
+    ];
+    if let Some(varying) = criterion.opt("varying") {
+        fields.push(("varying", varying.clone()));
+    }
+    json::object(fields)
+}
+
 fn baseline(i: &Value) -> String {
     let criteria = Value::Object(
-        i.get("criteria")
-            .object()
-            .iter()
-            .map(|(n, c)| {
-                let mut fields = vec![
-                    // The criterion as written; the empty string when the scenario gives none.
-                    ("words", json::string(text(c, "words").unwrap_or(""))),
-                    ("gate", c.get("gate").clone()),
-                    ("checked_by", sorted(c.get("checked_by"))),
-                ];
-                if let Some(varying) = c.opt("varying") {
-                    fields.push(("varying", varying.clone()));
-                }
-                (n.clone(), json::object(fields))
-            })
+        i.get("criteria").object().iter()
+            .map(|(name, criterion)| (name.clone(), criterion_view(criterion, None)))
             .collect(),
     );
     canonical::identity(&json::object(vec![
@@ -44,6 +44,15 @@ fn baseline(i: &Value) -> String {
         ("criteria", criteria),
     ]))
 }
+fn sample_declaration(plan: &Value) -> Option<(i64, i64)> {
+    if plan.text("binding").is_some_and(|binding| !binding.is_empty()) && plan.object().len() == 3 {
+        varying::declaration(&json::object(vec![("runs", plan.get("runs").clone()),
+                                                 ("agree", plan.get("agree").clone())]))
+    } else {
+        varying::declaration(plan)
+    }
+}
+
 fn needs_sample(criterion: &Value, obligation: &str) -> bool {
     match criterion.opt("varying") {
         Some(Value::Object(fields)) => fields.iter().any(|(name, _)| name == obligation),
@@ -69,16 +78,17 @@ fn stated_key(body: &Value) -> Option<String> {
 /// Whether an evidence record counts for the obligation `name`, whose key as things stand is `key`.
 fn counts(body: &Value, name: &str, key: Option<&str>, own: &Value, policy: &Value) -> bool {
     let writer = text(body, "writer");
-    let trusted = list(policy.opt("trusted_writers"))
-        .iter()
-        .any(|w| matches!(w, Value::String(s) if Some(s.as_str()) == writer));
-    let accepted = writer.is_some() && (writer == text(own, "writer") || trusted);
     text(body, "obligation") == Some(name)
         && key.is_some()
         && stated_key(body).as_deref() == key
         && text(body, "platform").is_some()
         && text(body, "platform") == text(own, "platform")
-        && accepted
+        && writer.is_some_and(|writer| trusted_writer(writer, own, policy))
+}
+
+fn trusted_writer(writer: &str, own: &Value, policy: &Value) -> bool {
+    text(own, "writer") == Some(writer)
+        || list(policy.opt("trusted_writers")).iter().any(|w| matches!(w, Value::String(s) if s == writer))
 }
 /// A scheduling reason starts with a lowercase ASCII letter and uses only lowercase letters, digits and hyphens.
 pub(crate) fn valid_unsupported_reason(reason: &str) -> bool {
@@ -145,6 +155,7 @@ fn headline<'a>(criteria: &[(&'a str, &Criterion, usize)]) -> (usize, Option<&'a
 #[derive(Default)]
 struct AmendmentEffects<'a> {
     gates: BTreeMap<&'a str, &'a str>,
+    gate_sources: BTreeMap<&'a str, usize>,
     tickets: BTreeSet<&'a str>,
     applied: BTreeMap<usize, usize>,
     resolved: usize,
@@ -299,6 +310,7 @@ fn amendment_effects<'a>(
         effects.resolved += 1;
         let grade = level(r, policy, intent);
         if text(r, "result") == Some("agreed") && grade >= floor(policy, "grant-amendment") {
+            effects.gate_sources.extend(changes.keys().map(|name| (*name, index)));
             effects.gates.extend(changes);
             effects.applied.insert(index, grade);
         }
@@ -388,16 +400,18 @@ fn confirmations(
     base: &str,
     policy: &Value,
 ) -> Vec<usize> {
-    let owner = text(intent, "owner");
     agreed(ledger, "confirm-baseline")
-        .filter(|r| {
-            sub(r, "lineage", "intent") == Some(name)
-                && text(r, "target") == Some(base)
-                && owner.is_some()
-                && sub(r, "actor", "id") == owner
-        })
-        .map(|r| level(r, policy, intent))
+        .filter_map(|record| confirmation_grade(record, name, intent, base, policy))
         .collect()
+}
+
+fn confirmation_grade(record: &Value, name: &str, intent: &Value, base: &str, policy: &Value) -> Option<usize> {
+    let owner = text(intent, "owner");
+    (sub(record, "lineage", "intent") == Some(name)
+        && text(record, "target") == Some(base)
+        && owner.is_some()
+        && sub(record, "actor", "id") == owner)
+        .then(|| level(record, policy, intent))
 }
 /// The highest level among the agreed acts matching one criterion with one obligation.
 fn match_check(
@@ -620,6 +634,7 @@ pub fn run(v: &Value) -> Vec<Value> {
         }
         let mut details = Vec::new();
         let mut totals = BTreeMap::new();
+        let mut varying_known = false;
         let mut varying_unresolved = false;
         let amendment_total = amendment_count(amendments, &ledger);
         let mut pending = amendment_total;
@@ -635,17 +650,58 @@ pub fn run(v: &Value) -> Vec<Value> {
             )];
             let mut criteria = Vec::new();
             let mut shown = Vec::new();
+            let mut varying_samples = Vec::new();
+            let confirmation = || ledger.iter().enumerate().find(|(_, (kind, body))| {
+                kind == "act" && text(body, "kind") == Some("confirm-baseline")
+                    && text(body, "result") == Some("agreed")
+                    && confirmation_grade(body, name, i, &base, policy).is_some_and(|grade| grade >= floor)
+            });
             for (cn, c) in i.get("criteria").object() {
-                varying_unresolved |= c.opt("varying").is_some();
                 let checked_by = c.get("checked_by").array();
                 for o in checked_by {
                     let best = match_check(&ledger, name, cn, o, i, policy);
                     levels.push(("match-check", best));
                 }
+                let mut samples = BTreeMap::new();
+                if let Some(plans) = c.opt("varying") {
+                    varying_known = true;
+                    let authorized = confirmation();
+                    let grant = effects.gate_sources.get(cn.as_str()).copied();
+                    let start = authorized.map_or(ledger.len(), |(idx, _)| idx.max(grant.unwrap_or(idx)) + 1);
+                    for o in checked_by.iter().filter(|o| needs_sample(c, o.str())) {
+                        let obligation = o.str();
+                        let declaration = plans.opt(obligation).and_then(sample_declaration);
+                        let target = authorized.and_then(|(_, (_, confirmed))| {
+                            declaration?;
+                            let key = canonical::core_key(obligations.opt(obligation)?.opt("preimage")?).ok()?;
+                            let effective = criterion_view(c, effects.gates.get(cn.as_str()).copied());
+                            Some(canonical::identity(&json::object(vec![
+                                ("intent", json::string(name)),
+                                ("baseline", json::string(&base)),
+                                ("criterion", json::string(cn)),
+                                ("criterion_identity", json::string(&canonical::identity(&effective))),
+                                ("obligation", o.clone()),
+                                ("core_key", json::string(&key)),
+                                ("platform", json::string(text(own, "platform")?)),
+                                ("confirmation", json::string(&canonical::identity(confirmed))),
+                                ("grant", grant.map_or(Value::Null, |idx| json::string(&canonical::identity(&ledger[idx].1)))),
+                            ])))
+                        });
+                        let sample = varying::project_sample(target, declaration, &ledger[start..],
+                            |writer| !writer.is_empty() && trusted_writer(writer, own, policy));
+                        varying_unresolved |= sample.verdict == "pending";
+                        samples.insert(obligation, sample);
+                    }
+                    varying_unresolved |= samples.is_empty();
+                }
                 // An obligation the project does not have is never passed, and shows nothing.
                 let of = |o: &Value| {
-                    if needs_sample(c, o.str()) {
-                        ("unknown", 0)
+                    if let Some(sample) = samples.get(o.str()) {
+                        match sample.verdict {
+                            "pending" => ("unknown", 0),
+                            "passed" => ("passed", assurance::rank("sampled").unwrap_or(0)),
+                            terminal => (terminal, 0),
+                        }
                     } else {
                         *statuses.get(o.str()).unwrap_or(&("unknown", 0))
                     }
@@ -667,6 +723,11 @@ pub fn run(v: &Value) -> Vec<Value> {
                         shown
                     }
                 }));
+                if !samples.is_empty() {
+                    varying_samples.push((cn.clone(), Value::Object(samples.into_iter()
+                        .map(|(name, sample)| (name.to_owned(), sample.details))
+                        .collect())));
+                }
             }
             levels.extend(
                 effects
@@ -716,7 +777,9 @@ pub fn run(v: &Value) -> Vec<Value> {
                     ),
                     ("exceptions", exceptions(&ledger, name, i, policy, &effects)),
                     ("separation", separation(&levels)),
-                ],
+                ].into_iter().chain((!varying_samples.is_empty()).then_some(
+                    ("varying_samples", Value::Object(varying_samples)),
+                )).collect::<Vec<_>>(),
             ));
         }
         // Only a root uses the policy's full floor. Any subtree with no hard
@@ -773,8 +836,8 @@ pub fn run(v: &Value) -> Vec<Value> {
             })
             .collect();
         let mut project_fields = vec![("status", json::string(project(&required)))];
-        if varying_unresolved {
-            project_fields.push(("varying_unresolved", Value::Bool(true)));
+        if varying_known {
+            project_fields.push(("varying_unresolved", Value::Bool(varying_unresolved)));
         }
         if amendment_total > 0 {
             project_fields.push(("amendments_pending", count(pending)));
