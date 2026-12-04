@@ -184,11 +184,30 @@ def check_claims_match_runs() -> None:
                 break
     supported = set()
     for run in index["runs"]:
-        if current[run["id"]] and all(current.get(n) for n in run.get("needs", [])):
-            supported.update(run["claims"])
-    for row in re.findall(r"^\| (C\d+) \|.*\*\*checked\*\*.*$", claims, flags=re.M):
-        if row not in supported:
-            problems.append(f"spec/CLAIMS.md marks {row} as checked, but no recorded run matches the current model files")
+        number = re.match(r"run-([1-9][0-9]*)(?:-|$)", run["id"])
+        if number and current[run["id"]] and all(current.get(n) for n in run.get("needs", [])):
+            supported.update((claim, number[1]) for claim in run["claims"])
+    problems.extend(claim_run_problems(claims, supported))
+
+
+def claim_run_problems(claims: str, supported: set[tuple[str, str]]) -> list[str]:
+    """Check that the citation names the current record behind the claim."""
+    found = []
+    recorded = claims.partition("\n## Recorded runs\n")[2]
+    headings = set(re.findall(r"^### Run ([1-9][0-9]*)\b", recorded, flags=re.M))
+    for row in claims.splitlines():
+        claim = re.match(r"\| (C\d+) \|", row)
+        if claim is None or "**checked**" not in row:
+            continue
+        status = row.rstrip().removesuffix("|").rpartition("|")[2].strip()
+        citation = re.fullmatch(r"\*\*checked\*\*, run ([1-9][0-9]*)", status)
+        if citation is None:
+            found.append(f"spec/CLAIMS.md marks {claim[1]} as checked without a numbered run citation")
+        elif citation[1] not in headings or (claim[1], citation[1]) not in supported:
+            found.append(f"spec/CLAIMS.md: run {citation[1]} does not support checked claim {claim[1]} "
+                            "with a current recorded result")
+
+    return found
 
 
 def check_indexes() -> None:
@@ -3907,6 +3926,41 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable]
 
 
+class ClaimRunBindingTests(unittest.TestCase):
+    def test_checked_claim_needs_the_cited_current_run(self):
+        claims = """
+| C1 | Example claim | **checked**, run 4 |
+| C2 | Sampled claim | sampled by the kit |
+
+## Recorded runs
+
+### Run 2 — a checked earlier revision
+
+### Run 3 — a different claim
+
+### Run 4 — the current run
+"""
+        supports = {("C1", "4"), ("C3", "3")}
+        self.assertEqual(claim_run_problems(claims, supports), [])
+        optional_delimiter = claims.replace("**checked**, run 4 |", "**checked**, run 4")
+        self.assertEqual(claim_run_problems(optional_delimiter, supports), [])
+        for before, after, expected in (
+            ("**checked**, run 4 |", "**checked**, run 9 |", "run 9 does not support checked claim C1"),
+            ("**checked**, run 4 |", "**checked**, run 3 |", "run 3 does not support checked claim C1"),
+            ("**checked**, run 4 |", "**checked**, run 2 |", "run 2 does not support checked claim C1"),
+            ("**checked**, run 4 |", "**checked** |", "C1 as checked without a numbered run citation"),
+            ("**checked**, run 4 |", "previously **checked**, run 4 |",
+             "C1 as checked without a numbered run citation"),
+            ("Example claim | **checked**, run 4 |", "Example claim marked **checked** | run 4 |",
+             "C1 as checked without a numbered run citation"),
+            ("### Run 4 —", "### Archived comparison —", "run 4 does not support checked claim C1"),
+        ):
+            with self.subTest(expected=expected):
+                found = claim_run_problems(claims.replace(before, after), supports)
+                self.assertEqual(len(found), 1)
+                self.assertIn(expected, found[0])
+
+
 class ToolPinTests(unittest.TestCase):
     """A tool pinned by a floor (the queue's Java) is accepted at that version or later, and only then."""
 
@@ -6893,6 +6947,7 @@ def main() -> int:
                   check_indexes] + GAP_CHECKS:
         check()
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(JudgeTests)
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ClaimRunBindingTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ToolPinTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StagedLockTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitSupervisorTests))
