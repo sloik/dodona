@@ -2548,7 +2548,7 @@
       "file": "src/status.rs",
       "find": "return text(before, \"gate\") == Some(\"deferred\") && !has_schedule(before);",
       "replace": "return !has_schedule(before);",
-      "witness": "status-judge: ordinary evidence cannot fulfill a newly deferred authored gate"
+      "witness": "status/a_new_authored_deferred_gate_needs_its_schedule"
     },
     {
       "name": "status: coverage uses baseline gates after an authored grant",

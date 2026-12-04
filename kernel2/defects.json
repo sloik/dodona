@@ -2850,7 +2850,7 @@
       "file": "status.js",
       "find": "if (!hasSchedule(current)) return before.gate === 'deferred' && !hasSchedule(before);",
       "replace": "if (!hasSchedule(current)) return !hasSchedule(before);",
-      "witness": "run_status_cases: ordinary evidence cannot fulfill a newly deferred authored gate"
+      "witness": "run_kit: status/a_new_authored_deferred_gate_needs_its_schedule"
     },
     {
       "name": "status: coverage uses baseline gates after an authored grant",

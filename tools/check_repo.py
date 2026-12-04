@@ -2704,6 +2704,12 @@ def gap_native_amendment_doubt_is_exercised() -> None:
         plants = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
         for name in sorted(required_plants - {plant["name"] for plant in plants if plant.get("witness")}):
             problems.append(f"{directory} has no amendment witness for {name}")
+        schedule_plant = "status: a gate-only grant can add an unscheduled deferred gate"
+        schedule_witness = "status/a_new_authored_deferred_gate_needs_its_schedule"
+        if directory == "kernel2":
+            schedule_witness = f"run_kit: {schedule_witness}"
+        if not any(item["name"] == schedule_plant and item.get("witness") == schedule_witness for item in plants):
+            problems.append(f"{directory} must name the first scenario that rejects an unscheduled grant")
 
 
 def gap_planner_keeps_artifact_and_depth_cases() -> None:

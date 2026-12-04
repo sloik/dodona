@@ -114,3 +114,5 @@ Native status applies an exact owner-granted gate delta to a confirmed baseline 
 The varying-criterion mutation names the direct kernel scenario that rejects reusing an ordinary pass. The native status fixture also exercises this rule.
 
 A ledger append can supply `if_previous` to preserve the reviewed head. The comparison runs under the ledger lock. [Ledger format](../protocol/ledger.md).
+
+The direct amendment scenario rejects a move to a deferred gate when the grant supplies no schedule.

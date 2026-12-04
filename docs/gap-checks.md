@@ -404,3 +404,5 @@ The Rust status mutation that omits the final neutral step panicked when coverag
 Both production runners first reject the ordinary-pass varying defect in the kernel scenario. The repository checks require the scenario witness and still require an open intent in the native ordinary-pass fixture. The previous Rust witness named a later judge and failed the revised repository check.
 
 The owner-delivery guard also requires both conditional-append plants to name the ledger case that preserves bytes after a stale review. The previous Rust manifest used the wrong judge prefix. The production runner rejected the mutation in the right case and the repository guard was red until the manifest matched that result.
+
+Once the direct amendment scenario covers an unscheduled grant, both mutation runners reject the gate-only plant there before reaching the native project fixture. The repository check requires that first scenario witness. It rejected both old manifest labels.
