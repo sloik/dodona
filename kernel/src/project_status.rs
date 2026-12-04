@@ -1607,10 +1607,6 @@ fn intents(
     let unread = answers.iter().flat_map(criteria).any(|c| {
         c.opt("limit_days").is_some()
             || c.opt("not_applicable").is_some()
-            || c.get("links")
-                .array()
-                .iter()
-                .any(|l| l.opt("varying").is_some())
     });
     // Over the intents of every binding, each rule over every intent before the next.
     for i in &answers {
@@ -2256,7 +2252,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
             "obligations the provider could not make into checks",
         ),
         (
-            intents.unread,
+            intents.unread || matches!(report.get("project").opt("varying_unresolved"), Some(Value::Bool(true))),
             "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable",
         ),
         (

@@ -412,7 +412,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
             raise Stop("intent-unreadable", ", ".join(r["path"] for r in rejected))
         answers += items
         authored.extend(amendments)
-    unread_criteria = any("limit_days" in c or "not_applicable" in c or any("varying" in link for link in c["links"])
+    unread_criteria = any("limit_days" in c or "not_applicable" in c
                           for it in answers for c in it["criteria"])
     known = {(o["binding"], o["name"]) for o in listed}
     for it in answers:
@@ -600,6 +600,8 @@ def required_tree_has_undefined_child(required: list, intents: dict) -> bool:
 
 
 AMENDMENT_DOUBT = "an authored amendment has no native status judgement"
+CRITERIA_DOUBT = "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+VARYING_UNJUDGED = "varying sample results have no status judgement yet"
 TORN_LEDGER_DOUBT = "a ledger ends in an entry cut short"
 MISSING_LEDGER_DOUBT = "a ledger the site names does not exist"
 
@@ -620,7 +622,7 @@ def doubts(out: dict, unread_criteria: bool, unread_amendments: bool) -> list[st
     if out["not_checkable"]:
         found.append("obligations the provider could not make into checks")
     if unread_criteria:
-        found.append("criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable")
+        found.append(CRITERIA_DOUBT)
     if unread_amendments:
         found.append(AMENDMENT_DOUBT)
     return found
@@ -646,6 +648,13 @@ def set_amendment_doubt(doubts: list[str], pending: bool) -> None:
 def reconcile_report(out: dict, report: dict) -> None:
     judged = out["judged"]
     out["coverage"] = coverage(judged["intents"], judged["policy"]["min_hard_gates"], report)
+    doubts = out["project_doubts"]
+    unresolved = report["project"].get("varying_unresolved")
+    if type(unresolved) is bool and VARYING_UNJUDGED in doubts:
+        index = doubts.index(VARYING_UNJUDGED)
+        doubts.pop(index)
+        if unresolved and CRITERIA_DOUBT not in doubts:
+            doubts.insert(index, CRITERIA_DOUBT)
     pending = report["project"].get("amendments_pending")
     if type(pending) is int and pending >= 0:
         set_amendment_doubt(out["project_doubts"], pending > 0)
@@ -702,6 +711,10 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
            "ledger": ledger_note, "not_served": not_served, "not_checkable": unchecked,
            "policy_not_applied": asked["policy"]["not_applied"]}
     out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries))
+    if any("varying" in criterion for i in intents.values() for criterion in i["criteria"].values()):
+        reported_doubts = out["project_doubts"]
+        index = reported_doubts.index(AMENDMENT_DOUBT) if AMENDMENT_DOUBT in reported_doubts else len(reported_doubts)
+        reported_doubts.insert(index, VARYING_UNJUDGED)
     if include_ledger_doubts:
         out["project_doubts"].extend(ledger_doubts(ledger_note, absent))
     if definitions is not None:

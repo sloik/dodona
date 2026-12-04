@@ -6,8 +6,8 @@
       "model_case": "varying-samples/mutant_first_agreement",
       "witness": "varying/wait_for_every_slot",
       "file": "src/varying.rs",
-      "find": "observed == runs",
-      "replace": "observed > 0"
+      "find": "self.observed == self.runs",
+      "replace": "self.observed > 0"
     },
     {
       "name": "varying: a repeated terminal reply counts as another sample",
@@ -22,15 +22,15 @@
       "model_case": "varying-samples/mutant_count_unavailable",
       "witness": "varying/unavailable_is_not_a_sample",
       "file": "src/varying.rs",
-      "find": "matches!(outcome.as_str(), \"passed\" | \"failed\")",
-      "replace": "matches!(outcome.as_str(), \"passed\" | \"failed\" | \"unavailable\")"
+      "find": "matches!(outcome, \"passed\" | \"failed\")",
+      "replace": "matches!(outcome, \"passed\" | \"failed\" | \"unavailable\")"
     },
     {
       "name": "varying: a complete sample passes below the agreement threshold",
       "model_case": "varying-samples/mutant_ignore_threshold",
       "witness": "varying/insufficient_agreement_fails",
       "file": "src/varying.rs",
-      "find": "passed >= agree",
+      "find": "self.passed >= self.agree",
       "replace": "true"
     },
     {
@@ -677,8 +677,8 @@
       "name": "any writer counts",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "        && accepted\n}",
-      "replace": "        && (accepted || true)\n}"
+      "find": "        && writer.is_some_and(|writer| trusted_writer(writer, own, policy))",
+      "replace": ""
     },
     {
       "name": "any platform counts",
@@ -691,14 +691,14 @@
       "name": "any actor confirms",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "                && sub(r, \"actor\", \"id\") == owner\n        })",
-      "replace": "                && true\n        })"
+      "find": "        && sub(record, \"actor\", \"id\") == owner)",
+      "replace": "        && true)"
     },
     {
       "name": "different baseline confirms",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "&& text(r, \"target\") == Some(base)",
+      "find": "&& text(record, \"target\") == Some(base)",
       "replace": "&& { let _ = base; true }"
     },
     {
@@ -1078,7 +1078,7 @@
       "name": "status: the baseline reported leaves out the gates",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "(\"gate\", c.get(\"gate\").clone()),",
+      "find": "(\"gate\", gate.map_or_else(|| criterion.get(\"gate\").clone(), json::string)),",
       "replace": "(\"gate\", Value::Null),"
     },
     {
@@ -1106,8 +1106,8 @@
       "name": "status: the baseline leaves out the words",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "text(c, \"words\").unwrap_or(\"\")",
-      "replace": "text(c, \"words\").map_or(\"\", |_| \"\")"
+      "find": "text(criterion, \"words\").unwrap_or(\"\")",
+      "replace": "text(criterion, \"words\").map_or(\"\", |_| \"\")"
     },
     {
       "name": "acts: the five binding fields are not required of a record that lacks them",
@@ -2093,8 +2093,8 @@
       "name": "status step 7: runs that must agree are not a doubt",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                .any(|l| l.opt(\"varying\").is_some())\n",
-      "replace": "                .any(|l| l.opt(\"varying\").is_some() && false)\n"
+      "find": "intents.unread || matches!(report.get(\"project\").opt(\"varying_unresolved\"), Some(Value::Bool(true)))",
+      "replace": "intents.unread"
     },
     {
       "name": "status step 8: acts are read from every ledger",
@@ -2635,16 +2635,48 @@
       "model_case": null,
       "witness": "status/a_varying_gate_does_not_count_an_ordinary_pass",
       "file": "src/status.rs",
-      "find": "if needs_sample(c, o.str()) {",
-      "replace": "if false {"
+      "find": "if let Some(sample) = samples.get(o.str()) {",
+      "replace": "if let Some(sample) = samples.get(o.str()).filter(|_| false) {"
     },
     {
       "name": "status: the baseline omits the varying declaration",
       "model_case": null,
       "witness": "status/editing_varying_counts_voids_confirmation",
       "file": "src/status.rs",
-      "find": "                if let Some(varying) = c.opt(\"varying\") {\n                    fields.push((\"varying\", varying.clone()));\n                }\n",
+      "find": "    if let Some(varying) = criterion.opt(\"varying\") {\n        fields.push((\"varying\", varying.clone()));\n    }\n",
       "replace": ""
+    },
+    {
+      "name": "status: a sample result arrives before its assignment",
+      "model_case": null,
+      "file": "src/varying.rs",
+      "find": "for (kind, body) in ledger {",
+      "replace": "let mut ordered: Vec<_> = ledger.iter().collect(); ordered.sort_by_key(|(kind, _)| kind != \"sample-assignment\"); for (kind, body) in ordered {",
+      "witness": "status/a_sample_closes_only_after_distinct_assigned_results"
+    },
+    {
+      "name": "status: an assignment predates confirmation",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "&ledger[start..]",
+      "replace": "&ledger[..]",
+      "witness": "status/sample_assignments_are_current_and_after_owner_confirmation"
+    },
+    {
+      "name": "status: an execution receipt fills two slots",
+      "model_case": null,
+      "file": "src/varying.rs",
+      "find": "sample.inconsistent |= previous.is_some_and(|earlier| earlier != *slot);",
+      "replace": "",
+      "witness": "status/a_sample_receipt_cannot_fill_two_slots"
+    },
+    {
+      "name": "status: a sample assignment crosses check targets",
+      "model_case": null,
+      "file": "src/varying.rs",
+      "find": "&& body.text(\"target\") == Some(target.as_str())",
+      "replace": "",
+      "witness": "status/sample_assignments_are_current_and_after_owner_confirmation"
     }
   ]
 }

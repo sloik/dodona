@@ -59,7 +59,7 @@ A **run description** (see [messages.schema.json](messages.schema.json)) names: 
 |---|---|
 | [common.schema.json](common.schema.json) | Identities, names, platforms, verdicts, status, strength, isolation, capability names |
 | [provider-manifest.schema.json](provider-manifest.schema.json) | What a provider announces |
-| [project-evidence.schema.json](project-evidence.schema.json) | The body of an evidence entry appended by native project `run`, with ordered run receipts |
+| [project-evidence.schema.json](project-evidence.schema.json) | The body of an evidence entry appended by native project `run`, with ordered run receipts and definitions for recorded sample assignments and results |
 | [stage0-evidence.schema.json](stage0-evidence.schema.json) | The body of a retained evidence entry written by the Stage-0 model host, including recorded tool measurements when present |
 | [evidence-record.schema.json](evidence-record.schema.json) | The richer draft evidence entry. Check and conformance records require `strength`. Build records omit it |
 | [act-record.schema.json](act-record.schema.json) | One act of judgement, with what is needed to grade how separate the actor was from the work |
@@ -69,7 +69,7 @@ A **run description** (see [messages.schema.json](messages.schema.json)) names: 
 | [project-intent-criteria.schema.json](project-intent-criteria.schema.json) | The decoded `criteria` value in a project intent file, including the ASCII digits in criterion IDs and the required fields for deferred gates |
 | [lock.schema.json](lock.schema.json) | The lock: providers and tools pinned to exact versions, one digest and entry point per platform, upstream source, requirement closure |
 | [policy.schema.json](policy.schema.json) | What must pass: required obligations and intents, minimum evidence, the gate floor, acceptable providers, executors and record origins, the separation floor per kind of act |
-| [project-status.schema.json](project-status.schema.json) | The implemented native project status output and refusal, with the judged scenario, a flag for unresolved varying samples, optional binding-scoped touch reports, coverage and stated project verdict |
+| [project-status.schema.json](project-status.schema.json) | The implemented native project status output and refusal, with the judged scenario, per-link progress and unresolved varying samples, optional binding-scoped touch reports, coverage and stated project verdict |
 | [status.schema.json](status.schema.json) | The draft agent-facing status report, with its error object and codes. A passed project report identifies the policy it was judged against |
 
 A status can show `weakest_link: null` when its evidence level is `none` and no link is known. A recorded separation act names its fact source. When the report uses the default `self` level and has no act to name, the source can be `null`.

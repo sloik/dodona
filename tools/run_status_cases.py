@@ -80,7 +80,8 @@ def ledger_bytes(entries: list[dict]) -> bytes:
 def fill(value, preimages: dict):
     """Placeholders in a case's ledger entries: `$preimage:NAME` and `$key:NAME` stand for the obligation's
     preimage as things stand, and its identity; `$baseline:ID` for the intent's baseline as the status rules
-    define it. All come from the reference's view of the project, never from a kernel."""
+    define it. An object holding only `$identity` hashes its recursively filled value.
+    Inputs come from the reference's view of the project."""
     if isinstance(value, str) and value.startswith("$preimage:"):
         return preimages.get(value[len("$preimage:"):], {})
     if isinstance(value, str) and value.startswith("$key:"):
@@ -92,6 +93,8 @@ def fill(value, preimages: dict):
                                                     **({"varying": v["varying"]} if "varying" in v else {})}
                                                 for c, v in it.get("criteria", {}).items()}})
     if isinstance(value, dict):
+        if set(value) == {"$identity"}:
+            return canonical.identity(fill(value["$identity"], preimages))
         return {k: fill(v, preimages) for k, v in value.items()}
     if isinstance(value, list):
         return [fill(v, preimages) for v in value]

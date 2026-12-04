@@ -210,6 +210,32 @@
       "properties": {
         "status": { "enum": ["draft", "uncovered", "unguarded", "open", "delivered", "fulfilled"] },
         "baseline": { "$ref": "common.schema.json#/$defs/identity" },
+        "varying_samples": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Ledger-derived sample progress by criterion and obligation.",
+          "additionalProperties": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "object",
+              "required": ["target", "completed", "runs", "agree", "verdict"],
+              "additionalProperties": false,
+              "properties": {
+                "target": {
+                  "anyOf": [{ "$ref": "common.schema.json#/$defs/identity" }, { "type": "null" }]
+                },
+                "completed": {
+                  "type": "array", "uniqueItems": true,
+                  "items": { "type": "integer", "minimum": 1 }
+                },
+                "runs": { "$ref": "#/$defs/count" },
+                "agree": { "$ref": "#/$defs/count" },
+                "verdict": { "enum": ["pending", "passed", "failed", "conflict"] }
+              }
+            }
+          }
+        },
         "gates": {
           "type": "object",
           "required": ["hard", "soft", "deferred", "deferred_open"],

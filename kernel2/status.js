@@ -6,6 +6,7 @@ const vocabulary = require('./vocabulary');
 const { SCALE } = require('./assurance');
 const { gradeAct, isMalformed } = require('./acts');
 const { LEVELS, rank } = require('./intent');
+const { projectSample, validDeclaration } = require('./varying');
 
 const CONFIRM = 'confirm-baseline';
 const MATCH = 'match-check';
@@ -14,13 +15,25 @@ function sortedCopy(list) {
   return [...list].sort();
 }
 
+function criterionView(criterion, gate = criterion.gate) {
+  const fields = { words: typeof criterion.words === 'string' ? criterion.words : '', gate, checked_by: sortedCopy(criterion.checked_by) };
+  if (Object.hasOwn(criterion, 'varying')) fields.varying = criterion.varying;
+  return fields;
+}
+
+function sampleDeclaration(plan) {
+  if (isObject(plan) && typeof plan.binding === 'string' && plan.binding !== '' && Object.keys(plan).length === 3) {
+    const { runs, agree } = plan;
+    return validDeclaration({ runs, agree }) ? { runs, agree } : null;
+  }
+  return validDeclaration(plan) ? plan : null;
+}
+
 // The baseline of an intent: the identity of everything that sets its bar.
 function baselineOf(intent) {
   const criteria = {};
   for (const [name, criterion] of Object.entries(intent.criteria)) {
-    const fields = { words: typeof criterion.words === 'string' ? criterion.words : '', gate: criterion.gate, checked_by: sortedCopy(criterion.checked_by) };
-    if (Object.hasOwn(criterion, 'varying')) fields.varying = criterion.varying;
-    put(criteria, name, fields);
+    put(criteria, name, criterionView(criterion));
   }
   return identityOf({ owner: intent.owner, words: typeof intent.words === 'string' ? intent.words : '', children: sortedCopy(intent.children), criteria });
 }
@@ -172,7 +185,7 @@ function historyConfirmation(body, id, intent, policy, confirmationFloor) {
 }
 
 function amendmentEffects(ledger, id, intent, baseline, policy) {
-  const effects = { gates: new Map(), tickets: new Set(), applied: new Map(), resolved: 0 };
+  const effects = { gates: new Map(), gateSources: new Map(), tickets: new Set(), applied: new Map(), resolved: 0 };
   const confirmationFloor = (policy.floors || {})[CONFIRM] || 'self';
   const grantFloor = (policy.floors || {})['grant-amendment'] || 'self';
   for (const [index, entry] of ledger.entries()) {
@@ -209,7 +222,10 @@ function amendmentEffects(ledger, id, intent, baseline, policy) {
     effects.resolved += 1;
     const grade = levelFor(act, intent, policy);
     if (act.result === 'agreed' && rank(grade) >= rank(grantFloor)) {
-      for (const [criterion, gate] of moves) effects.gates.set(criterion, gate);
+      for (const [criterion, gate] of moves) {
+        effects.gates.set(criterion, gate);
+        effects.gateSources.set(criterion, index);
+      }
       effects.applied.set(act, grade);
     }
   }
@@ -226,16 +242,47 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const acts = agreed.filter((act) => isObject(act.lineage) && act.lineage.intent === id);
 
   // The acts that would confirm the intent but for the floor, at their levels.
-  const confirmLevels = acts
-    .filter((act) => act.kind === CONFIRM && act.target === baseline && (act.actor || {}).id === intent.owner)
-    .map((act) => levelFor(act, intent, policy));
+  const confirmations = acts
+    .filter((act) => act.kind === CONFIRM && act.target === baseline && (act.actor || {}).id === intent.owner);
+  const confirmLevels = confirmations.map((act) => levelFor(act, intent, policy));
   const floor = (policy.floors || {})[CONFIRM] || 'self';
-  const confirmed = confirmLevels.some((level) => rank(level) >= rank(floor));
+  const confirmation = confirmations.find((_, index) => rank(confirmLevels[index]) >= rank(floor));
+  const confirmed = confirmation !== undefined;
 
   const effects = amendmentEffects(ledger, id, intent, baseline, policy);
   // Checks of this intent's criteria. Descendant totals are folded separately.
+  const varyingSamples = {};
+  let varyingUnresolved = false;
+  const trusted = [state.self.writer, ...(policy.trusted_writers || [])];
   const all = Object.entries(intent.criteria).map(([name, criterion]) => {
-    const states = criterion.checked_by.map((obligation) => (needsSample(criterion, obligation) ? 'unknown' : statusOf(obligations, obligation)));
+    const samples = {};
+    if (Object.hasOwn(criterion, 'varying')) {
+      const confirmedAt = ledger.findIndex((entry) => entry.kind === 'act' && entry.body === confirmation);
+      const amendedAt = effects.gateSources.get(name);
+      const start = Math.max(confirmedAt, amendedAt ?? confirmedAt) + 1;
+      for (const obligation of criterion.checked_by.filter((name) => needsSample(criterion, name))) {
+        const declaration = sampleDeclaration(criterion.varying?.[obligation]);
+        const preimage = state.obligations[obligation]?.preimage;
+        const key = preimage ? coreKey(JSON.stringify(preimage)).core_key : undefined;
+        const gate = effects.gates.get(name) ?? criterion.gate;
+        const target = confirmed && typeof state.self.platform === 'string' && key !== undefined && declaration
+          ? identityOf({ intent: id, baseline, criterion: name, criterion_identity: identityOf(criterionView(criterion, gate)),
+            obligation, core_key: key, platform: state.self.platform, confirmation: identityOf(confirmation),
+            grant: amendedAt === undefined ? null : identityOf(ledger[amendedAt].body) }) : null;
+        put(samples, obligation, projectSample(target, declaration, ledger.slice(start),
+          (writer) => typeof writer === 'string' && writer !== '' && trusted.includes(writer)));
+      }
+      const reported = Object.values(samples);
+      if (reported.length > 0) put(varyingSamples, name, samples);
+      varyingUnresolved ||= reported.length === 0 || reported.some((sample) => sample.verdict === 'pending');
+    }
+    const states = criterion.checked_by.map((obligation) => {
+      if (needsSample(criterion, obligation)) {
+        const { verdict } = samples[obligation];
+        return verdict === 'pending' ? 'unknown' : verdict;
+      }
+      return statusOf(obligations, obligation);
+    });
     // A criterion is met only if something checks it and every obligation passed.
     const met = states.length > 0 && states.every((state) => state === 'passed');
     return { gate: effects.gates.get(name) ?? effectiveGate(criterion.gate), met, states };
@@ -245,7 +292,10 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   // The level shown: the weakest criterion, each the weakest of its obligations.
   const criterionLevels = Object.keys(intent.criteria).sort().map((name) => {
     const criterion = intent.criteria[name];
-    const own = criterion.checked_by.map((obligation) => (!needsSample(criterion, obligation) && Object.hasOwn(levels, obligation) ? levels[obligation] : 'none'));
+    const own = criterion.checked_by.map((obligation) => {
+      if (needsSample(criterion, obligation)) return varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'sampled' : 'none';
+      return Object.hasOwn(levels, obligation) ? levels[obligation] : 'none';
+    });
     const level = own.length === 0 ? 'none' : weakestOf(own);
     return { name, level: effects.gates.has(name) ? weakestOf([level, 'asserted']) : level };
   });
@@ -300,7 +350,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   };
   const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);
   const failed = all.some((c) => c.gate === 'hard' && c.states.some((s) => s === 'failed' || s === 'conflict'));
-  return { baseline, gates, score, shown, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, unguarded: false, complete: false };
+  return { baseline, gates, score, shown, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, unguarded: false, complete: false };
 }
 
 // The highest of some levels; `self` if there are none.
@@ -398,12 +448,13 @@ function report(state, ledger) {
     judged.status = treeStatus(judged, minimum);
     put(shown, id, {
       status: judged.status, baseline: judged.baseline, gates: judged.gates, score: judged.score, shown: judged.shown, exceptions: judged.exceptions, separation: judged.separation,
+      ...(Object.keys(judged.varyingSamples).length ? { varying_samples: judged.varyingSamples } : {}),
     });
   }
   const rejected = checked.filter((record) => record.rejected).length;
   const project = { status: projectStatus(state.policy, reports) };
   if (Object.values(state.intents).some((intent) => Object.values(intent.criteria).some((criterion) => Object.hasOwn(criterion, 'varying')))) {
-    project.varying_unresolved = true;
+    project.varying_unresolved = Object.values(reports).some((item) => item.varyingUnresolved);
   }
   if (amendmentTotal > 0) {
     const resolved = Object.values(reports).reduce((sum, item) => sum + item.amendmentsResolved, 0);
