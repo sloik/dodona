@@ -2887,6 +2887,58 @@ def gap_every_provider_message_has_an_example() -> None:
                 problems.append(f"the provider guide check missed a documented run with {fault}")
 
 
+def gap_native_status_lists_unshown_criteria() -> None:
+    """A readout must account for the native evidence actually used by each effective criterion."""
+    ordinary = {"gate": "hard", "checked_by": ["good"], "words": "Recorded test"}
+    varied = dict(ordinary, varying={"good": {"runs": 3, "agree": 2}})
+    timed = dict(ordinary, gate="deferred", condition="See the live result.", limit_days=2)
+    criteria = {"1": ordinary, "2": dict(ordinary, checked_by=[]), "3": ordinary, "4": varied,
+                "5": timed, "6": dict(timed, checked_by=["missing"]), "7": varied, "8": ordinary}
+    observations = {"5": {"state": "overdue"}, "6": {"state": "observed", "observer": "independent"}}
+    samples = {"4": {"good": {"verdict": "pending", "completed": [1]}},
+               "7": {"good": {"verdict": "passed", "completed": [1, 2, 3]}}}
+    levels = {"1": "sampled", "2": "none", "3": "none", "4": "none", "5": "none", "6": "asserted",
+              "7": "sampled", "8": "none"}
+    judged = {"kind": "status", "intents": {"i": {"criteria": criteria}}}
+    native = {"intents": {"i": {"status": "overdue", "criterion_levels": levels, "varying_samples": samples,
+                               "deferred_schedule": observations, "amended_criteria": {
+                                   "3": dict(ordinary, words="Replacement", checked_by=["replacement"]),
+                               }}},
+              "obligations": {"good": {"status": "passed"}}}
+    report = {"judged": judged, "report": native, "project_status": "unknown", "policy_source": "fixture",
+              "project_doubts": ["fixture doubt"]}
+    with tempfile.TemporaryDirectory() as temp:
+        path = pathlib.Path(temp) / "native-report.json"
+        command = [sys.executable, str(ROOT / "tools/status.py"), "--from-native-report", str(path)]
+
+        def invoke(value):
+            path.write_text(json.dumps(value), encoding="utf-8")
+            return subprocess.run(command, cwd=temp, capture_output=True, text=True, timeout=30)
+
+        got = invoke(report)
+        if got.returncode != 0:
+            problems.append("tools/status.py must read criterion evidence from a native status report")
+            return
+        actual = json.loads(got.stdout)
+        expected = {"intent": "i", "status": "overdue", "criteria_not_shown": ["2", "3", "4", "5", "8"],
+                    "checks_by_criterion": {"1": {"good": "passed"}, "2": {}, "3": {"replacement": "unknown"},
+                                            "4": {"good": "unknown"}, "5": {}, "6": {}, "7": {"good": "passed"},
+                                            "8": {"good": "passed"}},
+                    "criterion_words": {name: "Replacement" if name == "3" else "Recorded test" for name in criteria},
+                    "criterion_levels": levels, "varying_samples": samples, "deferred_schedule": observations}
+        if actual != {**{key: report[key] for key in ("project_status", "policy_source", "project_doubts")}, "intents": [expected]}:
+            problems.append("tools/status.py must preserve the effective links, samples, observations and reported levels")
+        del native["intents"]["i"]["criterion_levels"]
+        legacy = invoke(report)
+        if legacy.returncode != 0 or json.loads(legacy.stdout)["intents"][0]["criteria_not_shown"] != ["2", "3", "4", "5"]:
+            problems.append("tools/status.py must read earlier reports without inventing evidence levels")
+        native["intents"]["i"]["criterion_levels"] = {"1": "sampled"}
+        for invalid in (report, {"refused": "bad-project", "detail": "fixture"}):
+            got = invoke(invalid)
+            if got.returncode == 0 or got.stdout:
+                problems.append("tools/status.py must refuse an incomplete criterion level map or a refused status")
+
+
 def gap_native_status_schema_is_exercised() -> None:
     """The schema for the native status command must be exercised against both actual kernels."""
     path = ROOT / "protocol" / "project-status.schema.json"
@@ -2897,6 +2949,17 @@ def gap_native_status_schema_is_exercised() -> None:
         output = schema.get("$defs", {}).get("output", {})
         if set(output.get("required", [])) != run_status_cases.OUT_KEYS:
             problems.append("the native status schema must require the exact status output fields")
+        levels = schema.get("$defs", {}).get("intent", {}).get("properties", {}).get("criterion_levels", {})
+        if levels.get("type") != "object" or levels.get("additionalProperties") != {"$ref": "common.schema.json#/$defs/assurance"}:
+            problems.append("the native status schema must describe the evidence level of each criterion")
+    scenarios = ROOT / "conformance" / "kernel" / "status"
+    fixture = json.loads((scenarios / "the_headline_shows_the_weakest_link.json").read_text(encoding="utf-8"))
+    if not all(step["expect"]["intents"]["i1"].get("criterion_levels", {}).keys() == fixture["intents"]["i1"]["criteria"].keys()
+               for step in fixture["steps"]):
+        problems.append("the headline scenario must check every criterion's evidence level")
+    observed = json.loads((scenarios / "a_timely_helper_observation_closes_a_dated_gate.json").read_text(encoding="utf-8"))
+    if observed["steps"][-1]["expect"]["intents"]["i1"].get("criterion_levels", {}).get("c2") != "asserted":
+        problems.append("a declared observation must retain asserted criterion assurance")
     cases = json.loads((ROOT / "conformance/project/cases.json").read_text(encoding="utf-8"))["cases"]
     empty = next((case for case in cases if case["name"] == "an empty ledger has a report"), {})
     if empty.get("ledgers") != [] or empty.get("owner_ledger", True) is not None or not empty.get("expect", {}).get("status"):
@@ -3821,7 +3884,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,
               gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
               gap_native_amendment_doubt_is_exercised,
-              gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
+              gap_native_status_lists_unshown_criteria, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
               gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable]

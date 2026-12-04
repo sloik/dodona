@@ -2885,6 +2885,22 @@
       "file": "src/status.rs",
       "find": "let after = index.max(scope.grant.unwrap_or(index));",
       "replace": "let after = index;\n    let _ = scope.grant;"
+    },
+    {
+      "name": "status: criterion evidence levels are omitted",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "\"criterion_levels\"",
+      "replace": "\"missing_criterion_levels\"",
+      "witness": "status/the_headline_shows_the_weakest_link"
+    },
+    {
+      "name": "status: a declared observation overstates its criterion level",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "(*id, json::string(assurance::SCALE[*level]))",
+      "replace": "(*id, json::string(if assurance::SCALE[*level] == \"asserted\" { \"observed\" } else { assurance::SCALE[*level] }))",
+      "witness": "status/a_timely_helper_observation_closes_a_dated_gate"
     }
   ]
 }

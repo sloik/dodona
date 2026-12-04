@@ -116,3 +116,5 @@ The varying-criterion mutation names the direct kernel scenario that rejects reu
 A ledger append can supply `if_previous` to preserve the reviewed head. The comparison runs under the ledger lock. [Ledger format](../protocol/ledger.md).
 
 The direct amendment scenario rejects a move to a deferred gate when the grant supplies no schedule.
+
+Project status emits the current assurance level for every effective criterion in `criterion_levels`. A declared observation reports `asserted` assurance.

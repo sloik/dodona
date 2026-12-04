@@ -724,6 +724,12 @@ def native_status_problems(validator) -> list[str]:
     intent_status = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/intent"})
     if not intent_status.is_valid(intent):
         problems.append("native status schema refuses a complete intent headline")
+    for name, levels, valid in (
+        ("observed criteria", {"1": "observed", "2": "none"}, True),
+        ("an invented criterion level", {"1": "unknown"}, False),
+    ):
+        if intent_status.is_valid(dict(intent, criterion_levels=levels)) != valid:
+            problems.append(f"native status schema disagrees on {name}")
     for section, field in (("exceptions", "records"), ("separation", "independence_verified")):
         missing = deepcopy(intent)
         del missing[section][field]

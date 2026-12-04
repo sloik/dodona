@@ -166,6 +166,10 @@
             "shown": {
               "level": "none",
               "criterion": "c2"
+            },
+            "criterion_levels": {
+              "c1": "bounded",
+              "c2": "none"
             }
           }
         }
@@ -220,6 +224,10 @@
             "shown": {
               "level": "sampled",
               "criterion": "c2"
+            },
+            "criterion_levels": {
+              "c1": "bounded",
+              "c2": "sampled"
             }
           }
         }
@@ -274,6 +282,10 @@
             "shown": {
               "level": "bounded",
               "criterion": "c1"
+            },
+            "criterion_levels": {
+              "c1": "bounded",
+              "c2": "proven"
             }
           }
         }
@@ -328,6 +340,10 @@
             "shown": {
               "level": "bounded",
               "criterion": "c1"
+            },
+            "criterion_levels": {
+              "c1": "bounded",
+              "c2": "proven"
             }
           }
         }
@@ -382,6 +398,10 @@
             "shown": {
               "level": "proven",
               "criterion": "c1"
+            },
+            "criterion_levels": {
+              "c1": "proven",
+              "c2": "proven"
             }
           }
         }
@@ -436,6 +456,10 @@
             "shown": {
               "level": "proven",
               "criterion": "c1"
+            },
+            "criterion_levels": {
+              "c1": "proven",
+              "c2": "proven"
             }
           }
         }
@@ -490,6 +514,10 @@
             "shown": {
               "level": "none",
               "criterion": "c1"
+            },
+            "criterion_levels": {
+              "c1": "none",
+              "c2": "proven"
             }
           }
         }
@@ -536,6 +564,10 @@
             "shown": {
               "level": "none",
               "criterion": "c1"
+            },
+            "criterion_levels": {
+              "c1": "none",
+              "c2": "proven"
             }
           }
         }
@@ -589,6 +621,10 @@
             "shown": {
               "level": "asserted",
               "criterion": "c1"
+            },
+            "criterion_levels": {
+              "c1": "asserted",
+              "c2": "proven"
             }
           }
         }
@@ -643,6 +679,10 @@
             "shown": {
               "level": "asserted",
               "criterion": "c1"
+            },
+            "criterion_levels": {
+              "c1": "asserted",
+              "c2": "proven"
             }
           }
         }

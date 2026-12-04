@@ -212,6 +212,11 @@
       "properties": {
         "status": { "enum": ["draft", "uncovered", "unguarded", "open", "delivered", "fulfilled", "overdue"] },
         "baseline": { "$ref": "common.schema.json#/$defs/identity" },
+        "criterion_levels": {
+          "type": "object",
+          "description": "Each effective criterion's evidence level, including any criterion amendment cap.",
+          "additionalProperties": { "$ref": "common.schema.json#/$defs/assurance" }
+        },
         "amended_criteria": {
           "type": "object",
           "minProperties": 1,

@@ -524,19 +524,20 @@ def status() -> None:
              pol=dict(policy, required=[]))
     bare = {"owner": "owner-1", "worker": "worker-1", "children": [], "criteria": {"c1": {"gate": "hard", "checked_by": []}}}
     soft = {"owner": "owner-1", "worker": "worker-1", "children": [], "criteria": {"c1": {"gate": "soft", "checked_by": ["ob-a"]}}}
-    def shown(level, criterion):
-        return {"intents": {"i1": {"shown": {"level": level, "criterion": criterion}}}}
+    def shown(level, criterion, c1, c2):
+        return {"intents": {"i1": {"shown": {"level": level, "criterion": criterion},
+                                    "criterion_levels": {"c1": c1, "c2": c2}}}}
     scenario("the_headline_shows_the_weakest_link", "C24", "The level shown for an intent is the weakest of its criteria, and the report names which. A criterion with nothing passed behind it is none. A record that states no level is only asserted. Two passing records for the same inputs show the stronger. A soft criterion counts here too.",
-             [(evidence("ob-a", A, level="bounded"), shown("none", "c2")),
-              (evidence("ob-b", B, level="sampled"), shown("sampled", "c2")),
-              (evidence("ob-b", B, level="proven"), shown("bounded", "c1")),
-              (evidence("ob-a", A, level="proven", platform="p2"), shown("bounded", "c1")),
-              (evidence("ob-a", A, level="proven"), shown("proven", "c1")),
-              (evidence("ob-a", A, level="observed", platform="p2"), shown("proven", "c1")),
-              (evidence("ob-a", A, verdict="failed", level="proven"), shown("none", "c1")),
-              ({"change": {"obligation": "ob-a", "preimage": A2}}, shown("none", "c1")),
-              (evidence("ob-a", A2), shown("asserted", "c1")),
-              (evidence("ob-a", A2, level="made-up"), shown("asserted", "c1"))],
+             [(evidence("ob-a", A, level="bounded"), shown("none", "c2", "bounded", "none")),
+              (evidence("ob-b", B, level="sampled"), shown("sampled", "c2", "bounded", "sampled")),
+              (evidence("ob-b", B, level="proven"), shown("bounded", "c1", "bounded", "proven")),
+              (evidence("ob-a", A, level="proven", platform="p2"), shown("bounded", "c1", "bounded", "proven")),
+              (evidence("ob-a", A, level="proven"), shown("proven", "c1", "proven", "proven")),
+              (evidence("ob-a", A, level="observed", platform="p2"), shown("proven", "c1", "proven", "proven")),
+              (evidence("ob-a", A, verdict="failed", level="proven"), shown("none", "c1", "none", "proven")),
+              ({"change": {"obligation": "ob-a", "preimage": A2}}, shown("none", "c1", "none", "proven")),
+              (evidence("ob-a", A2), shown("asserted", "c1", "asserted", "proven")),
+              (evidence("ob-a", A2, level="made-up"), shown("asserted", "c1", "asserted", "proven"))],
              intents={"i1": dict(intent, criteria={"c1": {"gate": "soft", "checked_by": ["ob-a"]}, "c2": {"gate": "hard", "checked_by": ["ob-b"]}})})
 
     def grant(actor="owner-1", result="agreed", ticket="t-1"):
