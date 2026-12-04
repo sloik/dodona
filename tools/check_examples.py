@@ -514,7 +514,8 @@ def definition_index_problems(messages=None, program: pathlib.Path | None = None
         return ["the model definition binding needs claimed files and the definition.index capability"]
     claimed = [{"path": path.relative_to(ROOT).as_posix(), "identity": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()}
                for path in paths]
-    copied = sorted([claimed[0], dict(claimed[0], path="copies/model.tla")], key=lambda item: item["path"])
+    # Send the two equal-content paths in reverse order to exercise the index order.
+    copied = [claimed[0], dict(claimed[0], path="copies/model.tla")]
     requests = [{"type": "request", "id": name, "deadline_ms": 1000, "capability": "definition.index",
                  "body": {"binding": binding["name"], "files": files}}
                 for name, files in (("claimed", claimed), ("copied", copied), ("duplicate", [claimed[0]] * 2))]
@@ -542,7 +543,7 @@ def definition_index_problems(messages=None, program: pathlib.Path | None = None
             or metadata.get("tools") != [] or metadata.get("capabilities") != [{"capability": "definition.index", "determinism": "deterministic"}]:
         problems.append("the file index manifest must identify the configured provider and advertise indexing without tools")
     for expected, response in zip(requests[:2], received[1:3], strict=True):
-        files = expected["body"]["files"]
+        files = sorted(expected["body"]["files"], key=lambda file: file["path"])
         expected_index = [{"name": f["path"], "identity": f["identity"], "depends_on": [], "granularity": "file", "files": [f["path"]]}
                           for f in files]
         body = response.get("body")
