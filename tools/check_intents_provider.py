@@ -13,15 +13,18 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import host  # noqa: E402
+import intents  # noqa: E402
+from project_status import varying_links  # noqa: E402
 import status  # noqa: E402
 
 ROOT = host.ROOT
 
 
-def provider_view(root: pathlib.Path) -> tuple[dict, list, list[str]]:
+def provider_view(root: pathlib.Path) -> tuple[dict, list, dict[str, str]]:
     checker = host.Session([sys.executable, str(root / "providers" / "tlc" / "provider.py")], root, [])
     try:
         found, _ = host.list_project(checker, root)
@@ -41,16 +44,97 @@ def provider_view(root: pathlib.Path) -> tuple[dict, list, list[str]]:
                             "words": it["text"],
                             "criteria": {c["id"]: {"words": c["statement"], "gate": c["gate"],
                                                    "checked_by": sorted(link["obligation"] for link in c["links"])} for c in it["criteria"]}}
-    return seen, body["rejected"], [o["name"] for o in found]
+        for c in it["criteria"]:
+            varying = varying_links(c["links"])
+            if varying:
+                seen[it["name"]]["criteria"][c["id"]]["varying"] = varying
+    return seen, body["rejected"], {o["name"]: o["binding"] for o in found}
+
+
+def check_varying_markdown() -> list[str]:
+    """The source, displayed table, stage-0 view and real wire answer agree on sampling."""
+    problems = []
+    first = {"runs": 5, "agree": 4}
+    second = {"runs": 7, "agree": 6}
+    checks = ["quality/*", "quality/live", "monthly"]
+    items = {"id": "1", "words": "Live checks are stable", "gate": "hard", "checks": checks}
+    names = ["monthly", "quality/live", "quality/replay"]
+    expected = [
+        {"binding": "checks", "obligation": "monthly"},
+        {"binding": "checks", "obligation": "quality/live", "varying": first},
+        {"binding": "checks", "obligation": "quality/replay", "varying": first},
+    ]
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work)
+        path = root / "intents" / "0001-probe.md"
+        path.parent.mkdir()
+        def write(varying):
+            row = dict(items, varying=varying)
+            path.write_text('---\nid: "0001"\ntitle: Sample\nowner: owner\nworker: worker\ncriteria: '
+                            + json.dumps([row]) + '\n---\n\n# Sample\n\n## Criteria\n\n'
+                            + intents.table([row]) + "\n", encoding="utf-8")
+
+        def indexed(obligations):
+            reader = host.Session([sys.executable, str(ROOT / "providers" / "intents" / "provider.py")], root, [])
+            try:
+                return reader.ask("intent.index", {"binding": "intents", "files": [host.file_ref(path, root)],
+                    "obligations": [{"binding": "checks", "name": name} for name in reversed(obligations + obligations[:1])]})
+            finally:
+                reader.close()
+
+        write({"quality/*": first, "quality/live": first})
+        good = indexed(names)
+        if good["rejected"] or not good["intents"] or good["intents"][0]["criteria"][0]["links"] != expected:
+            problems.append("Markdown provider does not preserve the varying declaration on every matching link")
+        try:
+            view = status.read_intents(dict.fromkeys(names, "checks"), path.parent)
+        except SystemExit as error:
+            problems.append(f"the stage-0 view refuses valid sampling: {error}")
+        else:
+            c = view["0001"]["criteria"]["1"]
+            plans = {name: dict(first, binding="checks") for name in names if name.startswith("quality/")}
+            if c.get("varying") != plans or varying_links(expected) != plans:
+                problems.append("the stage-0 view drops varying metadata from the confirmation baseline")
+            if c["checked_by"] != names:
+                problems.append("the varying declaration changes which obligations link to the criterion")
+        if "`quality/*` (5 runs, 4 must agree)" not in path.read_text(encoding="utf-8"):
+            problems.append("the generated table hides the varying run count or threshold")
+
+        for label, varying in (
+            ("an unmatched varying selector", {"quality/*": first}),
+            ("conflicting overlap", {"quality/*": first, "quality/live": second}),
+            ("an undeclared selector", {"quality/missing": first}),
+            ("an impossible threshold", {"quality/*": {"runs": 2, "agree": 3}}),
+            ("an empty declaration", {}),
+            ("a fractional count", {"quality/*": {"runs": 5.5, "agree": 4}}),
+            ("a boolean count", {"quality/*": {"runs": True, "agree": 1}}),
+            ("an unsafe count", {"quality/*": {"runs": 9007199254740992, "agree": 1}}),
+        ):
+            write(varying)
+            scoped = ["monthly"] if label == "an unmatched varying selector" else names
+            rejected = indexed(scoped)
+            if rejected["intents"] or not rejected["rejected"]:
+                problems.append(f"Markdown provider accepts {label}")
+            try:
+                status.read_intents(dict.fromkeys(scoped, "checks"), path.parent)
+            except SystemExit:
+                pass
+            else:
+                problems.append(f"the stage-0 view accepts {label}")
+            if label == "an unmatched varying selector":
+                topology = status.read_intents(None, path.parent)
+                if topology["0001"]["criteria"]["1"]["checked_by"]:
+                    problems.append("a topology-only read invented matching obligations")
+    return problems
 
 
 def main() -> int:
-    seen, rejected, names = provider_view(ROOT)
-    read = status.read_intents(names)
+    seen, rejected, bindings = provider_view(ROOT)
+    read = status.read_intents(bindings)
     for item in read.values():
         item["children"] = sorted(item["children"])
     linked = sum(1 for it in seen.values() for c in it["criteria"].values() if c["checked_by"])
-    problems = []
+    problems = check_varying_markdown()
     if rejected:
         problems.append(f"the provider rejected {json.dumps(rejected)}")
     if seen != read:

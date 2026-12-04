@@ -15,7 +15,6 @@ status. The rules are the status rules in conformance/README.md.
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import json
 import pathlib
 import subprocess
@@ -43,25 +42,29 @@ def unclear(text: str) -> str | None:
     return None
 
 
-def read_intents(obligations: list[str], folder: pathlib.Path | None = None) -> dict:
-    """Intents from intents/*.md, read by tools/intents.py: criteria come from the front matter only.
+def read_intents(bindings: dict[str, str] | None, folder: pathlib.Path | None = None) -> dict:
+    """Read Markdown intents against a mapping from obligation name to binding.
 
-    `checks` in each criterion ties it to obligations by name pattern. A
-    criterion with none is not covered, whatever its words say.
+    None reads only the topology and gates. An empty mapping still judges
+    whether declared varying patterns match an obligation.
     """
     intents, parents = {}, {}
     for path in sorted((folder or ROOT / "intents").glob("[0-9]*.md")):
         try:
             fields, items, text = intents_tool.read(path)
+            resolved = [intents_tool.resolved_checks(item, bindings) if bindings is not None else {} for item in items]
         except intents_tool.Unreadable as err:
             raise SystemExit(f"{path.name} cannot be read one way only: {err}") from None
         ident = fields["id"].strip('"')
         if ident in intents:
             raise SystemExit(f"{path.name} has the id {ident} of another intent file; no status is reported")
         criteria = {}
-        for item in items:
-            names = sorted({n for pattern in item.get("checks", []) for n in obligations if fnmatch.fnmatchcase(n, pattern)})
-            criteria[item["id"]] = {"words": item["words"], "gate": item["gate"], "checked_by": names}
+        for item, matches in zip(items, resolved, strict=True):
+            criterion = {"words": item["words"], "gate": item["gate"], "checked_by": list(matches)}
+            varying = {name: dict(counts, binding=bindings[name]) for name, counts in matches.items() if counts is not None}
+            if varying:
+                criterion["varying"] = varying
+            criteria[item["id"]] = criterion
         intents[ident] = {"owner": fields.get("owner", ""), "worker": fields.get("worker", ""), "children": [],
                           "words": text, "criteria": criteria}
         parents[ident] = fields.get("parent", "").strip('"')
@@ -130,12 +133,14 @@ def scenario(ledger_entries: list[dict], writer: str, policy: dict) -> dict:
     finally:
         session.close()
     floors = {kind: entry["level"] for kind, entry in policy.get("separation", {}).get("floor", {}).items()}
+    gates = policy.get("gates", {})
     return {"kind": "status", "name": "this-project",
             "self": {"writer": writer, "platform": "linux/aarch64"},
-            "policy": {"min_hard_gates": policy.get("gates", {}).get("min_hard", 1), "required": policy.get("required", {}).get("intents", []),
+            "policy": {"min_hard_gates": gates.get("min_hard", 1), "required": policy.get("required", {}).get("intents", []),
                        "trusted_writers": policy.get("trusted_writers", []), "floors": floors,
-                       "attestors": policy.get("attestors", {}), "makes": policy.get("makes", [])},
-            "obligations": obligations, "intents": read_intents(sorted(obligations)),
+                       "attestors": policy.get("attestors", {}), "makes": policy.get("makes", []),
+                       **({"varying": gates["varying"]} if "varying" in gates else {})},
+            "obligations": obligations, "intents": read_intents({o["name"]: o["binding"] for o in found}),
             "steps": [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in ledger_entries] or
                      [{"do": {"change": {"obligation": next(iter(sorted(obligations))), "preimage": obligations[next(iter(sorted(obligations)))]["preimage"]}}}]}
 
@@ -243,7 +248,7 @@ def main() -> int:
     answer = host.kernel(args.kernel, "scenario", scenario(entries, args.writer, policy))
     report = answer["results"][-1]
     report["policy_source"] = note
-    report["coverage"] = coverage(read_intents([]), policy.get("gates", {}).get("min_hard", 1))
+    report["coverage"] = coverage(read_intents(None), policy.get("gates", {}).get("min_hard", 1))
     print(json.dumps(report, indent=1, sort_keys=True) if args.json else render(report, False, len(entries), note))
     return 0
 

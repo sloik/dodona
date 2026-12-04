@@ -79,7 +79,14 @@ def check_project_intents(validator) -> tuple[int, list[str]]:
     valid = {"id": "0001", "parent": "", "criteria": [valid_deferred], "touches": ["source/"]}
     if not validator.is_valid(valid):
         problems.append("project intent schema refuses valid front matter with a deferred criterion")
+    varying = dict(valid_deferred, checks=["quality/*"], varying={"quality/*": {"runs": 5, "agree": 4}})
+    if not validator.is_valid(dict(valid, criteria=[varying])):
+        problems.append("project intent schema refuses valid varying checks")
     for label, changed in (
+        ("a varying declaration without links", {"criteria": [{key: value for key, value in varying.items() if key != "checks"}]}),
+        ("an empty varying declaration", {"criteria": [dict(varying, varying={})]}),
+        ("a varying selector with table markup", {"criteria": [dict(varying, varying={"a|b": {"runs": 5, "agree": 4}})]}),
+        ("a varying declaration using a boolean count", {"criteria": [dict(varying, varying={"quality/*": {"runs": True, "agree": 4}})]}),
         ("a letter in the intent ID", {"id": "00a1"}),
         ("an inline value for touches", {"touches": "source/"}),
         ("an unknown top-level field", {"oth": "unknown"}),

@@ -96,6 +96,8 @@ def main() -> int:
     for name, criterion in sorted(intent["criteria"].items()):
         checks = ", ".join(criterion["checked_by"][:3]) + (f" and {len(criterion['checked_by']) - 3} more" if len(criterion["checked_by"]) > 3 else "")
         print(f"  criterion {name}: gate {criterion['gate']}; checked by {checks or 'nothing a kernel can read yet'}")
+        for obligation, counts in criterion.get("varying", {}).items():
+            print(f"    varying {counts['binding']}/{obligation}: {counts['runs']} runs, {counts['agree']} must agree")
         for line in observation_lines(dict(written.get(name, {}), gate=criterion["gate"]), policy):
             print(line)
     if intent["children"]:
@@ -103,7 +105,7 @@ def main() -> int:
     # Where the hard gates sit (decision 0030): the floor is counted over the whole tree, so a
     # child can rest on fewer hard gates of its own than the floor. Shown before the owner agrees.
     floor = policy.get("gates", {}).get("min_hard", 1)
-    where = status.coverage(status.read_intents([]), floor)
+    where = status.coverage(status.read_intents(None), floor)
     mine = where["intents"][args.intent]
     print(f"  hard gates: {mine['own_hard']} of its own, {mine['subtree_hard']} with what is below it;"
           f" tree {mine['root']} has {mine['tree_hard']} against a floor of {mine['floor']}")
