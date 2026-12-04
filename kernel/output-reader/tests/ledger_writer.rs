@@ -113,9 +113,10 @@ fn incomplete_or_stale_commit_preserves_the_original_bytes() -> io::Result<()> {
 
     let mut incomplete = Writer::open(&dir.0)?;
     let held = incomplete.reply()?;
+    assert_eq!(held["type"], "held");
     assert_eq!(
-        incomplete.commit(&held["snapshot"], 5, b"n")?["type"],
-        "refused"
+        incomplete.commit(&held["snapshot"], 5, b"n")?,
+        json!({"type": "refused", "reason": "bad-request"})
     );
     incomplete.finish()?;
     assert_eq!(fs::read(&ledger)?, initial);
@@ -123,9 +124,12 @@ fn incomplete_or_stale_commit_preserves_the_original_bytes() -> io::Result<()> {
     let mut stale = Writer::open(&dir.0)?;
     let held = stale.reply()?;
     assert_eq!(held["type"], "held");
+    // The writer can refuse the stale header before accepting any payload.
+    stale.send(json!({"type": "commit", "snapshot": "old-snapshot", "bytes": 5}))?;
+    stale.child.stdin.take();
     assert_eq!(
-        stale.commit(&json!("old-snapshot"), 5, b"next\n")?["type"],
-        "refused"
+        stale.reply()?,
+        json!({"type": "refused", "reason": "snapshot-changed"})
     );
     stale.finish()?;
     assert_eq!(fs::read(&ledger)?, initial);
