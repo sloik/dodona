@@ -1611,7 +1611,8 @@ fn intents(
     }
     let criteria = |i: &Value| i.get("criteria").array().to_vec();
     let unread = answers.iter().flat_map(criteria).any(|c| {
-        c.opt("limit_days").is_some()
+        c.opt("condition").is_some()
+            || c.opt("limit_days").is_some()
             || c.opt("not_applicable").is_some()
     });
     // Over the intents of every binding, each rule over every intent before the next.
@@ -1689,6 +1690,7 @@ fn intents(
                         ("gate", c.get("gate").clone()),
                         ("checked_by", texts(&checked_by)),
                     ];
+                    fields.extend(["condition", "limit_days"].into_iter().filter_map(|key| c.opt(key).map(|value| (key, value.clone()))));
                     let varying = varying_links(c.get("links").array()).expect("validated intent links");
                     if !varying.is_empty() {
                         fields.push(("varying", sorted_object(varying)));

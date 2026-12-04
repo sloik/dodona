@@ -419,7 +419,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
             raise Stop("intent-unreadable", ", ".join(r["path"] for r in rejected))
         answers += items
         authored.extend(amendments)
-    unread_criteria = any("limit_days" in c or "not_applicable" in c
+    unread_criteria = any("condition" in c or "limit_days" in c or "not_applicable" in c
                           for it in answers for c in it["criteria"])
     known = {(o["binding"], o["name"]) for o in listed}
     for it in answers:
@@ -440,6 +440,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
             links = criterion["links"]
             item = {"words": criterion["statement"], "gate": criterion["gate"],
                     "checked_by": canonical_sorted(link["obligation"] for link in links)}
+            item.update({key: criterion[key] for key in ("condition", "limit_days") if key in criterion})
             varying = varying_links(links)
             if varying:
                 item["varying"] = varying

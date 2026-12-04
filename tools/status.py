@@ -62,6 +62,7 @@ def read_intents(bindings: dict[str, str] | None, folder: pathlib.Path | None = 
         for item, matches in zip(items, resolved, strict=True):
             criterion = {"words": item["words"], "gate": item["gate"], "checked_by": list(matches)}
             varying = {name: dict(counts, binding=bindings[name]) for name, counts in matches.items() if counts is not None}
+            criterion.update({key: item[key] for key in ("condition", "limit_days") if key in item})
             if varying:
                 criterion["varying"] = varying
             criteria[item["id"]] = criterion

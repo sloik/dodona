@@ -45,9 +45,11 @@ def provider_view(root: pathlib.Path) -> tuple[dict, list, dict[str, str]]:
                             "criteria": {c["id"]: {"words": c["statement"], "gate": c["gate"],
                                                    "checked_by": sorted(link["obligation"] for link in c["links"])} for c in it["criteria"]}}
         for c in it["criteria"]:
+            item = seen[it["name"]]["criteria"][c["id"]]
+            item.update({key: c[key] for key in ("condition", "limit_days") if key in c})
             varying = varying_links(c["links"])
             if varying:
-                seen[it["name"]]["criteria"][c["id"]]["varying"] = varying
+                item["varying"] = varying
     return seen, body["rejected"], {o["name"]: o["binding"] for o in found}
 
 

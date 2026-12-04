@@ -3043,6 +3043,22 @@
       "find": "BigInt(agree) * 100n < BigInt(runs) * BigInt(percent)",
       "replace": "agree * 100 < runs * percent",
       "witness": "run_kit: status/a_large_agreement_ratio_does_not_round_up"
+    },
+    {
+      "name": "status: a baseline leaves out the deferred timing fields",
+      "witness": "run_kit: status/a_current_deferred_schedule_stays_open_after_ordinary_evidence",
+      "model_case": null,
+      "file": "status.js",
+      "find": "for (const key of SCHEDULE_FIELDS) {",
+      "replace": "for (const key of []) {"
+    },
+    {
+      "name": "status: an ordinary check closes a dated deferred observation",
+      "witness": "run_kit: status/a_current_deferred_schedule_stays_open_after_ordinary_evidence",
+      "model_case": null,
+      "file": "status.js",
+      "find": "      if (scheduled(criterion)) return 'unknown';",
+      "replace": "      if (scheduled(criterion) && obligation === '') return 'unknown';"
     }
   ]
 }

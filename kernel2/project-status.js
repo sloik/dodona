@@ -650,7 +650,7 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
     answers.push(...items);
     for (const amendment of amendments) authored.push(amendment);
   }
-  const unread = answers.some((it) => it.criteria.some((criterion) => Object.hasOwn(criterion, 'limit_days') || Object.hasOwn(criterion, 'not_applicable')));
+  const unread = answers.some((it) => it.criteria.some((criterion) => Object.hasOwn(criterion, 'condition') || Object.hasOwn(criterion, 'limit_days') || Object.hasOwn(criterion, 'not_applicable')));
   for (const it of answers) {
     if (new Set(it.criteria.map((criterion) => criterion.id)).size !== it.criteria.length) throw new Stop('duplicate-criterion', it.name);
   }
@@ -670,6 +670,9 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
     const criteria = {};
     for (const criterion of it.criteria) {
       const item = { words: criterion.statement, gate: criterion.gate, checked_by: sortedSet(criterion.links.map((link) => link.obligation)) };
+      for (const key of ['condition', 'limit_days']) {
+        if (Object.hasOwn(criterion, key)) item[key] = criterion[key];
+      }
       const varying = varyingLinks(criterion.links);
       if (Object.keys(varying).length > 0) item.varying = varying;
       put(criteria, criterion.id, item);
