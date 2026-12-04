@@ -189,6 +189,7 @@ struct Input {
     policy_source: String,
     ledgers: Vec<String>,
     owner_ledger: String,
+    as_of: Option<i64>,
     platform: String,
     /// The site's platform object exactly as given: a check is started on it.
     /// Read by the run command only, which is not served yet.
@@ -210,6 +211,7 @@ struct Input {
     required: Vec<String>,
     min_hard_gates: i64,
     varying_policy: Option<Value>,
+    max_deferred_days: Option<i64>,
     floors: Value,
     not_applied: Vec<String>,
 }
@@ -240,10 +242,14 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     };
     let expected = ["required", "min_hard_gates", "floors", "not_applied"];
     let sampling = p.opt("varying");
-    if fields.len() != expected.len() + usize::from(sampling.is_some()) || !expected.iter().all(|k| p.opt(k).is_some()) {
+    let maximum = p.opt("max_deferred_days");
+    if fields.len() != expected.len() + usize::from(sampling.is_some()) + usize::from(maximum.is_some()) || !expected.iter().all(|k| p.opt(k).is_some()) {
         return Some(
             "the policy must hold exactly required, min_hard_gates, floors and not_applied",
         );
+    }
+    if maximum.is_some_and(|value| !status::whole_second(value).is_some_and(|days| days > 0)) {
+        return Some("policy.max_deferred_days is not a positive whole number");
     }
     if sampling.is_some_and(|value| varying::policy(value).is_none()) {
         return Some("policy.varying has invalid sampling floors");
@@ -275,6 +281,13 @@ fn read_input(input: &[u8]) -> Step<Input> {
     let v = match framed(input) {
         Some(v) => v,
         None => return bad("the input is not one JSON object alone, read strictly"),
+    };
+    let as_of = match v.opt("as_of") {
+        None => None,
+        Some(value) => match status::whole_second(value) {
+            Some(seconds) => Some(seconds),
+            None => return bad("as_of is not a whole UTC second"),
+        },
     };
     let text = |k: &str| v.text(k).map(str::to_owned);
     let site = v.opt("site").filter(|s| is_object(Some(s)));
@@ -394,6 +407,7 @@ fn read_input(input: &[u8]) -> Step<Input> {
         policy_source,
         ledgers,
         owner_ledger,
+        as_of,
         platform: format!("{os}/{arch}"),
         platform_given,
         writer,
@@ -406,6 +420,7 @@ fn read_input(input: &[u8]) -> Step<Input> {
         required: strings(policy.opt("required")).unwrap_or_default(),
         min_hard_gates: policy.get("min_hard_gates").number(),
         varying_policy: policy.opt("varying").cloned(),
+        max_deferred_days: policy.opt("max_deferred_days").and_then(status::whole_second),
         floors: policy.get("floors").clone(),
         not_applied: strings(policy.opt("not_applied")).unwrap_or_default(),
     })
@@ -1948,11 +1963,11 @@ fn ledgers(input: &Input) -> Step<Ledgers> {
         let read = read_ledger(root, rel)?;
         out.absent |= read.absent && !is_owner;
         out.torn |= read.torn;
-        // Acts count from the owner's ledger alone, and nothing else is read from it.
+        // Owner acts and delivery times come from the owner's ledger alone.
         out.entries.extend(
             read.entries
                 .into_iter()
-                .filter(|e| (e.text("kind") == Some("act")) == is_owner),
+                .filter(|e| matches!(e.text("kind"), Some("act" | "delivery")) == is_owner),
         );
     }
     Ok(out)
@@ -2129,6 +2144,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
         ("makes", Value::Array(vec![])),
     ];
     policy_fields.extend(input.varying_policy.iter().cloned().map(|value| ("varying", value)));
+    policy_fields.extend(input.max_deferred_days.map(|days| ("max_deferred_days", Value::Number(days))));
     let policy = json::object(policy_fields);
     // Step 10.
     let steps = steps_of(&read.entries);
@@ -2148,6 +2164,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
         ("intents", sorted_object(intents.judged.clone())),
         ("steps", steps),
     ];
+    fields.extend(input.as_of.map(|seconds| ("as_of", Value::Number(seconds))));
     if !intents.amendments.is_empty() {
         fields.push(("amendments", Value::Array(intents.amendments.clone())));
     }

@@ -115,7 +115,7 @@ The collision scenarios resolve shared definitions from a supplied complete inde
 
 Native project status and run report binding-scoped collisions and unresolved touch references when a definition index is configured. [Native project cases](../conformance/README.md).
 
-Status includes the authored condition and limit in the deferred criterion’s baseline. A dated observation stays open after ordinary passing evidence.
+Status includes the authored condition and limit in the deferred criterion’s baseline. A dated observation stays open after ordinary passing evidence. Its deadline uses the first matching owner delivery and a caller-supplied UTC clock.
 
 The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios). The live status baseline includes the declared binding and counts. An ordinary verdict leaves the varying link open. The configured minimum run count and exact agreement percentage govern whether the sample can start. Status judges recorded assignment and result entries against the current sample target. The run command writes assignments before dispatch and keeps the accepted result with its execution receipts.
 

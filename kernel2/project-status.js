@@ -144,8 +144,11 @@ function readInput(bytes) {
 
 // Step 1, the policy as the site hands it over: why it cannot be read, or null.
 function policyProblem(policy) {
-  if (!isObject(policy) || Object.keys(policy).filter((key) => key !== 'varying').sort().join(',') !== POLICY_FIELDS.join(',')) {
+  if (!isObject(policy) || Object.keys(policy).filter((key) => key !== 'varying' && key !== 'max_deferred_days').sort().join(',') !== POLICY_FIELDS.join(',')) {
     return 'the policy must be an object holding exactly required, min_hard_gates, floors and not_applied';
+  }
+  if (Object.hasOwn(policy, 'max_deferred_days') && (!Number.isSafeInteger(policy.max_deferred_days) || policy.max_deferred_days < 1)) {
+    return 'policy.max_deferred_days is not a positive whole number';
   }
   if (Object.hasOwn(policy, 'varying') && !validPolicy(policy.varying)) return 'policy.varying has invalid sampling floors';
   if (!isStrings(policy.required)) return 'policy.required is not a list of strings';
@@ -191,6 +194,9 @@ function checkInput(asked) {
     && isStrings(ledgers) && isRelative(asked.project) && isRelative(asked.owner_ledger) && ledgers.every(isRelative)
     && siteHasShape(own(asked, 'site'));
   if (!shaped) throw new Stop('bad-input', 'the input does not have the shape the contract gives');
+  if (Object.hasOwn(asked, 'as_of') && (!Number.isSafeInteger(asked.as_of) || asked.as_of < 0)) {
+    throw new Stop('bad-input', 'as_of is not a whole UTC second');
+  }
   const problem = policyProblem(own(asked, 'policy'));
   if (problem !== null) throw new Stop('bad-input', problem);
   const root = asked.root;
@@ -793,8 +799,8 @@ function entriesOf(root, ownerRel, ledgers) {
   for (const source of sources) {
     const read = readLedger(root, source.rel);
     if (read.absent && !source.owner) absent.push(source.rel);
-    // Acts are read only from the owner's ledger, and nothing else is read from it.
-    entries = entries.concat(read.entries.filter((entry) => (entry.kind === 'act') === source.owner));
+    // Owner acts and delivery times come from the owner's ledger alone.
+    entries = entries.concat(read.entries.filter((entry) => (['act', 'delivery'].includes(entry.kind)) === source.owner));
     torn = torn || read.torn;
   }
   return { entries, note: { entries: entries.length, torn }, absent };
@@ -923,6 +929,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     attestors: {},
     makes: [],
     ...(Object.hasOwn(asked.policy, 'varying') ? { varying: asked.policy.varying } : {}),
+    ...(Object.hasOwn(asked.policy, 'max_deferred_days') ? { max_deferred_days: asked.policy.max_deferred_days } : {}),
   };
   // Step 10.
   const judged = {
@@ -933,6 +940,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     obligations: objectOf(obligations.found),
     intents: objectOf(intents),
     ...(authored.length > 0 ? { amendments: authored } : {}),
+    ...(Object.hasOwn(asked, 'as_of') ? { as_of: asked.as_of } : {}),
     steps: [...read.entries.map((entry) => ({ do: { append: { kind: entry.kind, body: entry.body } } })), NOTHING],
   };
   const report = ownReport(judged);

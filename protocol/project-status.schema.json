@@ -125,6 +125,7 @@
         "obligations": { "type": "object" },
         "intents": { "type": "object" },
         "amendments": { "type": "array", "minItems": 1 },
+        "as_of": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
         "steps": {
           "type": "array",
           "minItems": 1,
@@ -209,8 +210,22 @@
       "required": ["status", "baseline", "gates", "score", "shown", "exceptions", "separation"],
       "additionalProperties": false,
       "properties": {
-        "status": { "enum": ["draft", "uncovered", "unguarded", "open", "delivered", "fulfilled"] },
+        "status": { "enum": ["draft", "uncovered", "unguarded", "open", "delivered", "fulfilled", "overdue"] },
         "baseline": { "$ref": "common.schema.json#/$defs/identity" },
+        "deferred_schedule": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "required": ["state", "delivered_at", "due_at"],
+            "additionalProperties": false,
+            "properties": {
+              "state": { "enum": ["invalid_schedule", "policy_blocked", "unrecorded", "clock_missing", "pending", "overdue"] },
+              "delivered_at": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
+              "due_at": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 }
+            }
+          }
+        },
         "varying_samples": {
           "type": "object",
           "minProperties": 1,

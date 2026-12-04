@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 FLOOR_DEFAULTS = {"grant-amendment": "apart", "change-policy": "apart", "close-deferred": "helper"}
 # What the status rules apply. Every other field present is named in not_applied.
 # `reference` (the line whose policy is the reference) is not compared with anything yet, so it is named too.
-APPLIED = {("policy",), ("required", "intents"), ("gates", "min_hard"),
+APPLIED = {("policy",), ("required", "intents"), ("gates", "min_hard"), ("gates", "max_deferred_days"),
            ("gates", "varying"), ("gates", "varying", "min_runs"), ("gates", "varying", "min_agree_percent"),
            ("separation", "floor", "confirm-baseline", "level"), ("separation", "floor", "grant-amendment", "level")}
 
@@ -72,8 +72,7 @@ def reduce(policy: dict) -> dict:
     gates = policy.get("gates", {})
     result = {"required": policy.get("required", {}).get("intents", []), "min_hard_gates": gates.get("min_hard", 1),
               "floors": floors, "not_applied": not_applied}
-    if "varying" in gates:
-        result["varying"] = gates["varying"]
+    result.update({key: gates[key] for key in ("varying", "max_deferred_days") if key in gates})
     return result
 
 
@@ -102,7 +101,7 @@ def self_test() -> list[str]:
     reduced = reduce(good)
     want = {"required": ["i1"], "min_hard_gates": 2,
             "floors": {"grant-amendment": "apart", "change-policy": "apart", "close-deferred": "helper", "confirm-baseline": "apart"},
-            "not_applied": ["gates.max_deferred_days", "required.obligations"],
+            "not_applied": ["required.obligations"], "max_deferred_days": 30,
             "varying": {"min_runs": 3, "min_agree_percent": 67}}
     if reduced != want:
         problems.append(f"the reduced policy is {reduced}, not {want}")

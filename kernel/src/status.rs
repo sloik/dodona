@@ -47,6 +47,57 @@ fn baseline(i: &Value) -> String {
         ("criteria", criteria),
     ]))
 }
+const MAX_EXACT_SECOND: i64 = 9_007_199_254_740_991;
+
+pub(crate) fn whole_second(value: &Value) -> Option<i64> {
+    match value {
+        Value::Number(seconds) if (0..=MAX_EXACT_SECOND).contains(seconds) => Some(*seconds),
+        _ => None,
+    }
+}
+
+fn first_delivery(ledger: &Ledger, authority: Option<(usize, &(String, Value))>,
+                  intent: &str, baseline: &str) -> Option<i64> {
+    let (at, (_, confirmation)) = authority?;
+    let confirmation = canonical::identity(confirmation);
+    ledger[at + 1..].iter().find_map(|(kind, record)| {
+        if kind != "delivery" || !matches!(record, Value::Object(fields) if fields.len() == 4)
+            || record.text("intent") != Some(intent) || record.text("baseline") != Some(baseline)
+            || record.text("confirmation") != Some(confirmation.as_str())
+        {
+            return None;
+        }
+        record.opt("delivered_at").and_then(whole_second)
+    })
+}
+
+fn deferred_schedule(criterion: &Value, delivered: Option<i64>, as_of: Option<i64>,
+                     maximum: Option<i64>) -> (&'static str, Value) {
+    let days = criterion.opt("limit_days").and_then(whole_second).filter(|days| *days > 0);
+    let valid = criterion.text("condition").is_some() && days.is_some();
+    let blocked = days.zip(maximum).is_some_and(|(days, maximum)| days > maximum);
+    let due = if valid && !blocked {
+        delivered.zip(days).and_then(|(start, days)| days.checked_mul(86400)?.checked_add(start))
+            .filter(|second| *second <= MAX_EXACT_SECOND)
+    } else {
+        None
+    };
+    let state = match (valid, blocked, delivered, due, as_of) {
+        (false, _, _, _, _) => "invalid_schedule",
+        (_, true, _, _, _) => "policy_blocked",
+        (_, _, None, _, _) => "unrecorded",
+        (_, _, _, None, _) => "invalid_schedule",
+        (_, _, _, Some(_), None) => "clock_missing",
+        (_, _, _, Some(deadline), Some(now)) if now > deadline => "overdue",
+        _ => "pending",
+    };
+    (state, json::object(vec![
+        ("state", json::string(state)),
+        ("delivered_at", delivered.map_or(Value::Null, Value::Number)),
+        ("due_at", due.map_or(Value::Null, Value::Number)),
+    ]))
+}
+
 fn sample_declaration(plan: &Value) -> Option<(i64, i64)> {
     if plan.text("binding").is_some_and(|binding| !binding.is_empty()) && plan.object().len() == 3 {
         varying::declaration(&json::object(vec![("runs", plan.get("runs").clone()),
@@ -495,6 +546,7 @@ struct Subtree {
     soft: usize,
     deferred: usize,
     deferred_open: usize,
+    overdue: bool,
     met: usize,
     uncovered: bool,
     unguarded: bool,
@@ -509,6 +561,7 @@ impl Subtree {
         self.soft += child.soft;
         self.deferred += child.deferred;
         self.deferred_open += child.deferred_open;
+        self.overdue |= child.overdue;
         self.met += child.met;
         self.uncovered |= child.uncovered;
         self.unguarded |= child.unguarded;
@@ -525,6 +578,8 @@ impl Subtree {
             "unguarded"
         } else if !self.complete || self.open {
             "open"
+        } else if self.overdue {
+            "overdue"
         } else if self.deferred_open > 0 {
             "delivered"
         } else {
@@ -577,7 +632,9 @@ pub fn run(v: &Value) -> Vec<Value> {
     let mut intents = v.get("intents").clone();
     let policy = v.get("policy");
     let own = v.get("self");
+    let as_of = v.opt("as_of").and_then(whole_second);
     let floor = floor(policy, "confirm-baseline");
+    let maximum = policy.opt("max_deferred_days").and_then(whole_second).filter(|days| *days > 0);
     let sampling_floor = policy.opt("varying").map_or(Some((1, 0)), varying::policy);
     let min = policy.get("min_hard_gates").number().max(1);
     let (parents, tree_order) = tree_order(v.get("intents"));
@@ -656,15 +713,25 @@ pub fn run(v: &Value) -> Vec<Value> {
             let mut criteria = Vec::new();
             let mut shown = Vec::new();
             let mut varying_samples = Vec::new();
+            let mut schedules = Vec::new();
+            let mut overdue = false;
             let confirmation = || ledger.iter().enumerate().find(|(_, (kind, body))| {
                 kind == "act" && text(body, "kind") == Some("confirm-baseline")
                     && text(body, "result") == Some("agreed")
                     && confirmation_grade(body, name, i, &base, policy).is_some_and(|grade| grade >= floor)
             });
+            let confirmation = confirmation();
+            let delivered = first_delivery(&ledger, confirmation, name, &base)
+                .filter(|delivered| as_of.is_none_or(|now| *delivered <= now));
             for (cn, c) in i.get("criteria").object() {
                 let scheduled = text(c, "gate") == Some("deferred")
                     && SCHEDULE_FIELDS.iter().any(|key| c.opt(key).is_some());
                 deferred_unresolved |= scheduled;
+                if scheduled && !effects.gates.contains_key(cn.as_str()) {
+                    let (state, details) = deferred_schedule(c, delivered, as_of, maximum);
+                    overdue |= state == "overdue";
+                    schedules.push((cn.clone(), details));
+                }
                 let checked_by = c.get("checked_by").array();
                 for o in checked_by {
                     let best = match_check(&ledger, name, cn, o, i, policy);
@@ -673,7 +740,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                 let mut samples = BTreeMap::new();
                 if let Some(plans) = c.opt("varying") {
                     varying_known = true;
-                    let authorized = confirmation();
+                    let authorized = confirmation;
                     let grant = effects.gate_sources.get(cn.as_str()).copied();
                     let start = authorized.map_or(ledger.len(), |(idx, _)| idx.max(grant.unwrap_or(idx)) + 1);
                     for o in checked_by.iter().filter(|o| needs_sample(c, o.str())) {
@@ -772,6 +839,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                 soft: gates("soft"),
                 deferred: gates("deferred"),
                 deferred_open,
+                overdue,
                 met,
                 uncovered: criteria.iter().any(|c| c.checks.is_empty()),
                 unguarded: false,
@@ -797,7 +865,9 @@ pub fn run(v: &Value) -> Vec<Value> {
                     ),
                     ("exceptions", exceptions(&ledger, name, i, policy, &effects)),
                     ("separation", separation(&levels)),
-                ].into_iter().chain((!varying_samples.is_empty()).then_some(
+                ].into_iter().chain((!schedules.is_empty()).then_some(
+                    ("deferred_schedule", Value::Object(schedules)),
+                )).chain((!varying_samples.is_empty()).then_some(
                     ("varying_samples", Value::Object(varying_samples)),
                 )).collect::<Vec<_>>(),
             ));

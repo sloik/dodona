@@ -21,6 +21,39 @@ function scheduled(criterion) {
   return criterion.gate === 'deferred' && SCHEDULE_FIELDS.some((key) => Object.hasOwn(criterion, key));
 }
 
+function wholeSecond(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function firstDelivery(ledger, confirmation, intent, baseline) {
+  if (confirmation === undefined) return null;
+  const start = ledger.findIndex((entry) => entry.kind === 'act' && entry.body === confirmation);
+  const target = identityOf(confirmation);
+  const entry = ledger.slice(start + 1).find(({ kind, body }) => kind === 'delivery'
+    && Object.keys(body).length === 4 && body.intent === intent && body.baseline === baseline
+    && body.confirmation === target && wholeSecond(body.delivered_at));
+  return entry?.body.delivered_at ?? null;
+}
+
+function deferredSchedule(criterion, delivered, asOf, maximum) {
+  const valid = typeof criterion.condition === 'string' && wholeSecond(criterion.limit_days) && criterion.limit_days > 0;
+  let due = null;
+  let state;
+  if (!valid) state = 'invalid_schedule';
+  else if (wholeSecond(maximum) && maximum > 0 && criterion.limit_days > maximum) state = 'policy_blocked';
+  else if (delivered === null) state = 'unrecorded';
+  else {
+    const seconds = BigInt(delivered) + BigInt(criterion.limit_days) * 86400n;
+    if (seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';
+    else {
+      due = Number(seconds);
+      if (asOf === null) state = 'clock_missing';
+      else state = asOf > due ? 'overdue' : 'pending';
+    }
+  }
+  return { state, delivered_at: delivered, due_at: due };
+}
+
 function criterionView(criterion, gate = criterion.gate) {
   const fields = { words: typeof criterion.words === 'string' ? criterion.words : '', gate, checked_by: sortedCopy(criterion.checked_by) };
   if (Object.hasOwn(criterion, 'varying')) fields.varying = criterion.varying;
@@ -261,9 +294,15 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const effects = amendmentEffects(ledger, id, intent, baseline, policy);
   // Checks of this intent's criteria. Descendant totals are folded separately.
   const varyingSamples = {};
+  const scheduledReports = {};
+  const first = firstDelivery(ledger, confirmation, id, baseline);
+  const delivered = first !== null && state.as_of !== null && first > state.as_of ? null : first;
   let varyingUnresolved = false;
   const trusted = [state.self.writer, ...(policy.trusted_writers || [])];
   const all = Object.entries(intent.criteria).map(([name, criterion]) => {
+    if (scheduled(criterion) && !effects.gates.has(name)) {
+      put(scheduledReports, name, deferredSchedule(criterion, delivered, state.as_of, policy.max_deferred_days));
+    }
     const samples = {};
     if (Object.hasOwn(criterion, 'varying')) {
       const confirmedAt = ledger.findIndex((entry) => entry.kind === 'act' && entry.body === confirmation);
@@ -364,7 +403,8 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   };
   const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);
   const failed = all.some((c) => c.gate === 'hard' && c.states.some((s) => s === 'failed' || s === 'conflict'));
-  return { baseline, gates, score, shown, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, unguarded: false, complete: false };
+  return { baseline, gates, score, shown, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports,
+    overdue: Object.values(scheduledReports).some((item) => item.state === 'overdue'), unguarded: false, complete: false };
 }
 
 // The highest of some levels; `self` if there are none.
@@ -403,7 +443,7 @@ function includeChild(parent, child) {
   for (const count of ['hard', 'soft', 'deferred', 'deferred_open']) parent.gates[count] += child.gates[count];
   parent.score.met += child.score.met;
   parent.score.of += child.score.of;
-  for (const flag of ['uncovered', 'open', 'unguarded', 'failed']) parent[flag] ||= child[flag];
+  for (const flag of ['uncovered', 'open', 'unguarded', 'failed', 'overdue']) parent[flag] ||= child[flag];
 }
 
 function treeStatus(intent, minimum) {
@@ -411,6 +451,7 @@ function treeStatus(intent, minimum) {
   if (intent.uncovered) return 'uncovered';
   if (intent.unguarded || intent.gates.hard < minimum) return 'unguarded';
   if (!intent.complete || intent.open) return 'open';
+  if (intent.overdue) return 'overdue';
   return intent.gates.deferred_open > 0 ? 'delivered' : 'fulfilled';
 }
 
@@ -462,6 +503,7 @@ function report(state, ledger) {
     judged.status = treeStatus(judged, minimum);
     put(shown, id, {
       status: judged.status, baseline: judged.baseline, gates: judged.gates, score: judged.score, shown: judged.shown, exceptions: judged.exceptions, separation: judged.separation,
+      ...(Object.keys(judged.scheduledReports).length ? { deferred_schedule: judged.scheduledReports } : {}),
       ...(Object.keys(judged.varyingSamples).length ? { varying_samples: judged.varyingSamples } : {}),
     });
   }
@@ -493,6 +535,7 @@ function withDefaults(intents) {
 function runScenario(scenario) {
   const state = {
     self: scenario.self,
+    as_of: wholeSecond(scenario.as_of) ? scenario.as_of : null,
     amendments: Array.isArray(scenario.amendments) ? scenario.amendments : [],
     policy: { trusted_writers: [], required: [], ...scenario.policy },
     obligations: JSON.parse(JSON.stringify(scenario.obligations || {})),

@@ -618,6 +618,17 @@ def main() -> int:
     native_evidence = jsonschema.Draft202012Validator(schemas["project-evidence.schema.json"], registry=registry)
     stage0_evidence = jsonschema.Draft202012Validator(schemas["stage0-evidence.schema.json"], registry=registry)
     problems.extend(native_evidence_problems(native_evidence, stage0_evidence))
+
+    delivery_id = schemas["project-evidence.schema.json"]["$id"] + "#/$defs/delivery"
+    delivery = jsonschema.Draft202012Validator({"$ref": delivery_id}, registry=registry)
+    path = ROOT / "conformance/kernel/status/a_recorded_delivery_reaches_the_deadline_inclusively.json"
+    case = json.loads(path.read_text(encoding="utf-8"))
+    record, = (entry["body"] for step in case["steps"] if (entry := step["do"].get("append", {})).get("kind") == "delivery")
+    if not delivery.is_valid(record):
+        problems.append("the retained delivery example fails the delivery body schema")
+    if delivery.is_valid(dict(record, delivered_at=True)):
+        problems.append("the delivery body schema accepts a boolean second")
+
     intent_files = 0
     if INTENT_SCHEMA not in schemas:
         problems.append(f"{INTENT_SCHEMA}: missing schema")
