@@ -21,7 +21,7 @@ The project commands obtain intents from the Markdown provider. The provider sha
 
 Add `"varying": {"quality/*": {"runs": 5, "agree": 4}}` to a criterion to require five runs, of which four must agree, for every obligation matched by `quality/*`. List the same pattern in `checks`. Each varying pattern must match an obligation, and overlapping varying patterns must agree on both counts for every shared obligation. The criteria table shows the counts. Owner confirmation includes the matched obligation, its binding and the counts in the baseline.
 
-The condition and limit of a dated observation enter the baseline the owner confirms. A result from a linked check leaves the dated observation open.
+The condition and limit of a dated observation enter the baseline the owner confirms. A result from a linked check leaves the dated observation open. The deadline runs from the first recorded owner delivery that matches the current confirmation.
 
 An attached child can be fulfilled with one hard gate in its subtree. Promoting it makes it a root, with the full policy floor. The status report names the root and shows the count against that floor. The child's own confirmation and check identities still match if only the parent link changed. [Tree floor decision](../decisions/0030-the-hard-gate-floor-is-counted-over-the-tree.md).
 

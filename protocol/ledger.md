@@ -9,10 +9,12 @@ An entry is an object with three fields:
 | Field | Meaning |
 |---|---|
 | `previous` | The identity of the entry before it, or null for the first |
-| `kind` | A name for what the entry is: any non-empty string. `evidence` and `act` take part in status; a reader keeps entries of every other kind and gives them no meaning |
+| `kind` | A name for what the entry is: any non-empty string. `evidence`, `act`, sample records and owner-ledger `delivery` entries take part in native status. Readers preserve other kinds for later use. |
 | `body` | The content. Its shape depends on the kind |
 
 An evidence body written by project `run` follows the [native schema](project-evidence.schema.json). The older model host recorded an executor, provider summary and unpinned tools in its [Stage-0 evidence body](stage0-evidence.schema.json). It later recorded measured tool files and versions as well. A retained ledger can contain both kinds of body under `evidence`. Newly appended native bodies identify each accepted report by its run number, submitted key and canonical report digest. A receipt for a report with a capture also holds the digest measured at handoff. Earlier native entries can omit these receipts. Status still judges their existing core keys.
+
+A `delivery` entry in the owner ledger gives the intent, confirmed baseline, confirmation digest and delivery time as a whole UTC second. The first matching entry after the confirming act starts the deferred deadline. [Delivery body schema](project-evidence.schema.json#/$defs/delivery).
 
 An entry has exactly these three fields. An object with a fourth field, or without one of the three, is not an entry, and neither is anything that is not an object.
 

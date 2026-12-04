@@ -1808,7 +1808,7 @@
       "name": "status step 1: a policy with a field more is taken",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "    if fields.len() != expected.len() + usize::from(sampling.is_some()) || !expected.iter().all(|k| p.opt(k).is_some()) {\n",
+      "find": "    if fields.len() != expected.len() + usize::from(sampling.is_some()) + usize::from(maximum.is_some()) || !expected.iter().all(|k| p.opt(k).is_some()) {\n",
       "replace": "    if !expected.iter().all(|k| p.opt(k).is_some()) {\n"
     },
     {
@@ -2100,8 +2100,8 @@
       "name": "status step 8: acts are read from every ledger",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                .filter(|e| (e.text(\"kind\") == Some(\"act\")) == is_owner),\n",
-      "replace": "                .filter(|e| is_owner <= (e.text(\"kind\") == Some(\"act\"))),\n"
+      "find": "                .filter(|e| matches!(e.text(\"kind\"), Some(\"act\" | \"delivery\")) == is_owner),\n",
+      "replace": "                .filter(|e| matches!(e.text(\"kind\"), Some(\"act\" | \"delivery\")) == is_owner || e.text(\"kind\") == Some(\"act\")),\n"
     },
     {
       "name": "status step 8: the same file listed twice is read twice",
@@ -2757,6 +2757,38 @@
       "file": "src/status.rs",
       "find": "                    if scheduled {\n                        return (\"unknown\", 0);\n                    }",
       "replace": "                    if scheduled && o.str().is_empty() {\n                        return (\"unknown\", 0);\n                    }"
+    },
+    {
+      "name": "status: a deferred deadline is overdue at equality",
+      "witness": "status/a_recorded_delivery_reaches_the_deadline_inclusively",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "if now > deadline =>",
+      "replace": "if now >= deadline =>"
+    },
+    {
+      "name": "status: a delivery can cite the wrong confirmation",
+      "witness": "status/a_delivery_needs_the_current_owner_confirmation",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "|| record.text(\"confirmation\") != Some(confirmation.as_str())",
+      "replace": "|| confirmation.is_empty()"
+    },
+    {
+      "name": "status: a later delivery can replace the first",
+      "witness": "status/an_open_observation_becomes_overdue",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "ledger[at + 1..].iter().find_map",
+      "replace": "ledger[at + 1..].iter().rev().find_map"
+    },
+    {
+      "name": "status: a deferred schedule ignores its policy limit",
+      "witness": "status/the_policy_can_refuse_a_long_deferred_limit",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": ".is_some_and(|(days, maximum)| days > maximum)",
+      "replace": ".is_some_and(|(days, maximum)| days < maximum)"
     }
   ]
 }

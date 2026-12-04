@@ -28,7 +28,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [ledger.py](ledger.py) | Reads and writes the reference ledger format |
 | [path_differential.py](path_differential.py) | Compares a kernel's path check with the reference on random paths |
 | [pathcheck.py](pathcheck.py) | Reference implementation of the [path check](../protocol/path-check.md) |
-| [policy_input.py](policy_input.py) | Validates a policy and prepares the fields and defaults a kernel uses including declared varying floors |
+| [policy_input.py](policy_input.py) | Validates a policy and prepares the fields and defaults a kernel uses including varying floors and the longest allowed deferred limit |
 | [project_run.py](project_run.py) | Reference command for running a project's checks and recording verdicts |
 | [project_status.py](project_status.py) | Reference command for reporting a project's status from providers, ledgers and policy |
 | [provider_host.py](provider_host.py) | A small reference host for one provider session |
@@ -45,7 +45,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [run_run_cases.py](run_run_cases.py) | Judges a project's run against scripted providers and a batch executor |
 | [run_status_cases.py](run_status_cases.py) | Judges a project's status against scripted providers and the reference report |
 | [run_vectors.py](run_vectors.py) | Judges a kernel against the canonical-encoding vectors |
-| [status.py](status.py) | Reports the status of this project from its ledger, worked out by a kernel |
+| [status.py](status.py) | Reports this project's status. Supply `--as-of` as a UTC second to judge deferred deadlines |
 | [tooltree.py](tooltree.py) | Reference for the [digest of a tool tree](../protocol/tool-tree-digest.md) |
 
 ## Qualifying an isolated harness

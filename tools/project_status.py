@@ -100,8 +100,10 @@ POLICY_KEYS = {"required", "min_hard_gates", "floors", "not_applied"}
 def policy_problem(policy) -> str | None:
     """Why the policy, in the form the site hands over, cannot be read; or None. The site has read the full policy,
     checked it against policy.schema.json, filled in its defaults, and named every field no status rule applies."""
-    if not isinstance(policy, dict) or set(policy) - {"varying"} != POLICY_KEYS:
+    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days"} != POLICY_KEYS:
         return "the policy must be an object holding exactly required, min_hard_gates, floors and not_applied"
+    if "max_deferred_days" in policy and (type(policy["max_deferred_days"]) is not int or not 1 <= policy["max_deferred_days"] <= 9_007_199_254_740_991):
+        return "policy.max_deferred_days is not a positive whole number"
     if "varying" in policy:
         sampling = policy["varying"]
         limits = {"min_runs": 9007199254740991, "min_agree_percent": 100}
@@ -138,6 +140,8 @@ def check_input(asked) -> None:
             and type(deadline) is int and 0 < deadline <= 86_400_000
     if not ok:
         raise Stop("bad-input", "the input does not have the shape the contract gives")
+    if "as_of" in asked and (type(asked["as_of"]) is not int or not 0 <= asked["as_of"] <= 9_007_199_254_740_991):
+        raise Stop("bad-input", "as_of is not a whole UTC second")
     problem = policy_problem(asked.get("policy"))
     if problem:
         raise Stop("bad-input", problem)
@@ -540,8 +544,8 @@ def entries_of(root: pathlib.Path, asked: dict) -> tuple[list, dict]:
         read = read_ledger(root, rel)
         if read.get("absent") and not is_owner:
             absent.append(rel)  # the owner's ledger may well not exist yet; a ledger the site names should
-        # Acts are read only from the owner's ledger, and nothing else is read from it.
-        entries += [e for e in read["entries"] if (e.get("kind") == "act") == is_owner]
+        # Owner acts and delivery times come from the owner's ledger alone.
+        entries += [e for e in read["entries"] if (e.get("kind") in ("act", "delivery")) == is_owner]
         torn = torn or read["torn"]
     return entries, {"entries": len(entries), "torn": torn}, absent
 
@@ -552,7 +556,7 @@ def policy_of(policy: dict) -> dict:
     # A floor below 1 is handed over as 1: an intent with no hard gate is never delivered (decision 0018).
     return {"min_hard_gates": max(policy["min_hard_gates"], 1), "required": policy["required"], "trusted_writers": [],
             "floors": dict(policy["floors"]), "attestors": {}, "makes": [],
-            **({"varying": policy["varying"]} if "varying" in policy else {})}
+            **{key: policy[key] for key in ("varying", "max_deferred_days") if key in policy}}
 
 
 # Step 11. Coverage.
@@ -716,6 +720,8 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
               "steps": [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in entries] + [NOTHING]}
     if authored:
         judged["amendments"] = authored
+    if "as_of" in asked:
+        judged["as_of"] = asked["as_of"]
     out = {"judged": judged, "coverage": coverage(intents, policy["min_hard_gates"]), "policy_source": asked["policy_source"],
            "ledger": ledger_note, "not_served": not_served, "not_checkable": unchecked,
            "policy_not_applied": asked["policy"]["not_applied"]}

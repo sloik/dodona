@@ -1,6 +1,6 @@
 """Report the status of this project from its ledger. Stage-0 helper (decision 0026).
 
-    python tools/status.py --ledger FILE --writer NAME [--json] [--policy-ref REF] --kernel CMD...
+    python tools/status.py --ledger FILE --writer NAME [--json] [--as-of UTC-SECOND] [--policy-ref REF] --kernel CMD...
 
 --ledger may be repeated; the owner's ledger in the repository is always read
 too. --policy-ref names the protected branch the policy is read from
@@ -115,13 +115,13 @@ def read_ledgers(paths: list[pathlib.Path], kernel: list[str]) -> list[dict] | N
             print("records/owner.ledger is a link to somewhere else; no status is reported")
             return None
         if pathlib.Path(path).resolve() == OWNER_LEDGER.resolve():
-            # The owner's ledger holds owners' acts and nothing else. A result found there was not
+            # The owner's ledger holds owner acts and delivery times. A result found there was not
             # produced by a run, so it is not read.
-            entries += [e for e in read["entries"] if e.get("kind") == "act"]
+            entries += [e for e in read["entries"] if e.get("kind") in ("act", "delivery")]
         else:
-            # Acts of owners count only from the owner's ledger kept in the repository, where every
+            # Owner acts and delivery times count only from the repository's owner ledger, where every
             # one is a reviewed change. An act found anywhere else is not read at all.
-            entries += [e for e in read["entries"] if e.get("kind") != "act"]
+            entries += [e for e in read["entries"] if e.get("kind") not in ("act", "delivery")]
     return entries
 
 
@@ -140,7 +140,7 @@ def scenario(ledger_entries: list[dict], writer: str, policy: dict) -> dict:
             "policy": {"min_hard_gates": gates.get("min_hard", 1), "required": policy.get("required", {}).get("intents", []),
                        "trusted_writers": policy.get("trusted_writers", []), "floors": floors,
                        "attestors": policy.get("attestors", {}), "makes": policy.get("makes", []),
-                       **({"varying": gates["varying"]} if "varying" in gates else {})},
+                       **{key: gates[key] for key in ("varying", "max_deferred_days") if key in gates}},
             "obligations": obligations, "intents": read_intents({o["name"]: o["binding"] for o in found}),
             "steps": [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in ledger_entries] or
                      [{"do": {"change": {"obligation": next(iter(sorted(obligations))), "preimage": obligations[next(iter(sorted(obligations)))]["preimage"]}}}]}
@@ -237,16 +237,22 @@ def main() -> int:
                     help="a ledger to read; may be repeated. The owner's ledger in the repository is always read too")
     ap.add_argument("--writer", required=True)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--as-of", type=int, help="judge deferred deadlines at an explicit UTC second")
     ap.add_argument("--policy-ref", default="origin/main", help="the protected branch the policy is read from")
     ap.add_argument("--kernel", nargs=argparse.REMAINDER, required=True)
     args = ap.parse_args()
+    if args.as_of is not None and not 0 <= args.as_of <= 9_007_199_254_740_991:
+        ap.error("--as-of must be a nonnegative UTC second within the exact integer range")
     owner = OWNER_LEDGER
     ledgers = ([owner] if owner.exists() and all(p.resolve() != owner.resolve() for p in args.ledger) else []) + args.ledger
     entries = read_ledgers(ledgers, args.kernel)
     if entries is None:
         return 1
     policy, note = anchored_policy(args.policy_ref)
-    answer = host.kernel(args.kernel, "scenario", scenario(entries, args.writer, policy))
+    asked = scenario(entries, args.writer, policy)
+    if args.as_of is not None:
+        asked["as_of"] = args.as_of
+    answer = host.kernel(args.kernel, "scenario", asked)
     report = answer["results"][-1]
     report["policy_source"] = note
     report["coverage"] = coverage(read_intents(None), policy.get("gates", {}).get("min_hard", 1))

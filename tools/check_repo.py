@@ -722,9 +722,20 @@ def gap_an_intent_reads_one_way_only() -> None:
             problems.append("tools/status.py reports a status when two intent files have one id")
         except SystemExit:
             pass
-    source = (ROOT / "tools" / "status.py").read_text(encoding="utf-8")
-    if 'e.get("kind") == "act"' not in source or "OWNER_LEDGER.resolve()" not in source:
-        problems.append("tools/status.py must read only acts from the owner's ledger, and compare ledger paths after resolving them")
+    from unittest.mock import patch
+
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work).resolve()
+        owner = root / "records" / "owner.ledger"
+        owner.parent.mkdir()
+        owner.touch()
+        run = root / "run.ledger"
+        owner_alias = owner.parent / ".." / owner.parent.name / owner.name
+        kinds = [{"kind": "act"}, {"kind": "delivery"}, {"kind": "evidence"}]
+        with patch.object(status, "OWNER_LEDGER", owner), patch.object(status.host, "kernel", return_value={"entries": kinds}):
+            entries = status.read_ledgers([owner_alias, run], [])
+        if entries != kinds:
+            problems.append("tools/status.py must read acts and deliveries only from the resolved owner's ledger, and evidence from the run ledger")
 
 
 def gap_runner_versions_agree() -> None:
@@ -3286,6 +3297,38 @@ def gap_recoverable_ledger_writer_is_exercised() -> None:
             problems.append(f"checks.yml: the {language} mutation shards must use the recoverable writer")
 
 
+def gap_deferred_deadlines_are_exercised() -> None:
+    """Check that the deadline has a clock, the original delivery and the applicable policy."""
+    root = ROOT / "conformance/kernel/status"
+    probes = {
+        "a_delivery_needs_the_current_owner_confirmation": "unrecorded",
+        "a_recorded_delivery_reaches_the_deadline_inclusively": "pending",
+        "a_report_without_a_clock_shows_the_due_date": "clock_missing",
+        "an_open_observation_becomes_overdue": "overdue",
+        "a_later_delivery_cannot_backdate_the_open_observation": "unrecorded",
+        "the_policy_can_refuse_a_long_deferred_limit": "policy_blocked",
+    }
+    plants = {f"status: {plant}" for plant in (
+        "a deferred deadline is overdue at equality",
+        "a delivery can cite the wrong confirmation",
+        "a later delivery can replace the first",
+        "a deferred schedule ignores its policy limit",
+    )}
+    for name, state in probes.items():
+        path = root / (name + ".json")
+        if not path.is_file():
+            problems.append(f"missing deferred deadline scenario: {name}")
+            continue
+        result = json.loads(path.read_text(encoding="utf-8"))["steps"][-1]["expect"]
+        if result["intents"]["i1"]["deferred_schedule"]["c2"]["state"] != state:
+            problems.append(f"{name}: must exercise deferred deadline state {state}")
+    for kernel in ("kernel", "kernel2"):
+        cases = json.loads((ROOT / kernel / "defects.json").read_text(encoding="utf-8"))["defects"]
+        missing = sorted(plants - {case["name"] for case in cases})
+        if missing:
+            problems.append(f"{kernel}: missing deferred deadline plants: {', '.join(missing)}")
+
+
 def gap_dated_deferred_baselines_are_exercised() -> None:
     """A dated observation must bind the agreed schedule and stay open without observation evidence."""
     root = ROOT / "conformance/kernel/status"
@@ -3672,7 +3715,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
-               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised,
+               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,

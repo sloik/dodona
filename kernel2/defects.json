@@ -2007,7 +2007,7 @@
       "name": "status step 1: a policy with a field more is accepted",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => key !== 'varying').sort().join(',') !== POLICY_FIELDS.join(',')) {",
+      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => key !== 'varying' && key !== 'max_deferred_days').sort().join(',') !== POLICY_FIELDS.join(',')) {",
       "replace": "if (!isObject(policy) || !POLICY_FIELDS.every((field) => Object.hasOwn(policy, field))) {"
     },
     {
@@ -2331,8 +2331,8 @@
       "name": "status step 8: acts are read from every ledger",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": ".filter((entry) => (entry.kind === 'act') === source.owner));",
-      "replace": ".filter((entry) => entry.kind === 'act' || !source.owner));"
+      "find": ".filter((entry) => (['act', 'delivery'].includes(entry.kind)) === source.owner));",
+      "replace": ".filter((entry) => (['act', 'delivery'].includes(entry.kind)) === source.owner || entry.kind === 'act'));"
     },
     {
       "name": "status step 8: a ledger that is a link to nothing is absent",
@@ -2563,8 +2563,8 @@
       "name": "status: a failed descendant is ignored by the project",
       "model_case": "(status tree)",
       "file": "status.js",
-      "find": "['uncovered', 'open', 'unguarded', 'failed']",
-      "replace": "['uncovered', 'open', 'unguarded']"
+      "find": "['uncovered', 'open', 'unguarded', 'failed', 'overdue']",
+      "replace": "['uncovered', 'open', 'unguarded', 'overdue']"
     },
     {
       "name": "run: a second accepted result is dropped from evidence",
@@ -3059,6 +3059,38 @@
       "file": "status.js",
       "find": "      if (scheduled(criterion)) return 'unknown';",
       "replace": "      if (scheduled(criterion) && obligation === '') return 'unknown';"
+    },
+    {
+      "name": "status: a deferred deadline is overdue at equality",
+      "witness": "run_kit: status/a_recorded_delivery_reaches_the_deadline_inclusively",
+      "model_case": null,
+      "file": "status.js",
+      "find": "asOf > due ? 'overdue'",
+      "replace": "asOf >= due ? 'overdue'"
+    },
+    {
+      "name": "status: a delivery can cite the wrong confirmation",
+      "witness": "run_kit: status/a_delivery_needs_the_current_owner_confirmation",
+      "model_case": null,
+      "file": "status.js",
+      "find": "body.confirmation === target && wholeSecond",
+      "replace": "target !== '' && wholeSecond"
+    },
+    {
+      "name": "status: a later delivery can replace the first",
+      "witness": "run_kit: status/an_open_observation_becomes_overdue",
+      "model_case": null,
+      "file": "status.js",
+      "find": "ledger.slice(start + 1).find(",
+      "replace": "ledger.slice(start + 1).findLast("
+    },
+    {
+      "name": "status: a deferred schedule ignores its policy limit",
+      "witness": "run_kit: status/the_policy_can_refuse_a_long_deferred_limit",
+      "model_case": null,
+      "file": "status.js",
+      "find": "criterion.limit_days > maximum) state",
+      "replace": "criterion.limit_days < maximum) state"
     }
   ]
 }
