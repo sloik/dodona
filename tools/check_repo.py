@@ -2836,6 +2836,57 @@ def gap_status_report_names_policy_on_pass() -> None:
         problems.append("status.schema.json: a passed project must require policy.identity")
 
 
+def gap_stage0_status_binds_policy_evidence() -> None:
+    """The protected policy and a differing working policy must have distinct, exact identities."""
+    from contextlib import redirect_stdout
+    import io
+    import status as status_tool
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = pathlib.Path(temp)
+        args = ["git", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"]
+        subprocess.run(args + ["init", "--quiet"], cwd=root, check=True, capture_output=True)
+        reference = b'policy = "0.2"\n[gates]\nmin_hard = 2\n'
+        lighter = b'policy = "0.2"\r\n[gates]\r\nmin_hard = 1\r\n'
+        policy_file = root / "policy.toml"
+        policy_file.write_bytes(reference)
+        subprocess.run(args + ["add", "policy.toml"], cwd=root, check=True, capture_output=True)
+        subprocess.run(args + ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                               "commit", "--quiet", "-m", "Protect the policy"], cwd=root, check=True, capture_output=True)
+        commit = subprocess.check_output(args + ["rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+        def sha(data):
+            return "sha256:" + hashlib.sha256(data).hexdigest()
+
+        def run(ref, raw):
+            policy_file.write_bytes(raw)
+            command = ["status.py", "--writer", "fixture", "--json", "--policy-ref", ref, "--kernel", "fixture"]
+            result = {"results": [{"project": {"status": "nothing-required"}, "intents": {}, "obligations": {}}]}
+            output = io.StringIO()
+            with (patch.object(status_tool, "ROOT", root),
+                  patch.object(status_tool, "OWNER_LEDGER", root / "owner.ledger"),
+                  patch.object(status_tool, "scenario", side_effect=lambda _, __, policy: {"used_policy": policy}),
+                  patch.object(status_tool.host, "kernel", return_value=result) as kernel,
+                  patch.object(sys, "argv", command),
+                  redirect_stdout(output)):
+                code = status_tool.main()
+            return code, json.loads(output.getvalue()), kernel.call_args.args[-1]["used_policy"]
+
+        for ref, raw, expected, difference in (
+            ("HEAD", reference, reference, "same"),
+            ("HEAD", lighter, reference, "differs"),
+            ("missing-reference", lighter, lighter, "unavailable"),
+        ):
+            code, reported, used = run(ref, raw)
+            expected_report = {
+                "identity": sha(expected), "working_identity": sha(raw), "working_comparison": difference,
+                "reference": {"name": ref, "commit": commit if ref == "HEAD" else None,
+                              "identity": sha(reference) if ref == "HEAD" else None},
+            }
+            if code != 0 or used != tomllib.loads(expected.decode()) or reported.get("policy_comparison") != expected_report:
+                problems.append(f"Stage-0 status must report the policy bytes it used and the {difference} working comparison")
+
+
 def gap_status_reports_missing_evidence_honestly() -> None:
     """The status contract must preserve absence without raising the shown grade."""
     schema = json.loads((ROOT / "protocol" / "status.schema.json").read_text(encoding="utf-8"))
@@ -3925,7 +3976,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_an_intent_reads_one_way_only, gap_runner_versions_agree, gap_native_vectors_run_on_every_platform,
               gap_reuse_is_decided_by_a_kernel_and_checked, gap_run_refuses_ambiguous_write_paths,
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
-              gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_status_reports_missing_evidence_honestly,
+              gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_stage0_status_binds_policy_evidence, gap_status_reports_missing_evidence_honestly,
               gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
               gap_native_amendment_doubt_is_exercised,
               gap_native_status_lists_unshown_criteria, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,

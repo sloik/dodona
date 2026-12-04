@@ -17,6 +17,7 @@ status. The rules are the status rules in conformance/README.md.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -86,24 +87,45 @@ def written_criteria(intent_id: str) -> list[dict]:
     return []
 
 
-def anchored_policy(ref: str) -> tuple[dict, str]:
-    """The policy as the protected reference has it, and a sentence saying where it came from.
-
-    The bar a project is held to, and the keys allowed to vouch for an act,
-    must not be editable by the agent being judged. So the policy is read from
-    the reference branch, not from the working copy, whenever that is possible.
-    """
-    here = (ROOT / "policy.toml").read_text(encoding="utf-8")
+def policy_selection(ref: str) -> tuple[dict, str, dict]:
+    """Read the exact policy bytes used for status and compare the working copy."""
+    working = (ROOT / "policy.toml").read_bytes()
+    git = ["git", "--no-replace-objects", "-C", str(ROOT)]
     try:
-        done = subprocess.run(["git", "-C", str(ROOT), "show", f"{ref}:policy.toml"], capture_output=True, timeout=30)
-        there = done.stdout.decode("utf-8") if done.returncode == 0 else None
-    except (OSError, subprocess.TimeoutExpired):
-        there = None
-    if there is None:
-        return tomllib.loads(here), f"policy: the working copy. Not anchored: {ref} could not be read, so whoever can edit this copy can lower the bar"
-    note = f"policy: as on {ref}" + ("" if there == here else ". The working copy differs and is not used")
-    return tomllib.loads(there), note
+        commit = subprocess.run(git + ["rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+                                check=True, capture_output=True, timeout=30).stdout.decode("ascii").strip()
+        reference = subprocess.run(git + ["show", f"{commit}:policy.toml"],
+                                   check=True, capture_output=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        commit = None
+        reference = None
 
+    working_identity = "sha256:" + hashlib.sha256(working).hexdigest()
+    reference_identity = None
+    if reference is None:
+        effective = working
+        identity = working_identity
+        comparison = "unavailable"
+        note = (f"policy: the working copy ({identity}). Not anchored: {ref} could not be read, "
+                "so whoever can edit this copy can lower the bar")
+    else:
+        effective = reference
+        reference_identity = "sha256:" + hashlib.sha256(reference).hexdigest()
+        identity = reference_identity
+        comparison = "same" if working == reference else "differs"
+        note = f"policy: as on {ref} at {commit} ({identity})"
+        if comparison == "differs":
+            note += ". The working copy differs and is not used"
+
+    evidence = {"identity": identity, "working_identity": working_identity, "working_comparison": comparison,
+                "reference": {"name": ref, "commit": commit, "identity": reference_identity}}
+    return tomllib.loads(effective.decode("utf-8")), note, evidence
+
+
+def anchored_policy(ref: str) -> tuple[dict, str]:
+    """Read the policy selected for the existing ledger and owner callers."""
+    policy, note, _ = policy_selection(ref)
+    return policy, note
 
 def read_ledgers(paths: list[pathlib.Path], kernel: list[str]) -> list[dict] | None:
     """The entries of each ledger in turn, read by the kernel; None if one is damaged."""
@@ -332,13 +354,14 @@ def main() -> int:
     entries = read_ledgers(ledgers, args.kernel)
     if entries is None:
         return 1
-    policy, note = anchored_policy(args.policy_ref if args.policy_ref is not None else "origin/main")
+    policy, note, comparison = policy_selection(args.policy_ref if args.policy_ref is not None else "origin/main")
     asked = scenario(entries, args.writer, policy)
     if args.as_of is not None:
         asked["as_of"] = args.as_of
     answer = host.kernel(args.kernel, "scenario", asked)
     report = answer["results"][-1]
     report["policy_source"] = note
+    report["policy_comparison"] = comparison
     report["coverage"] = coverage(read_intents(None), policy.get("gates", {}).get("min_hard", 1))
     print(json.dumps(report, indent=1, sort_keys=True) if args.json else render(report, False, len(entries), note))
     return 0
