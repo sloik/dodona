@@ -68,7 +68,7 @@ A **run description** (see [messages.schema.json](messages.schema.json)) names: 
 | [project-intent.schema.json](project-intent.schema.json) | The decoded front matter of a project intent and its touched paths. The Markdown source reader also checks layout and the displayed table. |
 | [project-intent-criteria.schema.json](project-intent-criteria.schema.json) | The decoded `criteria` value in a project intent file, including the ASCII digits in criterion IDs and the required fields for deferred gates |
 | [lock.schema.json](lock.schema.json) | The lock: providers and tools pinned to exact versions, one digest and entry point per platform, upstream source, requirement closure |
-| [policy.schema.json](policy.schema.json) | What must pass: required obligations and intents, minimum evidence, the gate floor, acceptable providers, executors and record origins, the separation floor per kind of act |
+| [policy.schema.json](policy.schema.json) | What must pass: required obligations and intents, minimum evidence, the gate floor, acceptable providers, executors and record origins, the separation floor per kind of act including the minimum run count and agreement percentage for varying samples |
 | [project-status.schema.json](project-status.schema.json) | The implemented native project status output and refusal, with the judged scenario, per-link progress and unresolved varying samples, optional binding-scoped touch reports, coverage and stated project verdict |
 | [status.schema.json](status.schema.json) | The draft agent-facing status report, with its error object and codes. A passed project report identifies the policy it was judged against |
 

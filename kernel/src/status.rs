@@ -575,6 +575,7 @@ pub fn run(v: &Value) -> Vec<Value> {
     let policy = v.get("policy");
     let own = v.get("self");
     let floor = floor(policy, "confirm-baseline");
+    let sampling_floor = policy.opt("varying").map_or(Some((1, 0)), varying::policy);
     let min = policy.get("min_hard_gates").number().max(1);
     let (parents, tree_order) = tree_order(v.get("intents"));
     let amendments = list(v.opt("amendments"));
@@ -671,8 +672,12 @@ pub fn run(v: &Value) -> Vec<Value> {
                     for o in checked_by.iter().filter(|o| needs_sample(c, o.str())) {
                         let obligation = o.str();
                         let declaration = plans.opt(obligation).and_then(sample_declaration);
+                        let violations = declaration.map_or_else(Vec::new, |value| varying::policy_violations(value, sampling_floor));
                         let target = authorized.and_then(|(_, (_, confirmed))| {
                             declaration?;
+                            if !violations.is_empty() {
+                                return None;
+                            }
                             let key = canonical::core_key(obligations.opt(obligation)?.opt("preimage")?).ok()?;
                             let effective = criterion_view(c, effects.gates.get(cn.as_str()).copied());
                             Some(canonical::identity(&json::object(vec![
@@ -687,8 +692,13 @@ pub fn run(v: &Value) -> Vec<Value> {
                                 ("grant", grant.map_or(Value::Null, |idx| json::string(&canonical::identity(&ledger[idx].1)))),
                             ])))
                         });
-                        let sample = varying::project_sample(target, declaration, &ledger[start..],
+                        let mut sample = varying::project_sample(target, declaration, &ledger[start..],
                             |writer| !writer.is_empty() && trusted_writer(writer, own, policy));
+                        if !violations.is_empty() {
+                            if let Value::Object(fields) = &mut sample.details {
+                                fields.push(("policy_violations".to_owned(), Value::Array(violations.into_iter().map(json::string).collect())));
+                            }
+                        }
                         varying_unresolved |= sample.verdict == "pending";
                         samples.insert(obligation, sample);
                     }

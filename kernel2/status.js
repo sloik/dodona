@@ -6,7 +6,7 @@ const vocabulary = require('./vocabulary');
 const { SCALE } = require('./assurance');
 const { gradeAct, isMalformed } = require('./acts');
 const { LEVELS, rank } = require('./intent');
-const { projectSample, validDeclaration } = require('./varying');
+const { projectSample, validDeclaration, policyViolations } = require('./varying');
 
 const CONFIRM = 'confirm-baseline';
 const MATCH = 'match-check';
@@ -262,15 +262,18 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       const start = Math.max(confirmedAt, amendedAt ?? confirmedAt) + 1;
       for (const obligation of criterion.checked_by.filter((name) => needsSample(criterion, name))) {
         const declaration = sampleDeclaration(criterion.varying?.[obligation]);
+        const violations = declaration ? policyViolations(declaration, Object.hasOwn(policy, 'varying') ? policy.varying : {}) : [];
         const preimage = state.obligations[obligation]?.preimage;
         const key = preimage ? coreKey(JSON.stringify(preimage)).core_key : undefined;
         const gate = effects.gates.get(name) ?? criterion.gate;
-        const target = confirmed && typeof state.self.platform === 'string' && key !== undefined && declaration
+        const target = confirmed && typeof state.self.platform === 'string' && key !== undefined && declaration && violations.length === 0
           ? identityOf({ intent: id, baseline, criterion: name, criterion_identity: identityOf(criterionView(criterion, gate)),
             obligation, core_key: key, platform: state.self.platform, confirmation: identityOf(confirmation),
             grant: amendedAt === undefined ? null : identityOf(ledger[amendedAt].body) }) : null;
-        put(samples, obligation, projectSample(target, declaration, ledger.slice(start),
-          (writer) => typeof writer === 'string' && writer !== '' && trusted.includes(writer)));
+        const sample = projectSample(target, declaration, ledger.slice(start),
+          (writer) => typeof writer === 'string' && writer !== '' && trusted.includes(writer));
+        if (violations.length) sample.policy_violations = violations;
+        put(samples, obligation, sample);
       }
       const reported = Object.values(samples);
       if (reported.length > 0) put(varyingSamples, name, samples);

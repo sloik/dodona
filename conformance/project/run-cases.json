@@ -175,6 +175,232 @@
           "change-policy": "apart",
           "close-deferred": "helper"
         },
+        "not_applied": [],
+        "varying": {
+          "min_runs": 3
+        }
+      },
+      "ledgers": [
+        {
+          "path": "l/run.ledger",
+          "absent": true
+        }
+      ],
+      "owner_ledger": {
+        "entries": [
+          {
+            "kind": "act",
+            "body": {
+              "ticket": "t-1",
+              "kind": "confirm-baseline",
+              "target": "$baseline:i1",
+              "lineage": {
+                "intent": "i1",
+                "kind": "confirm-baseline"
+              },
+              "result": "agreed",
+              "actor": {
+                "id": "owner"
+              },
+              "worker": {
+                "id": "worker"
+              }
+            }
+          }
+        ]
+      },
+      "name": "run leaves a policy-blocked sample undispatched",
+      "why": "A current ordinary result does not confer sample eligibility. Apart from the initial ordinary checks, the executor receives no sample work.",
+      "expect": {
+        "batches": 1,
+        "recorded": {
+          "o1": "passed",
+          "o2": "passed"
+        },
+        "counts": {
+          "obligations": 2,
+          "not_checkable": 0,
+          "reused": 0,
+          "checked": 2,
+          "passed": 2
+        },
+        "status": {
+          "obligations": {
+            "o1": "passed",
+            "o2": "passed"
+          },
+          "intents": {
+            "i1": "open"
+          },
+          "project": "unknown"
+        },
+        "project_status": "unknown",
+        "retry_checked": 0,
+        "retry_project_status": "unknown",
+        "no_sample_dispatch": true
+      },
+      "executor": {
+        "observe_ledger": "l/run.ledger"
+      }
+    },
+    {
+      "files": {
+        "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n",
+        "m/a.txt": "a\n",
+        "m/b.txt": "b\n",
+        "m/c.txt": "c\n",
+        "intents/1.md": "one\n",
+        "code/check.py": "print(1)\n",
+        "code/intents.py": "print(2)\n"
+      },
+      "providers": {
+        "t.check": {
+          "code": [
+            "code/check.py"
+          ],
+          "answers": {
+            "manifest": {
+              "protocol": "0.2",
+              "name": "t.check",
+              "version": "1.0.0",
+              "capabilities": [
+                {
+                  "capability": "obligation.enumerate",
+                  "determinism": "deterministic"
+                },
+                {
+                  "capability": "obligation.check",
+                  "determinism": "deterministic",
+                  "strength": {
+                    "class": "c",
+                    "rank": "bounded"
+                  }
+                }
+              ],
+              "tools": [
+                {
+                  "name": "checker",
+                  "constraint": "=1"
+                }
+              ],
+              "trusted_base": []
+            },
+            "obligation.enumerate": {
+              "obligations": [
+                {
+                  "name": "o1",
+                  "kind": "check",
+                  "specified_by": [
+                    "m/a.txt"
+                  ],
+                  "targets": [
+                    "m/b.txt"
+                  ],
+                  "expect": "holds",
+                  "config": {
+                    "n": 1
+                  },
+                  "inputs": [
+                    "m/a.txt",
+                    "m/b.txt"
+                  ]
+                },
+                {
+                  "name": "o2",
+                  "kind": "check",
+                  "specified_by": [
+                    "m/a.txt"
+                  ],
+                  "targets": [
+                    "m/c.txt"
+                  ],
+                  "expect": "holds",
+                  "config": {
+                    "n": 2
+                  },
+                  "inputs": [
+                    "m/a.txt",
+                    "m/c.txt"
+                  ]
+                }
+              ],
+              "rejected": []
+            },
+            "checks": {}
+          }
+        },
+        "t.intents": {
+          "code": [
+            "code/intents.py"
+          ],
+          "answers": {
+            "manifest": {
+              "protocol": "0.2",
+              "name": "t.intents",
+              "version": "1.0.0",
+              "capabilities": [
+                {
+                  "capability": "intent.index",
+                  "determinism": "deterministic"
+                }
+              ],
+              "tools": [],
+              "trusted_base": []
+            },
+            "intent.index": {
+              "intents": [
+                {
+                  "name": "i1",
+                  "file": "intents/1.md",
+                  "statement": "s",
+                  "text": "the intent as written",
+                  "owner": {
+                    "id": "owner"
+                  },
+                  "worker": {
+                    "id": "worker"
+                  },
+                  "criteria": [
+                    {
+                      "id": "1",
+                      "statement": "c",
+                      "gate": "hard",
+                      "links": [
+                        {
+                          "binding": "checks",
+                          "obligation": "o1",
+                          "varying": {
+                            "runs": 2,
+                            "agree": 2
+                          }
+                        },
+                        {
+                          "binding": "checks",
+                          "obligation": "o2"
+                        }
+                      ]
+                    }
+                  ],
+                  "children": [],
+                  "touches": []
+                }
+              ],
+              "amendments": [],
+              "rejected": []
+            }
+          }
+        }
+      },
+      "policy": {
+        "required": [
+          "i1"
+        ],
+        "min_hard_gates": 1,
+        "floors": {
+          "grant-amendment": "apart",
+          "change-policy": "apart",
+          "close-deferred": "helper"
+        },
         "not_applied": []
       },
       "ledgers": [

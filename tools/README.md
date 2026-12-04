@@ -28,7 +28,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [ledger.py](ledger.py) | Reads and writes the reference ledger format |
 | [path_differential.py](path_differential.py) | Compares a kernel's path check with the reference on random paths |
 | [pathcheck.py](pathcheck.py) | Reference implementation of the [path check](../protocol/path-check.md) |
-| [policy_input.py](policy_input.py) | Validates a policy and prepares the fields and defaults a kernel uses |
+| [policy_input.py](policy_input.py) | Validates a policy and prepares the fields and defaults a kernel uses including declared varying floors |
 | [project_run.py](project_run.py) | Reference command for running a project's checks and recording verdicts |
 | [project_status.py](project_status.py) | Reference command for reporting a project's status from providers, ledgers and policy |
 | [provider_host.py](provider_host.py) | A small reference host for one provider session |

@@ -537,6 +537,8 @@ def observations(case: dict, got: dict) -> list[str]:
         problems.append(f"second run: expected project_status {expect['retry_project_status']}, got {again.get('project_status')}")
     if "sample_slots" in expect:
         problems += sample_problems(got, expect)
+    if expect.get("no_sample_dispatch") and any(batch.get("observed_assignments") for batch in got["sent"] + got["sent_again"]):
+        problems.append("the executor saw a booking for a policy-blocked sample")
     again_counts = again.get("counts") if isinstance(again, dict) else None
     checked = again_counts.get("checked") if isinstance(again_counts, dict) else None
     if type(checked) is not int or checked != left or (left == 0 and got["sent_again"]):

@@ -30,6 +30,40 @@ pub fn declaration(value: &Value) -> Option<(i64, i64)> {
         .then_some((*runs, *agree))
 }
 
+/// Defaults are the declaration's own bounds, with no agreement floor when absent.
+pub fn policy(value: &Value) -> Option<(i64, i64)> {
+    let Value::Object(fields) = value else {
+        return None;
+    };
+    let mut runs = 1;
+    let mut percent = 0;
+    for (field, value) in fields {
+        match (field.as_str(), value) {
+            ("min_runs", Value::Number(n)) if (1..=MAX_EXACT_INTEGER).contains(n) => runs = *n,
+            ("min_agree_percent", Value::Number(n)) if (1..=100).contains(n) => percent = *n,
+            _ => return None,
+        }
+    }
+    Some((runs, percent))
+}
+
+pub fn policy_violations(
+    (runs, agree): (i64, i64),
+    floor: Option<(i64, i64)>,
+) -> Vec<&'static str> {
+    let Some((minimum, percent)) = floor else {
+        return vec!["invalid_policy"];
+    };
+    let mut violations = Vec::new();
+    if runs < minimum {
+        violations.push("min_runs");
+    }
+    if i128::from(agree) * 100 < i128::from(runs) * i128::from(percent) {
+        violations.push("min_agree_percent");
+    }
+    violations
+}
+
 pub struct Sample {
     slots: BTreeMap<i64, bool>,
     observed: i64,

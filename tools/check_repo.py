@@ -3286,6 +3286,20 @@ def gap_recoverable_ledger_writer_is_exercised() -> None:
             problems.append(f"checks.yml: the {language} mutation shards must use the recoverable writer")
 
 
+def gap_sampling_policy_floors_are_exercised() -> None:
+    """Compare exact agreement and keep policy-blocked samples out of dispatch."""
+    required = {
+        "status: a sample takes fewer than the policy minimum runs",
+        "status: a sample takes less than the policy minimum agreement",
+        "status: rounding lets a sample reach the policy floor",
+    }
+    for path in ("kernel/defects.json", "kernel2/defects.json"):
+        manifest = json.loads((ROOT / path).read_text(encoding="utf-8"))["defects"]
+        registered = {defect["name"] for defect in manifest}
+        for name in sorted(required - registered):
+            problems.append(f"{path}: no kernel plant for {name}")
+
+
 def gap_varying_dispatch_retains_assignments() -> None:
     """Observe the durable assignment inside each executor invocation."""
     cases = json.loads((ROOT / "conformance/project/run-cases.json").read_bytes())["cases"]
@@ -3626,6 +3640,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
+               gap_sampling_policy_floors_are_exercised,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,

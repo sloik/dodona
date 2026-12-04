@@ -2007,7 +2007,7 @@
       "name": "status step 1: a policy with a field more is accepted",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (!isObject(policy) || Object.keys(policy).sort().join(',') !== POLICY_FIELDS.join(',')) {",
+      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => key !== 'varying').sort().join(',') !== POLICY_FIELDS.join(',')) {",
       "replace": "if (!isObject(policy) || !POLICY_FIELDS.every((field) => Object.hasOwn(policy, field))) {"
     },
     {
@@ -3019,6 +3019,30 @@
       "find": "if (retained.has(key)) continue;",
       "replace": "if (false && retained.has(key)) continue;",
       "witness": "run_run_cases: run resumes the same slot after an unavailable sample"
+    },
+    {
+      "name": "status: a sample takes fewer than the policy minimum runs",
+      "model_case": null,
+      "file": "varying.js",
+      "find": "runs < minimum",
+      "replace": "false",
+      "witness": "run_kit: status/a_small_sample_is_below_the_run_floor"
+    },
+    {
+      "name": "status: a sample takes less than the policy minimum agreement",
+      "model_case": null,
+      "file": "varying.js",
+      "find": "BigInt(agree) * 100n < BigInt(runs) * BigInt(percent)",
+      "replace": "false",
+      "witness": "run_kit: status/a_sample_below_the_agreement_floor_is_blocked"
+    },
+    {
+      "name": "status: rounding lets a sample reach the policy floor",
+      "model_case": null,
+      "file": "varying.js",
+      "find": "BigInt(agree) * 100n < BigInt(runs) * BigInt(percent)",
+      "replace": "agree * 100 < runs * percent",
+      "witness": "run_kit: status/a_large_agreement_ratio_does_not_round_up"
     }
   ]
 }

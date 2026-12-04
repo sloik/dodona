@@ -100,8 +100,15 @@ POLICY_KEYS = {"required", "min_hard_gates", "floors", "not_applied"}
 def policy_problem(policy) -> str | None:
     """Why the policy, in the form the site hands over, cannot be read; or None. The site has read the full policy,
     checked it against policy.schema.json, filled in its defaults, and named every field no status rule applies."""
-    if not isinstance(policy, dict) or set(policy) != POLICY_KEYS:
+    if not isinstance(policy, dict) or set(policy) - {"varying"} != POLICY_KEYS:
         return "the policy must be an object holding exactly required, min_hard_gates, floors and not_applied"
+    if "varying" in policy:
+        sampling = policy["varying"]
+        limits = {"min_runs": 9007199254740991, "min_agree_percent": 100}
+        if not isinstance(sampling, dict) or any(
+                key not in limits or type(value) is not int or not 1 <= value <= limits[key]
+                for key, value in sampling.items()):
+            return "policy.varying has invalid sampling floors"
     if not strings(policy["required"]):
         return "policy.required is not a list of strings"
     if not (type(policy["min_hard_gates"]) is int and policy["min_hard_gates"] >= 0):
@@ -543,7 +550,8 @@ def entries_of(root: pathlib.Path, asked: dict) -> tuple[list, dict]:
 def policy_of(policy: dict) -> dict:
     # A floor below 1 is handed over as 1: an intent with no hard gate is never delivered (decision 0018).
     return {"min_hard_gates": max(policy["min_hard_gates"], 1), "required": policy["required"], "trusted_writers": [],
-            "floors": dict(policy["floors"]), "attestors": {}, "makes": []}
+            "floors": dict(policy["floors"]), "attestors": {}, "makes": [],
+            **({"varying": policy["varying"]} if "varying" in policy else {})}
 
 
 # Step 11. Coverage.

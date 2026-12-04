@@ -1808,7 +1808,7 @@
       "name": "status step 1: a policy with a field more is taken",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "    if fields.len() != expected.len() || !expected.iter().all(|k| p.opt(k).is_some()) {\n",
+      "find": "    if fields.len() != expected.len() + usize::from(sampling.is_some()) || !expected.iter().all(|k| p.opt(k).is_some()) {\n",
       "replace": "    if !expected.iter().all(|k| p.opt(k).is_some()) {\n"
     },
     {
@@ -2717,6 +2717,30 @@
       "find": "if !retained.insert(canonical::identity(body)) {",
       "replace": "if false && !retained.insert(canonical::identity(body)) {",
       "witness": "run-receipts-judge: run resumes the same slot after an unavailable sample"
+    },
+    {
+      "name": "status: a sample takes fewer than the policy minimum runs",
+      "model_case": null,
+      "file": "src/varying.rs",
+      "find": "runs < minimum",
+      "replace": "false",
+      "witness": "status/a_small_sample_is_below_the_run_floor"
+    },
+    {
+      "name": "status: a sample takes less than the policy minimum agreement",
+      "model_case": null,
+      "file": "src/varying.rs",
+      "find": "i128::from(agree) * 100 < i128::from(runs) * i128::from(percent)",
+      "replace": "false",
+      "witness": "status/a_sample_below_the_agreement_floor_is_blocked"
+    },
+    {
+      "name": "status: rounding lets a sample reach the policy floor",
+      "model_case": null,
+      "file": "src/varying.rs",
+      "find": "i128::from(agree) * 100 < i128::from(runs) * i128::from(percent)",
+      "replace": "(agree as f64) * 100.0 < (runs as f64) * (percent as f64)",
+      "witness": "status/a_large_agreement_ratio_does_not_round_up"
     }
   ]
 }
