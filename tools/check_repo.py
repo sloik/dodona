@@ -2218,7 +2218,7 @@ def gap_ledger_guards_have_named_witnesses() -> None:
     """A reviewed append must be refused if the ledger head or its tail changed."""
     name = "ledger: a conditional append ignores the reviewed head"
     witness = "a conditional append against a stale head preserves the ledger bytes"
-    for folder, judge in (("kernel", "ledger"), ("kernel2", "run_ledger_cases")):
+    for folder, judge in (("kernel", "ledger-judge"), ("kernel2", "run_ledger_cases")):
         manifest = ROOT / folder / "defects.json"
         defects = json.loads(manifest.read_text(encoding="utf-8"))["defects"]
         if not any(item["name"] == name and item.get("witness") == f"{judge}: {witness}" for item in defects):
@@ -3330,13 +3330,6 @@ def gap_owner_delivery_uses_the_reviewed_ledger_head() -> None:
         expected = {"ledger": str(ledger), "wait_ms": 5000, "if_previous": identity, **record}
         if result != 0 or append.call_count != 1 or append.call_args.args != (args.kernel, "ledger-append", expected):
             problems.append("the owner delivery must append against the reviewed ledger head")
-    plant = "ledger: a conditional append ignores the reviewed head"
-    case = "a conditional append against a stale head preserves the ledger bytes"
-    for folder, judge in (("kernel", "ledger-judge"), ("kernel2", "run_ledger_cases")):
-        manifest = ROOT / folder / "defects.json"
-        if not any(item["name"] == plant and item.get("witness") == f"{judge}: {case}"
-                   for item in json.loads(manifest.read_text(encoding="utf-8"))["defects"]):
-            problems.append(f"{folder}: conditional append needs the ledger judge's recorded witness")
 
 
 def gap_owner_delivery_binding_has_a_named_witness() -> None:
