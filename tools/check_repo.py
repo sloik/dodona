@@ -2214,6 +2214,17 @@ def gap_mutation_receipt_evidence_is_current() -> None:
         problems.append("mutation evidence staging conformance failed: " + result.stderr.strip())
 
 
+def gap_ledger_guards_have_named_witnesses() -> None:
+    """A reviewed append must be refused if the ledger head or its tail changed."""
+    name = "ledger: a conditional append ignores the reviewed head"
+    witness = "a conditional append against a stale head preserves the ledger bytes"
+    for folder, judge in (("kernel", "ledger-judge"), ("kernel2", "run_ledger_cases")):
+        manifest = ROOT / folder / "defects.json"
+        defects = json.loads(manifest.read_text(encoding="utf-8"))["defects"]
+        if not any(item["name"] == name and item.get("witness") == f"{judge}: {witness}" for item in defects):
+            problems.append(f"{folder}: the conditional append needs a named stale-head plant")
+
+
 def gap_ledger_judge_keeps_held_lock_result() -> None:
     """The held-lock witness must catch a premature refusal and keep the original result if the marker changes."""
     import run_ledger_cases
@@ -3297,6 +3308,41 @@ def gap_recoverable_ledger_writer_is_exercised() -> None:
             problems.append(f"checks.yml: the {language} mutation shards must use the recoverable writer")
 
 
+def gap_owner_delivery_uses_the_reviewed_ledger_head() -> None:
+    """The terminal append must carry the head displayed for owner review."""
+    import confirm
+
+    identity = "sha256:" + "1" * 64
+    record = {"kind": "delivery", "body": {"intent": "i1", "delivered_at": 1}}
+    review = (record, {"owner": "owner"})
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work).resolve()
+        ledger = root / "owner.ledger"
+        ledger.touch()
+        request = root / "request.json"
+        request.write_text(json.dumps({"root": str(root), "owner_ledger": ledger.name, "as_of": 2}), encoding="utf-8")
+        args = argparse.Namespace(native_request=request, delivered_at=1, as_of=None, kernel=["kernel"], intent="i1")
+        with patch.object(confirm, "delivery_ledger_head", return_value=identity), \
+                patch.object(confirm, "preview_delivery", return_value=review), \
+                patch.object(confirm.host, "kernel", return_value={"appended": identity}) as append, \
+                patch("builtins.input", return_value="i1"), contextlib.redirect_stdout(io.StringIO()):
+            result = confirm.record_delivery_at_terminal(args)
+        expected = {"ledger": str(ledger), "wait_ms": 5000, "if_previous": identity, **record}
+        if result != 0 or append.call_count != 1 or append.call_args.args != (args.kernel, "ledger-append", expected):
+            problems.append("the owner delivery must append against the reviewed ledger head")
+
+
+def gap_owner_delivery_binding_has_a_named_witness() -> None:
+    """An owner cannot review a delivery against an ambiguous confirmation or receipt."""
+    name = "status: a deferred schedule loses the first owner delivery binding"
+    witness = "status/owner_record_binding_uses_the_first_delivery_even_before_its_time"
+    for folder, prefix in (("kernel", ""), ("kernel2", "run_kit: ")):
+        manifest = ROOT / folder / "defects.json"
+        if not any(item["name"] == name and item.get("witness") == prefix + witness
+                   for item in json.loads(manifest.read_text(encoding="utf-8"))["defects"]):
+            problems.append(f"{folder}: an owner delivery needs a named first-record binding plant")
+
+
 def gap_deferred_deadlines_are_exercised() -> None:
     """Check that the deadline has a clock, the original delivery and the applicable policy."""
     root = ROOT / "conformance/kernel/status"
@@ -3715,13 +3761,13 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
-               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised,
+               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_owner_delivery_uses_the_reviewed_ledger_head,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_js_status_exercises_retained_ledger_work,
-              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result,
+              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses,
               gap_site_driver_applies_case_timeouts,
               gap_site_model_requests_use_protected_policy,
               gap_native_model_results_need_raw_evidence,
@@ -4585,7 +4631,7 @@ class LedgerJudgeTests(unittest.TestCase):
 
         with patch.object(run_ledger_cases, "ask", side_effect=simulate):
             code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
-        self.assertEqual((code, report["checks"], report["unfinished"]), (1, 110, 0))
+        self.assertEqual((code, report["checks"], report["unfinished"]), (1, 116, 0))
         self.assertGreater(len(paths), 1)
         self.assertEqual(len(paths), len(set(paths)))
 
@@ -4641,7 +4687,7 @@ class LedgerJudgeTests(unittest.TestCase):
             code, receipt, log = self.judge_held_lock(wrong)
         name = "a held lock refuses an append"
         self.assertEqual((code, receipt["checks"], receipt["unfinished"], receipt["all_matched"]),
-                         (1, 110, 0, False), "\n".join(log.splitlines()[-3:-1]))
+                         (1, 116, 0, False), "\n".join(log.splitlines()[-3:-1]))
         self.assertIn(f"MISMATCH {name}:", log)
         self.assertIn(name, receipt["rejected"])
         for location in ("new ledger", "existing ledger", "corrupt ledger", "held lock"):

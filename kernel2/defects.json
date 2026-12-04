@@ -865,8 +865,8 @@
       "name": "ledger: the lock is not taken",
       "model_case": "(round 3)",
       "file": "ledger-file.js",
-      "find": "  const waitMs = Number(request.wait_ms) || 0;\n  const lockPath = `${path}.lock`;\n  const lock = takeLock(lockPath, waitMs);\n  if (lock === null) return { refused: 'locked' };\n  try {\n    const read = ledger.readLedger(readBytes(path));\n    if (read.refused) return { refused: 'corrupt' };\n    const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n    if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n    syncedWrite(path, 'a', entry.line);\n    return { appended: entry.identity };\n  } finally {\n    releaseLock(lock, lockPath);\n  }",
-      "replace": "  const read = ledger.readLedger(readBytes(path));\n  if (read.refused) return { refused: 'corrupt' };\n  const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n  if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n  syncedWrite(path, 'a', entry.line);\n  return { appended: entry.identity };",
+      "find": "  const waitMs = Number(request.wait_ms) || 0;\n  const lockPath = `${path}.lock`;\n  const lock = takeLock(lockPath, waitMs);\n  if (lock === null) return { refused: 'locked' };\n  try {\n    const read = ledger.readLedger(readBytes(path));\n    if (read.refused) return { refused: 'corrupt' };\n    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n    const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n    if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n    syncedWrite(path, 'a', entry.line);\n    return { appended: entry.identity };\n  } finally {\n    releaseLock(lock, lockPath);\n  }",
+      "replace": "  const read = ledger.readLedger(readBytes(path));\n  if (read.refused) return { refused: 'corrupt' };\n  if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n  const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n  if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n  syncedWrite(path, 'a', entry.line);\n  return { appended: entry.identity };",
       "witness": "run_ledger_cases: a held lock refuses an append"
     },
     {
@@ -3091,6 +3091,22 @@
       "file": "status.js",
       "find": "criterion.limit_days > maximum) state",
       "replace": "criterion.limit_days < maximum) state"
+    },
+    {
+      "name": "status: a deferred schedule loses the first owner delivery binding",
+      "witness": "run_kit: status/owner_record_binding_uses_the_first_delivery_even_before_its_time",
+      "model_case": null,
+      "file": "status.js",
+      "find": "delivery: selected === null ? null : identityOf(selected)",
+      "replace": "delivery: selected?.delivered_at ?? null"
+    },
+    {
+      "name": "ledger: a conditional append ignores the reviewed head",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };",
+      "replace": "    if (guarded && read.torn) return { refused: 'changed' };",
+      "witness": "run_ledger_cases: a conditional append against a stale head preserves the ledger bytes"
     }
   ]
 }

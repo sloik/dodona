@@ -221,6 +221,17 @@
             "additionalProperties": false,
             "properties": {
               "state": { "enum": ["invalid_schedule", "policy_blocked", "unrecorded", "clock_missing", "pending", "overdue"] },
+              "binding": {
+                "type": "object",
+                "required": ["confirmation", "criterion_identity", "delivery", "grant"],
+                "additionalProperties": false,
+                "properties": {
+                  "confirmation": { "$ref": "common.schema.json#/$defs/identity" },
+                  "criterion_identity": { "$ref": "common.schema.json#/$defs/identity" },
+                  "delivery": { "anyOf": [{ "$ref": "common.schema.json#/$defs/identity" }, { "type": "null" }] },
+                  "grant": { "anyOf": [{ "$ref": "common.schema.json#/$defs/identity" }, { "type": "null" }] }
+                }
+              },
               "delivered_at": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
               "due_at": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 }
             }

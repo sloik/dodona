@@ -32,7 +32,7 @@ function firstDelivery(ledger, confirmation, intent, baseline) {
   const entry = ledger.slice(start + 1).find(({ kind, body }) => kind === 'delivery'
     && Object.keys(body).length === 4 && body.intent === intent && body.baseline === baseline
     && body.confirmation === target && wholeSecond(body.delivered_at));
-  return entry?.body.delivered_at ?? null;
+  return entry?.body ?? null;
 }
 
 function deferredSchedule(criterion, delivered, asOf, maximum) {
@@ -295,13 +295,23 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   // Checks of this intent's criteria. Descendant totals are folded separately.
   const varyingSamples = {};
   const scheduledReports = {};
-  const first = firstDelivery(ledger, confirmation, id, baseline);
+  const selected = firstDelivery(ledger, confirmation, id, baseline);
+  const first = selected?.delivered_at ?? null;
   const delivered = first !== null && state.as_of !== null && first > state.as_of ? null : first;
   let varyingUnresolved = false;
   const trusted = [state.self.writer, ...(policy.trusted_writers || [])];
   const all = Object.entries(intent.criteria).map(([name, criterion]) => {
     if (scheduled(criterion) && !effects.gates.has(name)) {
-      put(scheduledReports, name, deferredSchedule(criterion, delivered, state.as_of, policy.max_deferred_days));
+      const details = deferredSchedule(criterion, delivered, state.as_of, policy.max_deferred_days);
+      if (confirmation !== undefined) {
+        details.binding = {
+          confirmation: identityOf(confirmation),
+          criterion_identity: identityOf(criterionView(criterion)),
+          delivery: selected === null ? null : identityOf(selected),
+          grant: null,
+        };
+      }
+      put(scheduledReports, name, details);
     }
     const samples = {};
     if (Object.hasOwn(criterion, 'varying')) {

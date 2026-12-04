@@ -140,6 +140,39 @@ def main() -> int:
         check("an empty file is empty", summary(read(fresh("empty.ledger", b""))) == {"torn": False, "entries": 0})
 
         extra = {"previous": last_id, "kind": "evidence", "body": {"obligation": "ob-9", "verdict": "passed"}}
+        first, second = spec["append"][:2]
+        first_id, second_id = (e["identity"] for e in spec["entries"][:2])
+        first_line, second_line = good.splitlines(keepends=True)[:2]
+
+        def guarded_append(path, item, previous):
+            return ask(command, "ledger-append", dict(item, ledger=str(path), wait_ms=2000, if_previous=previous))
+
+        guarded = folder / "conditional-missing.ledger"
+        answer = guarded_append(guarded, first, first_id)
+        check("appending against a missing ledger's stale head leaves it missing",
+              answer == {"refused": "changed"} and not guarded.exists(), str(answer))
+        guarded = fresh("conditional-empty.ledger", b"")
+        answer = guarded_append(guarded, first, None)
+        check("a conditional append against an empty ledger succeeds", answer == {"appended": first_id}
+              and guarded.exists() and guarded.read_bytes() == first_line, str(answer))
+        guarded = fresh("conditional-stale.ledger", first_line)
+        answer = guarded_append(guarded, second, None)
+        check("a conditional append against a stale head preserves the ledger bytes",
+              answer == {"refused": "changed"} and guarded.exists() and guarded.read_bytes() == first_line, str(answer))
+        guarded = fresh("conditional-current.ledger", first_line)
+        answer = guarded_append(guarded, second, first_id)
+        check("a conditional append against the current head succeeds", answer == {"appended": second_id}
+              and guarded.exists() and guarded.read_bytes() == first_line + second_line, str(answer))
+        guarded = fresh("conditional-malformed.ledger", first_line)
+        answer = guarded_append(guarded, second, True)
+        check("a malformed conditional append is refused without changing the ledger",
+              answer == {"refused": "bad-request"} and guarded.exists() and guarded.read_bytes() == first_line, str(answer))
+        torn = first_line + b"partial record"
+        guarded = fresh("conditional-torn.ledger", torn)
+        answer = guarded_append(guarded, second, first_id)
+        check("a conditional append preserves a newly torn ledger tail",
+              answer == {"refused": "changed"} and guarded.exists() and guarded.read_bytes() == torn, str(answer))
+
         for case in spec["damage"]:
             how, want = case["how"], case["expect"]
             if how == "truncate-last-entry-at-every-byte":
