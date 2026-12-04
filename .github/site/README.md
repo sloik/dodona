@@ -9,7 +9,8 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [batch_driver.py](batch_driver.py) | Runs the cases of one job one after another inside the executor, writing each case's output and exit status. It refuses to run outside a job of the queue |
 | [kernel_executor.py](kernel_executor.py) | Sends batches from the kernel's `run` command to the site's executor and returns reports from their recorded outcomes |
 | [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. |
-| [model_results.py](model_results.py) | Checks the independently read ledger, the complete expected model inventory and the raw outcome of every newly run case |
+| [model_results.py](model_results.py) | Checks the protected policy identity, the complete intent and model inventories, and the raw outcome of every newly run case |
+| [self_status.py](self_status.py) | Seals the protected model ledger and checks that the derived self-status result counts for its linked criterion |
 | [test_kernel_executor.py](test_kernel_executor.py) | Exercises the batch executor against a fake queue. The fixture hashes the exact input bytes it writes on each platform |
 | [local-executor.json](local-executor.json) | The Node program and version floor for this site's test executor |
 | [local_executor.py](local_executor.py) | Stages the bound inputs and reports the exact Node runtime result |
@@ -93,3 +94,5 @@ commands read the result. The pull request preview keeps
 `provider-guide-evidence-preview`. The protected push keeps
 `counted-provider-guide-evidence`. A separate authoring exercise follows
 protected delivery.
+
+The model job stages both native status reports, the protected policy bytes, and the sealed model ledger as inputs to a Node obligation. The local executor admits Node only. The kernel reuses each model result and records one passing check in a separate ledger. The other kernel reads both ledgers and must reproduce the combined report. The counted result must lift intent 0001 criterion 2 from no credit to sampled credit, and its effective check links must resolve to the one passing self-status obligation. The artifact includes the sealed inputs, the new ledger, and its transcript.

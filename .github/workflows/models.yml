@@ -123,7 +123,7 @@ jobs:
     # Also when the cases did not all match or the executor could not be
     # reached: then that is what gets recorded.
     if: always() && needs.models.result != 'skipped' && needs.models.result != 'cancelled'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -144,6 +144,10 @@ jobs:
         run: python3 tools/check_states.py --model kernel --dump keep/dumps/kernel/dump.states.dump --settings spec/kernel/dump-settings.json -- kernel/target/release/dodona-kernel
       - name: Intent delivery, every state
         run: python3 tools/check_states.py --model intent --dump keep/dumps/intent/dump.states.dump --settings spec/intent/dump-settings.json -- kernel/target/release/dodona-kernel
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
       - name: Second kernel, evidence reuse, every state
         run: python3 tools/check_states.py --model kernel --dump keep/dumps/kernel/dump.states.dump --settings spec/kernel/dump-settings.json -- node kernel2/dodona-kernel2.js
       - name: Second kernel, intent delivery, every state
@@ -167,6 +171,19 @@ jobs:
           .venv-examples/bin/python -m pip install --quiet jsonschema==4.26.0
           .venv-examples/bin/python tools/check_transcript.py out/model-transcript.json out/runs/transcript-collect.json
           .venv-examples/bin/python tools/check_examples.py --evidence-ledger out/dodona.ledger
+      - name: Record and require Dodona's own derived status
+        run: |
+          kernel/target/release/dodona-kernel status < out/status-request.json > out/rust-model-status.json
+          .venv-examples/bin/python .github/site/self_status.py stage "$GITHUB_SHA" out/rust-model-status.json out/native-status.json
+          python3 .github/site/model_request.py self-status "$GITHUB_SHA" policy.json > out/self-status-request.json
+          kernel/target/release/dodona-kernel status < out/self-status-request.json > out/self-status-preflight.json
+          .venv-examples/bin/python .github/site/self_status.py require-ready "$GITHUB_SHA" out/self-status-preflight.json
+          python3 .github/site/model_request.py self-run "$GITHUB_SHA" policy.json > out/self-status-run-request.json
+          kernel/target/release/dodona-kernel run < out/self-status-run-request.json > out/self-status-run.json
+          node kernel2/dodona-kernel2.js status < out/self-status-request.json > out/project-status.json
+          .venv-examples/bin/python .github/site/self_status.py require-counted "$GITHUB_SHA" out/self-status-run.json out/project-status.json
+          .venv-examples/bin/python tools/check_transcript.py out/self-status-transcript.json
+          .venv-examples/bin/python tools/check_examples.py --evidence-ledger out/self-status.ledger
       - name: Keep the ledger and the lists of states for the next run
         run: python3 tools/keep.py finish --plan plan.json --ledger out/dodona.ledger --into keep
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -184,6 +201,13 @@ jobs:
             out/dodona.ledger
             out/native-run.json
             out/native-status.json
+            out/self-status
+            out/self-status.ledger
+            out/self-status-preflight.json
+            out/self-status-run.json
+            out/self-status-transcript.json
+            out/local-runs
+            out/project-status.json
             out/model-report.json
             out/model-summary.txt
             out/model-transcript.json

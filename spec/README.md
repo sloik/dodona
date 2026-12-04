@@ -38,3 +38,9 @@ The model workflow runs the project's obligations through the first kernel. The 
 ## Claims
 
 [CLAIMS.md](CLAIMS.md) maps each architecture claim to the check behind it and records whether that check has actually run.
+
+A second phase checks Dodona's own derived status after the model ledger is
+sealed. Both kernels read the sealed ledger, and the check counts only when
+the reports agree and cover the protected intent and model inventories. Its
+evidence goes into a separate ledger. Only the model ledger is carried over
+for model reuse, so the self-status check never depends on its own result.

@@ -45,3 +45,7 @@ The Linux repository job also validates both kernels' native status replies and 
 The repository checker keeps a snapshot of the six names required by the `main` ruleset. It follows candidate jobs, their `needs` chains, repository-local reusable workflows and reachable composite actions. In those paths, jobs and steps must omit `continue-on-error`. An unmatched required name, unresolved dependency or unauditable reusable call fails the check. Keep the offline snapshot in step with the effective ruleset when its required names change. [GitHub workflow failure handling](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax). [Gap checks](gap-checks.md) · [GitHub action metadata](https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax).
 
 The planted-defect jobs assign the strategy’s shard index and total to step environment variables. The runner receives each value as one quoted argument. The four former line-based exclusions for the shard commands have been removed, so moving a workflow step leaves its scan coverage intact. The Node qualification installs its pinned runtime after the regular repository checks.
+
+The actionlint configuration declares the two Ubuntu 26.04 hosted image
+labels until the pinned linter recognizes them. The ARM image runs the model
+status and self-status checks within the evidence platform of the model ledger.

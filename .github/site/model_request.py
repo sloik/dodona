@@ -4,6 +4,8 @@
     python .github/site/model_request.py dump-plan DUMPS_DIR
     python .github/site/model_request.py run COMMIT POLICY.json
     python .github/site/model_request.py status COMMIT POLICY.json
+    python .github/site/model_request.py self-run COMMIT POLICY.json
+    python .github/site/model_request.py self-status COMMIT POLICY.json
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import platform
 import re
 import subprocess
 import sys
@@ -25,11 +28,14 @@ import policy_input  # noqa: E402
 
 EXECUTOR = ".github/site/executor.json"
 LEDGER = "out/dodona.ledger"
+SELF_STATUS = "out/self-status"
+SELF_LEDGER = "out/self-status.ledger"
+LOCAL_EXECUTOR = ".github/site/local-executor.json"
 RUNNER_FILES = (EXECUTOR, ".github/site/batch_driver.py", ".github/site/kernel_executor.py", "tools/host.py")
 
 
-def git(*args: str) -> bytes:
-    return subprocess.check_output(["git", "--no-replace-objects", *args], cwd=ROOT)
+def git(*args: str, root: pathlib.Path | None = None) -> bytes:
+    return subprocess.check_output(["git", "--no-replace-objects", *args], cwd=root if root is not None else ROOT)
 
 
 def policy_at(commit: str, *, validate: bool = False) -> dict:
@@ -74,7 +80,11 @@ def dump_plan(kept: pathlib.Path) -> dict:
             "dumps_reuse": sorted(reuse), "dump_keys": keys}
 
 
-def request(policy: dict, *, run: bool) -> dict:
+def policy_source(policy: dict) -> str:
+    return f"policy.toml at {policy['commit']} ({policy['identity']})"
+
+
+def request(policy: dict, *, run: bool, self_status: bool = False) -> dict:
     bound = {
         "root": str(ROOT),
         "project": "dodona.toml",
@@ -85,6 +95,8 @@ def request(policy: dict, *, run: bool) -> dict:
             "tools": host.lock_tools()[0],
             "deadline_ms": 30_000,
             "providers": {
+                "dodona.node-test": {"command": [sys.executable, "providers/node-test/provider.py"],
+                                     "code": ["providers/node-test/provider.py"]},
                 "dodona.tla": {"command": [sys.executable, "providers/tlc/provider.py"],
                                "code": ["providers/tlc/provider.py", "providers/tlc/judge.py"]},
                 "dodona.tla.file-index": {"command": [sys.executable, "providers/tlc/definition_index.py"],
@@ -94,11 +106,21 @@ def request(policy: dict, *, run: bool) -> dict:
             },
         },
         "policy": policy["policy"],
-        "policy_source": f"policy.toml at {policy['commit']} ({policy['identity']})",
+        "policy_source": policy_source(policy),
         "owner_ledger": "records/owner.ledger",
         "ledgers": [LEDGER],
     }
-    if run:
+    if self_status:
+        if run and (sys.platform, platform.machine().lower()) != (host.PLATFORM["os"], host.PLATFORM["arch"]):
+            raise ValueError("the self-status runner must match the model evidence platform")
+        pin, = json.loads((ROOT / LOCAL_EXECUTOR).read_text(encoding="utf-8"))["pins"]
+        bound["site"]["tools"].append({"name": pin["name"], "version": ">=" + pin["floor"],
+                                       "digest": "sha256:" + host.floor_digest(pin)})
+        bound["ledgers"].append(SELF_LEDGER)
+        if run:
+            bound.update(ledger=SELF_LEDGER, executor=[sys.executable, ".github/site/local_executor.py", LOCAL_EXECUTOR],
+                         transcript="out/self-status-transcript.json")
+    elif run:
         bound.update(ledger=LEDGER, executor=[sys.executable, ".github/site/kernel_executor.py", EXECUTOR],
                      transcript="out/model-transcript.json", batch_wait_floor_ms=site_settings()["native_batch_wait_floor_ms"])
     return bound
@@ -111,7 +133,7 @@ def main() -> int:
     prepare.add_argument("commit")
     dumps = commands.add_parser("dump-plan")
     dumps.add_argument("kept", type=pathlib.Path)
-    for name in ("run", "status"):
+    for name in ("run", "status", "self-run", "self-status"):
         mode = commands.add_parser(name)
         mode.add_argument("commit")
         mode.add_argument("artifact", type=pathlib.Path)
@@ -122,7 +144,8 @@ def main() -> int:
         elif args.mode == "dump-plan":
             result = dump_plan(args.kept)
         else:
-            result = request(policy_from_artifact(args.commit, args.artifact), run=args.mode == "run")
+            result = request(policy_from_artifact(args.commit, args.artifact), run=args.mode.endswith("run"),
+                             self_status=args.mode.startswith("self-"))
     except (OSError, ValueError, subprocess.CalledProcessError, host.Refused, policy_input.NotValid) as err:
         print(f"model request refused: {err}", file=sys.stderr)
         return 1
