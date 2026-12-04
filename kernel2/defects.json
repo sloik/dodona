@@ -2715,6 +2715,30 @@
       "witness": "run_run_cases: a failed preparation prevents the next batch from being sent"
     },
     {
+      "name": "recovery writes a pending preparation twice",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "      if (!prepared) await journal.append(preparation);",
+      "replace": "      if (!prepared || handle === null) await journal.append(preparation);",
+      "witness": "native-executor-recovery: dropped acknowledgment reuses the same submission key"
+    },
+    {
+      "name": "recovery uses a new key for a pending submission",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "    if (!lost) return { preparation, prepared, handle };",
+      "replace": "    if (!lost) {\n      if (prepared && handle === null) {\n        const replacement = preparationOf(executor, request, preparation.submission_key);\n        return { preparation: replacement, prepared: false, handle };\n      }\n      return { preparation, prepared, handle };\n    }",
+      "witness": "native-executor-recovery: dropped acknowledgment reuses the same submission key"
+    },
+    {
+      "name": "a resumable submission is sent before its preparation",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "      if (!prepared) await journal.append(preparation);",
+      "replace": "      if (false && !prepared) await journal.append(preparation);",
+      "witness": "native-executor-recovery: dropped acknowledgment reuses the same submission key"
+    },
+    {
       "name": "restart forgets its acknowledged executor handle",
       "model_case": null,
       "file": "resumable-executor.js",

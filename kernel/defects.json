@@ -2413,6 +2413,30 @@
       "witness": "run-receipts-judge: a failed preparation prevents the next batch from being sent"
     },
     {
+      "name": "recovery writes a pending preparation twice",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "        if !prepared {\n            write_submissions",
+      "replace": "        if !prepared || handle.is_none() {\n            write_submissions",
+      "witness": "native-executor-recovery-judge: dropped acknowledgment reuses the same submission key"
+    },
+    {
+      "name": "recovery uses a new key for a pending submission",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "        if !lost {\n            return Ok(Recovery { preparation, prepared, handle });",
+      "replace": "        if !lost {\n            if prepared && handle.is_none() {\n                let replacement = self::preparation(executor, request, preparation.text(\"submission_key\"));\n                return Ok(Recovery { preparation: replacement, prepared: false, handle });\n            }\n            return Ok(Recovery { preparation, prepared, handle });",
+      "witness": "native-executor-recovery-judge: dropped acknowledgment reuses the same submission key"
+    },
+    {
+      "name": "a resumable submission is sent before its preparation",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "        if !prepared {\n            write_submissions",
+      "replace": "        if false && !prepared {\n            write_submissions",
+      "witness": "native-executor-recovery-judge: dropped acknowledgment reuses the same submission key"
+    },
+    {
       "name": "restart forgets its acknowledged executor handle",
       "model_case": null,
       "file": "src/project_status/resumable_executor.rs",
