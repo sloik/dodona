@@ -2804,7 +2804,7 @@
       "file": "src/ledger.rs",
       "find": "    if expected.is_some_and(|want| contents.torn || want != previous.as_deref()) {\n        return Ok(refused(\"changed\"));\n    }",
       "replace": "    if expected.is_some_and(|_| contents.torn) {\n        return Ok(refused(\"changed\"));\n    }",
-      "witness": "ledger: a conditional append against a stale head preserves the ledger bytes"
+      "witness": "ledger-judge: a conditional append against a stale head preserves the ledger bytes"
     }
   ]
 }

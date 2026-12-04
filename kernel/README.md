@@ -143,4 +143,4 @@ Native status applies an exact owner-granted gate delta to a confirmed baseline 
 
 The varying-criterion mutation names the direct kernel scenario that rejects reusing an ordinary pass. The native status fixture also exercises this rule.
 
-A ledger append can supply `if_previous` to preserve the reviewed head. The comparison runs under the ledger lock. [Ledger format](../protocol/ledger.md).
+A ledger append can supply `if_previous` to preserve the reviewed head. The comparison runs under the ledger lock. The ledger judge's stale-head case checks that a refused append preserves the bytes. [Ledger format](../protocol/ledger.md).
