@@ -2941,6 +2941,14 @@
       "find": "Value::Null => \"unavailable\",",
       "replace": "Value::Null => \"same\",",
       "witness": "status-judge: an explicit unavailable policy reference has no identity"
+    },
+    {
+      "name": "status: a policy comparison ignores the authored identity",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    let identity = canonical::identity(policy);",
+      "replace": "    let reduced = Value::Object(policy.object().iter().filter(|(name, _)| name != \"authored_identity\").cloned().collect());\n    let identity = canonical::identity(&reduced);",
+      "witness": "status-judge: changed authored obligation names remain visible before enforcement"
     }
   ]
 }

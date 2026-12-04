@@ -203,3 +203,5 @@ The repository's own `self-status` binding names the files from which its
 status check derives evidence. It enumerates no obligation before the input
 bundle exists. Once present, the test and every named input become part of the
 obligation's evidence key.
+
+The policy input helper hashes the exact authored policy file before reporting its reduced status-policy object. Native policy comparison includes this identity, so a change to an unapplied obligation or provider list remains visible. The site binds the protected reference to the source file it read.

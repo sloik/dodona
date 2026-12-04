@@ -18,7 +18,6 @@ import platform
 import re
 import subprocess
 import sys
-import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -45,11 +44,8 @@ def policy_at(commit: str, *, validate: bool = False) -> dict:
     if git("rev-parse", "--verify", "HEAD").decode("ascii").strip() != commit:
         raise ValueError("the checkout is not the protected push commit")
     raw = git("show", f"{commit}:policy.toml")
-    policy = tomllib.loads(raw.decode("utf-8"))
-    if validate:
-        policy_input.validate(policy)
-    return {"commit": commit, "identity": "sha256:" + hashlib.sha256(raw).hexdigest(),
-            "policy": policy_input.reduce(policy)}
+    policy = policy_input.from_bytes(raw, check_schema=validate)
+    return {"commit": commit, "identity": policy["authored_identity"], "policy": policy}
 
 
 def policy_from_artifact(commit: str, path: pathlib.Path) -> dict:

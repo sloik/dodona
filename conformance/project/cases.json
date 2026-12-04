@@ -46563,6 +46563,104 @@
       "expect": {
         "refused": "bad-input"
       }
+    },
+    {
+      "files": {
+        "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n"
+      },
+      "providers": {},
+      "ledgers": [],
+      "name": "changed authored obligation names remain visible before enforcement",
+      "policy": {
+        "required": [],
+        "min_hard_gates": 1,
+        "floors": {
+          "grant-amendment": "apart",
+          "change-policy": "apart",
+          "close-deferred": "helper"
+        },
+        "not_applied": [
+          "required.obligations"
+        ],
+        "authored_identity": "sha256:94bcc9d31d4b019837549a2902a50fe5d38074257af0ae7151f84194bace0df6"
+      },
+      "input_edit": [
+        [
+          [
+            "reference_policy_identity"
+          ],
+          "sha256:cb7ef82ba5554a72f9c92fb2956d6d6a1a25f38bb5fef8e1b6dcf1cf5e3818c9"
+        ]
+      ],
+      "expect": {
+        "project_status": "unknown",
+        "policy_not_applied": [
+          "required.obligations"
+        ],
+        "policy_comparison": {
+          "judged_identity": "sha256:f03067c13861d250d1aefeabd39fb8ef2f472abc33308905e9631ee18c56c84b",
+          "reference_identity": "sha256:cb7ef82ba5554a72f9c92fb2956d6d6a1a25f38bb5fef8e1b6dcf1cf5e3818c9",
+          "comparison": "differs"
+        }
+      }
+    },
+    {
+      "files": {
+        "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n"
+      },
+      "providers": {},
+      "ledgers": [],
+      "name": "changed authored provider names remain visible before enforcement",
+      "policy": {
+        "required": [],
+        "min_hard_gates": 1,
+        "floors": {
+          "grant-amendment": "apart",
+          "change-policy": "apart",
+          "close-deferred": "helper"
+        },
+        "not_applied": [
+          "accept.providers"
+        ],
+        "authored_identity": "sha256:5fd33e2be85f72275c098659b56f98087ca78e6d73b17bd417f100fd20829b0f"
+      },
+      "input_edit": [
+        [
+          [
+            "reference_policy_identity"
+          ],
+          "sha256:f960416cdd304cb1a7c0a78eda6320c28c7909ae7c18bceb12de03c5ccaf2dee"
+        ]
+      ],
+      "expect": {
+        "project_status": "unknown",
+        "policy_not_applied": [
+          "accept.providers"
+        ],
+        "policy_comparison": {
+          "judged_identity": "sha256:ec69960c635597c899220af545919a6b0a661c8a2a882514b7e397ebe78d2978",
+          "reference_identity": "sha256:f960416cdd304cb1a7c0a78eda6320c28c7909ae7c18bceb12de03c5ccaf2dee",
+          "comparison": "differs"
+        }
+      }
+    },
+    {
+      "files": {
+        "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n"
+      },
+      "providers": {},
+      "ledgers": [],
+      "name": "a malformed authored policy identity is refused",
+      "policy": {
+        "not_applied": [],
+        "floors": {},
+        "min_hard_gates": 1,
+        "required": [],
+        "authored_identity": "sha256:invalid"
+      },
+      "expect": {
+        "refused": "bad-input"
+      }
     }
  ]
 }

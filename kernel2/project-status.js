@@ -142,9 +142,13 @@ function readInput(bytes) {
   return plain(read.value);
 }
 
+function isPolicyIdentity(value) {
+  return isString(value) && value.length === 71 && /^sha256:[0-9a-f]{64}$/u.test(value);
+}
+
 // Step 1, the policy as the site hands it over: why it cannot be read, or null.
 function policyProblem(policy) {
-  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
+  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
     return 'the policy must be an object holding exactly required, min_hard_gates, floors and not_applied';
   }
   if (Object.hasOwn(policy, 'max_deferred_days') && (!Number.isSafeInteger(policy.max_deferred_days) || policy.max_deferred_days < 1)) {
@@ -152,6 +156,9 @@ function policyProblem(policy) {
   }
   if (Object.hasOwn(policy, 'deferred_observation_source') && !['declared', 'attested', 'checked'].includes(policy.deferred_observation_source)) {
     return 'policy.deferred_observation_source is not declared, attested or checked';
+  }
+  if (Object.hasOwn(policy, 'authored_identity') && !isPolicyIdentity(policy.authored_identity)) {
+    return 'policy.authored_identity is not a SHA-256 identity';
   }
   if (Object.hasOwn(policy, 'varying') && !validPolicy(policy.varying)) return 'policy.varying has invalid sampling floors';
   if (!isStrings(policy.required)) return 'policy.required is not a list of strings';
@@ -209,8 +216,7 @@ function checkInput(asked) {
   const problem = policyProblem(own(asked, 'policy'));
   if (problem !== null) throw new Stop('bad-input', problem);
   const reference = own(asked, 'reference_policy_identity');
-  if (Object.hasOwn(asked, 'reference_policy_identity') && reference !== null
-      && (!isString(reference) || reference.length !== 71 || !/^sha256:[0-9a-f]{64}$/u.test(reference))) {
+  if (Object.hasOwn(asked, 'reference_policy_identity') && reference !== null && !isPolicyIdentity(reference)) {
     throw new Stop('bad-input', 'reference_policy_identity needs a SHA-256 identity or null');
   }
   const root = asked.root;

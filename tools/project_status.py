@@ -97,15 +97,21 @@ FLOOR_KINDS = ("confirm-baseline", "match-check", "grant-amendment", "close-defe
 POLICY_KEYS = {"required", "min_hard_gates", "floors", "not_applied"}
 
 
+def is_policy_identity(value) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", value) is not None
+
+
 def policy_problem(policy) -> str | None:
     """Why the policy, in the form the site hands over, cannot be read; or None. The site has read the full policy,
     checked it against policy.schema.json, filled in its defaults, and named every field no status rule applies."""
-    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", "deferred_observation_source"} != POLICY_KEYS:
+    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", "deferred_observation_source", "authored_identity"} != POLICY_KEYS:
         return "the policy must be an object holding exactly required, min_hard_gates, floors and not_applied"
     if "max_deferred_days" in policy and (type(policy["max_deferred_days"]) is not int or not 1 <= policy["max_deferred_days"] <= 9_007_199_254_740_991):
         return "policy.max_deferred_days is not a positive whole number"
     if policy.get("deferred_observation_source", "declared") not in ("declared", "attested", "checked"):
         return "policy.deferred_observation_source is not declared, attested or checked"
+    if "authored_identity" in policy and not is_policy_identity(policy["authored_identity"]):
+        return "policy.authored_identity is not a SHA-256 identity"
     if "varying" in policy:
         sampling = policy["varying"]
         limits = {"min_runs": 9007199254740991, "min_agree_percent": 100}
@@ -129,7 +135,7 @@ def compare_policy(asked: dict) -> dict | None:
     if "reference_policy_identity" not in asked:
         return None
     reference = asked["reference_policy_identity"]
-    if reference is not None and (not isinstance(reference, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", reference) is None):
+    if reference is not None and not is_policy_identity(reference):
         raise Stop("bad-input", "reference_policy_identity needs a SHA-256 identity or null")
     identity = canonical.identity(asked["policy"])
     comparison = "unavailable" if reference is None else "same" if identity == reference else "differs"

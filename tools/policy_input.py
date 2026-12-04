@@ -7,11 +7,12 @@ The full policy is checked against protocol/policy.schema.json first: a policy t
 so a misspelt field is never read as no field. Then it is reduced to what the status rules apply, the intents
 required, the least number of hard gates, the varying bounds and the separation floors (with the defaults the schema gives), and every other
 field the policy holds is named in `not_applied`, so that a reader of the status sees what was not applied and a
-project holding such fields is never reported as passed. Validating needs the `jsonschema` package; without it
+project holding such fields is never reported as passed. The result also carries the identity of the complete authored file. Validating needs the `jsonschema` package; without it
 this refuses, which is never a pass.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import sys
@@ -81,6 +82,13 @@ def reduce(policy: dict) -> dict:
     return result
 
 
+def from_bytes(raw: bytes, *, check_schema: bool) -> dict:
+    document = tomllib.loads(raw.decode("utf-8"))
+    if check_schema:
+        validate(document)
+    return {**reduce(document), "authored_identity": "sha256:" + hashlib.sha256(raw).hexdigest()}
+
+
 def self_test() -> list[str]:
     problems = []
     try:
@@ -127,6 +135,19 @@ def self_test() -> list[str]:
         problems.append("a policy version the status rules do not know is reduced")
     except NotValid:
         pass
+    for raw, changed in (
+        (b'policy = "0.2"\n[[required.obligations]]\nbinding = "b"\nname = "old"\n',
+         b'policy = "0.2"\n[[required.obligations]]\nbinding = "b"\nname = "new"\n'),
+        (b'policy = "0.2"\n[accept]\nproviders = ["first"]\n',
+         b'policy = "0.2"\n[accept]\nproviders = ["second"]\n'),
+    ):
+        prior, current = (from_bytes(data, check_schema=True) for data in (raw, changed))
+        old_identity, new_identity = prior.pop("authored_identity"), current.pop("authored_identity")
+        if (prior != current or not current["not_applied"]
+                or old_identity != "sha256:" + hashlib.sha256(raw).hexdigest()
+                or new_identity != "sha256:" + hashlib.sha256(changed).hexdigest()
+                or old_identity == new_identity):
+            problems.append("editing an unapplied authored policy field must change the authored identity")
     return problems
 
 
@@ -142,10 +163,8 @@ def main() -> int:
         print("policy input:", "FAILED" if problems else "every planted fault caught")
         return 1 if problems else 0
     try:
-        policy = tomllib.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-        validate(policy)
-        reduced = reduce(policy)
-    except (OSError, tomllib.TOMLDecodeError, NotValid) as err:
+        reduced = from_bytes(pathlib.Path(sys.argv[1]).read_bytes(), check_schema=True)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, NotValid) as err:
         print(json.dumps({"refused": "bad-policy", "detail": str(err)}))
         return 1
     print(json.dumps(reduced, ensure_ascii=False))

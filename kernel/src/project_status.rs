@@ -236,6 +236,12 @@ fn framed(input: &[u8]) -> Option<Value> {
     matches!(v, Value::Object(_)).then_some(v)
 }
 
+fn is_policy_identity(value: &Value) -> bool {
+    matches!(value, Value::String(id) if id.strip_prefix("sha256:").is_some_and(|hex| {
+        hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    }))
+}
+
 /// The policy as the site hands it over, or why it cannot be read.
 fn policy_problem(p: &Value) -> Option<&'static str> {
     let fields = match p {
@@ -246,7 +252,8 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     let sampling = p.opt("varying");
     let maximum = p.opt("max_deferred_days");
     let source = p.opt("deferred_observation_source");
-    let optional = [sampling, maximum, source].into_iter().flatten().count();
+    let authored = p.opt("authored_identity");
+    let optional = [sampling, maximum, source, authored].into_iter().flatten().count();
     if fields.len() != expected.len() + optional || !expected.iter().all(|k| p.opt(k).is_some()) {
         return Some(
             "the policy must hold exactly required, min_hard_gates, floors and not_applied",
@@ -257,6 +264,9 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     }
     if source.is_some_and(|value| !matches!(value, Value::String(name) if matches!(name.as_str(), "declared" | "attested" | "checked"))) {
         return Some("policy.deferred_observation_source is not declared, attested or checked");
+    }
+    if authored.is_some_and(|value| !is_policy_identity(value)) {
+        return Some("policy.authored_identity is not a SHA-256 identity");
     }
     if sampling.is_some_and(|value| varying::policy(value).is_none()) {
         return Some("policy.varying has invalid sampling floors");
@@ -287,9 +297,7 @@ fn compare_policy(policy: &Value, reference: &Value) -> Step<Value> {
     let identity = canonical::identity(policy);
     let comparison = match reference {
         Value::Null => "unavailable",
-        Value::String(value) if value.strip_prefix("sha256:").is_some_and(|hex| {
-            hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        }) => {
+        Value::String(value) if is_policy_identity(reference) => {
             if identity == *value { "same" } else { "differs" }
         }
         _ => return stop("bad-input", "reference_policy_identity needs a SHA-256 identity or null"),

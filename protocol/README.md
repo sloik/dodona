@@ -78,7 +78,7 @@ A status can show `weakest_link: null` when its evidence level is `none` and no 
 
 Native reports provide `criterion_levels`, the current level of each effective criterion. A declared observation reports `asserted` assurance. Older reports can omit the map.
 
-A native status or run request can include `reference_policy_identity`. The kernel computes the identity of the accepted status-policy object from its canonical encoding. The optional `policy_comparison` includes the computed identity, the supplied reference and the comparison. The site supplies the reference. Policy doubts for unapplied fields still apply.
+A native status or run request can include `reference_policy_identity`. The kernel computes the identity of the accepted status-policy object from its canonical encoding. The optional `policy_comparison` includes the computed identity, the supplied reference and the comparison. The site supplies the reference. If it provides `policy.authored_identity`, the canonical comparison includes that identity of the full authored file. Policy doubts for unapplied fields still apply.
 
 Two documents sit beside the schemas: the [configuration reference](../docs/configuration.md) for `dodona.toml`, and [writing a provider](../docs/writing-a-provider.md), a walkthrough with a worked session whose every JSON line validates against these schemas.
 
