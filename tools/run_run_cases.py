@@ -45,7 +45,7 @@ EXECUTOR = ROOT / "conformance" / "project" / "fake_batch_executor.py"
 REFERENCE = [sys.executable, str(ROOT / "tools" / "project_run.py")]
 REFERENCE_STATUS = [sys.executable, str(ROOT / "tools" / "project_status.py")]
 TIMEOUT = 300
-COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "policy_not_applied", "project_doubts", "counts")
+COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "policy_not_applied", "project_doubts", "touch_collisions", "counts")
 COUNT_KEYS = ("obligations", "reused", "known_unsupported", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "not_checkable")
 
 
@@ -507,7 +507,7 @@ def observations(case: dict, got: dict) -> list[str]:
 def reference_report(case: dict, ref: dict, kernel: list[str]) -> dict:
     """Check the reference before its observations can be used to name a mismatch."""
     answer = ref["first"]
-    if set(answer) != rsc.OUT_KEYS | {"counts"} or any(
+    if set(answer) != rsc.output_keys(answer) | {"counts"} or not isinstance(answer.get("touch_collisions", {}), dict) or any(
             not isinstance(answer[field], kind) for field, kind in rsc.REFERENCE_FIELDS.items()):
         raise Unfinished("the reference gave no complete run premise")
     view = answer["judged"]

@@ -30,7 +30,7 @@ match = ["decisions/[0-9]*.md"]
 [[binding]]
 name = "kernel-models.index"
 capabilities = ["definition.index"]
-provider = "dodona.tla"
+provider = "dodona.tla.file-index"
 match = ["spec/kernel/*.tla", "spec/kernel/*.cfg"]
 
 [[binding]]

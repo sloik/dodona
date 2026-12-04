@@ -21,6 +21,10 @@ On 17 November 2026, the evidence model's [Run 2](https://github.com/sloik/dodon
 
 `kernel/MCDump.tla` and `intent/MCDump.tla` are the same models with one more variable holding the model's own answer in each state. The model checker writes out every state it reaches, and `tools/check_states.py` requires the kernel to give that answer for every one. That ties the code to the model for all states within the model's bounds, not a sample.
 
+## Indexing the model files
+
+The model definition binding uses [a file-level provider](../providers/tlc/definition_index.py). Each claimed file gives one definition named by its path with the content identity already measured by the kernel. This provider works on the references in the request and omits semantic dependencies. The checker that produces evidence is bound separately. [Provider guide](../docs/writing-a-provider.md#example-definitionindex).
+
 ## Running a model
 
 Each model directory has an `expected.json` listing every configuration, the outcome it must produce, and why. A model counts as checked only when **every** case matches: the design configurations find no violation, every planted defect is caught by the named property, and every reachability case is reached. The exit code decides: a run that ends any other way counts as neither outcome. A design run on its own proves little, because a property that cannot fail also passes.

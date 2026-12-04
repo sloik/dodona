@@ -31,7 +31,7 @@ const PROTOCOL = '0.2';
 const MAX_LINE_BYTES = 1048576;
 const MAX_LOG_BYTES = 1048576;
 const MOST_DEADLINE_MS = 86400000;
-const SERVED = ['obligation.enumerate', 'intent.index'];
+const SERVED = ['definition.index', 'obligation.enumerate', 'intent.index'];
 const LEVELS = ['self', 'helper', 'apart', 'tested', 'cross-make', 'credentialed'];
 const FLOOR_KINDS = ['confirm-baseline', 'match-check', 'grant-amendment', 'close-deferred', 'change-policy'];
 const POLICY_FIELDS = ['floors', 'min_hard_gates', 'not_applied', 'required'];
@@ -557,7 +557,66 @@ function intentHasShape(it) {
       && criterion.links.every((link) => isString(own(link, 'binding')) && isString(own(link, 'obligation'))));
 }
 
-async function intentsOf(root, site, bindings, listed, claims, record = null) {
+function definitionHasShape(item) {
+  const identity = own(item, 'identity');
+  return isString(own(item, 'name')) && item.name !== '' && isString(identity) && identity.length === 71
+    && /^sha256:[0-9a-f]{64}$/.test(identity) && ['file', 'module', 'definition'].includes(own(item, 'granularity'))
+    && isStrings(own(item, 'depends_on')) && isStrings(own(item, 'files')) && item.files.length > 0;
+}
+
+async function definitionsOf(root, site, bindings, claims, record) {
+  const selected = bindings.filter((binding) => binding.capabilities.includes('definition.index')).sort(byName);
+  if (selected.length === 0) return null;
+  const indexed = [];
+  for (const binding of selected) {
+    const name = binding.name;
+    const files = claims.get(name);
+    const { body } = await ask(root, site, binding, 'definition.index', { binding: name, files }, null, record);
+    const definitions = own(body, 'definitions');
+    const rejected = own(body, 'rejected');
+    if (!Array.isArray(definitions) || !definitions.every(definitionHasShape) || !Array.isArray(rejected)
+      || !rejected.every((item) => isString(own(item, 'path')) && item.path !== '')) {
+      throw new Stop('bad-answer', `binding ${name}: malformed definition index`);
+    }
+    const names = new Set(definitions.map((item) => item.name));
+    const claimedFiles = new Set(files.map((file) => file.path));
+    const materialised = new Set(definitions.flatMap((item) => item.files));
+    if (names.size !== definitions.length || [...materialised].some((file) => !claimedFiles.has(file))) {
+      throw new Stop('bad-answer', `binding ${name}: duplicate definition or unclaimed file`);
+    }
+    if (rejected.length > 0 || materialised.size !== claimedFiles.size) {
+      throw new Stop('definition-index-incomplete', `binding ${name}: some claimed files have no complete definition index`);
+    }
+    for (const definition of definitions.toSorted(byName)) {
+      indexed.push({ binding: name, definition: definition.name, files: definition.files });
+    }
+  }
+  return indexed;
+}
+
+function touchReport(definitions, touches) {
+  const declarations = [...touches.keys()].sort().flatMap((intent) =>
+    sortedSet(touches.get(intent)).map((reference) => ({ intent, reference })));
+  const unresolved = new Set(declarations);
+  const collisions = [];
+  for (const definition of definitions) {
+    const claimants = new Set();
+    for (const declaration of declarations) {
+      const { intent, reference } = declaration;
+      const prefix = reference.endsWith('/') ? reference : `${reference}/`;
+      if (reference === definition.definition || definition.files.some((file) => file === reference || file.startsWith(prefix))) {
+        claimants.add(intent);
+        unresolved.delete(declaration);
+      }
+    }
+    if (claimants.size > 1) {
+      collisions.push({ binding: definition.binding, definition: definition.definition, intents: [...claimants] });
+    }
+  }
+  return { collisions, unresolved: [...unresolved] };
+}
+
+async function intentsOf(root, site, bindings, listed, claims, record, requireTouches) {
   const answers = [];
   const authored = [];
   for (const binding of bindings.filter((b) => b.capabilities.includes('intent.index')).sort(byName)) {
@@ -566,7 +625,8 @@ async function intentsOf(root, site, bindings, listed, claims, record = null) {
     const rejected = Object.hasOwn(body, 'rejected') ? body.rejected : [];
     const amendments = Object.hasOwn(body, 'amendments') ? body.amendments : [];
     if (!Array.isArray(items) || !Array.isArray(amendments) || !Array.isArray(rejected) || !rejected.every((entry) => isString(own(entry, 'path')) && entry.path !== '')
-      || !items.every(intentHasShape)) {
+      || !items.every((item) => intentHasShape(item) && (Object.hasOwn(item, 'touches')
+        ? isStrings(item.touches) && item.touches.every((reference) => reference !== '') : !requireTouches))) {
       throw new Stop('bad-answer', `binding ${binding.name}: the answer does not have the shape the contract gives`);
     }
     if (rejected.length > 0) throw new Stop('intent-unreadable', rejected.map((entry) => entry.path).join(', '));
@@ -615,7 +675,8 @@ async function intentsOf(root, site, bindings, listed, claims, record = null) {
       seen.add(here);
     }
   }
-  return { intents, parent, unread, authored };
+  const touches = new Map(answers.map((item) => [item.name, item.touches ?? []]));
+  return { intents, parent, touches, unread, authored };
 }
 
 // Step 8. Ledgers.
@@ -823,9 +884,12 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
       }
     }
   }
+  const definitions = await definitionsOf(root, site, bindings, claims, record);
   // Steps 5 to 7.
   const obligations = await obligationsOf(root, site, digests, bindings, claims, kept, record);
-  const { intents, parent, unread, authored } = await intentsOf(root, site, bindings, obligations.listed, claims, record);
+  const { intents, parent, touches, unread, authored } = await intentsOf(
+    root, site, bindings, obligations.listed, claims, record, definitions !== null,
+  );
   // Step 8.
   const read = entriesOf(root, asked.owner_ledger, asked.ledgers);
   // Step 9.
@@ -849,7 +913,8 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     steps: [...read.entries.map((entry) => ({ do: { append: { kind: entry.kind, body: entry.body } } })), NOTHING],
   };
   const report = ownReport(judged);
-  return { judged, report, policy, obligations, intents, parent, unread, read, notServed };
+  const touchCollisions = definitions === null ? null : touchReport(definitions, touches);
+  return { judged, report, policy, obligations, intents, parent, unread, read, notServed, touchCollisions };
 }
 
 function requiredTreeHasUndefinedChild(required, intents) {
@@ -866,7 +931,7 @@ function requiredTreeHasUndefinedChild(required, intents) {
 }
 
 // The output, from a snapshot: doubts, coverage (step 11) and the status as stated.
-function reportOf(asked, { judged, report, policy, obligations, intents, parent, unread, read, notServed }) {
+function reportOf(asked, { judged, report, policy, obligations, intents, parent, unread, read, notServed, touchCollisions }) {
   const doubts = [];
   if (asked.policy.not_applied.length > 0) doubts.push(DOUBTS.policy);
   if (requiredTreeHasUndefinedChild(policy.required, intents)) doubts.push(DOUBTS.children);
@@ -887,6 +952,7 @@ function reportOf(asked, { judged, report, policy, obligations, intents, parent,
     policy_not_applied: asked.policy.not_applied,
     project_doubts: doubts,
     project_status: doubts.length > 0 && (status === 'passed' || status === 'nothing-required') ? 'unknown' : status,
+    ...(touchCollisions != null && { touch_collisions: touchCollisions }),
   };
 }
 

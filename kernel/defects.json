@@ -2056,7 +2056,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        return stop(\"duplicate-intent\", names[k].to_owned());\n",
-      "replace": "        return intents(input, &[], claims, listed);\n",
+      "replace": "        return intents(input, &[], claims, listed, require_touches);\n",
       "witness": "status-judge: an intent twice"
     },
     {
@@ -2071,7 +2071,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                return stop(\"intent-cycle\", (*name).to_owned());\n",
-      "replace": "                return intents(input, &[], claims, listed);\n",
+      "replace": "                return intents(input, &[], claims, listed, require_touches);\n",
       "witness": "status-judge: intents in a cycle"
     },
     {
@@ -2079,7 +2079,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            return stop(\"duplicate-criterion\", i.get(\"name\").str().to_owned());\n",
-      "replace": "            return intents(input, &[], claims, listed);\n",
+      "replace": "            return intents(input, &[], claims, listed, require_touches);\n",
       "witness": "status-judge: a criterion id twice"
     },
     {
@@ -2295,7 +2295,9 @@
       "find": "verdict == \"error\" || verdict == \"unavailable\"",
       "replace": "verdict == \"error\"",
       "witness": "run-receipts-judge: a single invocation recovers after not-ended",
-      "model_witnesses": {"liveness/mutant_no_resubmit_after_unavailable": "run-receipts-judge: a single invocation recovers after not-ended"}
+      "model_witnesses": {
+        "liveness/mutant_no_resubmit_after_unavailable": "run-receipts-judge: a single invocation recovers after not-ended"
+      }
     },
     {
       "name": "automatic retry skips an errored check",
@@ -2304,7 +2306,9 @@
       "find": "verdict == \"error\" || verdict == \"unavailable\"",
       "replace": "verdict == \"unavailable\"",
       "witness": "run-receipts-judge: a single invocation recovers after missing-report",
-      "model_witnesses": {"liveness/mutant_no_resubmit_after_error": "run-receipts-judge: a single invocation recovers after missing-report"}
+      "model_witnesses": {
+        "liveness/mutant_no_resubmit_after_error": "run-receipts-judge: a single invocation recovers after missing-report"
+      }
     },
     {
       "name": "automatic retry restarts an unsupported check",
@@ -2377,7 +2381,9 @@
       "find": "plan.known_unsupported += 1;",
       "replace": "plan.to_check.push((binding, name));",
       "witness": "run-receipts-judge: an unsupported reason is written beside evidence",
-      "model_witnesses": {"liveness/mutant_resubmits_unsupported": "run-receipts-judge: an unsupported reason is written beside evidence"}
+      "model_witnesses": {
+        "liveness/mutant_resubmits_unsupported": "run-receipts-judge: an unsupported reason is written beside evidence"
+      }
     },
     {
       "name": "run treats an executor error as unsupported",
@@ -2615,6 +2621,14 @@
       "find": "        && text(record, \"ticket\").is_some_and(|ticket| !ticket.is_empty())\n",
       "replace": "",
       "witness": "status/a_new_baseline_does_not_settle_malformed_history"
+    },
+    {
+      "name": "status: definitions with the same local name lose their binding scope",
+      "model_case": null,
+      "witness": "status-judge: native status reports binding-scoped definition collisions",
+      "file": "src/project_status.rs",
+      "find": "    Ok(Some(indexed))",
+      "replace": "    let mut names = BTreeSet::new();\n    indexed.retain(|definition| names.insert(definition.name.clone()));\n    Ok(Some(indexed))"
     }
   ]
 }

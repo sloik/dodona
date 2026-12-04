@@ -54,6 +54,8 @@ Details:
 - **A binding for `run.submit`** names an executor. There is no fallback to another executor. If the one named cannot be reached, the verdict is `unavailable`. A fallback would be an explicit, recorded configuration choice, and no key for it is decided.
 - **Per-binding options** passed to a provider, such as the bounds of a checker, are not decided. For now a provider takes them from what it returns in `config` for each obligation.
 
+Dodona's own `kernel-models.index` binding uses the file-level model index provider, `dodona.tla.file-index`. Its separate `kernel-models` binding uses `dodona.tla` for listing and checking obligations. [Reference providers](../providers/README.md).
+
 ## `[[tool]]`
 
 A tool wanted by the project, or required by another tool. A tool is a directory tree, pinned in the lock by its digest.

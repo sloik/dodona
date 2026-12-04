@@ -505,6 +505,64 @@ def amendment_example_problems(guide: list[dict], messages) -> list[str]:
     return problems
 
 
+def definition_index_problems(messages=None, program: pathlib.Path | None = None) -> list[str]:
+    """Exercise the actual model definition binding with independent file identities."""
+    config = tomllib.loads((ROOT / "dodona.toml").read_text(encoding="utf-8"))
+    binding = next((item for item in config["binding"] if item["name"] == "kernel-models.index"), {})
+    paths = sorted({path for pattern in binding.get("match", []) for path in ROOT.glob(pattern) if path.is_file()})
+    if binding.get("capabilities") != ["definition.index"] or not paths:
+        return ["the model definition binding needs claimed files and the definition.index capability"]
+    claimed = [{"path": path.relative_to(ROOT).as_posix(), "identity": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()}
+               for path in paths]
+    copied = sorted([claimed[0], dict(claimed[0], path="copies/model.tla")], key=lambda item: item["path"])
+    requests = [{"type": "request", "id": name, "deadline_ms": 1000, "capability": "definition.index",
+                 "body": {"binding": binding["name"], "files": files}}
+                for name, files in (("claimed", claimed), ("copied", copied), ("duplicate", [claimed[0]] * 2))]
+    hello = {"type": "hello", "protocol": ["0.2"], "echo": "file-index",
+             "limits": {"max_line_bytes": 1048576, "deadline_ms": 1000}}
+    sent = [hello, *requests, {"type": "shutdown"}]
+    program = program or ROOT / "providers/tlc/definition_index.py"
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run([sys.executable, program], cwd=directory,
+                                    input="".join(json.dumps(message) + "\n" for message in sent),
+                                    capture_output=True, text=True, timeout=15, check=True)
+        received = [json.loads(line) for line in result.stdout.splitlines()]
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return [f"the file index provider did not complete: {error}"]
+    if len(received) != 4 or not all(isinstance(message, dict) for message in received):
+        return ["the file index provider did not answer hello and each request exactly once"]
+    problems = []
+    if messages is not None and not all(messages.is_valid(message) for message in sent + received):
+        problems.append("the file index transcript does not fit messages.schema.json")
+    manifest = received[0]
+    metadata = manifest.get("manifest")
+    if manifest.get("type") != "manifest" or manifest.get("echo") != "file-index" or not isinstance(metadata, dict) \
+            or metadata.get("name") != binding.get("provider") \
+            or metadata.get("tools") != [] or metadata.get("capabilities") != [{"capability": "definition.index", "determinism": "deterministic"}]:
+        problems.append("the file index manifest must identify the configured provider and advertise indexing without tools")
+    for expected, response in zip(requests[:2], received[1:3], strict=True):
+        files = expected["body"]["files"]
+        expected_index = [{"name": f["path"], "identity": f["identity"], "depends_on": [], "granularity": "file", "files": [f["path"]]}
+                          for f in files]
+        body = response.get("body")
+        entries = body.get("definitions") if isinstance(body, dict) else None
+        if response.get("type") != "result" or response.get("id") != expected["id"] or response.get("capability") != "definition.index":
+            problems.append(f"file index {expected['id']}: missing a definition.index result")
+        elif not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+            problems.append(f"file index {expected['id']}: the result has no list of definitions")
+        elif [value.get("name") for value in entries] != [file["path"] for file in files]:
+            problems.append(f"file index {expected['id']}: the definitions differ from the claimed paths")
+        elif [value.get("identity") for value in entries] != [file["identity"] for file in files]:
+            problems.append(f"file index {expected['id']}: a definition changed its claimed content identity")
+        elif entries != expected_index or body.get("rejected") != []:
+            problems.append(f"file index {expected['id']}: the definition fields do not match the file fallback")
+    duplicate = received[3]
+    if duplicate.get("type") != "error" or duplicate.get("id") != "duplicate" or duplicate.get("code") != "invalid-request":
+        problems.append("the file index provider did not reject a duplicated claimed path as invalid")
+    return problems
+
+
 def main() -> int:
     cli = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     cli.add_argument("--evidence-ledger", type=pathlib.Path, metavar="PATH",
@@ -536,6 +594,7 @@ def main() -> int:
     problems.extend(native_status_problems(native_status))
     messages = jsonschema.Draft202012Validator(schemas["messages.schema.json"], registry=registry)
     problems.extend(executor_recovery_problems(messages))
+    problems.extend(definition_index_problems(messages))
     guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
     examples, guide_problems = check_provider_guide(guide, messages, schemas["common.schema.json"])
     problems.extend(guide_problems)

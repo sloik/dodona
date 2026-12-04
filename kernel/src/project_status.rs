@@ -30,7 +30,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// What this command serves.
-const SERVED: [&str; 2] = ["obligation.enumerate", "intent.index"];
+const SERVED: [&str; 3] = ["definition.index", "obligation.enumerate", "intent.index"];
 /// The separation levels a floor may name.
 const LEVELS: [&str; 6] = [
     "self",
@@ -1357,11 +1357,166 @@ fn intent_shaped(i: &Value) -> bool {
                 .all(|c| matches!(c, Value::String(s) if !s.is_empty()))
         })
         && list(i.opt("criteria")).is_some_and(|c| c.iter().all(criterion_shaped))
+        && i.opt("touches")
+            .is_none_or(|t| strings(Some(t)).is_some_and(|refs| refs.iter().all(|r| !r.is_empty())))
+}
+
+struct IndexedDefinition {
+    binding: String,
+    name: String,
+    files: Vec<String>,
+}
+
+fn definition_shaped(definition: &Value) -> bool {
+    named(definition, "name")
+        && definition.text("identity").is_some_and(|identity| {
+            identity.strip_prefix("sha256:").is_some_and(|hex| {
+                hex.len() == 64
+                    && hex
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            })
+        })
+        && matches!(
+            definition.text("granularity"),
+            Some("file" | "module" | "definition")
+        )
+        && strings(definition.opt("depends_on")).is_some()
+        && strings(definition.opt("files")).is_some_and(|files| !files.is_empty())
+}
+
+fn definitions(
+    input: &Input,
+    bindings: &[Binding],
+    claims: &[(String, Vec<(String, String)>)],
+) -> Step<Option<Vec<IndexedDefinition>>> {
+    let selected = listing(bindings, "definition.index");
+    if selected.is_empty() {
+        return Ok(None);
+    }
+    let mut indexed = Vec::new();
+    for binding in selected {
+        let name = &binding.name;
+        let files: &[(String, String)] = claims
+            .iter()
+            .find(|(b, _)| b == name)
+            .map_or(&[], |(_, f)| f);
+        let request = json::object(vec![
+            ("binding", json::string(name)),
+            ("files", file_refs(files)),
+        ]);
+        let (answer, _) = consult(input, binding, "definition.index", request)?;
+        let definitions =
+            list(answer.opt("definitions")).filter(|items| items.iter().all(definition_shaped));
+        let rejected = list(answer.opt("rejected"))
+            .filter(|items| items.iter().all(|item| named(item, "path")));
+        let (Some(definitions), Some(rejected)) = (definitions, rejected) else {
+            return stop(
+                "bad-answer",
+                format!("binding {name}: malformed definition index"),
+            );
+        };
+        let names: BTreeSet<_> = definitions.iter().map(|d| d.get("name").str()).collect();
+        let claimed: BTreeSet<_> = files.iter().map(|(file, _)| file.as_str()).collect();
+        let represented: BTreeSet<_> = definitions
+            .iter()
+            .flat_map(|d| d.get("files").array().iter().map(Value::str))
+            .collect();
+        if names.len() != definitions.len() || !represented.is_subset(&claimed) {
+            return stop(
+                "bad-answer",
+                format!("binding {name}: duplicate definition or unclaimed file"),
+            );
+        }
+        if !rejected.is_empty() || represented != claimed {
+            return stop(
+                "definition-index-incomplete",
+                format!("binding {name}: some claimed files have no complete definition index"),
+            );
+        }
+        for definition in definitions {
+            indexed.push(IndexedDefinition {
+                binding: name.clone(),
+                name: definition.get("name").str().to_owned(),
+                files: strings(definition.opt("files")).unwrap_or_default(),
+            });
+        }
+    }
+    indexed.sort_by(|a, b| order(&a.binding, &b.binding).then_with(|| order(&a.name, &b.name)));
+    Ok(Some(indexed))
+}
+
+fn touch_report(
+    definitions: &[IndexedDefinition],
+    touches: &BTreeMap<String, Vec<String>>,
+) -> Value {
+    let mut unresolved: BTreeSet<(&str, &str)> = touches
+        .iter()
+        .flat_map(|(intent, references)| {
+            references
+                .iter()
+                .map(move |reference| (intent.as_str(), reference.as_str()))
+        })
+        .collect();
+    let mut collisions = Vec::new();
+    for definition in definitions {
+        let mut claimants = BTreeSet::new();
+        for (intent, references) in touches {
+            for reference in references {
+                let prefix = if reference.ends_with('/') {
+                    reference.clone()
+                } else {
+                    format!("{reference}/")
+                };
+                if reference == &definition.name
+                    || definition
+                        .files
+                        .iter()
+                        .any(|file| file == reference || file.starts_with(&prefix))
+                {
+                    claimants.insert(intent.as_str());
+                    unresolved.remove(&(intent.as_str(), reference.as_str()));
+                }
+            }
+        }
+        if claimants.len() > 1 {
+            let mut claimants: Vec<_> = claimants.into_iter().collect();
+            claimants.sort_by(|a, b| order(a, b));
+            collisions.push(json::object(vec![
+                ("binding", json::string(&definition.binding)),
+                ("definition", json::string(&definition.name)),
+                (
+                    "intents",
+                    Value::Array(claimants.into_iter().map(json::string).collect()),
+                ),
+            ]));
+        }
+    }
+    let mut unresolved: Vec<_> = unresolved.into_iter().collect();
+    unresolved.sort_by(|a, b| order(a.0, b.0).then_with(|| order(a.1, b.1)));
+    json::object(vec![
+        ("collisions", Value::Array(collisions)),
+        (
+            "unresolved",
+            Value::Array(
+                unresolved
+                    .into_iter()
+                    .map(|(intent, reference)| {
+                        json::object(vec![
+                            ("intent", json::string(intent)),
+                            ("reference", json::string(reference)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
 }
 
 struct Intents {
     /// id -> the intent as status scenarios take it, sorted by id.
     judged: Vec<(String, Value)>,
+    touches: BTreeMap<String, Vec<String>>,
     /// A criterion declares what no status rule reads yet.
     unread: bool,
     /// Authored deltas, in provider and reply order. Status judges their owner acts.
@@ -1373,6 +1528,7 @@ fn intents(
     bindings: &[Binding],
     claims: &[(String, Vec<(String, String)>)],
     listed: &[(String, String)],
+    require_touches: bool,
 ) -> Step<Intents> {
     let mut answers: Vec<Value> = Vec::new();
     let mut authored = Vec::new();
@@ -1410,7 +1566,8 @@ fn intents(
         };
         let items = list(answer.opt("intents"));
         let (items, rejected, amendments) = match (items, rejected, amendments) {
-            (Some(i), Some(r), Some(a)) if i.iter().all(intent_shaped) => (i, r, a),
+            (Some(i), Some(r), Some(a)) if i.iter().all(|it| intent_shaped(it)
+                && (!require_touches || it.opt("touches").is_some())) => (i, r, a),
             _ => {
                 return stop(
                     "bad-answer",
@@ -1532,8 +1689,12 @@ fn intents(
         .collect();
     let mut judged: Vec<(String, Value)> = judged;
     judged.sort_by(|a, b| order(&a.0, &b.0));
+    let touches = answers.iter().map(|intent| {
+        (intent.get("name").str().to_owned(), strings(intent.opt("touches")).unwrap_or_default())
+    }).collect();
     Ok(Intents {
         judged,
+        touches,
         unread,
         amendments: authored,
     })
@@ -1855,6 +2016,7 @@ struct Snapshot {
     not_served: Vec<(String, String)>,
     obligations: Obligations,
     intents: Intents,
+    touch_collisions: Option<Value>,
     read: Ledgers,
     /// J, the status scenario of step 10.
     judged: Value,
@@ -1925,10 +2087,12 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
             }
         }
     }
+    let definitions = definitions(input, &bindings, &claims)?;
     // Steps 5 and 6.
     let mut obligations = obligations(input, &bindings, &claims, keep)?;
     // Step 7.
-    let intents = intents(input, &bindings, &claims, &obligations.listed)?;
+    let intents = intents(input, &bindings, &claims, &obligations.listed, definitions.is_some())?;
+    let touch_collisions = definitions.as_ref().map(|index| touch_report(index, &intents.touches));
     // Step 8.
     let read = ledgers(input)?;
     // Step 9.
@@ -1968,6 +2132,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
         not_served,
         obligations,
         intents,
+        touch_collisions,
         read,
         judged,
         report,
@@ -2052,6 +2217,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
         not_served,
         obligations,
         intents,
+        touch_collisions,
         read,
         judged,
         report,
@@ -2094,7 +2260,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
         } else {
             stated.as_str()
         };
-    json::object(vec![
+    let mut fields = vec![
         ("judged", judged),
         ("report", report),
         ("coverage", coverage),
@@ -2127,7 +2293,11 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
             Value::Array(doubts.into_iter().map(json::string).collect()),
         ),
         ("project_status", json::string(project_status)),
-    ])
+    ];
+    if let Some(touches) = touch_collisions {
+        fields.push(("touch_collisions", touches));
+    }
+    json::object(fields)
 }
 
 #[cfg(test)]
@@ -4971,9 +5141,11 @@ mod run_input {
                 },
                 intents: Intents {
                     judged: vec![],
+                    touches: BTreeMap::new(),
                     unread: false,
                     amendments: vec![],
                 },
+                touch_collisions: None,
                 read: Ledgers { entries: vec![], torn: false, absent: false },
                 judged: v(r#"{"kind":"status","name":"this-project","self":{"writer":"w","platform":"linux/x86_64"},"policy":{"min_hard_gates":1,"required":[],"trusted_writers":[],"floors":{},"attestors":{},"makes":[]},"obligations":{},"intents":{},"steps":[]}"#),
                 report: Value::Null,

@@ -3286,6 +3286,33 @@ def gap_recoverable_ledger_writer_is_exercised() -> None:
             problems.append(f"checks.yml: the {language} mutation shards must use the recoverable writer")
 
 
+def gap_native_touch_report_preserves_definition_scope() -> None:
+    """The native project fixture distinguishes bindings that use the same local definition name."""
+    cases = json.loads((ROOT / "conformance" / "project" / "cases.json").read_text(encoding="utf-8"))["cases"]
+    name = "native status reports binding-scoped definition collisions"
+    case = next((case for case in cases if case["name"] == name), {})
+    want = {"collisions": [{"binding": "definitions", "definition": "api", "intents": ["i1", "i2"]}],
+            "unresolved": [{"intent": "i1", "reference": "missing/"}]}
+    if case.get("expect", {}).get("touch_collisions") != want:
+        problems.append("native conformance must check binding-scoped collisions and unresolved touch references")
+    run_cases = json.loads((ROOT / "conformance" / "project" / "run-cases.json").read_text(encoding="utf-8"))["cases"]
+    run = next((case for case in run_cases if case["name"] == "native run preserves the definition collision report"), {})
+    if run.get("expect", {}).get("touch_collisions") != want:
+        problems.append("native run conformance must preserve the same definition collision report after ledger updates")
+    for directory, prefix in (("kernel", "status-judge"), ("kernel2", "run_status_cases")):
+        plants = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+        if not any(plant.get("witness") == f"{prefix}: {name}" for plant in plants):
+            problems.append(f"{directory} has no planted defect for native definition scope")
+
+
+
+def gap_model_definition_binding_can_be_indexed() -> None:
+    """The configured checker must answer its definition.index exchange."""
+    from check_examples import definition_index_problems
+
+    problems.extend(definition_index_problems())
+
+
 def gap_site_directory_outputs_are_exercised() -> None:
     """The executor once discarded a directory that the run declared and produced."""
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
@@ -3546,6 +3573,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,
+               gap_model_definition_binding_can_be_indexed,
+               gap_native_touch_report_preserves_definition_scope,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,

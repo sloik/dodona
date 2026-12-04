@@ -2310,7 +2310,7 @@
       "model_case": "(project status)",
       "file": "project-status.js",
       "find": "      if (seen.has(here)) throw new Stop('intent-cycle', name);",
-      "replace": "      if (seen.has(here)) return intentsOf(root, site, [], listed, claims, record);",
+      "replace": "      if (seen.has(here)) return intentsOf(root, site, [], listed, claims, record, requireTouches);",
       "witness": "run_status_cases: intents in a cycle"
     },
     {
@@ -2597,7 +2597,9 @@
       "find": "['error', 'unavailable'].includes(end.outcome)",
       "replace": "end.outcome === 'error'",
       "witness": "run_run_cases: a single invocation recovers after not-ended",
-      "model_witnesses": {"liveness/mutant_no_resubmit_after_unavailable": "run_run_cases: a single invocation recovers after not-ended"}
+      "model_witnesses": {
+        "liveness/mutant_no_resubmit_after_unavailable": "run_run_cases: a single invocation recovers after not-ended"
+      }
     },
     {
       "name": "automatic retry skips an errored check",
@@ -2606,7 +2608,9 @@
       "find": "['error', 'unavailable'].includes(end.outcome)",
       "replace": "end.outcome === 'unavailable'",
       "witness": "run_run_cases: a single invocation recovers after missing-report",
-      "model_witnesses": {"liveness/mutant_no_resubmit_after_error": "run_run_cases: a single invocation recovers after missing-report"}
+      "model_witnesses": {
+        "liveness/mutant_no_resubmit_after_error": "run_run_cases: a single invocation recovers after missing-report"
+      }
     },
     {
       "name": "automatic retry restarts an unsupported check",
@@ -2679,7 +2683,9 @@
       "find": "else if (own(entry, 'reason') === 'unsupported') knownUnsupported += 1;",
       "replace": "else if (own(entry, 'reason') === 'unsupported') check.push({ binding, name });",
       "witness": "run_run_cases: an unsupported reason is written beside evidence",
-      "model_witnesses": {"liveness/mutant_resubmits_unsupported": "run_run_cases: an unsupported reason is written beside evidence"}
+      "model_witnesses": {
+        "liveness/mutant_resubmits_unsupported": "run_run_cases: an unsupported reason is written beside evidence"
+      }
     },
     {
       "name": "run treats an executor error as unsupported",
@@ -2917,6 +2923,14 @@
       "find": "    && typeof body.ticket === 'string' && body.ticket.length > 0\n",
       "replace": "",
       "witness": "run_kit: status/a_new_baseline_does_not_settle_malformed_history"
+    },
+    {
+      "name": "status: definitions with the same local name lose their binding scope",
+      "model_case": null,
+      "witness": "run_status_cases: native status reports binding-scoped definition collisions",
+      "file": "project-status.js",
+      "find": "  return indexed;",
+      "replace": "  return indexed.filter((definition, index) => indexed.findIndex((other) => other.definition === definition.definition) === index);"
     }
   ]
 }
