@@ -3332,6 +3332,23 @@ def gap_owner_delivery_uses_the_reviewed_ledger_head() -> None:
             problems.append("the owner delivery must append against the reviewed ledger head")
 
 
+def gap_dated_observations_have_named_witnesses() -> None:
+    """Closing a dated gate requires the exact target, its time window and the policy floor."""
+    names = {f"status: {plant}" for plant in (
+        "a deferred observation ignores its exact target",
+        "a deferred observation disregards its due date",
+        "a closed deferred gate ignores its separation floor",
+        "a deferred observation ignores its fact source",
+        "a deferred observation disregards the report clock",
+        "a deferred act before delivery can close",
+    )}
+    for folder in ("kernel", "kernel2"):
+        cases = json.loads((ROOT / folder / "defects.json").read_text(encoding="utf-8"))["defects"]
+        missing = sorted(names - {case["name"] for case in cases if case.get("witness")})
+        if missing:
+            problems.append(f"{folder}: missing dated observation plants: {', '.join(missing)}")
+
+
 def gap_owner_delivery_binding_has_a_named_witness() -> None:
     """An owner cannot review a delivery against an ambiguous confirmation or receipt."""
     name = "status: a deferred schedule loses the first owner delivery binding"
@@ -3761,7 +3778,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
-               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_owner_delivery_uses_the_reviewed_ledger_head,
+               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,

@@ -34,7 +34,7 @@ const BOUND_FIELDS = ['ticket', 'kind', 'target', 'result', 'lineage'];
 const ATTESTATION_FIELDS = ['harness', 'key', 'covers', 'mac'];
 
 // The fields an act record may have at the top level.
-const RECORD_FIELDS = [...BOUND_FIELDS, 'actor', 'worker', 'brief', 'given', 'fresh_context', 'known_bad', 'attempt', 'transcript', 'attestation', 'amendment'];
+const RECORD_FIELDS = [...BOUND_FIELDS, 'actor', 'worker', 'brief', 'given', 'fresh_context', 'known_bad', 'attempt', 'transcript', 'observed_at', 'attestation', 'amendment'];
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -67,6 +67,7 @@ function isMalformed(record) {
     absentOr(record.given, (given) => Array.isArray(given) && given.every((item) => isObject(item) && isString(item.role) && isString(item.content))),
     absentOr(record.fresh_context, (value) => typeof value === 'boolean'),
     absentOr(record.transcript, isString),
+    absentOr(record.observed_at, (seconds) => record.kind === 'close-deferred' && Number.isSafeInteger(seconds) && seconds >= 0),
     absentOr(knownBad, (value) => isObject(value) && isString(value.wrong) && isString(value.right) && isString(value.supplied_by)
       && typeof value.rejected_wrong === 'boolean' && typeof value.accepted_right === 'boolean'),
     absentOr(attestation, (value) => isObject(value) && isString(value.key) && isString(value.mac)

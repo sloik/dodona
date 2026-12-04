@@ -24,7 +24,8 @@ FLOOR_DEFAULTS = {"grant-amendment": "apart", "change-policy": "apart", "close-d
 # `reference` (the line whose policy is the reference) is not compared with anything yet, so it is named too.
 APPLIED = {("policy",), ("required", "intents"), ("gates", "min_hard"), ("gates", "max_deferred_days"),
            ("gates", "varying"), ("gates", "varying", "min_runs"), ("gates", "varying", "min_agree_percent"),
-           ("separation", "floor", "confirm-baseline", "level"), ("separation", "floor", "grant-amendment", "level")}
+           ("separation", "floor", "confirm-baseline", "level"), ("separation", "floor", "grant-amendment", "level"),
+           ("separation", "floor", "close-deferred", "level"), ("separation", "floor", "close-deferred", "source")}
 
 
 def sort_key(text: str) -> list[int]:
@@ -67,12 +68,16 @@ def reduce(policy: dict) -> dict:
     if policy.get("policy") != VERSION:
         raise NotValid(f"policy version {policy.get('policy')!r}: the status rules know {VERSION} only")
     floors = dict(FLOOR_DEFAULTS)
-    floors.update({kind: entry["level"] for kind, entry in policy.get("separation", {}).get("floor", {}).items()})
+    rules = policy.get("separation", {}).get("floor", {})
+    floors.update({kind: entry["level"] for kind, entry in rules.items()})
     not_applied = sorted({".".join(p) for p in leaves(policy) if p not in APPLIED}, key=sort_key)
     gates = policy.get("gates", {})
     result = {"required": policy.get("required", {}).get("intents", []), "min_hard_gates": gates.get("min_hard", 1),
               "floors": floors, "not_applied": not_applied}
     result.update({key: gates[key] for key in ("varying", "max_deferred_days") if key in gates})
+    close = rules.get("close-deferred", {})
+    if "source" in close:
+        result["deferred_observation_source"] = close["source"]
     return result
 
 
@@ -105,6 +110,12 @@ def self_test() -> list[str]:
             "varying": {"min_runs": 3, "min_agree_percent": 67}}
     if reduced != want:
         problems.append(f"the reduced policy is {reduced}, not {want}")
+    close = {"policy": "0.2", "separation": {"floor": {"close-deferred": {"level": "apart", "source": "attested"}}}}
+    validate(close)
+    projected = reduce(close)
+    if (projected["floors"]["close-deferred"], projected.get("deferred_observation_source"), projected["not_applied"]) != (
+            "apart", "attested", []):
+        problems.append("the deferred observation floor is not fully projected")
     if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "floors": dict(FLOOR_DEFAULTS), "not_applied": []}:
         problems.append("an empty policy does not reduce to its defaults")
     if reduce({"policy": "0.2", "x-note": "hi"})["not_applied"] != ["x-note"]:

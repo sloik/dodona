@@ -144,11 +144,14 @@ function readInput(bytes) {
 
 // Step 1, the policy as the site hands it over: why it cannot be read, or null.
 function policyProblem(policy) {
-  if (!isObject(policy) || Object.keys(policy).filter((key) => key !== 'varying' && key !== 'max_deferred_days').sort().join(',') !== POLICY_FIELDS.join(',')) {
+  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
     return 'the policy must be an object holding exactly required, min_hard_gates, floors and not_applied';
   }
   if (Object.hasOwn(policy, 'max_deferred_days') && (!Number.isSafeInteger(policy.max_deferred_days) || policy.max_deferred_days < 1)) {
     return 'policy.max_deferred_days is not a positive whole number';
+  }
+  if (Object.hasOwn(policy, 'deferred_observation_source') && !['declared', 'attested', 'checked'].includes(policy.deferred_observation_source)) {
+    return 'policy.deferred_observation_source is not declared, attested or checked';
   }
   if (Object.hasOwn(policy, 'varying') && !validPolicy(policy.varying)) return 'policy.varying has invalid sampling floors';
   if (!isStrings(policy.required)) return 'policy.required is not a list of strings';
@@ -656,7 +659,8 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
     answers.push(...items);
     for (const amendment of amendments) authored.push(amendment);
   }
-  const unread = answers.some((it) => it.criteria.some((criterion) => Object.hasOwn(criterion, 'condition') || Object.hasOwn(criterion, 'limit_days') || Object.hasOwn(criterion, 'not_applicable')));
+  const unread = answers.some((it) => it.criteria.some((criterion) => Object.hasOwn(criterion, 'not_applicable')
+    || (criterion.gate !== 'deferred' && (Object.hasOwn(criterion, 'condition') || Object.hasOwn(criterion, 'limit_days')))));
   for (const it of answers) {
     if (new Set(it.criteria.map((criterion) => criterion.id)).size !== it.criteria.length) throw new Stop('duplicate-criterion', it.name);
   }
@@ -930,6 +934,8 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     makes: [],
     ...(Object.hasOwn(asked.policy, 'varying') ? { varying: asked.policy.varying } : {}),
     ...(Object.hasOwn(asked.policy, 'max_deferred_days') ? { max_deferred_days: asked.policy.max_deferred_days } : {}),
+    ...(Object.hasOwn(asked.policy, 'deferred_observation_source')
+      ? { deferred_observation_source: asked.policy.deferred_observation_source } : {}),
   };
   // Step 10.
   const judged = {
@@ -967,7 +973,7 @@ function reportOf(asked, { judged, report, policy, obligations, intents, parent,
   if (asked.policy.not_applied.length > 0) doubts.push(DOUBTS.policy);
   if (requiredTreeHasUndefinedChild(policy.required, intents)) doubts.push(DOUBTS.children);
   if (obligations.unchecked.length > 0) doubts.push(DOUBTS.unchecked);
-  if (unread || report.project.varying_unresolved === true) doubts.push(DOUBTS.unread);
+  if (unread || report.project.varying_unresolved === true || report.project.deferred_unresolved === true) doubts.push(DOUBTS.unread);
   if (report.project.amendments_pending > 0) doubts.push(DOUBTS.amendments);
   if (read.note.torn) doubts.push(DOUBTS.torn);
   if (read.absent.length > 0) doubts.push(DOUBTS.absent);

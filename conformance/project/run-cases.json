@@ -22870,6 +22870,330 @@
      86501
     ]
    ]
+  },
+  {
+   "files": {
+    "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/c.txt": "c\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [
+        {
+         "name": "checker",
+         "constraint": "=1"
+        }
+       ],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        },
+        {
+         "name": "o2",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/c.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 2
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/c.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      },
+      "checks": {}
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          },
+          {
+           "id": "2",
+           "statement": "Observe live",
+           "gate": "deferred",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o2"
+            }
+           ],
+           "condition": "It stays visible",
+           "limit_days": 1
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": [],
+    "max_deferred_days": 1
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "absent": true
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner"
+       },
+       "worker": {
+        "id": "worker"
+       }
+      }
+     },
+     {
+      "kind": "delivery",
+      "body": {
+       "intent": "i1",
+       "baseline": "$baseline:i1",
+       "confirmation": {
+        "$identity": {
+         "ticket": "t-1",
+         "kind": "confirm-baseline",
+         "target": "$baseline:i1",
+         "lineage": {
+          "intent": "i1",
+          "kind": "confirm-baseline"
+         },
+         "result": "agreed",
+         "actor": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         }
+        }
+       },
+       "delivered_at": 100
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "observe-1",
+       "kind": "close-deferred",
+       "result": "agreed",
+       "lineage": {
+        "intent": "i1",
+        "kind": "close-deferred"
+       },
+       "actor": {
+        "id": "observer",
+        "session": "external"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "work"
+       },
+       "observed_at": 86500,
+       "target": {
+        "$identity": {
+         "intent": "i1",
+         "baseline": "$baseline:i1",
+         "criterion": "2",
+         "criterion_identity": {
+          "$identity": {
+           "words": "Observe live",
+           "gate": "deferred",
+           "checked_by": [
+            "o2"
+           ],
+           "condition": "It stays visible",
+           "limit_days": 1
+          }
+         },
+         "delivery": {
+          "$identity": {
+           "intent": "i1",
+           "baseline": "$baseline:i1",
+           "confirmation": {
+            "$identity": {
+             "ticket": "t-1",
+             "kind": "confirm-baseline",
+             "target": "$baseline:i1",
+             "lineage": {
+              "intent": "i1",
+              "kind": "confirm-baseline"
+             },
+             "result": "agreed",
+             "actor": {
+              "id": "owner"
+             },
+             "worker": {
+              "id": "worker"
+             }
+            }
+           },
+           "delivered_at": 100
+          }
+         },
+         "grant": null,
+         "observed_at": 86500
+        }
+       }
+      }
+     }
+    ]
+   },
+   "name": "run retains a closed deferred observation at the final reread",
+   "why": "Owner observation survives newly appended ordinary evidence and an idempotent retry.",
+   "expect": {
+    "batches": 1,
+    "recorded": {
+     "o1": "passed",
+     "o2": "passed"
+    },
+    "counts": {
+     "obligations": 2,
+     "not_checkable": 0,
+     "reused": 0,
+     "checked": 2,
+     "passed": 2
+    },
+    "status": {
+     "obligations": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "project": "passed",
+     "intents": {
+      "i1": "fulfilled"
+     }
+    },
+    "project_status": "passed",
+    "retry_project_status": "passed"
+   },
+   "input_edit": [
+    [
+     [
+      "as_of"
+     ],
+     86501
+    ]
+   ]
   }
  ],
  "variants": [

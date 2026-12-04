@@ -133,14 +133,17 @@ def scenario(ledger_entries: list[dict], writer: str, policy: dict) -> dict:
         obligations = {o["name"]: {"preimage": host.preimage(o, host.inputs_of(o, files), tools, session.manifest)} for o in found}
     finally:
         session.close()
-    floors = {kind: entry["level"] for kind, entry in policy.get("separation", {}).get("floor", {}).items()}
+    rules = policy.get("separation", {}).get("floor", {})
+    floors = {kind: entry["level"] for kind, entry in rules.items()}
+    close = rules.get("close-deferred", {})
     gates = policy.get("gates", {})
     return {"kind": "status", "name": "this-project",
             "self": {"writer": writer, "platform": "linux/aarch64"},
             "policy": {"min_hard_gates": gates.get("min_hard", 1), "required": policy.get("required", {}).get("intents", []),
                        "trusted_writers": policy.get("trusted_writers", []), "floors": floors,
                        "attestors": policy.get("attestors", {}), "makes": policy.get("makes", []),
-                       **{key: gates[key] for key in ("varying", "max_deferred_days") if key in gates}},
+                       **{key: gates[key] for key in ("varying", "max_deferred_days") if key in gates},
+                       **({"deferred_observation_source": close["source"]} if "source" in close else {})},
             "obligations": obligations, "intents": read_intents({o["name"]: o["binding"] for o in found}),
             "steps": [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in ledger_entries] or
                      [{"do": {"change": {"obligation": next(iter(sorted(obligations))), "preimage": obligations[next(iter(sorted(obligations)))]["preimage"]}}}]}

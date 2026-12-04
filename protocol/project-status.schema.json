@@ -220,7 +220,7 @@
             "required": ["state", "delivered_at", "due_at"],
             "additionalProperties": false,
             "properties": {
-              "state": { "enum": ["invalid_schedule", "policy_blocked", "unrecorded", "clock_missing", "pending", "overdue"] },
+              "state": { "enum": ["invalid_schedule", "policy_blocked", "unrecorded", "clock_missing", "pending", "overdue", "observed"] },
               "binding": {
                 "type": "object",
                 "required": ["confirmation", "criterion_identity", "delivery", "grant"],
@@ -233,8 +233,18 @@
                 }
               },
               "delivered_at": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
-              "due_at": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 }
-            }
+              "due_at": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
+              "observed_at": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "observer": { "type": "string", "minLength": 1 },
+              "observation": { "$ref": "common.schema.json#/$defs/identity" },
+              "separation": { "$ref": "common.schema.json#/$defs/separation" }
+            },
+            "if": { "properties": { "state": { "const": "observed" } } },
+            "then": { "required": ["binding", "observed_at", "observer", "observation", "separation"] },
+            "else": { "not": { "anyOf": [
+              { "required": ["observed_at"] }, { "required": ["observer"] },
+              { "required": ["observation"] }, { "required": ["separation"] }
+            ] } }
           }
         },
         "varying_samples": {
@@ -324,7 +334,7 @@
           "additionalProperties": false,
           "properties": {
             "weakest": { "$ref": "common.schema.json#/$defs/separation" },
-            "act": { "enum": ["confirm-baseline", "match-check", "grant-amendment"] },
+            "act": { "enum": ["confirm-baseline", "match-check", "grant-amendment", "close-deferred"] },
             "apart_or_better": { "$ref": "#/$defs/count" },
             "of": { "$ref": "#/$defs/count" },
             "independence_verified": {

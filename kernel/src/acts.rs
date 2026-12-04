@@ -170,7 +170,7 @@ fn covered<'a>(r: &'a Value, p: &Value) -> Vec<&'a str> {
 /// granted, so that it binds what was judged.
 const BOUND: &[&str] = &["ticket", "kind", "target", "result", "lineage"];
 /// The fields an act record has at the top level.
-const FIELDS: [&str; 15] = [
+const FIELDS: [&str; 16] = [
     "ticket",
     "kind",
     "target",
@@ -184,6 +184,7 @@ const FIELDS: [&str; 15] = [
     "known_bad",
     "attempt",
     "transcript",
+    "observed_at",
     "attestation",
     "amendment",
 ];
@@ -219,6 +220,9 @@ pub(super) fn malformed(r: &Value) -> bool {
         })
         || wrong("fresh_context", &|v| matches!(v, Value::Bool(_)))
         || wrong("transcript", &string)
+        || wrong("observed_at", &|value| {
+            r.text("kind") == Some("close-deferred") && super::status::whole_second(value).is_some()
+        })
         || wrong("known_bad", &|b| {
             object(b)
                 && ["wrong", "right", "supplied_by"].iter().all(|k| has(b, k))

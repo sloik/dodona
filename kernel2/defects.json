@@ -2007,7 +2007,7 @@
       "name": "status step 1: a policy with a field more is accepted",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => key !== 'varying' && key !== 'max_deferred_days').sort().join(',') !== POLICY_FIELDS.join(',')) {",
+      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
       "replace": "if (!isObject(policy) || !POLICY_FIELDS.every((field) => Object.hasOwn(policy, field))) {"
     },
     {
@@ -2302,8 +2302,8 @@
       "name": "status step 7: runs that must agree are not a doubt",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (unread || report.project.varying_unresolved === true)",
-      "replace": "if (unread)"
+      "find": "if (unread || report.project.varying_unresolved === true || report.project.deferred_unresolved === true)",
+      "replace": "if (unread || report.project.deferred_unresolved === true)"
     },
     {
       "name": "status step 7: intents in a cycle are accepted",
@@ -3057,8 +3057,8 @@
       "witness": "run_kit: status/a_current_deferred_schedule_stays_open_after_ordinary_evidence",
       "model_case": null,
       "file": "status.js",
-      "find": "      if (scheduled(criterion)) return 'unknown';",
-      "replace": "      if (scheduled(criterion) && obligation === '') return 'unknown';"
+      "find": "    const states = liveSchedule ? [observed ? 'passed' : 'unknown'] : criterion.checked_by.map((obligation) => {",
+      "replace": "    const states = liveSchedule ? (observed ? ['passed'] : criterion.checked_by.map((obligation) => statusOf(obligations, obligation))) : criterion.checked_by.map((obligation) => {"
     },
     {
       "name": "status: a deferred deadline is overdue at equality",
@@ -3107,6 +3107,54 @@
       "find": "    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };",
       "replace": "    if (guarded && read.torn) return { refused: 'changed' };",
       "witness": "run_ledger_cases: a conditional append against a stale head preserves the ledger bytes"
+    },
+    {
+      "name": "status: a deferred observation ignores its exact target",
+      "witness": "run_kit: status/deferred_observation_binds_the_selected_delivery",
+      "model_case": null,
+      "file": "status.js",
+      "find": "|| body.target !== identityOf({ ...subject, observed_at: at })",
+      "replace": "|| !identityOf({ ...subject, observed_at: at })"
+    },
+    {
+      "name": "status: a deferred observation disregards its due date",
+      "witness": "run_kit: status/only_observations_in_the_delivered_window_close",
+      "model_case": null,
+      "file": "status.js",
+      "find": "at < schedule.delivered_at || at > schedule.due_at || at > state.as_of",
+      "replace": "at < schedule.delivered_at || at > state.as_of"
+    },
+    {
+      "name": "status: a closed deferred gate ignores its separation floor",
+      "witness": "run_kit: status/a_worker_observation_leaves_the_gate_overdue",
+      "model_case": null,
+      "file": "status.js",
+      "find": "rank(separation) < floor || (source",
+      "replace": "rank(separation) < Math.min(floor, 0) || (source"
+    },
+    {
+      "name": "status: a deferred observation ignores its fact source",
+      "witness": "run_status_cases: a declared observation cannot satisfy a checked source floor",
+      "model_case": null,
+      "file": "status.js",
+      "find": "rank(separation) < floor || (source !== 'declared' && !(source === 'attested' && rank(separation) >= rank('apart')))",
+      "replace": "rank(separation) < floor"
+    },
+    {
+      "name": "status: a deferred observation disregards the report clock",
+      "witness": "run_kit: status/a_future_observation_cannot_close_a_gate_yet",
+      "model_case": null,
+      "file": "status.js",
+      "find": "at < schedule.delivered_at || at > schedule.due_at || at > state.as_of",
+      "replace": "at < schedule.delivered_at || at > schedule.due_at"
+    },
+    {
+      "name": "status: a deferred act before delivery can close",
+      "witness": "run_kit: status/only_observations_in_the_delivered_window_close",
+      "model_case": null,
+      "file": "status.js",
+      "find": "of ledger.slice(index + 1))",
+      "replace": "of ledger.slice(0))"
     }
   ]
 }

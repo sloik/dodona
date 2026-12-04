@@ -7,3 +7,7 @@ The file does not exist until the first confirmation. Results of checks are not 
 ## Recording an owner delivery
 
 Run `python3 tools/confirm.py --intent ID --native-request REQUEST --delivered-at SECOND --as-of SECOND --kernel CMD...` at the owner's terminal. The request is the JSON input for native project status. The command displays the confirmed criteria, the proposed entry and its resulting schedule. Type the intent ID to confirm the displayed delivery. The recording compares the reviewed ledger head under the writer lock. Review and commit the owner ledger after recording.
+
+Native status can judge a dated `close-deferred` act in this owner ledger. The act's target includes the confirmed baseline, criterion, selected delivery and observation time. The kernel applies the current separation and fact-source policy. A declared observation is reported as asserted assurance.
+
+For a declared observation, run `python3 tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...`. The JSON declaration names `criterion`, `observed_at`, `actor` and `worker`. Both people have an `id` and a `session`. The command previews whether the kernel will accept this observation and asks the owner to type the intent and criterion before writing the act. A policy that requires checked evidence stays open on this declaration.
