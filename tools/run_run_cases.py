@@ -205,7 +205,7 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
                     transcript = json.loads((root / transcript_rel).read_text(encoding="utf-8"))
                 except (FileNotFoundError, IsADirectoryError, ValueError):
                     transcript = "unreadable"
-            after = again = None
+            after = again = settled = None
             recovery = {}
             retry = case["expect"].get("retry")
             restart = case["expect"].get("restart_unsupported")
@@ -230,6 +230,9 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
                     recovery["recovered_evidence"] = evidence_appended(before_retry, ledger_entries(root, ledger_rel))
                     recovery["after_retry"] = rsc.answer(status, status_input, f"{role}'s recovered status", timeout=TIMEOUT)
             sent_again = batches(aux)[len(sent):]
+            if again is not None and case["expect"].get("retry_project_status") == "passed":
+                settled = rsc.answer(command, same_input, f"{role}'s completed sample run", timeout=TIMEOUT)
+            sent_settled = batches(aux)[len(sent) + len(sent_again):]
             if restart is not None and again is not None:
                 after_restart = ledger_entries(root, ledger_rel)
                 starts_after_restart = check_starts(aux)
@@ -246,6 +249,8 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
             result = {
                 "first": first, "sent": sent, "after": after, "again": again,
                 "sent_again": sent_again, "recorded": recovery.get("recorded_before_retry", recorded(root, ledger_rel)),
+                "settled": settled, "sent_settled": sent_settled,
+                "sample_entries": ledger_entries(root, ledger_rel) if "sample_slots" in case["expect"] else [],
                 "asked": rsc.requests(aux), **recovery,
                 "transcript": transcript, "provider_records": records_first, "changed_files": changed_files,
                 "first_recorded": first_recorded, "written_kinds": written_kinds,
@@ -285,13 +290,23 @@ def run_key_problems(got: dict, *, allow_retries: bool = False) -> list[str]:
         body = m.get("body") if isinstance(m, dict) else None
         if m.get("type") == "request" and m.get("capability") == "obligation.check" and isinstance(body, dict) and body.get("op") == "start":
             starts[body["obligation"]["name"]] = canonical.identity({"obligation": body["obligation"], "inputs": body["inputs"]})
+    reports = got["first"].get("report", {}).get("intents", {})
+    targets = {sample["target"]: name for intent in reports.values() for links in intent.get("varying_samples", {}).values()
+               for name, sample in links.items() if sample["target"] is not None}
     numbers: dict = {}
     observed = set()
     for batch in got["sent"]:
+        assignments = {targets[booking["target"]]: canonical.identity(booking) for booking in batch.get("observed_assignments", [])
+                       if booking["target"] in targets}
         for item in batch.get("runs", []):
             run = item.get("run", {})
-            owner = [n for n, check in starts.items()
-                     if item.get("run_key") == canonical.identity({"check": check, "run": item.get("number"), "description": canonical.identity(run)})]
+            owner = []
+            for name, check in starts.items():
+                key = canonical.identity({"check": check, "run": item.get("number"), "description": canonical.identity(run)})
+                if name in assignments:
+                    key = canonical.identity({"assignment": assignments[name], "run_key": key})
+                if item.get("run_key") == key:
+                    owner.append(name)
             if len(owner) != 1:
                 return [f"a run sent to the executor carries a run key no check gives it (run {item.get('number')})"]
             key = item["run_key"]
@@ -437,6 +452,44 @@ def unsupported_restart_problems(expect: dict, got: dict) -> list[str]:
 
 
 
+def sample_problems(got: dict, expect: dict) -> list[str]:
+    """The executor observes bookings before it answers, and retained results name the submitted receipts."""
+    first, again = got["sent"], got["sent_again"]
+    if len(first) != 1 or len(again) != 1:
+        return ["a two-attempt sample needs one executor batch on each invocation"]
+    bookings = [batch.get("observed_assignments", []) for batch in (first[0], again[0])]
+    entries = got["sample_entries"] or []
+    assignments = [e["body"] for e in entries if e["kind"] == "sample-assignment"]
+    slots = expect["sample_slots"]
+    retained = list(dict.fromkeys(slots))
+    if [a["slot"] for a in assignments] != retained or bookings != [[assignments[0]], assignments]:
+        return ["the executor did not see the expected durable assignment before each execution"]
+    if expect.get("retry_project_status") == "passed":
+        settled = got["settled"] or {}
+        if got["sent_settled"] or settled.get("project_status") != "passed" or settled.get("counts", {}).get("checked") != 0:
+            return ["a completed sample was run again"]
+    first_keys = {item["run_key"] for item in first[0]["runs"]}
+    again_keys = {item["run_key"] for item in again[0]["runs"]}
+    if expect["sample_slots"][0] != expect["sample_slots"][1] and first_keys & again_keys:
+        return ["two different sample slots reused the same executor key"]
+    if expect["sample_slots"][0] == expect["sample_slots"][1] and not first_keys & again_keys:
+        return ["retry of the same sample slot changed its executor key"]
+    expected_results = expect.get("sample_results", 2)
+    if sum(e["kind"] == "sample-result" for e in entries) != expected_results:
+        return ["the ledger does not retain exactly the expected terminal sample results"]
+    for index, entry in enumerate(entries):
+        if entry["kind"] != "sample-result":
+            continue
+        result = entry["body"]
+        ordinary = entries[index - 1]
+        if ordinary["kind"] != "evidence" or not ordinary["body"]["runs"]:
+            return ["a sample result has no adjacent verified evidence"]
+        body = ordinary["body"]
+        if result["receipt"] != canonical.identity({"assignment": result["assignment"], "runs": body["runs"]}):
+            return ["a sample result differs from the accepted execution receipts"]
+    return []
+
+
 def observations(case: dict, got: dict) -> list[str]:
     """Check what both the candidate and the reference must actually do."""
     expect, first, problems = case["expect"], got["first"], []
@@ -479,7 +532,11 @@ def observations(case: dict, got: dict) -> list[str]:
             problems.append(f"the report differs from what the status command reports straight after, in {differ}")
     again = got["again"]
     # The next invocation reuses verdicts and skips any newly recorded terminal reason.
-    left = counts["checked"] - counts["passed"] - counts["failed"] - int("restart_unsupported" in expect)
+    left = expect.get("retry_checked", counts["checked"] - counts["passed"] - counts["failed"] - int("restart_unsupported" in expect))
+    if "retry_project_status" in expect and isinstance(again, dict) and again.get("project_status") != expect["retry_project_status"]:
+        problems.append(f"second run: expected project_status {expect['retry_project_status']}, got {again.get('project_status')}")
+    if "sample_slots" in expect:
+        problems += sample_problems(got, expect)
     again_counts = again.get("counts") if isinstance(again, dict) else None
     checked = again_counts.get("checked") if isinstance(again_counts, dict) else None
     if type(checked) is not int or checked != left or (left == 0 and got["sent_again"]):
@@ -602,7 +659,7 @@ def project_cases(spec: dict, *, receipts_only: bool = False) -> list[dict]:
     names = [case["name"] for case in candidates]
     if any(not isinstance(name, str) or not name for name in names) or len(set(names)) != len(names):
         raise ValueError("cases must have distinct nonempty names")
-    selected = {"run_receipts", "automatic_retry_inputs", "written_kinds"}
+    selected = {"run_receipts", "automatic_retry_inputs", "written_kinds", "sample_slots"}
     return [case for case in candidates if not receipts_only or selected & case["expect"].keys()]
 
 

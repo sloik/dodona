@@ -2979,6 +2979,46 @@
       "find": "&& body.target === target",
       "replace": "",
       "witness": "run_kit: status/sample_assignments_are_current_and_after_owner_confirmation"
+    },
+    {
+      "name": "run: a sample starts before its booking is recorded",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "  await appendRunEntries(asked, bookings, options);",
+      "replace": "",
+      "witness": "run_run_cases: run records a distinct slot on each invocation until its sample is complete"
+    },
+    {
+      "name": "run: ordinary evidence prevents a missing sample",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (samples.has(name) && own(entry, 'reason') !== 'unsupported')",
+      "replace": "if (false)",
+      "witness": "run_run_cases: run records a distinct slot on each invocation until its sample is complete"
+    },
+    {
+      "name": "run: a sample is submitted without its assignment key",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "const assignment = plan.assignments?.get(record.planned.name);",
+      "replace": "const assignment = undefined;",
+      "witness": "run_run_cases: run records a distinct slot on each invocation until its sample is complete"
+    },
+    {
+      "name": "run: a terminal sample result is not retained",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (assignment && end.runs.length > 0) {",
+      "replace": "if (false) {",
+      "witness": "run_run_cases: run records a distinct slot on each invocation until its sample is complete"
+    },
+    {
+      "name": "run: retry appends a duplicate booking",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "if (retained.has(key)) continue;",
+      "replace": "if (false && retained.has(key)) continue;",
+      "witness": "run_run_cases: run resumes the same slot after an unavailable sample"
     }
   ]
 }
