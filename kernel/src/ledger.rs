@@ -183,6 +183,14 @@ fn append_read(v: &Value, body_depth: usize) -> Result<Value, String> {
     if depth > crate::wire::MAX_DEPTH {
         return Ok(refused("bad-request"));
     }
+    let expected = match v.opt("if_previous") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(identity)) if identity.strip_prefix("sha256:").is_some_and(|digest| {
+            digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        }) => Some(Some(identity.as_str())),
+        _ => return Ok(refused("bad-request")),
+    };
     let Some(_lock) = lock(path, wait)? else {
         return Ok(refused("locked"));
     };
@@ -193,6 +201,9 @@ fn append_read(v: &Value, body_depth: usize) -> Result<Value, String> {
         return Ok(refused("corrupt"));
     };
     let previous = contents.entries.last().map(canonical::identity);
+    if expected.is_some_and(|want| contents.torn || want != previous.as_deref()) {
+        return Ok(refused("changed"));
+    }
     let entry = json::object(vec![
         (
             "previous",

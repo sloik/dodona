@@ -72,6 +72,11 @@ function append(request) {
   if (typeof request.kind !== 'string' || request.kind === '' || request.body === undefined || typeof request.ledger !== 'string') {
     return { refused: 'bad-request' };
   }
+  const guarded = Object.hasOwn(request, 'if_previous');
+  if (guarded && request.if_previous !== null
+    && (typeof request.if_previous !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(request.if_previous))) {
+    return { refused: 'bad-request' };
+  }
   // No entry nested deeper than a reader reads (protocol/ledger.md): it is never written.
   if (ledger.tooDeep({ previous: null, kind: request.kind, body: request.body })) return { refused: 'bad-request' };
   try {
@@ -87,6 +92,7 @@ function append(request) {
   try {
     const read = ledger.readLedger(readBytes(path));
     if (read.refused) return { refused: 'corrupt' };
+    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };
     const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });
     if (read.torn) syncedWrite(path, 'r+', null, read.keep);
     syncedWrite(path, 'a', entry.line);

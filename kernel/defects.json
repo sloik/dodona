@@ -2789,6 +2789,22 @@
       "file": "src/status.rs",
       "find": ".is_some_and(|(days, maximum)| days > maximum)",
       "replace": ".is_some_and(|(days, maximum)| days < maximum)"
+    },
+    {
+      "name": "status: a deferred schedule loses the first owner delivery binding",
+      "witness": "status/owner_record_binding_uses_the_first_delivery_even_before_its_time",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "(\"delivery\", selected.map_or(Value::Null, |(record, _)| json::string(&canonical::identity(record))))",
+      "replace": "(\"delivery\", selected.map_or(Value::Null, |(_, at)| Value::Number(at)))"
+    },
+    {
+      "name": "ledger: a conditional append ignores the reviewed head",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "    if expected.is_some_and(|want| contents.torn || want != previous.as_deref()) {\n        return Ok(refused(\"changed\"));\n    }",
+      "replace": "    if expected.is_some_and(|_| contents.torn) {\n        return Ok(refused(\"changed\"));\n    }",
+      "witness": "ledger: a conditional append against a stale head preserves the ledger bytes"
     }
   ]
 }

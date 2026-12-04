@@ -56,8 +56,8 @@ pub(crate) fn whole_second(value: &Value) -> Option<i64> {
     }
 }
 
-fn first_delivery(ledger: &Ledger, authority: Option<(usize, &(String, Value))>,
-                  intent: &str, baseline: &str) -> Option<i64> {
+fn first_delivery<'a>(ledger: &'a Ledger, authority: Option<(usize, &(String, Value))>,
+                      intent: &str, baseline: &str) -> Option<(&'a Value, i64)> {
     let (at, (_, confirmation)) = authority?;
     let confirmation = canonical::identity(confirmation);
     ledger[at + 1..].iter().find_map(|(kind, record)| {
@@ -67,7 +67,7 @@ fn first_delivery(ledger: &Ledger, authority: Option<(usize, &(String, Value))>,
         {
             return None;
         }
-        record.opt("delivered_at").and_then(whole_second)
+        Some((record, record.opt("delivered_at").and_then(whole_second)?))
     })
 }
 
@@ -721,14 +721,24 @@ pub fn run(v: &Value) -> Vec<Value> {
                     && confirmation_grade(body, name, i, &base, policy).is_some_and(|grade| grade >= floor)
             });
             let confirmation = confirmation();
-            let delivered = first_delivery(&ledger, confirmation, name, &base)
+            let selected = first_delivery(&ledger, confirmation, name, &base);
+            let delivered = selected.map(|(_, at)| at)
                 .filter(|delivered| as_of.is_none_or(|now| *delivered <= now));
             for (cn, c) in i.get("criteria").object() {
                 let scheduled = text(c, "gate") == Some("deferred")
                     && SCHEDULE_FIELDS.iter().any(|key| c.opt(key).is_some());
                 deferred_unresolved |= scheduled;
                 if scheduled && !effects.gates.contains_key(cn.as_str()) {
-                    let (state, details) = deferred_schedule(c, delivered, as_of, maximum);
+                    let (state, mut details) = deferred_schedule(c, delivered, as_of, maximum);
+                    if let (Some((_, (_, confirmed))), Value::Object(fields)) = (confirmation, &mut details) {
+                        let binding = json::object(vec![
+                            ("confirmation", json::string(&canonical::identity(confirmed))),
+                            ("criterion_identity", json::string(&canonical::identity(&criterion_view(c, None)))),
+                            ("delivery", selected.map_or(Value::Null, |(record, _)| json::string(&canonical::identity(record)))),
+                            ("grant", Value::Null),
+                        ]);
+                        fields.push(("binding".into(), binding));
+                    }
                     overdue |= state == "overdue";
                     schedules.push((cn.clone(), details));
                 }
