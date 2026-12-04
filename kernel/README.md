@@ -138,3 +138,5 @@ Intent status puts self-graded amendment grants first and preserves ledger order
 The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger. The reconfirmation scenarios preserve exact grants in history while judging the current baseline.
 
 Native status applies an exact owner-granted gate delta to a confirmed baseline in ledger order. The kit checks grant order, atomicity, refusals, authority and the effect on assurance.
+
+The varying-criterion mutation names the direct kernel scenario that rejects reusing an ordinary pass. The native status fixture also exercises this rule.

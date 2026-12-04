@@ -3294,10 +3294,15 @@ def gap_varying_criterion_cannot_reuse_an_ordinary_pass() -> None:
     expect = case.get("expect", {})
     if expect.get("status") != {"obligations": {"o1": "passed"}, "intents": {"i1": "open"}, "project": "unknown"}:
         problems.append("native varying conformance must keep the intent open despite an ordinary pass")
-    for directory, prefix in (("kernel", "status-judge"), ("kernel2", "run_status_cases")):
+    scenario = "status/a_varying_gate_does_not_count_an_ordinary_pass"
+    path = ROOT / "conformance" / "kernel" / f"{scenario}.json"
+    if not path.is_file():
+        problems.append("varying conformance needs its ordinary-pass scenario")
+    for directory, witness in (("kernel", scenario), ("kernel2", f"run_kit: {scenario}")):
         plants = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
-        if not any(plant.get("witness") == f"{prefix}: {name}" for plant in plants):
-            problems.append(f"{directory} has no planted defect for a pending varying criterion")
+        if not any(plant["name"] == "status: an ordinary pass fulfils a criterion with planned samples"
+                   and plant.get("witness") == witness for plant in plants):
+            problems.append(f"{directory} must name the first judge of the pending varying criterion")
 
 
 

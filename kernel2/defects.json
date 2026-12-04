@@ -2935,7 +2935,7 @@
     {
       "name": "status: an ordinary pass fulfils a criterion with planned samples",
       "model_case": "(varying declaration)",
-      "witness": "run_status_cases: runs that must agree keep the project from passing",
+      "witness": "run_kit: status/a_varying_gate_does_not_count_an_ordinary_pass",
       "file": "status.js",
       "find": "return Object.hasOwn(criterion, 'varying') && (!isObject(criterion.varying) || Object.hasOwn(criterion.varying, obligation));",
       "replace": "return false;"
