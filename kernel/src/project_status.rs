@@ -212,6 +212,7 @@ struct Input {
     min_hard_gates: i64,
     varying_policy: Option<Value>,
     max_deferred_days: Option<i64>,
+    deferred_observation_source: Option<Value>,
     floors: Value,
     not_applied: Vec<String>,
 }
@@ -243,13 +244,18 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     let expected = ["required", "min_hard_gates", "floors", "not_applied"];
     let sampling = p.opt("varying");
     let maximum = p.opt("max_deferred_days");
-    if fields.len() != expected.len() + usize::from(sampling.is_some()) + usize::from(maximum.is_some()) || !expected.iter().all(|k| p.opt(k).is_some()) {
+    let source = p.opt("deferred_observation_source");
+    let optional = [sampling, maximum, source].into_iter().flatten().count();
+    if fields.len() != expected.len() + optional || !expected.iter().all(|k| p.opt(k).is_some()) {
         return Some(
             "the policy must hold exactly required, min_hard_gates, floors and not_applied",
         );
     }
     if maximum.is_some_and(|value| !status::whole_second(value).is_some_and(|days| days > 0)) {
         return Some("policy.max_deferred_days is not a positive whole number");
+    }
+    if source.is_some_and(|value| !matches!(value, Value::String(name) if matches!(name.as_str(), "declared" | "attested" | "checked"))) {
+        return Some("policy.deferred_observation_source is not declared, attested or checked");
     }
     if sampling.is_some_and(|value| varying::policy(value).is_none()) {
         return Some("policy.varying has invalid sampling floors");
@@ -421,6 +427,7 @@ fn read_input(input: &[u8]) -> Step<Input> {
         min_hard_gates: policy.get("min_hard_gates").number(),
         varying_policy: policy.opt("varying").cloned(),
         max_deferred_days: policy.opt("max_deferred_days").and_then(status::whole_second),
+        deferred_observation_source: policy.opt("deferred_observation_source").cloned(),
         floors: policy.get("floors").clone(),
         not_applied: strings(policy.opt("not_applied")).unwrap_or_default(),
     })
@@ -1626,9 +1633,9 @@ fn intents(
     }
     let criteria = |i: &Value| i.get("criteria").array().to_vec();
     let unread = answers.iter().flat_map(criteria).any(|c| {
-        c.opt("condition").is_some()
-            || c.opt("limit_days").is_some()
-            || c.opt("not_applicable").is_some()
+        c.opt("not_applicable").is_some()
+            || (c.text("gate") != Some("deferred")
+                && (c.opt("condition").is_some() || c.opt("limit_days").is_some()))
     });
     // Over the intents of every binding, each rule over every intent before the next.
     for i in &answers {
@@ -2145,6 +2152,8 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
     ];
     policy_fields.extend(input.varying_policy.iter().cloned().map(|value| ("varying", value)));
     policy_fields.extend(input.max_deferred_days.map(|days| ("max_deferred_days", Value::Number(days))));
+    policy_fields.extend(input.deferred_observation_source.iter().cloned()
+        .map(|value| ("deferred_observation_source", value)));
     let policy = json::object(policy_fields);
     // Step 10.
     let steps = steps_of(&read.entries);
@@ -2279,7 +2288,8 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
             "obligations the provider could not make into checks",
         ),
         (
-            intents.unread || matches!(report.get("project").opt("varying_unresolved"), Some(Value::Bool(true))),
+            intents.unread || matches!(report.get("project").opt("varying_unresolved"), Some(Value::Bool(true)))
+                || matches!(report.get("project").opt("deferred_unresolved"), Some(Value::Bool(true))),
             "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable",
         ),
         (

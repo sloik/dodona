@@ -35,6 +35,33 @@ function firstDelivery(ledger, confirmation, intent, baseline) {
   return entry?.body ?? null;
 }
 
+function closeDeferred(ledger, index, state, scope, schedule) {
+  const subject = {
+    intent: scope.id, baseline: scope.baseline, criterion: scope.name,
+    criterion_identity: schedule.binding.criterion_identity, delivery: schedule.binding.delivery,
+    grant: schedule.binding.grant,
+  };
+  const floor = rank(state.policy.floors?.['close-deferred'] ?? 'helper');
+  const source = Object.hasOwn(state.policy, 'deferred_observation_source') ? state.policy.deferred_observation_source : 'declared';
+  let accepted = null;
+  for (const { kind, body } of ledger.slice(index + 1)) {
+    if (kind !== 'act' || !isObject(body) || body.kind !== 'close-deferred' || body.result !== 'agreed'
+      || body.lineage?.intent !== scope.id || body.lineage.kind !== 'close-deferred'
+      || isMalformed(body) || typeof body.actor?.id !== 'string' || body.actor.id === ''
+      || typeof body.worker?.id !== 'string' || body.worker.id !== scope.intent.worker) continue;
+    const at = body.observed_at;
+    if (!wholeSecond(at) || at < schedule.delivered_at || at > schedule.due_at || at > state.as_of
+      || body.target !== identityOf({ ...subject, observed_at: at })) continue;
+    const separation = levelFor(body, scope.intent, state.policy);
+    if (rank(separation) < floor || (source !== 'declared' && !(source === 'attested' && rank(separation) >= rank('apart')))) continue;
+    if (accepted === null || rank(separation) > rank(accepted.separation)
+      || (separation === accepted.separation && at < accepted.observed_at)) {
+      accepted = { observed_at: at, separation, observer: body.actor.id, observation: identityOf(body) };
+    }
+  }
+  return accepted;
+}
+
 function deferredSchedule(criterion, delivered, asOf, maximum) {
   const valid = typeof criterion.condition === 'string' && wholeSecond(criterion.limit_days) && criterion.limit_days > 0;
   let due = null;
@@ -295,13 +322,18 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   // Checks of this intent's criteria. Descendant totals are folded separately.
   const varyingSamples = {};
   const scheduledReports = {};
+  const observations = [];
+  let deferredUnresolved = false;
   const selected = firstDelivery(ledger, confirmation, id, baseline);
+  const deliveryIndex = ledger.findIndex((entry) => entry.body === selected);
   const first = selected?.delivered_at ?? null;
   const delivered = first !== null && state.as_of !== null && first > state.as_of ? null : first;
   let varyingUnresolved = false;
   const trusted = [state.self.writer, ...(policy.trusted_writers || [])];
   const all = Object.entries(intent.criteria).map(([name, criterion]) => {
-    if (scheduled(criterion) && !effects.gates.has(name)) {
+    const liveSchedule = scheduled(criterion) && !effects.gates.has(name);
+    let observed = false;
+    if (liveSchedule) {
       const details = deferredSchedule(criterion, delivered, state.as_of, policy.max_deferred_days);
       if (confirmation !== undefined) {
         details.binding = {
@@ -310,9 +342,18 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
           delivery: selected === null ? null : identityOf(selected),
           grant: null,
         };
+        if (deliveryIndex >= 0 && delivered !== null && details.due_at !== null && state.as_of !== null) {
+          const observation = closeDeferred(ledger, deliveryIndex, state, { id, intent, baseline, name }, details);
+          if (observation !== null) {
+            Object.assign(details, observation, { state: 'observed' });
+            observations.push(observation.separation);
+            observed = true;
+          }
+        }
       }
       put(scheduledReports, name, details);
     }
+    deferredUnresolved ||= scheduled(criterion) && !observed;
     const samples = {};
     if (Object.hasOwn(criterion, 'varying')) {
       const confirmedAt = ledger.findIndex((entry) => entry.kind === 'act' && entry.body === confirmation);
@@ -337,7 +378,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       if (reported.length > 0) put(varyingSamples, name, samples);
       varyingUnresolved ||= reported.length === 0 || reported.some((sample) => sample.verdict === 'pending');
     }
-    const states = criterion.checked_by.map((obligation) => {
+    const states = liveSchedule ? [observed ? 'passed' : 'unknown'] : criterion.checked_by.map((obligation) => {
       if (scheduled(criterion)) return 'unknown';
       if (needsSample(criterion, obligation)) {
         const { verdict } = samples[obligation];
@@ -359,7 +400,8 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       if (needsSample(criterion, obligation)) return varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'sampled' : 'none';
       return Object.hasOwn(levels, obligation) ? levels[obligation] : 'none';
     });
-    const level = own.length === 0 ? 'none' : weakestOf(own);
+    const level = Object.hasOwn(scheduledReports, name) && scheduledReports[name].state === 'observed' ? 'asserted'
+      : (own.length === 0 ? 'none' : weakestOf(own));
     return { name, level: effects.gates.has(name) ? weakestOf([level, 'asserted']) : level };
   });
   const shownLevel = criterionLevels.length === 0 ? 'none' : weakestOf(criterionLevels.map((item) => item.level));
@@ -402,18 +444,23 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     }
   }
   const confirmLevel = highest(confirmLevels);
-  const everyLevel = [confirmLevel, ...matchLevels, ...effects.applied.values()];
+  const grantsAndObservations = [
+    ...Array.from(effects.applied.values(), (level) => ({ kind: 'grant-amendment', level })),
+    ...observations.map((level) => ({ kind: 'close-deferred', level })),
+  ];
+  const everyLevel = [confirmLevel, ...matchLevels, ...grantsAndObservations.map(({ level }) => level)];
   const weakest = everyLevel.reduce((a, b) => (rank(b) < rank(a) ? b : a));
   const separation = {
     weakest,
-    act: confirmLevel === weakest ? CONFIRM : (matchLevels.includes(weakest) ? MATCH : 'grant-amendment'),
+    act: confirmLevel === weakest ? CONFIRM : (matchLevels.includes(weakest) ? MATCH
+      : grantsAndObservations.find(({ level }) => level === weakest).kind),
     apart_or_better: everyLevel.filter((level) => rank(level) >= rank('apart')).length,
     of: everyLevel.length,
     independence_verified: rank(weakest) >= rank('apart'),
   };
   const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);
   const failed = all.some((c) => c.gate === 'hard' && c.states.some((s) => s === 'failed' || s === 'conflict'));
-  return { baseline, gates, score, shown, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports,
+  return { baseline, gates, score, shown, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredUnresolved,
     overdue: Object.values(scheduledReports).some((item) => item.state === 'overdue'), unguarded: false, complete: false };
 }
 
@@ -520,7 +567,7 @@ function report(state, ledger) {
   const rejected = checked.filter((record) => record.rejected).length;
   const project = { status: projectStatus(state.policy, reports) };
   if (Object.values(state.intents).some((intent) => Object.values(intent.criteria).some(scheduled))) {
-    project.deferred_unresolved = true;
+    project.deferred_unresolved = Object.values(reports).some((item) => item.deferredUnresolved);
   }
   if (Object.values(state.intents).some((intent) => Object.values(intent.criteria).some((criterion) => Object.hasOwn(criterion, 'varying')))) {
     project.varying_unresolved = Object.values(reports).some((item) => item.varyingUnresolved);

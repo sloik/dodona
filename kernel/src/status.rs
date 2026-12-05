@@ -57,17 +57,17 @@ pub(crate) fn whole_second(value: &Value) -> Option<i64> {
 }
 
 fn first_delivery<'a>(ledger: &'a Ledger, authority: Option<(usize, &(String, Value))>,
-                      intent: &str, baseline: &str) -> Option<(&'a Value, i64)> {
+                      intent: &str, baseline: &str) -> Option<(usize, &'a Value, i64)> {
     let (at, (_, confirmation)) = authority?;
     let confirmation = canonical::identity(confirmation);
-    ledger[at + 1..].iter().find_map(|(kind, record)| {
+    ledger.iter().enumerate().skip(at + 1).find_map(|(index, (kind, record))| {
         if kind != "delivery" || !matches!(record, Value::Object(fields) if fields.len() == 4)
             || record.text("intent") != Some(intent) || record.text("baseline") != Some(baseline)
             || record.text("confirmation") != Some(confirmation.as_str())
         {
             return None;
         }
-        Some((record, record.opt("delivered_at").and_then(whole_second)?))
+        Some((index, record, record.opt("delivered_at").and_then(whole_second)?))
     })
 }
 
@@ -96,6 +96,63 @@ fn deferred_schedule(criterion: &Value, delivered: Option<i64>, as_of: Option<i6
         ("delivered_at", delivered.map_or(Value::Null, Value::Number)),
         ("due_at", due.map_or(Value::Null, Value::Number)),
     ]))
+}
+
+struct ObservationScope<'a> {
+    intent: &'a Value,
+    name: &'a str,
+    baseline: &'a str,
+    criterion: &'a str,
+    binding: &'a Value,
+}
+
+fn close_deferred<'a>(
+    ledger: &'a Ledger,
+    policy: &Value,
+    scope: ObservationScope,
+    delivered: (usize, i64),
+    deadline: i64,
+    now: i64,
+) -> Option<(i64, usize, &'a Value)> {
+    let (index, delivered_at) = delivered;
+    let required = floor(policy, "close-deferred");
+    let source_applies = |grade| match policy.opt("deferred_observation_source") {
+        None => true,
+        Some(Value::String(source)) if source == "declared" => true,
+        Some(Value::String(source)) if source == "attested" => grade >= 2,
+        _ => false,
+    };
+    agreed(&ledger[index + 1..], "close-deferred")
+        .enumerate()
+        .filter_map(|(order, act)| {
+            let at = act.opt("observed_at").and_then(whole_second)?;
+            if at < delivered_at || at > deadline || at > now
+                || sub(act, "lineage", "intent") != Some(scope.name)
+                || sub(act, "lineage", "kind") != Some("close-deferred")
+                || sub(act, "actor", "id").is_none_or(str::is_empty)
+                || sub(act, "worker", "id").is_none()
+                || sub(act, "worker", "id") != scope.intent.text("worker")
+                || acts::malformed(act)
+            {
+                return None;
+            }
+            let target = canonical::identity(&json::object(vec![
+                ("intent", json::string(scope.name)),
+                ("baseline", json::string(scope.baseline)),
+                ("criterion", json::string(scope.criterion)),
+                ("criterion_identity", scope.binding.get("criterion_identity").clone()),
+                ("delivery", scope.binding.get("delivery").clone()),
+                ("grant", scope.binding.get("grant").clone()),
+                ("observed_at", Value::Number(at)),
+            ]));
+            if act.text("target") != Some(&target) {
+                return None;
+            }
+            let grade = level(act, policy, scope.intent);
+            (grade >= required && source_applies(grade)).then_some((at, grade, act, order))
+        })
+        .max_by_key(|(at, grade, _, order)| (*grade, std::cmp::Reverse((*at, *order))))
+        .map(|(at, grade, act, _)| (at, grade, act))
 }
 
 fn sample_declaration(plan: &Value) -> Option<(i64, i64)> {
@@ -170,10 +227,10 @@ fn unsupported_reason<'a>(body: &'a Value, name: &str, key: Option<&str>, own: &
 fn sub<'a>(r: &'a Value, field: &str, name: &str) -> Option<&'a str> {
     r.opt(field).and_then(|f| text(f, name))
 }
-/// The least separation at which an act of this kind counts: `self` if policy gives none.
+/// The least separation at which an act of this kind counts.
 fn floor(policy: &Value, kind: &str) -> usize {
     match policy.opt("floors").and_then(|f| f.opt(kind)) {
-        None => 0,
+        None => usize::from(kind == "close-deferred"),
         Some(Value::String(s)) => acts::rank(s).expect("a floor is not a separation level"),
         Some(_) => panic!("a floor is not a separation level"),
     }
@@ -695,6 +752,7 @@ pub fn run(v: &Value) -> Vec<Value> {
         }
         let mut details = Vec::new();
         let mut totals = BTreeMap::new();
+        let mut scheduled_known = false;
         let mut deferred_unresolved = false;
         let mut varying_known = false;
         let mut varying_unresolved = false;
@@ -714,6 +772,7 @@ pub fn run(v: &Value) -> Vec<Value> {
             let mut shown = Vec::new();
             let mut varying_samples = Vec::new();
             let mut schedules = Vec::new();
+            let mut observation_levels = Vec::new();
             let mut overdue = false;
             let confirmation = || ledger.iter().enumerate().find(|(_, (kind, body))| {
                 kind == "act" && text(body, "kind") == Some("confirm-baseline")
@@ -722,26 +781,49 @@ pub fn run(v: &Value) -> Vec<Value> {
             });
             let confirmation = confirmation();
             let selected = first_delivery(&ledger, confirmation, name, &base);
-            let delivered = selected.map(|(_, at)| at)
-                .filter(|delivered| as_of.is_none_or(|now| *delivered <= now));
+            let delivery = selected.filter(|(_, _, at)| as_of.is_none_or(|now| *at <= now));
             for (cn, c) in i.get("criteria").object() {
                 let scheduled = text(c, "gate") == Some("deferred")
                     && SCHEDULE_FIELDS.iter().any(|key| c.opt(key).is_some());
-                deferred_unresolved |= scheduled;
-                if scheduled && !effects.gates.contains_key(cn.as_str()) {
-                    let (state, mut details) = deferred_schedule(c, delivered, as_of, maximum);
-                    if let (Some((_, (_, confirmed))), Value::Object(fields)) = (confirmation, &mut details) {
+                let live_schedule = scheduled && !effects.gates.contains_key(cn.as_str());
+                let mut observed = false;
+                scheduled_known |= scheduled;
+                if live_schedule {
+                    let (state, mut details) = deferred_schedule(c, delivery.map(|(_, _, at)| at), as_of, maximum);
+                    if let Some((_, (_, confirmed))) = confirmation {
                         let binding = json::object(vec![
                             ("confirmation", json::string(&canonical::identity(confirmed))),
                             ("criterion_identity", json::string(&canonical::identity(&criterion_view(c, None)))),
-                            ("delivery", selected.map_or(Value::Null, |(record, _)| json::string(&canonical::identity(record)))),
+                            ("delivery", selected.map_or(Value::Null, |(_, record, _)| json::string(&canonical::identity(record)))),
                             ("grant", Value::Null),
                         ]);
-                        fields.push(("binding".into(), binding));
+                        let observation = delivery.zip(as_of).zip(details.opt("due_at").and_then(whole_second))
+                            .and_then(|(((index, _, delivered), now), deadline)| close_deferred(
+                                &ledger, policy, ObservationScope {
+                                    intent: i, name, baseline: &base, criterion: cn, binding: &binding,
+                                }, (index, delivered), deadline, now,
+                            ));
+                        if let Some((at, grade, act)) = observation {
+                            *details.opt_mut("state").expect("schedule has a state") = json::string("observed");
+                            if let Value::Object(fields) = &mut details {
+                                fields.extend([
+                                    ("observed_at".into(), Value::Number(at)),
+                                    ("observer".into(), json::string(sub(act, "actor", "id").expect("named observer"))),
+                                    ("observation".into(), json::string(&canonical::identity(act))),
+                                    ("separation".into(), json::string(acts::LEVELS[grade])),
+                                ]);
+                            }
+                            observed = true;
+                            observation_levels.push(("close-deferred", grade));
+                        }
+                        if let Value::Object(fields) = &mut details {
+                            fields.push(("binding".into(), binding));
+                        }
                     }
-                    overdue |= state == "overdue";
+                    overdue |= !observed && state == "overdue";
                     schedules.push((cn.clone(), details));
                 }
+                deferred_unresolved |= scheduled && !observed;
                 let checked_by = c.get("checked_by").array();
                 for o in checked_by {
                     let best = match_check(&ledger, name, cn, o, i, policy);
@@ -810,10 +892,15 @@ pub fn run(v: &Value) -> Vec<Value> {
                         .copied()
                         .unwrap_or_else(|| intent::gate_as_read(c.opt("gate")))
                         .into(),
-                    checks: checked_by.iter().map(|o| of(o).0.to_owned()).collect(),
+                    checks: if live_schedule {
+                        vec![if observed { "passed" } else { "unknown" }.to_owned()]
+                    } else {
+                        checked_by.iter().map(|o| of(o).0.to_owned()).collect()
+                    },
                 });
                 shown.push((cn.as_str(), {
-                    let shown = criterion_level(checked_by.iter().map(|o| of(o).1));
+                    let shown = if observed { assurance::rank("asserted").unwrap_or(0) }
+                        else { criterion_level(checked_by.iter().map(|o| of(o).1)) };
                     if effects.gates.contains_key(cn.as_str()) {
                         shown.min(1)
                     } else {
@@ -832,6 +919,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                     .values()
                     .map(|grade| ("grant-amendment", *grade)),
             );
+            levels.extend(observation_levels);
             let shown: Vec<_> = shown
                 .iter()
                 .zip(&criteria)
@@ -936,8 +1024,8 @@ pub fn run(v: &Value) -> Vec<Value> {
             })
             .collect();
         let mut project_fields = vec![("status", json::string(project(&required)))];
-        if deferred_unresolved {
-            project_fields.push(("deferred_unresolved", Value::Bool(true)));
+        if scheduled_known {
+            project_fields.push(("deferred_unresolved", Value::Bool(deferred_unresolved)));
         }
         if varying_known {
             project_fields.push(("varying_unresolved", Value::Bool(varying_unresolved)));

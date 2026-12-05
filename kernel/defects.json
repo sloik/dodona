@@ -1808,7 +1808,7 @@
       "name": "status step 1: a policy with a field more is taken",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "    if fields.len() != expected.len() + usize::from(sampling.is_some()) + usize::from(maximum.is_some()) || !expected.iter().all(|k| p.opt(k).is_some()) {\n",
+      "find": "    if fields.len() != expected.len() + optional || !expected.iter().all(|k| p.opt(k).is_some()) {\n",
       "replace": "    if !expected.iter().all(|k| p.opt(k).is_some()) {\n"
     },
     {
@@ -2755,8 +2755,8 @@
       "witness": "status/a_current_deferred_schedule_stays_open_after_ordinary_evidence",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "                    if scheduled {\n                        return (\"unknown\", 0);\n                    }",
-      "replace": "                    if scheduled && o.str().is_empty() {\n                        return (\"unknown\", 0);\n                    }"
+      "find": "                        vec![if observed { \"passed\" } else { \"unknown\" }.to_owned()]",
+      "replace": "                        if observed { vec![\"passed\".to_owned()] } else { checked_by.iter().map(|o| statuses.get(o.str()).map_or(\"unknown\", |status| status.0).to_owned()).collect() }"
     },
     {
       "name": "status: a deferred deadline is overdue at equality",
@@ -2779,8 +2779,8 @@
       "witness": "status/an_open_observation_becomes_overdue",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "ledger[at + 1..].iter().find_map",
-      "replace": "ledger[at + 1..].iter().rev().find_map"
+      "find": "ledger.iter().enumerate().skip(at + 1).find_map",
+      "replace": "ledger.iter().enumerate().skip(at + 1).collect::<Vec<_>>().into_iter().rev().find_map"
     },
     {
       "name": "status: a deferred schedule ignores its policy limit",
@@ -2795,8 +2795,8 @@
       "witness": "status/owner_record_binding_uses_the_first_delivery_even_before_its_time",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "(\"delivery\", selected.map_or(Value::Null, |(record, _)| json::string(&canonical::identity(record))))",
-      "replace": "(\"delivery\", selected.map_or(Value::Null, |(_, at)| Value::Number(at)))"
+      "find": "(\"delivery\", selected.map_or(Value::Null, |(_, record, _)| json::string(&canonical::identity(record))))",
+      "replace": "(\"delivery\", selected.map_or(Value::Null, |(_, _, at)| Value::Number(at)))"
     },
     {
       "name": "ledger: a conditional append ignores the reviewed head",
@@ -2805,6 +2805,54 @@
       "find": "    if expected.is_some_and(|want| contents.torn || want != previous.as_deref()) {\n        return Ok(refused(\"changed\"));\n    }",
       "replace": "    if expected.is_some_and(|_| contents.torn) {\n        return Ok(refused(\"changed\"));\n    }",
       "witness": "ledger-judge: a conditional append against a stale head preserves the ledger bytes"
+    },
+    {
+      "name": "status: a deferred observation ignores its exact target",
+      "witness": "status/deferred_observation_binds_the_selected_delivery",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "if act.text(\"target\") != Some(&target) {",
+      "replace": "if act.text(\"target\").is_none() && target.is_empty() {"
+    },
+    {
+      "name": "status: a deferred observation disregards its due date",
+      "witness": "status/only_observations_in_the_delivered_window_close",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "if at < delivered_at || at > deadline || at > now",
+      "replace": "if at < delivered_at || at > deadline.max(at) || at > now"
+    },
+    {
+      "name": "status: a closed deferred gate ignores its separation floor",
+      "witness": "status/a_worker_observation_leaves_the_gate_overdue",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "grade >= required && source_applies(grade)",
+      "replace": "grade >= required.min(grade) && source_applies(grade)"
+    },
+    {
+      "name": "status: a deferred observation ignores its fact source",
+      "witness": "status-judge: a declared observation cannot satisfy a checked source floor",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "grade >= required && source_applies(grade)",
+      "replace": "grade >= required && (source_applies(grade) || !source_applies(grade))"
+    },
+    {
+      "name": "status: a deferred observation disregards the report clock",
+      "witness": "status/a_future_observation_cannot_close_a_gate_yet",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "if at < delivered_at || at > deadline || at > now",
+      "replace": "if at < delivered_at || at > deadline || at > now.max(at)"
+    },
+    {
+      "name": "status: a deferred act before delivery can close",
+      "witness": "status/only_observations_in_the_delivered_window_close",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "agreed(&ledger[index + 1..], \"close-deferred\")",
+      "replace": "agreed(&ledger[index - index..], \"close-deferred\")"
     }
   ]
 }

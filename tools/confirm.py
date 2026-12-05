@@ -2,6 +2,7 @@
 
     python tools/confirm.py --intent ID [--policy-ref REF] [--ledger FILE] --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --delivered-at SECOND --as-of SECOND --kernel CMD...
+    python tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...
 
 --policy-ref names the protected branch the policy is read from (origin/main
 unless given). --ledger is only for trying the command out: a confirmation
@@ -118,32 +119,99 @@ def preview_delivery(intent_id: str, kernel: list[str], request: dict, delivered
     return record, details
 
 
-def record_delivery_at_terminal(args) -> int:
+def preview_observation(intent_id: str, kernel: list[str], request: dict,
+                        declaration: dict, ticket: str) -> tuple[dict, dict]:
+    view = host.kernel(kernel, "status", request)
+    report = view.get("report", {}).get("intents", {}).get(intent_id, {})
+    criterion = declaration["criterion"]
+    schedule = report.get("deferred_schedule", {}).get(criterion, {})
+    binding = schedule.get("binding")
+    if schedule.get("state") not in ("pending", "overdue") or not binding or binding["delivery"] is None:
+        raise DeliveryRefused("the observation needs an open schedule and a current owner delivery")
+    judged = view["judged"]
+    intent = judged["intents"][intent_id]
+    if declaration["worker"]["id"] != intent.get("worker"):
+        raise DeliveryRefused("the observation names a different worker")
+    at = declaration["observed_at"]
+    target = canonical.identity({"intent": intent_id, "baseline": report["baseline"], "criterion": criterion,
+                                 "criterion_identity": binding["criterion_identity"], "delivery": binding["delivery"],
+                                 "grant": binding["grant"], "observed_at": at})
+    body = {"ticket": ticket, "kind": "close-deferred", "target": target, "result": "agreed", "observed_at": at,
+            "lineage": {"intent": intent_id, "kind": "close-deferred"}, "actor": declaration["actor"],
+            "worker": declaration["worker"]}
+    if "transcript" in declaration:
+        body["transcript"] = declaration["transcript"]
+    record = {"kind": "act", "body": body}
+    candidate = {**judged, "steps": [*judged["steps"], {"do": {"append": record}}]}
+    refreshed = host.kernel(kernel, "scenario", candidate)["results"][-1]
+    result = refreshed["intents"][intent_id]["deferred_schedule"][criterion]
+    if result.get("observation") != canonical.identity(body):
+        raise DeliveryRefused("the kernel would leave the observation out of the selected schedule or policy floor")
+    details = {"owner": intent["owner"], "policy": view["policy_source"],
+               "criteria": {criterion: {"criterion": intent["criteria"][criterion], "resulting_schedule": result}}}
+    return record, details
+
+
+def record_owner_entry_at_terminal(args, label: str, noun: str, preview) -> int:
     request = host.strict_load(args.native_request.read_bytes())
     if not isinstance(request, dict):
         raise DeliveryRefused("the native request must be one JSON object")
     as_of = request.get("as_of") if args.as_of is None else args.as_of
-    if not whole_second(as_of) or not whole_second(args.delivered_at) or args.delivered_at > as_of:
-        raise DeliveryRefused("provide whole UTC seconds with delivered-at no later than as-of")
+    if not whole_second(as_of):
+        raise DeliveryRefused("recording needs an explicit as-of clock in whole UTC seconds")
     request["as_of"] = as_of
     ledger = delivery_ledger(request)
     head = delivery_ledger_head(args.kernel, ledger)
-    record, details = preview_delivery(args.intent, args.kernel, request, args.delivered_at)
+    record, details = preview(request)
     print(json.dumps({"owner_ledger": str(ledger), "scope": details, "pending_entry": record},
                      indent=2, ensure_ascii=True))
-    if input(f"Type {args.intent} to record this delivery, anything else to leave it: ").strip() != args.intent:
+    if input(f"Type {label} to record this {noun}, anything else to leave it: ").strip() != label:
         print("nothing was recorded")
         return 1
     if delivery_ledger(request) != ledger or delivery_ledger_head(args.kernel, ledger) != head:
         raise DeliveryRefused("the owner ledger changed during review")
-    if preview_delivery(args.intent, args.kernel, request, args.delivered_at) != (record, details):
-        raise DeliveryRefused("the approved delivery changed during review")
+    if preview(request) != (record, details):
+        raise DeliveryRefused(f"the approved {noun} changed during review")
     answer = host.kernel(args.kernel, "ledger-append", {"ledger": str(ledger), "wait_ms": 5000,
                                                          "if_previous": head, **record})
     if "appended" not in answer:
-        raise DeliveryRefused(f"the kernel refused to write the delivery: {answer}")
+        raise DeliveryRefused(f"the kernel refused to write the {noun}: {answer}")
     print(f"Recorded {answer['appended']} in {ledger}. Review and commit the owner ledger.")
     return 0
+
+
+def record_delivery_at_terminal(args) -> int:
+    def preview(request):
+        if not whole_second(args.delivered_at) or args.delivered_at > request["as_of"]:
+            raise DeliveryRefused("delivered-at must be a whole UTC second no later than as-of")
+        return preview_delivery(args.intent, args.kernel, request, args.delivered_at)
+
+    return record_owner_entry_at_terminal(args, args.intent, "delivery", preview)
+
+
+def record_observation_at_terminal(args) -> int:
+    declaration = host.strict_load(args.observation.read_bytes())
+    allowed = {"criterion", "observed_at", "actor", "worker", "transcript"}
+    if (not isinstance(declaration, dict) or set(declaration) - allowed
+            or not isinstance(declaration.get("criterion"), str) or not whole_second(declaration.get("observed_at"))):
+        raise DeliveryRefused("an observation needs a criterion and a whole UTC second")
+    for field in ("actor", "worker"):
+        person = declaration.get(field)
+        if (not isinstance(person, dict) or set(person) != {"id", "session"}
+                or not all(isinstance(part, str) and part.strip() for part in person.values())):
+            raise DeliveryRefused(f"the observation must identify the {field} and their session")
+    if "transcript" in declaration:
+        transcript = declaration["transcript"]
+        if (not isinstance(transcript, str) or not transcript.startswith("sha256:") or len(transcript) != 71
+                or any(c not in "0123456789abcdef" for c in transcript[7:])):
+            raise DeliveryRefused("the observation transcript must be a canonical SHA-256 identity")
+    ticket = "observation-" + secrets.token_hex(8)
+    label = f"{args.intent}/{declaration['criterion']}"
+
+    def preview(request):
+        return preview_observation(args.intent, args.kernel, request, declaration, ticket)
+
+    return record_owner_entry_at_terminal(args, label, "observation", preview)
 
 
 def main() -> int:
@@ -154,22 +222,26 @@ def main() -> int:
     ap.add_argument("--policy-ref")
     ap.add_argument("--native-request", type=pathlib.Path)
     ap.add_argument("--as-of", type=int)
-    ap.add_argument("--delivered-at", type=int)
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--delivered-at", type=int)
+    mode.add_argument("--observation", type=pathlib.Path)
     ap.add_argument("--kernel", nargs=argparse.REMAINDER, required=True)
     args = ap.parse_args()
-    if args.delivered_at is not None:
+    if args.delivered_at is not None or args.observation is not None:
         if args.native_request is None or args.policy_ref is not None or args.ledger != OWNER_LEDGER:
-            ap.error("recording delivery uses --native-request for the policy and ledger")
+            ap.error("owner records use --native-request for the policy and ledger")
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             print("refused: an owner record is reviewed at a terminal")
             return 2
         try:
+            if args.observation is not None:
+                return record_observation_at_terminal(args)
             return record_delivery_at_terminal(args)
         except (DeliveryRefused, EOFError, OSError, ValueError, RuntimeError, host.Refused) as err:
             print(f"refused: {err}")
             return 1
     if args.native_request is not None or args.as_of is not None:
-        ap.error("--native-request and --as-of belong to --delivered-at")
+        ap.error("--native-request and --as-of belong to --delivered-at or --observation")
     if args.ledger.absolute().resolve() != args.ledger.absolute():
         print("refused: the owner's ledger must be a file in the repository, not a link to one elsewhere")
         return 2

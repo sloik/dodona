@@ -100,10 +100,12 @@ POLICY_KEYS = {"required", "min_hard_gates", "floors", "not_applied"}
 def policy_problem(policy) -> str | None:
     """Why the policy, in the form the site hands over, cannot be read; or None. The site has read the full policy,
     checked it against policy.schema.json, filled in its defaults, and named every field no status rule applies."""
-    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days"} != POLICY_KEYS:
+    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", "deferred_observation_source"} != POLICY_KEYS:
         return "the policy must be an object holding exactly required, min_hard_gates, floors and not_applied"
     if "max_deferred_days" in policy and (type(policy["max_deferred_days"]) is not int or not 1 <= policy["max_deferred_days"] <= 9_007_199_254_740_991):
         return "policy.max_deferred_days is not a positive whole number"
+    if policy.get("deferred_observation_source", "declared") not in ("declared", "attested", "checked"):
+        return "policy.deferred_observation_source is not declared, attested or checked"
     if "varying" in policy:
         sampling = policy["varying"]
         limits = {"min_runs": 9007199254740991, "min_agree_percent": 100}
@@ -423,7 +425,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
             raise Stop("intent-unreadable", ", ".join(r["path"] for r in rejected))
         answers += items
         authored.extend(amendments)
-    unread_criteria = any("condition" in c or "limit_days" in c or "not_applicable" in c
+    unread_criteria = any("not_applicable" in c or (c["gate"] != "deferred" and ("condition" in c or "limit_days" in c))
                           for it in answers for c in it["criteria"])
     known = {(o["binding"], o["name"]) for o in listed}
     for it in answers:
@@ -556,7 +558,7 @@ def policy_of(policy: dict) -> dict:
     # A floor below 1 is handed over as 1: an intent with no hard gate is never delivered (decision 0018).
     return {"min_hard_gates": max(policy["min_hard_gates"], 1), "required": policy["required"], "trusted_writers": [],
             "floors": dict(policy["floors"]), "attestors": {}, "makes": [],
-            **{key: policy[key] for key in ("varying", "max_deferred_days") if key in policy}}
+            **{key: policy[key] for key in ("varying", "max_deferred_days", "deferred_observation_source") if key in policy}}
 
 
 # Step 11. Coverage.
@@ -615,6 +617,7 @@ def required_tree_has_undefined_child(required: list, intents: dict) -> bool:
 AMENDMENT_DOUBT = "an authored amendment has no native status judgement"
 CRITERIA_DOUBT = "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
 VARYING_UNJUDGED = "varying sample results have no status judgement yet"
+DEFERRED_UNJUDGED = "dated observations have no status judgement yet"
 TORN_LEDGER_DOUBT = "a ledger ends in an entry cut short"
 MISSING_LEDGER_DOUBT = "a ledger the site names does not exist"
 
@@ -662,12 +665,13 @@ def reconcile_report(out: dict, report: dict) -> None:
     judged = out["judged"]
     out["coverage"] = coverage(judged["intents"], judged["policy"]["min_hard_gates"], report)
     doubts = out["project_doubts"]
-    unresolved = report["project"].get("varying_unresolved")
-    if type(unresolved) is bool and VARYING_UNJUDGED in doubts:
-        index = doubts.index(VARYING_UNJUDGED)
-        doubts.pop(index)
-        if unresolved and CRITERIA_DOUBT not in doubts:
-            doubts.insert(index, CRITERIA_DOUBT)
+    for field, marker in (("varying_unresolved", VARYING_UNJUDGED), ("deferred_unresolved", DEFERRED_UNJUDGED)):
+        unresolved = report["project"].get(field)
+        if type(unresolved) is bool and marker in doubts:
+            index = doubts.index(marker)
+            doubts.pop(index)
+            if unresolved and CRITERIA_DOUBT not in doubts:
+                doubts.insert(index, CRITERIA_DOUBT)
     pending = report["project"].get("amendments_pending")
     if type(pending) is int and pending >= 0:
         set_amendment_doubt(out["project_doubts"], pending > 0)
@@ -726,10 +730,15 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
            "ledger": ledger_note, "not_served": not_served, "not_checkable": unchecked,
            "policy_not_applied": asked["policy"]["not_applied"]}
     out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries))
-    if any("varying" in criterion for i in intents.values() for criterion in i["criteria"].values()):
-        reported_doubts = out["project_doubts"]
-        index = reported_doubts.index(AMENDMENT_DOUBT) if AMENDMENT_DOUBT in reported_doubts else len(reported_doubts)
-        reported_doubts.insert(index, VARYING_UNJUDGED)
+    criteria = [criterion for intent in intents.values() for criterion in intent["criteria"].values()]
+    markers = (
+        (VARYING_UNJUDGED, any("varying" in item for item in criteria)),
+        (DEFERRED_UNJUDGED, any(item["gate"] == "deferred" and ("condition" in item or "limit_days" in item)
+                               for item in criteria)),
+    )
+    reported_doubts = out["project_doubts"]
+    index = reported_doubts.index(AMENDMENT_DOUBT) if AMENDMENT_DOUBT in reported_doubts else len(reported_doubts)
+    reported_doubts[index:index] = [marker for marker, present in markers if present]
     if include_ledger_doubts:
         out["project_doubts"].extend(ledger_doubts(ledger_note, absent))
     if definitions is not None:
