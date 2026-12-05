@@ -115,7 +115,7 @@ The collision scenarios resolve shared definitions from a supplied complete inde
 
 Native project status and run report binding-scoped collisions and unresolved touch references when a definition index is configured. [Native project cases](../conformance/README.md).
 
-Status includes the authored condition and limit in the deferred criterion’s baseline. A dated observation stays open after ordinary passing evidence. Its deadline uses the first matching owner delivery and a caller-supplied UTC clock. Once confirmed, the schedule names the confirming act and first delivery by identity. An eligible observation records its exact target, time and separation before the dated gate closes.
+Status includes the authored condition and limit in the deferred criterion’s baseline. A dated observation stays open after ordinary passing evidence. Its deadline uses the first matching owner delivery and a caller-supplied UTC clock. Once confirmed, the schedule names the confirming act and first delivery by identity. An eligible observation records its exact target, time and separation before the dated gate closes. A qualifying owner grant can revise the effective condition or limit. The schedule keeps its first delivery, publishes the effective criterion, and requires a fresh observation recorded after the grant.
 
 The varying scenarios count distinct terminal results and compare agreement with the declared threshold after every slot is filled. [Varying scenarios](../conformance/README.md#varying-scenarios). The live status baseline includes the declared binding and counts. An ordinary verdict leaves the varying link open. The configured minimum run count and exact agreement percentage govern whether the sample can start. Status judges recorded assignment and result entries against the current sample target. The run command writes assignments before dispatch and keeps the accepted result with its execution receipts.
 
@@ -144,3 +144,5 @@ Native status applies an exact owner-granted gate delta to a confirmed baseline 
 The varying-criterion mutation names the direct kernel scenario that rejects reusing an ordinary pass. The native status fixture also exercises this rule.
 
 A ledger append can supply `if_previous` to preserve the reviewed head. The comparison runs under the ledger lock. The ledger judge's stale-head case checks that a refused append preserves the bytes. [Ledger format](../protocol/ledger.md).
+
+The direct amendment scenario rejects a move to a deferred gate when the grant supplies no schedule.

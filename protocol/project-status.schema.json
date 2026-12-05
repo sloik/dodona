@@ -212,6 +212,27 @@
       "properties": {
         "status": { "enum": ["draft", "uncovered", "unguarded", "open", "delivered", "fulfilled", "overdue"] },
         "baseline": { "$ref": "common.schema.json#/$defs/identity" },
+        "amended_criteria": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Effective criterion views derived from the exact retained grants on the current baseline.",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["words", "gate", "checked_by"],
+            "additionalProperties": false,
+            "properties": {
+              "words": { "type": "string" },
+              "gate": { "enum": ["hard", "soft", "deferred"] },
+              "checked_by": { "type": "array", "items": { "type": "string" } },
+              "condition": { "type": "string", "minLength": 1 },
+              "limit_days": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "varying": { "type": "object" }
+            },
+            "dependentRequired": { "condition": ["limit_days"], "limit_days": ["condition"] },
+            "if": { "properties": { "gate": { "enum": ["hard", "soft"] } } },
+            "then": { "not": { "required": ["condition"] } }
+          }
+        },
         "deferred_schedule": {
           "type": "object",
           "minProperties": 1,

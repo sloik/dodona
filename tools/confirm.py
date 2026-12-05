@@ -113,8 +113,9 @@ def preview_delivery(intent_id: str, kernel: list[str], request: dict, delivered
                for item in result.values()):
         raise DeliveryRefused("the kernel would leave the delivery out of the selected schedule")
     authored = judged["intents"][intent_id]
+    amended = report.get("amended_criteria", {})
     details = {"owner": authored["owner"], "policy": view["policy_source"],
-               "criteria": {name: {"criterion": authored["criteria"][name], "resulting_schedule": item}
+               "criteria": {name: {"criterion": amended.get(name, authored["criteria"][name]), "resulting_schedule": item}
                             for name, item in result.items()}}
     return record, details
 
@@ -147,8 +148,9 @@ def preview_observation(intent_id: str, kernel: list[str], request: dict,
     result = refreshed["intents"][intent_id]["deferred_schedule"][criterion]
     if result.get("observation") != canonical.identity(body):
         raise DeliveryRefused("the kernel would leave the observation out of the selected schedule or policy floor")
+    effective = report.get("amended_criteria", {}).get(criterion, intent["criteria"][criterion])
     details = {"owner": intent["owner"], "policy": view["policy_source"],
-               "criteria": {criterion: {"criterion": intent["criteria"][criterion], "resulting_schedule": result}}}
+               "criteria": {criterion: {"criterion": effective, "resulting_schedule": result}}}
     return record, details
 
 

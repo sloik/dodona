@@ -44783,6 +44783,1156 @@
      86501
     ]
    ]
+  },
+  {
+    "files": {
+      "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+      "m/a.txt": "a\n",
+      "m/b.txt": "b\n",
+      "m/notes.md": "not claimed\n",
+      "intents/1.md": "one\n",
+      "code/check.py": "print(1)\n",
+      "code/intents.py": "print(2)\n"
+    },
+    "providers": {
+      "t.check": {
+        "code": [
+          "code/check.py"
+        ],
+        "answers": {
+          "manifest": {
+            "protocol": "0.2",
+            "name": "t.check",
+            "version": "1.0.0",
+            "capabilities": [
+              {
+                "capability": "obligation.enumerate",
+                "determinism": "deterministic"
+              },
+              {
+                "capability": "obligation.check",
+                "determinism": "deterministic",
+                "strength": {
+                  "class": "c",
+                  "rank": "bounded"
+                }
+              }
+            ],
+            "tools": [],
+            "trusted_base": []
+          },
+          "obligation.enumerate": {
+            "obligations": [
+              {
+                "name": "o1",
+                "kind": "check",
+                "specified_by": [
+                  "m/a.txt"
+                ],
+                "targets": [
+                  "m/b.txt"
+                ],
+                "expect": "holds",
+                "config": {
+                  "n": 1
+                },
+                "inputs": [
+                  "m/a.txt",
+                  "m/b.txt"
+                ]
+              }
+            ],
+            "rejected": []
+          }
+        }
+      },
+      "t.intents": {
+        "code": [
+          "code/intents.py"
+        ],
+        "answers": {
+          "manifest": {
+            "protocol": "0.2",
+            "name": "t.intents",
+            "version": "1.0.0",
+            "capabilities": [
+              {
+                "capability": "intent.index",
+                "determinism": "deterministic"
+              }
+            ],
+            "tools": [],
+            "trusted_base": []
+          },
+          "intent.index": {
+            "intents": [
+              {
+                "name": "i1",
+                "file": "intents/1.md",
+                "statement": "s",
+                "text": "the intent as written",
+                "owner": {
+                  "id": "owner"
+                },
+                "worker": {
+                  "id": "worker"
+                },
+                "criteria": [
+                  {
+                    "id": "1",
+                    "statement": "c",
+                    "gate": "hard",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "o1"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "2",
+                    "statement": "seen later",
+                    "gate": "deferred",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "o1"
+                      }
+                    ],
+                    "condition": "seen",
+                    "limit_days": 1
+                  }
+                ],
+                "children": [],
+                "touches": []
+              }
+            ],
+            "amendments": [],
+            "rejected": []
+          }
+        }
+      }
+    },
+    "policy": {
+      "required": [
+        "i1"
+      ],
+      "min_hard_gates": 1,
+      "floors": {
+        "grant-amendment": "helper",
+        "change-policy": "apart",
+        "close-deferred": "helper"
+      },
+      "not_applied": [],
+      "max_deferred_days": 2
+    },
+    "ledgers": [
+      {
+        "path": "l/run.ledger",
+        "entries": [
+          {
+            "kind": "evidence",
+            "body": {
+              "obligation": "o1",
+              "preimage": "$preimage:o1",
+              "core_key": "$key:o1",
+              "platform": "linux/x86_64",
+              "verdict": "passed",
+              "writer": "w"
+            }
+          }
+        ]
+      }
+    ],
+    "owner_ledger": {
+      "entries": [
+        {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "confirm-baseline",
+            "target": "$baseline:i1",
+            "lineage": {
+              "intent": "i1",
+              "kind": "confirm-baseline"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner"
+            },
+            "worker": {
+              "id": "worker"
+            }
+          }
+        },
+        {
+          "kind": "delivery",
+          "body": {
+            "intent": "i1",
+            "baseline": "$baseline:i1",
+            "confirmation": {
+              "$identity": {
+                "ticket": "t-1",
+                "kind": "confirm-baseline",
+                "target": "$baseline:i1",
+                "lineage": {
+                  "intent": "i1",
+                  "kind": "confirm-baseline"
+                },
+                "result": "agreed",
+                "actor": {
+                  "id": "owner"
+                },
+                "worker": {
+                  "id": "worker"
+                }
+              }
+            },
+            "delivered_at": 100
+          }
+        },
+        {
+          "kind": "act",
+          "body": {
+            "ticket": "observe-1",
+            "kind": "close-deferred",
+            "result": "agreed",
+            "lineage": {
+              "intent": "i1",
+              "kind": "close-deferred"
+            },
+            "actor": {
+              "id": "observer",
+              "session": "external"
+            },
+            "worker": {
+              "id": "worker",
+              "session": "work"
+            },
+            "observed_at": 86500,
+            "target": {
+              "$identity": {
+                "intent": "i1",
+                "baseline": "$baseline:i1",
+                "criterion": "2",
+                "criterion_identity": {
+                  "$identity": {
+                    "words": "seen later",
+                    "gate": "deferred",
+                    "checked_by": [
+                      "o1"
+                    ],
+                    "condition": "seen",
+                    "limit_days": 1
+                  }
+                },
+                "delivery": {
+                  "$identity": {
+                    "intent": "i1",
+                    "baseline": "$baseline:i1",
+                    "confirmation": {
+                      "$identity": {
+                        "ticket": "t-1",
+                        "kind": "confirm-baseline",
+                        "target": "$baseline:i1",
+                        "lineage": {
+                          "intent": "i1",
+                          "kind": "confirm-baseline"
+                        },
+                        "result": "agreed",
+                        "actor": {
+                          "id": "owner"
+                        },
+                        "worker": {
+                          "id": "worker"
+                        }
+                      }
+                    },
+                    "delivered_at": 100
+                  }
+                },
+                "grant": null,
+                "observed_at": 86500
+              }
+            }
+          }
+        },
+        {
+          "kind": "act",
+          "body": {
+            "ticket": "amend-1",
+            "kind": "grant-amendment",
+            "result": "agreed",
+            "lineage": {
+              "intent": "i1",
+              "kind": "grant-amendment"
+            },
+            "actor": {
+              "id": "owner",
+              "session": "owner-session"
+            },
+            "worker": {
+              "id": "worker",
+              "session": "work"
+            },
+            "amendment": {
+              "ticket": "amend-1",
+              "intent": "i1",
+              "name": "refine the observation",
+              "reason": "revise the observation condition",
+              "granted_by": "owner",
+              "changes": [
+                {
+                  "what": "criteria/2/condition",
+                  "from": "\"seen\"",
+                  "to": "\"seen after approval\""
+                },
+                {
+                  "what": "criteria/2/limit_days",
+                  "from": "1",
+                  "to": "2"
+                }
+              ]
+            },
+            "target": {
+              "$identity": {
+                "baseline": "$baseline:i1",
+                "amendment": {
+                  "ticket": "amend-1",
+                  "intent": "i1",
+                  "name": "refine the observation",
+                  "reason": "revise the observation condition",
+                  "granted_by": "owner",
+                  "changes": [
+                    {
+                      "what": "criteria/2/condition",
+                      "from": "\"seen\"",
+                      "to": "\"seen after approval\""
+                    },
+                    {
+                      "what": "criteria/2/limit_days",
+                      "from": "1",
+                      "to": "2"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "name": "an old observation stays open under an exact retained schedule grant",
+    "why": "The retained grant supplies the effective condition and deadline independently of the provider. The old observation predates the grant and binds the previous criterion.",
+    "expect": {
+      "status": {
+        "project": "passed",
+        "intents": {
+          "i1": "delivered"
+        }
+      },
+      "project_status": "unknown",
+      "project_doubts": [
+        "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+      ]
+    },
+    "input_edit": [
+      [
+        [
+          "as_of"
+        ],
+        86501
+      ]
+    ]
+  },
+  {
+    "files": {
+      "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+      "m/a.txt": "a\n",
+      "m/b.txt": "b\n",
+      "m/notes.md": "not claimed\n",
+      "intents/1.md": "one\n",
+      "code/check.py": "print(1)\n",
+      "code/intents.py": "print(2)\n"
+    },
+    "providers": {
+      "t.check": {
+        "code": [
+          "code/check.py"
+        ],
+        "answers": {
+          "manifest": {
+            "protocol": "0.2",
+            "name": "t.check",
+            "version": "1.0.0",
+            "capabilities": [
+              {
+                "capability": "obligation.enumerate",
+                "determinism": "deterministic"
+              },
+              {
+                "capability": "obligation.check",
+                "determinism": "deterministic",
+                "strength": {
+                  "class": "c",
+                  "rank": "bounded"
+                }
+              }
+            ],
+            "tools": [],
+            "trusted_base": []
+          },
+          "obligation.enumerate": {
+            "obligations": [
+              {
+                "name": "o1",
+                "kind": "check",
+                "specified_by": [
+                  "m/a.txt"
+                ],
+                "targets": [
+                  "m/b.txt"
+                ],
+                "expect": "holds",
+                "config": {
+                  "n": 1
+                },
+                "inputs": [
+                  "m/a.txt",
+                  "m/b.txt"
+                ]
+              }
+            ],
+            "rejected": []
+          }
+        }
+      },
+      "t.intents": {
+        "code": [
+          "code/intents.py"
+        ],
+        "answers": {
+          "manifest": {
+            "protocol": "0.2",
+            "name": "t.intents",
+            "version": "1.0.0",
+            "capabilities": [
+              {
+                "capability": "intent.index",
+                "determinism": "deterministic"
+              }
+            ],
+            "tools": [],
+            "trusted_base": []
+          },
+          "intent.index": {
+            "intents": [
+              {
+                "name": "i1",
+                "file": "intents/1.md",
+                "statement": "s",
+                "text": "the intent as written",
+                "owner": {
+                  "id": "owner"
+                },
+                "worker": {
+                  "id": "worker"
+                },
+                "criteria": [
+                  {
+                    "id": "1",
+                    "statement": "c",
+                    "gate": "hard",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "o1"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "2",
+                    "statement": "seen later",
+                    "gate": "deferred",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "o1"
+                      }
+                    ],
+                    "condition": "seen",
+                    "limit_days": 1
+                  }
+                ],
+                "children": [],
+                "touches": []
+              }
+            ],
+            "amendments": [],
+            "rejected": []
+          }
+        }
+      }
+    },
+    "policy": {
+      "required": [
+        "i1"
+      ],
+      "min_hard_gates": 1,
+      "floors": {
+        "grant-amendment": "helper",
+        "change-policy": "apart",
+        "close-deferred": "helper"
+      },
+      "not_applied": [],
+      "max_deferred_days": 2
+    },
+    "ledgers": [
+      {
+        "path": "l/run.ledger",
+        "entries": [
+          {
+            "kind": "evidence",
+            "body": {
+              "obligation": "o1",
+              "preimage": "$preimage:o1",
+              "core_key": "$key:o1",
+              "platform": "linux/x86_64",
+              "verdict": "passed",
+              "writer": "w"
+            }
+          }
+        ]
+      }
+    ],
+    "owner_ledger": {
+      "entries": [
+        {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "confirm-baseline",
+            "target": "$baseline:i1",
+            "lineage": {
+              "intent": "i1",
+              "kind": "confirm-baseline"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner"
+            },
+            "worker": {
+              "id": "worker"
+            }
+          }
+        },
+        {
+          "kind": "delivery",
+          "body": {
+            "intent": "i1",
+            "baseline": "$baseline:i1",
+            "confirmation": {
+              "$identity": {
+                "ticket": "t-1",
+                "kind": "confirm-baseline",
+                "target": "$baseline:i1",
+                "lineage": {
+                  "intent": "i1",
+                  "kind": "confirm-baseline"
+                },
+                "result": "agreed",
+                "actor": {
+                  "id": "owner"
+                },
+                "worker": {
+                  "id": "worker"
+                }
+              }
+            },
+            "delivered_at": 100
+          }
+        },
+        {
+          "kind": "act",
+          "body": {
+            "ticket": "observe-1",
+            "kind": "close-deferred",
+            "result": "agreed",
+            "lineage": {
+              "intent": "i1",
+              "kind": "close-deferred"
+            },
+            "actor": {
+              "id": "observer",
+              "session": "external"
+            },
+            "worker": {
+              "id": "worker",
+              "session": "work"
+            },
+            "observed_at": 86500,
+            "target": {
+              "$identity": {
+                "intent": "i1",
+                "baseline": "$baseline:i1",
+                "criterion": "2",
+                "criterion_identity": {
+                  "$identity": {
+                    "words": "seen later",
+                    "gate": "deferred",
+                    "checked_by": [
+                      "o1"
+                    ],
+                    "condition": "seen",
+                    "limit_days": 1
+                  }
+                },
+                "delivery": {
+                  "$identity": {
+                    "intent": "i1",
+                    "baseline": "$baseline:i1",
+                    "confirmation": {
+                      "$identity": {
+                        "ticket": "t-1",
+                        "kind": "confirm-baseline",
+                        "target": "$baseline:i1",
+                        "lineage": {
+                          "intent": "i1",
+                          "kind": "confirm-baseline"
+                        },
+                        "result": "agreed",
+                        "actor": {
+                          "id": "owner"
+                        },
+                        "worker": {
+                          "id": "worker"
+                        }
+                      }
+                    },
+                    "delivered_at": 100
+                  }
+                },
+                "grant": null,
+                "observed_at": 86500
+              }
+            }
+          }
+        },
+        {
+          "kind": "act",
+          "body": {
+            "ticket": "amend-1",
+            "kind": "grant-amendment",
+            "result": "agreed",
+            "lineage": {
+              "intent": "i1",
+              "kind": "grant-amendment"
+            },
+            "actor": {
+              "id": "owner",
+              "session": "owner-session"
+            },
+            "worker": {
+              "id": "worker",
+              "session": "work"
+            },
+            "amendment": {
+              "ticket": "amend-1",
+              "intent": "i1",
+              "name": "refine the observation",
+              "reason": "revise the observation condition",
+              "granted_by": "owner",
+              "changes": [
+                {
+                  "what": "criteria/2/condition",
+                  "from": "\"seen\"",
+                  "to": "\"seen after approval\""
+                },
+                {
+                  "what": "criteria/2/limit_days",
+                  "from": "1",
+                  "to": "2"
+                }
+              ]
+            },
+            "target": {
+              "$identity": {
+                "baseline": "$baseline:i1",
+                "amendment": {
+                  "ticket": "amend-1",
+                  "intent": "i1",
+                  "name": "refine the observation",
+                  "reason": "revise the observation condition",
+                  "granted_by": "owner",
+                  "changes": [
+                    {
+                      "what": "criteria/2/condition",
+                      "from": "\"seen\"",
+                      "to": "\"seen after approval\""
+                    },
+                    {
+                      "what": "criteria/2/limit_days",
+                      "from": "1",
+                      "to": "2"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "kind": "act",
+          "body": {
+            "ticket": "observe-2",
+            "kind": "close-deferred",
+            "result": "agreed",
+            "lineage": {
+              "intent": "i1",
+              "kind": "close-deferred"
+            },
+            "actor": {
+              "id": "observer",
+              "session": "external"
+            },
+            "worker": {
+              "id": "worker",
+              "session": "work"
+            },
+            "observed_at": 86501,
+            "target": {
+              "$identity": {
+                "intent": "i1",
+                "baseline": "$baseline:i1",
+                "criterion": "2",
+                "criterion_identity": {
+                  "$identity": {
+                    "words": "seen later",
+                    "gate": "deferred",
+                    "checked_by": [
+                      "o1"
+                    ],
+                    "condition": "seen after approval",
+                    "limit_days": 2
+                  }
+                },
+                "delivery": {
+                  "$identity": {
+                    "intent": "i1",
+                    "baseline": "$baseline:i1",
+                    "confirmation": {
+                      "$identity": {
+                        "ticket": "t-1",
+                        "kind": "confirm-baseline",
+                        "target": "$baseline:i1",
+                        "lineage": {
+                          "intent": "i1",
+                          "kind": "confirm-baseline"
+                        },
+                        "result": "agreed",
+                        "actor": {
+                          "id": "owner"
+                        },
+                        "worker": {
+                          "id": "worker"
+                        }
+                      }
+                    },
+                    "delivered_at": 100
+                  }
+                },
+                "grant": {
+                  "$identity": {
+                    "ticket": "amend-1",
+                    "kind": "grant-amendment",
+                    "result": "agreed",
+                    "lineage": {
+                      "intent": "i1",
+                      "kind": "grant-amendment"
+                    },
+                    "actor": {
+                      "id": "owner",
+                      "session": "owner-session"
+                    },
+                    "worker": {
+                      "id": "worker",
+                      "session": "work"
+                    },
+                    "amendment": {
+                      "ticket": "amend-1",
+                      "intent": "i1",
+                      "name": "refine the observation",
+                      "reason": "revise the observation condition",
+                      "granted_by": "owner",
+                      "changes": [
+                        {
+                          "what": "criteria/2/condition",
+                          "from": "\"seen\"",
+                          "to": "\"seen after approval\""
+                        },
+                        {
+                          "what": "criteria/2/limit_days",
+                          "from": "1",
+                          "to": "2"
+                        }
+                      ]
+                    },
+                    "target": {
+                      "$identity": {
+                        "baseline": "$baseline:i1",
+                        "amendment": {
+                          "ticket": "amend-1",
+                          "intent": "i1",
+                          "name": "refine the observation",
+                          "reason": "revise the observation condition",
+                          "granted_by": "owner",
+                          "changes": [
+                            {
+                              "what": "criteria/2/condition",
+                              "from": "\"seen\"",
+                              "to": "\"seen after approval\""
+                            },
+                            {
+                              "what": "criteria/2/limit_days",
+                              "from": "1",
+                              "to": "2"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "observed_at": 86501
+              }
+            }
+          }
+        }
+      ]
+    },
+    "name": "a fresh observation closes the amended schedule from the native owner ledger",
+    "why": "The fresh observation binds the effective criterion, original delivery and current grant within the revised limit.",
+    "expect": {
+      "status": {
+        "project": "passed",
+        "intents": {
+          "i1": "fulfilled"
+        }
+      },
+      "project_status": "passed",
+      "project_doubts": []
+    },
+    "input_edit": [
+      [
+        [
+          "as_of"
+        ],
+        86501
+      ]
+    ]
+  },
+  {
+    "files": {
+      "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+      "m/a.txt": "a\n",
+      "m/b.txt": "b\n",
+      "m/notes.md": "not claimed\n",
+      "intents/1.md": "one\n",
+      "code/check.py": "print(1)\n",
+      "code/intents.py": "print(2)\n"
+    },
+    "providers": {
+      "t.check": {
+        "code": [
+          "code/check.py"
+        ],
+        "answers": {
+          "manifest": {
+            "protocol": "0.2",
+            "name": "t.check",
+            "version": "1.0.0",
+            "capabilities": [
+              {
+                "capability": "obligation.enumerate",
+                "determinism": "deterministic"
+              },
+              {
+                "capability": "obligation.check",
+                "determinism": "deterministic",
+                "strength": {
+                  "class": "c",
+                  "rank": "bounded"
+                }
+              }
+            ],
+            "tools": [],
+            "trusted_base": []
+          },
+          "obligation.enumerate": {
+            "obligations": [
+              {
+                "name": "o1",
+                "kind": "check",
+                "specified_by": [
+                  "m/a.txt"
+                ],
+                "targets": [
+                  "m/b.txt"
+                ],
+                "expect": "holds",
+                "config": {
+                  "n": 1
+                },
+                "inputs": [
+                  "m/a.txt",
+                  "m/b.txt"
+                ]
+              }
+            ],
+            "rejected": []
+          }
+        }
+      },
+      "t.intents": {
+        "code": [
+          "code/intents.py"
+        ],
+        "answers": {
+          "manifest": {
+            "protocol": "0.2",
+            "name": "t.intents",
+            "version": "1.0.0",
+            "capabilities": [
+              {
+                "capability": "intent.index",
+                "determinism": "deterministic"
+              }
+            ],
+            "tools": [],
+            "trusted_base": []
+          },
+          "intent.index": {
+            "intents": [
+              {
+                "name": "i1",
+                "file": "intents/1.md",
+                "statement": "s",
+                "text": "the intent as written",
+                "owner": {
+                  "id": "owner"
+                },
+                "worker": {
+                  "id": "worker"
+                },
+                "criteria": [
+                  {
+                    "id": "1",
+                    "statement": "c",
+                    "gate": "hard",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "o1"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "2",
+                    "statement": "seen later",
+                    "gate": "hard",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "o1"
+                      }
+                    ]
+                  }
+                ],
+                "children": [],
+                "touches": []
+              }
+            ],
+            "amendments": [],
+            "rejected": []
+          }
+        }
+      }
+    },
+    "policy": {
+      "required": [
+        "i1"
+      ],
+      "min_hard_gates": 1,
+      "floors": {
+        "grant-amendment": "helper",
+        "change-policy": "apart",
+        "close-deferred": "helper"
+      },
+      "not_applied": [],
+      "max_deferred_days": 2
+    },
+    "ledgers": [
+      {
+        "path": "l/run.ledger",
+        "entries": [
+          {
+            "kind": "evidence",
+            "body": {
+              "obligation": "o1",
+              "preimage": "$preimage:o1",
+              "core_key": "$key:o1",
+              "platform": "linux/x86_64",
+              "verdict": "passed",
+              "writer": "w"
+            }
+          }
+        ]
+      }
+    ],
+    "owner_ledger": {
+      "entries": [
+        {
+          "kind": "act",
+          "body": {
+            "ticket": "t-1",
+            "kind": "confirm-baseline",
+            "target": "$baseline:i1",
+            "lineage": {
+              "intent": "i1",
+              "kind": "confirm-baseline"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner"
+            },
+            "worker": {
+              "id": "worker"
+            }
+          }
+        },
+        {
+          "kind": "delivery",
+          "body": {
+            "intent": "i1",
+            "baseline": "$baseline:i1",
+            "confirmation": {
+              "$identity": {
+                "ticket": "t-1",
+                "kind": "confirm-baseline",
+                "target": "$baseline:i1",
+                "lineage": {
+                  "intent": "i1",
+                  "kind": "confirm-baseline"
+                },
+                "result": "agreed",
+                "actor": {
+                  "id": "owner"
+                },
+                "worker": {
+                  "id": "worker"
+                }
+              }
+            },
+            "delivered_at": 100
+          }
+        },
+        {
+          "kind": "act",
+          "body": {
+            "ticket": "amend-1",
+            "kind": "grant-amendment",
+            "result": "agreed",
+            "lineage": {
+              "intent": "i1",
+              "kind": "grant-amendment"
+            },
+            "actor": {
+              "id": "owner",
+              "session": "owner-session"
+            },
+            "worker": {
+              "id": "worker",
+              "session": "work"
+            },
+            "amendment": {
+              "ticket": "amend-1",
+              "intent": "i1",
+              "name": "refine the observation",
+              "reason": "revise the observation condition",
+              "granted_by": "owner",
+              "changes": [
+                {
+                  "what": "criteria/2/gate",
+                  "from": "hard",
+                  "to": "deferred"
+                },
+                {
+                  "what": "criteria/2/condition",
+                  "from": "null",
+                  "to": "\"seen after approval\""
+                },
+                {
+                  "what": "criteria/2/limit_days",
+                  "from": "null",
+                  "to": "2"
+                }
+              ]
+            },
+            "target": {
+              "$identity": {
+                "baseline": "$baseline:i1",
+                "amendment": {
+                  "ticket": "amend-1",
+                  "intent": "i1",
+                  "name": "refine the observation",
+                  "reason": "revise the observation condition",
+                  "granted_by": "owner",
+                  "changes": [
+                    {
+                      "what": "criteria/2/gate",
+                      "from": "hard",
+                      "to": "deferred"
+                    },
+                    {
+                      "what": "criteria/2/condition",
+                      "from": "null",
+                      "to": "\"seen after approval\""
+                    },
+                    {
+                      "what": "criteria/2/limit_days",
+                      "from": "null",
+                      "to": "2"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "name": "a retained grant can introduce the first dated schedule",
+    "why": "The provider originally supplied two hard criteria. A retained amendment installs a dated deferred schedule and induces a project doubt while the observation is pending.",
+    "expect": {
+      "status": {
+        "project": "passed",
+        "intents": {
+          "i1": "delivered"
+        }
+      },
+      "project_status": "unknown",
+      "project_doubts": [
+        "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+      ]
+    },
+    "input_edit": [
+      [
+        [
+          "as_of"
+        ],
+        86501
+      ]
+    ]
   }
  ]
 }

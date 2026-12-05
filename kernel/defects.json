@@ -2483,8 +2483,8 @@
       "witness": "status/an_attested_authored_grant_keeps_the_baseline",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "    effects.gates.extend(changes);",
-      "replace": "    let _ = changes;"
+      "find": "effects.criteria.extend(changes);",
+      "replace": "let _ = changes;"
     },
     {
       "name": "status: an authored grant below the policy floor moves the gate",
@@ -2523,8 +2523,8 @@
       "witness": "status/an_authored_gate_bundle_is_atomic",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "            || effective.get(criterion).copied().unwrap_or(before) != from\n",
-      "replace": ""
+      "find": "if json::encode(current.opt(field).unwrap_or(&Value::Null)) != json::encode(&previous) {",
+      "replace": "if field != \"gate\" && json::encode(current.opt(field).unwrap_or(&Value::Null)) != json::encode(&previous) {"
     },
     {
       "name": "status: an authored gate change keeps bounded assurance",
@@ -2546,9 +2546,9 @@
       "name": "status: a gate-only grant can add an unscheduled deferred gate",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "            || to == \"deferred\"\n",
-      "replace": "",
-      "witness": "status-judge: ordinary evidence cannot fulfill a newly deferred authored gate"
+      "find": "return text(before, \"gate\") == Some(\"deferred\") && !has_schedule(before);",
+      "replace": "return !has_schedule(before);",
+      "witness": "status/a_new_authored_deferred_gate_needs_its_schedule"
     },
     {
       "name": "status: coverage uses baseline gates after an authored grant",
@@ -2851,8 +2851,40 @@
       "witness": "status/only_observations_in_the_delivered_window_close",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "agreed(&ledger[index + 1..], \"close-deferred\")",
-      "replace": "agreed(&ledger[index - index..], \"close-deferred\")"
+      "find": "let after = index.max(scope.grant.unwrap_or(index));",
+      "replace": "let after = scope.grant.unwrap_or(0);"
+    },
+    {
+      "name": "status: an amended deferred gate can discard its schedule",
+      "witness": "status/a_dated_deferred_gate_cannot_discard_its_schedule",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "return text(before, \"gate\") == Some(\"deferred\") && !has_schedule(before);",
+      "replace": "return text(before, \"gate\") == Some(\"deferred\");"
+    },
+    {
+      "name": "status: an authored deferred limit accepts noncanonical days",
+      "witness": "status/an_authored_deferred_limit_must_use_canonical_days",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "if json::encode(&parsed) != value {",
+      "replace": "if field != \"limit_days\" && json::encode(&parsed) != value {"
+    },
+    {
+      "name": "status: an observation ignores the current schedule grant",
+      "witness": "status/an_amended_observation_needs_a_fresh_act",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "(\"grant\", scope.binding.get(\"grant\").clone())",
+      "replace": "(\"grant\", Value::Null)"
+    },
+    {
+      "name": "status: an observation entered before its schedule grant can close",
+      "witness": "status/an_amended_observation_needs_a_fresh_act",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let after = index.max(scope.grant.unwrap_or(index));",
+      "replace": "let after = index;\n    let _ = scope.grant;"
     }
   ]
 }

@@ -1,7 +1,8 @@
 'use strict';
 // The whole-project report (conformance/README.md, status scenarios).
 
-const { identityOf, coreKey } = require('./identity');
+const { identityOf, canonicalText, coreKey } = require('./identity');
+const strictJson = require('./strict-json');
 const vocabulary = require('./vocabulary');
 const { SCALE } = require('./assurance');
 const { gradeAct, isMalformed } = require('./acts');
@@ -17,8 +18,12 @@ function sortedCopy(list) {
 
 const SCHEDULE_FIELDS = ['condition', 'limit_days'];
 
+function hasSchedule(criterion) {
+  return SCHEDULE_FIELDS.some((key) => Object.hasOwn(criterion, key));
+}
+
 function scheduled(criterion) {
-  return criterion.gate === 'deferred' && SCHEDULE_FIELDS.some((key) => Object.hasOwn(criterion, key));
+  return criterion.gate === 'deferred' && hasSchedule(criterion);
 }
 
 function wholeSecond(value) {
@@ -44,7 +49,8 @@ function closeDeferred(ledger, index, state, scope, schedule) {
   const floor = rank(state.policy.floors?.['close-deferred'] ?? 'helper');
   const source = Object.hasOwn(state.policy, 'deferred_observation_source') ? state.policy.deferred_observation_source : 'declared';
   let accepted = null;
-  for (const { kind, body } of ledger.slice(index + 1)) {
+  const after = Math.max(index, scope.grant ?? index);
+  for (const { kind, body } of ledger.slice(after + 1)) {
     if (kind !== 'act' || !isObject(body) || body.kind !== 'close-deferred' || body.result !== 'agreed'
       || body.lineage?.intent !== scope.id || body.lineage.kind !== 'close-deferred'
       || isMalformed(body) || typeof body.actor?.id !== 'string' || body.actor.id === ''
@@ -215,22 +221,56 @@ function obligationLevel(status, records) {
   return status === 'passed' ? strongestOf(records.map(statedLevel)) : 'none';
 }
 
-function gateChanges(delta, intent, effective) {
-  if (!Array.isArray(delta.changes) || delta.changes.length === 0) return null;
-  const moves = new Map();
-  for (const change of delta.changes) {
-    if (!isObject(change) || Object.keys(change).length !== 3 || typeof change.what !== 'string') return null;
-    const path = /^criteria\/([^/]+)\/gate$/u.exec(change.what);
-    if (!path) return null;
-    const [, id] = path;
-    if ((intent && !Object.hasOwn(intent.criteria, id)) || moves.has(id)) return null;
-    // Historical deltas are checked for shape without applying their gates.
-    const before = intent ? effective.get(id) ?? intent.criteria[id].gate : change.from;
-    if (!vocabulary.GATES.includes(change.from) || !vocabulary.GATES.includes(change.to)
-      || change.to === 'deferred' || change.from === change.to || before !== change.from) return null;
-    moves.set(id, change.to);
+function timingValue(field, encoded) {
+  const { value } = strictJson.read(encoded, { maxDepth: 0 });
+  if (value === null && encoded === 'null') return null;
+  if (field === 'condition' && typeof value === 'string' && value.length > 0) {
+    return canonicalText(value) === encoded ? value : undefined;
   }
-  return moves;
+  if (field === 'limit_days' && typeof value === 'bigint' && value > 0n) {
+    return String(value) === encoded ? Number(value) : undefined;
+  }
+  return undefined;
+}
+
+function validScheduleChange(before, current) {
+  if (current.gate !== 'deferred') return !hasSchedule(current);
+  if (!hasSchedule(current)) return before.gate === 'deferred' && !hasSchedule(before);
+  return typeof current.condition === 'string' && current.condition.length > 0
+    && wholeSecond(current.limit_days) && current.limit_days > 0;
+}
+
+function criterionChanges(delta, intent, effective) {
+  if (!Array.isArray(delta.changes) || delta.changes.length === 0) return null;
+  const edits = new Map();
+  const seen = new Set();
+  for (const change of delta.changes) {
+    if (!isObject(change) || Object.keys(change).length !== 3 || typeof change.what !== 'string'
+      || typeof change.from !== 'string' || typeof change.to !== 'string' || change.from === change.to
+      || seen.has(change.what)) return null;
+    const path = /^criteria\/([^/]+)\/(gate|condition|limit_days)(?![\s\S])/u.exec(change.what);
+    if (!path) return null;
+    seen.add(change.what);
+    const [, id, field] = path;
+    const parse = field === 'gate'
+      ? (value) => vocabulary.GATES.includes(value) ? value : undefined
+      : (value) => timingValue(field, value);
+    const before = parse(change.from);
+    const after = parse(change.to);
+    if (before === undefined || after === undefined) return null;
+    // Historical deltas are checked for shape without applying them to today's baseline.
+    if (!intent) continue;
+    if (!Object.hasOwn(intent.criteria, id)) return null;
+    const current = edits.get(id) ?? criterionView(effective.get(id) ?? intent.criteria[id]);
+    if ((Object.hasOwn(current, field) ? current[field] : null) !== before) return null;
+    if (after === null) delete current[field];
+    else current[field] = after;
+    edits.set(id, current);
+  }
+  for (const [id, current] of edits) {
+    if (!validScheduleChange(effective.get(id) ?? intent.criteria[id], current)) return null;
+  }
+  return edits;
 }
 
 function retainsAmendment({ kind, body }) {
@@ -254,7 +294,7 @@ function historyConfirmation(body, id, intent, policy, confirmationFloor) {
 }
 
 function amendmentEffects(ledger, id, intent, baseline, policy) {
-  const effects = { gates: new Map(), gateSources: new Map(), tickets: new Set(), applied: new Map(), resolved: 0 };
+  const effects = { criteria: new Map(), criterionSources: new Map(), tickets: new Set(), applied: new Map(), resolved: 0 };
   const confirmationFloor = (policy.floors || {})[CONFIRM] || 'self';
   const grantFloor = (policy.floors || {})['grant-amendment'] || 'self';
   for (const [index, entry] of ledger.entries()) {
@@ -279,21 +319,21 @@ function amendmentEffects(ledger, id, intent, baseline, policy) {
         && act.target === identityOf({ baseline: body.target, amendment: delta }));
       const later = ledger.slice(index + 1).some(({ kind, body }) => kind === 'act' && body?.target === baseline
         && historyConfirmation(body, id, intent, policy, confirmationFloor));
-      if (later && earlier && gateChanges(delta, null, null)) effects.resolved += 1;
+      if (later && earlier && criterionChanges(delta, null, null)) effects.resolved += 1;
       continue;
     }
     const hadConfirmation = ledger.slice(0, index).some(({ kind, body }) => kind === 'act'
       && body?.kind === CONFIRM && body.result === 'agreed' && body.lineage?.intent === id && body.target === baseline
       && body.actor?.id === intent.owner && rank(levelFor(body, intent, policy)) >= rank(confirmationFloor));
     if (!hadConfirmation) continue;
-    const moves = gateChanges(delta, intent, effects.gates);
-    if (!moves) continue;
+    const changes = criterionChanges(delta, intent, effects.criteria);
+    if (!changes) continue;
     effects.resolved += 1;
     const grade = levelFor(act, intent, policy);
     if (act.result === 'agreed' && rank(grade) >= rank(grantFloor)) {
-      for (const [criterion, gate] of moves) {
-        effects.gates.set(criterion, gate);
-        effects.gateSources.set(criterion, index);
+      for (const [id, criterion] of changes) {
+        effects.criteria.set(id, criterion);
+        effects.criterionSources.set(id, index);
       }
       effects.applied.set(act, grade);
     }
@@ -323,6 +363,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const varyingSamples = {};
   const scheduledReports = {};
   const observations = [];
+  let deferredKnown = false;
   let deferredUnresolved = false;
   const selected = firstDelivery(ledger, confirmation, id, baseline);
   const deliveryIndex = ledger.findIndex((entry) => entry.body === selected);
@@ -330,8 +371,11 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const delivered = first !== null && state.as_of !== null && first > state.as_of ? null : first;
   let varyingUnresolved = false;
   const trusted = [state.self.writer, ...(policy.trusted_writers || [])];
-  const all = Object.entries(intent.criteria).map(([name, criterion]) => {
-    const liveSchedule = scheduled(criterion) && !effects.gates.has(name);
+  const all = Object.entries(intent.criteria).map(([name, original]) => {
+    const criterion = effects.criteria.get(name) ?? original;
+    const amendedAt = effects.criterionSources.get(name);
+    const liveSchedule = scheduled(criterion);
+    deferredKnown ||= scheduled(original) || liveSchedule;
     let observed = false;
     if (liveSchedule) {
       const details = deferredSchedule(criterion, delivered, state.as_of, policy.max_deferred_days);
@@ -340,10 +384,10 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
           confirmation: identityOf(confirmation),
           criterion_identity: identityOf(criterionView(criterion)),
           delivery: selected === null ? null : identityOf(selected),
-          grant: null,
+          grant: amendedAt === undefined ? null : identityOf(ledger[amendedAt].body),
         };
         if (deliveryIndex >= 0 && delivered !== null && details.due_at !== null && state.as_of !== null) {
-          const observation = closeDeferred(ledger, deliveryIndex, state, { id, intent, baseline, name }, details);
+          const observation = closeDeferred(ledger, deliveryIndex, state, { id, intent, baseline, name, grant: amendedAt }, details);
           if (observation !== null) {
             Object.assign(details, observation, { state: 'observed' });
             observations.push(observation.separation);
@@ -353,20 +397,18 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       }
       put(scheduledReports, name, details);
     }
-    deferredUnresolved ||= scheduled(criterion) && !observed;
+    deferredUnresolved ||= liveSchedule && !observed;
     const samples = {};
     if (Object.hasOwn(criterion, 'varying')) {
       const confirmedAt = ledger.findIndex((entry) => entry.kind === 'act' && entry.body === confirmation);
-      const amendedAt = effects.gateSources.get(name);
       const start = Math.max(confirmedAt, amendedAt ?? confirmedAt) + 1;
       for (const obligation of criterion.checked_by.filter((name) => needsSample(criterion, name))) {
         const declaration = sampleDeclaration(criterion.varying?.[obligation]);
         const violations = declaration ? policyViolations(declaration, Object.hasOwn(policy, 'varying') ? policy.varying : {}) : [];
         const preimage = state.obligations[obligation]?.preimage;
         const key = preimage ? coreKey(JSON.stringify(preimage)).core_key : undefined;
-        const gate = effects.gates.get(name) ?? criterion.gate;
         const target = confirmed && typeof state.self.platform === 'string' && key !== undefined && declaration && violations.length === 0
-          ? identityOf({ intent: id, baseline, criterion: name, criterion_identity: identityOf(criterionView(criterion, gate)),
+          ? identityOf({ intent: id, baseline, criterion: name, criterion_identity: identityOf(criterionView(criterion)),
             obligation, core_key: key, platform: state.self.platform, confirmation: identityOf(confirmation),
             grant: amendedAt === undefined ? null : identityOf(ledger[amendedAt].body) }) : null;
         const sample = projectSample(target, declaration, ledger.slice(start),
@@ -379,7 +421,6 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       varyingUnresolved ||= reported.length === 0 || reported.some((sample) => sample.verdict === 'pending');
     }
     const states = liveSchedule ? [observed ? 'passed' : 'unknown'] : criterion.checked_by.map((obligation) => {
-      if (scheduled(criterion)) return 'unknown';
       if (needsSample(criterion, obligation)) {
         const { verdict } = samples[obligation];
         return verdict === 'pending' ? 'unknown' : verdict;
@@ -388,13 +429,13 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     });
     // A criterion is met only if something checks it and every obligation passed.
     const met = states.length > 0 && states.every((state) => state === 'passed');
-    return { gate: effects.gates.get(name) ?? effectiveGate(criterion.gate), met, states };
+    return { gate: effectiveGate(criterion.gate), met, states };
   });
   const uncovered = all.some((criterion) => criterion.states.length === 0);
 
   // The level shown: the weakest criterion, each the weakest of its obligations.
   const criterionLevels = Object.keys(intent.criteria).sort().map((name) => {
-    const criterion = intent.criteria[name];
+    const criterion = effects.criteria.get(name) ?? intent.criteria[name];
     const own = criterion.checked_by.map((obligation) => {
       if (scheduled(criterion)) return 'none';
       if (needsSample(criterion, obligation)) return varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'sampled' : 'none';
@@ -402,7 +443,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     });
     const level = Object.hasOwn(scheduledReports, name) && scheduledReports[name].state === 'observed' ? 'asserted'
       : (own.length === 0 ? 'none' : weakestOf(own));
-    return { name, level: effects.gates.has(name) ? weakestOf([level, 'asserted']) : level };
+    return { name, level: effects.criteria.has(name) ? weakestOf([level, 'asserted']) : level };
   });
   const shownLevel = criterionLevels.length === 0 ? 'none' : weakestOf(criterionLevels.map((item) => item.level));
   const shown = {
@@ -460,7 +501,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   };
   const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);
   const failed = all.some((c) => c.gate === 'hard' && c.states.some((s) => s === 'failed' || s === 'conflict'));
-  return { baseline, gates, score, shown, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredUnresolved,
+  return { baseline, gates, score, shown, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredKnown, deferredUnresolved, amendedCriteria: effects.criteria,
     overdue: Object.values(scheduledReports).some((item) => item.state === 'overdue'), unguarded: false, complete: false };
 }
 
@@ -560,13 +601,14 @@ function report(state, ledger) {
     judged.status = treeStatus(judged, minimum);
     put(shown, id, {
       status: judged.status, baseline: judged.baseline, gates: judged.gates, score: judged.score, shown: judged.shown, exceptions: judged.exceptions, separation: judged.separation,
+      ...(judged.amendedCriteria.size ? { amended_criteria: Object.fromEntries(judged.amendedCriteria) } : {}),
       ...(Object.keys(judged.scheduledReports).length ? { deferred_schedule: judged.scheduledReports } : {}),
       ...(Object.keys(judged.varyingSamples).length ? { varying_samples: judged.varyingSamples } : {}),
     });
   }
   const rejected = checked.filter((record) => record.rejected).length;
   const project = { status: projectStatus(state.policy, reports) };
-  if (Object.values(state.intents).some((intent) => Object.values(intent.criteria).some(scheduled))) {
+  if (Object.values(reports).some((item) => item.deferredKnown)) {
     project.deferred_unresolved = Object.values(reports).some((item) => item.deferredUnresolved);
   }
   if (Object.values(state.intents).some((intent) => Object.values(intent.criteria).some((criterion) => Object.hasOwn(criterion, 'varying')))) {
