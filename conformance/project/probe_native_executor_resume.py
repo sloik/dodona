@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+from contextlib import closing
 import hashlib
 import json
 import os
+import sqlite3
 from functools import partial
 from pathlib import Path
 import sys
@@ -34,6 +36,11 @@ def read_store_identity(store: Path) -> str:
     hello = (json.dumps(HELLO) + "\n").encode("utf-8")
     result = subprocess.check_output([sys.executable, str(FIXTURE), str(store), "normal"], input=hello, timeout=10)
     return json.loads(result)["manifest"]["x-run-submit-store"]
+
+
+def stored_handles(store: Path) -> dict[str, str]:
+    with closing(sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True)) as connection:
+        return dict(connection.execute("SELECT key, handle FROM jobs"))
 
 
 def interrupt_held_writer(writer: str, root: Path, ledger: str) -> None:
@@ -192,10 +199,24 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
             return
 
         if kind == "lost-ack":
-            sent, entries = run("drop-ack", "unavailable", ["submit"])
-            require(all(entry["body"]["phase"] == "prepared" for entry in entries), "the dropped reply supplied a handle or evidence")
+            sent, prior = run("drop-ack", "unavailable", ["submit"])
+            key = sent[0]["key"]
+            require(len(prior) == 1 and prior[0]["kind"] == "submission"
+                    and prior[0]["body"].get("phase") == "prepared" and prior[0]["body"].get("submission_key") == key,
+                    "the dropped reply did not leave exactly one prepared entry")
+            accepted = stored_handles(store)
+            require(accepted.keys() == {key}, "the dropped reply did not leave the original job")
+            original_handle = accepted[key]
+
             replay, entries = run("finish", "passed", ["submit", "poll", "submit", "poll"])
             require(replay[0] == sent[0], "the restarted submission changed its key or request")
+            preparations = [entry for entry in entries if entry["kind"] == "submission"
+                            and entry["body"].get("phase") == "prepared" and entry["body"].get("submission_key") == key]
+            require(entries[:1] == prior and preparations == prior, "recovery duplicated or changed the prepared entry")
+            other_key = replay[2]["key"]
+            require(other_key != key and replay[1]["handle"] == original_handle
+                    and stored_handles(store) == {key: original_handle, other_key: replay[3]["handle"]},
+                    "recovery did not retain the job accepted before the dropped reply")
             require(sum(entry["kind"] == "evidence" for entry in entries) == 2, "recovery did not record two results")
             return
 

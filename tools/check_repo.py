@@ -3752,16 +3752,24 @@ def gap_executor_fixture_keeps_accepted_submissions() -> None:
         problems.append(f"executor recovery fixture did not pass all three cases: {done.stdout.strip()[-600:]}")
 
     plants = {
-        "a finished executor reply with extra fields is accepted",
-        "a finished run report with extra fields is accepted",
-        "a resumable executor with a different store is accepted",
+        "a finished executor reply with extra fields is accepted": "saved handles survive outage and confirmed loss",
+        "a finished run report with extra fields is accepted": "saved handles survive outage and confirmed loss",
+        "a resumable executor with a different store is accepted": "saved handles survive outage and confirmed loss",
+        "recovery writes a pending preparation twice": "dropped acknowledgment reuses the same submission key",
+        "recovery uses a new key for a pending submission": "dropped acknowledgment reuses the same submission key",
+        "a resumable submission is sent before its preparation": "dropped acknowledgment reuses the same submission key",
     }
+    labels = native_executor_probe_labels()
+    selected = set(plants.values())
+    if not selected <= labels:
+        problems.append(f"native executor probe is missing {sorted(selected - labels)}")
     for folder, judge in (("kernel", "native-executor-recovery-judge"), ("kernel2", "native-executor-recovery")):
         manifest = ROOT / folder / "defects.json"
-        declared = {defect["name"] for defect in json.loads(manifest.read_text(encoding="utf-8"))["defects"]
-                    if defect.get("witness") == f"{judge}: saved handles survive outage and confirmed loss"}
-        for missing in sorted(plants - declared):
-            problems.append(f"{folder}: the recovery probe must catch when {missing}")
+        declared = {defect["name"]: defect.get("witness")
+                    for defect in json.loads(manifest.read_text(encoding="utf-8"))["defects"]}
+        for name, label in plants.items():
+            if declared.get(name) != f"{judge}: {label}":
+                problems.append(f"{folder}: the recovery probe must catch when {name}")
 
 
 
