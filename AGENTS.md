@@ -2,6 +2,8 @@
 
 dodona is built by agents, for agents. These rules bind anyone, human or model, who changes this repository.
 
+See [Work in progress](CONTRIBUTING.md#work-in-progress) for how to announce a contribution and coordinate overlapping work.
+
 1. **Read first:** [ARCHITECTURE.md](ARCHITECTURE.md), [MODEL.md](MODEL.md), then [decisions/README.md](decisions/README.md).
 2. **A change of direction is a decision record.** Propose one by adding a record with status `proposed`. Only the project owner moves a record to `accepted`.
 3. **Specification before implementation.** No kernel or provider code is added without the model property or conformance scenario that judges it, and a planted defect showing the check can fail.
