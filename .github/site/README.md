@@ -95,6 +95,6 @@ commands read the result. The pull request preview keeps
 `counted-provider-guide-evidence`. A separate authoring exercise follows
 protected delivery.
 
-The native model requests use the canonical identity of the status policy decoded from the verified protected-commit artifact as their reference. The kernel compares that identity with the policy input it accepted. Model and self-status verification require both identities to match the protected policy.
+The native model requests use the canonical identity of the status policy decoded from the verified protected-commit artifact as their reference. The reduced policy includes the SHA-256 identity of the original file, so an unapplied authored field still affects the comparison. The kernel compares that identity with the policy input it accepted. Model and self-status verification require both identities to match the protected policy.
 
 The model job stages both native status reports, the protected policy bytes, and the sealed model ledger as inputs to a Node obligation. The local executor admits Node only. The kernel reuses each model result and records one passing check in a separate ledger. The other kernel reads both ledgers and must reproduce the combined report. The counted result must lift intent 0001 criterion 2 from no credit to sampled credit, and its effective check links must resolve to the one passing self-status obligation. The artifact includes the sealed inputs, the new ledger, and its transcript.
