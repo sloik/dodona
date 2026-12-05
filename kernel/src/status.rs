@@ -995,6 +995,9 @@ pub fn run(v: &Value) -> Vec<Value> {
                 confirmed,
                 vec![
                     ("baseline", json::string(&base)),
+                    ("criterion_levels", json::object(shown.iter().map(|(id, _, level)| {
+                        (*id, json::string(assurance::SCALE[*level]))
+                    }).collect())),
                     (
                         "shown",
                         json::object(vec![

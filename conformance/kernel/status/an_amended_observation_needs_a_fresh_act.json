@@ -357,6 +357,10 @@
             },
             "gates": {
               "deferred_open": 0
+            },
+            "criterion_levels": {
+              "c1": "bounded",
+              "c2": "asserted"
             }
           }
         },
@@ -656,6 +660,10 @@
             },
             "gates": {
               "deferred_open": 0
+            },
+            "criterion_levels": {
+              "c1": "bounded",
+              "c2": "asserted"
             }
           }
         },

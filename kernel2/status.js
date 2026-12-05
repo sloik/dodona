@@ -501,7 +501,8 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   };
   const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);
   const failed = all.some((c) => c.gate === 'hard' && c.states.some((s) => s === 'failed' || s === 'conflict'));
-  return { baseline, gates, score, shown, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredKnown, deferredUnresolved, amendedCriteria: effects.criteria,
+  const levelsByCriterion = Object.fromEntries(criterionLevels.map(({ name, level }) => [name, level]));
+  return { baseline, gates, score, shown, levelsByCriterion, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredKnown, deferredUnresolved, amendedCriteria: effects.criteria,
     overdue: Object.values(scheduledReports).some((item) => item.state === 'overdue'), unguarded: false, complete: false };
 }
 
@@ -601,6 +602,7 @@ function report(state, ledger) {
     judged.status = treeStatus(judged, minimum);
     put(shown, id, {
       status: judged.status, baseline: judged.baseline, gates: judged.gates, score: judged.score, shown: judged.shown, exceptions: judged.exceptions, separation: judged.separation,
+      criterion_levels: judged.levelsByCriterion,
       ...(judged.amendedCriteria.size ? { amended_criteria: Object.fromEntries(judged.amendedCriteria) } : {}),
       ...(Object.keys(judged.scheduledReports).length ? { deferred_schedule: judged.scheduledReports } : {}),
       ...(Object.keys(judged.varyingSamples).length ? { varying_samples: judged.varyingSamples } : {}),

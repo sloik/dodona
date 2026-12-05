@@ -45,7 +45,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [run_run_cases.py](run_run_cases.py) | Judges a project's run against scripted providers and a batch executor |
 | [run_status_cases.py](run_status_cases.py) | Judges a project's status against scripted providers and the reference report |
 | [run_vectors.py](run_vectors.py) | Judges a kernel against the canonical-encoding vectors |
-| [status.py](status.py) | Reports this project's status. Supply `--as-of` as a UTC second to judge deferred deadlines |
+| [status.py](status.py) | Reports this project's status. Supply `--as-of` as a UTC second to judge deferred deadlines. With `--from-native-report`, lists each effective criterion without current evidence |
 | [tooltree.py](tooltree.py) | Reference for the [digest of a tool tree](../protocol/tool-tree-digest.md) |
 
 ## Qualifying an isolated harness

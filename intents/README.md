@@ -72,3 +72,9 @@ The Windows gate remains deferred until a separate observation following
 delivery.
 
 The text status report lists self-graded grants first and says which grants count. The text view escapes control characters in ticket and actor labels. It shows whether the required confirmation and matching acts verify independence.
+
+## Find criteria without current evidence
+
+Run `python3 tools/status.py --from-native-report STATUS.json` on a completed native status or run report from either kernel. The compact JSON preserves the project status, policy source and doubts. For each intent, `criteria_not_shown` lists the effective criteria without supporting evidence. The readout shows the current wording, reported evidence level, check verdicts, sample progress and observation schedule where available.
+
+An ordinary criterion needs current passing results for every effective check link. A varying link uses its assigned sample verdict. A dated deferred criterion uses its observation record. Earlier reports may omit criterion levels. Read child intents separately when their scores contribute to a parent's total.

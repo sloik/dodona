@@ -3187,6 +3187,22 @@
       "file": "status.js",
       "find": "const after = Math.max(index, scope.grant ?? index);",
       "replace": "const after = index;"
+    },
+    {
+      "name": "status: criterion evidence levels are omitted",
+      "model_case": null,
+      "file": "status.js",
+      "find": "criterion_levels: judged.levelsByCriterion",
+      "replace": "criterion_levels: {}",
+      "witness": "run_kit: status/the_headline_shows_the_weakest_link"
+    },
+    {
+      "name": "status: a declared observation overstates its criterion level",
+      "model_case": null,
+      "file": "status.js",
+      "find": "({ name, level }) => [name, level]",
+      "replace": "({ name, level }) => [name, level === 'asserted' ? 'observed' : level]",
+      "witness": "run_kit: status/a_timely_helper_observation_closes_a_dated_gate"
     }
   ]
 }

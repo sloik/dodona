@@ -1,10 +1,12 @@
 """Report the status of this project from its ledger. Stage-0 helper (decision 0026).
 
     python tools/status.py --ledger FILE --writer NAME [--json] [--as-of UTC-SECOND] [--policy-ref REF] --kernel CMD...
+    python tools/status.py --from-native-report FILE
 
 --ledger may be repeated; the owner's ledger in the repository is always read
 too. --policy-ref names the protected branch the policy is read from
-(origin/main unless given).
+(origin/main unless given). --from-native-report reads a completed native
+status JSON document and lists which effective criteria lack evidence.
 
 It gathers what a kernel needs and judges nothing itself: the intents and
 their criteria from intents/, the bar from policy.toml, the obligations and
@@ -234,16 +236,95 @@ def render(report: dict, torn: bool, entries: int, note: str) -> str:
     return "\n".join(lines)
 
 
+def native_criteria(report: dict) -> dict:
+    """Summarize the effective criterion evidence already judged by a native kernel."""
+    judged = report["judged"]
+    native = report["report"]
+    if judged["kind"] != "status" or judged["intents"].keys() != native["intents"].keys():
+        raise ValueError("the judged and reported intent inventories differ")
+    levels_on_scale = {"none", "asserted", "observed", "sampled", "bounded", "proven"}
+    verdicts = {"passed", "failed", "unknown", "conflict"}
+    intents = []
+    for ident, intent in sorted(judged["intents"].items()):
+        result = native["intents"][ident]
+        original = intent["criteria"]
+        amended = result.get("amended_criteria", {})
+        if not amended.keys() <= original.keys():
+            raise ValueError(f"{ident} has an amendment for an unknown criterion")
+        criteria = {**original, **amended}
+        levels = result.get("criterion_levels", {})
+        if "criterion_levels" in result and (
+                levels.keys() != criteria.keys() or not set(levels.values()) <= levels_on_scale):
+            raise ValueError(f"{ident} has an incomplete or invalid criterion level map")
+        samples = result.get("varying_samples", {})
+        observations = result.get("deferred_schedule", {})
+        words, checks, varying, deferred, unshown = {}, {}, {}, {}, []
+        for name, criterion in sorted(criteria.items()):
+            if "words" in criterion:
+                words[name] = criterion["words"]
+            linked = criterion["checked_by"]
+            if not isinstance(linked, list) or not all(isinstance(link, str) for link in linked):
+                raise ValueError(f"{ident} criterion {name} has invalid check links")
+
+            current = checks[name] = {}
+            declarations = criterion.get("varying", {})
+            recorded = samples.get(name, {})
+            relevant = {link: recorded[link] for link in linked if link in declarations and link in recorded}
+            if relevant:
+                varying[name] = relevant
+            if "condition" in criterion or "limit_days" in criterion:
+                observation = observations.get(name, {})
+                if observation:
+                    deferred[name] = observation
+                supported = observation.get("state") == "observed"
+            else:
+                for link in linked:
+                    if link in declarations:
+                        sample = relevant.get(link)
+                        outcome = sample["verdict"] if sample is not None else "pending"
+                        current[link] = "unknown" if outcome == "pending" else outcome
+                    else:
+                        current[link] = native["obligations"].get(link, {"status": "unknown"})["status"]
+                if not set(current.values()) <= verdicts:
+                    raise ValueError(f"{ident} criterion {name} has an invalid verdict")
+                supported = bool(current) and all(verdict == "passed" for verdict in current.values())
+            if not supported or levels.get(name) == "none":
+                unshown.append(name)
+
+        row = {"intent": ident, "status": result["status"], "criteria_not_shown": unshown, "checks_by_criterion": checks}
+        for field, values in (("criterion_words", words), ("criterion_levels", levels),
+                              ("varying_samples", varying), ("deferred_schedule", deferred)):
+            if values:
+                row[field] = values
+        intents.append(row)
+    return {"project_status": report["project_status"], "policy_source": report["policy_source"],
+            "project_doubts": report["project_doubts"], "intents": intents}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--ledger", type=pathlib.Path, action="append", default=[],
                     help="a ledger to read; may be repeated. The owner's ledger in the repository is always read too")
-    ap.add_argument("--writer", required=True)
+    ap.add_argument("--writer")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--as-of", type=int, help="judge deferred deadlines at an explicit UTC second")
-    ap.add_argument("--policy-ref", default="origin/main", help="the protected branch the policy is read from")
-    ap.add_argument("--kernel", nargs=argparse.REMAINDER, required=True)
+    ap.add_argument("--policy-ref", help="the protected branch the policy is read from (default: origin/main)")
+    ap.add_argument("--from-native-report", type=pathlib.Path, help="read criterion evidence from this native JSON report")
+    ap.add_argument("--kernel", nargs=argparse.REMAINDER)
     args = ap.parse_args()
+    if args.from_native_report is not None:
+        if (args.ledger or args.writer is not None or args.json or args.policy_ref is not None
+                or args.kernel is not None or args.as_of is not None):
+            ap.error("--from-native-report cannot be combined with ledger options")
+        try:
+            summary = native_criteria(host.strict_load(args.from_native_report.read_bytes(), limit=None))
+        except (OSError, KeyError, TypeError, ValueError, AttributeError, host.Refused) as err:
+            print(f"native status report refused: {err}", file=sys.stderr)
+            return 1
+        print(json.dumps(summary, indent=2))
+        return 0
+    if args.writer is None or not args.kernel:
+        ap.error("the ledger view requires --writer and --kernel")
     if args.as_of is not None and not 0 <= args.as_of <= 9_007_199_254_740_991:
         ap.error("--as-of must be a nonnegative UTC second within the exact integer range")
     owner = OWNER_LEDGER
@@ -251,7 +332,7 @@ def main() -> int:
     entries = read_ledgers(ledgers, args.kernel)
     if entries is None:
         return 1
-    policy, note = anchored_policy(args.policy_ref)
+    policy, note = anchored_policy(args.policy_ref if args.policy_ref is not None else "origin/main")
     asked = scenario(entries, args.writer, policy)
     if args.as_of is not None:
         asked["as_of"] = args.as_of
