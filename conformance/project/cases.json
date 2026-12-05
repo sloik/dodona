@@ -34321,7 +34321,7 @@
        ],
        "rejected": []
       },
-      "delay_ms": 3000
+      "delay_ms": 7000
      }
     },
     "t.intents": {
@@ -34398,13 +34398,19 @@
       "site",
       "deadline_ms"
      ],
-     1000
+     5000
     ]
    ],
    "name": "a provider slower than the deadline",
-   "why": "deadline_ms bounds each message; a provider that answers later is refused.",
+   "why": "The provider answers hello and receives enumeration, then replies after the message deadline.",
    "expect": {
-    "refused": "deadline"
+    "refused": "deadline",
+    "provider_messages": {
+     "t.check": [
+      ["hello", null],
+      ["request", "obligation.enumerate"]
+     ]
+    }
    }
   },
   {
