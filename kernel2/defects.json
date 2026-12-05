@@ -3264,7 +3264,11 @@
       "file": "project-status.js",
       "find": "const comparison = reference === null ? 'unavailable' : (identity === reference ? 'same' : 'differs');",
       "replace": "const comparison = reference === null ? 'unavailable' : 'same';",
-      "witness": "run_status_cases: a lower sampling floor remains visibly different from the reference"
+      "witness": "run_status_cases: a lower sampling floor remains visibly different from the reference",
+      "model_witnesses": {
+        "reference-policy/mutant_follow_working": "run_status_cases: a lower sampling floor remains visibly different from the reference",
+        "reference-policy/mutant_ignore_bound": "run_status_cases: a lower sampling floor remains visibly different from the reference"
+      }
     },
     {
       "name": "status: an unavailable policy reference is reported as a match",
@@ -3272,7 +3276,10 @@
       "file": "project-status.js",
       "find": "const comparison = reference === null ? 'unavailable' : (identity === reference ? 'same' : 'differs');",
       "replace": "const comparison = reference === null || identity === reference ? 'same' : 'differs';",
-      "witness": "run_status_cases: an explicit unavailable policy reference has no identity"
+      "witness": "run_status_cases: an explicit unavailable policy reference has no identity",
+      "model_witnesses": {
+        "reference-policy/mutant_missing_is_same": "run_status_cases: an explicit unavailable policy reference has no identity"
+      }
     },
     {
       "name": "status: a policy comparison ignores the authored identity",
@@ -3280,7 +3287,11 @@
       "file": "project-status.js",
       "find": "  const identity = identityOf(policy);",
       "replace": "  const identity = identityOf(Object.fromEntries(Object.entries(policy).filter(([key]) => key !== 'authored_identity')));",
-      "witness": "run_status_cases: changed authored obligation names remain visible before enforcement"
+      "witness": "run_status_cases: changed authored obligation names remain visible before enforcement",
+      "model_witnesses": {
+        "reference-policy/mutant_ignore_obligation": "run_status_cases: changed authored obligation names remain visible before enforcement",
+        "reference-policy/mutant_ignore_provider": "run_status_cases: changed authored provider names remain visible before enforcement"
+      }
     },
     {
       "name": "run is sent to the alternate executor",

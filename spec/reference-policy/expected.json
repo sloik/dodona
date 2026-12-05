@@ -1,0 +1,88 @@
+{
+  "model": "ReferencePolicy.tla",
+  "tool": {
+    "name": "tla2tools",
+    "version": "1.7.4",
+    "requires": [
+      "a Java runtime"
+    ],
+    "digest": "pinned by the stage-0 site"
+  },
+  "arguments": [
+    "-workers",
+    "1",
+    "-config",
+    "<config>",
+    "ReferencePolicy.tla"
+  ],
+  "exit_codes": {
+    "0": "completed, no violation",
+    "12": "safety violation found",
+    "other": "did not complete; counts as neither outcome"
+  },
+  "bounds": "one fixed protected policy, five working policies, up to two edits, one evidence sample",
+  "cases": [
+    {
+      "config": "design.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Every published comparison matches the protected reference or reports it unavailable."
+    },
+    {
+      "config": "mutant_ignore_bound.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect. The comparison ignores a changed bound.",
+      "of": "ComparisonExact"
+    },
+    {
+      "config": "mutant_ignore_obligation.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect. The comparison ignores a removed required obligation.",
+      "of": "ComparisonExact"
+    },
+    {
+      "config": "mutant_ignore_provider.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect. The comparison ignores an added weaker provider.",
+      "of": "ComparisonExact"
+    },
+    {
+      "config": "mutant_follow_working.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect. The comparator follows the working copy as its reference.",
+      "of": "ComparisonExact"
+    },
+    {
+      "config": "mutant_missing_is_same.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect. An unavailable reference is reported as equal.",
+      "of": "ComparisonExact"
+    },
+    {
+      "config": "reach_pass_against_weakening.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "A lower bound can produce a pass while the report shows a difference.",
+      "of": "NeverPassAgainstWeakening"
+    },
+    {
+      "config": "reach_match_protected.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "The unchanged working policy is reported equal when the reference is available.",
+      "of": "NeverMatchProtected"
+    },
+    {
+      "config": "reach_report_unavailable.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "A missing reference is visible as unavailable.",
+      "of": "NeverReportUnavailable"
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 {
-  "about": "Which modelled cases have no scenario, and why. Every other case in spec/*/expected.json must appear in a kernel scenario's covers list or have a project run or native executor witness. tools/check_repo.py enforces the bindings.",
+  "about": "Which modelled cases have no scenario, and why. Every other case in spec/*/expected.json must appear in a kernel scenario's covers list or have a project status, project run or native executor witness. tools/check_repo.py enforces the bindings.",
   "not_covered": {
     "executor-boundary/design": "The design explores all bounded states. Native runs sample the executor boundary.",
+    "reference-policy/design": "A search of the whole bounded state space. The native status fixtures sample it.",
     "kernel/design": "A search of the whole state space, not a behaviour. The scenarios sample it.",
     "kernel/design_three_hashes": "As above.",
     "kernel/design_flaky": "As above.",
@@ -33,6 +34,16 @@
     "tree/design_floor_two": "A search of the whole state space, not a behaviour.",
     "varying-samples/design": "The model searches a whole bounded sample history. The native scenarios sample finite traces.",
     "touch-collisions/design": "The model searches all reachable states with two declarations and a complete definition index."
+  },
+  "project_statuses": {
+    "reference-policy/mutant_follow_working": "a lower sampling floor remains visibly different from the reference",
+    "reference-policy/mutant_ignore_bound": "a lower sampling floor remains visibly different from the reference",
+    "reference-policy/mutant_ignore_obligation": "changed authored obligation names remain visible before enforcement",
+    "reference-policy/mutant_ignore_provider": "changed authored provider names remain visible before enforcement",
+    "reference-policy/mutant_missing_is_same": "an explicit unavailable policy reference has no identity",
+    "reference-policy/reach_match_protected": "the judged policy matches its reference identity by canonical content",
+    "reference-policy/reach_pass_against_weakening": "a lower sampling floor remains visibly different from the reference",
+    "reference-policy/reach_report_unavailable": "an explicit unavailable policy reference has no identity"
   },
   "project_runs": {
     "executor-boundary/mutant_misroute": "the second explicitly configured executor alone receives the checks",

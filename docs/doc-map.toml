@@ -131,6 +131,12 @@ docs = ["spec/CLAIMS.md", "spec/README.md"]
 why = "The claim and model index describe executor selection, report identity, and the recorded bounded runs."
 
 [[rule]]
+id = "reference-policy-model"
+code = ["spec/reference-policy/**"]
+docs = ["spec/CLAIMS.md", "spec/README.md"]
+why = "The claim and model index describe protected policy comparison and its recorded runs."
+
+[[rule]]
 id = "configuration"
 code = ["dodona.toml", "policy.toml"]
 docs = ["docs/configuration.md", "MODEL.md"]
