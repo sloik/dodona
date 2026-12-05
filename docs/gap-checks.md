@@ -6,7 +6,7 @@ These checks need no model checker. They run on every pull request on macOS, Lin
 
 | Check | The gap behind it |
 |---|---|
-| `check_claims_match_runs` | A model was rewritten and three claims still read "checked" from a run of the old version. A claim may be marked checked only while a recorded run matches the model files as they are now |
+| `check_claims_match_runs` | A model was rewritten and three claims still read "checked" from a run of the old version. A checked claim must cite its own current run in the recorded-runs section. The controls plant a nonexistent run, another claim's run, a stale run, a missing citation or record, and a misplaced checked marker |
 | `gap_readme_counts` | The README's count of checked claims and of decisions went stale after the documents changed |
 | `gap_claims_name_real_properties` | An intent pointed at claims and a results file that did not cover what it said. Every property a claim names must exist in the model |
 | `gap_every_property_has_a_defect` | A property was listed as checked although nothing had shown it could fail. Every property checked in a design case needs a case in which it is violated |
