@@ -359,6 +359,13 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
     if "refused" in expect:
         if ref.get("refused") != expect["refused"]:
             raise Unfinished(f"the reference did not give the fixture's refusal {expect['refused']}")
+        if "provider_messages" in expect:
+            observed = {
+                record.removesuffix(".record.jsonl"): [[message["type"], message["capability"]] for message in messages]
+                for record, messages in ref_asked.items()
+            }
+            if not same(observed, expect["provider_messages"]):
+                raise Unfinished(f"the reference did not reach the fixture's provider messages: saw {observed}")
     elif "refused" in ref:
         raise Unfinished(f"the reference refused {ref['refused']} where the fixture expects a report")
     elif needs_preimages and not preimages:

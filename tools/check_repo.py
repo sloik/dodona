@@ -6187,6 +6187,28 @@ class StatusJudgeTests(unittest.TestCase):
         code, summary, _ = self.exercise([wrong, self.answered(expected)], cases=[case])
         self.assertEqual((code, summary["rejected"], summary["unfinished"]), (1, [case["name"]], 0))
 
+    def test_a_deadline_refusal_requires_the_fixture_request(self):
+        fixture_cases = json.loads(run_status_cases.CASES.read_text(encoding="utf-8"))["cases"]
+        fixture, = (case for case in fixture_cases if case["name"] == "a provider slower than the deadline")
+        trace = {"t.check": [["hello", None], ["request", "obligation.enumerate"]]}
+        self.assertEqual(fixture["expect"], {"refused": "deadline", "provider_messages": trace})
+        deadline, = (value for path, value in fixture["input_edit"] if path == ["site", "deadline_ms"])
+        self.assertGreater(fixture["providers"]["t.check"]["answers"]["delay_ms"], deadline)
+        case = dict(self.case, expect=fixture["expect"])
+        reply = self.answered({"refused": "deadline", "detail": "t.check"})
+        messages = [{"type": kind, "capability": cap} for kind, cap in trace["t.check"]]
+        reached = {"t.check.record.jsonl": messages}
+        early = {"t.check.record.jsonl": messages[:1]}
+        for candidate, reference, expected in (
+            (early, early, (2, 0, 1, [])),
+            (early, reached, (1, 0, 0, [case["name"]])),
+            (reached, reached, (0, 1, 0, [])),
+        ):
+            with self.subTest(candidate=candidate, reference=reference):
+                with patch.object(run_status_cases, "requests", side_effect=[candidate, reference]):
+                    code, summary, _ = self.exercise([reply, reply], cases=[case])
+                self.assertEqual((code, summary["matched"], summary["unfinished"], summary["rejected"]), expected)
+
     def test_incomplete_reference_or_scenario_and_wrong_premises_are_unfinished(self):
         for index, payload in [(1, {}), (1, dict(self.reference, coverage=[])),
                                (1, {"refused": "bad-input", "detail": "unexpected"}),
