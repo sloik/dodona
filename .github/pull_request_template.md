@@ -13,7 +13,8 @@ head and this filled-in body. Use the same file with gh pr create --body-file.
 
 ## What changes
 
-<!-- Name the issue and the change reviewers should see. -->
+<!-- Name the issue and the change reviewers should see.
+Link your Working on issue comment if you posted one. -->
 
 ## Verified
 

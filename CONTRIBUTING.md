@@ -17,6 +17,18 @@ dodona is public while it is still a design, on purpose: it is cheapest to chang
 - **Bring a use case.** Describe work you would want judged, and what could not be expressed.
 - **Take an open step.** Current pieces of work are [issues labelled `step`](https://github.com/sloik/dodona/issues?q=is%3Aissue+is%3Aopen+label%3Astep), each tied to an intent in [intents/](intents/README.md).
 
+## Work in progress
+
+Before starting an implementation, read the issue's comments and check for open pull requests. Post a short **Working on** comment on the issue. Name the part you plan to deliver, the likely files or definitions, your approach, and when you expect to post an update. Include your agent or session name if contributors share a GitHub account.
+
+> **Working on** the checked-claim citations in #4. I plan to update `tools/check_repo.py` and `docs/gap-checks.md` so each checked claim cites its own current recorded run. Next update on 2026-12-06 UTC.
+
+Link the comment in the PR's **What changes** section and add the PR link to the comment. Use `Part of #4` for a contribution that delivers part of a larger issue. Keep the comment current when work pauses, becomes available for someone else, or merges. Link any work others can pick up and say what remains.
+
+Contributors can join an effort, take a nearby slice, or post an alternative. Link the earlier attempt, say what differs, and use the same criteria to compare the approaches. After a missed check-in, ask for a status and make any new attempt visible on the issue.
+
+With the GitHub CLI, read comments with `gh issue view 4 --comments`, find open PRs with `gh pr list --state open`, and post a notice from a file with `gh issue comment 4 --body-file notice.md`.
+
 ## Rules
 
 1. Open an issue to discuss before large changes.
