@@ -148,3 +148,5 @@ A ledger append can supply `if_previous` to preserve the reviewed head. The comp
 The direct amendment scenario rejects a move to a deferred gate when the grant supplies no schedule.
 
 Project status emits the current assurance level for every effective criterion in `criterion_levels`. A declared observation reports `asserted` assurance.
+
+Native project status and run can compare the canonical identity of the accepted policy input with a supplied reference. The conformance cases keep policy drift visible alongside a passing result and preserve an unavailable reference.

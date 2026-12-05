@@ -120,3 +120,5 @@ The direct amendment scenario rejects a move to a deferred gate when the grant s
 Project status emits the current assurance level for every effective criterion in `criterion_levels`. A declared observation reports `asserted` assurance.
 
 The self-status parity test reads both native reports and their exact policy and ledger bytes. It rejects matching reports that omit an intent and checks both the model inventory and the protected policy identity.
+
+Native project status and run can compare the canonical identity of the accepted policy input with a supplied reference. The conformance cases keep policy drift visible alongside a passing result and preserve an unavailable reference.

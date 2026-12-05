@@ -125,7 +125,18 @@ def policy_problem(policy) -> str | None:
     return None
 
 
-def check_input(asked) -> None:
+def compare_policy(asked: dict) -> dict | None:
+    if "reference_policy_identity" not in asked:
+        return None
+    reference = asked["reference_policy_identity"]
+    if reference is not None and (not isinstance(reference, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", reference) is None):
+        raise Stop("bad-input", "reference_policy_identity needs a SHA-256 identity or null")
+    identity = canonical.identity(asked["policy"])
+    comparison = "unavailable" if reference is None else "same" if identity == reference else "differs"
+    return {"judged_identity": identity, "reference_identity": reference, "comparison": comparison}
+
+
+def check_input(asked) -> dict | None:
     if not isinstance(asked, dict):
         raise Stop("bad-input", "the input is not an object")
     site = asked.get("site")
@@ -147,6 +158,7 @@ def check_input(asked) -> None:
     problem = policy_problem(asked.get("policy"))
     if problem:
         raise Stop("bad-input", problem)
+    comparison = compare_policy(asked)
     root = pathlib.Path(asked["root"])
     if asked["root"] == "" or "\0" in asked["root"] or not is_dir(root):  # "" would be wherever the command was started
         raise Stop("bad-input", "root is not a directory")
@@ -159,6 +171,7 @@ def check_input(asked) -> None:
     # Then every provider's code is read, before any provider is started.
     for name, provider in sorted(site["providers"].items()):
         provider["digest"] = code_digest(root, provider["code"])
+    return comparison
 
 
 # Step 2. The project file.
@@ -689,7 +702,7 @@ def headline(status: str, doubt: list) -> str:
 
 
 def run(asked, *, include_ledger_doubts: bool = True) -> dict:
-    check_input(asked)
+    comparison = check_input(asked)
     root = pathlib.Path(asked["root"])
     site = asked["site"]
     if not reached_without_link(root, asked["project"]) or not is_file(root / asked["project"]):  # a link at any step, the last included
@@ -734,6 +747,8 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     out = {"judged": judged, "coverage": coverage(intents, policy["min_hard_gates"]), "policy_source": asked["policy_source"],
            "ledger": ledger_note, "not_served": not_served, "not_checkable": unchecked,
            "policy_not_applied": asked["policy"]["not_applied"]}
+    if comparison is not None:
+        out["policy_comparison"] = comparison
     out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries))
     criteria = [criterion for intent in intents.values() for criterion in intent["criteria"].values()]
     markers = (

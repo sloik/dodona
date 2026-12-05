@@ -107,6 +107,7 @@ def request(policy: dict, *, run: bool, self_status: bool = False) -> dict:
         },
         "policy": policy["policy"],
         "policy_source": policy_source(policy),
+        "reference_policy_identity": canonical.identity(policy["policy"]),
         "owner_ledger": "records/owner.ledger",
         "ledgers": [LEDGER],
     }

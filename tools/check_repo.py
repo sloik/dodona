@@ -2992,8 +2992,10 @@ def gap_native_status_lists_unshown_criteria() -> None:
                                    "3": dict(ordinary, words="Replacement", checked_by=["replacement"]),
                                }}},
               "obligations": {"good": {"status": "passed"}}}
+    comparison = {"judged_identity": "sha256:" + "1" * 64, "reference_identity": "sha256:" + "2" * 64,
+                  "comparison": "differs"}
     report = {"judged": judged, "report": native, "project_status": "unknown", "policy_source": "fixture",
-              "project_doubts": ["fixture doubt"]}
+              "policy_comparison": comparison, "project_doubts": ["fixture doubt"]}
     with tempfile.TemporaryDirectory() as temp:
         path = pathlib.Path(temp) / "native-report.json"
         command = [sys.executable, str(ROOT / "tools/status.py"), "--from-native-report", str(path)]
@@ -3013,7 +3015,8 @@ def gap_native_status_lists_unshown_criteria() -> None:
                                             "8": {"good": "passed"}},
                     "criterion_words": {name: "Replacement" if name == "3" else "Recorded test" for name in criteria},
                     "criterion_levels": levels, "varying_samples": samples, "deferred_schedule": observations}
-        if actual != {**{key: report[key] for key in ("project_status", "policy_source", "project_doubts")}, "intents": [expected]}:
+        fields = ("project_status", "policy_source", "policy_comparison", "project_doubts")
+        if actual != {**{key: report[key] for key in fields}, "intents": [expected]}:
             problems.append("tools/status.py must preserve the effective links, samples, observations and reported levels")
         del native["intents"]["i"]["criterion_levels"]
         legacy = invoke(report)
@@ -3055,6 +3058,17 @@ def gap_native_status_schema_is_exercised() -> None:
     if not any(defect["name"] == "status step 10: no step that names nothing at the end"
                and defect.get("witness") == "status-judge: an empty ledger has a report" for defect in defects):
         problems.append("Rust status needs a named empty-ledger witness for omitting the final step")
+    comparisons = {
+        "status: policy drift is reported as a match": "a lower sampling floor remains visibly different from the reference",
+        "status: an unavailable policy reference is reported as a match": "an explicit unavailable policy reference has no identity",
+    }
+    for folder, judge in (("kernel", "status-judge"), ("kernel2", "run_status_cases")):
+        manifest = ROOT / folder / "defects.json"
+        declared = {defect["name"]: defect.get("witness")
+                    for defect in json.loads(manifest.read_text(encoding="utf-8"))["defects"]}
+        for plant, case in comparisons.items():
+            if declared.get(plant) != f"{judge}: {case}":
+                problems.append(f"{folder}: the policy comparison needs a named witness for {plant!r}")
     commands = {
         ".venv-examples/bin/python tools/run_status_cases.py --schema-check --jobs 2 "
         "--kernel node kernel2/dodona-kernel2.js -- ${{ matrix.rust_kernel }} status",

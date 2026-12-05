@@ -59,12 +59,12 @@ def same(a, b) -> bool:
 
 REFERENCE_FIELDS = {"judged": dict, "coverage": dict, "ledger": dict, "not_served": list, "not_checkable": list,
                     "policy_not_applied": list, "policy_source": str, "project_doubts": list}
-COMPARED = (*REFERENCE_FIELDS, "touch_collisions")
+COMPARED = (*REFERENCE_FIELDS, "touch_collisions", "policy_comparison")
 OUT_KEYS = set(REFERENCE_FIELDS) | {"report", "project_status"}
 
 
 def output_keys(value: dict) -> set[str]:
-    return OUT_KEYS | (value.keys() & {"touch_collisions"})
+    return OUT_KEYS | (value.keys() & {"touch_collisions", "policy_comparison"})
 
 
 def ledger_bytes(entries: list[dict]) -> bytes:
@@ -339,7 +339,8 @@ def expected_differences(out: dict, report: dict, headline: str, expect: dict) -
         problems.append(f"project: expected {status['project']}, got {report['project']}")
     if "project_status" in expect and headline != expect["project_status"]:
         problems.append(f"project_status: expected {expect['project_status']}, got {headline}")
-    for field in ("not_served", "not_checkable", "ledger", "policy_not_applied", "project_doubts", "touch_collisions"):
+    for field in ("not_served", "not_checkable", "ledger", "policy_not_applied", "project_doubts", "touch_collisions",
+                  "policy_comparison"):
         if field in expect and not same(out.get(field), expect[field]):
             problems.append(f"{field}: expected {expect[field]}, got {out.get(field)}")
     for name, want in expect.get("coverage", {}).items():

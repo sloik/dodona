@@ -32,6 +32,20 @@
         "report": { "$ref": "#/$defs/report" },
         "coverage": { "$ref": "#/$defs/coverage" },
         "policy_source": { "type": "string" },
+        "policy_comparison": {
+          "type": "object",
+          "description": "Comparison of the accepted status-policy input against a separately supplied reference identity.",
+          "required": ["judged_identity", "reference_identity", "comparison"],
+          "additionalProperties": false,
+          "properties": {
+            "judged_identity": { "$ref": "common.schema.json#/$defs/identity" },
+            "reference_identity": { "anyOf": [{ "$ref": "common.schema.json#/$defs/identity" }, { "type": "null" }] },
+            "comparison": { "enum": ["same", "differs", "unavailable"] }
+          },
+          "if": { "properties": { "comparison": { "const": "unavailable" } } },
+          "then": { "properties": { "reference_identity": { "type": "null" } } },
+          "else": { "properties": { "reference_identity": { "type": "string" } } }
+        },
         "ledger": {
           "type": "object",
           "required": ["entries", "torn"],

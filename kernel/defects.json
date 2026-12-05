@@ -2925,6 +2925,22 @@
       "find": "(*id, json::string(assurance::SCALE[*level]))",
       "replace": "(*id, json::string(if assurance::SCALE[*level] == \"asserted\" { \"observed\" } else { assurance::SCALE[*level] }))",
       "witness": "status/a_timely_helper_observation_closes_a_dated_gate"
+    },
+    {
+      "name": "status: policy drift is reported as a match",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "if identity == *value { \"same\" } else { \"differs\" }",
+      "replace": "let _ = value; \"same\"",
+      "witness": "status-judge: a lower sampling floor remains visibly different from the reference"
+    },
+    {
+      "name": "status: an unavailable policy reference is reported as a match",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "Value::Null => \"unavailable\",",
+      "replace": "Value::Null => \"same\",",
+      "witness": "status-judge: an explicit unavailable policy reference has no identity"
     }
   ]
 }
