@@ -7,11 +7,13 @@ import copy
 import hashlib
 import json
 import pathlib
+import subprocess
 import tempfile
 import unittest
 
 import model_results
 from model_results import canonical, host
+from intents import table
 
 
 class ModelResults(unittest.TestCase):
@@ -19,6 +21,19 @@ class ModelResults(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = pathlib.Path(folder.name)
+        intents = self.root / "intents"
+        intents.mkdir()
+        criteria = [{"id": "1", "words": "An intent has a status", "gate": "hard"}]
+        self.intent = intents / "0001-example.md"
+        self.intent.write_text(
+            f'---\nid: "0001"\ncriteria: {json.dumps(criteria)}\n---\n\n{table(criteria)}\n', encoding="utf-8")
+        self.words = self.intent.read_text(encoding="utf-8")
+        self.git("init", "--quiet")
+        self.git("add", "intents")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                 "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Protect fixture intent")
+        self.commit = self.git("rev-parse", "HEAD").decode("ascii").strip()
+        self.policy_source = "protected fixture policy"
         files = self.root / "spec" / "example"
         files.mkdir(parents=True)
         self.clean = {"config": "design.cfg", "expect": "no-violation", "expect_exit": 0}
@@ -36,6 +51,10 @@ class ModelResults(unittest.TestCase):
                       if tool["name"] in ("java", "tla2tools")]
         self.status = {"report": {"obligations": {name: {"status": "passed"} for name in ("example/design", "example/plant")}},
                        "not_checkable": [], "ledger": {"entries": 2, "torn": False}}
+        self.status["report"]["intents"] = {"0001": {"status": "draft"}}
+        self.status["coverage"] = {"intents": {"0001": {}}}
+        self.status["judged"] = {"intents": {"0001": {"words": self.words}}}
+        self.status["policy_source"] = self.policy_source
         self.run = {**copy.deepcopy(self.status),
                     "counts": dict.fromkeys(("failed", "error", "unavailable", "unsupported", "refused", "not_checkable"), 0)
                     | {"obligations": 2, "checked": 1, "passed": 1, "reused": 1}}
@@ -69,8 +88,12 @@ class ModelResults(unittest.TestCase):
         output.write_bytes(content)
         return output
 
+    def git(self, *args):
+        return subprocess.check_output(["git", "-c", "core.autocrlf=false", *args], cwd=self.root)
+
     def verify(self):
-        return model_results.verify(self.root, self.run, self.status, self.events)
+        return model_results.verify(self.root, self.run, self.status, self.events, expected_policy_source=self.policy_source,
+                                    commit=self.commit)
 
     def test_fresh_and_reused(self):
         report = self.verify()
@@ -89,10 +112,119 @@ class ModelResults(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "counts"):
                     self.verify()
 
+    def test_local_self_status_run_requires_current_sealed_model_evidence(self):
+        from unittest.mock import patch
+        import self_status
+
+        ledger = self.root / self_status.LEDGER
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        ledger.write_bytes(b"fixture ledger")
+        bundle = self.root / self_status.SELF_STATUS
+        bundle.mkdir()
+        policy = {"commit": self.commit, "identity": self.identity(b"policy")}
+        models = self.status["report"]["obligations"]
+        seal = {"commit": policy["commit"], "policy": policy["identity"], "intents": ["0001"],
+                "ledger": self.identity(ledger.read_bytes()), "obligations": sorted(models)}
+        (bundle / "expected.json").write_text(json.dumps(seal), encoding="utf-8")
+        prior_keys = {name: {"preimage": {"name": name}} for name in models}
+        (bundle / "rust.json").write_text(json.dumps({"judged": {"obligations": prior_keys}}), encoding="utf-8")
+        view = copy.deepcopy(self.status)
+        view["policy_source"] = self_status.policy_source(policy)
+        view["judged"]["obligations"] = {**prior_keys, self_status.OBLIGATION: {}}
+        view["report"]["obligations"][self_status.OBLIGATION] = {"status": "unknown"}
+        with patch.object(self_status, "policy_at", return_value=policy):
+            self_status.require_ready(self.root, policy["commit"], view)
+            stale = copy.deepcopy(view)
+            stale["report"]["obligations"]["example/design"]["status"] = "unknown"
+            with self.assertRaisesRegex(ValueError, "current pass"):
+                self_status.require_ready(self.root, policy["commit"], stale)
+            changed = copy.deepcopy(view)
+            changed["judged"]["obligations"]["example/design"] = {"preimage": {"name": "other"}}
+            with self.assertRaisesRegex(ValueError, "model keys"):
+                self_status.require_ready(self.root, policy["commit"], changed)
+            changed_words = copy.deepcopy(view)
+            changed_words["judged"]["intents"]["0001"]["words"] += "Changed prose.\n"
+            with self.assertRaisesRegex(ValueError, "protected intent words"):
+                self_status.require_ready(self.root, policy["commit"], changed_words)
+            ledger.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "changed after it was sealed"):
+                self_status.require_ready(self.root, policy["commit"], view)
+
+    def test_counted_self_status_requires_the_linked_criterion_to_advance(self):
+        from unittest.mock import patch
+        import self_status
+
+        models = self.status["report"]["obligations"]
+        seal = {"obligations": sorted(models)}
+        prior = {"score": {"of": 3, "met": 1}, "criterion_levels": {"1": "none", "2": "none", "3": "none"}}
+        staged = {"report": {"intents": {"0001": prior}}}
+        status = copy.deepcopy(self.status)
+        status["report"]["obligations"][self_status.OBLIGATION] = {"status": "passed"}
+        root_intent = status["report"]["intents"]["0001"]
+        root_intent.update(score={"of": 3, "met": 2}, criterion_levels={**prior["criterion_levels"], "2": "sampled"})
+        criteria = {"2": {"checked_by": [self_status.OBLIGATION]}}
+        status["judged"]["intents"]["0001"]["criteria"] = criteria
+        counts = dict.fromkeys(("not_checkable", "refused", "failed", "error", "unavailable", "unsupported"), 0)
+        counts.update(obligations=3, checked=1, passed=1, reused=2)
+        with (patch.object(self_status, "checked_seal", return_value=seal),
+              patch.object(self_status, "read", return_value=staged),
+              patch.object(self_status, "protocol_validator") as schema):
+            schema.return_value.is_valid.return_value = True
+            self_status.require_counted(self.root, self.commit, {**status, "counts": counts}, status)
+            for change in ("different criterion earned the credit", "unrelated check linked to criterion 2"):
+                with self.subTest(change=change):
+                    altered = copy.deepcopy(status)
+                    if change == "different criterion earned the credit":
+                        altered["report"]["intents"]["0001"]["criterion_levels"].update({"2": "none", "3": "sampled"})
+                    else:
+                        altered["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"] = ["example/design"]
+                    with self.assertRaisesRegex(ValueError, "criterion 2"):
+                        self_status.require_counted(self.root, self.commit, {**altered, "counts": counts}, altered)
+
+    def test_equal_reports_cannot_use_different_intent_words(self):
+        for view in (self.run, self.status):
+            view["judged"]["intents"]["0001"]["words"] += "Changed prose.\n"
+        with self.assertRaisesRegex(ValueError, "protected intent words"):
+            self.verify()
+
+    def test_checkout_cannot_supply_edited_intent_bytes(self):
+        self.intent.write_text(self.words + "Changed prose.\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "differs from the protected checkout"):
+            self.verify()
+
+    def test_checkout_cannot_add_or_remove_an_intent_path(self):
+        added = self.intent.with_name("0002-added.md")
+        added.write_text(self.words.replace('"0001"', '"0002"'), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "protected intent paths"):
+            self.verify()
+        added.unlink()
+        self.intent.unlink()
+        with self.assertRaisesRegex(ValueError, "protected intent paths"):
+            self.verify()
+
     def test_inventory_cannot_drop_a_case(self):
         for view in (self.run, self.status):
             del view["report"]["obligations"]["example/plant"]
         with self.assertRaisesRegex(ValueError, "inventory"):
+            self.verify()
+
+    def test_equal_reports_cannot_omit_an_intent(self):
+        for field in ("report", "coverage"):
+            with self.subTest(field=field):
+                run_intents = self.run[field]["intents"]
+                status_intents = self.status[field]["intents"]
+                try:
+                    self.run[field]["intents"] = self.status[field]["intents"] = {}
+                    with self.assertRaisesRegex(ValueError, "intent inventory"):
+                        self.verify()
+                finally:
+                    self.run[field]["intents"] = run_intents
+                    self.status[field]["intents"] = status_intents
+
+    def test_equal_reports_must_name_the_protected_policy(self):
+        for view in (self.run, self.status):
+            view["policy_source"] = "different fixture policy"
+        with self.assertRaisesRegex(ValueError, "protected policy"):
             self.verify()
 
     def test_status_must_agree_and_ledger_must_be_whole(self):

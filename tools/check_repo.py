@@ -969,6 +969,23 @@ def gap_reuse_is_decided_by_a_kernel_and_checked() -> None:
         for index, step in enumerate(steps)
     ):
         problems.append(".github/workflows/models.yml: validate the evidence schemas before keeping the ledger")
+    self_status_gates = (
+        "self_status.py stage",
+        "model_request.py self-status",
+        "status < out/self-status-request.json > out/self-status-preflight.json",
+        "self_status.py require-ready",
+        "model_request.py self-run",
+        "run < out/self-status-run-request.json > out/self-status-run.json",
+        "status < out/self-status-request.json > out/project-status.json",
+        "self_status.py require-counted",
+        "check_transcript.py out/self-status-transcript.json",
+        "--evidence-ledger out/self-status.ledger",
+    )
+    before_keep = "\n".join(step.get("run", "") for step in steps[:keep_step]
+                             if "continue-on-error" not in step and "if" not in step)
+    positions = [before_keep.find(command) for command in self_status_gates]
+    if keep_step < 0 or min(positions) < 0 or positions != sorted(positions):
+        problems.append(".github/workflows/models.yml: keeping the model ledger requires the ordered self-status preflight, counted result and schemas")
     import keep
     with tempfile.TemporaryDirectory() as tmp:
         report = pathlib.Path(tmp) / "status.json"

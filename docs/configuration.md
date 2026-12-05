@@ -198,3 +198,8 @@ provider = "@site"
 path = "policy.toml"
 reference = "main"
 ```
+
+The repository's own `self-status` binding names the files from which its
+status check derives evidence. It enumerates no obligation before the input
+bundle exists. Once present, the test and every named input become part of the
+obligation's evidence key.

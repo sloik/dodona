@@ -64,12 +64,38 @@ class ModelRequest(unittest.TestCase):
         self.assertIn(policy["identity"], status["policy_source"])
         self.assertEqual(run["batch_wait_floor_ms"], 3_660_000)
         providers = status["site"]["providers"]
-        self.assertEqual(set(providers), {"dodona.tla", "dodona.tla.file-index", "dodona.intent.markdown"})
+        self.assertEqual(set(providers), {"dodona.tla", "dodona.tla.file-index", "dodona.intent.markdown", "dodona.node-test"})
         self.assertEqual(providers["dodona.tla"]["code"], ["providers/tlc/provider.py", "providers/tlc/judge.py"])
         index = providers["dodona.tla.file-index"]
         self.assertEqual(index["command"][1:], ["providers/tlc/definition_index.py"])
         self.assertEqual(index["code"],
                          ["providers/tlc/definition_index.py", "providers/tlc/provider.py", "providers/tlc/judge.py"])
+
+    def test_self_status_reads_model_evidence_but_writes_only_through_the_local_executor(self):
+        pin_path = self.root / model_request.LOCAL_EXECUTOR
+        pin_path.parent.mkdir(parents=True)
+        pin = {"name": "node", "file": "node/bin/node", "floor": "24.0.0"}
+        pin_path.write_text(json.dumps({"pins": [pin]}), encoding="utf-8")
+        policy = model_request.policy_at(self.commit)
+        with mock.patch.object(model_request, "runner_identity", return_value="sha256:" + "1" * 64):
+            model = model_request.request(policy, run=False)
+            status = model_request.request(policy, run=False, self_status=True)
+            with mock.patch.object(model_request.sys, "platform", "darwin"), \
+                    mock.patch.object(model_request.platform, "machine", return_value="arm64"):
+                with self.assertRaisesRegex(ValueError, "must match the model evidence platform"):
+                    model_request.request(policy, run=True, self_status=True)
+            with mock.patch.object(model_request.sys, "platform", "linux"), \
+                    mock.patch.object(model_request.platform, "machine", return_value="aarch64"):
+                run = model_request.request(policy, run=True, self_status=True)
+        self.assertEqual({key: value for key, value in run.items() if key in status}, status)
+        self.assertEqual(run["ledgers"], [model_request.LEDGER, model_request.SELF_LEDGER])
+        self.assertEqual(run["ledger"], model_request.SELF_LEDGER)
+        self.assertEqual(run["executor"][1:], [".github/site/local_executor.py", model_request.LOCAL_EXECUTOR])
+        self.assertEqual(set(run) - set(status), {"executor", "ledger", "transcript"})
+        self.assertEqual(run["site"]["runner"], model["site"]["runner"])
+        self.assertEqual(run["site"]["platform"], model["site"]["platform"])
+        self.assertEqual(run["site"]["tools"][:-1], model["site"]["tools"])
+        self.assertEqual(run["site"]["tools"][-1]["digest"], "sha256:" + model_request.host.floor_digest(pin))
 
     def test_dump_plan_never_schedules_obligations_and_checks_the_kept_dump(self):
         current = {}

@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -16,7 +17,9 @@ sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "providers" / "tlc")]
 import canonical  # noqa: E402
 import host  # noqa: E402
 from check_models import state_counts  # noqa: E402
+from intents import Unreadable, read as read_intent  # noqa: E402
 from judge import judge  # noqa: E402
+from model_request import git, policy_at, policy_source  # noqa: E402
 
 
 def expected_cases(root: pathlib.Path) -> dict:
@@ -111,11 +114,56 @@ def native_counts_match(actual: dict, expected: dict) -> bool:
     return actual == expected and all(type(value) is int for value in actual.values())
 
 
-def verify(root: pathlib.Path, run: dict, status: dict, events: list) -> dict:
+def protected_intent_documents(root: pathlib.Path, commit: str) -> dict[str, str]:
+    tree = git("ls-tree", "-r", "-z", "--full-tree", commit, "--", "intents/", root=root)
+    tracked = {}
+    for entry in tree.decode("utf-8").split("\0"):
+        if not entry:
+            continue
+        metadata, name = entry.split("\t", 1)
+        path = pathlib.PurePosixPath(name)
+        if path.parent == pathlib.PurePosixPath("intents") and path.match("[0-9]*.md"):
+            mode, kind, oid = metadata.split()
+            if kind != "blob" or mode not in ("100644", "100755"):
+                raise ValueError(f"{name} is not a regular protected intent file")
+            tracked[name] = oid
+    actual = {path.relative_to(root).as_posix(): path for path in root.glob("intents/[0-9]*.md")}
+    if not tracked or actual.keys() != tracked.keys():
+        raise ValueError("the checkout differs from the protected intent paths")
+    documents = {}
+    for name, oid in tracked.items():
+        path = actual[name]
+        raw = git("cat-file", "blob", oid, root=root)
+        if path.resolve() != root.resolve() / name or path.is_symlink() or not path.is_file() or path.read_bytes() != raw:
+            raise ValueError(f"{name} differs from the protected checkout")
+        fields, _, words = read_intent(path)
+        if words != raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n"):
+            raise ValueError(f"{name} changed while reading the protected checkout")
+        identifier = fields["id"].strip('"')
+        if identifier in documents:
+            raise ValueError("the protected intent inventory has duplicate ids")
+        documents[identifier] = words
+    return documents
+
+
+def require_intent_report(status: dict, documents: dict[str, str]) -> None:
+    if (status["report"]["intents"].keys() != documents.keys()
+            or status["coverage"]["intents"].keys() != documents.keys()):
+        raise ValueError("the native status differs from the protected intent inventory")
+    judged = {name: intent["words"] for name, intent in status["judged"]["intents"].items()}
+    if judged != documents:
+        raise ValueError("the native status differs from the protected intent words")
+
+
+def verify(root: pathlib.Path, run: dict, status: dict, events: list, *,
+           expected_policy_source: str, commit: str) -> dict:
     root = root.resolve()
     cases = expected_cases(root)
     if "refused" in run or "refused" in status or {k: v for k, v in run.items() if k != "counts"} != status:
         raise ValueError("the independent status disagrees with the native run")
+    if status["policy_source"] != expected_policy_source:
+        raise ValueError("the native status does not name the protected policy")
+    require_intent_report(status, protected_intent_documents(root, commit))
     obligations = status["report"]["obligations"]
     if not cases or obligations.keys() != cases.keys():
         raise ValueError("the native status differs from the protected model inventory")
@@ -144,10 +192,11 @@ def main() -> int:
     args = parser.parse_args()
     try:
         run, status, transcript = [json.loads(path.read_text(encoding="utf-8")) for path in (args.run, args.status, args.transcript)]
-        verified = verify(ROOT, run, status, transcript)
+        commit = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
+        verified = verify(ROOT, run, status, transcript, expected_policy_source=policy_source(policy_at(commit)), commit=commit)
         if args.report:
             args.report.write_text(json.dumps(verified, indent=2) + "\n", encoding="utf-8")
-    except (OSError, ValueError, TypeError, AttributeError, KeyError) as err:
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, Unreadable, subprocess.CalledProcessError) as err:
         print(f"model result refused: {err}", file=sys.stderr)
         return 1
     print(json.dumps(verified["summary"]))

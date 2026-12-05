@@ -118,3 +118,5 @@ A ledger append can supply `if_previous` to preserve the reviewed head. The comp
 The direct amendment scenario rejects a move to a deferred gate when the grant supplies no schedule.
 
 Project status emits the current assurance level for every effective criterion in `criterion_levels`. A declared observation reports `asserted` assurance.
+
+The self-status parity test reads both native reports and their exact policy and ledger bytes. It rejects matching reports that omit an intent and checks both the model inventory and the protected policy identity.
