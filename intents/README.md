@@ -31,6 +31,8 @@ Each intent has an issue where work on it is discussed: [0001](https://github.co
 
 ## Status report evidence for intent 0001
 
+The Stage-0 ledger status uses the policy file from the exact selected reference commit when it can read it. Its JSON `policy_comparison` names the SHA-256 identity of the bytes used, the working file identity and the reference commit and file identity. The working file comparison is byte-for-byte and reports `same`, `differs` or `unavailable`. When the reference cannot be read, the command identifies the working file as the policy used and reports the comparison as unavailable.
+
 In one hosted Linux replay, native Rust status and the pinned JavaScript report judge produced the same final report from the original completed ledger with 304 intact entries. All six intents were `draft` with shown level `none`. The project and all 121 obligations were `unknown`. The retained ZIP for artifact `14716281818` has SHA-256 `679000c44b2b1520c945b9cecc587fd634cd95427843322246541eaaeab11b0e`. [Status source](https://github.com/sloik/dodona/commit/3da9675066aa15fa8ac2ee11817d675d2be2007d) · [Replay proof](https://github.com/sloik/dodona/commit/e9ff9697ee6049e9533728dcdc8f492dc75c3216) · [Completed replay job](https://github.com/sloik/dodona/actions/runs/44925244772/job/136909783778) · [Replay archive](https://github.com/sloik/dodona/actions/runs/44925244772/artifacts/14716281818).
 
 The earlier main run used stage-0 Python assembly and the Rust `scenario` command. It counted 121 `passed` obligations on that run's original inputs. [Historical main run](https://github.com/sloik/dodona/actions/runs/44626497885) · [Historical archive](https://github.com/sloik/dodona/actions/runs/44626497885/artifacts/14582487546).
