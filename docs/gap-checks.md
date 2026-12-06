@@ -418,3 +418,5 @@ The kept model artifact depends on the counted self-status result. The repositor
 The site model result tests change the judged intent words in both reports and edit a checked-out intent while keeping its ID. They also add and remove an intent path. The model result check rejects these cases using the committed intent documents. The self-status reuse preflight also rejects changed words.
 
 The counted self-status controls preserve the one-point score increase while moving the sampled credit to another criterion or substituting another check. The model workflow requires the exact linked self-status check to give intent 0001 criterion 2 sampled credit.
+
+The focused native status view must emit only the exact unshown intent and criterion pairs. The repository check calls the command on a mixed project with repeated criterion IDs, a fully shown project and two invalid reports. It also checks that the focused option requires a native report. The focused cases failed before the option was implemented.

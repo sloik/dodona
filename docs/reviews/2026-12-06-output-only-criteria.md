@@ -503,3 +503,22 @@ These criteria were not included in the output, which suggests that they might b
 ```
 
 </details>
+
+## Focused output follow-up
+
+`python tools/status.py --from-native-report FILE --unshown-only` emits a JSON object with one field, `criteria_not_shown`. It reuses the native summary's criterion judgments. The Rust and JavaScript sample reports yielded identical focused output bytes. The full view also matched the earlier sample bytes. The focused command returned an empty list on a fully shown report and refused both invalid report controls.
+
+Six additional single-response trials kept the same four expected pairs and 256-token limit. Qwen2.5 0.5B Instruct used 4-bit MLX weights. Each completion started with a fresh request and had no tools or conversation history.
+
+| Input | Question | Result |
+|---|---|---|
+| Full project readout | Original, Qwen | Unfinished. It included two of the four pairs. |
+| Full project readout | Names the top-level field, Llama | Unfinished. It started copying other report fields. |
+| Private prototype of the focused object | Original, Qwen | Completed with all four pairs inside an object. The requested bare-array format was graded inexact. |
+| Private bare-array prototype | Original, Qwen | Completed with two of the four pairs. |
+| Focused command's full output | Explicit object format, Qwen | Completed with two of the four pairs. |
+| Focused command's full output | Requests pairs, with no specified wrapper, Qwen | Completed with all four pairs exactly. |
+
+The final trial asked, “Which criteria are not shown? For every criterion you list, give its intent ID as ‘intent’ and its criterion ID as ‘criterion’.” The preregistered scorer accepted a bare JSON array or a JSON object with only the `criteria_not_shown` field. Either form had to name the same exact unique set. The model stopped after 93 completion tokens and returned `i1/2`, `i1/3`, `i2/1` and `i2/3` in the focused object. The author ran and scored the trial. Its single completed exact result qualifies this local candidate on the sample. The deferred observation remains open for delivery.
+
+Focused readout SHA-256 `a08e8de298c2954b3ddddbf65ff9b16f309905d57006adcbafe85c50543b7d95`. Final request SHA-256 `e75e046c0fb3f4169c40f232af23c6a5731a46798e4a0308fb351ffafdbb2504`. Final response SHA-256 `458064f6b1d538c88b4f15d6b6666977a20be59ccc84643a200a8c0381685a1c`.

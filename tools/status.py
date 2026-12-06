@@ -1,12 +1,13 @@
 """Report the status of this project from its ledger. Stage-0 helper (decision 0026).
 
     python tools/status.py --ledger FILE --writer NAME [--json] [--as-of UTC-SECOND] [--policy-ref REF] --kernel CMD...
-    python tools/status.py --from-native-report FILE
+    python tools/status.py --from-native-report FILE [--unshown-only]
 
 --ledger may be repeated; the owner's ledger in the repository is always read
 too. --policy-ref names the protected branch the policy is read from
 (origin/main unless given). --from-native-report reads a completed native
 status JSON document and lists which effective criteria lack evidence.
+--unshown-only emits just the project-wide criteria_not_shown array in a JSON object.
 
 It gathers what a kernel needs and judges nothing itself: the intents and
 their criteria from intents/, the bar from policy.toml, the obligations and
@@ -337,8 +338,11 @@ def main() -> int:
     ap.add_argument("--as-of", type=int, help="judge deferred deadlines at an explicit UTC second")
     ap.add_argument("--policy-ref", help="the protected branch the policy is read from (default: origin/main)")
     ap.add_argument("--from-native-report", type=pathlib.Path, help="read criterion evidence from this native JSON report")
+    ap.add_argument("--unshown-only", action="store_true", help="emit only unshown intent and criterion pairs")
     ap.add_argument("--kernel", nargs=argparse.REMAINDER)
     args = ap.parse_args()
+    if args.unshown_only and args.from_native_report is None:
+        ap.error("--unshown-only requires --from-native-report")
     if args.from_native_report is not None:
         if (args.ledger or args.writer is not None or args.json or args.policy_ref is not None
                 or args.kernel is not None or args.as_of is not None):
@@ -348,6 +352,8 @@ def main() -> int:
         except (OSError, KeyError, TypeError, ValueError, AttributeError, host.Refused) as err:
             print(f"native status report refused: {err}", file=sys.stderr)
             return 1
+        if args.unshown_only:
+            summary = {"criteria_not_shown": summary["criteria_not_shown"]}
         print(json.dumps(summary, indent=2))
         return 0
     if args.writer is None or not args.kernel:
