@@ -150,3 +150,5 @@ The direct amendment scenario rejects a move to a deferred gate when the grant s
 Project status emits the current assurance level for every effective criterion in `criterion_levels`. A declared observation reports `asserted` assurance.
 
 Native project status and run can compare the canonical identity of the accepted policy input with a supplied reference. The conformance cases keep policy drift visible alongside a passing result and preserve an unavailable reference. The input can bind the full authored file identity even when it contains unapplied fields.
+
+The executor-routing plants redirect work to the alternate fixture executor. The receipt judge checks both executor logs for ordinary dispatch and for a batch that does not finish.

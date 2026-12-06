@@ -16,6 +16,7 @@ On 17 November 2026, the evidence model's [Run 2](https://github.com/sloik/dodon
 | [platforms/Platforms.tla](platforms/Platforms.tla) | Results on more than one platform, and when one may stand in for another |
 | [decisions/Decisions.tla](decisions/Decisions.tla) | A decision flagged when what it governs changes |
 | [liveness/Liveness.tla](liveness/Liveness.tla) | Every obligation is eventually decided, under stated assumptions |
+| [executor-boundary/ExecutorBoundary.tla](executor-boundary/ExecutorBoundary.tla) | Configured executor selection, report identity, and continued use of a retained handle |
 
 ## Checking the kernel against the models
 

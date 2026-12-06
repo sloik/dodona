@@ -73,7 +73,11 @@ def set_up(case: dict, site: dict, where: pathlib.Path, *, output_reader: pathli
     stdin, root, aux = rsc.set_up(case, site, where, preimages)
     asked = json.loads(stdin)
     status_input = json.dumps(asked, ensure_ascii=False).encode("utf-8")
-    script, record = aux / "executor.json", aux / "executor.record.jsonl"
+    stem = "executor"
+    if case.get("executor_routing"):
+        (aux / "executor-a.json").write_text("{}", encoding="utf-8")
+        stem = "executor-b"
+    script, record = aux / f"{stem}.json", aux / f"{stem}.record.jsonl"
     executor = case.get("executor", {})
     if "large_directory" in case:
         fixture = case["large_directory"]
@@ -99,9 +103,13 @@ def set_up(case: dict, site: dict, where: pathlib.Path, *, output_reader: pathli
     return json.dumps(asked, ensure_ascii=False).encode("utf-8"), status_input, root, aux
 
 
-def batches(aux: pathlib.Path) -> list[dict]:
-    path = aux / "executor.record.jsonl"
+def recorded_batches(path: pathlib.Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()] if path.exists() else []
+
+
+def batches(aux: pathlib.Path) -> list[dict]:
+    stem = "executor-b" if (aux / "executor-b.json").is_file() else "executor"
+    return recorded_batches(aux / f"{stem}.record.jsonl")
 
 
 def ledger_entries(root: pathlib.Path, rel: str) -> list | None:
@@ -217,7 +225,7 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
                 if retry is not None:
                     recovery["recorded_before_retry"] = recorded(root, ledger_rel)
                     before_retry = ledger_entries(root, ledger_rel)
-                    script = aux / "executor.json"
+                    script = aux / ("executor-b.json" if case.get("executor_routing") else "executor.json")
                     executor = json.loads(script.read_text(encoding="utf-8"))
                     executor.pop("mode")
                     script.write_text(json.dumps(executor), encoding="utf-8")
@@ -259,6 +267,8 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
                 "described": described_first,
                 "ledger_bytes": (root / ledger_rel).read_bytes() if (root / ledger_rel).exists() else b"",
             }
+            if case.get("executor_routing"):
+                result["alternate_executor_batches"] = len(recorded_batches(aux / "executor-a.record.jsonl"))
             if capture_evidence:
                 result["appended_evidence"] = appended
             return result
@@ -506,6 +516,8 @@ def observations(case: dict, got: dict) -> list[str]:
         shape = [sorted(r["run"]["inputs"][0]["path"] if r["run"]["inputs"] else "" for r in b["runs"]) for b in got["sent"]]
         if len(got["sent"]) != expect["batches"]:
             problems.append(f"expected {expect['batches']} batches sent to the executor, got {len(got['sent'])} ({shape})")
+    if "alternate_executor_batches" in expect and got["alternate_executor_batches"] != expect["alternate_executor_batches"]:
+        problems.append(f"the alternate executor saw {got['alternate_executor_batches']} batches")
     automatic = "automatic_retry_inputs" in expect
     problems += run_key_problems(got, allow_retries=automatic)
     problems += described_problems(got)
@@ -662,7 +674,7 @@ def project_cases(spec: dict, *, receipts_only: bool = False) -> list[dict]:
     names = [case["name"] for case in candidates]
     if any(not isinstance(name, str) or not name for name in names) or len(set(names)) != len(names):
         raise ValueError("cases must have distinct nonempty names")
-    selected = {"run_receipts", "automatic_retry_inputs", "written_kinds", "sample_slots"}
+    selected = {"run_receipts", "automatic_retry_inputs", "written_kinds", "sample_slots", "alternate_executor_batches"}
     return [case for case in candidates if not receipts_only or selected & case["expect"].keys()]
 
 

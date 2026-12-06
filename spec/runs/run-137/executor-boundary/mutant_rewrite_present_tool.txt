@@ -1,0 +1,78 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Finished computing initial states: 8 distinct states generated at 2026-12-06 10:08:42.
+Error: Invariant PresentToolEvidenceMatches is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+state = [ outcome |-> "none",
+  rawPlatform |-> "none",
+  requestedPlatform |-> "platformA",
+  rawTool |-> "none",
+  requestedTool |-> "digestA",
+  forwarded |-> FALSE,
+  configured |-> "executorA",
+  phase |-> "ready",
+  dispatched |-> "none",
+  handle |-> "none",
+  resumed |-> FALSE,
+  reports |-> 0,
+  rejected |-> FALSE,
+  unavailable |-> FALSE,
+  evidence |-> FALSE ]
+
+State 2: <Dispatch line 34, col 5 to line 37, col 108 of module ExecutorBoundary>
+state = [ outcome |-> "none",
+  rawPlatform |-> "none",
+  requestedPlatform |-> "platformA",
+  rawTool |-> "none",
+  requestedTool |-> "digestA",
+  forwarded |-> FALSE,
+  configured |-> "executorA",
+  phase |-> "submitted",
+  dispatched |-> "executorA",
+  handle |-> "none",
+  resumed |-> FALSE,
+  reports |-> 0,
+  rejected |-> FALSE,
+  unavailable |-> FALSE,
+  evidence |-> FALSE ]
+
+State 3: <AcceptSubmission line 40, col 5 to line 41, col 70 of module ExecutorBoundary>
+state = [ outcome |-> "none",
+  rawPlatform |-> "none",
+  requestedPlatform |-> "platformA",
+  rawTool |-> "none",
+  requestedTool |-> "digestA",
+  forwarded |-> FALSE,
+  configured |-> "executorA",
+  phase |-> "awaiting",
+  dispatched |-> "executorA",
+  handle |-> "handle",
+  resumed |-> FALSE,
+  reports |-> 0,
+  rejected |-> FALSE,
+  unavailable |-> FALSE,
+  evidence |-> FALSE ]
+
+State 4: <Receive line 66, col 8 to line 78, col 111 of module ExecutorBoundary>
+state = [ outcome |-> "accepted",
+  rawPlatform |-> "platformA",
+  requestedPlatform |-> "platformA",
+  rawTool |-> "digestB",
+  requestedTool |-> "digestA",
+  forwarded |-> TRUE,
+  configured |-> "executorA",
+  phase |-> "finished",
+  dispatched |-> "executorA",
+  handle |-> "handle",
+  resumed |-> FALSE,
+  reports |-> 1,
+  rejected |-> FALSE,
+  unavailable |-> FALSE,
+  evidence |-> TRUE ]
+
+37 states generated, 37 distinct states found, 19 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 2 (minimum is 1, the maximum 2 and the 95th percentile is 2).

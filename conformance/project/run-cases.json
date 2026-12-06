@@ -6576,6 +6576,7 @@
    "name": "a report whose tools are not the run's is an error",
    "why": "The executor in mode tools-ran-empty.",
    "expect": {
+    "written_kinds": [],
     "batches": 1,
     "recorded": {},
     "counts": {
@@ -23691,6 +23692,71 @@
   }
  ],
  "variants": [
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "the second explicitly configured executor alone receives the checks",
+    "why": "The site selects executor B. Executor A could return valid reports and must receive no batch.",
+    "executor_routing": true,
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "status": {
+      "obligations": {
+       "o1": "passed",
+       "o2": "passed"
+      }
+     },
+     "alternate_executor_batches": 0
+    }
+   }
+  },
+  {
+   "from": "a batch that did not end gives unavailable",
+   "case": {
+    "name": "an unavailable configured executor does not fall back",
+    "why": "The selected executor returns an unfinished batch. The available alternate receives no batch and no result is recorded.",
+    "executor_routing": true,
+    "expect": {
+     "batches": 1,
+     "recorded": {},
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "checked": 2,
+      "unavailable": 2
+     },
+     "retry": {
+      "inputs": [
+       [
+        "m/a.txt",
+        "m/b.txt"
+       ],
+       [
+        "m/a.txt",
+        "m/c.txt"
+       ]
+      ],
+      "recorded": {
+       "o1": "passed",
+       "o2": "passed"
+      }
+     },
+     "alternate_executor_batches": 0
+    }
+   }
+  },
   {
    "from": "a batch that did not end gives unavailable",
    "case": {
