@@ -4,6 +4,14 @@
 
 The file does not exist until the first confirmation. Results of checks are not kept here: they come from runs.
 
+## Recording a confirmation
+
+At the owner's terminal, run `python3 tools/confirm.py --intent ID --native-request REQUEST --kernel CMD...`. Use the same native status request and staged project inputs as the status report you intend to confirm. The request names `dodona.toml` and `records/owner.ledger` in this checkout and uses the policy from `origin/main`. The terminal shows the proposed baseline, resolved checks, owner and worker before asking you to type the intent ID. A confirmation records that the criteria and gates are what you meant. It does not record delivery.
+
+If a declared check cannot be resolved, regenerate the native status inputs before trying again. A changed request, changed judgment or changed ledger during review requires a fresh review. The first entry compares against an empty ledger head under the writer lock. Later entries compare against the reviewed head. Review and commit the ledger after recording.
+
+The model-only `--policy-ref` form remains available for projects whose obligations are model checks and with `--ledger FILE` for disposable previews. A project with non-model obligations requires a native request to write its owner ledger.
+
 ## Recording an owner delivery
 
 Run `python3 tools/confirm.py --intent ID --native-request REQUEST --delivered-at SECOND --as-of SECOND --kernel CMD...` at the owner's terminal. The request is the JSON input for native project status. The command displays the confirmed criteria, the proposed entry and its resulting schedule. Type the intent ID to confirm the displayed delivery. The recording compares the reviewed ledger head under the writer lock. Review and commit the owner ledger after recording.

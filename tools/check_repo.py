@@ -7106,6 +7106,131 @@ class StagedLockTests(unittest.TestCase):
                 self.assertFalse(self.lock.exists())
 
 
+class NativeConfirmationTests(unittest.TestCase):
+    def setUp(self):
+        import confirm
+        import policy_input
+
+        self.confirm = confirm
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = pathlib.Path(work.name).resolve()
+        (self.root / "records").mkdir()
+        self.ledger = self.root / "records/owner.ledger"
+        self.request_path = self.root / "request.json"
+        self.baseline = "sha256:" + "2" * 64
+        self.policy_digest = "sha256:" + "3" * 64
+        self.commit = "4" * 40
+        self.authored = {"policy": "0.2"}
+        policy = {**policy_input.reduce(self.authored), "authored_identity": self.policy_digest}
+        identity = confirm.canonical.identity(policy)
+        source = f"policy.toml at {self.commit} ({self.policy_digest})"
+        self.request = {"root": str(self.root), "project": "dodona.toml", "owner_ledger": "records/owner.ledger",
+                        "policy": policy, "policy_source": source, "reference_policy_identity": identity}
+        self.check = "project/protected-status.test.js::current repository status"
+        self.written = [{"id": "2", "checks": ["project/protected-status.test.js*"]}]
+        intent = {"owner": "owner", "worker": "worker", "criteria": {
+            "2": {"gate": "hard", "words": "Derive repository status", "checked_by": [self.check]}}}
+        self.view = {"judged": {"intents": {"0001": intent}}, "report": {"intents": {
+            "0001": {"baseline": self.baseline, "status": "draft"}}}, "policy_source": source,
+            "policy_comparison": {"judged_identity": identity, "reference_identity": identity, "comparison": "same"}}
+
+    def terminal(self, kernel, answer, *option):
+        self.request_path.write_text(json.dumps(self.request), encoding="utf-8")
+        argv = ["confirm.py", "--intent", "0001", *(option or ("--native-request", str(self.request_path))), "--kernel", "kernel"]
+        selection = (self.authored, "protected policy", {"reference": {"commit": self.commit, "identity": self.policy_digest}})
+        output = io.StringIO()
+        with patch.object(self.confirm, "ROOT", self.root), patch.object(sys, "argv", argv), \
+                patch.object(sys.stdin, "isatty", return_value=True), patch.object(output, "isatty", return_value=True), \
+                patch.object(self.confirm.status, "policy_selection", return_value=selection), \
+                patch.object(self.confirm.status, "written_criteria", return_value=self.written), \
+                patch.object(self.confirm.host, "kernel", side_effect=kernel) as judge, \
+                patch("builtins.input", side_effect=answer), contextlib.redirect_stdout(output):
+            value = self.confirm.main()
+        return value, output.getvalue(), judge.call_args_list
+
+    def test_native_confirmation_shows_the_resolved_check_and_guards_the_first_entry(self):
+        responses = [self.view, self.view, {"appended": self.baseline}]
+        code, output, calls = self.terminal(responses, ["0001"])
+        self.assertEqual(code, 0, output)
+        self.assertIn(self.check, output)
+        self.assertEqual([call.args[1] for call in calls], ["status", "status", "ledger-append"])
+        self.assertEqual(calls[0].args[2], self.request)
+        appended = calls[-1].args[2]
+        self.assertEqual(appended["ledger"], str(self.ledger))
+        self.assertIsNone(appended["if_previous"])
+        self.assertEqual(appended["body"]["target"], self.baseline)
+        self.assertEqual(appended["body"]["kind"], "confirm-baseline")
+
+    def test_native_confirmation_refuses_a_baseline_changed_during_review(self):
+        changed = copy.deepcopy(self.view)
+        changed["report"]["intents"]["0001"]["baseline"] = "sha256:" + "5" * 64
+        code, output, calls = self.terminal([self.view, changed], ["0001"])
+        self.assertEqual(code, 1, output)
+        self.assertIn("approved confirmation changed", output)
+        self.assertEqual([call.args[1] for call in calls], ["status", "status"])
+        self.assertFalse(self.ledger.exists())
+
+
+    def test_native_confirmation_refuses_a_request_changed_during_review(self):
+        def edit_request(prompt):
+            changed = {**self.request, "as_of": 1}
+            self.request_path.write_text(json.dumps(changed), encoding="utf-8")
+            return "0001"
+
+        code, output, calls = self.terminal([self.view], edit_request)
+        self.assertEqual(code, 1, output)
+        self.assertIn("native request changed", output)
+        self.assertEqual([call.args[1] for call in calls], ["status"])
+
+    def test_native_confirmation_refuses_an_unresolved_check(self):
+        unresolved = copy.deepcopy(self.view)
+        unresolved["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"] = []
+        code, output, calls = self.terminal([unresolved], [])
+        self.assertEqual(code, 1, output)
+        self.assertIn("did not resolve criterion 2", output)
+        self.assertEqual([call.args[1] for call in calls], ["status"])
+
+    def test_native_confirmation_refuses_an_unanchored_request(self):
+        self.request["reference_policy_identity"] = None
+        code, output, calls = self.terminal([], [])
+        self.assertEqual(code, 1, output)
+        self.assertIn("does not use the current policy on origin/main", output)
+        self.assertEqual(calls, [])
+
+    def test_native_confirmation_appends_against_the_existing_head(self):
+        self.ledger.touch()
+        entry = {"kind": "act", "body": {"ticket": "earlier"}}
+        snapshot = {"entries": [entry], "torn": False}
+        responses = [snapshot, self.view, snapshot, self.view, {"appended": self.baseline}]
+        code, output, calls = self.terminal(responses, ["0001"])
+        self.assertEqual(code, 0, output)
+        self.assertEqual([call.args[1] for call in calls], ["ledger-read", "status", "ledger-read", "status", "ledger-append"])
+        self.assertEqual(calls[-1].args[2]["if_previous"], self.confirm.canonical.identity(entry))
+
+    def test_model_only_confirmation_refuses_the_real_ledger_for_non_model_bindings(self):
+        (self.root / "dodona.toml").write_text(
+            '[[binding]]\nprovider = "example.checker"\ncapabilities = ["obligation.enumerate"]\n', encoding="utf-8")
+        error = io.StringIO()
+        with patch.object(self.confirm, "OWNER_LEDGER", self.ledger), contextlib.redirect_stderr(error):
+            with self.assertRaises(SystemExit) as stopped:
+                self.terminal([], [], "--ledger", str(self.ledger))
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn("needs --native-request to resolve non-model checks", error.getvalue())
+        self.assertFalse(self.ledger.exists())
+
+    def test_native_confirmation_refuses_an_intervening_first_ledger_entry(self):
+        def concurrent_entry(prompt):
+            self.ledger.touch()
+            return "0001"
+
+        head = {"kind": "act", "body": {"ticket": "earlier"}}
+        code, output, calls = self.terminal([self.view, {"entries": [head], "torn": False}], concurrent_entry)
+        self.assertEqual(code, 1, output)
+        self.assertIn("owner ledger changed", output)
+        self.assertEqual([call.args[1] for call in calls], ["status", "ledger-read"])
+
+
 def main() -> int:
     for check in [check_json_and_toml, check_links, check_line_endings, check_model_cases,
                   check_indexes] + GAP_CHECKS:
@@ -7128,6 +7253,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ProviderJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckHostJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StatusJudgeTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
     result = unittest.TextTestRunner(verbosity=1).run(suite)
