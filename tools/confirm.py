@@ -1,5 +1,6 @@
 """The owner confirms an intent's criteria and gates. Stage-0 helper (decision 0028).
 
+    python tools/confirm.py --intent ID --native-request REQUEST [--as-of SECOND] --kernel CMD...
     python tools/confirm.py --intent ID [--policy-ref REF] [--ledger FILE] --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --delivered-at SECOND --as-of SECOND --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...
@@ -27,25 +28,33 @@ which stops accidents and nothing more.
 from __future__ import annotations
 
 import argparse
+from fnmatch import fnmatchcase
 import json
 import pathlib
 import secrets
 import sys
+import tomllib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 import host  # noqa: E402
+import policy_input  # noqa: E402
 import status  # noqa: E402
 
 ROOT = host.ROOT
 OWNER_LEDGER = status.OWNER_LEDGER
 
 
-def record(intent_id: str, intent: dict, baseline: str) -> dict:
+def confirmation_identity() -> tuple[str, str]:
+    return "owner-" + secrets.token_hex(8), "terminal-" + secrets.token_hex(4)
+
+
+def record(intent_id: str, intent: dict, baseline: str, identity: tuple[str, str] | None = None) -> dict:
     """The act record of a confirmation. Every fact in it is declared, none vouched for."""
-    return {"ticket": "owner-" + secrets.token_hex(8), "kind": "confirm-baseline", "target": baseline,
+    ticket, session = identity if identity is not None else confirmation_identity()
+    return {"ticket": ticket, "kind": "confirm-baseline", "target": baseline,
             "lineage": {"intent": intent_id, "kind": "confirm-baseline"}, "result": "agreed",
-            "actor": {"id": intent["owner"], "session": "terminal-" + secrets.token_hex(4)},
+            "actor": {"id": intent["owner"], "session": session},
             "worker": {"id": intent["worker"], "session": "not-recorded"}}
 
 
@@ -68,7 +77,7 @@ def whole_second(value) -> bool:
     return type(value) is int and 0 <= value <= 9_007_199_254_740_991
 
 
-def delivery_ledger(request: dict) -> pathlib.Path:
+def delivery_ledger(request: dict, *, allow_first: bool = False) -> pathlib.Path:
     root, ledger = request.get("root"), request.get("owner_ledger")
     if not isinstance(root, str) or not root or not isinstance(ledger, str):
         raise DeliveryRefused("the native request must name the project and its owner ledger")
@@ -78,17 +87,26 @@ def delivery_ledger(request: dict) -> pathlib.Path:
         raise DeliveryRefused("the owner ledger must be a relative path inside the project")
     base = pathlib.Path(root).resolve(strict=True)
     path = base.joinpath(*relative.parts)
-    if path.resolve(strict=True) != path or not path.is_file():
+    if allow_first and (base != ROOT.resolve() or relative.as_posix() != "records/owner.ledger"
+                        or request.get("project") != "dodona.toml"):
+        raise DeliveryRefused("confirmation must use this project's configuration and owner ledger")
+    if path.resolve(strict=not allow_first) != path or (path.exists() and not path.is_file()):
         raise DeliveryRefused("recording needs a regular owner ledger reached without links")
+    if not path.parent.is_dir():
+        raise DeliveryRefused("the owner ledger directory is missing")
     return path
 
 
-def delivery_ledger_head(kernel: list[str], ledger: pathlib.Path) -> str:
+def delivery_ledger_head(kernel: list[str], ledger: pathlib.Path, *, allow_first: bool = False) -> str | None:
+    if allow_first and not ledger.exists():
+        return None
     snapshot = host.kernel(kernel, "ledger-read", {"ledger": str(ledger)})
     entries = snapshot.get("entries")
-    if not isinstance(entries, list) or not entries or snapshot.get("torn") is not False:
+    if not isinstance(entries, list) or snapshot.get("torn") is not False:
+        raise DeliveryRefused("the owner ledger needs an intact tail")
+    if not entries and not allow_first:
         raise DeliveryRefused("the owner ledger needs a complete confirmation and an intact tail")
-    return canonical.identity(entries[-1])
+    return canonical.identity(entries[-1]) if entries else None
 
 
 def preview_delivery(intent_id: str, kernel: list[str], request: dict, delivered: int) -> tuple[dict, dict]:
@@ -154,23 +172,28 @@ def preview_observation(intent_id: str, kernel: list[str], request: dict,
     return record, details
 
 
-def record_owner_entry_at_terminal(args, label: str, noun: str, preview) -> int:
-    request = host.strict_load(args.native_request.read_bytes())
+def record_owner_entry_at_terminal(args, label: str, noun: str, preview, *, allow_first: bool = False) -> int:
+    raw_request = args.native_request.read_bytes()
+    request = host.strict_load(raw_request)
     if not isinstance(request, dict):
         raise DeliveryRefused("the native request must be one JSON object")
     as_of = request.get("as_of") if args.as_of is None else args.as_of
-    if not whole_second(as_of):
-        raise DeliveryRefused("recording needs an explicit as-of clock in whole UTC seconds")
-    request["as_of"] = as_of
-    ledger = delivery_ledger(request)
-    head = delivery_ledger_head(args.kernel, ledger)
+    if as_of is not None or not allow_first or "as_of" in request:
+        if not whole_second(as_of):
+            raise DeliveryRefused("recording needs an explicit as-of clock in whole UTC seconds")
+        request["as_of"] = as_of
+    ledger = delivery_ledger(request, allow_first=allow_first)
+    head = delivery_ledger_head(args.kernel, ledger, allow_first=allow_first)
     record, details = preview(request)
     print(json.dumps({"owner_ledger": str(ledger), "scope": details, "pending_entry": record},
                      indent=2, ensure_ascii=True))
     if input(f"Type {label} to record this {noun}, anything else to leave it: ").strip() != label:
         print("nothing was recorded")
         return 1
-    if delivery_ledger(request) != ledger or delivery_ledger_head(args.kernel, ledger) != head:
+    if args.native_request.read_bytes() != raw_request:
+        raise DeliveryRefused("the native request changed during review")
+    if (delivery_ledger(request, allow_first=allow_first) != ledger
+            or delivery_ledger_head(args.kernel, ledger, allow_first=allow_first) != head):
         raise DeliveryRefused("the owner ledger changed during review")
     if preview(request) != (record, details):
         raise DeliveryRefused(f"the approved {noun} changed during review")
@@ -180,6 +203,61 @@ def record_owner_entry_at_terminal(args, label: str, noun: str, preview) -> int:
         raise DeliveryRefused(f"the kernel refused to write the {noun}: {answer}")
     print(f"Recorded {answer['appended']} in {ledger}. Review and commit the owner ledger.")
     return 0
+
+
+def native_confirmation_policy(request: dict) -> dict:
+    authored, _, selection = status.policy_selection("origin/main")
+    reference = selection["reference"]
+    if reference["commit"] is None:
+        raise DeliveryRefused("confirmation needs the policy on origin/main")
+    policy = {**policy_input.reduce(authored), "authored_identity": reference["identity"]}
+    source = f"policy.toml at {reference['commit']} ({reference['identity']})"
+    identity = canonical.identity(policy)
+    if (canonical.identity(request.get("policy")) != identity
+            or request.get("reference_policy_identity") != identity or request.get("policy_source") != source):
+        raise DeliveryRefused("the native request does not use the current policy on origin/main")
+    return {"judged_identity": identity, "reference_identity": identity, "comparison": "same"}
+
+
+def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
+                         identity: tuple[str, str]) -> tuple[dict, dict]:
+    comparison = native_confirmation_policy(request)
+    view = host.kernel(kernel, "status", request)
+    if (not isinstance(view, dict) or view.get("policy_comparison") != comparison
+            or view.get("policy_source") != request["policy_source"]):
+        raise DeliveryRefused("native status did not judge the protected policy")
+    intent = view.get("judged", {}).get("intents", {}).get(intent_id, {})
+    report = view.get("report", {}).get("intents", {}).get(intent_id, {})
+    if not intent.get("owner") or not intent.get("worker") or not report.get("baseline"):
+        raise DeliveryRefused("native status did not resolve the intent, owner, worker and baseline")
+    criteria = intent["criteria"]
+    for item in status.written_criteria(intent_id):
+        checked_by = criteria.get(item["id"], {}).get("checked_by", [])
+        for pattern in item.get("checks", []):
+            if not any(fnmatchcase(name, pattern) for name in checked_by):
+                raise DeliveryRefused(f"native status did not resolve criterion {item['id']} check {pattern!r}")
+    entry = {"kind": "act", "body": record(intent_id, intent, report["baseline"], identity)}
+    details = {"owner": intent["owner"], "worker": intent["worker"], "policy": view["policy_source"],
+               "criteria": criteria, "children": intent.get("children", []), "status": report["status"]}
+    return entry, details
+
+
+def record_confirmation_at_terminal(args) -> int:
+    identity = confirmation_identity()
+
+    def preview(request):
+        return preview_confirmation(args.intent, args.kernel, request, identity)
+
+    return record_owner_entry_at_terminal(args, args.intent, "confirmation", preview, allow_first=True)
+
+
+def has_non_model_obligations() -> bool:
+    project = ROOT / "dodona.toml"
+    if not project.is_file():
+        return False
+    config = tomllib.loads(project.read_text(encoding="utf-8"))
+    return any("obligation.enumerate" in binding.get("capabilities", []) and binding.get("provider") != "dodona.tla"
+               for binding in config.get("binding", []))
 
 
 def record_delivery_at_terminal(args) -> int:
@@ -229,7 +307,7 @@ def main() -> int:
     mode.add_argument("--observation", type=pathlib.Path)
     ap.add_argument("--kernel", nargs=argparse.REMAINDER, required=True)
     args = ap.parse_args()
-    if args.delivered_at is not None or args.observation is not None:
+    if args.native_request is not None or args.delivered_at is not None or args.observation is not None:
         if args.native_request is None or args.policy_ref is not None or args.ledger != OWNER_LEDGER:
             ap.error("owner records use --native-request for the policy and ledger")
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -238,16 +316,20 @@ def main() -> int:
         try:
             if args.observation is not None:
                 return record_observation_at_terminal(args)
-            return record_delivery_at_terminal(args)
-        except (DeliveryRefused, EOFError, OSError, ValueError, RuntimeError, host.Refused) as err:
+            if args.delivered_at is not None:
+                return record_delivery_at_terminal(args)
+            return record_confirmation_at_terminal(args)
+        except (DeliveryRefused, EOFError, OSError, ValueError, RuntimeError, host.Refused, policy_input.NotValid) as err:
             print(f"refused: {err}")
             return 1
-    if args.native_request is not None or args.as_of is not None:
-        ap.error("--native-request and --as-of belong to --delivered-at or --observation")
+    if args.as_of is not None:
+        ap.error("--as-of needs --native-request")
     if args.ledger.absolute().resolve() != args.ledger.absolute():
         print("refused: the owner's ledger must be a file in the repository, not a link to one elsewhere")
         return 2
     args.ledger = args.ledger.resolve()
+    if args.ledger == OWNER_LEDGER and has_non_model_obligations():
+        ap.error("the project's owner ledger needs --native-request to resolve non-model checks")
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         print("refused: a confirmation is the owner's own act and is made at a terminal")
         return 2
