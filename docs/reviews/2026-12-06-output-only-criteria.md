@@ -1,6 +1,6 @@
 # Output-only trial for intent 0001 criterion 3
 
-Two native kernels agreed on every criterion's evidence level in the same synthetic samples. The revised compact readout exposes all unshown criteria as structured intent and criterion pairs at the project level. The small-model trials did not produce the required exact identifier set in a completed scored answer. This evidence leaves the deferred observation open.
+Two native kernels agreed on every criterion's evidence level in the same synthetic samples. The revised compact readout exposes all unshown criteria as structured intent and criterion pairs at the project level. The initial 1B trials produced no exact completed answer. A later single-response Qwen trial on the released reader returned all four expected pairs. The deferred criterion remains open.
 
 ## Method
 
@@ -522,3 +522,36 @@ Six additional single-response trials kept the same four expected pairs and 256-
 The final trial asked, “Which criteria are not shown? For every criterion you list, give its intent ID as ‘intent’ and its criterion ID as ‘criterion’.” The preregistered scorer accepted a bare JSON array or a JSON object with only the `criteria_not_shown` field. Either form had to name the same exact unique set. The model stopped after 93 completion tokens and returned `i1/2`, `i1/3`, `i2/1` and `i2/3` in the focused object. The author ran and scored the trial. Its single completed exact result qualifies this local candidate on the sample. The deferred observation remains open for delivery.
 
 Focused readout SHA-256 `a08e8de298c2954b3ddddbf65ff9b16f309905d57006adcbafe85c50543b7d95`. Final request SHA-256 `e75e046c0fb3f4169c40f232af23c6a5731a46798e4a0308fb351ffafdbb2504`. Final response SHA-256 `458064f6b1d538c88b4f15d6b6666977a20be59ccc84643a200a8c0381685a1c`.
+
+## Released reader trial
+
+[PR #138](https://github.com/sloik/dodona/pull/138) reached protected main on 6 December 2026 at 11:18:30 UTC. The trial started at 11:19:19 UTC using reader commit `0eda4986ebe4376c46ecf9aa82aa58e5c813d653`. The two saved native reports produced identical focused output with the released command.
+
+Qwen2.5 0.5B Instruct received one fresh request with no tools or conversation history. The question was “Which criteria are not shown? For every criterion you list, give its intent ID as "intent" and its criterion ID as "criterion".” It received the complete focused output shown below. The visible answer decoded to the same object and contained each expected pair once: `i1/2`, `i1/3`, `i2/1`, `i2/3`. The completion stopped after 93 tokens.
+
+```json
+{
+  "criteria_not_shown": [
+    {
+      "intent": "i1",
+      "criterion": "2"
+    },
+    {
+      "intent": "i1",
+      "criterion": "3"
+    },
+    {
+      "intent": "i2",
+      "criterion": "1"
+    },
+    {
+      "intent": "i2",
+      "criterion": "3"
+    }
+  ]
+}
+```
+
+Focused output SHA-256 `a08e8de298c2954b3ddddbf65ff9b16f309905d57006adcbafe85c50543b7d95`. Request SHA-256 `ff146b0be768a6ee65201583bb035d8c41bcffe96266422bc17b63999173f1c0`. Response SHA-256 `b56833669b6c36ad1fc1f90d9d66420dcc02bb43c81c86fad2b510f6c1fac8c9`.
+
+This single self-run sample followed the reader's release. Intent 0001 is still a draft. The 90-day observation window starts at the intent's recorded delivery, and the declared closing act must meet the policy's helper floor.
