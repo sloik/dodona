@@ -122,3 +122,5 @@ Project status emits the current assurance level for every effective criterion i
 The self-status parity test reads both native reports and their exact policy and ledger bytes. It rejects matching reports that omit an intent and checks both the model inventory and the protected policy identity.
 
 Native project status and run can compare the canonical identity of the accepted policy input with a supplied reference. The conformance cases keep policy drift visible alongside a passing result and preserve an unavailable reference. The input can bind the full authored file identity even when it contains unapplied fields.
+
+The executor-routing plants redirect work to the alternate fixture executor. The receipt judge checks both executor logs for ordinary dispatch and for a batch that does not finish.

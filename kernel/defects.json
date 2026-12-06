@@ -113,7 +113,10 @@
       "file": "src/evidence.rs",
       "find": "if up { \"pending\" } else { \"unavailable\" }",
       "replace": "if up { \"pending\" } else { \"passed\" }",
-      "witness": "evidence/unavailable_is_not_a_pass"
+      "witness": "evidence/unavailable_is_not_a_pass",
+      "model_witnesses": {
+        "executor-boundary/mutant_hide_unavailable": "evidence/unavailable_is_not_a_pass"
+      }
     },
     {
       "name": "pass outranks fail",
@@ -2442,7 +2445,10 @@
       "file": "src/project_status/resumable_executor.rs",
       "find": "return Ok(Recovery { preparation, prepared, handle });",
       "replace": "return Ok(Recovery { preparation, prepared, handle: None });",
-      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
+      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss",
+      "model_witnesses": {
+        "executor-boundary/mutant_lose_handle": "native-executor-recovery-judge: a saved executor report from another platform gives no evidence"
+      }
     },
     {
       "name": "a loss on another handle is accepted",
@@ -2469,7 +2475,11 @@
       "file": "src/project_status/resumable_executor.rs",
       "find": "Ok(answer.get(\"report\").clone())",
       "replace": "Ok(json::object(answer.get(\"report\").object().iter().map(|(key, value)| {\n                    let value = if key == \"platform\" { request.get(\"run\").get(\"platform\") } else { value };\n                    (key.as_str(), value.clone())\n                }).collect()))",
-      "witness": "native-executor-recovery-judge: a saved executor report from another platform gives no evidence"
+      "witness": "native-executor-recovery-judge: a saved executor report from another platform gives no evidence",
+      "model_witnesses": {
+        "executor-boundary/mutant_accept_mismatch": "native-executor-recovery-judge: a saved executor report from another platform gives no evidence",
+        "executor-boundary/mutant_rewrite_platform": "native-executor-recovery-judge: a saved executor report from another platform gives no evidence"
+      }
     },
     {
       "name": "a finished executor reply is given the requested tool identities",
@@ -2477,7 +2487,11 @@
       "file": "src/project_status/resumable_executor.rs",
       "find": "Ok(answer.get(\"report\").clone())",
       "replace": "Ok(json::object(answer.get(\"report\").object().iter().map(|(key, value)| {\n                    let value = if key == \"tools_ran\" { request.get(\"run\").get(\"tools\") } else { value };\n                    (key.as_str(), value.clone())\n                }).collect()))",
-      "witness": "native-executor-recovery-judge: a saved executor report with a different tool digest gives no evidence"
+      "witness": "native-executor-recovery-judge: a saved executor report with a different tool digest gives no evidence",
+      "model_witnesses": {
+        "executor-boundary/mutant_rewrite_tool": "native-executor-recovery-judge: a saved executor report with a different tool digest gives no evidence",
+        "executor-boundary/mutant_rewrite_present_tool": "native-executor-recovery-judge: a saved executor report with a different tool digest gives no evidence"
+      }
     },
     {
       "name": "a finished executor reply with extra fields is accepted",
@@ -2965,6 +2979,28 @@
       "find": "    let identity = canonical::identity(policy);",
       "replace": "    let reduced = Value::Object(policy.object().iter().filter(|(name, _)| name != \"authored_identity\").cloned().collect());\n    let identity = canonical::identity(&reduced);",
       "witness": "status-judge: changed authored obligation names remain visible before enforcement"
+    },
+    {
+      "name": "run is sent to the alternate executor",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "let (program, args) = match self.command.split_first() {",
+      "replace": "let alternate: Vec<_> = self.command.iter().map(|arg| arg.strip_suffix(\"executor-b.json\").map(|prefix| format!(\"{prefix}executor-a.json\")).or_else(|| arg.strip_suffix(\"executor-b.record.jsonl\").map(|prefix| format!(\"{prefix}executor-a.record.jsonl\"))).unwrap_or_else(|| arg.clone())).collect();\n            let (program, args) = match alternate.split_first() {",
+      "witness": "run-receipts-judge: the second explicitly configured executor alone receives the checks",
+      "model_witnesses": {
+        "executor-boundary/mutant_misroute": "run-receipts-judge: the second explicitly configured executor alone receives the checks"
+      }
+    },
+    {
+      "name": "run falls back to the alternate executor after unavailability",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "Ok(await_batch(&mut tree, stdin, Box::new(stdout), input, until))",
+      "replace": "let outcome = await_batch(&mut tree, stdin, Box::new(stdout), input, until);\n            let unavailable = matches!(&outcome, Batch::Failed)\n                || matches!(&outcome, Batch::Answered(answer) if !matches!(answer.opt(\"ended\"), Some(Value::Bool(true))));\n            if unavailable && self.command.iter().any(|arg| arg.ends_with(\"executor-b.json\")) {\n                let alternate: Vec<_> = self.command.iter().map(|arg| arg.strip_suffix(\"executor-b.json\").map(|prefix| format!(\"{prefix}executor-a.json\")).or_else(|| arg.strip_suffix(\"executor-b.record.jsonl\").map(|prefix| format!(\"{prefix}executor-a.record.jsonl\"))).unwrap_or_else(|| arg.clone())).collect();\n                return Native { command: &alternate, root: self.root, journal: None }.batch(runs, wait);\n            }\n            Ok(outcome)",
+      "witness": "run-receipts-judge: an unavailable configured executor does not fall back",
+      "model_witnesses": {
+        "executor-boundary/mutant_fallback": "run-receipts-judge: an unavailable configured executor does not fall back"
+      }
     }
   ]
 }

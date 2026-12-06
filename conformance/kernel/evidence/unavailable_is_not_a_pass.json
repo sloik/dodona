@@ -3,7 +3,8 @@
   "name": "unavailable_is_not_a_pass",
   "claim": "C2",
   "covers": [
-    "kernel/mutant_unavailable_is_pass"
+    "kernel/mutant_unavailable_is_pass",
+    "executor-boundary/mutant_hide_unavailable"
   ],
   "why": "An unreachable backend produces no result. The obligation stays unknown until a check really completes.",
   "obligations": {

@@ -113,7 +113,10 @@
       "file": "evidence.js",
       "find": "ledger.outcomes.push({ ...entry, outcome: 'unavailable' });",
       "replace": "ledger.records.push({ ...entry, verdict: 'passed' });",
-      "witness": "run_kit: evidence/unavailable_is_not_a_pass"
+      "witness": "run_kit: evidence/unavailable_is_not_a_pass",
+      "model_witnesses": {
+        "executor-boundary/mutant_hide_unavailable": "run_kit: evidence/unavailable_is_not_a_pass"
+      }
     },
     {
       "name": "pass outranks fail",
@@ -2744,7 +2747,10 @@
       "file": "resumable-executor.js",
       "find": "if (!lost) return { preparation, prepared, handle };",
       "replace": "if (!lost) return { preparation, prepared, handle: null };",
-      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss",
+      "model_witnesses": {
+        "executor-boundary/mutant_lose_handle": "native-executor-recovery: a saved executor report from another platform gives no evidence"
+      }
     },
     {
       "name": "a loss on another handle is accepted",
@@ -2771,7 +2777,11 @@
       "file": "resumable-executor.js",
       "find": "        report = result.report;",
       "replace": "        report = { ...result.report, platform: request.run.platform };",
-      "witness": "native-executor-recovery: a saved executor report from another platform gives no evidence"
+      "witness": "native-executor-recovery: a saved executor report from another platform gives no evidence",
+      "model_witnesses": {
+        "executor-boundary/mutant_accept_mismatch": "native-executor-recovery: a saved executor report from another platform gives no evidence",
+        "executor-boundary/mutant_rewrite_platform": "native-executor-recovery: a saved executor report from another platform gives no evidence"
+      }
     },
     {
       "name": "a finished executor reply is given the requested tool identities",
@@ -2779,7 +2789,11 @@
       "file": "resumable-executor.js",
       "find": "        report = result.report;",
       "replace": "        report = { ...result.report, tools_ran: request.run.tools };",
-      "witness": "native-executor-recovery: a saved executor report with a different tool digest gives no evidence"
+      "witness": "native-executor-recovery: a saved executor report with a different tool digest gives no evidence",
+      "model_witnesses": {
+        "executor-boundary/mutant_rewrite_tool": "native-executor-recovery: a saved executor report with a different tool digest gives no evidence",
+        "executor-boundary/mutant_rewrite_present_tool": "native-executor-recovery: a saved executor report with a different tool digest gives no evidence"
+      }
     },
     {
       "name": "a finished executor reply with extra fields is accepted",
@@ -3267,6 +3281,28 @@
       "find": "  const identity = identityOf(policy);",
       "replace": "  const identity = identityOf(Object.fromEntries(Object.entries(policy).filter(([key]) => key !== 'authored_identity')));",
       "witness": "run_status_cases: changed authored obligation names remain visible before enforcement"
+    },
+    {
+      "name": "run is sent to the alternate executor",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "const dispatch = execute || ((batch, wait) => executeBatch(asked.executor, asked.root, batch, wait));",
+      "replace": "const dispatch = execute || ((batch, wait) => executeBatch(asked.executor.map((arg) => arg.replace(/executor-b(\\.json|\\.record\\.jsonl)$/, \"executor-a$1\")), asked.root, batch, wait));",
+      "witness": "run_run_cases: the second explicitly configured executor alone receives the checks",
+      "model_witnesses": {
+        "executor-boundary/mutant_misroute": "run_run_cases: the second explicitly configured executor alone receives the checks"
+      }
+    },
+    {
+      "name": "run falls back to the alternate executor after unavailability",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "const dispatch = execute || ((batch, wait) => executeBatch(asked.executor, asked.root, batch, wait));",
+      "replace": "const dispatch = execute || (async (batch, wait) => {\n    const result = await executeBatch(asked.executor, asked.root, batch, wait);\n    if (!result.timedOut && result.answer?.ended !== true && asked.executor.some((arg) => arg.endsWith(\"executor-b.json\"))) {\n      return executeBatch(asked.executor.map((arg) => arg.replace(/executor-b(\\.json|\\.record\\.jsonl)$/, \"executor-a$1\")), asked.root, batch, wait);\n    }\n    return result;\n  });",
+      "witness": "run_run_cases: an unavailable configured executor does not fall back",
+      "model_witnesses": {
+        "executor-boundary/mutant_fallback": "run_run_cases: an unavailable configured executor does not fall back"
+      }
     }
   ]
 }

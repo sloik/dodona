@@ -125,6 +125,12 @@ docs = ["spec/CLAIMS.md", "spec/README.md"]
 why = "The claims say what each model checks and whether a recorded run of it as it is now exists."
 
 [[rule]]
+id = "executor-boundary-model"
+code = ["spec/executor-boundary/**"]
+docs = ["spec/CLAIMS.md", "spec/README.md"]
+why = "The claim and model index describe executor selection, report identity, and the recorded bounded runs."
+
+[[rule]]
 id = "configuration"
 code = ["dodona.toml", "policy.toml"]
 docs = ["docs/configuration.md", "MODEL.md"]

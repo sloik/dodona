@@ -1043,10 +1043,11 @@ def gap_claims_name_real_properties() -> None:
 
 
 def gap_every_property_has_a_defect() -> None:
-    """A property was once listed with no planted defect, so it could not be seen to fail."""
+    """Design properties and planted defects must have matching cases."""
     for expected in sorted(ROOT.glob("spec/*/expected.json")):
         spec = json.loads(expected.read_text(encoding="utf-8"))
         guarded = {c["of"] for c in spec["cases"] if c["expect"] in ("violation", "temporal-violation")}
+        design_properties = set()
         for case in spec["cases"]:
             if case["expect"] != "no-violation":
                 continue
@@ -1054,8 +1055,12 @@ def gap_every_property_has_a_defect() -> None:
             for line in cfg.splitlines():
                 if line.startswith(("INVARIANT", "PROPERTY")):
                     for prop in line.split()[1:]:
+                        design_properties.add(prop)
                         if prop not in guarded and prop != "TypeOK" and not prop.startswith("Never"):
                             problems.append(f"{expected.parent.name}: {prop} is checked in {case['config']} but no case shows it can fail")
+        for case in spec["cases"]:
+            if case["config"].startswith("mutant_") and case.get("of") not in design_properties:
+                problems.append(f"{expected.parent.name}: no clean design configuration checks {case.get('of')!r} for {case['config']}")
 
 
 def gap_decisions_are_well_formed() -> None:
