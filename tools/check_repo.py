@@ -3061,6 +3061,7 @@ def gap_native_status_schema_is_exercised() -> None:
     comparisons = {
         "status: policy drift is reported as a match": "a lower sampling floor remains visibly different from the reference",
         "status: an unavailable policy reference is reported as a match": "an explicit unavailable policy reference has no identity",
+        "status: a policy comparison ignores the authored identity": "changed authored obligation names remain visible before enforcement",
     }
     for folder, judge in (("kernel", "status-judge"), ("kernel2", "run_status_cases")):
         manifest = ROOT / folder / "defects.json"

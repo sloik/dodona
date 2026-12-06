@@ -2007,7 +2007,7 @@
       "name": "status step 1: a policy with a field more is accepted",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
+      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
       "replace": "if (!isObject(policy) || !POLICY_FIELDS.every((field) => Object.hasOwn(policy, field))) {"
     },
     {
@@ -3243,6 +3243,14 @@
       "find": "const comparison = reference === null ? 'unavailable' : (identity === reference ? 'same' : 'differs');",
       "replace": "const comparison = reference === null || identity === reference ? 'same' : 'differs';",
       "witness": "run_status_cases: an explicit unavailable policy reference has no identity"
+    },
+    {
+      "name": "status: a policy comparison ignores the authored identity",
+      "model_case": null,
+      "file": "project-status.js",
+      "find": "  const identity = identityOf(policy);",
+      "replace": "  const identity = identityOf(Object.fromEntries(Object.entries(policy).filter(([key]) => key !== 'authored_identity')));",
+      "witness": "run_status_cases: changed authored obligation names remain visible before enforcement"
     }
   ]
 }
