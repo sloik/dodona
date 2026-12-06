@@ -3424,6 +3424,37 @@ def node_fixture_problems(workflow: dict) -> list[str]:
     return errors
 
 
+def gap_intent_schema_evidence_is_bound() -> None:
+    """The schema receipt must be named by the intent and kept by its Linux producer."""
+    import intents
+
+    path = ROOT / "intents/0006-intent-to-delivery-is-traceable.md"
+    _, criteria, _ = intents.read(path)
+    choices = {criterion["id"]: criterion.get("checks", []) for criterion in criteria}
+    if choices.get("3") != ["conformance/project/intent-schema.test.js*"]:
+        problems.append("intent 0006 criterion 3 must name the intent schema fixture")
+    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["checks"]["steps"]
+    guards = [index for index, step in enumerate(steps)
+              if step.get("name") == "Check the exact Node fixture runtime"]
+    collectors = [index for index, step in enumerate(steps)
+                  if ".github/site/intent_schema_status.py" in step.get("run", "")]
+    archives = [index for index, step in enumerate(steps)
+                if step.get("with", {}).get("name") == "intent-schema-evidence"]
+    linux = "matrix.system == 'linux'"
+    command = (".venv-examples/bin/python .github/site/intent_schema_status.py "
+               "--kernel ${{ matrix.rust_kernel }} --output out/intent-schema-evidence")
+    if (len(guards) != 1 or len(collectors) != 1 or len(archives) != 1
+            or not guards[0] < collectors[0] < archives[0]
+            or any(steps[index].get("if") != linux or steps[index].get("continue-on-error", False)
+                   for index in (*collectors, *archives))
+            or steps[collectors[0]]["run"] != command
+            or not steps[archives[0]].get("uses", "").startswith("actions/upload-artifact@")
+            or steps[archives[0]]["with"].get("path") != "out/intent-schema-evidence"
+            or steps[archives[0]]["with"].get("if-no-files-found") != "error"):
+        problems.append("checks.yml: Linux must count and upload the intent schema evidence after verifying Node")
+
+
 def gap_counted_evidence_shares_node_pin() -> None:
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
     errors = node_fixture_problems(workflow)
@@ -4004,6 +4035,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
+               gap_intent_schema_evidence_is_bound,
                gap_renovate_shadow_requires_exact_receipts,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,

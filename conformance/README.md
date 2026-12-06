@@ -37,6 +37,7 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `project/vector-catalogues.test.js`, `project/vector-inventory.js` | A sampled check and its shared input reader for the two platform vector catalogues |
 | `project/platform-vectors.test.js` | One sampled check of source-bound Linux and macOS results from both native kernels |
 | `project/provider-wire-examples.test.js` | One sampled check of source-bound schema validation for every provider message form |
+| `project/intent-schema.test.js` | One sampled check of source-bound intent and amendment schema validation |
 | `project/provider-references.test.js` | One sampled check that the provider guide links to the configuration, lock and policy references |
 | `provider/misbehaving_checker.py` | A checking provider that sends only well-formed messages and breaks one rule a schema cannot express in each of its modes |
 | `provider/check-cases.json` | What a host must do with that checker in each mode |
@@ -422,6 +423,8 @@ Both mutation supervisors record the current batch's name, their own process ID 
 Run `python tools/recover_plant_batches.py` to recover abandoned batches under the current user's temporary directory. Use `--root SCRATCH` for another scratch directory that your runners used. The command reports removed, kept and failed batches. It returns 2 if a removal or observation of the scratch directory failed.
 
 Recovery requires the matching ownership record and evidence that every admitted process is gone. A live, reused or unobservable process ID keeps its directory. Legacy batches, unexpected layouts and ambiguous ownership records also stay in place. Only a recorded work directory is removed. If removal fails partway, the ownership record remains for a retry. Recovery does not stop processes or report defect catches.
+
+The project intent schema check validates the decoded intent files and the worked amendment. The native evidence fixture compares the full staged schema and intent inventories with the validation receipt and checks the sealed source identities. Its sampled result is bound to intent 0006 criterion 3.
 
 ## How a project's status is judged
 

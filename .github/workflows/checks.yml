@@ -235,6 +235,16 @@ jobs:
       - name: Judge a Node project's run and ledger with both kernels
         if: ${{ matrix.part != 'kernel' }}
         run: ${{ matrix.python }} .github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}
+      - name: Count the intent and amendment schema criterion
+        if: matrix.system == 'linux'
+        run: .venv-examples/bin/python .github/site/intent_schema_status.py --kernel ${{ matrix.rust_kernel }} --output out/intent-schema-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.system == 'linux'
+        with:
+          name: intent-schema-evidence
+          path: out/intent-schema-evidence
+          if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.part != 'project' }}
         with:
