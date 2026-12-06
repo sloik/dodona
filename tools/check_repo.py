@@ -3030,12 +3030,29 @@ def gap_native_status_lists_unshown_criteria() -> None:
                     "criterion_words": {name: "Replacement" if name == "3" else "Recorded test" for name in criteria},
                     "criterion_levels": levels, "varying_samples": samples, "deferred_schedule": observations}
         fields = ("project_status", "policy_source", "policy_comparison", "project_doubts")
-        if actual != {**{key: report[key] for key in fields}, "intents": [expected]}:
+        unshown = [{"intent": "i", "criterion": name} for name in expected["criteria_not_shown"]]
+        if actual != {**{key: report[key] for key in fields}, "criteria_not_shown": unshown, "intents": [expected]}:
             problems.append("tools/status.py must preserve the effective links, samples, observations and reported levels")
         del native["intents"]["i"]["criterion_levels"]
         legacy = invoke(report)
-        if legacy.returncode != 0 or json.loads(legacy.stdout)["intents"][0]["criteria_not_shown"] != ["2", "3", "4", "5"]:
+        legacy_readout = json.loads(legacy.stdout) if legacy.returncode == 0 else {}
+        legacy_ids = ["2", "3", "4", "5"]
+        if (legacy_readout.get("intents", [{}])[0].get("criteria_not_shown") != legacy_ids
+                or legacy_readout.get("criteria_not_shown") != [{"intent": "i", "criterion": name} for name in legacy_ids]):
             problems.append("tools/status.py must read earlier reports without inventing evidence levels")
+        native["intents"]["i"]["criterion_levels"] = levels
+        judged["intents"]["j"] = {"criteria": {"2": dict(ordinary, checked_by=[]), "8": ordinary}}
+        native["intents"]["j"] = {"status": "draft", "criterion_levels": {"2": "none", "8": "sampled"}}
+        combined = invoke(report)
+        project = [{"intent": "i", "criterion": name} for name in ("2", "3", "4", "5", "8")]
+        project.append({"intent": "j", "criterion": "2"})
+        if combined.returncode != 0 or json.loads(combined.stdout).get("criteria_not_shown") != project:
+            problems.append("tools/status.py must list every unshown intent and criterion pair, including repeated criterion IDs")
+        fully_shown = {**report, "judged": {**judged, "intents": {"i": {"criteria": {"2": ordinary}}}},
+                       "report": {**native, "intents": {"i": {"status": "draft", "criterion_levels": {"2": "sampled"}}}}}
+        empty = invoke(fully_shown)
+        if empty.returncode != 0 or json.loads(empty.stdout).get("criteria_not_shown") != []:
+            problems.append("tools/status.py must list an empty set for a project with every criterion shown")
         native["intents"]["i"]["criterion_levels"] = {"1": "sampled"}
         for invalid in (report, {"refused": "bad-project", "detail": "fixture"}):
             got = invoke(invalid)
