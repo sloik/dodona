@@ -3014,9 +3014,9 @@ def gap_native_status_lists_unshown_criteria() -> None:
         path = pathlib.Path(temp) / "native-report.json"
         command = [sys.executable, str(ROOT / "tools/status.py"), "--from-native-report", str(path)]
 
-        def invoke(value):
+        def invoke(value, *options):
             path.write_text(json.dumps(value), encoding="utf-8")
-            return subprocess.run(command, cwd=temp, capture_output=True, text=True, timeout=30)
+            return subprocess.run(command + list(options), cwd=temp, capture_output=True, text=True, timeout=30)
 
         got = invoke(report)
         if got.returncode != 0:
@@ -3053,11 +3053,20 @@ def gap_native_status_lists_unshown_criteria() -> None:
         empty = invoke(fully_shown)
         if empty.returncode != 0 or json.loads(empty.stdout).get("criteria_not_shown") != []:
             problems.append("tools/status.py must list an empty set for a project with every criterion shown")
+        for focused_report, expected_pairs in ((report, project), (fully_shown, [])):
+            focused = invoke(focused_report, "--unshown-only")
+            if focused.returncode != 0 or json.loads(focused.stdout) != {"criteria_not_shown": expected_pairs}:
+                problems.append("tools/status.py must give only the exact unshown pairs in the focused native view")
+        without_report = subprocess.run(command[:2] + ["--unshown-only", "--writer", "w", "--kernel", "unused"],
+                                        cwd=temp, capture_output=True, text=True, timeout=30)
+        if without_report.returncode != 2 or without_report.stdout or "--unshown-only requires" not in without_report.stderr:
+            problems.append("tools/status.py must require a native report for the focused view")
         native["intents"]["i"]["criterion_levels"] = {"1": "sampled"}
         for invalid in (report, {"refused": "bad-project", "detail": "fixture"}):
-            got = invoke(invalid)
-            if got.returncode == 0 or got.stdout:
-                problems.append("tools/status.py must refuse an incomplete criterion level map or a refused status")
+            for options in ((), ("--unshown-only",)):
+                got = invoke(invalid, *options)
+                if got.returncode != 1 or got.stdout or "native status report refused:" not in got.stderr:
+                    problems.append("tools/status.py must refuse an incomplete criterion level map or a refused status")
 
 
 def gap_native_status_schema_is_exercised() -> None:
