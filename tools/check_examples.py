@@ -55,16 +55,16 @@ def protocol_validator(filename: str):
     return Draft202012Validator(schema, registry=registry)
 
 
-def check_project_intents(validator) -> tuple[int, list[str]]:
+def check_project_intents(validator, *, root: pathlib.Path = ROOT) -> tuple[int, list[str]]:
     """Check the decoded front matter against the schema after the source reader judges it."""
     import intents
 
     problems = []
-    paths = sorted([*(ROOT / "intents").glob("[0-9]*.md"), *(ROOT / "examples").glob("**/intents/[0-9]*.md")])
+    paths = sorted([*(root / "intents").glob("[0-9]*.md"), *(root / "examples").glob("**/intents/[0-9]*.md")])
     if not paths:
         problems.append("no project intent files found")
     for path in paths:
-        name = path.relative_to(ROOT)
+        name = path.relative_to(root)
         try:
             front, criteria, _ = intents.read(path)
             decoded = dict(front, id=json.loads(front["id"]), parent=json.loads(front.get("parent", '""')), criteria=criteria)
