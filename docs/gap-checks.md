@@ -108,6 +108,8 @@ These checks need no model checker. They run on every pull request on macOS, Lin
 
 The platform checks exercise both native `run` commands against the project cases. A planted defect in each kernel repeated checks with current passing results. The judge rejected both plants, including the cases that name reuse and an executor that must receive nothing.
 
+`NativeConfirmationTests` exercises the terminal entry point with a resolved project check. The legacy path refused that request, so the owner could only see the model-only baseline. The first native confirmation compares against an empty ledger head. A changed baseline or request, an unresolved check and an unanchored policy cannot become recordings.
+
 ## Documents that follow the code
 
 The usual way a document here goes wrong is quiet: code or data changes and the text that describes it does not. `tools/check_docs.py` holds these checks, so `tools/check_repo.py` does not grow further; `gap_documents_follow_the_code` runs them on every platform. Each compares what the code or data says with what the documents say, in both directions where both can be read, and names the file and what to update. When they were first run, the checks of usage lines, the tool list, the decision index and the kit's index found real drift, fixed in the same change; the others found none, and are there so that the next change cannot bring any.
