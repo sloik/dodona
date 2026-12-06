@@ -6897,12 +6897,29 @@ class StagedLockTests(unittest.TestCase):
         self.assertNotEqual(prior["digest"], new["digest"])
 
         alternate = self.entry("alternate")
-        for changed in (windows["platforms"], alternate["platforms"] + windows["platforms"]):
-            with self.subTest(platforms=changed):
-                refusal = self.resolve([dict(entry, platforms=changed)], baseline=baseline)
+        previous_pin = entry["platforms"][0]
+        mirror = dict(previous_pin, upstream=dict(previous_pin["upstream"], source="https://fixture.invalid/mirror"))
+        runtime = self.entry("runtime")
+        runtime_windows = self.entry("runtime-windows", platform=windows["platforms"][0]["platform"])
+        runtime["platforms"].extend(runtime_windows["platforms"])
+        controls = (
+            ("missing pin", [dict(entry, platforms=windows["platforms"])], "previous-pin-changed"),
+            ("changed executable", [dict(entry, platforms=alternate["platforms"] + windows["platforms"])],
+             "previous-pin-changed"),
+            ("changed upstream source", [dict(entry, platforms=[mirror, *windows["platforms"]])],
+             "previous-pin-changed"),
+            ("changed version", [dict(entry, version="1.2.4")], "previous-entry-changed"),
+            ("changed dependency closure", [dict(entry, requires=[runtime["name"]]), runtime],
+             "previous-entry-changed"),
+        )
+        rejected_output = self.root / "extension-under-test.json"
+        for field, candidate, reason in controls:
+            with self.subTest(field=field):
+                rejected_output.write_bytes(extended)
+                refusal = self.resolve(candidate, baseline=baseline, output=rejected_output)
                 self.assertNotEqual(refusal.returncode, 0)
-                self.assertIn("previous-pin-changed", refusal.stderr)
-                self.assertEqual(self.lock.read_bytes(), extended)
+                self.assertIn(reason, refusal.stderr)
+                self.assertEqual(rejected_output.read_bytes(), extended)
                 self.assertEqual(baseline.read_bytes(), original)
 
         refusal = self.resolve([entry], baseline=self.lock)
