@@ -107,6 +107,7 @@ Each change is compared with its own base, so a removal that the owner merged ov
 - every ratcheted list taken from in turn: a scenario from each kind, an item from every vector list, ledger list, case list and defect list, a claim, a checked mark, a decision record, a gap check and a tool check;
 - an item renamed in every list that has identities, however short the list, and a scenario, claim and decision renamed: each takes one away although the count is unchanged;
 - a named vector replaced by one with no identity, and a scenario copied byte for byte, which takes nothing;
+- a claim row inside a closed code fence in the unmodelled section. The row would otherwise be measurable, and the checker must name the fenced claim as the reason it refused;
 - a change to each of `tools/metrics.py` and the two workflows, and the gate workflow deleted, in a scratch git repository;
 - explanations that are well formed, too short, empty, for another metric, for no metric or with a misspelt key, each shown and none passing the change, in text and in Markdown;
 - sources that cannot be read, each of which must exit 2:

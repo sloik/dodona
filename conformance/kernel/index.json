@@ -1,6 +1,7 @@
 {
   "about": "Which modelled cases have no scenario, and why. Every other case in spec/*/expected.json must appear in a kernel scenario's covers list or have a project run or native executor witness. tools/check_repo.py enforces the bindings.",
   "not_covered": {
+    "executor-boundary/design": "The design explores all bounded states. Native runs sample the executor boundary.",
     "kernel/design": "A search of the whole state space, not a behaviour. The scenarios sample it.",
     "kernel/design_three_hashes": "As above.",
     "kernel/design_flaky": "As above.",
@@ -34,6 +35,12 @@
     "touch-collisions/design": "The model searches all reachable states with two declarations and a complete definition index."
   },
   "project_runs": {
+    "executor-boundary/mutant_misroute": "the second explicitly configured executor alone receives the checks",
+    "executor-boundary/mutant_fallback": "an unavailable configured executor does not fall back",
+    "executor-boundary/reach_other_configured_endpoint": "the second explicitly configured executor alone receives the checks",
+    "executor-boundary/reach_absent_tool": "a report whose tools are not the run's is an error",
+    "executor-boundary/reach_fresh_success": "a check with two runs takes two batches",
+    "executor-boundary/reach_unavailable": "a single invocation recovers after not-ended",
     "liveness/reach_unsupported": "an unsupported reason is written beside evidence",
     "liveness/mutant_no_resubmit_after_unavailable": "a single invocation recovers after not-ended",
     "liveness/mutant_no_resubmit_after_error": "a single invocation recovers after missing-report",
@@ -41,6 +48,15 @@
     "liveness/mutant_gives_up_on_error": "a single invocation recovers after missing-report"
   },
   "native_executor_runs": {
+    "executor-boundary/mutant_accept_mismatch": "a saved executor report from another platform gives no evidence",
+    "executor-boundary/mutant_lose_handle": "a saved executor report from another platform gives no evidence",
+    "executor-boundary/reach_tool_mismatch": "a saved executor report with a different tool digest gives no evidence",
+    "executor-boundary/mutant_rewrite_platform": "a saved executor report from another platform gives no evidence",
+    "executor-boundary/mutant_rewrite_tool": "a saved executor report with a different tool digest gives no evidence",
+    "executor-boundary/mutant_rewrite_present_tool": "a saved executor report with a different tool digest gives no evidence",
+    "executor-boundary/reach_platform_mismatch": "a saved executor report from another platform gives no evidence",
+    "executor-boundary/reach_present_tool_mismatch": "a saved executor report with a different tool digest gives no evidence",
+    "executor-boundary/reach_recovered_success": "a saved executor report with a different tool digest gives no evidence",
     "liveness/mutant_no_resubmit_after_loss": "saved handles survive outage and confirmed loss"
   }
 }

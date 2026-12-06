@@ -9,7 +9,7 @@ These checks need no model checker. They run on every pull request on macOS, Lin
 | `check_claims_match_runs` | A model was rewritten and three claims still read "checked" from a run of the old version. A checked claim must cite its own current run in the recorded-runs section. The controls plant a nonexistent run, another claim's run, a stale run, a missing citation or record, and a misplaced checked marker |
 | `gap_readme_counts` | The README's count of checked claims and of decisions went stale after the documents changed |
 | `gap_claims_name_real_properties` | An intent pointed at claims and a results file that did not cover what it said. Every property a claim names must exist in the model |
-| `gap_every_property_has_a_defect` | A property was listed as checked although nothing had shown it could fail. Every property checked in a design case needs a case in which it is violated |
+| `gap_every_property_has_a_defect` | Every checked design property needs a violation case. The model provider also refused the present-tool mutant because no clean design configuration checked its invariant. Each planted defect must name a property checked in a clean design configuration. |
 | `gap_decisions_are_well_formed` | Records were marked accepted before the owner had read them, and a decision without a way to be shown wrong is an opinion |
 | `gap_vocabulary_is_the_same_everywhere` | Capability names and level names differed between the schemas and the documents |
 | `gap_nothing_private_or_unportable` | The repository is public and must behave the same on three platforms: no private paths, no shell scripts |

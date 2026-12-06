@@ -1,0 +1,112 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Finished computing initial states: 8 distinct states generated at 2026-12-06 10:07:27.
+Error: Invariant RejectionKeepsHandle is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+state = [ configured |-> "executorA",
+  requestedPlatform |-> "platformA",
+  requestedTool |-> "digestA",
+  phase |-> "ready",
+  dispatched |-> "none",
+  handle |-> "none",
+  resumed |-> FALSE,
+  reports |-> 0,
+  rawPlatform |-> "none",
+  rawTool |-> "none",
+  rejected |-> FALSE,
+  unavailable |-> FALSE,
+  outcome |-> "none",
+  forwarded |-> FALSE,
+  evidence |-> FALSE ]
+
+State 2: <Dispatch line 34, col 5 to line 37, col 108 of module ExecutorBoundary>
+state = [ configured |-> "executorA",
+  requestedPlatform |-> "platformA",
+  requestedTool |-> "digestA",
+  phase |-> "submitted",
+  dispatched |-> "executorA",
+  handle |-> "none",
+  resumed |-> FALSE,
+  reports |-> 0,
+  rawPlatform |-> "none",
+  rawTool |-> "none",
+  rejected |-> FALSE,
+  unavailable |-> FALSE,
+  outcome |-> "none",
+  forwarded |-> FALSE,
+  evidence |-> FALSE ]
+
+State 3: <AcceptSubmission line 40, col 5 to line 41, col 70 of module ExecutorBoundary>
+state = [ configured |-> "executorA",
+  requestedPlatform |-> "platformA",
+  requestedTool |-> "digestA",
+  phase |-> "awaiting",
+  dispatched |-> "executorA",
+  handle |-> "handle",
+  resumed |-> FALSE,
+  reports |-> 0,
+  rawPlatform |-> "none",
+  rawTool |-> "none",
+  rejected |-> FALSE,
+  unavailable |-> FALSE,
+  outcome |-> "none",
+  forwarded |-> FALSE,
+  evidence |-> FALSE ]
+
+State 4: <Suspend line 44, col 5 to line 47, col 54 of module ExecutorBoundary>
+state = [ configured |-> "executorA",
+  requestedPlatform |-> "platformA",
+  requestedTool |-> "digestA",
+  phase |-> "reattaching",
+  dispatched |-> "executorA",
+  handle |-> "handle",
+  resumed |-> FALSE,
+  reports |-> 0,
+  rawPlatform |-> "none",
+  rawTool |-> "none",
+  rejected |-> FALSE,
+  unavailable |-> FALSE,
+  outcome |-> "none",
+  forwarded |-> FALSE,
+  evidence |-> FALSE ]
+
+State 5: <Resume line 50, col 5 to line 52, col 69 of module ExecutorBoundary>
+state = [ configured |-> "executorA",
+  requestedPlatform |-> "platformA",
+  requestedTool |-> "digestA",
+  phase |-> "awaiting",
+  dispatched |-> "executorA",
+  handle |-> "handle",
+  resumed |-> TRUE,
+  reports |-> 0,
+  rawPlatform |-> "none",
+  rawTool |-> "none",
+  rejected |-> FALSE,
+  unavailable |-> FALSE,
+  outcome |-> "none",
+  forwarded |-> FALSE,
+  evidence |-> FALSE ]
+
+State 6: <Receive line 66, col 8 to line 78, col 111 of module ExecutorBoundary>
+state = [ configured |-> "executorA",
+  requestedPlatform |-> "platformA",
+  requestedTool |-> "digestA",
+  phase |-> "awaiting",
+  dispatched |-> "executorA",
+  handle |-> "none",
+  resumed |-> TRUE,
+  reports |-> 1,
+  rawPlatform |-> "platformB",
+  rawTool |-> "digestA",
+  rejected |-> TRUE,
+  unavailable |-> FALSE,
+  outcome |-> "error",
+  forwarded |-> FALSE,
+  evidence |-> FALSE ]
+
+427 states generated, 235 distinct states found, 137 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 8 and the 95th percentile is 8).

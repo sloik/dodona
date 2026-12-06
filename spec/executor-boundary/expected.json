@@ -1,0 +1,151 @@
+{
+  "model": "ExecutorBoundary.tla",
+  "tool": {
+    "name": "tla2tools",
+    "version": "1.7.4",
+    "requires": [
+      "a Java runtime"
+    ],
+    "digest": "pinned by the stage-0 site"
+  },
+  "arguments": [
+    "-workers",
+    "1",
+    "-seed",
+    "1",
+    "-fp",
+    "1",
+    "-config",
+    "<config>",
+    "ExecutorBoundary.tla"
+  ],
+  "exit_codes": {
+    "0": "completed, no violation",
+    "12": "safety violation found",
+    "other": "did not complete; counts as neither outcome"
+  },
+  "bounds": "two executors, platforms and tool digests, one retained handle, and at most two reports",
+  "cases": [
+    {
+      "config": "design.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "The complete bounded design satisfies the executor boundary properties.",
+      "model": "ExecutorToolReach.tla"
+    },
+    {
+      "config": "mutant_misroute.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Send a run to a different executor.",
+      "of": "DispatchUsesConfiguration"
+    },
+    {
+      "config": "mutant_fallback.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Switch executors when the configured one is unavailable.",
+      "of": "DispatchUsesConfiguration"
+    },
+    {
+      "config": "mutant_hide_unavailable.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Accept the unavailability of the configured executor.",
+      "of": "UnavailableIsVisible"
+    },
+    {
+      "config": "mutant_rewrite_platform.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Compare the requested platform instead of the reported platform.",
+      "of": "EvidenceRequiresReportedIdentity"
+    },
+    {
+      "config": "mutant_rewrite_tool.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Compare the requested tool identity instead of the reported identity.",
+      "of": "EvidenceRequiresReportedIdentity"
+    },
+    {
+      "config": "mutant_lose_handle.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Clear the saved handle after a mismatched report.",
+      "of": "RejectionKeepsHandle"
+    },
+    {
+      "config": "reach_fresh_success.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "A matching fresh report is accepted.",
+      "of": "NoFreshSuccess"
+    },
+    {
+      "config": "reach_other_configured_endpoint.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "The second endpoint can be configured and used.",
+      "of": "NoOtherConfiguredEndpoint"
+    },
+    {
+      "config": "reach_unavailable.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "The configured executor can be unavailable.",
+      "of": "NoUnavailable"
+    },
+    {
+      "config": "reach_platform_mismatch.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Reject a different platform with the expected tool digest.",
+      "of": "NoPlatformMismatch"
+    },
+    {
+      "config": "reach_tool_mismatch.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Reject a tool mismatch with the expected platform.",
+      "of": "NoToolMismatch"
+    },
+    {
+      "config": "reach_absent_tool.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Reject a report that omits its tool digest.",
+      "of": "NoAbsentTool"
+    },
+    {
+      "config": "reach_recovered_success.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Accept a later matching report for the same retained handle.",
+      "of": "NoRecoveredSuccess"
+    },
+    {
+      "config": "reach_present_tool_mismatch.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Reject a different present tool digest with the expected platform.",
+      "of": "NoPresentToolMismatch",
+      "model": "ExecutorToolReach.tla"
+    },
+    {
+      "config": "mutant_rewrite_present_tool.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Forward a report with a different present tool digest.",
+      "of": "PresentToolEvidenceMatches",
+      "model": "ExecutorToolReach.tla"
+    },
+    {
+      "config": "mutant_accept_mismatch.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Accept a platform mismatch instead of reporting an error.",
+      "of": "MismatchReportsError"
+    }
+  ]
+}
