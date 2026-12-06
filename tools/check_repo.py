@@ -2468,14 +2468,28 @@ def native_executor_probe_labels() -> set[str]:
     return set(ast.literal_eval(labels)) if labels is not None else set()
 
 
-def gap_native_executor_replays_both_rounds() -> None:
-    label = "a continued check resumes both original submissions"
-    if label not in native_executor_probe_labels():
-        problems.append(f"native executor probe is missing {label!r}")
+def require_native_executor_witnesses(*labels: str) -> None:
+    registered = native_executor_probe_labels()
+    for label in labels:
+        if label not in registered:
+            problems.append(f"native executor probe is missing {label!r}")
     for directory, judge in (("kernel", "native-executor-recovery-judge"), ("kernel2", "native-executor-recovery")):
         manifest = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))
-        if not any(item.get("witness") == f"{judge}: {label}" for item in manifest["defects"]):
-            problems.append(f"{directory}: no mutation witness for {label!r}")
+        witnesses = {item.get("witness") for item in manifest["defects"]}
+        for label in labels:
+            if f"{judge}: {label}" not in witnesses:
+                problems.append(f"{directory}: no mutation witness for {label!r}")
+
+
+def gap_native_executor_replays_both_rounds() -> None:
+    require_native_executor_witnesses("a continued check resumes both original submissions")
+
+
+def gap_native_executor_rejects_mismatched_finished_reports() -> None:
+    require_native_executor_witnesses(
+        "a saved executor report from another platform gives no evidence",
+        "a saved executor report with a different tool digest gives no evidence",
+    )
 
 
 
@@ -3961,6 +3975,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_kit_judge_reads_the_selected_artifact,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
+              gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
                gap_renovate_shadow_requires_exact_receipts,

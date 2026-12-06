@@ -2464,6 +2464,22 @@
       }
     },
     {
+      "name": "a finished executor reply is given the requested platform",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "Ok(answer.get(\"report\").clone())",
+      "replace": "Ok(json::object(answer.get(\"report\").object().iter().map(|(key, value)| {\n                    let value = if key == \"platform\" { request.get(\"run\").get(\"platform\") } else { value };\n                    (key.as_str(), value.clone())\n                }).collect()))",
+      "witness": "native-executor-recovery-judge: a saved executor report from another platform gives no evidence"
+    },
+    {
+      "name": "a finished executor reply is given the requested tool identities",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "Ok(answer.get(\"report\").clone())",
+      "replace": "Ok(json::object(answer.get(\"report\").object().iter().map(|(key, value)| {\n                    let value = if key == \"tools_ran\" { request.get(\"run\").get(\"tools\") } else { value };\n                    (key.as_str(), value.clone())\n                }).collect()))",
+      "witness": "native-executor-recovery-judge: a saved executor report with a different tool digest gives no evidence"
+    },
+    {
       "name": "a finished executor reply with extra fields is accepted",
       "model_case": null,
       "file": "src/project_status/resumable_executor.rs",

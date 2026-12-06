@@ -29,6 +29,8 @@ RESTART_CASES = {
     "dropped acknowledgment reuses the same submission key": "lost-ack",
     "a continued check resumes both original submissions": "two-round",
     "a lost writer acknowledgment preserves the accepted handle": "writer-ack",
+    "a saved executor report from another platform gives no evidence": "mismatched-report-platform",
+    "a saved executor report with a different tool digest gives no evidence": "mismatched-report-tool-digest",
 }
 
 
@@ -153,12 +155,12 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
             require(sum(entry["kind"] == "evidence" for entry in finished) == 2, "recovery did not record two results")
             return
 
-        if kind == "two-round":
-            def reports():
-                return [message["body"] for message in provider_records(aux)
-                        if message.get("capability") == "obligation.check"
-                        and message.get("body", {}).get("op") == "run.result"]
+        def reports():
+            return [message["body"] for message in provider_records(aux)
+                    if message.get("capability") == "obligation.check"
+                    and message.get("body", {}).get("op") == "run.result"]
 
+        if kind == "two-round":
             sent, entries = run("finish-first", "unavailable", ["submit", "poll", "submit", "poll"], count=1)
             handles = [item["handle"] for item in sent if item["op"] == "poll"]
             keys = [item["key"] for item in sent if item["op"] == "submit"]
@@ -225,6 +227,21 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
                 if entry["kind"] == "submission" and entry["body"]["phase"] == "accepted"]
         require(kept == [item["handle"] for item in submitted if item["op"] == "poll"], "the journal omitted an acknowledged handle")
         require(len(kept) == 2, "the journal lacks two independent handles")
+        if kind.startswith("mismatched-report-"):
+            initial_bytes = (root / ledger).read_bytes()
+            require(not reports(), "the pending runs already reached the verifier")
+            rejected, afterward = run(kind, "error", ["poll", "poll"])
+            require([item["handle"] for item in rejected] == kept, "the mismatched reports used other handles")
+            require(afterward == entries and (root / ledger).read_bytes() == initial_bytes,
+                    "a mismatched report changed the submission journal")
+            require(not reports(), "a mismatched report reached the verifier")
+            accepted, finished = run("finish", "passed", ["poll", "poll"])
+            require([item["handle"] for item in accepted] == kept, "the matching retry used other handles")
+            require(finished[:-2] == entries and [item["kind"] for item in finished[-2:]] == ["evidence", "evidence"],
+                    "matching reports did not append exactly two evidence records")
+            require([item["report"].get("handle") for item in reports()] == kept,
+                    "the verifier did not receive exactly the matching reports")
+            return
         if interrupt:
             interrupt_held_writer(writer, root, ledger)
             resumed, finished = run("finish", "passed", ["poll", "poll"])
