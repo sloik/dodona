@@ -319,8 +319,10 @@ def native_criteria(report: dict) -> dict:
             if values:
                 row[field] = values
         intents.append(row)
-    result = {"project_status": report["project_status"], "policy_source": report["policy_source"],
-              "project_doubts": report["project_doubts"], "intents": intents}
+    project_unshown = [{"intent": row["intent"], "criterion": name}
+                       for row in intents for name in row["criteria_not_shown"]]
+    result = {"criteria_not_shown": project_unshown, "project_status": report["project_status"],
+              "policy_source": report["policy_source"], "project_doubts": report["project_doubts"], "intents": intents}
     if "policy_comparison" in report:
         result["policy_comparison"] = report["policy_comparison"]
     return result
