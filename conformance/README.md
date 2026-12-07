@@ -496,6 +496,8 @@ The optional `submission_executor` is a lowercase SHA-256 identity. With it, eac
 
 The optional run input `check_retries` gives zero through eight additional rounds with the same executor. A check is restarted only when it ended in error or unavailable and its input identities still match when its next provider check starts. If an input check excludes an obligation, restoring the original bytes cannot make it eligible again within that invocation. The automatic-recovery fixtures derive variants of existing project definitions to compare the original failure, recovered outcome and exhausted budget. The receipt judge also runs those variants. The kernel index links the model's unavailable, error and unsupported defects to named project-run cases. The native mutation manifests register the same witnesses. A missing batch report exercises the error path. A lost in-flight run requires an executor that can identify the old submission across a restart. See [decision 0041](../decisions/0041-bounded-rechecks-use-the-same-executor.md).
 
+The late-result case requires the executor batch to contain both planned runs and the provider to receive the delayed check's result before refusal. A reference that stops earlier leaves the case unfinished.
+
 The interruption probe runs separately from the project-run suite while [decision 0043](../decisions/0043-recover-submissions-by-key-and-handle.md) is pending.
 
 ```text
