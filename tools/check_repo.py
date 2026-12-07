@@ -3611,7 +3611,12 @@ def gap_intent_trace_sample_sources_do_not_overlap() -> None:
 
 
 def gap_combined_intent_trace_runs_on_protected_main() -> None:
-    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
+    read_workflow = pinned_workflow_reader()
+    model_workflow = read_workflow().load((ROOT / ".github/workflows/models.yml").read_text(encoding="utf-8"))
+    if model_workflow.get("on", {}).get("push") != {"branches": ["main"]}:
+        problems.append("models.yml: start a Model receipt for every protected main push")
+
+    workflow = read_workflow().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
     job = workflow["jobs"].get("intent-trace-evidence", {})
     steps = job.get("steps", [])
     publish = [step for step in steps if step.get("with", {}).get("name") == "intent-trace-evidence"]
