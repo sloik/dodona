@@ -513,6 +513,15 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      - name: Count the self-grant criterion in both kernels
+        run: '"$RUNNER_TEMP/venv-mutation/bin/python" .github/site/self_grant_status.py --artifacts "$RUNNER_TEMP/mutation-inputs" --kernel kernel/target/release/dodona-kernel --output out/self-grant-evidence'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: self-grant-evidence
+          path: out/self-grant-evidence
+          if-no-files-found: error
+          overwrite: true
+
 
   vector-evidence:
     name: Count platform vector evidence

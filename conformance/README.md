@@ -32,6 +32,7 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `project/fixture_executor.py`, `project/probe_executor_resume.py` | A persistent protocol fixture and a probe that replaces its process and checks the surviving handles |
 | `project/probe_native_executor_resume.py` | Native restart, confirmed loss, replay of a dropped acknowledgment, and continuation across two executor runs |
 | `project/mutation-receipt.test.js` | One sampled Node check of the named catches and exact staged shard bytes |
+| `project/self-grant-evidence.json`, `project/self-grant-evidence.test.js` | The inventory and sampled Node check of the native self-grant cases and their mutation witnesses |
 | `project/model-witnesses.test.js` | One sampled Node check matching modeled defects to observed native catches in both kernels |
 | `project/provider-outcomes.test.js` | One sampled Node check of named provider outcomes and platform skips |
 | `project/vector-catalogues.test.js`, `project/vector-inventory.js` | A sampled check and its shared input reader for the two platform vector catalogues |
@@ -413,6 +414,8 @@ Nothing may be reported as passed except in the controls, and where a run would 
 The hosted mutation gates retain each shard's plant log and compare the completed logs with the exact manifest partition. The aggregate requires every named catch and every declared witness before reporting the full caught fraction for that kernel.
 
 The mutation aggregate's named receipt records the checkout commit, SHA-256 identities for the exact manifest and raw shard logs, the caught fraction, and the observed witnesses by defect name. Every source-bound shard starts with one `source COMMIT` line. The aggregate refuses a missing, repeated or different source line before it publishes the receipt. Reconciliation without a source reads unbound structured receipts and returns the caught fraction.
+
+The [self-grant evidence test](project/self-grant-evidence.test.js) binds criterion 2 of intent 0006 to the sound native cases and named mutation witnesses in the [case inventory](project/self-grant-evidence.json). It refuses evidence from a different checkout or with a missing case or witness. The sample records the ordered self-grants and preserved separation floor through both kernels.
 
 The [mutation receipt test](project/mutation-receipt.test.js) checks that both named inventories match their staged manifests and the SHA-256 identities of every shard. The Node provider supplies one sampled obligation. Intent 0005 links it to criterion 3, which asks for evidence that known defects were rejected and that the caught fraction was reported. The [model witness test](project/model-witnesses.test.js) derives the modeled defect inventory from each model's expected cases and requires an observed catch of a native plant with a matching scenario, project run or restart witness in each kernel. The [provider outcomes test](project/provider-outcomes.test.js) requires the reference and both native hosts to match the named cases and controls. A declared platform skip remains a skip in both the lines and the final totals.
 
