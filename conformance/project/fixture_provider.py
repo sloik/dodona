@@ -6,7 +6,7 @@ ANSWERS.json holds `manifest` (the manifest to send; its echo is copied from hel
 `wrong_echo` is true), `checks` (for obligation.check, per obligation: `verdict`, `runs`, `by_exit` (passed when
 the report's exit status is 0, failed otherwise), `strength_rank`, `no_tools_in_run`, `late_ms`, `edit_input` (a file changed while the check runs), `final_at_start`,
 `strength_class`, `tool_digest`, `missing_input`, `outputs`, `neither_or_both`, `break_at_result` (a reason: the answer to a run's
-report breaks the session that way), `bad_input_identity`, `extra_input`, `run_platform`, `wall_ms`, `wrong_id_at_result`),
+report breaks the session that way after any configured `late_ms`), `bad_input_identity`, `extra_input`, `run_platform`, `wall_ms`, `wrong_id_at_result`),
 and, as before, 
 `wrong_echo` is true) and, for each capability, the body to answer with; under `raw`, for a
 capability, a line to send as it is instead, with %ID% replaced by the request's id; `delay_ms`, a
@@ -22,6 +22,11 @@ import time
 
 
 STARTED: dict = {}  # check request id -> (obligation name, start body, runs so far)
+
+
+def delay_result(plan: dict) -> None:
+    if plan.get("late_ms"):
+        time.sleep(plan["late_ms"] / 1000)
 
 
 def check_answer(script: dict, body: dict) -> dict:
@@ -43,8 +48,7 @@ def check_answer(script: dict, body: dict) -> dict:
     if plan.get("edit_input"):
         with open(plan["edit_input"], "a", encoding="utf-8") as f:  # the provider runs in the project root
             f.write("changed while it was checked\n")
-    if plan.get("late_ms"):
-        time.sleep(plan["late_ms"] / 1000)  # answers the run's report later than the deadline
+    delay_result(plan)
     if plan.get("neither_or_both"):
         # After a run, so that only the neither-or-both rule refuses it (a final at the start is refused anyway).
         return {"next": describe(script, start), "final": {"verdict": "passed", "strength": {"class": "c", "rank": "bounded"}}}
@@ -144,16 +148,20 @@ def main() -> int:
                 body = {"intents": [], "rejected": [], "x": "a" * 1100000}
                 send({"type": "result", "id": message["id"], "capability": capability, "body": body})
             elif capability == "obligation.check" and "checks" in answers:
-                name = STARTED.get(message["body"].get("check"), [message["body"].get("obligation", {}).get("name")])[0]
-                broken = answers["checks"].get(name, {}).get("break_at_result")
-                if broken and message["body"].get("op") == "run.result":
+                request = message["body"]
+                name = STARTED.get(request.get("check"), [request.get("obligation", {}).get("name")])[0]
+                plan = answers["checks"].get(name, {})
+                run_result = request.get("op") == "run.result"
+                broken = plan.get("break_at_result")
+                if broken and run_result:
+                    delay_result(plan)
                     if broken == "closed":
                         return 0  # the provider exits instead of answering
                     sys.stdout.buffer.write(BROKEN[broken].replace(b"%ID%", str(message["id"]).encode("ascii")) + b"\n")
                     sys.stdout.buffer.flush()
                     continue
-                body = check_answer(answers["checks"], message["body"])
-                wrong = answers["checks"].get(name, {}).get("wrong_id_at_result") and message["body"].get("op") == "run.result"
+                body = check_answer(answers["checks"], request)
+                wrong = plan.get("wrong_id_at_result") and run_result
                 send({"type": "result", "id": str(message["id"]) + "x" if wrong else message["id"], "capability": capability, "body": body})
             elif capability in answers:
                 send({"type": "result", "id": message["id"], "capability": capability, "body": answers[capability]})
