@@ -3592,6 +3592,24 @@ def gap_intent_schema_evidence_is_bound() -> None:
         problems.append("checks.yml: Linux must count and upload the intent schema evidence after verifying Node")
 
 
+def gap_intent_trace_sample_sources_do_not_overlap() -> None:
+    fixtures = {
+        "self_grant_status.py": "self-grant-evidence.test.js",
+        "intent_schema_status.py": "intent-schema.test.js",
+    }
+    source_path = re.compile(r"evidence/(?:[a-z-]+-)?source\.json")
+    manifests = set()
+    for adapter, fixture in fixtures.items():
+        staged = set(source_path.findall((ROOT / ".github/site" / adapter).read_text(encoding="utf-8")))
+        checked = set(source_path.findall((ROOT / "conformance/project" / fixture).read_text(encoding="utf-8")))
+        if len(staged) != 1 or staged != checked:
+            problems.append(f"intent 0006 sample {adapter} must stage the manifest its check reads")
+        else:
+            manifests.update(staged)
+    if len(manifests) != len(fixtures):
+        problems.append("intent 0006 samples must stage distinct source manifests")
+
+
 def gap_counted_evidence_shares_node_pin() -> None:
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
     errors = node_fixture_problems(workflow)
@@ -4175,6 +4193,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_intent_model_evidence_is_bound,
                gap_self_grant_evidence_is_bound,
                gap_intent_schema_evidence_is_bound,
+               gap_intent_trace_sample_sources_do_not_overlap,
                gap_renovate_shadow_requires_exact_receipts,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
