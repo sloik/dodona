@@ -19,14 +19,14 @@ function identity(path) {
 
 test('self-grants stay visible and below-floor grants do not count', () => {
   const planned = json(catalogue);
-  const source = json('evidence/source.json');
+  const source = json('evidence/self-grant-source.json');
   assert.match(source.commit, /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u);
   for (const path of [catalogue, cases, ...planned.kit]) {
     assert.equal(source.inputs[path], identity(path), path);
   }
 
   const observation = json('evidence/self-grant-observation.json');
-  assert.equal(observation.source, identity('evidence/source.json'));
+  assert.equal(observation.source, identity('evidence/self-grant-source.json'));
   assert.deepEqual(Object.keys(observation.matched).sort(), [...families].sort());
   const selected = [...planned.kit, planned.project];
   assert.equal(new Set(selected).size, 3);

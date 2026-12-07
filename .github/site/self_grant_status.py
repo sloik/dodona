@@ -23,6 +23,7 @@ import run_status_cases
 TEST = "conformance/project/self-grant-evidence.test.js"
 CATALOGUE = "conformance/project/self-grant-evidence.json"
 CASES = "conformance/project/cases.json"
+SOURCE = "evidence/self-grant-source.json"
 OBSERVATION = "evidence/self-grant-observation.json"
 OBLIGATIONS = {"2": TEST + "::self-grants stay visible and below-floor grants do not count"}
 GATES = {"hard": 3, "soft": 0, "deferred": 0, "deferred_open": 0}
@@ -68,7 +69,7 @@ def stage_project(commit: str, artifacts: Path, root: Path, kernel: Path) -> dic
 
     source = json.dumps({"commit": commit, "inputs": {name: identity(data) for name, data in inputs.items()}},
                         sort_keys=True).encode()
-    write(root / "evidence/source.json", source)
+    write(root / SOURCE, source)
     matched = observe(inputs, catalogue, kernel)
     write(root / OBSERVATION, json.dumps({"source": identity(source), "matched": matched}).encode())
 
@@ -76,7 +77,7 @@ def stage_project(commit: str, artifacts: Path, root: Path, kernel: Path) -> dic
     intents = [item.decode() for item in index.split(b"\0") if re.fullmatch(rb"intents/[0-9][^/]*\.md", item)]
     for path in (NODE, *INTENT_CODE, *intents):
         write(root / path, checkout_file(commit, path))
-    project_inputs = (*paths, OBSERVATION, "evidence/source.json", "evidence/rust/*", "evidence/javascript/*")
+    project_inputs = (*paths, OBSERVATION, SOURCE, "evidence/rust/*", "evidence/javascript/*")
     project = f"""[project]
 name = "dodona-self-grant-evidence"
 config = "0.2"
@@ -104,7 +105,7 @@ def collect(artifacts: Path, kernel: Path, output: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="dodona-self-grant-evidence-") as work:
         root = Path(work).resolve()
         status = stage_project(commit, artifacts, root, kernel)
-        result = record_sampled_project(root, status, kernel, output, "0006", OBLIGATIONS, gates=GATES)
+        result = record_sampled_project(root, status, kernel, output, "0006", OBLIGATIONS, gates=GATES, manifest=SOURCE)
         write(output / Path(OBSERVATION).name, (root / OBSERVATION).read_bytes())
     return {"commit": commit, "intent": "0006", "criteria": list(OBLIGATIONS), "score": result["score"], "level": "sampled"}
 
