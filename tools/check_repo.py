@@ -3992,6 +3992,31 @@ def gap_executor_fixture_keeps_accepted_submissions() -> None:
     if done.returncode != 0 or summary != {"cases": 3, "matched": 3, "rejected": [], "unfinished": 0}:
         problems.append(f"executor recovery fixture did not pass all three cases: {done.stdout.strip()[-600:]}")
 
+    fixture = probe.with_name("fixture_executor.py")
+    source = fixture.read_text(encoding="utf-8")
+    start = "        if inserted:\n"
+    if source.count(start) != 1:
+        problems.append("executor fixture must have one start condition for the duplicate-start control")
+    else:
+        with tempfile.TemporaryDirectory() as work:
+            planted = pathlib.Path(work) / fixture.name
+            planted.write_text(source.replace(start, "        if inserted or stored == run:\n"), encoding="utf-8")
+            env = {**os.environ, "PYTHONPATH": str(ROOT / "tools")}
+            try:
+                control = subprocess.run([sys.executable, str(probe), "--fixture", str(planted)],
+                                         env=env, capture_output=True, timeout=30, text=True)
+                lines = control.stdout.splitlines()
+                summary = json.loads(lines[-1])
+            except (OSError, ValueError, IndexError, subprocess.SubprocessError) as error:
+                problems.append(f"executor duplicate-start control did not finish: {error}")
+            else:
+                expected = {"cases": 3, "matched": 2, "rejected": ["acceptance survives a dropped reply"],
+                            "unfinished": 0}
+                diagnostic = ("MISMATCH acceptance survives a dropped reply: "
+                              "replay did not preserve the expected simulated starts")
+                if control.returncode != 1 or summary != expected or diagnostic not in lines:
+                    problems.append("executor replay probe did not catch a second simulated start with the same handle")
+
     plants = {
         "a finished executor reply with extra fields is accepted": "saved handles survive outage and confirmed loss",
         "a finished run report with extra fields is accepted": "saved handles survive outage and confirmed loss",
