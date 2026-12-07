@@ -1,0 +1,195 @@
+"""Read the protected model ledger and freshly sampled intent evidence together.
+
+    python .github/site/intent_trace_status.py --artifacts DIR --model DIR --kernel FILE --output DIR
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+from io import BytesIO
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+
+from jsonschema import SchemaError
+import tempfile
+import tomllib
+
+import intent_schema_status
+import self_grant_status
+from model_request import ROOT, git, policy_at, policy_source, request
+from model_results import require_policy_report, require_trace_model_criterion
+from mutation_status import answer, artifact_bytes, checkout_file, identity as raw_identity, record_sampled_project, write
+from policy_input import NotValid
+import canonical
+import host
+import run_status_cases
+
+INTENT = "0006"
+CHECKS = {**self_grant_status.OBLIGATIONS, **intent_schema_status.OBLIGATIONS}
+MODEL_LEDGER = "model.ledger"
+SAMPLES_PROJECT = "trace-samples.toml"
+SAMPLES_MANIFEST = "evidence/trace-samples.json"
+SAMPLES_NAME = "dodona-intent-trace-samples"
+EXECUTOR_CODE = (".github/site/local_executor.py", ".github/site/local-executor.json")
+CAPABILITIES = ["obligation.enumerate", "obligation.check"]
+
+
+def node_binding(root: Path, name: str) -> str:
+    project = tomllib.loads((root / "dodona.toml").read_text(encoding="utf-8"))
+    binding, = [item for item in project["binding"] if item["name"] == name]
+    if (binding["provider"], binding["capabilities"]) != ("dodona.node-test", CAPABILITIES):
+        raise ValueError(f"{name} must enumerate and check only Node samples")
+    return (f'\n[[binding]]\nname = "{name}"\nprovider = "dodona.node-test"\n'
+            f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(binding["match"])}\n')
+
+
+def seal_executor(root: Path, commit: str, manifest: str, observation: str) -> str:
+    source = json.loads((root / manifest).read_bytes())
+    executors = {name: checkout_file(commit, name) for name in EXECUTOR_CODE}
+    if any((ROOT / name).read_bytes() != exact for name, exact in executors.items()):
+        raise ValueError("the local executor differs from the protected checkout")
+    source["executor"] = {name: raw_identity(raw) for name, raw in executors.items()}
+    encoded = json.dumps(source, sort_keys=True).encode()
+    report = json.loads((root / observation).read_bytes())
+    report["source"] = raw_identity(encoded)
+    write(root / manifest, encoded)
+    write(root / observation, json.dumps(report).encode())
+    return report["source"]
+
+
+def stage_samples(root: Path, commit: str, artifacts: Path, kernel: Path) -> tuple[str, dict]:
+    schema = intent_schema_status.stage_project(commit, root)
+    if schema["site"]["platform"] != host.PLATFORM:
+        raise ValueError("the trace samples must run on the protected model evidence platform")
+    schema_binding = node_binding(root, "intent-schema")
+    schema_source = seal_executor(root, commit, intent_schema_status.SOURCE, intent_schema_status.VALIDATION)
+
+    grants = self_grant_status.stage_project(commit, artifacts, root, kernel)
+    grants_binding = node_binding(root, "self-grant-evidence")
+    grant_source = seal_executor(root, commit, self_grant_status.SOURCE, self_grant_status.OBSERVATION)
+
+    if grants["site"]["platform"] != host.PLATFORM:
+        raise ValueError("both trace samples must run on the protected model evidence platform")
+    write(root / SAMPLES_MANIFEST,
+          json.dumps({"commit": commit, "schema": schema_source, "self_grant": grant_source}).encode())
+    return schema_binding + grants_binding, schema["site"]
+
+
+def require_model_rows(reference: dict, status: dict) -> None:
+    expected = reference["judged"]["obligations"]
+    actual = status["judged"]["obligations"]
+    reported = status["report"]["obligations"]
+    if (status["ledger"]["torn"] or not expected
+            or any(name not in actual or actual[name]["preimage"] != item["preimage"]
+                            or reported[name]["status"] != "passed" for name, item in expected.items())):
+        raise ValueError("the protected model ledger lacks current passing outcomes in the combined report")
+    if set(actual) != expected.keys() | set(CHECKS.values()):
+        raise ValueError("the combined report has unexpected obligations")
+
+
+def require_counted(root: Path, report: dict) -> dict:
+    require_trace_model_criterion(root, report)
+    result = report["report"]["intents"][INTENT]
+    judged = report["judged"]["intents"][INTENT]["criteria"]
+    expected = {"1": "bounded", "2": "sampled", "3": "sampled"}
+    if (result["score"] != {"met": 3, "of": 3} or result["criterion_levels"] != expected
+            or any(judged[criterion]["checked_by"] != [name] for criterion, name in CHECKS.items())):
+        raise ValueError("intent 0006 did not count all three criteria at their expected assurance")
+    return result
+
+
+def collect(artifacts: Path, model: Path, kernel: Path, output: Path) -> dict:
+    output = output.resolve()
+    if output.exists():
+        raise ValueError("the combined trace output already exists")
+    commit = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
+    policy = policy_at(commit, validate=True)
+    identity = canonical.identity(policy["policy"])
+    reference = host.strict_load(artifact_bytes(model / "native-status.json"), limit=None)
+    require_policy_report(reference, policy_source(policy), identity)
+    require_trace_model_criterion(ROOT, reference)
+    ledger = artifact_bytes(model / "dodona.ledger")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="dodona-combined-trace-", dir=output.parent) as directory:
+        root = Path(directory) / "project"
+        receipt = Path(directory) / "receipt"
+        root.mkdir()
+        with tarfile.open(fileobj=BytesIO(git("archive", commit))) as source:
+            source.extractall(root, filter="data")
+        configuration = (root / "dodona.toml").read_bytes()
+        bindings, local_site = stage_samples(root, commit, artifacts, kernel)
+        intents = '''
+[[binding]]
+name = "intents"
+provider = "dodona.intent.markdown"
+capabilities = ["intent.index"]
+match = ["intents/[0-9]*.md"]
+'''
+        write(root / SAMPLES_PROJECT, ('[project]\nname = "' + SAMPLES_NAME + '"\nconfig = "0.2"\n'
+                                      + bindings + intents).encode())
+        write(root / "dodona.toml", configuration + bindings.encode())
+        write(root / MODEL_LEDGER, ledger)
+
+        status = request(policy, run=False, self_status=True)
+        status.update(root=str(root), ledgers=[MODEL_LEDGER])
+        before = answer([str(kernel.resolve()), "status"], status)
+        require_model_rows(reference, before)
+        require_trace_model_criterion(root, before)
+        if any(before["report"]["obligations"][name]["status"] != "unknown" for name in CHECKS.values()):
+            raise ValueError("the model ledger already claims one of the fresh sample outcomes")
+
+        local = copy.deepcopy(status)
+        local.update(project=SAMPLES_PROJECT, ledgers=["checks.ledger"])
+        local["site"]["providers"] = {provider: value for provider, value in status["site"]["providers"].items()
+                                      if provider in ("dodona.node-test", "dodona.intent.markdown")}
+        local["site"]["tools"] = local_site["tools"]
+        record_sampled_project(root, local, kernel, receipt / "samples", INTENT, CHECKS,
+                               gates=self_grant_status.GATES, manifest=SAMPLES_MANIFEST)
+
+        status["ledgers"].append("checks.ledger")
+        first = answer([str(kernel.resolve()), "status"], status)
+        second = answer(["node", str(ROOT / "kernel2/dodona-kernel2.js"), "status"], status)
+        if canonical.encode(first) != canonical.encode(second):
+            raise ValueError("the two native readers disagree about the combined trace")
+        require_policy_report(first, policy_source(policy), identity)
+        require_model_rows(reference, first)
+        result = require_counted(root, first)
+        samples = host.strict_load((receipt / "samples/status.json").read_bytes(), limit=None)
+        for name in CHECKS.values():
+            if (first["judged"]["obligations"][name]["preimage"] != samples["judged"]["obligations"][name]["preimage"]
+                    or first["report"]["obligations"][name]["status"] != "passed"):
+                raise ValueError("the combined trace did not reuse the fresh sample's exact result")
+        if (root / MODEL_LEDGER).read_bytes() != ledger:
+            raise ValueError("the combined check changed the protected model ledger")
+        for manifest in (intent_schema_status.SOURCE, self_grant_status.SOURCE):
+            write(receipt / Path(manifest).name, (root / manifest).read_bytes())
+        write(receipt / "status.json", (canonical.encode(first) + "\n").encode())
+        receipt.rename(output)
+    return {"commit": commit, "intent": INTENT, "score": result["score"], "status": result["status"],
+            "levels": result["criterion_levels"], "model_ledger": raw_identity(ledger)}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifacts", type=Path, required=True)
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--kernel", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        result = collect(args.artifacts, args.model, args.kernel, args.output)
+    except (OSError, ValueError, TypeError, KeyError, NotValid, SchemaError, tarfile.TarError,
+            run_status_cases.Unfinished, run_status_cases.Skip, subprocess.SubprocessError) as error:
+        print(f"combined intent evidence refused: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

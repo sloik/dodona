@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const { join, sep } = require('node:path');
 const test = require('node:test');
 
-const sourcePath = 'evidence/source.json';
+const sourcePath = 'evidence/intent-schema-source.json';
 const validationPath = 'evidence/intent-schema-validation.json';
 const schemaPath = /^protocol\/[^/]+\.schema\.json$/;
 const intentPath = /^(?:examples\/(?:[^/]+\/)*)?intents\/[0-9][^/]*\.md$/;

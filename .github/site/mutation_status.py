@@ -216,7 +216,8 @@ def verify_capture(root: pathlib.Path, runs: list, report: dict) -> bytes:
 
 
 def record_sampled_project(root: pathlib.Path, status: dict, kernel: pathlib.Path, output: pathlib.Path,
-                           intent: str, checks: dict[str, str], *, gates: dict[str, int] | None = None) -> dict:
+                           intent: str, checks: dict[str, str], *, gates: dict[str, int] | None = None,
+                           manifest: str = "evidence/source.json") -> dict:
     run_request = dict(status, ledger="checks.ledger", transcript="trace.json",
                        executor=[sys.executable, str(SITE / "local_executor.py"), str(SITE / "local-executor.json")])
     primary = [str(kernel.resolve())]
@@ -243,8 +244,9 @@ def record_sampled_project(root: pathlib.Path, status: dict, kernel: pathlib.Pat
     }
 
     output.mkdir(parents=True)
-    for rel in ("checks.ledger", "trace.json", "evidence/source.json"):
-        shutil.copyfile(root / rel, output / pathlib.Path(rel).name)
+    for rel in ("checks.ledger", "trace.json"):
+        shutil.copyfile(root / rel, output / rel)
+    shutil.copyfile(root / manifest, output / "source.json")
     for name, result_json in (("run", run), ("status", native)):
         (output / f"{name}.json").write_text(json.dumps(result_json, ensure_ascii=False) + "\n", encoding="utf-8")
     for criterion, raw in captured.items():

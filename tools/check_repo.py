@@ -3592,6 +3592,48 @@ def gap_intent_schema_evidence_is_bound() -> None:
         problems.append("checks.yml: Linux must count and upload the intent schema evidence after verifying Node")
 
 
+def gap_intent_trace_sample_sources_do_not_overlap() -> None:
+    fixtures = {
+        "self_grant_status.py": "self-grant-evidence.test.js",
+        "intent_schema_status.py": "intent-schema.test.js",
+    }
+    source_path = re.compile(r"evidence/(?:[a-z-]+-)?source\.json")
+    manifests = set()
+    for adapter, fixture in fixtures.items():
+        staged = set(source_path.findall((ROOT / ".github/site" / adapter).read_text(encoding="utf-8")))
+        checked = set(source_path.findall((ROOT / "conformance/project" / fixture).read_text(encoding="utf-8")))
+        if len(staged) != 1 or staged != checked:
+            problems.append(f"intent 0006 sample {adapter} must stage the manifest its check reads")
+        else:
+            manifests.update(staged)
+    if len(manifests) != len(fixtures):
+        problems.append("intent 0006 samples must stage distinct source manifests")
+
+
+def gap_combined_intent_trace_runs_on_protected_main() -> None:
+    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"].get("intent-trace-evidence", {})
+    steps = job.get("steps", [])
+    publish = [step for step in steps if step.get("with", {}).get("name") == "intent-trace-evidence"]
+    qualify = [step for step in steps if ".github/site/intent_trace_status.py " in step.get("run", "")]
+    fetch = [step for step in steps if step.get("name") == "Fetch this protected revision's Model receipt"]
+    scope = ("github.repository == 'sloik/dodona' && github.event_name == 'push' "
+             "&& github.ref == 'refs/heads/main'")
+    if (job.get("if") != scope or job.get("needs") != ["mutation-evidence"]
+            or job.get("runs-on") != "ubuntu-26.04-arm" or job.get("continue-on-error")
+            or job.get("permissions") != {"actions": "read", "contents": "read"}
+            or len(fetch) != 1 or len(qualify) != 1 or len(publish) != 1
+            or not steps.index(fetch[0]) < steps.index(qualify[0]) < steps.index(publish[0])
+            or any(step.get("if") or step.get("continue-on-error") for step in (fetch[0], qualify[0], publish[0]))
+            or fetch[0].get("env", {}).get("GH_TOKEN") != "${{ github.token }}"
+            or '--model "$RUNNER_TEMP/trace-model"' not in qualify[0]["run"]
+            or "--output out/intent-trace" not in qualify[0]["run"]
+            or not publish[0].get("uses", "").startswith("actions/upload-artifact@")
+            or publish[0]["with"].get("path") != "out/intent-trace"
+            or publish[0]["with"].get("if-no-files-found") != "error"):
+        problems.append("checks.yml: the combined intent trace must count fresh ARM samples on protected main")
+
+
 def gap_counted_evidence_shares_node_pin() -> None:
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
     errors = node_fixture_problems(workflow)
@@ -4200,6 +4242,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_intent_model_evidence_is_bound,
                gap_self_grant_evidence_is_bound,
                gap_intent_schema_evidence_is_bound,
+               gap_intent_trace_sample_sources_do_not_overlap,
+               gap_combined_intent_trace_runs_on_protected_main,
                gap_renovate_shadow_requires_exact_receipts,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,

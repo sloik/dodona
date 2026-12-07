@@ -24,6 +24,7 @@ from policy_input import NotValid
 
 TEST = "conformance/project/intent-schema.test.js"
 OBLIGATIONS = {"3": TEST + "::project intent and amendment formats validate under their schemas"}
+SOURCE = "evidence/intent-schema-source.json"
 VALIDATION = "evidence/intent-schema-validation.json"
 VALIDATOR_CODE = ("tools/check_examples.py", "tools/intents.py", ".github/site/intent_schema_status.py",
                   ".github/site/guide_status.py", *INTENT_CODE)
@@ -71,7 +72,7 @@ def stage_project(commit: str, root: Path) -> dict:
         raise ValueError("the validator did not cover the staged schema, intent and amendment inventory")
     source = json.dumps({"commit": commit, "validator": f"jsonschema=={VALIDATOR}",
                          "inputs": {path: identity(raw) for path, raw in inputs.items()}}, sort_keys=True).encode()
-    write(root / "evidence/source.json", source)
+    write(root / SOURCE, source)
     write(root / VALIDATION, json.dumps({"source": identity(source), **observed}).encode())
     write(root / NODE, checkout_file(commit, NODE))
     project = f"""[project]
@@ -82,7 +83,7 @@ config = "0.2"
 name = "intent-schema"
 provider = "dodona.node-test"
 capabilities = ["obligation.enumerate", "obligation.check"]
-match = {json.dumps([*inputs, "evidence/source.json", VALIDATION])}
+match = {json.dumps([*inputs, SOURCE, VALIDATION])}
 
 [[binding]]
 name = "intents"
@@ -102,7 +103,7 @@ def collect(kernel: Path, output: Path) -> dict:
         root = Path(work).resolve()
         status = stage_project(commit, root)
         result = record_sampled_project(root, status, kernel, output, "0006", OBLIGATIONS,
-                                        gates={"hard": 3, "soft": 0, "deferred": 0, "deferred_open": 0})
+                                        gates={"hard": 3, "soft": 0, "deferred": 0, "deferred_open": 0}, manifest=SOURCE)
         write(output / Path(VALIDATION).name, (root / VALIDATION).read_bytes())
     return {"commit": commit, "intent": "0006", "criteria": list(OBLIGATIONS), "score": result["score"], "level": "sampled"}
 
