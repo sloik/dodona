@@ -19,7 +19,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import canonical  # noqa: E402
-from probe_executor_resume import HELLO, Mismatch, require  # noqa: E402
+from probe_executor_resume import HELLO, Mismatch, require, simulated_starts  # noqa: E402
 from run_run_cases import CASES, ledger_entries, provider_records, set_up  # noqa: E402
 from run_status_cases import Unfinished, answer  # noqa: E402
 
@@ -219,6 +219,8 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
             require(other_key != key and replay[1]["handle"] == original_handle
                     and stored_handles(store) == {key: original_handle, other_key: replay[3]["handle"]},
                     "recovery did not retain the job accepted before the dropped reply")
+            require(simulated_starts(store) == [(key, original_handle), (other_key, replay[3]["handle"])],
+                    "replay did not preserve the expected simulated starts")
             require(sum(entry["kind"] == "evidence" for entry in entries) == 2, "recovery did not record two results")
             return
 
@@ -349,7 +351,7 @@ def main() -> int:
         except Mismatch as error:
             print(f"MISMATCH {label}: {error}")
             rejected.append(label)
-        except (OSError, ValueError, TimeoutError, subprocess.TimeoutExpired, Unfinished) as error:
+        except (OSError, ValueError, TimeoutError, sqlite3.Error, subprocess.TimeoutExpired, Unfinished) as error:
             print(f"UNFINISHED {label}: {error}")
             return 2
         else:

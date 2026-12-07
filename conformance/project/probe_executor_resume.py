@@ -3,15 +3,17 @@
     python conformance/project/probe_executor_resume.py [--schema-check] [--fixture PATH]
 
 The test replaces the executor process between requests. Only its store
-survives. Each assertion is about replies on the wire, and the fixture never
-executes a submitted command. Exit 1 means a named mismatch, and 2 means the
+survives. The probe reads wire replies and simulated start records. The
+fixture never executes a submitted command. Exit 1 means a named mismatch, and 2 means the
 probe could not finish.
 """
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -72,7 +74,7 @@ def accepted(reply: dict) -> str:
     return handle
 
 
-def loss_case(send) -> None:
+def loss_case(send, _store: Path) -> None:
     old = accepted(send("normal", submission()))
     poll = {"op": "poll", "handle": old}
     require(send("normal", poll) == {"state": "running"}, "a saved handle did not resume")
@@ -85,17 +87,23 @@ def loss_case(send) -> None:
     require(accepted(send("normal", submission(NEXT_KEY))) != old, "a new submission key reused the lost handle")
 
 
-def replay_case(send) -> None:
+def simulated_starts(store: Path) -> list[tuple[str, str]]:
+    with closing(sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True)) as connection:
+        return connection.execute("SELECT key, handle FROM starts ORDER BY rowid").fetchall()
+
+
+def replay_case(send, store: Path) -> None:
     send("drop-ack", submission(), drop=True)
     require(send("normal", submission(run=dict(RUN, args=["changed"]))) == {"error": "submission-conflict"},
             "the acceptance did not survive the dropped reply")
     first = accepted(send("normal", submission()))
     second = accepted(send("normal", submission()))
     require(first == second, "the same key created a second handle after restart")
+    require(simulated_starts(store) == [(KEY, first)], "replay did not preserve the expected simulated starts")
     require(send("normal", {"op": "poll", "handle": first}) == {"state": "running"}, "the replayed handle was not usable")
 
 
-def finished_case(send) -> None:
+def finished_case(send, _store: Path) -> None:
     handle = accepted(send("normal", submission()))
     poll = {"op": "poll", "handle": handle}
     result = send("finish", poll)
@@ -126,13 +134,13 @@ def main() -> int:
                     return exchange(args.fixture, store, mode, op, validator, drop=drop)
 
                 try:
-                    check(send)
+                    check(send, store)
                 except Mismatch as error:
                     rejected.append(name)
                     print(f"MISMATCH {name}: {error}")
                 else:
                     print(f"match    {name}")
-    except (ImportError, OSError, ValueError, subprocess.SubprocessError) as error:
+    except (ImportError, OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:
         print(f"UNFINISHED {error}")
         return 2
     print(json.dumps({"cases": len(checks), "matched": len(checks) - len(rejected), "rejected": rejected, "unfinished": 0}))

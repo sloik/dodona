@@ -29,9 +29,12 @@ MANIFEST = {
 def submit(store: sqlite3.Connection, body: dict) -> dict:
     run = canonical.encode(body["run"])
     with store:
-        store.execute("INSERT INTO jobs VALUES (?, ?, ?, 'running') ON CONFLICT(key) DO NOTHING",
-                      (body["key"], uuid.uuid4().hex, run))
-        handle, stored = store.execute("SELECT handle, run FROM jobs WHERE key = ?", (body["key"],)).fetchone()
+        key = body["key"]
+        inserted = store.execute("INSERT INTO jobs VALUES (?, ?, ?, 'running') ON CONFLICT(key) DO NOTHING",
+                                 (key, uuid.uuid4().hex, run)).rowcount
+        handle, stored = store.execute("SELECT handle, run FROM jobs WHERE key = ?", (key,)).fetchone()
+        if inserted:
+            store.execute("INSERT INTO starts VALUES (?, ?)", (key, handle))
     if stored != run:
         return {"code": "submission-conflict"}
     return {"body": {"handle": handle}}
@@ -145,6 +148,7 @@ def main() -> int:
         store.execute("PRAGMA synchronous=FULL")
         store.execute("CREATE TABLE IF NOT EXISTS jobs (key TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE, "
                       "run TEXT NOT NULL, state TEXT NOT NULL)")
+        store.execute("CREATE TABLE IF NOT EXISTS starts (key TEXT NOT NULL, handle TEXT NOT NULL)")
         serve(store, mode, (Path(record[0]), Path(record[1])) if record else None)
     return 0
 
