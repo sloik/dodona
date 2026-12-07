@@ -2962,7 +2962,11 @@
       "file": "src/project_status.rs",
       "find": "if identity == *value { \"same\" } else { \"differs\" }",
       "replace": "let _ = value; \"same\"",
-      "witness": "status-judge: a lower sampling floor remains visibly different from the reference"
+      "witness": "status-judge: a lower sampling floor remains visibly different from the reference",
+      "model_witnesses": {
+        "reference-policy/mutant_follow_working": "status-judge: a lower sampling floor remains visibly different from the reference",
+        "reference-policy/mutant_ignore_bound": "status-judge: a lower sampling floor remains visibly different from the reference"
+      }
     },
     {
       "name": "status: an unavailable policy reference is reported as a match",
@@ -2970,7 +2974,10 @@
       "file": "src/project_status.rs",
       "find": "Value::Null => \"unavailable\",",
       "replace": "Value::Null => \"same\",",
-      "witness": "status-judge: an explicit unavailable policy reference has no identity"
+      "witness": "status-judge: an explicit unavailable policy reference has no identity",
+      "model_witnesses": {
+        "reference-policy/mutant_missing_is_same": "status-judge: an explicit unavailable policy reference has no identity"
+      }
     },
     {
       "name": "status: a policy comparison ignores the authored identity",
@@ -2978,7 +2985,11 @@
       "file": "src/project_status.rs",
       "find": "    let identity = canonical::identity(policy);",
       "replace": "    let reduced = Value::Object(policy.object().iter().filter(|(name, _)| name != \"authored_identity\").cloned().collect());\n    let identity = canonical::identity(&reduced);",
-      "witness": "status-judge: changed authored obligation names remain visible before enforcement"
+      "witness": "status-judge: changed authored obligation names remain visible before enforcement",
+      "model_witnesses": {
+        "reference-policy/mutant_ignore_obligation": "status-judge: changed authored obligation names remain visible before enforcement",
+        "reference-policy/mutant_ignore_provider": "status-judge: changed authored provider names remain visible before enforcement"
+      }
     },
     {
       "name": "run is sent to the alternate executor",

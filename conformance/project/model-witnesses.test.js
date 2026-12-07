@@ -58,6 +58,9 @@ test('every modeled defect has a witnessed native scenario', () => {
         if (Object.hasOwn(index.project_runs, model)) {
           expected.push(`${rust ? 'run-receipts-judge' : 'run_run_cases'}: ${index.project_runs[model]}`);
         }
+        if (Object.hasOwn(index.project_statuses ?? {}, model)) {
+          expected.push(`${rust ? 'status-judge' : 'run_status_cases'}: ${index.project_statuses[model]}`);
+        }
         if (Object.hasOwn(index.native_executor_runs, model)) {
           expected.push(`${rust ? 'native-executor-recovery-judge' : 'native-executor-recovery'}: ${index.native_executor_runs[model]}`);
         }

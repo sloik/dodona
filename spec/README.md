@@ -17,6 +17,7 @@ On 17 November 2026, the evidence model's [Run 2](https://github.com/sloik/dodon
 | [decisions/Decisions.tla](decisions/Decisions.tla) | A decision flagged when what it governs changes |
 | [liveness/Liveness.tla](liveness/Liveness.tla) | Every obligation is eventually decided, under stated assumptions |
 | [executor-boundary/ExecutorBoundary.tla](executor-boundary/ExecutorBoundary.tla) | Configured executor selection, report identity, and continued use of a retained handle |
+| [reference-policy/ReferencePolicy.tla](reference-policy/ReferencePolicy.tla) | A change to the working policy stays visible alongside its verdict, and an unavailable protected reference stays visible |
 
 ## Checking the kernel against the models
 

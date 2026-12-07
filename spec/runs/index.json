@@ -6813,6 +6813,49 @@
    "note": "Both kernels agreed on all retained states. No new model search. Native comparison shows authored-policy changes even when the fields currently applied remain equal."
   },
   {
+   "id": "run-136-reference-policy",
+   "date": "2026-12-05",
+   "model": "reference-policy",
+   "outputs": "run-136/reference-policy",
+   "claims": [
+    "C17"
+   ],
+   "files": {
+    "ReferencePolicy.tla": "317dd3e92469cb1fbe473e9c92aba43789c7287f536ce00eb9ec7fb56f22f895",
+    "design.cfg": "8ce471554f838dfc0093ce8341b81c7ce7afba512b1cea95f41f870c750f799c",
+    "expected.json": "7b62f8fe13a2aa5078c0177fe217949795126b10244173e5fed7987070ee693c",
+    "mutant_follow_working.cfg": "e29e9afb322d295d83accc222e997acb5bd43b73ba458161599c80262c30132d",
+    "mutant_ignore_bound.cfg": "83dd278499a062b99a9fae8b9271756d6f9dc592dd83c03e918334f89cbe39f9",
+    "mutant_ignore_obligation.cfg": "dfc16224cdc30cf8868e900e28f1031bb185212c67fee629c018afb6aca2315e",
+    "mutant_ignore_provider.cfg": "02a05297072f914f1fbe9865a46bdcccccb198b7521ffbedba384c652f97ffa6",
+    "mutant_missing_is_same.cfg": "5d79d3100129e58cdb45cf01f73e8e7524e542eaa835ef580aa19844c46074af",
+    "reach_match_protected.cfg": "a16efdea7e7b7dbded14da1707ee41fff957a9f3796c787450040b3533c8a9d1",
+    "reach_pass_against_weakening.cfg": "0bd7da2e32b20c5adfe2a5cf5bbe498cd127188641285b6c17e3b1a7ed8f0074",
+    "reach_report_unavailable.cfg": "7a937722fb7316cf15ac9fc7756c708aa991dc0f820c6ac1f7db02206b9b61b7"
+   },
+   "outputs_sha256": {
+    "design.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "design.txt": "c2a78254356edf448f0572e3e7a7514ec96bcf457cdee82756d1b64f2ef77410",
+    "mutant_follow_working.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_follow_working.txt": "e8375fa890903dba9f9c98e22d1c6942abb9feb2780274a371608a443369f43f",
+    "mutant_ignore_bound.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_ignore_bound.txt": "8935f86d11372394aa59a261b81711629ce7f77b4d51fa32c0a4906b4226b39f",
+    "mutant_ignore_obligation.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_ignore_obligation.txt": "05f733e6fab71a91a9df749131ae707d68e4744c0860c3d20310782c9de3c624",
+    "mutant_ignore_provider.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_ignore_provider.txt": "508ed02a6e61d6329e0700f93a2d8e1ef5dc2ca61f61a9c74fc0691074c52185",
+    "mutant_missing_is_same.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "mutant_missing_is_same.txt": "66f21227d9d7536698f43a284bfcec55f442f647ec180a96c00954b4b1247416",
+    "reach_match_protected.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "reach_match_protected.txt": "f70c2599b0a543030dcc92b6311cf1354989f3927c8b1b6125a4877dd1e7557a",
+    "reach_pass_against_weakening.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "reach_pass_against_weakening.txt": "a44ae08d444d820ab6d91ccf6721a4fc44a72bc1619845fc49a5e62c76916918",
+    "reach_report_unavailable.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+    "reach_report_unavailable.txt": "bd4fb896d1d4025cd6f22d1c84215ac42f6b2b1809aaccd1f458f4b5b2035e91"
+   },
+   "note": "Self check of the nine bounded configurations with TLC 1.7.4 and one worker. Saved outputs retain the verdicts, state counts, and counterexamples."
+  },
+  {
    "id": "run-137-executor-boundary",
    "date": "2026-12-06",
    "model": "executor-boundary",

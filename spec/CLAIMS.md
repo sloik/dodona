@@ -207,14 +207,23 @@ The model follows a request to one of two configured endpoints. It can observe u
 |---|---|---|---|---|---|
 | C11 | A check runs on the configured executor. A mismatch between requested and reported tools or platform gives no check evidence. | [0007](../decisions/0007-execution-backend-is-separate-from-the-verifier.md) | `DispatchUsesConfiguration`, `EvidenceRequiresReportedIdentity`, `MismatchReportsError`, `UnavailableIsVisible`, `RejectionKeepsHandle` | Misroute, fall back silently, accept unavailable, substitute reported identities, or discard a retained handle after rejecting its reply | **checked**, run 137 |
 
+The [project-run scenarios](../conformance/README.md#how-a-projects-run-is-judged) exercise C11 at the executor boundary. Batch cases distinguish an unavailable executor from a report with a different platform or tool digest. The native session probe checks that a mismatched report for a saved handle reaches neither the verifier nor the evidence ledger, and that both kernels can still finish using matching reports for the original handles. The two session plants in each kernel replace one reported field with the requested value.
+
+## Modelled in `reference-policy/ReferencePolicy.tla`
+
+The model fixes one protected policy and allows five working policies, up to two edits and one evidence observation. It varies the bound, required obligations, allowed providers and reference availability. A pass at the working bound can coexist with a visible difference.
+
+| # | Claim | Decision | Property | Planted defect that must fail | Status |
+|---|---|---|---|---|---|
+| C17 | A change to the working policy remains visible when the working policy permits a pass, and an unavailable reference is reported as unavailable | [0014](../decisions/0014-policy-is-separate-from-configuration.md) | `ComparisonExact` | Ignore the bound, required obligations or allowed providers. Follow the editable policy as the reference. Report an unavailable reference as equal. | **checked**, run 136 |
+
+The [native status fixtures](../conformance/README.md#how-a-projects-status-is-judged) exercise the corresponding comparisons in both kernels. The obligation and provider fixtures test visibility of the authored changes while applicability of those fields is still reported as policy doubt.
+
 ## Not yet modelled
 
 | # | Claim | Decision | Intended check | Planted defect that must fail |
 |---|---|---|---|---|
 | C12 | A run is not submitted twice and not lost across a kernel restart | [0007](../decisions/0007-execution-backend-is-separate-from-the-verifier.md) | Model with handles and restart | Kernel that resubmits on restart |
-| C17 | A change that weakens policy is always visible in the report | [0014](../decisions/0014-policy-is-separate-from-configuration.md) | Scenarios: lowered bound, removed obligation, weaker provider | Kernel that judges against the edited policy only |
-
-The [project-run scenarios](../conformance/README.md#how-a-projects-run-is-judged) exercise C11 at the executor boundary. Batch cases distinguish an unavailable executor from a report with a different platform or tool digest. The native session probe checks that a mismatched report for a saved handle reaches neither the verifier nor the evidence ledger, and that both kernels can still finish using matching reports for the original handles. The two session plants in each kernel replace one reported field with the requested value. The bounded model remains open.
 
 ## Recorded runs
 
@@ -1057,6 +1066,10 @@ Both kernels agreed on all 71,744 evidence states and 78,894 intent states in fo
 ### Run 135 — retained states with exact authored policy identity
 
 Both kernels agreed on all 71,744 evidence states and 78,894 intent states in four self comparisons using retained dumps. Native comparison shows authored-policy changes even when the fields currently applied remain equal. [Comparison record](runs/run-135/every-state/).
+
+### Run 136 — comparison with a protected reference policy
+
+TLC 1.7.4 used one worker in all nine configurations. The design finished with 960 distinct states, depth four and zero states left on the queue. Five planted defects reached `ComparisonExact`. Three reachability controls reached their named invariants for an equal policy, an unavailable reference and a pass with visible drift. Each control completed with native exit 12. These are self results. [Saved outputs](runs/run-136/reference-policy/).
 
 ### Run 137 — configured executor and reported identity
 

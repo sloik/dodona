@@ -1,0 +1,37 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Computed 8 initial states...
+Computed 16 initial states...
+Computed 32 initial states...
+Finished computing initial states: 48 distinct states generated at 2026-12-05 22:47:05.
+Error: Invariant ComparisonExact is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ edits = 0
+/\ available = TRUE
+/\ observed = [bound |-> 1, passed |-> {}, provider |-> "strict"]
+/\ current = [obligations |-> {"build", "test"}, bound |-> 2, providers |-> {"strict"}]
+/\ report = [passed |-> FALSE, comparison |-> "pending"]
+/\ referenceRead = [obligations |-> {"build", "test"}, bound |-> 2, providers |-> {"strict"}]
+
+State 2: <Edit line 30, col 5 to line 33, col 40 of module ReferencePolicy>
+/\ edits = 1
+/\ available = TRUE
+/\ observed = [bound |-> 1, passed |-> {}, provider |-> "strict"]
+/\ current = [obligations |-> {"build"}, bound |-> 2, providers |-> {"strict"}]
+/\ report = [passed |-> FALSE, comparison |-> "pending"]
+/\ referenceRead = [obligations |-> {"build"}, bound |-> 2, providers |-> {"strict"}]
+
+State 3: <Publish line 51, col 5 to line 53, col 71 of module ReferencePolicy>
+/\ edits = 1
+/\ available = TRUE
+/\ observed = [bound |-> 1, passed |-> {}, provider |-> "strict"]
+/\ current = [obligations |-> {"build"}, bound |-> 2, providers |-> {"strict"}]
+/\ report = [passed |-> FALSE, comparison |-> "same"]
+/\ referenceRead = [obligations |-> {"build"}, bound |-> 2, providers |-> {"strict"}]
+
+869 states generated, 505 distinct states found, 334 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 3 (minimum is 0, the maximum 5 and the 95th percentile is 5).

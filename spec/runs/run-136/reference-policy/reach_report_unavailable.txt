@@ -1,0 +1,28 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Computed 8 initial states...
+Computed 16 initial states...
+Computed 32 initial states...
+Finished computing initial states: 48 distinct states generated at 2026-12-05 22:47:26.
+Error: Invariant NeverReportUnavailable is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ edits = 0
+/\ available = FALSE
+/\ observed = [bound |-> 1, passed |-> {}, provider |-> "strict"]
+/\ current = [obligations |-> {"build", "test"}, bound |-> 2, providers |-> {"strict"}]
+/\ report = [passed |-> FALSE, comparison |-> "pending"]
+/\ referenceRead = [obligations |-> {"build", "test"}, bound |-> 2, providers |-> {"strict"}]
+
+State 2: <Publish line 51, col 5 to line 53, col 71 of module ReferencePolicy>
+/\ edits = 0
+/\ available = FALSE
+/\ observed = [bound |-> 1, passed |-> {}, provider |-> "strict"]
+/\ current = [obligations |-> {"build", "test"}, bound |-> 2, providers |-> {"strict"}]
+/\ report = [passed |-> FALSE, comparison |-> "unavailable"]
+/\ referenceRead = [obligations |-> {"build", "test"}, bound |-> 2, providers |-> {"strict"}]
+
+49 states generated, 49 distinct states found, 47 states left on queue.
+The depth of the complete state graph search is 2.

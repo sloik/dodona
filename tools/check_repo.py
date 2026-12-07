@@ -193,12 +193,14 @@ def check_claims_match_runs() -> None:
 def claim_run_problems(claims: str, supported: set[tuple[str, str]]) -> list[str]:
     """Check that the citation names the current record behind the claim."""
     found = []
+    checked = set()
     recorded = claims.partition("\n## Recorded runs\n")[2]
     headings = set(re.findall(r"^### Run ([1-9][0-9]*)\b", recorded, flags=re.M))
     for row in claims.splitlines():
         claim = re.match(r"\| (C\d+) \|", row)
         if claim is None or "**checked**" not in row:
             continue
+        checked.add(claim[1])
         status = row.rstrip().removesuffix("|").rpartition("|")[2].strip()
         citation = re.fullmatch(r"\*\*checked\*\*, run ([1-9][0-9]*)", status)
         if citation is None:
@@ -206,6 +208,12 @@ def claim_run_problems(claims: str, supported: set[tuple[str, str]]) -> list[str
         elif citation[1] not in headings or (claim[1], citation[1]) not in supported:
             found.append(f"spec/CLAIMS.md: run {citation[1]} does not support checked claim {claim[1]} "
                             "with a current recorded result")
+
+    unmodelled = claims.partition("\n## Not yet modelled\n")[2].partition("\n## ")[0]
+    for paragraph in unmodelled.split("\n\n"):
+        if "The bounded model remains open." in paragraph:
+            for claim_id in sorted(checked.intersection(re.findall(r"\bC\d+\b", paragraph))):
+                found.append(f"spec/CLAIMS.md: checked claim {claim_id} still says its bounded model remains open")
 
     return found
 
@@ -239,6 +247,10 @@ def gap_readme_counts() -> None:
         problems.append("README.md: the 'Checked so far' line is missing or reworded")
     elif (int(m.group(1)), int(m.group(2))) != (checked, len(rows)):
         problems.append(f"README.md says {m.group(1)} of {m.group(2)} claims checked; CLAIMS.md has {checked} of {len(rows)}")
+    sampled = sum(row.endswith("| sampled by the kit |") for _, row in rows)
+    m = re.search(r"(\d+) more claims are sampled by the kit", readme)
+    if not m or int(m.group(1)) != sampled:
+        problems.append(f"README.md: the sampled claim count must say {sampled}")
     decisions = len(list((ROOT / "decisions").glob("[0-9]*.md")))
     m = re.search(r"(\d+) proposed decisions", readme)
     if not m or int(m.group(1)) != decisions:
@@ -2454,6 +2466,19 @@ def project_model_cases(index: dict) -> set[str]:
     return check_project_witnesses(bindings, selected, prefixes, "receipt judge")
 
 
+def project_status_model_cases(index: dict) -> set[str]:
+    bindings = index.get("project_statuses", {})
+    if not isinstance(bindings, dict):
+        problems.append("conformance/kernel/index.json: project_statuses must map a model case to a project status fixture")
+        return set()
+    if not bindings:
+        return set()
+    spec = json.loads((ROOT / "conformance/project/cases.json").read_text(encoding="utf-8"))
+    selected = {case["name"] for case in spec["cases"]}
+    prefixes = (("kernel", "status-judge: "), ("kernel2", "run_status_cases: "))
+    return check_project_witnesses(bindings, selected, prefixes, "status judge")
+
+
 def native_executor_model_cases(index: dict) -> set[str]:
     bindings = index.get("native_executor_runs", {})
     if not isinstance(bindings, dict):
@@ -2507,12 +2532,12 @@ def check_project_witnesses(bindings: dict, selected: set[str], prefixes: tuple,
                                 if isinstance(witness, str) and witness.startswith(prefix)}
     for case, fixture in bindings.items():
         if not isinstance(fixture, str) or fixture not in selected:
-            problems.append(f"model case {case}: project run witness {fixture!r} is not selected by the {judge}")
+            problems.append(f"model case {case}: native witness {fixture!r} is not selected by the {judge}")
             continue
         if case.rsplit("/", 1)[-1].startswith("mutant_"):
             for directory, witnesses in manifests.items():
                 if (case, fixture) not in witnesses:
-                    problems.append(f"{directory}: {case} needs a planted defect naming project run witness {fixture!r}")
+                    problems.append(f"{directory}: {case} needs a planted defect naming native witness {fixture!r}")
     return set(bindings)
 
 
@@ -2528,7 +2553,7 @@ def gap_every_modelled_case_has_a_scenario() -> None:
         if not isinstance(reason, str) or not reason.strip():
             problems.append(f"model case {case} is listed as not covered without a stated reason")
     excused = reasons.keys()
-    covered = project_model_cases(index) | native_executor_model_cases(index)
+    covered = project_model_cases(index) | project_status_model_cases(index) | native_executor_model_cases(index)
     for path in sorted(kit.glob("*/*.json")):
         scenario = json.loads(path.read_text(encoding="utf-8"))
         for key in ("kind", "name", "claim", "covers", "why", "steps"):
@@ -2634,6 +2659,45 @@ class ModelCoverageExceptionsTests(unittest.TestCase):
                     (native / "defects.json").write_text(json.dumps(plants), encoding="utf-8")
                 with patch(__name__ + ".ROOT", root), patch(__name__ + ".problems", []) as found:
                     project_model_cases(index)
+                if error is None:
+                    self.assertEqual(found, [])
+                else:
+                    self.assertEqual(len(found), 1)
+                    self.assertIn(error, found[0])
+
+    def test_project_status_coverage_requires_a_selected_fixture_and_both_plants(self):
+        case = "reference-policy/mutant_ignore_bound"
+        name = "visible policy drift"
+        index = {"project_statuses": {case: name}}
+        for selected, js_witness, error in (
+            (True, True, None),
+            (False, True, "not selected by the status judge"),
+            (True, False, "kernel2: reference-policy/mutant_ignore_bound needs a planted defect"),
+        ):
+            with self.subTest(selected=selected, js_witness=js_witness), tempfile.TemporaryDirectory() as temp:
+                root = pathlib.Path(temp)
+                model = root / "spec/reference-policy"
+                model.mkdir(parents=True)
+                (model / "expected.json").write_text(json.dumps({"cases": [
+                    {"config": "mutant_ignore_bound.cfg"},
+                ]}), encoding="utf-8")
+                kit = root / "conformance/kernel"
+                kit.mkdir(parents=True)
+                (kit / "index.json").write_text(json.dumps({"not_covered": {}, **index}), encoding="utf-8")
+                project = root / "conformance/project"
+                project.mkdir(parents=True)
+                cases = [{"name": name if selected else "another fixture"}]
+                (project / "cases.json").write_text(json.dumps({"cases": cases}), encoding="utf-8")
+                for directory, witness in (
+                    ("kernel", f"status-judge: {name}"),
+                    ("kernel2", f"run_status_cases: {name}" if js_witness else "run_status_cases: another fixture"),
+                ):
+                    native = root / directory
+                    native.mkdir()
+                    plants = {"defects": [{"model_witnesses": {case: witness}}]}
+                    (native / "defects.json").write_text(json.dumps(plants), encoding="utf-8")
+                with patch(__name__ + ".ROOT", root), patch(__name__ + ".problems", []) as found:
+                    gap_every_modelled_case_has_a_scenario()
                 if error is None:
                     self.assertEqual(found, [])
                 else:
