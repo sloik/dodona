@@ -3493,6 +3493,39 @@ def node_fixture_problems(workflow: dict) -> list[str]:
     return errors
 
 
+def gap_intent_model_evidence_is_bound() -> None:
+    """The intent model criterion names each required design and planted case."""
+    import intents
+
+    path = ROOT / "intents/0006-intent-to-delivery-is-traceable.md"
+    _, criteria, _ = intents.read(path)
+    choices = {criterion["id"]: criterion.get("checks", []) for criterion in criteria}
+    required = [
+        "assurance/design",
+        "assurance/mutant_always_nothing",
+        "assurance/mutant_average",
+        "assurance/mutant_fold_skips_middle",
+        "assurance/mutant_observed_above_sampled",
+        "intent/design_three_criteria",
+        "intent/design_two_criteria",
+        "intent/mutant_deferred_as_passed",
+        "intent/mutant_delivered_ignores_unknown",
+        "intent/mutant_edit_keeps_confirmation",
+        "intent/mutant_worker_can_amend",
+        "touch-collisions/design",
+        "touch-collisions/mutant_count_aliases_twice",
+        "touch-collisions/mutant_raw_paths",
+        "touch-collisions/mutant_start_before_report",
+        "varying-samples/design",
+        "varying-samples/mutant_count_replay",
+        "varying-samples/mutant_count_unavailable",
+        "varying-samples/mutant_first_agreement",
+        "varying-samples/mutant_ignore_threshold",
+    ]
+    if choices.get("1") != required:
+        problems.append("intent 0006 criterion 1 must name the complete design and planted model inventory")
+
+
 def gap_self_grant_evidence_is_bound() -> None:
     """The self-grant criterion must count an observed native sample."""
     import intents
@@ -4139,6 +4172,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
+               gap_intent_model_evidence_is_bound,
                gap_self_grant_evidence_is_bound,
                gap_intent_schema_evidence_is_bound,
                gap_renovate_shadow_requires_exact_receipts,

@@ -163,6 +163,23 @@ def require_policy_report(status: dict, source: str, identity: str) -> None:
         raise ValueError("the native status lacks the exact protected policy comparison")
 
 
+
+def require_trace_model_criterion(root: pathlib.Path, status: dict) -> None:
+    """Count only the complete set of current evidence for the authored model criterion."""
+    _, criteria, _ = read_intent(root / "intents/0006-intent-to-delivery-is-traceable.md")
+    criterion, = [item for item in criteria if item["id"] == "1"]
+    expected = criterion.get("checks", [])
+    judged = status["judged"]["intents"]["0006"]["criteria"]["1"]["checked_by"]
+    if not expected or judged != expected:
+        raise ValueError("the native intent 0006 model criterion does not link every authored case")
+    report = status["report"]
+    obligations = report["obligations"]
+    if any(obligations.get(name, {}).get("status") != "passed" for name in expected):
+        raise ValueError("a linked intent 0006 model case has no current passing result")
+    if report["intents"]["0006"]["criterion_levels"]["1"] != "bounded":
+        raise ValueError("the intent 0006 model criterion did not earn bounded assurance")
+
+
 def verify(root: pathlib.Path, run: dict, status: dict, events: list, *,
            expected_policy_source: str, expected_policy_identity: str, commit: str) -> dict:
     root = root.resolve()
@@ -203,6 +220,7 @@ def main() -> int:
         policy = policy_at(commit)
         verified = verify(ROOT, run, status, transcript, expected_policy_source=policy_source(policy),
                           expected_policy_identity=canonical.identity(policy["policy"]), commit=commit)
+        require_trace_model_criterion(ROOT, status)
         if args.report:
             args.report.write_text(json.dumps(verified, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, TypeError, AttributeError, KeyError, Unreadable, subprocess.CalledProcessError) as err:
