@@ -8141,7 +8141,7 @@
       },
       "checks": {
        "o1": {
-        "late_ms": 1500
+        "late_ms": 6500
        }
       }
      }
@@ -8229,13 +8229,18 @@
       "site",
       "deadline_ms"
      ],
-     1000
+     5000
     ]
    ],
    "name": "a provider later than the deadline refuses the whole run",
    "why": "A session that broke puts every check on it in doubt: the run is refused and nothing is recorded.",
    "expect": {
-    "refused": "deadline"
+    "refused": "deadline",
+    "deadline_phase": {
+     "starts": ["o1", "o2"],
+     "result": "o1",
+     "batch_runs": 2
+    }
    }
   },
   {
