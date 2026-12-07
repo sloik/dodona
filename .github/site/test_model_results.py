@@ -215,6 +215,30 @@ class ModelResults(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "protected policy comparison"):
                     self.verify()
 
+    def test_trace_model_criterion_requires_all_current_links_and_bounded_assurance(self):
+        names = ["example/design", "example/plant"]
+        criteria = [{"id": "1", "words": "Bounded intent models", "gate": "hard", "checks": names}]
+        path = self.intent.with_name("0006-intent-to-delivery-is-traceable.md")
+        path.write_text(f'---\nid: "0006"\ncriteria: {json.dumps(criteria)}\n---\n\n{table(criteria)}\n',
+                        encoding="utf-8")
+        status = copy.deepcopy(self.status)
+        status["judged"]["intents"]["0006"] = {"criteria": {"1": {"checked_by": names}}}
+        status["report"]["intents"]["0006"] = {"criterion_levels": {"1": "bounded"}}
+        model_results.require_trace_model_criterion(self.root, status)
+        for label, change, reason in (
+            ("missing link", lambda row: row["judged"]["intents"]["0006"]["criteria"]["1"].update(checked_by=names[:1]),
+             "does not link every authored case"),
+            ("missing result", lambda row: row["report"]["obligations"].pop(names[1]), "has no current passing result"),
+            ("unavailable result", lambda row: row["report"]["obligations"][names[1]].update(status="unknown"),
+             "has no current passing result"),
+            ("wrong grade", lambda row: row["report"]["intents"]["0006"]["criterion_levels"].update({"1": "sampled"}),
+             "did not earn bounded assurance"),
+        ):
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, reason):
+                damaged = copy.deepcopy(status)
+                change(damaged)
+                model_results.require_trace_model_criterion(self.root, damaged)
+
     def test_inventory_cannot_drop_a_case(self):
         for view in (self.run, self.status):
             del view["report"]["obligations"]["example/plant"]
