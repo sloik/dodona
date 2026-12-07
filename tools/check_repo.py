@@ -6784,6 +6784,41 @@ class RunJudgeTests(unittest.TestCase):
             with self.subTest(alteration=alteration):
                 self.assertTrue(check(retry, {**got, **alteration}, 2))
 
+    def test_run_deadline_requires_the_delayed_result(self):
+        phase = {"starts": ["o1", "o2"], "result": "o1", "batch_runs": 2}
+        fixtures = json.loads(run_run_cases.CASES.read_text(encoding="utf-8"))
+        fixture, = [item for item in fixtures["cases"] if item["name"] == "a provider later than the deadline refuses the whole run"]
+        self.assertEqual(fixture["expect"], {"refused": "deadline", "deadline_phase": phase})
+        deadline, = [value for path, value in fixture["run_input_edit"] if path == ["site", "deadline_ms"]]
+        self.assertGreater(fixture["providers"]["t.check"]["answers"]["checks"][phase["result"]]["late_ms"], deadline)
+        case = dict(self.case, expect=fixture["expect"])
+        refusal = {"refused": "deadline", "detail": "fixture"}
+        starts = [
+            {"id": name, "capability": "obligation.check", "body": {"op": "start", "obligation": {"name": name}}}
+            for name in phase["starts"]
+        ]
+        late = {"capability": "obligation.check", "body": {"op": "run.result", "check": "o1"}}
+        early = {"first": refusal, "sent": [{"runs": [{}, {}]}], "after_first": "same",
+                 "locks_left": [], "asked": {}, "provider_records": starts, "changed_files": False}
+        reached = {**early, "provider_records": [*starts, late]}
+        wrong = {**early, "provider_records": [*starts, {**late, "body": {**late["body"], "check": "o2"}}]}
+        changed = {**reached, "changed_files": True}
+        repeated_start = {**early, "provider_records": [starts[0], *starts, late]}
+        for candidate, reference, expected in (
+            (early, early, (2, 0, 1, [])),
+            (reached, wrong, (2, 0, 1, [])),
+            (reached, changed, (2, 0, 1, [])),
+            (early, reached, (1, 0, 0, [case["name"]])),
+            (wrong, reached, (1, 0, 0, [case["name"]])),
+            (changed, reached, (1, 0, 0, [case["name"]])),
+            (repeated_start, reached, (1, 0, 0, [case["name"]])),
+            (reached, reached, (0, 1, 0, [])),
+        ):
+            with self.subTest(candidate=candidate, reference=reference):
+                with patch.object(run_run_cases, "run_case", side_effect=[candidate, reference]):
+                    code, summary, _ = self.exercise([], [case])
+                self.assertEqual((code, summary["matched"], summary["unfinished"], summary["rejected"]), expected)
+
     def test_refusal_text_from_a_failed_command_is_unfinished(self):
         case = dict(self.case, expect={"refused": "bad-input"})
         refusal = {"refused": "bad-input", "detail": "fixture"}

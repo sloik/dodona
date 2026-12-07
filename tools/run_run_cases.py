@@ -599,6 +599,18 @@ def reference_report(case: dict, ref: dict, kernel: list[str]) -> dict:
     return report
 
 
+def reached_deadline_phase(result: dict, expected: dict) -> bool:
+    checks = [message for message in result["provider_records"] if message.get("capability") == "obligation.check"]
+    starts = {message["id"]: message["body"]["obligation"]["name"]
+              for message in checks if message["body"].get("op") == "start"}
+    received = [starts.get(message["body"]["check"]) for message in checks if message["body"].get("op") == "run.result"]
+    batches = [len(batch["runs"]) for batch in result["sent"]]
+    operations = [message["body"].get("op") for message in checks]
+    return (operations == ["start"] * len(expected["starts"]) + ["run.result"]
+            and list(starts.values()) == expected["starts"] and received == [expected["result"]]
+            and batches == [expected["batch_runs"]] and not result["changed_files"])
+
+
 def judge(case: dict, site: dict, command: list[str], status: list[str], kernel: list[str],
           schema_validator=None, *, output_reader: pathlib.Path | None = None) -> list[str]:
     got = run_case(command, status, case, site, "run command",
@@ -626,6 +638,12 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
             raise Unfinished(f"the reference did not give the fixture's refusal {expect['refused']} and release its locks")
         if not rsc.refusal(first) or first["refused"] != expect["refused"]:
             problems.append(f"expected exactly refused {expect['refused']}, got {json.dumps(first)[:200]}")
+        phase = expect.get("deadline_phase")
+        if phase is not None:
+            if not reached_deadline_phase(ref, phase):
+                raise Unfinished("the reference did not reach the delayed result with the expected batch and unchanged project")
+            if not reached_deadline_phase(got, phase):
+                problems.append("the run did not reach the delayed result with the expected batch and unchanged project")
         if "batches" in expect and len(ref["sent"]) != expect["batches"]:
             raise Unfinished("the number of batches sent before refusal differs from the fixture")
         if "corrupt_ledger_bytes" in expect:
