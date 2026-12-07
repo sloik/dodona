@@ -3493,6 +3493,41 @@ def node_fixture_problems(workflow: dict) -> list[str]:
     return errors
 
 
+def gap_self_grant_evidence_is_bound() -> None:
+    """The self-grant criterion must count an observed native sample."""
+    import intents
+
+    path = ROOT / "intents/0006-intent-to-delivery-is-traceable.md"
+    _, criteria, _ = intents.read(path)
+    choices = {criterion["id"]: criterion.get("checks", []) for criterion in criteria}
+    if choices.get("2") != ["conformance/project/self-grant-evidence.test.js*"]:
+        problems.append("intent 0006 criterion 2 must name the self-grant evidence fixture")
+
+    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["mutation-evidence"]
+    steps = job["steps"]
+    guards = [index for index, step in enumerate(steps)
+              if step.get("name") == "Check the exact Node fixture runtime"]
+    collectors = [index for index, step in enumerate(steps)
+                  if ".github/site/self_grant_status.py" in step.get("run", "")]
+    archives = [index for index, step in enumerate(steps)
+                if step.get("with", {}).get("path") == "out/self-grant-evidence"]
+    command = ('"$RUNNER_TEMP/venv-mutation/bin/python" .github/site/self_grant_status.py '
+               '--artifacts "$RUNNER_TEMP/mutation-inputs" --kernel kernel/target/release/dodona-kernel '
+               '--output out/self-grant-evidence')
+    qualification = "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+    if (job.get("if") != qualification or job.get("continue-on-error", False)
+            or len(guards) != 1 or len(collectors) != 1 or len(archives) != 1
+            or not guards[0] < collectors[0] < archives[0]
+            or any("if" in steps[index] or steps[index].get("continue-on-error", False)
+                   for index in (*collectors, *archives))
+            or steps[collectors[0]]["run"] != command
+            or not steps[archives[0]].get("uses", "").startswith("actions/upload-artifact@")
+            or steps[archives[0]]["with"].get("name") != "self-grant-evidence"
+            or steps[archives[0]]["with"].get("if-no-files-found") != "error"):
+        problems.append("checks.yml: Count conformance evidence must retain a completed self-grant sample")
+
+
 def gap_intent_schema_evidence_is_bound() -> None:
     """The schema receipt must be named by the intent and kept by its Linux producer."""
     import intents
@@ -4104,6 +4139,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
+               gap_self_grant_evidence_is_bound,
                gap_intent_schema_evidence_is_bound,
                gap_renovate_shadow_requires_exact_receipts,
               gap_site_executor_keeps_system_root,

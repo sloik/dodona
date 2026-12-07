@@ -95,6 +95,8 @@ commands read the result. The pull request preview keeps
 `counted-provider-guide-evidence`. A separate authoring exercise follows
 protected delivery.
 
+The conformance evidence job also keeps the [self-grant status sample](self_grant_status.py) for intent 0006 criterion 2. It reruns the selected sound status cases in both native kernels and reconciles the required named witnesses from the same checkout's Rust and JavaScript mutation archives. The `self-grant-evidence` artifact contains the input manifest, sound case observations, provider capture, native run and status, ledger, and transcript. This artifact and the Linux schema sample describe their own ledgers and scores.
+
 The Linux qualification job runs the [intent schema evidence producer](intent_schema_status.py) with the pinned validator and Node runtime. It stages the committed intent files and worked amendment, seals their schema and validator input identities, and records the result through the native kernels. The `intent-schema-evidence` archive retains the 0006 criterion 3 sample, its validation receipt and the matching run, status, ledger and transcript.
 
 The native model requests use the canonical identity of the status policy decoded from the verified protected-commit artifact as their reference. The reduced policy includes the SHA-256 identity of the original file, so an unapplied authored field still affects the comparison. The kernel compares that identity with the policy input it accepted. Model and self-status verification require both identities to match the protected policy.

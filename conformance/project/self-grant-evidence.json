@@ -1,0 +1,19 @@
+{
+  "kit": [
+    "conformance/kernel/status/exceptions_are_in_the_headline.json",
+    "conformance/kernel/status/an_exception_below_the_floor_does_not_count.json"
+  ],
+  "project": "an authored grant below the policy floor leaves the hard gate in force",
+  "plants": {
+    "rust": {
+      "status: a self-graded grant follows an earlier grant": "status/exceptions_are_in_the_headline",
+      "status: an exception below the floor is counted": "status/an_exception_below_the_floor_does_not_count",
+      "status: an authored grant below the policy floor moves the gate": "status-judge: an authored grant below the policy floor leaves the hard gate in force"
+    },
+    "javascript": {
+      "status: a self-graded grant follows an earlier grant": "run_kit: status/exceptions_are_in_the_headline",
+      "an exception below the floor is counted": "run_kit: status/an_exception_below_the_floor_does_not_count",
+      "status: an authored grant below the policy floor moves the gate": "run_status_cases: an authored grant below the policy floor leaves the hard gate in force"
+    }
+  }
+}
