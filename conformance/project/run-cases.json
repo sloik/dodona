@@ -8141,7 +8141,8 @@
       },
       "checks": {
        "o1": {
-        "late_ms": 6500
+        "late_ms": 6500,
+        "break_at_result": "closed"
        }
       }
      }
