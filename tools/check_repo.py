@@ -6802,7 +6802,9 @@ class RunJudgeTests(unittest.TestCase):
         fixture, = [item for item in fixtures["cases"] if item["name"] == "a provider later than the deadline refuses the whole run"]
         self.assertEqual(fixture["expect"], {"refused": "deadline", "deadline_phase": phase})
         deadline, = [value for path, value in fixture["run_input_edit"] if path == ["site", "deadline_ms"]]
-        self.assertGreater(fixture["providers"]["t.check"]["answers"]["checks"][phase["result"]]["late_ms"], deadline)
+        delayed = fixture["providers"]["t.check"]["answers"]["checks"][phase["result"]]
+        self.assertGreater(delayed["late_ms"], deadline)
+        self.assertEqual(delayed.get("break_at_result"), "closed")
         case = dict(self.case, expect=fixture["expect"])
         refusal = {"refused": "deadline", "detail": "fixture"}
         starts = [
