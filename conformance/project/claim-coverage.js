@@ -42,6 +42,29 @@ function claimRows(text) {
   return rows;
 }
 
+function stripModelComments(text) {
+  const outside = /"(?:\\[^\r\n]|[^"\\\r\n])*"|\\\*[^\r\n]*|\(\*/gu;
+  const inside = /\(\*|\*\)/gu;
+  const output = [];
+  let depth = 0;
+  let offset = 0;
+  while (offset < text.length) {
+    const pattern = depth > 0 ? inside : outside;
+    pattern.lastIndex = offset;
+    const token = pattern.exec(text);
+    const prefix = text.slice(offset, token?.index ?? text.length);
+    output.push(depth > 0 ? prefix.replace(/[^\r\n]/gu, '') : prefix);
+    if (!token) break;
+    offset = pattern.lastIndex;
+    const value = token[0];
+    if (value === '(*') depth += 1;
+    else if (value === '*)') depth -= 1;
+    output.push(value.startsWith('"') ? value : ' ');
+  }
+  assert.equal(depth, 0, 'unclosed model comment');
+  return output.join('');
+}
+
 function sourcePath(path) {
   return typeof path === 'string' && /^(conformance|kernel2|spec|tools)\/[\w./-]+$/u.test(path)
     && path.split('/').every((part) => part && part !== '.' && part !== '..');
@@ -84,7 +107,7 @@ function checkClaimCoverage(read) {
     const model = MODEL.exec(row.section);
     if (model) {
       const file = `spec/${model[1]}`;
-      const declarations = read(file);
+      const declarations = stripModelComments(read(file));
       const properties = [...row.support.matchAll(/`(\w+)`/gu)].map((item) => item[1]);
       assert.ok(properties.length > 0, `${claim}: no model property is named`);
       for (const property of properties) {

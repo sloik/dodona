@@ -33,6 +33,15 @@ test('a modeled claim needs a property named in its own module', () => {
   }
 });
 
+test('an operator written in a nested model comment is not a definition', () => {
+  const file = 'spec/kernel/EvidenceReuse.tla';
+  const original = read(file);
+  const changed = original.replace(/^Sound[ \t]*==/mu, 'OmittedSound ==');
+  assert.notEqual(changed, original);
+  const comment = '(* outer comment (* nested *)\nSound == TRUE\n*)\n';
+  assert.throws(() => checkClaimCoverage(withFile(file, comment + changed)), /C1: missing Sound/u);
+});
+
 test('a runner can exist without the specific sampled scenario', () => {
   const name = 'def test_adding_a_platform_retains_the_existing_pin(self):';
   const file = 'tools/check_repo.py';
