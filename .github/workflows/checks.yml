@@ -50,6 +50,9 @@ jobs:
       - name: Judge the synthetic harness boundary
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} conformance/harness/boundary_check.py
+      - name: Test the architecture claim coverage controls
+        if: ${{ matrix.part != 'project' }}
+        run: node --test --test-reporter=tap conformance/project/claim-coverage-controls.js
       # A step of its own, before anything is built: tools/check_repo.py only reads that it is here, because it
       # also runs where Node is not installed. Fakes every process the planted-defect runner would start (issue 41).
       - name: Test the second kernel's planted-defect runner
