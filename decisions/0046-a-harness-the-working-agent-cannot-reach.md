@@ -100,16 +100,25 @@ transcript a record names must be the transcript of the execution that
 produced the signature: a record whose transcript matches a second,
 merely deterministic run of the same checker does not show the harness
 retained what it signed. The
-signed result is the last line of the checker the harness itself started, and
-the known-case outcomes are the outcomes of the harness's own known-case
-runs. The harness never signs a result, a transcript, a brief or a known case
+signed result is the verdict the harness's own `ask` calls returned for
+the real work, captured alongside the transcript from those same calls
+— never the record's own claim of its result — and the known-case
+outcomes are the verdicts of the harness's own known-case runs. The
+checker it starts is the checker the ticket pins: the pin is compared,
+after the run, with the identity the harness observed for the command it
+started and the make it was told, and a ticket naming one checker and an
+execution naming another is refused, in id or in make. The harness never signs a result, a transcript, a brief or a known case
 supplied by the worker, by the requester, or by any file or argument outside
 its own observation. A supplied result is refused, not signed.
 
 **The agent gets a status it can act on, and nothing else.** The signed act
 record goes to the ledger, and the kernel's status command reports it, graded
 against the policy read from the protected branch, with the separation level,
-the weakest link and the count of acts `apart` or better. The requesting agent
+the weakest link and the count of acts `apart` or better. That grade comes
+from a separate grading result from the trusted kernel, bound to the ticket
+and to the record it grades, and delivery rests on it: with no such grading
+the status reads grade `none` and not delivered, and a policy floor above
+the earned grade blocks delivery. The requesting agent
 reads that status; it does not read the key, the transcript store or the
 harness host. Asking again with the same ticket returns the same signed
 record: the agent cannot run the checker again until it agrees, and attempts
@@ -132,7 +141,15 @@ the key and never the transcript bytes, and a ticket with no signed record
 reads `unknown` and names the missing evidence, instead of passing as
 delivered. A record present but insufficient is shown as such: its grade
 and its missing evidence are named, and it does not count as delivered —
-the raw verdict alone is not an action-ready answer. This framing changes two design choices: the harness cannot be
+the raw verdict alone is not an action-ready answer. The grade is never
+read from the record itself: it comes from a separate grading result
+from the trusted kernel, bound to the ticket and to the transcript
+identity of the record it grades. With no such grading the view reads
+grade `none` and not delivered and names the missing grading; with a
+grading bound to another ticket or record it does the same and names the
+broken binding; and a policy floor above the earned grade blocks delivery
+and is named in the missing evidence, so a caller that needs `cross-make`
+is not told `tested` delivered it. This framing changes two design choices: the harness cannot be
 a program the requesting agent runs, however carefully written, because
 the requesting agent is often also the worker; and the ticket cannot be
 issued by the requesting agent for the same reason — it is issued by the
@@ -150,14 +167,20 @@ check value alone does not catch it — a record re-signed with the same key
 still verifies, so the transcript the harness retained is what catches it.
 It also shows that the boundary refuses a ticket that omits any required
 binding or the checker identity, that the positive case is bound to the
-transcript of the execution that produced the signature, and that a caller
+transcript of the execution that produced the signature, that the pinned
+checker is compared with the checker that actually ran, that a record's
+result is judged against the verdicts the harness's own `ask` calls
+returned, and that a caller
 view names the grade and missing evidence and does not read an insufficient
-record as delivered. The ordinary checks workflow runs the boundary check
+record as delivered — delivery resting on a trusted grading bound to the
+ticket and record, with a policy floor above the earned grade blocking
+it. The ordinary checks workflow runs the boundary check
 (`conformance/harness/boundary_check.py`), so a broken fixture cannot pass
 CI unnoticed. Argo's review of PR #164 (2026-12-08) records the answers
 above on the signing domain, the owner-issued ticket and the starting
-proposal for dodona itself, and asked for these four tightenings; this
-slice is the tightened one. Decision 0046 remains `proposed`: only the
+proposal for dodona itself, and asked for these four tightenings; Argo's
+re-review of the same PR (2026-12-08) asked for the three above, and
+this slice is the tightened one. Decision 0046 remains `proposed`: only the
 owner can accept it.
 
 ## What stays untrusted
@@ -187,6 +210,13 @@ owner can accept it.
 - A record whose transcript is the transcript of a different execution
   from the one that produced its signature, counting towards a grade
   above `helper`.
+- A record whose checker differs from the checker the ticket pins, counting
+  towards a grade above `helper`.
+- A record whose result differs from the verdict the harness's own `ask`
+  calls returned for that execution, counting towards a grade above
+  `helper`.
+- A caller status that reads delivered without a trusted grading bound to
+  the ticket and record, or with a policy floor above the earned grade.
 - A caller status that names delivered work without naming the grade it
   earned and the evidence still missing, or that reads a record present
   but insufficient as delivered.

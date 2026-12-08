@@ -18,21 +18,31 @@ It judges three things, with only the kit's synthetic key and transcript:
    signed record's transcript is the identity of the transcript retained
    from that same execution — the check captures the transcript list the
    harness itself used, rather than running the checker again to build an
-   expected one. The planted defect takes that record, replaces its transcript
-   with an externally supplied one, and re-signs it with the same synthetic
-   key. The check value still verifies — a keyed hash alone does not catch
-   a supplied transcript — and the boundary does: the supplied transcript
-   is not the transcript the harness retained.
+   expected one. Each verdict is captured from the very `ask` calls that
+   produced the transcript, in call order, so the record's result is
+   compared with the verdict the checker really returned, never with the
+   record's own claim: a record whose result differs from the captured
+   verdict is refused. The checker the ticket pins is compared with the
+   checker that actually ran, by the identity the harness observed for
+   the command it started — a ticket naming another checker, in id or in
+   make, is refused. The planted defect takes that record, replaces its
+   transcript with an externally supplied one, and re-signs it with the
+   same synthetic key. The check value still verifies — a keyed hash alone
+   does not catch a supplied transcript — and the boundary does: the
+   supplied transcript is not the transcript the harness retained.
 3. The caller view (Intent 0001): the requesting agent, an agent like
    Muse, reads what was delivered, the grade it earned and what is still
    missing, from dodona's output alone. The view of the signed record,
-   graded "tested" by its own known-case runs, names the result, the grade,
-   that it counts as delivered, the ticket, the transcript identity and
-   the key name, and carries no key and no transcript bytes; the same
-   record graded "helper", with evidence still missing, is shown as not
-   delivered, with its grade and missing evidence; and a ticket with no
-   record reads `unknown` and names the missing evidence, instead of
-   passing as delivered.
+   with a trusted grading bound to its ticket and transcript and graded
+   "tested", names the result, the grade, that it counts as delivered,
+   the ticket, the transcript identity and the key name, and carries no
+   key and no transcript bytes; the same record graded "helper", with
+   evidence still missing, is shown as not delivered, with its grade and
+   missing evidence; a record with no trusted grading reads grade `none`
+   and not delivered; a grading bound to another ticket or record is
+   refused the same way; and a policy floor above the earned grade blocks
+   delivery and is named. A ticket with no record reads `unknown` and
+   names the missing evidence, instead of passing as delivered.
 
 The last line is {"cases", "matched", "all_matched", "unfinished",
 "rejected"}. Exit 0 for a complete match, 1 for completed mismatches,
@@ -98,11 +108,24 @@ CASES = [
 ]
 
 
+HARNESS_CASE_NAMES = (
+    "the harness starts a fresh checker, retains its transcript and signs what it observed",
+    "a supplied transcript, re-signed with the same key, is caught by the retained transcript",
+    "a ticket naming another checker than the one that ran is refused",
+    "a record whose result differs from the verdict the checker returned is refused",
+    "the caller reads what was delivered, its grade and what is missing, without the key or the transcript",
+    "a record present but insufficient is shown as not delivered, with its grade and missing evidence",
+    "a record with no trusted grading reads as not delivered, with its grade unknown",
+    "a grading bound to another ticket or record is refused",
+    "a policy floor above the earned grade blocks delivery and is named",
+)
+
+
 def main() -> int:
     material_text = {role: text.encode("utf-8") for role, text in MATERIAL_TEXT.items()}
     rejected: list[str] = []
     unfinished = 0
-    total = len(CASES) + 4  # the data cases, the positive run, the planted defect, the graded caller view and the insufficient-record view
+    total = len(CASES) + len(HARNESS_CASE_NAMES)
     for name, source, key_location, supplied_result, supplied_transcript, hashes, checker, expect in CASES:
         invocation = {
             "ticket": {"source": source, "key_name": boundary.SYNTHETIC_KEY_NAME,
@@ -118,16 +141,13 @@ def main() -> int:
             rejected.append(name)
         print(f"{'match   ' if ok else 'MISMATCH'} {name}: {problems or ['kept the boundary']}")
     try:
-        positive_ok, planted_ok, caller_ok, insufficient_ok, detail = run_harness_cases(material_text)
+        harness_results, detail = run_harness_cases(material_text)
     except Exception as err:  # the harness or the signer could not run: nothing was judged
         print(f"UNFINISHED the harness cases could not run: {type(err).__name__}: {err}")
-        print(json.dumps({"cases": total, "matched": total - len(rejected) - 4,
-                          "all_matched": False, "unfinished": 4, "rejected": rejected}))
+        print(json.dumps({"cases": total, "matched": total - len(rejected) - len(HARNESS_CASE_NAMES),
+                          "all_matched": False, "unfinished": len(HARNESS_CASE_NAMES), "rejected": rejected}))
         return 2
-    for name, ok in (("the harness starts a fresh checker, retains its transcript and signs what it observed", positive_ok),
-                     ("a supplied transcript, re-signed with the same key, is caught by the retained transcript", planted_ok),
-                     ("the caller reads what was delivered, its grade and what is missing, without the key or the transcript", caller_ok),
-                     ("a record present but insufficient is shown as not delivered, with its grade and missing evidence", insufficient_ok)):
+    for name, ok in harness_results:
         if not ok:
             rejected.append(name)
         print(f"{'match   ' if ok else 'MISMATCH'} {name}: {detail}")
@@ -138,8 +158,9 @@ def main() -> int:
     return 1 if rejected else 0
 
 
-def run_harness_cases(material_text: dict) -> tuple[bool, bool, bool, bool, str]:
-    """The positive run, the planted defect and the caller views, all with the synthetic key.
+def run_harness_cases(material_text: dict) -> tuple[list[tuple[str, bool]], str]:
+    """The positive run, the planted defect, the checker and verdict
+    refusals and the caller views, all with the synthetic key.
 
     The positive case is bound to the transcript of the execution that
     produced the signature: the check does not run the checker once to
@@ -148,7 +169,13 @@ def run_harness_cases(material_text: dict) -> tuple[bool, bool, bool, bool, str]
     harness itself used for that one run — by wrapping `harness.ask`,
     which `harness.run` calls for its known-wrong, known-right and real
     runs — so the retained transcript is the transcript of the signed
-    execution, not a second, merely deterministic one."""
+    execution, not a second, merely deterministic one. The same wrapper
+    captures each verdict those `ask` calls returned, in call order, so
+    the record's result is judged against the verdict the checker really
+    returned for the real work, and the known-case outcomes against the
+    verdicts of the known-case runs — never against the record's own
+    claim. The checker the ticket pins is judged against the identity
+    the harness observed for the command it started."""
     key = bytes.fromhex(boundary.SYNTHETIC_KEY_HEX)
     with tempfile.TemporaryDirectory() as tmp:
         room = pathlib.Path(tmp)
@@ -165,10 +192,13 @@ def run_harness_cases(material_text: dict) -> tuple[bool, bool, bool, bool, str]
                                   checker_make="vendor-b/family-y", worker_make="vendor-a/family-x")
         original_ask = harness.ask
         captured: dict[str, list] = {}
+        captured_verdicts: list[str] = []
 
         def capturing_ask(checker_cmd, material, log, strict=False):
             captured.setdefault("log", log)
-            return original_ask(checker_cmd, material, log, strict)
+            verdict = original_ask(checker_cmd, material, log, strict)
+            captured_verdicts.append(verdict)
+            return verdict
 
         harness.ask = capturing_ask
         try:
@@ -176,13 +206,20 @@ def run_harness_cases(material_text: dict) -> tuple[bool, bool, bool, bool, str]
         finally:
             harness.ask = original_ask
         retained = b"".join(captured["log"])
-        observed = record.get("result")
+        # The verdicts, in call order: known-wrong, known-right, real work.
+        # The observed result is the last of these — the verdict the
+        # checker returned for the real work — not record["result"].
+        observed = captured_verdicts[-1]
         known = record.get("known_bad", {})
-        positive = (observed == "agreed"
+        observed_checker = boundary.checker_identity(checker, "vendor-b/family-y")
+        positive = (captured_verdicts == ["refused", "agreed", "agreed"]
+                    and record.get("result") == observed
                     and known.get("rejected_wrong") is True and known.get("accepted_right") is True
                     and record.get("transcript") == boundary.identity(retained)
                     and b"agreed" in retained and b"files I was given" in retained
                     and not boundary.verify_observed(record, retained, observed)
+                    and not boundary.verify_checker(observed_checker, observed_checker)
+                    and record.get("actor", {}).get("id") == observed_checker["id"]
                     and attest.verify(record, key))
         # The planted defect: the same record, with an externally supplied
         # transcript, re-signed with the same synthetic key.
@@ -191,11 +228,29 @@ def run_harness_cases(material_text: dict) -> tuple[bool, bool, bool, bool, str]
         planted = attest.sign(planted, harness.COVERS, key, boundary.SYNTHETIC_KEY_NAME)
         mac_still_verifies = attest.verify(planted, key)
         caught = bool(boundary.verify_observed(planted, retained, observed))
+        planted_ok = mac_still_verifies and caught
+        # The checker the ticket pins is not the checker that ran: a
+        # ticket naming another checker id, and one naming another make,
+        # are both refused against the observed execution.
+        checker_ok = (bool(boundary.verify_checker({"id": "checker-reads-2", "make": "vendor-b/family-y"},
+                                                    observed_checker))
+                    and bool(boundary.verify_checker({"id": observed_checker["id"], "make": "vendor-a/family-x"},
+                                                    observed_checker)))
+        # The verdict refusal: the same record, with its result flipped
+        # away from the verdict the checker returned, is refused by the
+        # observed result — the check that would pass if the result were
+        # read from the record itself.
+        flipped = copy.deepcopy(record)
+        flipped["result"] = "refused" if observed == "agreed" else "agreed"
+        verdict_ok = bool(boundary.verify_observed(flipped, retained, observed))
         # The caller view (Intent 0001): what the requesting agent reads.
         # The signed record earned "tested" here — the harness's own
-        # known-wrong run refused and its known-right run agreed — so its
-        # view is action-ready: grade tested, delivered, nothing missing.
-        view = boundary.caller_view(record, grade="tested")
+        # known-wrong run refused and its known-right run agreed — and a
+        # trusted grading bound to its ticket and transcript says so, so
+        # its view is action-ready: grade tested, delivered, nothing missing.
+        grading = {"ticket": "t-boundary-1", "transcript": record.get("transcript"),
+                   "grade": "tested", "missing": [], "policy_floor": "apart"}
+        view = boundary.caller_view(record, grading)
         no_record = boundary.caller_view(None)
         caller_ok = (view.get("status") == "agreed" and view.get("grade") == "tested"
                      and view.get("assurance") == "tested" and view.get("delivered") is True
@@ -211,17 +266,39 @@ def run_harness_cases(material_text: dict) -> tuple[bool, bool, bool, bool, str]
         # "helper", with evidence still missing, must not read as delivered.
         insufficient_missing = ["harness attestation does not reach apart",
                                 "no independent transcript store"]
-        insufficient = boundary.caller_view(record, grade="helper", missing=insufficient_missing)
+        insufficient = boundary.caller_view(record, {**grading, "grade": "helper", "missing": insufficient_missing})
         insufficient_ok = (insufficient.get("status") == "agreed"
                            and insufficient.get("grade") == "helper"
                            and insufficient.get("delivered") is False
-                           and insufficient.get("missing") == insufficient_missing)
-        detail = (f"positive: checker said {observed}, known-wrong refused, known-right agreed, "
+                           and insufficient.get("missing") == insufficient_missing + [
+                               "policy floor 'apart' is above the earned grade 'helper'"])
+        # No trusted grading: the record's own claim of a grade is not
+        # a grading. The view reads grade none and not delivered, and
+        # names the missing grading — even for this signed record.
+        ungraded = boundary.caller_view(record)
+        ungraded_ok = (ungraded.get("grade") == "none" and ungraded.get("delivered") is False
+                       and ungraded.get("missing") == ["no trusted grading for this record"])
+        # A grading bound to another ticket or record is refused the same
+        # way: it does not grade this record, whatever grade it names.
+        foreign = boundary.caller_view(record, {**grading, "ticket": "t-someone-else"})
+        foreign_ok = (foreign.get("grade") == "none" and foreign.get("delivered") is False
+                      and foreign.get("missing") == ["grading is not bound to this ticket"])
+        # A policy floor above the earned grade: tested does not deliver
+        # where the policy requires cross-make, and the floor is named.
+        floored = boundary.caller_view(record, {**grading, "policy_floor": "cross-make"})
+        floored_ok = (floored.get("grade") == "tested" and floored.get("delivered") is False
+                      and floored.get("missing") == ["policy floor 'cross-make' is above the earned grade 'tested'"])
+        detail = (f"positive: checker said {captured_verdicts}, known-wrong refused, known-right agreed, "
                   f"transcript retained and signed from the same execution; planted: mac still verifies={mac_still_verifies}, "
                   f"boundary caught it={caught}; caller view: status={view.get('status')}, grade={view.get('grade')}, "
                   f"delivered={view.get('delivered')}, no record={no_record.get('status')}; "
-                  f"insufficient: grade={insufficient.get('grade')}, delivered={insufficient.get('delivered')}")
-        return positive, (mac_still_verifies and caught), caller_ok, insufficient_ok, detail
+                  f"insufficient: grade={insufficient.get('grade')}, delivered={insufficient.get('delivered')}; "
+                  f"ungraded: grade={ungraded.get('grade')}, delivered={ungraded.get('delivered')}; "
+                  f"floored: grade={floored.get('grade')}, delivered={floored.get('delivered')}")
+        results = [(name, ok) for name, ok in zip(HARNESS_CASE_NAMES,
+                                                   (positive, planted_ok, checker_ok, verdict_ok, caller_ok,
+                                                    insufficient_ok, ungraded_ok, foreign_ok, floored_ok))]
+        return results, detail
 
 
 if __name__ == "__main__":

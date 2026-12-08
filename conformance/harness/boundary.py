@@ -24,16 +24,27 @@ that names no checker, is refused, however good its hashes are.
 invocation keeps the boundary. A supplied result or transcript is always
 a problem: the harness signs only what it observed, never what it was
 handed. `verify_observed` checks a signed record against the transcript
-the harness retained and the result its own checker run gave. `caller_view`
-is what the requesting agent may read (Intent 0001): the result, the
-grade the kernel gave the record, whether that counts as delivered, the
-ticket, the transcript identity and the key name, and the missing evidence
-— when there is no record, and when a record is present but its grade is
-too low or evidence is still missing — never the key or the transcript bytes.
+the harness retained and the result its own checker run gave — the result
+must come from the verdicts the harness's own `ask` calls returned, never
+from the record being checked, or the comparison is the record agreeing
+with itself. `verify_checker` compares the checker the ticket pins with
+the checker that actually ran: a nonempty pin at issue time cannot catch
+a checker swapped after the ticket was issued. `caller_view` is what the
+requesting agent may read (Intent 0001): the result, the grade the kernel
+gave the record, whether that counts as delivered, the ticket, the
+transcript identity and the key name, and the missing evidence — when
+there is no record, and when a record is present but its grade is too low
+or evidence is still missing — never the key or the transcript bytes.
+Delivery rests on a separate grading result from the trusted kernel,
+bound to the ticket and the record: a grade read from the record itself
+is the record grading itself, so without that grading the view reads
+`none` and not delivered, and a policy floor above the earned grade
+blocks delivery.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 
 # The kit's fixture key, public by design and worth nothing. It is the
 # same value the acts scenarios use under the name "harness-1".
@@ -53,8 +64,11 @@ TICKET_SOURCES = {"kernel", "owner"}
 REQUIRED_TICKET_ROLES = ("work", "criteria", "brief", "wrong", "right")
 
 # Grades a kernel may give a signed record (decision 0024). "none" is
-# what a ticket with no signed record earns.
+# what a ticket with no signed record earns. The order is the order of
+# assurance: a policy floor is a grade in this order, and a record earns
+# delivery only at or above the floor.
 GRADES = ("self", "helper", "apart", "tested", "cross-make", "credentialed")
+GRADE_RANK = {grade: rank for rank, grade in enumerate(GRADES)}
 DELIVERED_GRADES = ("apart", "tested", "cross-make", "credentialed")
 
 
@@ -95,6 +109,54 @@ def verify_ticket(ticket: dict, material: dict) -> list[str]:
     return problems
 
 
+def _make_name(make) -> str | None:
+    """A checker make as "vendor/family", whether it arrives as that
+    string (a ticket, or what the harness was told) or as the record's
+    {"vendor": ..., "family": ...} mapping."""
+    if isinstance(make, str):
+        return make or None
+    if isinstance(make, dict):
+        vendor, family = make.get("vendor"), make.get("family")
+        if vendor and family:
+            return f"{vendor}/{family}"
+    return None
+
+
+def checker_identity(checker_cmd, checker_make) -> dict:
+    """The identity of the checker that ran, as the harness observes it.
+
+    The id is the identity tools/harness.py gives the checker it started:
+    "checker-" plus the first twelve hex digits of the hash of the checker
+    command, as JSON. The make is the make the harness was told, as
+    "vendor/family". A ticket pins a checker by this identity; the pin is
+    only a name until it is compared with what ran."""
+    return {"id": "checker-" + hashlib.sha256(json.dumps(checker_cmd).encode("utf-8")).hexdigest()[:12],
+            "make": checker_make or None}
+
+
+def verify_checker(ticket_checker, observed_checker) -> list[str]:
+    """The checker the ticket pins must be the checker that actually ran.
+
+    Requiring a nonempty id and make at issue time does not do this: the
+    invocation that runs can name any checker command, and the pin is
+    never consulted. So the pin is compared here, after the run, with the
+    identity the harness observed — the command it started and the make
+    it was told. A ticket naming one checker and an execution naming
+    another is refused, in id or in make."""
+    if not isinstance(observed_checker, dict) or not observed_checker.get("id"):
+        return ["no checker was observed running"]
+    if not isinstance(ticket_checker, dict) or not ticket_checker.get("id") or not ticket_checker.get("make"):
+        return ["ticket names no checker identity"]
+    problems: list[str] = []
+    if ticket_checker.get("id") != observed_checker.get("id"):
+        problems.append(f"ticket pins checker {ticket_checker.get('id')!r} "
+                        f"but the checker that ran was {observed_checker.get('id')!r}")
+    if _make_name(ticket_checker.get("make")) != _make_name(observed_checker.get("make")):
+        problems.append(f"ticket pins checker make {_make_name(ticket_checker.get('make'))!r} "
+                        f"but the checker that ran was make {_make_name(observed_checker.get('make'))!r}")
+    return problems
+
+
 def verify_key_location(location: str) -> list[str]:
     if location not in KEY_LOCATIONS_OUT_OF_REACH:
         return [f"key location {location!r} is reachable by the working agent"]
@@ -116,7 +178,11 @@ def verify_observed(record: dict, retained_transcript: bytes, observed_result: s
     transcript must be the identity of the transcript the harness retained,
     and its result must be the result its own checker run gave. This is
     what catches a record that was re-signed with the same key: the check
-    value still verifies, but the transcript it names was never retained."""
+    value still verifies, but the transcript it names was never retained.
+    `observed_result` must be a verdict the harness's own `ask` calls
+    returned for this execution, captured alongside the transcript — never
+    `record["result"]`, which is the field under test and would make this
+    the record agreeing with itself."""
     problems: list[str] = []
     if not isinstance(record, dict):
         return ["record is not an object"]
@@ -138,39 +204,81 @@ def verify_invocation(invocation: dict) -> list[str]:
     return problems
 
 
-def caller_view(record, grade=None, missing=None) -> dict:
+def verify_grading(grading: dict, record: dict) -> list[str]:
+    """A trusted grading must be bound to this ticket and this record.
+
+    A grading is the trusted kernel's policy decision for one record:
+    {"ticket": ..., "transcript": ..., "grade": ..., "missing": [...],
+    "policy_floor": ...}. Its ticket must be the record's ticket and its
+    transcript the record's transcript identity, so a grading earned by
+    one record cannot be read as the grading of another. Its grade must
+    be one a kernel can give, and its floor, when named, must be one too
+    (an unnamed floor is "apart", the lowest grade that can count as
+    delivered)."""
+    if not isinstance(grading, dict):
+        return ["no trusted grading was supplied"]
+    if not isinstance(record, dict):
+        return ["record is not an object"]
+    problems: list[str] = []
+    if grading.get("ticket") != record.get("ticket"):
+        problems.append("grading is not bound to this ticket")
+    if grading.get("transcript") != record.get("transcript"):
+        problems.append("grading is not bound to this record")
+    if grading.get("grade") not in GRADES:
+        problems.append(f"grading names grade {grading.get('grade')!r} the kernel cannot give")
+    if grading.get("policy_floor", "apart") not in GRADES:
+        problems.append(f"grading names policy floor {grading.get('policy_floor')!r} the kernel cannot set")
+    if not isinstance(grading.get("missing", []), list):
+        problems.append("grading names missing evidence that is not a list")
+    return problems
+
+
+def caller_view(record, grading=None) -> dict:
     """What the requesting agent may read, and nothing else (Intent 0001).
 
     The caller is an agent like Muse: it asks whether what was defined was
     built and delivered, and how sure that is, and it must be able to act
     on the answer from dodona's output alone. So the view names what was
     delivered (the record's result), the assurance it earned (the grade
-    the kernel gave the record, carried here as `grade` and `assurance`),
-    whether that counts as delivered, and what evidence is still missing.
-    A record present but insufficient — a low grade, or missing evidence —
-    is shown as such, with `delivered` False, and is never read as a pass:
-    the raw verdict alone is not an action-ready answer. The view carries
-    identities only — the ticket, the transcript identity, the key name —
-    never the key, never the transcript bytes, never anything that would
-    let the caller forge the next record. A record the caller cannot read
-    without the key is not a status the caller can act on.
+    the trusted kernel gave the record, carried here as `grade` and
+    `assurance`), whether that counts as delivered, and what evidence is
+    still missing. A record present but insufficient — a low grade, or
+    missing evidence — is shown as such, with `delivered` False, and is
+    never read as a pass: the raw verdict alone is not an action-ready
+    answer. The view carries identities only — the ticket, the transcript
+    identity, the key name — never the key, never the transcript bytes,
+    never anything that would let the caller forge the next record. A
+    record the caller cannot read without the key is not a status the
+    caller can act on.
 
-    `grade` and `missing` are the kernel's grading of this record. When
-    they are not given, they are read from the record itself, defaulting
-    to `helper` and no missing evidence — the grade a bare signed record
-    earns with nothing vouching for it beyond the harness's word."""
+    Delivery rests on `grading`, a separate grading result from the
+    trusted kernel, bound to this ticket and this record (see
+    `verify_grading`). The grade is never read from the record itself:
+    a record that names its own grade is grading itself, and a synthetic
+    record can claim any grade. With no trusted grading, the view reads
+    grade `none` and `delivered` False and names the missing grading;
+    with a grading bound to another ticket or record, it does the same
+    and names the broken binding. A policy floor above the earned grade
+    blocks delivery and is named in the missing evidence, so a caller
+    that needs `cross-make` is not told `tested` delivered it."""
     if record is None or not isinstance(record, dict):
         return {"status": "unknown", "grade": "none", "assurance": "none",
                 "delivered": False, "ticket": None, "transcript": None,
                 "key_name": None, "missing": ["no signed record for this ticket"]}
-    if grade is None:
-        grade = record.get("grade", "helper")
-    if missing is None:
-        missing = record.get("missing", [])
-    missing = list(missing)
-    delivered = record.get("result") == "agreed" and grade in DELIVERED_GRADES and not missing
     attestation = record.get("attestation") if isinstance(record.get("attestation"), dict) else {}
-    return {"status": record.get("result"), "grade": grade, "assurance": grade,
-            "delivered": delivered, "ticket": record.get("ticket"),
-            "transcript": record.get("transcript"),
-            "key_name": attestation.get("key"), "missing": missing}
+    base = {"status": record.get("result"), "ticket": record.get("ticket"),
+            "transcript": record.get("transcript"), "key_name": attestation.get("key")}
+    if grading is None:
+        return {**base, "grade": "none", "assurance": "none", "delivered": False,
+                "missing": ["no trusted grading for this record"]}
+    problems = verify_grading(grading, record)
+    if problems:
+        return {**base, "grade": "none", "assurance": "none", "delivered": False,
+                "missing": problems}
+    grade = grading["grade"]
+    missing = list(grading.get("missing", []))
+    floor = grading.get("policy_floor", "apart")
+    if GRADE_RANK[grade] < GRADE_RANK[floor]:
+        missing = missing + [f"policy floor {floor!r} is above the earned grade {grade!r}"]
+    delivered = record.get("result") == "agreed" and grade in DELIVERED_GRADES and not missing
+    return {**base, "grade": grade, "assurance": grade, "delivered": delivered, "missing": missing}
