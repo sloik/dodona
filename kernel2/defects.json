@@ -2731,7 +2731,10 @@
       "file": "resumable-executor.js",
       "find": "    if (!lost) return { preparation, prepared, handle };",
       "replace": "    if (!lost) {\n      if (prepared && handle === null) {\n        const replacement = preparationOf(executor, request, preparation.submission_key);\n        return { preparation: replacement, prepared: false, handle };\n      }\n      return { preparation, prepared, handle };\n    }",
-      "witness": "native-executor-recovery: dropped acknowledgment reuses the same submission key"
+      "witness": "native-executor-recovery: dropped acknowledgment reuses the same submission key",
+      "model_witnesses": {
+        "executor-boundary/mutant_change_key": "native-executor-recovery: dropped acknowledgment reuses the same submission key"
+      }
     },
     {
       "name": "a resumable submission is sent before its preparation",
@@ -2749,7 +2752,8 @@
       "replace": "if (!lost) return { preparation, prepared, handle: null };",
       "witness": "native-executor-recovery: saved handles survive outage and confirmed loss",
       "model_witnesses": {
-        "executor-boundary/mutant_lose_handle": "native-executor-recovery: a saved executor report from another platform gives no evidence"
+        "executor-boundary/mutant_lose_handle": "native-executor-recovery: a saved executor report from another platform gives no evidence",
+        "executor-boundary/mutant_resubmit_saved": "native-executor-recovery: saved handles survive outage and confirmed loss"
       }
     },
     {
@@ -3313,6 +3317,17 @@
       "witness": "run_run_cases: an unavailable configured executor does not fall back",
       "model_witnesses": {
         "executor-boundary/mutant_fallback": "run_run_cases: an unavailable configured executor does not fall back"
+      }
+    },
+    {
+      "name": "restart abandons a prepared submission without a saved handle",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "      if (handle === null) {\n        const accepted =",
+      "replace": "      if (prepared && handle === null) {\n        reports.push({ run_key: request.run_key, report: { end: 'unavailable' } });\n        continue;\n      }\n      if (handle === null) {\n        const accepted =",
+      "witness": "native-executor-recovery: dropped acknowledgment reuses the same submission key",
+      "model_witnesses": {
+        "executor-boundary/mutant_forget_submission": "native-executor-recovery: dropped acknowledgment reuses the same submission key"
       }
     }
   ]

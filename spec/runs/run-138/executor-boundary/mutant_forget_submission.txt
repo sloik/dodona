@@ -1,0 +1,49 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module ExecutorRestart
+Starting... (2026-12-08 03:00:28)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-08 03:00:29.
+Error: Invariant PreparationSurvives is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+state = [ key |-> "none",
+  starts |-> <<>>,
+  prepared |-> FALSE,
+  reply |-> "none",
+  saved |-> "none",
+  completed |-> {},
+  settled |-> "none",
+  online |-> TRUE,
+  cut |-> "none",
+  recoveredBy |-> "none" ]
+
+State 2: <Prepare line 28, col 5 to line 30, col 66 of module ExecutorRestart>
+state = [ key |-> "key",
+  starts |-> <<>>,
+  prepared |-> TRUE,
+  reply |-> "none",
+  saved |-> "none",
+  completed |-> {},
+  settled |-> "none",
+  online |-> TRUE,
+  cut |-> "none",
+  recoveredBy |-> "none" ]
+
+State 3: <Crash line 53, col 5 to line 64, col 82 of module ExecutorRestart>
+state = [ key |-> "none",
+  starts |-> <<>>,
+  prepared |-> TRUE,
+  reply |-> "none",
+  saved |-> "none",
+  completed |-> {},
+  settled |-> "none",
+  online |-> FALSE,
+  cut |-> "before-accept",
+  recoveredBy |-> "none" ]
+
+4 states generated, 4 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 1 and the 95th percentile is 1).
+Finished in 01s at (2026-12-08 03:00:29)
