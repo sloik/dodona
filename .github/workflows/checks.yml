@@ -523,6 +523,15 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      - name: Count the claim coverage criterion in both kernels
+        run: '"$RUNNER_TEMP/venv-mutation/bin/python" .github/site/claim_coverage_status.py --kernel kernel/target/release/dodona-kernel --output out/claim-coverage-evidence'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: claim-coverage-evidence
+          path: out/claim-coverage-evidence
+          if-no-files-found: error
+          overwrite: true
+
 
   intent-trace-evidence:
     name: Count the combined intent trace

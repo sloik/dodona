@@ -34,6 +34,8 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `project/mutation-receipt.test.js` | One sampled Node check of the named catches and exact staged shard bytes |
 | `project/self-grant-evidence.json`, `project/self-grant-evidence.test.js` | The inventory and sampled Node check of the native self-grant cases and their mutation witnesses |
 | `project/model-witnesses.test.js` | One sampled Node check matching modeled defects to observed native catches in both kernels |
+| `project/claim-coverage.test.js`, `project/claim-coverage.js` | One sampled check and its reader for named model properties and scenarios |
+| `project/claim-scenarios.json`, `project/claim-coverage-controls.js` | The scenario references and controlled failures for claim coverage |
 | `project/provider-outcomes.test.js` | One sampled Node check of named provider outcomes and platform skips |
 | `project/vector-catalogues.test.js`, `project/vector-inventory.js` | A sampled check and its shared input reader for the two platform vector catalogues |
 | `project/platform-vectors.test.js` | One sampled check of source-bound Linux and macOS results from both native kernels |
@@ -418,6 +420,8 @@ The mutation aggregate's named receipt records the checkout commit, SHA-256 iden
 The [self-grant evidence test](project/self-grant-evidence.test.js) binds criterion 2 of intent 0006 to the sound native cases and named mutation witnesses in the [case inventory](project/self-grant-evidence.json). It refuses evidence from a different checkout or with a missing case or witness. The sample records the ordered self-grants and preserved separation floor through both kernels.
 
 The [mutation receipt test](project/mutation-receipt.test.js) checks that both named inventories match their staged manifests and the SHA-256 identities of every shard. The intent schema and self-grant tests read distinct staged manifests, so preparing one input does not replace the identity verified by the other. The Node provider supplies one sampled obligation. Intent 0005 links it to criterion 3, which asks for evidence that known defects were rejected and that the caught fraction was reported. The [model witness test](project/model-witnesses.test.js) derives the modeled defect inventory from each model's expected cases and requires an observed catch of a native plant with a matching scenario, project run or restart witness in each kernel. The [provider outcomes test](project/provider-outcomes.test.js) requires the reference and both native hosts to match the named cases and controls. A declared platform skip remains a skip in both the lines and the final totals.
+
+The [claim coverage check](project/claim-coverage.test.js) resolves every live row in [the claim inventory](../spec/CLAIMS.md). It checks named properties in their authored model modules and named cases in the [scenario catalogue](project/claim-scenarios.json). The catalogue also identifies the seed comparison inputs. The controls exercise missing properties and scenarios, a scenario assigned to the wrong claim, and duplicate rows. Both native readers count the resulting sampled obligation for intent 0002 criterion 1.
 
 ## Recovering a stopped batch
 
