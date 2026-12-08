@@ -11,9 +11,6 @@ name: Model checks
 on:
   push:
     branches: [main]
-    # Records of runs and the claims table are not inputs to a run; changing them
-    # must not start another one on the shared queue.
-    paths: ["spec/**", "!spec/runs/**", "!spec/CLAIMS.md", "!spec/README.md", "dodona.toml", "policy.toml", "intents/**", "records/**", "tools/check_models.py", "tools/check_states.py", "tools/check_transcript.py", "tools/host.py", "tools/keep.py", "tools/policy_input.py", "providers/**", "kernel/**", "kernel2/**", ".github/site/**", ".github/workflows/models.yml"]
   workflow_dispatch:
 permissions:
   contents: read
