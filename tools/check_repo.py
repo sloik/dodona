@@ -272,6 +272,14 @@ def gap_readme_counts() -> None:
         problems.append("spec/CLAIMS.md lists a claim id twice")
 
 
+def gap_metrics_gap_registration_fixture() -> None:
+    """The metrics self-test removes one registered gap check through a source anchor."""
+    anchor = f"{gap_readme_counts.__name__}, gap_claims"
+    source = (ROOT / "tools/check_repo.py").read_text(encoding="utf-8")
+    if source.count(anchor) != 1:
+        problems.append("tools/check_repo.py: preserve the metrics self-test's gap registration anchor")
+
+
 def gap_intent_claim_counts() -> None:
     """The intent's coverage note once disagreed with the checked claim inventory."""
     import intents
@@ -4265,8 +4273,8 @@ def gap_documents_follow_the_code() -> None:
     problems.extend("documents: " + p for p in check_docs.self_test(repo, with_git=False))  # CI runs it whole
 
 
-GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_intent_claim_counts,
-              gap_claims_name_real_properties,
+GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
+              gap_metrics_gap_registration_fixture, gap_intent_claim_counts,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
               gap_workflows_are_safe, gap_lint_aggregate_needs_every_job, gap_ruff_f401_stays_enabled,
