@@ -3610,6 +3610,17 @@ def gap_intent_trace_sample_sources_do_not_overlap() -> None:
         problems.append("intent 0006 samples must stage distinct source manifests")
 
 
+def gap_intent_trace_samples_share_a_provider_session() -> None:
+    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["checks"]["steps"]
+    command = ".venv-examples/bin/python .github/site/test_intent_trace_status.py"
+    tests = [step for step in steps if command in step.get("run", "").splitlines()]
+    linux = "matrix.os == 'ubuntu-26.04'"
+    if (len(tests) != 1 or tests[0].get("if") != linux or tests[0].get("continue-on-error")
+            or not (ROOT / ".github/site/test_intent_trace_status.py").is_file()):
+        problems.append("checks.yml: Linux must test the combined samples' single provider session")
+
+
 def gap_combined_intent_trace_runs_on_protected_main() -> None:
     read_workflow = pinned_workflow_reader()
     model_workflow = read_workflow().load((ROOT / ".github/workflows/models.yml").read_text(encoding="utf-8"))
@@ -4248,6 +4259,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_self_grant_evidence_is_bound,
                gap_intent_schema_evidence_is_bound,
                gap_intent_trace_sample_sources_do_not_overlap,
+               gap_intent_trace_samples_share_a_provider_session,
                gap_combined_intent_trace_runs_on_protected_main,
                gap_renovate_shadow_requires_exact_receipts,
               gap_site_executor_keeps_system_root,
