@@ -8,6 +8,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [pins.json](pins.json) | The digest the executor must measure for each of those files before a result from it is accepted, and where each digest came from |
 | [batch_driver.py](batch_driver.py) | Runs the cases of one job one after another inside the executor, writing each case's output and exit status. It refuses to run outside a job of the queue |
 | [kernel_executor.py](kernel_executor.py) | Sends batches from the kernel's `run` command to the site's executor and returns reports from their recorded outcomes |
+| [queue_session.py](queue_session.py) | An opt-in executor session that recovers a single queue job by submission key or handle |
 | [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. |
 | [model_results.py](model_results.py) | Checks the protected policy identity, the complete intent and model inventories, and the raw outcome of every newly run case |
 | [self_status.py](self_status.py) | Seals the protected model ledger and checks that the derived self-status result counts for its linked criterion |
@@ -61,6 +62,29 @@ For a directory-producing run, pass the built native output reader as the local 
 Executor reports use the measured digest for a fixed pin and the site's floor key when the measured version meets that floor. The fake-queue tests check that a mismatched request cannot change either reported key.
 
 The driver applies the provider's individual wall limit when supplied. It records a timeout before continuing to the next case. The executor reports it only after the queue has confirmed completion of the batch. Partial kept artifacts are discarded and the case output remains available for diagnosis.
+
+For a separate resumable executor trial, configure the site-local queue client,
+socket, worker Python and an enrolled queue job under `queue_session`. The
+enrollment supplies the job's `id`, `project` and manifest `digest`. The adapter
+checks the matching row against its Linux process's real and effective UID before
+advertising the store identity. Configure that identity as `submission_executor`
+and choose `executor_transport: "session"` for the trial. A queue operator's read
+access to another principal's job cannot admit that namespace.
+
+The session stages one run with its full immutable description and uses its
+submission key as an explicit queue request key. It returns the admitted job ID
+as the handle. Polling a completed job requires both the matching fetched row
+and the driver completion marker before the adapter publishes the captured
+output. Queued and running jobs leave the handle open. The adapter reports loss
+only for the bound handle and an explicitly terminal unsuccessful queue state.
+An unavailable queue, a missing capture or an expired output leaves the report
+unresolved. The protected Model workflow continues to select the batch adapter.
+
+The site executor tests exercise a lost acknowledgment and recovery with a
+persistent queue double. The repeated handle and the captured result alone
+would also occur under a deliberately repeated start. The test rejects that
+case by consulting the double's start record. A protected executor trial needs
+its own worker-side observation. [Recovery work item](https://github.com/sloik/dodona/issues/157).
 
 The native workflow input reads `policy.toml` from the protected push commit. It can validate the policy and record the commit and digest with the reduced policy. Each request compares that artifact with its own checkout before it can start a provider. Both requests use the same writer, policy, tool pins and ledger. The site's two-hour minimum batch wait allows time for queue admission ahead of the one-hour queue job limit and preserves each case's own limit.
 

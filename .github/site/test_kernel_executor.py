@@ -122,6 +122,359 @@ class KernelExecutor(unittest.TestCase):
         self.assertEqual({report["end"] for report in incomplete.values()}, {"cancelled"})
 
 
+class QueueSessionEnrollment(unittest.TestCase):
+    def setUp(self):
+        self.enrollment = {
+            "id": "a" * 32,
+            "project": "team/project",
+            "digest": "b" * 64,
+        }
+        self.row = {**self.enrollment, "uid": 1001, "status": "completed", "native_exit": 0}
+        self.command = ("queue-client", "--socket", "queue.sock")
+
+    def get_store(self, row, *, ids=(1001, 1001), exit_status=0):
+        from queue_session import enroll
+
+        answer = subprocess.CompletedProcess([], exit_status, stdout=json.dumps(row).encode("utf-8"), stderr=b"")
+        with mock.patch("queue_session.local_user_ids", return_value=ids), \
+                mock.patch("queue_session.subprocess.run", return_value=answer) as queue:
+            result = enroll(self.command, self.enrollment)
+        return result, queue
+
+    def test_only_the_local_owner_can_admit_the_registered_namespace(self):
+        admitted, queue = self.get_store(self.row)
+        self.assertRegex(admitted, r"^sha256:[0-9a-f]{64}$")
+        repeated, _ = self.get_store({**self.row, "status": "completed", "outputs_expired": {}})
+        self.assertEqual(admitted, repeated)
+        [call] = queue.call_args_list
+        self.assertEqual(tuple(call.args[0]), (*self.command, "status", self.enrollment["id"]))
+        self.assertNotIn("TLA_QUEUE_HOST", call.kwargs["env"])
+        self.assertNotIn("TLA_QUEUE_SOCKET", call.kwargs["env"])
+
+    def test_read_access_as_an_operator_cannot_admit_another_owners_row(self):
+        admitted, queue = self.get_store(self.row, ids=(1010, 1010))
+        self.assertIsNone(admitted)
+        self.assertEqual(queue.call_count, 1)
+
+    def test_real_and_effective_user_must_match_before_contacting_the_queue(self):
+        admitted, queue = self.get_store(self.row, ids=(1001, 1010))
+        self.assertIsNone(admitted)
+        queue.assert_not_called()
+
+    def test_changed_missing_or_unavailable_rows_cannot_admit(self):
+        for row, exit_status in [
+            ({**self.row, "id": "c" * 32}, 0),
+            ({**self.row, "project": "other/project"}, 0),
+            ({**self.row, "digest": "c" * 64}, 0),
+            ({**self.row, "uid": "1001"}, 0),
+            ({}, 0),
+            (self.row, 75),
+        ]:
+            with self.subTest(row=row, exit_status=exit_status):
+                admitted, _ = self.get_store(row, exit_status=exit_status)
+                self.assertIsNone(admitted)
+
+
+class QueueSessionSubmission(unittest.TestCase):
+    def setUp(self):
+        self.command = ("queue-client", "--socket", "queue.sock")
+        self.key = "sha256:" + "3" * 64
+        self.job = "4" * 32
+
+    def send(self, response, *, status=0, diagnostic=b"", key=None):
+        from queue_session import submit_bundle
+
+        answer = subprocess.CompletedProcess([], status, stdout=json.dumps(response).encode(), stderr=diagnostic)
+        with mock.patch("queue_session.subprocess.run", return_value=answer) as queue:
+            result = submit_bundle(self.command, "team/project", pathlib.Path("bundle"), 60,
+                                   ("python", "-I", "batch_driver.py", "manifest.json"), key or self.key)
+        return result, queue
+
+    def test_submit_reuses_the_whole_key_and_accepts_only_its_matching_handle(self):
+        answer = {"job": self.job, "job_id": self.job, "request_key": "3" * 64, "status": "queued"}
+        pending, queue = self.send(answer)
+        recovered, _ = self.send({**answer, "status": "completed"})
+        self.assertEqual(pending, {"body": {"handle": self.job}})
+        self.assertEqual(recovered, pending)
+        [call] = queue.call_args_list
+        self.assertEqual(tuple(call.args[0][:4]), (*self.command, "submit"))
+        argv = call.args[0]
+        self.assertEqual(argv[argv.index("--request-key") + 1], "3" * 64)
+        self.assertNotIn("run", argv)
+
+    def test_missing_or_unexpected_acceptance_stays_unavailable(self):
+        for response, code in [
+            ({}, 0),
+            ({"job": self.job, "job_id": "5" * 32, "request_key": "3" * 64}, 0),
+            ({"job": self.job, "job_id": self.job, "request_key": "5" * 64}, 0),
+            ({"job": self.job, "job_id": self.job, "request_key": "3" * 64}, 75),
+        ]:
+            with self.subTest(response=response, code=code):
+                result, _ = self.send(response, status=code)
+                self.assertEqual(result, {"code": "unavailable"})
+
+    def test_only_the_queue_request_conflict_is_a_conflict(self):
+        message = b"tla-queue: request key already binds different inputs; no local execution fallback\n"
+        conflict, _ = self.send({}, status=75, diagnostic=message)
+        outage, _ = self.send({}, status=75, diagnostic=b"connection lost")
+        self.assertEqual(conflict, {"code": "submission-conflict"})
+        self.assertEqual(outage, {"code": "unavailable"})
+
+    def test_an_invalid_key_never_reaches_the_queue(self):
+        result, queue = self.send({}, key="short")
+        self.assertEqual(result, {"code": "unavailable"})
+        queue.assert_not_called()
+
+
+class QueueSessionPoll(unittest.TestCase):
+    def setUp(self):
+        self.command = ("queue-client", "--socket", "queue.sock")
+        self.job = "4" * 32
+        self.row = {"id": self.job, "project": "team/project", "uid": 1001,
+                    "digest": "2" * 64, "request_key": "3" * 64,
+                    "status": "completed", "native_exit": 0}
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.destination = pathlib.Path(self.scratch.name) / "fetched"
+
+    def poll(self, first, fetched=None, *, cancel=False):
+        from queue_session import recover_bundle
+
+        effects = [(first, "")]
+        if fetched is not None:
+            effects.append((fetched, ""))
+        with mock.patch("queue_session.local_user_ids", return_value=(1001, 1001)), \
+                mock.patch("queue_session.queue_response", side_effect=effects) as queue:
+            returned = recover_bundle(self.command, "team/project", self.job, self.destination, cancel=cancel)
+        return returned, queue
+
+    def test_completed_job_requires_matching_fetched_completion(self):
+        receipt, queue = self.poll(self.row, self.row)
+        self.assertEqual(receipt, self.row)
+        self.assertEqual([call.args for call in queue.call_args_list], [
+            (self.command, "status", self.job),
+            (self.command, "result", "--fetch", str(self.destination), self.job),
+        ])
+        for name, value in [("id", "5" * 32), ("digest", "6" * 64), ("request_key", "7" * 64),
+                            ("uid", 1010), ("status", "running"), ("native_exit", 1)]:
+            with self.subTest(field=name):
+                rejected, _ = self.poll(self.row, {**self.row, name: value})
+                self.assertEqual(rejected, {"code": "unavailable"})
+
+    def test_running_and_matching_terminal_loss_differ(self):
+        running, queue = self.poll({**self.row, "status": "running"})
+        self.assertEqual(running, {"body": {"state": "running"}})
+        self.assertEqual(queue.call_count, 1)
+        lost, queue = self.poll({**self.row, "status": "interrupted", "native_exit": None})
+        self.assertEqual(lost, {"body": {"state": "lost", "handle": self.job}})
+        self.assertEqual(queue.call_count, 1)
+
+    def test_wrong_namespace_empty_status_and_expired_capture_never_count_as_loss(self):
+        for row in [
+            {**self.row, "id": "5" * 32, "status": "failed"},
+            {**self.row, "uid": 1002, "status": "failed"},
+            {**self.row, "project": "other/project", "status": "failed"},
+            {**self.row, "outputs_expired": {}},
+            {**self.row, "native_exit": 1},
+            {},
+        ]:
+            with self.subTest(row=row):
+                reply, queue = self.poll(row)
+                self.assertEqual(reply, {"code": "unavailable"})
+                self.assertEqual(queue.call_count, 1)
+
+    def test_cancel_does_not_report_loss_before_the_queue_does(self):
+        running = {**self.row, "status": "running"}
+        reply, queue = self.poll(running, running, cancel=True)
+        self.assertEqual(reply, {"body": {"state": "running"}})
+        self.assertEqual([call.args for call in queue.call_args_list], [
+            (self.command, "status", self.job), (self.command, "cancel", self.job),
+        ])
+        reply, queue = self.poll({**running, "project": "other/project"}, cancel=True)
+        self.assertEqual(reply, {"code": "unavailable"})
+        queue.assert_called_once_with(self.command, "status", self.job)
+
+
+class QueueSessionBundle(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.root = pathlib.Path(self.scratch.name)
+        self.bundle = self.root / "bundle"
+        self.bundle.mkdir()
+        (self.root / "model").mkdir()
+        model = b"model fixture"
+        (self.root / "model" / "a.tla").write_bytes(model)
+        tools, self.pins = host.lock_tools()
+        self.tools = [{name: tool[name] for name in ("name", "digest")} for tool in tools]
+        self.where = {"java/bin/java": "/fixture/java", "tla2tools/tla2tools.jar": "/fixture/tla2tools.jar"}
+        self.key = "3" * 64
+        self.job = "4" * 32
+        self.run = {"program": {"tool": "java", "path": "bin/java"},
+                    "args": ["-cp", "${tool:tla2tools}/tla2tools.jar", "tlc2.TLC", "a.tla"],
+                    "inputs": [{"path": "model/a.tla", "identity": "sha256:" + hashlib.sha256(model).hexdigest()}],
+                    "outputs": [], "tools": self.tools, "platform": host.PLATFORM, "cwd": "model",
+                    "limits": {"wall_ms": 1000, "output_bytes": 10000}}
+
+    def test_staged_source_binds_the_complete_immutable_run(self):
+        from queue_session import stage_bundle
+
+        stage_bundle(self.root, self.bundle, self.where, self.key, self.run)
+        expected = ["batch_driver.py", "manifest.json", "run.json", f"runs/{self.key}/model/a.tla"]
+        self.assertEqual(sorted(p.relative_to(self.bundle).as_posix() for p in self.bundle.rglob("*") if p.is_file()),
+                         expected)
+        self.assertEqual(json.loads((self.bundle / "run.json").read_bytes()), self.run)
+        case, = json.loads((self.bundle / "manifest.json").read_bytes())["cases"]
+        self.assertEqual(case, {"name": f"runs/{self.key}", "cwd": f"runs/{self.key}/model",
+                                "argv": ["/fixture/java", "-cp", "/fixture/tla2tools.jar", "tlc2.TLC", "a.tla"],
+                                "wall_ms": 1000})
+
+    def test_changed_input_or_path_outside_the_project_is_refused(self):
+        from queue_session import stage_bundle
+
+        (self.root / "model" / "a.tla").write_bytes(b"changed")
+        with self.assertRaises(host.Refused):
+            stage_bundle(self.root, self.bundle, self.where, self.key, self.run)
+        moved = {**self.run, "inputs": [{**self.run["inputs"][0], "path": "../a.tla"}]}
+        with self.assertRaises(host.Refused):
+            stage_bundle(self.root, self.bundle, self.where, self.key, moved)
+
+    def test_capture_is_read_only_after_the_exact_completion_marker(self):
+        from queue_session import finished_report
+
+        kept = self.root / "fetched" / "out"
+        cases = kept / "runs"
+        cases.mkdir(parents=True)
+        (cases / f"{self.key}.txt").write_bytes(b"fixture output")
+        (cases / f"{self.key}.exit").write_bytes(b"0")
+        (kept / "measured.json").write_text(json.dumps({self.where[pin["file"]]: pin.get("sha256") or "a" * 64
+                                                       for pin in self.pins.values()}))
+        (kept / "versions.json").write_text(json.dumps({self.where["java/bin/java"]: "21.0.15"}))
+
+        with self.assertRaises(host.Refused):
+            finished_report(self.root, self.root / "fetched", self.where, self.key, self.job)
+        (kept / "complete.json").write_text(json.dumps({"cases": [f"runs/{self.key}"]}))
+        answer = finished_report(self.root, self.root / "fetched", self.where, self.key, self.job)
+        self.assertEqual((answer["handle"], answer["end"], answer["exit_status"], answer["tools_ran"]),
+                         (self.job, "exited", 0, self.tools))
+        self.assertEqual((self.root / answer["captured_output"]["path"]).read_bytes(), b"fixture output")
+
+    def test_completed_replay_recovers_one_worker_start_after_the_first_reply_is_lost(self):
+        from io import BytesIO
+        from queue_session import enroll, serve
+
+        command = ("queue-client", "--socket", "queue.sock")
+        enrollment = {"id": "a" * 32, "project": "team/project", "digest": "b" * 64}
+        settings = {"enrollment": enrollment, "worker_python": "python"}
+        site = {"tool_files": self.where, "batch_timeout_seconds": 60}
+        store = self.root / "fake-broker.json"
+        admitted = {**enrollment, "uid": 1001}
+        accepted = {"id": self.job, "project": enrollment["project"], "uid": 1001,
+                    "digest": "c" * 64, "request_key": self.key, "status": "completed", "native_exit": 0}
+        source_snapshots = []
+        operations = []
+
+        def queue(argv, **_):
+            operation = argv[3]
+            operations.append(operation)
+            if operation == "submit":
+                source = pathlib.Path(argv[argv.index("--source") + 1])
+                snapshot = {p.relative_to(source).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                            for p in source.rglob("*") if p.is_file()}
+                source_snapshots.append(snapshot)
+                self.assertEqual(argv[argv.index("--request-key") + 1], self.key)
+                if not store.exists():
+                    marker = json.loads((source / "manifest.json").read_bytes())["cases"][0]["name"]
+                    store.write_text(json.dumps({"snapshot": snapshot, "starts": [marker]}))
+                    return subprocess.CompletedProcess(argv, 75, stdout=b"", stderr=b"lost acknowledgment")
+                self.assertEqual(json.loads(store.read_bytes())["snapshot"], snapshot)
+                answer = {"job": self.job, "job_id": self.job, "request_key": self.key, "status": "completed"}
+            elif operation == "status":
+                answer = admitted if argv[-1] == enrollment["id"] else accepted
+            elif operation == "result":
+                destination = pathlib.Path(argv[argv.index("--fetch") + 1]) / "out"
+                (destination / "runs").mkdir(parents=True)
+                marker = json.loads(store.read_bytes())["starts"][0]
+                (destination / "complete.json").write_text(json.dumps({"cases": [marker]}))
+                (destination / "measured.json").write_text(json.dumps({
+                    self.where[pin["file"]]: pin.get("sha256") or "a" * 64 for pin in self.pins.values()}))
+                (destination / "versions.json").write_text(json.dumps({self.where["java/bin/java"]: "21.0.15"}))
+                (destination / f"{marker}.exit").write_bytes(b"0")
+                (destination / f"{marker}.txt").write_bytes(b"one test-double start")
+                answer = accepted
+            else:
+                self.fail(f"unexpected queue operation {operation!r}")
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(answer).encode(), stderr=b"")
+
+        def session(*bodies):
+            identity = enroll(command, enrollment)
+            self.assertIsNotNone(identity)
+            messages = [{"type": "hello", "echo": "session", "protocol": ["0.2"],
+                         "limits": {"max_line_bytes": 1048576, "deadline_ms": 10000}}]
+            messages.extend({"type": "request", "id": str(ident), "capability": "run.submit", "body": body}
+                            for ident, body in enumerate(bodies, 1))
+            incoming = BytesIO(b"".join(json.dumps(message).encode() + b"\n" for message in messages))
+            outgoing = BytesIO()
+            serve(self.root, site, settings, command, identity, incoming, outgoing)
+            return [json.loads(line) for line in outgoing.getvalue().splitlines()]
+
+        request = {"op": "submit", "key": "sha256:" + self.key, "run": self.run}
+        with mock.patch("queue_session.local_user_ids", return_value=(1001, 1001)), \
+                mock.patch("queue_session.subprocess.run", side_effect=queue):
+            first = session(request)
+            recovered = session(request, {"op": "poll", "handle": self.job})
+        self.assertEqual(first[0], recovered[0])
+        self.assertEqual(first[1]["code"], "unavailable")
+        self.assertEqual(recovered[1]["body"], {"handle": self.job})
+        report = recovered[2]["body"]["report"]
+        self.assertEqual(recovered[2]["body"]["state"], "finished")
+        self.assertEqual(report["handle"], self.job)
+        self.assertEqual(report["tools_ran"], self.tools)
+        self.assertEqual((self.root / report["captured_output"]["path"]).read_bytes(), b"one test-double start")
+        self.assertEqual(operations, ["status", "submit", "status", "submit", "status", "result"])
+        self.assertEqual(len(source_snapshots), 2)
+        self.assertEqual(source_snapshots[0], source_snapshots[1])
+        self.assertEqual(json.loads(store.read_bytes())["starts"], [f"runs/{self.key}"],
+                         "executor started the same submission key more than once")
+
+
+class QueueSessionWire(unittest.TestCase):
+    def test_submit_returns_the_original_handle_after_a_fresh_provider_session(self):
+        from io import BytesIO
+        from queue_session import serve
+
+        root = pathlib.Path.cwd()
+        site = {"tool_files": {}, "batch_timeout_seconds": 60}
+        settings = {"enrollment": {"project": "team/project"}, "worker_python": "python"}
+        command = ("queue-client", "--socket", "queue.sock")
+        identity = "sha256:" + "1" * 64
+        key = "sha256:" + "2" * 64
+        handle = "3" * 32
+        hello = {"type": "hello", "echo": "session", "protocol": ["0.2"],
+                         "limits": {"max_line_bytes": 1048576, "deadline_ms": 10000}}
+        run = {"type": "request", "id": "1", "capability": "run.submit",
+               "body": {"op": "submit", "key": key, "run": {}}}
+
+        def invoke():
+            incoming = BytesIO(b"".join(json.dumps(message).encode() + b"\n"
+                                        for message in (hello, run, {"type": "shutdown"})))
+            outgoing = BytesIO()
+            serve(root, site, settings, command, identity, incoming, outgoing)
+            return [json.loads(line) for line in outgoing.getvalue().splitlines()]
+
+        with mock.patch("queue_session.stage_bundle") as stage, \
+                mock.patch("queue_session.submit_bundle", return_value={"body": {"handle": handle}}) as submit:
+            first = invoke()
+            second = invoke()
+        self.assertEqual(first, second)
+        self.assertEqual(first[0]["manifest"]["x-run-submit-store"], identity)
+        self.assertEqual(first[1], {"type": "result", "id": "1", "capability": "run.submit",
+                                    "body": {"handle": handle}})
+        self.assertEqual(stage.call_count, 2)
+        self.assertEqual(submit.call_count, 2)
+        self.assertEqual([call.args[-1] for call in submit.call_args_list], [key, key])
+
+
 class BatchDriver(unittest.TestCase):
     def test_timeout_does_not_publish_partial_artifacts_or_stop_the_batch(self):
         with tempfile.TemporaryDirectory() as directory:
