@@ -9,6 +9,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [batch_driver.py](batch_driver.py) | Runs the cases of one job one after another inside the executor, writing each case's output and exit status. It refuses to run outside a job of the queue |
 | [kernel_executor.py](kernel_executor.py) | Sends batches from the kernel's `run` command to the site's executor and returns reports from their recorded outcomes |
 | [queue_session.py](queue_session.py) | An opt-in executor session that recovers a single queue job by submission key or handle |
+| [queue_observation.py](queue_observation.py) | A manually dispatched feasibility check for reading manager start records on the protected runner |
 | [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. |
 | [model_results.py](model_results.py) | Checks the protected policy identity, the complete intent and model inventories, and the raw outcome of every newly run case |
 | [self_status.py](self_status.py) | Seals the protected model ledger and checks that the derived self-status result counts for its linked criterion |
@@ -128,3 +129,13 @@ The protected Repository workflow counts all three intent 0006 criteria in one r
 The native model requests use the canonical identity of the status policy decoded from the verified protected-commit artifact as their reference. The reduced policy includes the SHA-256 identity of the original file, so an unapplied authored field still affects the comparison. The kernel compares that identity with the policy input it accepted. Model and self-status verification require both identities to match the protected policy.
 
 The model job stages both native status reports, the protected policy bytes, and the sealed model ledger as inputs to a Node obligation. The local executor admits Node only. The kernel reuses each model result and records one passing check in a separate ledger. The other kernel reads both ledgers and must reproduce the combined report. The counted result must lift intent 0001 criterion 2 from no credit to sampled credit, and its effective check links must resolve to the one passing self-status obligation. The artifact includes the sealed inputs, the new ledger, and its transcript.
+
+
+## Historical start observation
+
+Dispatch [Static checks on the project runner](../workflows/oracle-static.yml) from protected main and set `observe_historical_queue_job` to true.
+The repository's observation enrollment secret contains only the ID, project and manifest digest of one completed queue job whose captures and exits have been matched to a protected Model archive. The socket secret selects the existing local queue socket. The runner must authenticate as the enrolled job's owner.
+
+The probe reads the admitted unit's manager records during the job's submitted-to-completed interval. It requires a matched start and success with the same boot and manager job ID, plus an invocation ID on success. A second attempt, even if it later failed, makes the probe unresolved. The log records only whether the owner and start pair matched. Raw journal records and enrollment values stay private. [systemd journal field reference](https://www.freedesktop.org/software/systemd/man/257/systemd.journal-fields.html)
+
+This dispatch establishes whether the runner can read a historical observation. Live restart qualification has its own observation interval and a duplicate-start control.

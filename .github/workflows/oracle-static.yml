@@ -8,14 +8,19 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      observe_historical_queue_job:
+        description: Read a completed enrolled job's retained manager records
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: oracle-static-main
-  cancel-in-progress: true
+  group: ${{ inputs.observe_historical_queue_job && 'oracle-observation-main' || 'oracle-static-main' }}
+  cancel-in-progress: ${{ !inputs.observe_historical_queue_job }}
 jobs:
   static:
-    if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main' && vars.MODEL_RUNNER == 'ready'
+    if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main' && vars.MODEL_RUNNER == 'ready' && !inputs.observe_historical_queue_job
     runs-on: [self-hosted, Linux, ARM64, oracle, dodona]
     timeout-minutes: 10
     steps:
@@ -25,3 +30,20 @@ jobs:
           persist-credentials: false
       - name: Run every static and gap check
         run: python3 tools/check_repo.py
+  observe:
+    if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main' && github.ref_protected && vars.MODEL_RUNNER == 'ready' && inputs.observe_historical_queue_job
+    runs-on: [self-hosted, Linux, ARM64, oracle, dodona]
+    timeout-minutes: 3
+    steps:
+      - name: Checkout the protected dispatch revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check observation controls
+        run: python3 .github/site/test_queue_observation.py
+      - name: Read the enrolled job's retained manager records
+        env:
+          DODONA_OBSERVATION_SOCKET: ${{ secrets.DODONA_OBSERVATION_SOCKET }}
+          DODONA_OBSERVATION_ENROLLMENT: ${{ secrets.DODONA_OBSERVATION_ENROLLMENT }}
+        run: python3 .github/site/queue_observation.py
