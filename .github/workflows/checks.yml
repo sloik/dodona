@@ -69,6 +69,7 @@ jobs:
           .venv-examples/bin/python -m pip install --quiet jsonschema==4.26.0
           .venv-examples/bin/python tools/check_examples.py
           .venv-examples/bin/python tools/policy_input.py --self-test
+          .venv-examples/bin/python .github/site/test_intent_trace_status.py
       - name: Test this site's batch executor for a kernel's run, against a fake queue
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} .github/site/test_kernel_executor.py
