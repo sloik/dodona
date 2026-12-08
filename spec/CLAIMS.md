@@ -227,6 +227,10 @@ The model follows one logical submission with a fixed request, one executor and 
 |---|---|---|---|---|---|
 | C12 | A run is not submitted twice and not lost across a kernel restart | [0007](../decisions/0007-execution-backend-is-separate-from-the-verifier.md) | `AtMostOneStart`, `SameSubmission`, `PreparationSurvives`, `SavedHandleIsPolled` | Replay with a different key, lose the prepared submission, or resubmit instead of polling a saved handle. An executor assumption control starts twice under one key | **checked**, run 138 |
 
+## Not yet modelled
+
+For executor restart, the bounded model covers the three crash points above. Confirmed loss and replacement, recovery across repeated restarts, and interleaving several logical submissions remain open formal questions.
+
 ## Recorded runs
 
 ### Run 1: `kernel/EvidenceReuse.tla`, 2026-11-17
