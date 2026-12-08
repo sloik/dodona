@@ -38,13 +38,12 @@ EXECUTOR_CODE = (".github/site/local_executor.py", ".github/site/local-executor.
 CAPABILITIES = ["obligation.enumerate", "obligation.check"]
 
 
-def node_binding(root: Path, name: str) -> str:
+def node_matches(root: Path, name: str) -> list[str]:
     project = tomllib.loads((root / "dodona.toml").read_text(encoding="utf-8"))
     binding, = [item for item in project["binding"] if item["name"] == name]
     if (binding["provider"], binding["capabilities"]) != ("dodona.node-test", CAPABILITIES):
         raise ValueError(f"{name} must enumerate and check only Node samples")
-    return (f'\n[[binding]]\nname = "{name}"\nprovider = "dodona.node-test"\n'
-            f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(binding["match"])}\n')
+    return binding["match"]
 
 
 def seal_executor(root: Path, commit: str, manifest: str, observation: str) -> str:
@@ -65,18 +64,22 @@ def stage_samples(root: Path, commit: str, artifacts: Path, kernel: Path) -> tup
     schema = intent_schema_status.stage_project(commit, root)
     if schema["site"]["platform"] != host.PLATFORM:
         raise ValueError("the trace samples must run on the protected model evidence platform")
-    schema_binding = node_binding(root, "intent-schema")
+    schema_matches = node_matches(root, "intent-schema")
     schema_source = seal_executor(root, commit, intent_schema_status.SOURCE, intent_schema_status.VALIDATION)
 
     grants = self_grant_status.stage_project(commit, artifacts, root, kernel)
-    grants_binding = node_binding(root, "self-grant-evidence")
+    grant_matches = node_matches(root, "self-grant-evidence")
     grant_source = seal_executor(root, commit, self_grant_status.SOURCE, self_grant_status.OBSERVATION)
 
     if grants["site"]["platform"] != host.PLATFORM:
         raise ValueError("both trace samples must run on the protected model evidence platform")
     write(root / SAMPLES_MANIFEST,
           json.dumps({"commit": commit, "schema": schema_source, "self_grant": grant_source}).encode())
-    return schema_binding + grants_binding, schema["site"]
+    # The transcript identifies starts by session-local ID. Both checks need one session.
+    matches = list(dict.fromkeys(schema_matches + grant_matches))
+    binding = ('\n[[binding]]\nname = "intent-trace-samples"\nprovider = "dodona.node-test"\n'
+               f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
+    return binding, schema["site"]
 
 
 def require_model_rows(reference: dict, status: dict) -> None:
