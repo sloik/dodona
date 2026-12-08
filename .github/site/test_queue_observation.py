@@ -3,10 +3,11 @@
     python .github/site/test_queue_observation.py
 """
 
+from subprocess import CompletedProcess
 import unittest
 from unittest.mock import patch
 
-from queue_observation import assess, observe
+from queue_observation import assess, journal_records, observe
 
 
 UNIT = "tla-q-" + "a" * 32 + ".service"
@@ -42,14 +43,14 @@ class QueueObservationTests(unittest.TestCase):
         return assess(records, UNIT, 1_000_000, 2_000_000)
 
     def test_exact_system_manager_start_and_completion(self):
-        self.assertTrue(self.assess([self.start, self.success]))
+        self.assertIsNone(self.assess([self.start, self.success]))
 
     def test_later_failed_attempt_with_the_same_invocation_is_visible(self):
         later = [
             event(STARTING, 30, JOB_ID="43", INVOCATION_ID=INVOCATION),
             event(FAILED, 40, JOB_ID="43", INVOCATION_ID=INVOCATION, JOB_RESULT="failed"),
         ]
-        self.assertFalse(self.assess([self.start, self.success, *later]))
+        self.assertEqual(self.assess([self.start, self.success, *later]), "manager-attempts-ambiguous")
 
 
     def test_incomplete_or_unattributed_records_do_not_observe_the_pair(self):
@@ -67,7 +68,7 @@ class QueueObservationTests(unittest.TestCase):
             [self.start, dict(self.success, __MONOTONIC_TIMESTAMP="9")],
         ):
             with self.subTest(records=records):
-                self.assertFalse(self.assess(records))
+                self.assertIsNotNone(self.assess(records))
 
     def test_query_is_read_only_and_for_the_enrolled_job(self):
         enrollment = {"id": "a" * 32, "digest": "b" * 64, "project": "test/project"}
@@ -78,14 +79,15 @@ class QueueObservationTests(unittest.TestCase):
             patch("queue_observation.local_user_ids", return_value=(1234, 1234)),
             patch("queue_session.queue_response", return_value=(row, "")) as first,
             patch("queue_observation.queue_response", return_value=(row, "")) as second,
-            patch("queue_observation.journal_records", return_value=[self.start, self.success]) as journal,
+            patch("queue_observation.journal_records", return_value=([self.start, self.success], None)) as journal,
         ):
             report = observe(command, enrollment, "test/project")
         first.assert_called_once_with(command, "status", enrollment["id"])
         second.assert_called_once_with(command, "status", enrollment["id"])
         journal.assert_called_once_with(UNIT, 1_000_000, 2_000_000)
         self.assertEqual(report, {"scope": "historical-observation-feasibility",
-                                  "enrolled_owner": True, "manager_start_pair": True})
+                                  "enrolled_owner": True, "manager_start_pair": True,
+                                  "diagnostic": "manager-start-pair-matched"})
 
     def test_refused_enrollment_does_not_read_journal(self):
         enrollment = {"project": "test/project"}
@@ -97,6 +99,26 @@ class QueueObservationTests(unittest.TestCase):
         journal.assert_not_called()
         self.assertFalse(report["enrolled_owner"])
         self.assertFalse(report["manager_start_pair"])
+
+
+    def test_an_incomplete_start_needs_an_invocation_identity(self):
+        missing = dict(self.success)
+        del missing["INVOCATION_ID"]
+        self.assertEqual(self.assess([self.start, missing]), "manager-invocation-missing")
+        self.assertEqual(self.assess([]), "manager-records-absent")
+
+    def test_journal_access_refusal_is_distinct_from_a_readable_empty_interval(self):
+        calls = [
+            CompletedProcess([], 1, b"", b"No journal files were opened due to insufficient permissions."),
+            CompletedProcess([], 0, b"", b""),
+        ]
+        with patch("queue_observation.subprocess.run", side_effect=calls) as query:
+            denied = journal_records(UNIT, 1_000_000, 2_000_000)
+            empty = journal_records(UNIT, 1_000_000, 2_000_000)
+        self.assertEqual([call.kwargs.get("env", {}).get("LC_ALL") for call in query.call_args_list],
+                         ["C", "C"])
+        self.assertEqual(denied, ([], "journal-access-denied"))
+        self.assertEqual(empty, ([], None))
 
 
 if __name__ == "__main__":
