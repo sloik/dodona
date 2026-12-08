@@ -6981,6 +6981,52 @@ class RunJudgeTests(unittest.TestCase):
                 self.assertEqual((summary["judged"], summary["matched"], summary["all_matched"]), (0, 0, False))
 
 
+class NativeExecutorFixtureTests(unittest.TestCase):
+    def test_native_probe_selects_the_explicit_executor_fixture(self):
+        probe = ROOT / "conformance/project/probe_native_executor_resume.py"
+        capture = (
+            "import json, pathlib, sys\n"
+            "request = json.load(sys.stdin)\n"
+            "if request.get('ledger_writer'):\n"
+            "    with pathlib.Path(sys.argv[1]).open('a', encoding='utf-8') as output:\n"
+            "        output.write(request['executor'][1] + '\\n')\n"
+            "print('{}')\n"
+        )
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            writer, fixture, record = (root / name for name in ("writer", "fixture.py", "selected"))
+            writer.touch()
+            fixture.touch()
+            result = subprocess.run(
+                [sys.executable, str(probe), "--ledger-writer", str(writer), "--fixture", str(fixture),
+                 "--", sys.executable, "-c", capture, str(record)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            selections = record.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(selections)
+            self.assertEqual(set(selections), {str(fixture.resolve())})
+
+    def test_explicit_executor_fixture_must_have_loadable_source(self):
+        probe = ROOT / "conformance/project/probe_native_executor_resume.py"
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            writer = root / "writer"
+            writer.touch()
+            syntax_error = root / "invalid.py"
+            syntax_error.write_text("def broken(:\n", encoding="utf-8")
+            for fixture in (root / "missing.py", syntax_error):
+                with self.subTest(fixture=fixture.name):
+                    result = subprocess.run(
+                        [sys.executable, str(probe), "--ledger-writer", str(writer),
+                         "--fixture", str(fixture), "--", "unused"],
+                        capture_output=True, text=True, timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertTrue(result.stdout.startswith("UNFINISHED the executor fixture cannot be read or compiled"))
+                    self.assertNotIn("MISMATCH", result.stdout)
+
+
 class JudgeTests(unittest.TestCase):
     """The judge must never turn an unfinished or wrong run into a match."""
 
@@ -7519,6 +7565,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StatusJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
     result = unittest.TextTestRunner(verbosity=1).run(suite)
     for line in problems:
