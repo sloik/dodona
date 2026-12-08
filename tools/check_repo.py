@@ -305,12 +305,17 @@ def gap_intent_claim_counts() -> None:
 
 
 def gap_intent_claims_have_real_support() -> None:
-    """Every claim row needs an existing model property or a named scenario."""
-    controls = ROOT / "conformance" / "project" / "claim-coverage-controls.js"
-    verdict = subprocess.run(["node", "--test", "--test-reporter=tap", str(controls)],
-                             cwd=ROOT, capture_output=True, text=True)
-    if verdict.returncode:
-        problems.append("architecture claim coverage controls failed: " + verdict.stdout.strip())
+    """Require the architecture claim controls in hosted platform checks."""
+    workflow = ROOT / ".github" / "workflows" / "checks.yml"
+    jobs = workflow_jobs(pinned_workflow_reader()().load(workflow))
+    command = "node --test --test-reporter=tap conformance/project/claim-coverage-controls.js"
+    partition = "${{ matrix.part != 'project' }}"
+    for job in ("checks", "windows_kernel"):
+        steps = jobs.get(job, {}).get("steps", [])
+        controls = [step for step in steps if step.get("run") == command]
+        if (len(controls) != 1 or controls[0].get("if") != partition
+                or controls[0].get("continue-on-error", False)):
+            problems.append(f"checks.yml: {job} must run the architecture claim coverage controls")
 
 
 def gap_kit_shown_claims_are_exercised() -> None:
