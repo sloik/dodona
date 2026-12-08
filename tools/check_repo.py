@@ -304,6 +304,15 @@ def gap_intent_claim_counts() -> None:
         problems.append("intent 0002 criterion 1 claim counts disagree with spec/CLAIMS.md")
 
 
+def gap_intent_claims_have_real_support() -> None:
+    """Every claim row needs an existing model property or a named scenario."""
+    controls = ROOT / "conformance" / "project" / "claim-coverage-controls.js"
+    verdict = subprocess.run(["node", "--test", "--test-reporter=tap", str(controls)],
+                             cwd=ROOT, capture_output=True, text=True)
+    if verdict.returncode:
+        problems.append("architecture claim coverage controls failed: " + verdict.stdout.strip())
+
+
 def gap_kit_shown_claims_are_exercised() -> None:
     """A claim could be listed as shown by the kit while nothing ran the tool that shows it."""
     text = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
@@ -4282,7 +4291,7 @@ def gap_documents_follow_the_code() -> None:
 
 
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
-              gap_metrics_gap_registration_fixture, gap_intent_claim_counts,
+              gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
               gap_workflows_are_safe, gap_lint_aggregate_needs_every_job, gap_ruff_f401_stays_enabled,

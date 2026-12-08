@@ -1,0 +1,133 @@
+"""Count the architecture claim inventory through the native intent report.
+
+    python .github/site/claim_coverage_status.py --kernel FILE --output DIR
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+from model_request import git
+from mutation_status import INTENT_CODE, NODE, checkout_file, identity, native_status_request, record_sampled_project, write
+from host import strict_load
+from policy_input import NotValid
+
+CLAIMS = "spec/CLAIMS.md"
+SCENARIOS = "conformance/project/claim-scenarios.json"
+TEST = "conformance/project/claim-coverage.test.js"
+READER = "conformance/project/claim-coverage.js"
+SOURCE = "evidence/claim-coverage-source.json"
+OBLIGATIONS = {"1": TEST + "::every architecture claim names a real model property or scenario"}
+MODEL_PATH = re.compile(r"spec/[^/]+/[^/]+\.tla", re.ASCII)
+INTENT_PATH = re.compile(r"intents/[0-9][^/]*\.md", re.ASCII)
+SCENARIO_PATH = re.compile(r"(?:conformance|kernel2|spec|tools)/[\w./-]+", re.ASCII)
+
+
+def tracked_files(commit: str) -> set[str]:
+    """Accept only regular files in the exact source tree."""
+    listing = git("ls-tree", "-r", "-z", commit)
+    paths = set()
+    for entry in listing.split(b"\0"):
+        if not entry:
+            continue
+        metadata, path = entry.split(b"\t", 1)
+        mode, kind, _ = metadata.split()
+        if kind == b"blob" and mode in (b"100644", b"100755"):
+            paths.add(path.decode("utf-8"))
+    return paths
+
+
+def scenario_paths(raw: bytes) -> set[str]:
+    catalogue = strict_load(raw)
+    if not isinstance(catalogue, dict) or set(catalogue) != {"seed", "sampled"}:
+        raise ValueError("the claim catalogue must have seed and sampled references")
+    paths = set()
+    for group in catalogue.values():
+        if not isinstance(group, dict):
+            raise ValueError("the claim catalogue group must be an object")
+        for references in group.values():
+            if not isinstance(references, list):
+                raise ValueError("the claim references must be a list")
+            for reference in references:
+                path = reference.get("path") if isinstance(reference, dict) else None
+                if (not isinstance(path, str) or not SCENARIO_PATH.fullmatch(path)
+                        or any(piece in ("", ".", "..") for piece in path.split("/"))):
+                    raise ValueError("the claim catalogue names an invalid project path")
+                paths.add(path)
+    return paths
+
+
+def stage_project(commit: str, root: Path) -> dict:
+    tracked = tracked_files(commit)
+    models = {path for path in tracked if MODEL_PATH.fullmatch(path)}
+    intents = {path for path in tracked if INTENT_PATH.fullmatch(path)}
+    if SCENARIOS not in tracked:
+        raise ValueError("the claim scenario catalogue is missing or is not a regular Git file")
+    scenarios = checkout_file(commit, SCENARIOS)
+    coverage = {CLAIMS, SCENARIOS, TEST, READER, *models, *scenario_paths(scenarios)}
+    inputs = coverage | intents | {NODE, *INTENT_CODE}
+    if not inputs <= tracked:
+        raise ValueError("claim coverage inputs are missing or are not regular Git files: "
+                         + ", ".join(sorted(inputs - tracked)))
+    identities = {}
+    for path in sorted(inputs):
+        raw = scenarios if path == SCENARIOS else checkout_file(commit, path)
+        write(root / path, raw)
+        identities[path] = identity(raw)
+
+    write(root / SOURCE, json.dumps({"commit": commit, "inputs": identities}, sort_keys=True).encode())
+    project = f"""[project]
+name = "dodona-claim-coverage"
+config = "0.2"
+
+[[binding]]
+name = "claim-coverage"
+provider = "dodona.node-test"
+capabilities = ["obligation.enumerate", "obligation.check"]
+match = {json.dumps(sorted(coverage | {SOURCE}))}
+
+[[binding]]
+name = "intents"
+provider = "dodona.intent.markdown"
+capabilities = ["intent.index"]
+match = ["intents/[0-9]*.md"]
+"""
+    write(root / "dodona.toml", project.encode())
+    return native_status_request(commit, root, "dodona-claim-coverage")
+
+
+def collect(kernel: Path, output: Path) -> dict:
+    if output.exists():
+        raise ValueError("the claim coverage output already exists")
+    commit = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
+    with tempfile.TemporaryDirectory(prefix="dodona-claim-coverage-") as work:
+        root = Path(work).resolve()
+        result = record_sampled_project(
+            root, stage_project(commit, root), kernel, output, "0002", OBLIGATIONS,
+            gates={"hard": 3, "soft": 0, "deferred": 0, "deferred_open": 0}, manifest=SOURCE,
+        )
+    return {"commit": commit, "intent": "0002", "criteria": list(OBLIGATIONS), "score": result["score"], "level": "sampled"}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kernel", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        result = collect(args.kernel, args.output)
+    except (OSError, ValueError, TypeError, KeyError, NotValid, subprocess.SubprocessError) as error:
+        print(f"claim coverage refused: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

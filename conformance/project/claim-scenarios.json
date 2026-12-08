@@ -1,0 +1,114 @@
+{
+  "seed": {
+    "C37": [
+      {
+        "path": "spec/kernel/MCDump.tla",
+        "line": "------------------------------ MODULE MCDump ------------------------------"
+      },
+      {
+        "path": "spec/kernel/dump.cfg",
+        "line": "SPECIFICATION DumpSpec"
+      },
+      {
+        "path": "spec/intent/MCDump.tla",
+        "line": "------------------------------ MODULE MCDump ------------------------------"
+      },
+      {
+        "path": "spec/intent/dump.cfg",
+        "line": "SPECIFICATION DumpSpec"
+      },
+      {
+        "path": "tools/check_states.py",
+        "line": "def kernel_case(state: dict, obligations: dict) -> tuple[dict, dict]:"
+      },
+      {
+        "path": "tools/check_states.py",
+        "line": "def intent_case(state: dict) -> tuple[dict, dict]:"
+      }
+    ]
+  },
+  "sampled": {
+    "C7": [
+      {
+        "path": "conformance/vectors/canonical.json",
+        "collection": "accept",
+        "match": {
+          "name": "keys are sorted"
+        }
+      },
+      {
+        "path": "conformance/vectors/paths.json",
+        "collection": "accept",
+        "match": "spec/kernel/EvidenceReuse.tla"
+      }
+    ],
+    "C13": [
+      {
+        "path": "conformance/provider/cases.json",
+        "collection": "cases",
+        "match": {
+          "mode": "garbage"
+        }
+      },
+      {
+        "path": "conformance/provider/cases.json",
+        "collection": "cases",
+        "match": {
+          "mode": "late"
+        }
+      },
+      {
+        "path": "conformance/provider/check-cases.json",
+        "collection": "cases",
+        "match": {
+          "mode": "well-behaved",
+          "run": "wrong-captured-digest"
+        }
+      }
+    ],
+    "C14": [
+      {
+        "path": "tools/check_repo.py",
+        "line": "def test_adding_a_platform_retains_the_existing_pin(self):"
+      }
+    ],
+    "C18": [
+      {
+        "path": "conformance/kernel/status/which_records_count.json",
+        "scenario": "which_records_count"
+      }
+    ],
+    "C20": [
+      {
+        "path": "kernel2/test-plant.js",
+        "line": "test('a scenario rejection that repeats on a named case is credited with the cases that repeated', () => {"
+      },
+      {
+        "path": "tools/check_repo.py",
+        "line": "self.assertEqual(kit_adequacy.reconcile_shards(manifest, downloads, \"rust\", 1),"
+      }
+    ],
+    "C21": [
+      {
+        "path": "tools/kernel_differential.py",
+        "line": "def variants(scenario: dict, rounds: int, rng: random.Random, pool: dict):"
+      },
+      {
+        "path": "tools/kernel_differential.py",
+        "line": "one, two = ask(args.a, variant), ask(args.b, variant)"
+      }
+    ],
+    "C32": [
+      {
+        "path": "conformance/kernel/status/exceptions_are_in_the_headline.json",
+        "scenario": "exceptions_are_in_the_headline"
+      }
+    ],
+    "C36": [
+      {
+        "path": "conformance/kernel/acts/a_bad_signature_is_no_signature.json",
+        "scenario": "a_bad_signature_is_no_signature"
+      }
+    ]
+  }
+}
