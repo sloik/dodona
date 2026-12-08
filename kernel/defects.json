@@ -2429,7 +2429,10 @@
       "file": "src/project_status/resumable_executor.rs",
       "find": "        if !lost {\n            return Ok(Recovery { preparation, prepared, handle });",
       "replace": "        if !lost {\n            if prepared && handle.is_none() {\n                let replacement = self::preparation(executor, request, preparation.text(\"submission_key\"));\n                return Ok(Recovery { preparation: replacement, prepared: false, handle });\n            }\n            return Ok(Recovery { preparation, prepared, handle });",
-      "witness": "native-executor-recovery-judge: dropped acknowledgment reuses the same submission key"
+      "witness": "native-executor-recovery-judge: dropped acknowledgment reuses the same submission key",
+      "model_witnesses": {
+        "executor-boundary/mutant_change_key": "native-executor-recovery-judge: dropped acknowledgment reuses the same submission key"
+      }
     },
     {
       "name": "a resumable submission is sent before its preparation",
@@ -2447,7 +2450,8 @@
       "replace": "return Ok(Recovery { preparation, prepared, handle: None });",
       "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss",
       "model_witnesses": {
-        "executor-boundary/mutant_lose_handle": "native-executor-recovery-judge: a saved executor report from another platform gives no evidence"
+        "executor-boundary/mutant_lose_handle": "native-executor-recovery-judge: a saved executor report from another platform gives no evidence",
+        "executor-boundary/mutant_resubmit_saved": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
       }
     },
     {
@@ -3011,6 +3015,17 @@
       "witness": "run-receipts-judge: an unavailable configured executor does not fall back",
       "model_witnesses": {
         "executor-boundary/mutant_fallback": "run-receipts-judge: an unavailable configured executor does not fall back"
+      }
+    },
+    {
+      "name": "restart abandons a prepared submission without a saved handle",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "        if handle.is_none() {\n            let submit =",
+      "replace": "        if prepared && handle.is_none() { return Ok(outcome(\"unavailable\")); }\n        if handle.is_none() {\n            let submit =",
+      "witness": "native-executor-recovery-judge: dropped acknowledgment reuses the same submission key",
+      "model_witnesses": {
+        "executor-boundary/mutant_forget_submission": "native-executor-recovery-judge: dropped acknowledgment reuses the same submission key"
       }
     }
   ]
