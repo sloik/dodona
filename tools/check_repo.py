@@ -272,6 +272,30 @@ def gap_readme_counts() -> None:
         problems.append("spec/CLAIMS.md lists a claim id twice")
 
 
+def gap_intent_claim_counts() -> None:
+    """The intent's coverage note once disagreed with the checked claim inventory."""
+    import intents
+
+    path = ROOT / "intents/0002-kernel-design-is-checked.md"
+    _, criteria, _ = intents.read(path)
+    criterion = next((item for item in criteria if item["id"] == "1"), {})
+    if criterion.get("checks"):
+        return
+    note = criterion.get("checked_by", "")
+    if "spec/CLAIMS.md" not in note:
+        problems.append("intent 0002 criterion 1 must point to spec/CLAIMS.md while unbound")
+    if not re.search(r"\b\d+\b", note):
+        return
+    counts = re.search(r"(\d+) of (\d+) checked by a model, (\d+) more sampled by the kit, "
+                       r"(\d+) not yet modelled", note)
+    rows = _claims_rows()
+    checked = sum("**checked**" in row for _, row in rows)
+    sampled = sum(row.endswith("| sampled by the kit |") for _, row in rows)
+    expected = (checked, len(rows), sampled, len(rows) - checked - sampled)
+    if not counts or tuple(map(int, counts.groups())) != expected:
+        problems.append("intent 0002 criterion 1 claim counts disagree with spec/CLAIMS.md")
+
+
 def gap_kit_shown_claims_are_exercised() -> None:
     """A claim could be listed as shown by the kit while nothing ran the tool that shows it."""
     text = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
@@ -4241,7 +4265,8 @@ def gap_documents_follow_the_code() -> None:
     problems.extend("documents: " + p for p in check_docs.self_test(repo, with_git=False))  # CI runs it whole
 
 
-GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
+GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_intent_claim_counts,
+              gap_claims_name_real_properties,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
               gap_workflows_are_safe, gap_lint_aggregate_needs_every_job, gap_ruff_f401_stays_enabled,
