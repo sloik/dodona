@@ -2166,6 +2166,14 @@ def gap_site_driver_applies_case_timeouts() -> None:
         problems.append("site driver conformance failed: " + result.stderr.strip())
 
 
+def gap_site_start_observation_counts_attempts() -> None:
+    """A later failed start attempt must not disappear from the site observation."""
+    tests = ROOT / ".github" / "site" / "test_queue_observation.py"
+    result = subprocess.run([sys.executable, str(tests)], cwd=ROOT, capture_output=True, text=True)
+    if result.returncode:
+        problems.append("site start observation controls failed: " + result.stderr.strip())
+
+
 def gap_site_model_requests_use_protected_policy() -> None:
     """A native request must use the validated policy from its protected checkout."""
     tests = ROOT / ".github" / "site" / "test_model_request.py"
@@ -4313,6 +4321,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_rust_planted_defect_anchors_exist, gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses,
               gap_site_driver_applies_case_timeouts,
+              gap_site_start_observation_counts_attempts,
               gap_site_model_requests_use_protected_policy,
               gap_native_model_results_need_raw_evidence,
               gap_every_check_is_listed,
