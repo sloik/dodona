@@ -498,6 +498,8 @@ The optional run input `check_retries` gives zero through eight additional round
 
 The late-result case requires the executor batch to contain both planned runs and the provider to receive the delayed check's result before refusal. A reference that stops earlier leaves the case unfinished. The fixture provider closes when its scripted delay expires, so the recorded requests do not depend on when the host reaps it.
 
+The native executor restart probe can examine an explicit `--fixture` copy with the same writer and expectations as the default fixture. Stage the copy under `conformance/project/` with the matching `tools/` directory available for its imports. Missing or syntactically invalid fixture source leaves the run unfinished. A planted replay must reach the same lost-acknowledgment case and be rejected for the duplicate start.
+
 The interruption probe runs separately from the project-run suite while [decision 0043](../decisions/0043-recover-submissions-by-key-and-handle.md) is pending.
 
 ```text

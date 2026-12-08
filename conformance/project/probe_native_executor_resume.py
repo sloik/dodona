@@ -1,6 +1,6 @@
 """Check restart of a native host connected to the persistent protocol fixture.
 
-    python conformance/project/probe_native_executor_resume.py --ledger-writer PATH [--reference] -- COMMAND...
+    python conformance/project/probe_native_executor_resume.py --ledger-writer PATH [--reference | --fixture PATH] -- COMMAND...
 """
 from __future__ import annotations
 
@@ -100,7 +100,8 @@ def withhold_writer_ack(writer: str, marker: Path) -> int:
     return 0
 
 
-def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str, interrupt: bool = False) -> None:
+def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
+          executor_fixture: Path = FIXTURE, interrupt: bool = False) -> None:
     with tempfile.TemporaryDirectory() as work:
         request, _, root, aux = set_up(case, site, Path(work))
         asked = dict(json.loads(request), executor_transport="session")
@@ -112,7 +113,7 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
         asked["ledger_writer"] = [writer]
 
         def run(mode, outcome, expected, backend=store, *, count=2):
-            asked["executor"] = [sys.executable, str(FIXTURE), str(backend), mode, str(record), str(root / ledger)]
+            asked["executor"] = [sys.executable, str(executor_fixture), str(backend), mode, str(record), str(root / ledger)]
             before = len(record.read_bytes().splitlines()) if record.exists() else 0
             result = answer(command, json.dumps(asked).encode("utf-8"), mode, timeout=30)
             seen = [json.loads(line) for line in record.read_bytes().splitlines()[before:]] if record.exists() else []
@@ -321,7 +322,9 @@ def one_check_with_two_runs(cases: list[dict]) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ledger-writer", default=os.environ.get("DODONA_LEDGER_WRITER"))
-    parser.add_argument("--reference", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--reference", action="store_true")
+    mode.add_argument("--fixture", type=Path, help="use this Python fixture copy in the native restart cases")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -337,12 +340,21 @@ def main() -> int:
     if args.reference:
         cases = {"reference writes and reuses evidence through the configured writer": partial(probe_reference, *fixture, writer)}
     else:
+        executor_fixture = args.fixture or FIXTURE
+        try:
+            executor_fixture = executor_fixture.resolve(strict=True)
+            compile(executor_fixture.read_bytes(), str(executor_fixture), "exec")
+        except (OSError, RuntimeError, SyntaxError, ValueError) as error:
+            print(f"UNFINISHED the executor fixture cannot be read or compiled: {error}")
+            return 2
         cases = {}
         for label, kind in RESTART_CASES.items():
             selected = one_check_with_two_runs(spec["cases"]) if kind == "two-round" else case
-            cases[label] = partial(probe, command, selected, spec["site"], kind=kind, writer=writer)
+            cases[label] = partial(probe, command, selected, spec["site"], kind=kind, writer=writer,
+                                   executor_fixture=executor_fixture)
         cases["abrupt writer death preserves and unlocks saved handles"] = partial(probe, *fixture, kind="loss",
-                                                                                   writer=writer, interrupt=True)
+                                                                                   writer=writer, interrupt=True,
+                                                                                   executor_fixture=executor_fixture)
         cases["recoverable session must configure its writer"] = partial(probe_writer_required, *fixture)
     rejected = []
     for label, run in cases.items():
