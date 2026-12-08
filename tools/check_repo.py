@@ -115,6 +115,8 @@ def check_model_cases() -> None:
 def check_claims_match_runs() -> None:
     """A claim may be marked checked only while a recorded run still matches the model files."""
     claims = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
+    if claims.count("\n## Not yet modelled\n") != 1:
+        problems.append("spec/CLAIMS.md must keep exactly one Not yet modelled heading for the metrics self-test")
     index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
     current = {}
     for run in index["runs"]:

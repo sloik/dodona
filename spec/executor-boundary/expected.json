@@ -24,7 +24,7 @@
     "12": "safety violation found",
     "other": "did not complete; counts as neither outcome"
   },
-  "bounds": "two executors, platforms and tool digests, one retained handle, and at most two reports",
+  "bounds": "two executors, platforms and tool digests, one retained handle, and at most two reports. The separate restart configurations bound one logical submission, one executor and one restart",
   "cases": [
     {
       "config": "design.cfg",
@@ -146,6 +146,69 @@
       "expect_exit": 12,
       "purpose": "Accept a platform mismatch instead of reporting an error.",
       "of": "MismatchReportsError"
+    },
+    {
+      "config": "restart_design.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Check restart safety across all recovery cuts in this model.",
+      "model": "ExecutorRestart.tla"
+    },
+    {
+      "config": "assumption_executor_loses_deduplication.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "A nonconforming executor starts again under the original key after a lost acknowledgment.",
+      "of": "AtMostOneStart",
+      "model": "ExecutorRestart.tla"
+    },
+    {
+      "config": "mutant_change_key.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Replay with a different key after acceptance and a lost acknowledgment.",
+      "of": "SameSubmission",
+      "model": "ExecutorRestart.tla"
+    },
+    {
+      "config": "mutant_forget_submission.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Forget the durable preparation during restart.",
+      "of": "PreparationSurvives",
+      "model": "ExecutorRestart.tla"
+    },
+    {
+      "config": "mutant_resubmit_saved.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Submit again despite a saved handle instead of polling it.",
+      "of": "SavedHandleIsPolled",
+      "model": "ExecutorRestart.tla"
+    },
+    {
+      "config": "reach_before_accept.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Settle the prepared submission after restarting before acceptance.",
+      "of": "NoCompletionAfterPreAcceptRestart",
+      "model": "ExecutorRestart.tla"
+    },
+    {
+      "config": "reach_before_save.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Settle the original run after acceptance and a lost acknowledgment.",
+      "of": "NoCompletionAfterUnrecordedAcceptRestart",
+      "model": "ExecutorRestart.tla"
+    },
+    {
+      "config": "reach_after_save.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Settle the original run by polling the saved handle after restart.",
+      "of": "NoCompletionAfterSavedHandleRestart",
+      "model": "ExecutorRestart.tla"
     }
   ]
 }

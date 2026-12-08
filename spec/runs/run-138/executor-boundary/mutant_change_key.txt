@@ -1,0 +1,85 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module ExecutorRestart
+Starting... (2026-12-08 03:00:27)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-08 03:00:27.
+Error: Invariant SameSubmission is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+state = [ key |-> "none",
+  starts |-> <<>>,
+  prepared |-> FALSE,
+  reply |-> "none",
+  saved |-> "none",
+  completed |-> {},
+  settled |-> "none",
+  online |-> TRUE,
+  cut |-> "none",
+  recoveredBy |-> "none" ]
+
+State 2: <Prepare line 28, col 5 to line 30, col 66 of module ExecutorRestart>
+state = [ key |-> "key",
+  starts |-> <<>>,
+  prepared |-> TRUE,
+  reply |-> "none",
+  saved |-> "none",
+  completed |-> {},
+  settled |-> "none",
+  online |-> TRUE,
+  cut |-> "none",
+  recoveredBy |-> "none" ]
+
+State 3: <Submit line 36, col 8 to line 44, col 84 of module ExecutorRestart>
+state = [ key |-> "key",
+  starts |-> <<"key">>,
+  prepared |-> TRUE,
+  reply |-> "handle",
+  saved |-> "none",
+  completed |-> {},
+  settled |-> "none",
+  online |-> TRUE,
+  cut |-> "none",
+  recoveredBy |-> "none" ]
+
+State 4: <Crash line 53, col 5 to line 64, col 82 of module ExecutorRestart>
+state = [ key |-> "key",
+  starts |-> <<"key">>,
+  prepared |-> TRUE,
+  reply |-> "none",
+  saved |-> "none",
+  completed |-> {},
+  settled |-> "none",
+  online |-> FALSE,
+  cut |-> "before-save",
+  recoveredBy |-> "none" ]
+
+State 5: <Restart line 67, col 5 to line 68, col 46 of module ExecutorRestart>
+state = [ key |-> "key",
+  starts |-> <<"key">>,
+  prepared |-> TRUE,
+  reply |-> "none",
+  saved |-> "none",
+  completed |-> {},
+  settled |-> "none",
+  online |-> TRUE,
+  cut |-> "before-save",
+  recoveredBy |-> "none" ]
+
+State 6: <Submit line 36, col 8 to line 44, col 84 of module ExecutorRestart>
+state = [ key |-> "key",
+  starts |-> <<"key", "other-key">>,
+  prepared |-> TRUE,
+  reply |-> "other-handle",
+  saved |-> "none",
+  completed |-> {},
+  settled |-> "none",
+  online |-> TRUE,
+  cut |-> "before-save",
+  recoveredBy |-> "submit" ]
+
+20 states generated, 17 distinct states found, 5 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 01s at (2026-12-08 03:00:27)

@@ -1,6 +1,9 @@
 {
   "about": "Which modelled cases have no scenario, and why. Every other case in spec/*/expected.json must appear in a kernel scenario's covers list or have a project status, project run or native executor witness. tools/check_repo.py enforces the bindings.",
   "not_covered": {
+    "executor-boundary/restart_design": "The design explores all bounded states. Native restart probes sample specific crash cuts.",
+    "executor-boundary/assumption_executor_loses_deduplication": "The executor owns physical starts. The persistent fixture's duplicate-start control exercises this on the executor side.",
+    "executor-boundary/reach_before_accept": "The native batch interruption probe tests this cut. The native session restart witness bindings do not include the batch probe.",
     "executor-boundary/design": "The design explores all bounded states. Native runs sample the executor boundary.",
     "reference-policy/design": "A search of the whole bounded state space. The native status fixtures sample it.",
     "kernel/design": "A search of the whole state space, not a behaviour. The scenarios sample it.",
@@ -59,6 +62,11 @@
     "liveness/mutant_gives_up_on_error": "a single invocation recovers after missing-report"
   },
   "native_executor_runs": {
+    "executor-boundary/mutant_forget_submission": "dropped acknowledgment reuses the same submission key",
+    "executor-boundary/mutant_change_key": "dropped acknowledgment reuses the same submission key",
+    "executor-boundary/mutant_resubmit_saved": "saved handles survive outage and confirmed loss",
+    "executor-boundary/reach_before_save": "dropped acknowledgment reuses the same submission key",
+    "executor-boundary/reach_after_save": "a continued check resumes both original submissions",
     "executor-boundary/mutant_accept_mismatch": "a saved executor report from another platform gives no evidence",
     "executor-boundary/mutant_lose_handle": "a saved executor report from another platform gives no evidence",
     "executor-boundary/reach_tool_mismatch": "a saved executor report with a different tool digest gives no evidence",
