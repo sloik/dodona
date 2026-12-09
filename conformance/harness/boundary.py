@@ -29,17 +29,24 @@ must come from the verdicts the harness's own `ask` calls returned, never
 from the record being checked, or the comparison is the record agreeing
 with itself. `verify_checker` compares the checker the ticket pins with
 the checker that actually ran: a nonempty pin at issue time cannot catch
-a checker swapped after the ticket was issued. `caller_view` is what the
+a checker swapped after the ticket was issued, and the pin is issued for
+the checker the ticket names before the run, then compared after the run
+with the identity observed for the command the harness's own calls
+actually started. `caller_view` is what the
 requesting agent may read (Intent 0001): the result, the grade the kernel
 gave the record, whether that counts as delivered, the ticket, the
 transcript identity and the key name, and the missing evidence — when
 there is no record, and when a record is present but its grade is too low
 or evidence is still missing — never the key or the transcript bytes.
 Delivery rests on a separate grading result from the trusted kernel,
-bound to the ticket and the record: a grade read from the record itself
-is the record grading itself, so without that grading the view reads
-`none` and not delivered, and a policy floor above the earned grade
-blocks delivery.
+bound to the ticket, the transcript and the exact record: a grade read
+from the record itself is the record grading itself, so without that
+grading the view reads `none` and not delivered, and a policy floor
+above the earned grade blocks delivery. The ticket and transcript
+identify the request and its evidence, not the signed verdict or the
+other signed fields the grader judged, so the grading is bound to the
+record's identity too: a grading for one record never carries to a
+different record for the same ticket and transcript.
 """
 from __future__ import annotations
 
@@ -204,17 +211,38 @@ def verify_invocation(invocation: dict) -> list[str]:
     return problems
 
 
+def record_identity(record: dict) -> str:
+    """The identity of one signed record: the hash of its signed content,
+    everything except the attestation. The attestation is the check value
+    over that content, not part of the content's identity: a record
+    re-signed after tampering still differs in content, and a record
+    with the same ticket and transcript but a different verdict or other
+    signed field is a different record. A grading bound to one record
+    must not be read as the grading of another, even for the same ticket
+    and transcript."""
+    if not isinstance(record, dict):
+        return ""
+    content = {name: value for name, value in record.items() if name != "attestation"}
+    return identity(json.dumps(content, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+
+
 def verify_grading(grading: dict, record: dict) -> list[str]:
-    """A trusted grading must be bound to this ticket and this record.
+    """A trusted grading must be bound to this ticket, this transcript
+    and this exact record.
 
     A grading is the trusted kernel's policy decision for one record:
-    {"ticket": ..., "transcript": ..., "grade": ..., "missing": [...],
-    "policy_floor": ...}. Its ticket must be the record's ticket and its
-    transcript the record's transcript identity, so a grading earned by
-    one record cannot be read as the grading of another. Its grade must
-    be one a kernel can give, and its floor, when named, must be one too
-    (an unnamed floor is "apart", the lowest grade that can count as
-    delivered)."""
+    {"ticket": ..., "transcript": ..., "record": ..., "grade": ...,
+    "missing": [...], "policy_floor": ...}. Its ticket must be the
+    record's ticket and its transcript the record's transcript identity,
+    so a grading earned by one request cannot be read as the grading of
+    another request — and its record must be the record's identity (see
+    `record_identity`), so a grading earned by one record cannot be read
+    as the grading of another record for the same ticket and transcript:
+    the ticket and transcript identify the request and its evidence, not
+    the signed verdict or the other signed fields the grader judged. Its
+    grade must be one a kernel can give, and its floor, when named, must
+    be one too (an unnamed floor is "apart", the lowest grade that can
+    count as delivered)."""
     if not isinstance(grading, dict):
         return ["no trusted grading was supplied"]
     if not isinstance(record, dict):
@@ -223,6 +251,8 @@ def verify_grading(grading: dict, record: dict) -> list[str]:
     if grading.get("ticket") != record.get("ticket"):
         problems.append("grading is not bound to this ticket")
     if grading.get("transcript") != record.get("transcript"):
+        problems.append("grading is not bound to this transcript")
+    if grading.get("record") != record_identity(record):
         problems.append("grading is not bound to this record")
     if grading.get("grade") not in GRADES:
         problems.append(f"grading names grade {grading.get('grade')!r} the kernel cannot give")
@@ -252,13 +282,14 @@ def caller_view(record, grading=None) -> dict:
     caller can act on.
 
     Delivery rests on `grading`, a separate grading result from the
-    trusted kernel, bound to this ticket and this record (see
-    `verify_grading`). The grade is never read from the record itself:
+    trusted kernel, bound to this ticket, this transcript and this exact
+    record (see `verify_grading`). The grade is never read from the
+    record itself:
     a record that names its own grade is grading itself, and a synthetic
     record can claim any grade. With no trusted grading, the view reads
     grade `none` and `delivered` False and names the missing grading;
-    with a grading bound to another ticket or record, it does the same
-    and names the broken binding. A policy floor above the earned grade
+    with a grading bound to another ticket, transcript or record, it does
+    the same and names the broken binding. A policy floor above the earned grade
     blocks delivery and is named in the missing evidence, so a caller
     that needs `cross-make` is not told `tested` delivered it."""
     if record is None or not isinstance(record, dict):

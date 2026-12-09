@@ -107,7 +107,12 @@ outcomes are the verdicts of the harness's own known-case runs. The
 checker it starts is the checker the ticket pins: the pin is compared,
 after the run, with the identity the harness observed for the command it
 started and the make it was told, and a ticket naming one checker and an
-execution naming another is refused, in id or in make. The harness never signs a result, a transcript, a brief or a known case
+execution naming another is refused, in id or in make. The pin is issued
+for the checker the ticket names before the run, and the comparison uses
+the command the harness's own calls actually started; the positive case
+and the tickets naming another checker are judged through the same
+acceptance check, so a positive case that compared the checker that ran
+with itself would pass a checker the ticket never pinned. The harness never signs a result, a transcript, a brief or a known case
 supplied by the worker, by the requester, or by any file or argument outside
 its own observation. A supplied result is refused, not signed.
 
@@ -115,8 +120,12 @@ its own observation. A supplied result is refused, not signed.
 record goes to the ledger, and the kernel's status command reports it, graded
 against the policy read from the protected branch, with the separation level,
 the weakest link and the count of acts `apart` or better. That grade comes
-from a separate grading result from the trusted kernel, bound to the ticket
-and to the record it grades, and delivery rests on it: with no such grading
+from a separate grading result from the trusted kernel, bound to the ticket,
+to the transcript identity, and to the exact identity of the record it
+grades — the ticket and transcript alone do not identify the signed
+verdict or the other signed fields the grader judged, so a grading for
+one record never carries to a different record for the same ticket and
+transcript — and delivery rests on it: with no such grading
 the status reads grade `none` and not delivered, and a policy floor above
 the earned grade blocks delivery. The requesting agent
 reads that status; it does not read the key, the transcript store or the
@@ -143,8 +152,8 @@ delivered. A record present but insufficient is shown as such: its grade
 and its missing evidence are named, and it does not count as delivered —
 the raw verdict alone is not an action-ready answer. The grade is never
 read from the record itself: it comes from a separate grading result
-from the trusted kernel, bound to the ticket and to the transcript
-identity of the record it grades. With no such grading the view reads
+from the trusted kernel, bound to the ticket, to the transcript identity
+and to the exact identity of the record it grades. With no such grading the view reads
 grade `none` and not delivered and names the missing grading; with a
 grading bound to another ticket or record it does the same and names the
 broken binding; and a policy floor above the earned grade blocks delivery
@@ -168,19 +177,25 @@ still verifies, so the transcript the harness retained is what catches it.
 It also shows that the boundary refuses a ticket that omits any required
 binding or the checker identity, that the positive case is bound to the
 transcript of the execution that produced the signature, that the pinned
-checker is compared with the checker that actually ran, that a record's
+checker is compared with the checker that actually ran — the ticket
+prepared before the run from the intended command, the command captured
+from the calls that ran, and the mismatch cases driven through the same
+acceptance check — that a record's
 result is judged against the verdicts the harness's own `ask` calls
 returned, and that a caller
 view names the grade and missing evidence and does not read an insufficient
 record as delivered — delivery resting on a trusted grading bound to the
-ticket and record, with a policy floor above the earned grade blocking
+ticket, transcript and exact record, with a policy floor above the earned grade blocking
 it. The ordinary checks workflow runs the boundary check
 (`conformance/harness/boundary_check.py`), so a broken fixture cannot pass
 CI unnoticed. Argo's review of PR #164 (2026-12-08) records the answers
 above on the signing domain, the owner-issued ticket and the starting
 proposal for dodona itself, and asked for these four tightenings; Argo's
 re-review of the same PR (2026-12-08) asked for the three above, and
-this slice is the tightened one. Decision 0046 remains `proposed`: only the
+Argo's second re-review (2026-12-08) asked for two more: the positive
+case to consult the issued ticket through one acceptance path, and the
+grading to bind to the exact record identity. This slice is the tightened
+one. Decision 0046 remains `proposed`: only the
 owner can accept it.
 
 ## What stays untrusted
@@ -212,11 +227,14 @@ owner can accept it.
   above `helper`.
 - A record whose checker differs from the checker the ticket pins, counting
   towards a grade above `helper`.
+- A harness acceptance that compared the checker that ran with itself,
+  rather than with the checker the ticket pins, counting towards a grade
+  above `helper`.
 - A record whose result differs from the verdict the harness's own `ask`
   calls returned for that execution, counting towards a grade above
   `helper`.
 - A caller status that reads delivered without a trusted grading bound to
-  the ticket and record, or with a policy floor above the earned grade.
+  the ticket, transcript and exact record, or with a policy floor above the earned grade.
 - A caller status that names delivered work without naming the grade it
   earned and the evidence still missing, or that reads a record present
   but insufficient as delivered.
