@@ -3677,6 +3677,21 @@ def gap_intent_trace_samples_share_a_provider_session() -> None:
         problems.append("checks.yml: Linux must test the combined samples' single provider session")
 
 
+def combined_trace_has_vector_inputs(steps: list[dict], count_index: int) -> bool:
+    for platform in ("linux", "macos"):
+        name = f"vector-evidence-{platform}"
+        matches = [(index, step) for index, step in enumerate(steps)
+                   if step.get("with", {}).get("name") == name]
+        if len(matches) != 1:
+            return False
+        index, step = matches[0]
+        if (index >= count_index or not step.get("uses", "").startswith("actions/download-artifact@")
+                or step.get("if") or step.get("continue-on-error")
+                or step["with"] != {"name": name, "path": "${{ runner.temp }}/trace-inputs/" + name}):
+            return False
+    return True
+
+
 def gap_combined_intent_trace_runs_on_protected_main() -> None:
     read_workflow = pinned_workflow_reader()
     model_workflow = read_workflow().load((ROOT / ".github/workflows/models.yml").read_text(encoding="utf-8"))
@@ -3704,6 +3719,29 @@ def gap_combined_intent_trace_runs_on_protected_main() -> None:
             or publish[0]["with"].get("path") != "out/intent-trace"
             or publish[0]["with"].get("if-no-files-found") != "error"):
         problems.append("checks.yml: the combined intent trace must count fresh ARM samples on protected main")
+        return
+    count_index = steps.index(qualify[0])
+    if (not combined_trace_has_vector_inputs(steps, count_index)
+            or '--artifacts "$RUNNER_TEMP/trace-inputs"' not in qualify[0]["run"]):
+        problems.append("checks.yml: the combined intent trace must require the current Linux and macOS vector artifacts")
+        return
+    vector_index = next(index for index, step in enumerate(steps)
+                        if step.get("with", {}).get("name") == "vector-evidence-macos")
+    vector = steps[vector_index]
+    for replacement in (
+        {"with": vector["with"] | {"run-id": "previous"}},
+        {"with": vector["with"] | {"path": "out/vector-inputs"}},
+        {"continue-on-error": True},
+    ):
+        changed = steps.copy()
+        changed[vector_index] = vector | replacement
+        if combined_trace_has_vector_inputs(changed, count_index):
+            problems.append(f"the combined trace accepted a misrouted or optional macOS vector download: {replacement}")
+    if combined_trace_has_vector_inputs(steps[:vector_index] + steps[vector_index + 1:], count_index - 1):
+        problems.append("the combined trace accepted a missing macOS vector download")
+    late = steps[:vector_index] + steps[vector_index + 1:count_index + 1] + [vector] + steps[count_index + 1:]
+    if combined_trace_has_vector_inputs(late, count_index - 1):
+        problems.append("the combined trace accepted a vector download after the count")
 
 
 def gap_combined_trace_requires_current_self_status() -> None:
