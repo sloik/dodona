@@ -77,6 +77,8 @@ The text status report lists self-graded grants first and says which grants coun
 
 ## Read the protected combined trace
 
+The combined trace includes a fresh claim-coverage sample for intent 0002 criterion 1. Its source manifest identifies the staged copies of the claim inventory, named scenarios and model inputs. Both readers must count the result from the same preimage.
+
 The `intent-trace-evidence` artifact reports the protected model evidence,
 the sampled self-status result for criterion 0001/2, and the sampled trace
 checks for intent 0006 together. The trace reconstructs the sealed inputs

@@ -217,15 +217,16 @@ def verify_capture(root: pathlib.Path, runs: list, report: dict) -> bytes:
 
 def record_sampled_project(root: pathlib.Path, status: dict, kernel: pathlib.Path, output: pathlib.Path,
                            intent: str, checks: dict[str, str], *, gates: dict[str, int] | None = None,
-                           manifest: str = "evidence/source.json") -> dict:
-    run_request = dict(status, ledger="checks.ledger", transcript="trace.json",
+                           manifest: str = "evidence/source.json", ledger: str = "checks.ledger",
+                           transcript: str = "trace.json") -> dict:
+    run_request = dict(status, ledger=ledger, transcript=transcript,
                        executor=[sys.executable, str(SITE / "local_executor.py"), str(SITE / "local-executor.json")])
     primary = [str(kernel.resolve())]
     peer = ["node", str(ROOT / "kernel2/dodona-kernel2.js")]
     run = answer(primary + ["run"], run_request)
     native = answer(primary + ["status"], status)
     result = extract_report(run, native, answer(peer + ["status"], status), intent=intent, checks=checks, gates=gates)
-    read = answer(primary + ["ledger-read"], {"ledger": str(root / "checks.ledger")})
+    read = answer(primary + ["ledger-read"], {"ledger": str(root / ledger)})
     entries = read["entries"]
     obligations = set(checks.values())
     if read["torn"] or len(entries) != len(obligations) or any(
@@ -234,7 +235,7 @@ def record_sampled_project(root: pathlib.Path, status: dict, kernel: pathlib.Pat
     ):
         raise ValueError("the ledger did not record the sampled conformance evidence checks")
     receipts = {entry["body"]["obligation"]: entry["body"]["runs"] for entry in entries}
-    trace = host.strict_load((root / "trace.json").read_bytes(), limit=None)
+    trace = host.strict_load((root / transcript).read_bytes(), limit=None)
     reports = provider_reports(trace)
     if set(receipts) != obligations or set(reports) != obligations:
         raise ValueError("the native ledger and provider must give one report per evidence check")
@@ -244,8 +245,8 @@ def record_sampled_project(root: pathlib.Path, status: dict, kernel: pathlib.Pat
     }
 
     output.mkdir(parents=True)
-    for rel in ("checks.ledger", "trace.json"):
-        shutil.copyfile(root / rel, output / rel)
+    shutil.copyfile(root / ledger, output / "checks.ledger")
+    shutil.copyfile(root / transcript, output / "trace.json")
     shutil.copyfile(root / manifest, output / "source.json")
     for name, result_json in (("run", run), ("status", native)):
         (output / f"{name}.json").write_text(json.dumps(result_json, ensure_ascii=False) + "\n", encoding="utf-8")

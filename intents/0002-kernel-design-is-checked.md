@@ -6,7 +6,7 @@ worker: the agents building dodona
 parent: "0001"
 touches:
   - spec/
-criteria: [{"id": "1", "words": "Every claim in spec/CLAIMS.md has a model or scenario", "gate": "hard", "checks": ["conformance/project/claim-coverage.test.js*"], "checked_by": "The staged claim inventory resolves each row to its model property or named scenario"}, {"id": "2", "words": "Every modelled claim has a planted defect that is caught", "gate": "hard", "checks": ["*/mutant_*", "*/assumption_*"], "checked_by": "Every planted-defect case of every model, as obligations of the model-checker provider"}, {"id": "3", "words": "Every modelled claim has a completed, recorded run", "gate": "hard", "checks": ["*/design*"], "checked_by": "Every design case of every model, as obligations of the model-checker provider"}]
+criteria: [{"id": "1", "words": "Every claim in spec/CLAIMS.md has a model or scenario", "gate": "hard", "checks": ["conformance/project/claim-coverage.test.js*", "out/claim-coverage/conformance/project/claim-coverage.test.js*"], "checked_by": "The staged claim inventory resolves each row to its model property or named scenario"}, {"id": "2", "words": "Every modelled claim has a planted defect that is caught", "gate": "hard", "checks": ["*/mutant_*", "*/assumption_*"], "checked_by": "Every planted-defect case of every model, as obligations of the model-checker provider"}, {"id": "3", "words": "Every modelled claim has a completed, recorded run", "gate": "hard", "checks": ["*/design*"], "checked_by": "Every design case of every model, as obligations of the model-checker provider"}]
 ---
 
 # 0002. The kernel's rules are checked before any kernel is written
@@ -18,7 +18,7 @@ The rules that decide what counts as shown must themselves be shown to be sound,
 <!-- criteria: written by tools/intents.py from the front matter; do not edit -->
 | # | Criterion | Gate | Checked by | Observed after delivery |
 |---|---|---|---|---|
-| 1 | Every claim in spec/CLAIMS.md has a model or scenario | hard | checks named `conformance/project/claim-coverage.test.js*`. The staged claim inventory resolves each row to its model property or named scenario |  |
+| 1 | Every claim in spec/CLAIMS.md has a model or scenario | hard | checks named `conformance/project/claim-coverage.test.js*`, `out/claim-coverage/conformance/project/claim-coverage.test.js*`. The staged claim inventory resolves each row to its model property or named scenario |  |
 | 2 | Every modelled claim has a planted defect that is caught | hard | checks named `*/mutant_*`, `*/assumption_*`. Every planted-defect case of every model, as obligations of the model-checker provider |  |
 | 3 | Every modelled claim has a completed, recorded run | hard | checks named `*/design*`. Every design case of every model, as obligations of the model-checker provider |  |
 <!-- end of criteria -->

@@ -63,7 +63,7 @@ def scenario_paths(raw: bytes) -> set[str]:
     return paths
 
 
-def stage_project(commit: str, root: Path) -> dict:
+def stage_inputs(commit: str, root: Path, *, include_project_inputs: bool = False) -> set[str]:
     tracked = tracked_files(commit)
     models = {path for path in tracked if MODEL_PATH.fullmatch(path)}
     intents = {path for path in tracked if INTENT_PATH.fullmatch(path)}
@@ -71,7 +71,7 @@ def stage_project(commit: str, root: Path) -> dict:
         raise ValueError("the claim scenario catalogue is missing or is not a regular Git file")
     scenarios = checkout_file(commit, SCENARIOS)
     coverage = {CLAIMS, SCENARIOS, TEST, READER, *models, *scenario_paths(scenarios)}
-    inputs = coverage | intents | {NODE, *INTENT_CODE}
+    inputs = coverage | intents | {NODE, *INTENT_CODE} if include_project_inputs else coverage
     if not inputs <= tracked:
         raise ValueError("claim coverage inputs are missing or are not regular Git files: "
                          + ", ".join(sorted(inputs - tracked)))
@@ -82,6 +82,11 @@ def stage_project(commit: str, root: Path) -> dict:
         identities[path] = identity(raw)
 
     write(root / SOURCE, json.dumps({"commit": commit, "inputs": identities}, sort_keys=True).encode())
+    return coverage | {SOURCE}
+
+
+def stage_project(commit: str, root: Path) -> dict:
+    coverage = stage_inputs(commit, root, include_project_inputs=True)
     project = f"""[project]
 name = "dodona-claim-coverage"
 config = "0.2"
@@ -90,7 +95,7 @@ config = "0.2"
 name = "claim-coverage"
 provider = "dodona.node-test"
 capabilities = ["obligation.enumerate", "obligation.check"]
-match = {json.dumps(sorted(coverage | {SOURCE}))}
+match = {json.dumps(sorted(coverage))}
 
 [[binding]]
 name = "intents"

@@ -18,6 +18,7 @@ from jsonschema import SchemaError
 import tempfile
 import tomllib
 
+import claim_coverage_status
 import intent_schema_status
 import self_grant_status
 import self_status
@@ -34,6 +35,12 @@ CHECKS = {**self_grant_status.OBLIGATIONS, **intent_schema_status.OBLIGATIONS}
 SAMPLES_PROJECT = "trace-samples.toml"
 SAMPLES_MANIFEST = "evidence/trace-samples.json"
 SAMPLES_NAME = "dodona-intent-trace-samples"
+CLAIM_ROOT = "out/claim-coverage"
+CLAIM_PROJECT = "trace-claim-coverage.toml"
+CLAIM_LEDGER = "out/claim-coverage.ledger"
+CLAIM_TRANSCRIPT = "out/claim-coverage-trace.json"
+CLAIM_SOURCE = f"{CLAIM_ROOT}/{claim_coverage_status.SOURCE}"
+CLAIM_CHECK = f"{CLAIM_ROOT}/{claim_coverage_status.OBLIGATIONS['1']}"
 EXECUTOR_CODE = (".github/site/local_executor.py", ".github/site/local-executor.json")
 CAPABILITIES = ["obligation.enumerate", "obligation.check"]
 
@@ -80,6 +87,25 @@ def stage_samples(root: Path, commit: str, artifacts: Path, kernel: Path) -> tup
     binding = ('\n[[binding]]\nname = "intent-trace-samples"\nprovider = "dodona.node-test"\n'
                f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
     return binding, schema["site"]
+
+
+def stage_claim_coverage(root: Path, commit: str) -> str:
+    paths = claim_coverage_status.stage_inputs(commit, root / CLAIM_ROOT)
+    matches = [f"{CLAIM_ROOT}/{path}" for path in sorted(paths)]
+    return ('\n[[binding]]\nname = "claim-coverage"\nprovider = "dodona.node-test"\n'
+            f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
+
+
+def require_claim_coverage(reference: dict, status: dict) -> None:
+    expected = reference["judged"]["obligations"].get(CLAIM_CHECK, {})
+    actual = status["judged"]["obligations"].get(CLAIM_CHECK, {})
+    verdict = status["report"]["obligations"].get(CLAIM_CHECK, {})
+    criterion = status["judged"]["intents"]["0002"]["criteria"]["1"]
+    levels = status["report"]["intents"]["0002"]["criterion_levels"]
+    if (not expected or actual.get("preimage") != expected.get("preimage")
+            or verdict.get("status") != "passed" or criterion["checked_by"] != [CLAIM_CHECK]
+            or levels.get("1") != "sampled"):
+        raise ValueError("the combined trace did not reuse the exact claim-coverage sample")
 
 
 def stage_protected_self_status(root: Path, model: Path, commit: str) -> tuple[dict, bytes]:
@@ -155,6 +181,7 @@ def collect(artifacts: Path, model: Path, kernel: Path, output: Path) -> dict:
             source.extractall(root, filter="data")
         configuration = (root / "dodona.toml").read_bytes()
         bindings, local_site = stage_samples(root, commit, artifacts, kernel)
+        claim_binding = stage_claim_coverage(root, commit)
         intents = '''
 [[binding]]
 name = "intents"
@@ -164,19 +191,21 @@ match = ["intents/[0-9]*.md"]
 '''
         write(root / SAMPLES_PROJECT, ('[project]\nname = "' + SAMPLES_NAME + '"\nconfig = "0.2"\n'
                                       + bindings + intents).encode())
-        write(root / "dodona.toml", configuration + bindings.encode())
+        write(root / CLAIM_PROJECT, ('[project]\nname = "dodona-trace-claim-coverage"\nconfig = "0.2"\n'
+                                     + claim_binding + intents).encode())
+        write(root / "dodona.toml", configuration + (bindings + claim_binding).encode())
         write(root / LEDGER, ledger)
         self_report, self_ledger = stage_protected_self_status(root, model, commit)
         require_model_rows(reference, self_report, extra={self_status.OBLIGATION})
 
         status = request(policy, run=False, self_status=True)
         status.update(root=str(root))
-        combined_checks = set(CHECKS.values()) | {self_status.OBLIGATION}
+        combined_checks = set(CHECKS.values()) | {self_status.OBLIGATION, CLAIM_CHECK}
         before = answer([str(kernel.resolve()), "status"], status)
         require_model_rows(reference, before, extra=combined_checks)
         require_self_status(self_report, before)
         require_trace_model_criterion(root, before)
-        if any(before["report"]["obligations"][name]["status"] != "unknown" for name in CHECKS.values()):
+        if any(before["report"]["obligations"][name]["status"] != "unknown" for name in (*CHECKS.values(), CLAIM_CHECK)):
             raise ValueError("the protected ledgers already claim one of the fresh sample outcomes")
 
         local = copy.deepcopy(status)
@@ -187,7 +216,12 @@ match = ["intents/[0-9]*.md"]
         record_sampled_project(root, local, kernel, receipt / "samples", INTENT, CHECKS,
                                gates=self_grant_status.GATES, manifest=SAMPLES_MANIFEST)
 
-        status["ledgers"].append("checks.ledger")
+        local.update(project=CLAIM_PROJECT, ledgers=[CLAIM_LEDGER])
+        claim_receipt = receipt / "claim-coverage"
+        record_sampled_project(root, local, kernel, claim_receipt, "0002", {"1": CLAIM_CHECK},
+                               manifest=CLAIM_SOURCE, ledger=CLAIM_LEDGER, transcript=CLAIM_TRANSCRIPT)
+
+        status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER])
         first = answer([str(kernel.resolve()), "status"], status)
         second = answer(["node", str(ROOT / "kernel2/dodona-kernel2.js"), "status"], status)
         if canonical.encode(first) != canonical.encode(second):
@@ -195,6 +229,8 @@ match = ["intents/[0-9]*.md"]
         require_policy_report(first, policy_source(policy), identity)
         require_model_rows(reference, first, extra=combined_checks)
         require_self_status(self_report, first)
+        claim = host.strict_load((claim_receipt / "status.json").read_bytes(), limit=None)
+        require_claim_coverage(claim, first)
         result = require_counted(root, first)
         samples = host.strict_load((receipt / "samples/status.json").read_bytes(), limit=None)
         for name in CHECKS.values():
@@ -207,7 +243,7 @@ match = ["intents/[0-9]*.md"]
         for manifest in (intent_schema_status.SOURCE, self_grant_status.SOURCE):
             write(receipt / Path(manifest).name, (root / manifest).read_bytes())
         write(receipt / "status.json", (canonical.encode(first) + "\n").encode())
-        ledgers = {LEDGER: ledger, SELF_LEDGER: self_ledger, "checks.ledger": artifact_bytes(root / "checks.ledger")}
+        ledgers = {path: artifact_bytes(root / path) for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER)}
         inputs = {path: raw_identity(data) for path, data in ledgers.items()}
         write(receipt / "inputs.json", (canonical.encode({"commit": commit, "ledgers": inputs}) + "\n").encode())
         receipt.rename(output)
