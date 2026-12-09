@@ -47,6 +47,9 @@ jobs:
       - name: Run repository checks
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} tools/check_repo.py
+      - name: Judge the synthetic harness boundary
+        if: ${{ matrix.part != 'project' }}
+        run: ${{ matrix.python }} conformance/harness/boundary_check.py
       - name: Test the architecture claim coverage controls
         if: ${{ matrix.part != 'project' }}
         run: node --test --test-reporter=tap conformance/project/claim-coverage-controls.js

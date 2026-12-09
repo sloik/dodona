@@ -77,4 +77,5 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0043](0043-recover-submissions-by-key-and-handle.md) | Recover submissions by key and handle | proposed |
 | [0044](0044-renovate-pins-qualify-by-what-changed.md) | Renovate pins qualify by what changed | proposed, owner direction |
 | [0045](0045-split-windows-qualification-without-dropping-checks.md) | Split Windows qualification without dropping checks | proposed, owner direction |
+| [0046](0046-a-harness-the-working-agent-cannot-reach.md) | A harness the working agent cannot reach | proposed |
 | [0047](0047-serialise-recoverable-ledger-writes.md) | Serialise recoverable ledger writes for the lifetime of a writer | proposed |
