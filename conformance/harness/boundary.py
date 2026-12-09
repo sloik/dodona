@@ -28,11 +28,16 @@ the harness retained and the result its own checker run gave — the result
 must come from the verdicts the harness's own `ask` calls returned, never
 from the record being checked, or the comparison is the record agreeing
 with itself. `verify_checker` compares the checker the ticket pins with
-the checker that actually ran: a nonempty pin at issue time cannot catch
-a checker swapped after the ticket was issued, and the pin is issued for
-the checker the ticket names before the run, then compared after the run
-with the identity observed for the command the harness's own calls
-actually started. `caller_view` is what the
+the checker that actually ran on one call, and `verify_checkers` requires
+that comparison to hold for every call the harness made — the known-wrong
+and known-right controls and the real work — so a checker swapped only
+for the real work is refused even when its verdict is the same as the
+pinned checker's. `verify_actor` checks the signed record's actor
+against the identity the harness observed for the real work, in id and
+in make: the actor the harness itself recorded for the execution it
+started is the identity the record must agree with, so a record whose
+actor names another make is refused even though its check value still
+verifies. `caller_view` is what the
 requesting agent may read (Intent 0001): the result, the grade the kernel
 gave the record, whether that counts as delivered, the ticket, the
 transcript identity and the key name, and the missing evidence — when
@@ -134,22 +139,29 @@ def checker_identity(checker_cmd, checker_make) -> dict:
 
     The id is the identity tools/harness.py gives the checker it started:
     "checker-" plus the first twelve hex digits of the hash of the checker
-    command, as JSON. The make is the make the harness was told, as
-    "vendor/family". A ticket pins a checker by this identity; the pin is
-    only a name until it is compared with what ran."""
+    command, as JSON. The make is the make the harness was told for the
+    checker it started, as "vendor/family" — the harness-side make, what
+    the harness was told when it started the checker, never what any
+    record claims the checker's make was. A ticket pins a checker by this
+    identity; the pin is only a name until it is compared with what ran
+    on every call the harness made."""
     return {"id": "checker-" + hashlib.sha256(json.dumps(checker_cmd).encode("utf-8")).hexdigest()[:12],
             "make": checker_make or None}
 
 
 def verify_checker(ticket_checker, observed_checker) -> list[str]:
-    """The checker the ticket pins must be the checker that actually ran.
+    """The checker the ticket pins must be the checker that actually ran
+    on this one call.
 
     Requiring a nonempty id and make at issue time does not do this: the
     invocation that runs can name any checker command, and the pin is
     never consulted. So the pin is compared here, after the run, with the
-    identity the harness observed — the command it started and the make
-    it was told. A ticket naming one checker and an execution naming
-    another is refused, in id or in make."""
+    identity the harness observed — the command it started on this call
+    and the make it was told for it. A ticket naming one checker and an
+    execution naming another is refused, in id or in make. One call is
+    not the run: use `verify_checkers` to require this of every call the
+    harness made, so a checker swapped only for the real work does not
+    pass on the strength of the controls."""
     if not isinstance(observed_checker, dict) or not observed_checker.get("id"):
         return ["no checker was observed running"]
     if not isinstance(ticket_checker, dict) or not ticket_checker.get("id") or not ticket_checker.get("make"):
@@ -160,6 +172,54 @@ def verify_checker(ticket_checker, observed_checker) -> list[str]:
                         f"but the checker that ran was {observed_checker.get('id')!r}")
     if _make_name(ticket_checker.get("make")) != _make_name(observed_checker.get("make")):
         problems.append(f"ticket pins checker make {_make_name(ticket_checker.get('make'))!r} "
+                        f"but the checker that ran was make {_make_name(observed_checker.get('make'))!r}")
+    return problems
+
+
+def verify_checkers(ticket_checker, observed_checkers) -> list[str]:
+    """The checker the ticket pins must be the checker that actually ran,
+    on every call the harness made.
+
+    The harness starts the checker three times: the known-wrong control,
+    the known-right control, and the real work. Comparing the pin with
+    only the first call leaves the other two unchecked: a checker swapped
+    only for the real work, whose verdict is the same as the pinned
+    checker's, would pass on the strength of the controls. So the pin is
+    compared with the identity observed for each call, in call order, and
+    any call naming another checker, in id or in make, is refused."""
+    if not isinstance(observed_checkers, list) or not observed_checkers:
+        return ["no checker was observed running"]
+    problems: list[str] = []
+    for observed in observed_checkers:
+        problems += verify_checker(ticket_checker, observed)
+    return problems
+
+
+def verify_actor(record: dict, observed_checker) -> list[str]:
+    """The signed record's actor must be the checker the harness observed
+    for the real work.
+
+    The harness records the actor itself, for the execution it started:
+    the id from the command it started and the make it was told. That
+    harness-side identity is what the signed record must agree with, in
+    id and in make. A record whose actor names another make — re-signed
+    so its check value still verifies — is refused: the check value says
+    the record was signed, not that the checker it names is the checker
+    that ran. The actor's make arrives as a mapping, the observed make
+    as "vendor/family"; both are read the same way."""
+    if not isinstance(record, dict):
+        return ["record is not an object"]
+    actor = record.get("actor")
+    if not isinstance(actor, dict) or not actor.get("id"):
+        return ["record names no actor"]
+    if not isinstance(observed_checker, dict) or not observed_checker.get("id"):
+        return ["no checker was observed running"]
+    problems: list[str] = []
+    if actor.get("id") != observed_checker.get("id"):
+        problems.append(f"record names actor {actor.get('id')!r} "
+                        f"but the checker that ran was {observed_checker.get('id')!r}")
+    if _make_name(actor.get("make")) != _make_name(observed_checker.get("make")):
+        problems.append(f"record names actor make {_make_name(actor.get('make'))!r} "
                         f"but the checker that ran was make {_make_name(observed_checker.get('make'))!r}")
     return problems
 

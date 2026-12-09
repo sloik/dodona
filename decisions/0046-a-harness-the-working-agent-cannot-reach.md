@@ -105,9 +105,16 @@ the real work, captured alongside the transcript from those same calls
 — never the record's own claim of its result — and the known-case
 outcomes are the verdicts of the harness's own known-case runs. The
 checker it starts is the checker the ticket pins: the pin is compared,
-after the run, with the identity the harness observed for the command it
-started and the make it was told, and a ticket naming one checker and an
-execution naming another is refused, in id or in make. The pin is issued
+after the run, with the identity the harness observed for the command
+of every call it made — the known-wrong and known-right controls and
+the real work — and the make it was told for the checker it started,
+and a ticket naming one checker and an execution naming another is
+refused, in id or in make, on any call: a checker swapped only for the
+real work is refused even when its verdict is the same as the pinned
+checker's. The signed record's actor must agree with the identity the
+harness observed for the real work, in id and in make, so a record
+whose actor names another make is refused even though its check value
+still verifies. The pin is issued
 for the checker the ticket names before the run, and the comparison uses
 the command the harness's own calls actually started; the positive case
 and the tickets naming another checker are judged through the same
@@ -179,8 +186,10 @@ binding or the checker identity, that the positive case is bound to the
 transcript of the execution that produced the signature, that the pinned
 checker is compared with the checker that actually ran — the ticket
 prepared before the run from the intended command, the command captured
-from the calls that ran, and the mismatch cases driven through the same
-acceptance check — that a record's
+for every call that ran, the pin required to match the real-work call
+and both controls, and the signed actor required to agree with the
+observed identity in id and make, with the mismatch cases driven
+through the same acceptance check — that a record's
 result is judged against the verdicts the harness's own `ask` calls
 returned, and that a caller
 view names the grade and missing evidence and does not read an insufficient
@@ -194,7 +203,11 @@ proposal for dodona itself, and asked for these four tightenings; Argo's
 re-review of the same PR (2026-12-08) asked for the three above, and
 Argo's second re-review (2026-12-08) asked for two more: the positive
 case to consult the issued ticket through one acceptance path, and the
-grading to bind to the exact record identity. This slice is the tightened
+grading to bind to the exact record identity. Argo's third re-review
+(2026-12-09) asked for one more: the command captured for every call,
+the pin required to match the real-work call and both controls, the
+observed make derived from the harness-side execution identity, and the
+signed actor required to agree with it. This slice is the tightened
 one. Decision 0046 remains `proposed`: only the
 owner can accept it.
 
@@ -229,6 +242,11 @@ owner can accept it.
   towards a grade above `helper`.
 - A harness acceptance that compared the checker that ran with itself,
   rather than with the checker the ticket pins, counting towards a grade
+  above `helper`.
+- A checker swapped only for the real-work call, its verdict unchanged,
+  counting towards a grade above `helper`.
+- A signed record whose actor names a make other than the one the
+  harness observed for the checker that ran, counting towards a grade
   above `helper`.
 - A record whose result differs from the verdict the harness's own `ask`
   calls returned for that execution, counting towards a grade above
