@@ -91,6 +91,7 @@ class Session:
         self.deadline_ms = deadline_ms if deadline_ms is not None else int(deadline_s * 1000)
         deadline_s = self.deadline_ms / 1000
         self.transcript, self.deadline_s, self.next_id = transcript, deadline_s, 0
+        self.writer: threading.Thread | None = None
         log = {"bytes": 0, "kept": b"", "truncated": False}
         threading.Thread(target=provider_host.read_lines, args=(self.tree.proc.stdout, MAX_LINE, self.lines), daemon=True).start()
         threading.Thread(target=provider_host.drain, args=(self.tree.proc.stderr, 65536, log), daemon=True).start()
@@ -136,6 +137,7 @@ class Session:
             except (OSError, ValueError):
                 failed.append(True)
         writer = threading.Thread(target=write, daemon=True)
+        self.writer = writer
         writer.start()
         writer.join(self.deadline_s)
         if writer.is_alive():
@@ -178,11 +180,20 @@ class Session:
 
     def close(self) -> None:
         try:
-            self.send({"type": "shutdown"})
-            self.tree.proc.wait(timeout=1)  # a provider is given a moment to exit on its own
+            if self.writer is None or not self.writer.is_alive():
+                self.send({"type": "shutdown"})
+                self.tree.proc.wait(timeout=1)  # a provider is given a moment to exit on its own
         except (Refused, subprocess.TimeoutExpired):
             pass
         self.tree.end()
+        if self.writer is not None:
+            self.writer.join(timeout=1)
+            if self.writer.is_alive():
+                return  # closing a buffered stream while its writer is blocked can hang
+        try:
+            self.tree.proc.stdin.close()
+        except OSError:
+            pass  # the provider stopped reading; close still releases the underlying pipe
 
 
 def depth(value) -> int:
