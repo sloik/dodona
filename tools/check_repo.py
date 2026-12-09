@@ -4399,12 +4399,12 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_stage0_status_binds_policy_evidence, gap_status_reports_missing_evidence_honestly,
               gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
+              gap_combined_trace_requires_provider_guide,
               gap_native_amendment_doubt_is_exercised,
               gap_native_status_lists_unshown_criteria, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
-              gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
-              gap_combined_trace_requires_provider_guide]
+              gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
