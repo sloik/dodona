@@ -14,6 +14,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. |
 | [model_results.py](model_results.py) | Checks the protected policy identity, the complete intent and model inventories, and the raw outcome of every newly run case |
 | [self_status.py](self_status.py) | Seals the protected model ledger and checks that the derived self-status result counts for its linked criterion |
+| [intent_trace_status.py](intent_trace_status.py) | Reconstructs the protected self-status inputs and joins the model, self-status and trace sample ledgers |
 | [test_kernel_executor.py](test_kernel_executor.py) | Exercises the batch executor against a fake queue. The fixture hashes the exact input bytes it writes on each platform |
 | [local-executor.json](local-executor.json) | The Node program and version floor for this site's test executor |
 | [local_executor.py](local_executor.py) | Stages the bound inputs and reports the exact Node runtime result |
@@ -132,6 +133,8 @@ The protected Repository workflow counts all three intent 0006 criteria in one r
 The native model requests use the canonical identity of the status policy decoded from the verified protected-commit artifact as their reference. The reduced policy includes the SHA-256 identity of the original file, so an unapplied authored field still affects the comparison. The kernel compares that identity with the policy input it accepted. Model and self-status verification require both identities to match the protected policy.
 
 The model job stages both native status reports, the protected policy bytes, and the sealed model ledger as inputs to a Node obligation. The local executor admits Node only. The kernel reuses each model result and records one passing check in a separate ledger. The other kernel reads both ledgers and must reproduce the combined report. The counted result must lift intent 0001 criterion 2 from no credit to sampled credit, and its effective check links must resolve to the one passing self-status obligation. The artifact includes the sealed inputs, the new ledger, and its transcript.
+
+The protected combined trace fetches the successful Model artifact for its checkout. It reconstructs the six self-status inputs and compares their bytes with the producer's bundle. It checks the original producer result before staging the self-status ledger. The final status requests read the model, self-status and fresh trace sample ledgers together. Both kernels must agree, and criterion 0001/2 must retain sampled credit from the exact self-status obligation preimage. Missing input, a different revision or a changed preimage stops publication. The uploaded trace pairs the native report with the identities of the input ledgers.
 
 
 ## Historical start observation
