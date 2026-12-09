@@ -20,7 +20,8 @@ import tomllib
 
 import intent_schema_status
 import self_grant_status
-from model_request import ROOT, git, policy_at, policy_source, request
+import self_status
+from model_request import LEDGER, ROOT, SELF_LEDGER, SELF_STATUS, git, policy_at, policy_source, request
 from model_results import require_policy_report, require_trace_model_criterion
 from mutation_status import answer, artifact_bytes, checkout_file, identity as raw_identity, record_sampled_project, write
 from policy_input import NotValid
@@ -30,7 +31,6 @@ import run_status_cases
 
 INTENT = "0006"
 CHECKS = {**self_grant_status.OBLIGATIONS, **intent_schema_status.OBLIGATIONS}
-MODEL_LEDGER = "model.ledger"
 SAMPLES_PROJECT = "trace-samples.toml"
 SAMPLES_MANIFEST = "evidence/trace-samples.json"
 SAMPLES_NAME = "dodona-intent-trace-samples"
@@ -82,7 +82,36 @@ def stage_samples(root: Path, commit: str, artifacts: Path, kernel: Path) -> tup
     return binding, schema["site"]
 
 
-def require_model_rows(reference: dict, status: dict) -> None:
+def stage_protected_self_status(root: Path, model: Path, commit: str) -> tuple[dict, bytes]:
+    bundle = model / Path(SELF_STATUS).name
+    rust = bundle / "rust.json"
+    javascript = model / "native-status.json"
+    for path in (rust, javascript):
+        artifact_bytes(path)
+    self_status.stage(root, commit, rust, javascript, git_root=ROOT)
+    if any(path.read_bytes() != artifact_bytes(bundle / path.name) for path in (root / SELF_STATUS).iterdir()):
+        raise ValueError("self-status inputs differ from the protected receipt")
+    report = host.strict_load(artifact_bytes(model / "project-status.json"), limit=None)
+    run = host.strict_load(artifact_bytes(model / "self-status-run.json"), limit=None)
+    self_status.require_counted(root, commit, run, report, git_root=ROOT)
+    ledger = artifact_bytes(model / Path(SELF_LEDGER).name)
+    write(root / SELF_LEDGER, ledger)
+    return report, ledger
+
+
+def require_self_status(reference: dict, status: dict) -> None:
+    name = self_status.OBLIGATION
+    before = reference["judged"]["obligations"][name]["preimage"]
+    actual = status["judged"]["obligations"].get(name, {})
+    verdict = status["report"]["obligations"].get(name, {})
+    checked_by = status["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"]
+    level = status["report"]["intents"]["0001"]["criterion_levels"]["2"]
+    if (actual.get("preimage") != before or verdict.get("status") != "passed"
+            or checked_by != [name] or level != "sampled"):
+        raise ValueError("the combined trace did not reuse the exact protected self-status result")
+
+
+def require_model_rows(reference: dict, status: dict, *, extra: set[str]) -> None:
     expected = reference["judged"]["obligations"]
     actual = status["judged"]["obligations"]
     reported = status["report"]["obligations"]
@@ -90,7 +119,7 @@ def require_model_rows(reference: dict, status: dict) -> None:
             or any(name not in actual or actual[name]["preimage"] != item["preimage"]
                             or reported[name]["status"] != "passed" for name, item in expected.items())):
         raise ValueError("the protected model ledger lacks current passing outcomes in the combined report")
-    if set(actual) != expected.keys() | set(CHECKS.values()):
+    if set(actual) != expected.keys() | extra:
         raise ValueError("the combined report has unexpected obligations")
 
 
@@ -136,15 +165,19 @@ match = ["intents/[0-9]*.md"]
         write(root / SAMPLES_PROJECT, ('[project]\nname = "' + SAMPLES_NAME + '"\nconfig = "0.2"\n'
                                       + bindings + intents).encode())
         write(root / "dodona.toml", configuration + bindings.encode())
-        write(root / MODEL_LEDGER, ledger)
+        write(root / LEDGER, ledger)
+        self_report, self_ledger = stage_protected_self_status(root, model, commit)
+        require_model_rows(reference, self_report, extra={self_status.OBLIGATION})
 
         status = request(policy, run=False, self_status=True)
-        status.update(root=str(root), ledgers=[MODEL_LEDGER])
+        status.update(root=str(root))
+        combined_checks = set(CHECKS.values()) | {self_status.OBLIGATION}
         before = answer([str(kernel.resolve()), "status"], status)
-        require_model_rows(reference, before)
+        require_model_rows(reference, before, extra=combined_checks)
+        require_self_status(self_report, before)
         require_trace_model_criterion(root, before)
         if any(before["report"]["obligations"][name]["status"] != "unknown" for name in CHECKS.values()):
-            raise ValueError("the model ledger already claims one of the fresh sample outcomes")
+            raise ValueError("the protected ledgers already claim one of the fresh sample outcomes")
 
         local = copy.deepcopy(status)
         local.update(project=SAMPLES_PROJECT, ledgers=["checks.ledger"])
@@ -160,18 +193,23 @@ match = ["intents/[0-9]*.md"]
         if canonical.encode(first) != canonical.encode(second):
             raise ValueError("the two native readers disagree about the combined trace")
         require_policy_report(first, policy_source(policy), identity)
-        require_model_rows(reference, first)
+        require_model_rows(reference, first, extra=combined_checks)
+        require_self_status(self_report, first)
         result = require_counted(root, first)
         samples = host.strict_load((receipt / "samples/status.json").read_bytes(), limit=None)
         for name in CHECKS.values():
             if (first["judged"]["obligations"][name]["preimage"] != samples["judged"]["obligations"][name]["preimage"]
                     or first["report"]["obligations"][name]["status"] != "passed"):
                 raise ValueError("the combined trace did not reuse the fresh sample's exact result")
-        if (root / MODEL_LEDGER).read_bytes() != ledger:
-            raise ValueError("the combined check changed the protected model ledger")
+        for path, original in ((LEDGER, ledger), (SELF_LEDGER, self_ledger)):
+            if (root / path).read_bytes() != original:
+                raise ValueError(f"the combined check changed {path}")
         for manifest in (intent_schema_status.SOURCE, self_grant_status.SOURCE):
             write(receipt / Path(manifest).name, (root / manifest).read_bytes())
         write(receipt / "status.json", (canonical.encode(first) + "\n").encode())
+        ledgers = {LEDGER: ledger, SELF_LEDGER: self_ledger, "checks.ledger": artifact_bytes(root / "checks.ledger")}
+        inputs = {path: raw_identity(data) for path, data in ledgers.items()}
+        write(receipt / "inputs.json", (canonical.encode({"commit": commit, "ledgers": inputs}) + "\n").encode())
         receipt.rename(output)
     return {"commit": commit, "intent": INTENT, "score": result["score"], "status": result["status"],
             "levels": result["criterion_levels"], "model_ledger": raw_identity(ledger)}

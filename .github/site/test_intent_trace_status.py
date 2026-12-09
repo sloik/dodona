@@ -46,5 +46,52 @@ class SampleSession(unittest.TestCase):
         self.assertEqual(manifest, {"commit": "commit", "schema": "schema-source", "self_grant": "grant-source"})
 
 
+class SelfStatusReceipt(unittest.TestCase):
+    def test_refuses_self_status_from_another_revision(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            artifact = root / "artifact"
+            checkout = root / "checkout"
+            expected = b'{"commit":"current"}'
+            trace.write(artifact / "self-status/expected.json", b'{"commit":"other"}')
+
+            def reconstruct(project, commit, rust, javascript, **options):
+                self.assertEqual(commit, "current")
+                trace.write(project / "out/self-status/expected.json", expected)
+
+            for name in ("self-status/rust.json", "native-status.json"):
+                trace.write(artifact / name, b"{}")
+            with (patch.object(trace.self_status, "stage", side_effect=reconstruct),
+                  self.assertRaisesRegex(ValueError, "self-status inputs differ from the protected receipt")):
+                trace.stage_protected_self_status(checkout, artifact, "current")
+            self.assertFalse((checkout / "out/self-status.ledger").exists())
+
+    def reports(self):
+        name = "out/self-status/self-status.test.js::both kernels derive every protected intent status"
+        report = {"ledger": {"torn": False}, "judged": {
+            "obligations": {name: {"preimage": {"obligation": "self-status", "inputs": {"config": "current"}}}},
+            "intents": {"0001": {"criteria": {"2": {"checked_by": [name]}}}},
+        }, "report": {
+            "obligations": {name: {"status": "passed"}},
+            "intents": {"0001": {"criterion_levels": {"2": "sampled"}}},
+        }}
+        return name, report
+
+    def test_counts_the_exact_protected_self_status_result(self):
+        name, reference = self.reports()
+        _, combined = self.reports()
+        trace.require_self_status(reference, combined)
+        combined["report"]["obligations"][name]["status"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "combined trace did not reuse the exact protected self-status result"):
+            trace.require_self_status(reference, combined)
+
+    def test_refuses_a_different_self_status_preimage(self):
+        name, reference = self.reports()
+        _, combined = self.reports()
+        combined["judged"]["obligations"][name]["preimage"]["inputs"]["config"] = "different"
+        with self.assertRaisesRegex(ValueError, "combined trace did not reuse the exact protected self-status result"):
+            trace.require_self_status(reference, combined)
+
+
 if __name__ == "__main__":
     unittest.main()

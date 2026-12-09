@@ -3706,6 +3706,19 @@ def gap_combined_intent_trace_runs_on_protected_main() -> None:
         problems.append("checks.yml: the combined intent trace must count fresh ARM samples on protected main")
 
 
+def gap_combined_trace_requires_current_self_status() -> None:
+    tests = ROOT / ".github/site/test_intent_trace_status.py"
+    tree = ast.parse(tests.read_text(encoding="utf-8"))
+    cases = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    required = {
+        "test_counts_the_exact_protected_self_status_result",
+        "test_refuses_self_status_from_another_revision",
+        "test_refuses_a_different_self_status_preimage",
+    }
+    if not required <= cases:
+        problems.append("combined intent trace: exercise current self-status credit and both source mismatch controls")
+
+
 def gap_counted_evidence_shares_node_pin() -> None:
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
     errors = node_fixture_problems(workflow)
@@ -4319,6 +4332,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_intent_trace_samples_share_a_provider_session,
                gap_combined_intent_trace_runs_on_protected_main,
                gap_renovate_shadow_requires_exact_receipts,
+               gap_combined_trace_requires_current_self_status,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,

@@ -114,8 +114,9 @@ def native_counts_match(actual: dict, expected: dict) -> bool:
     return actual == expected and all(type(value) is int for value in actual.values())
 
 
-def protected_intent_documents(root: pathlib.Path, commit: str) -> dict[str, str]:
-    tree = git("ls-tree", "-r", "-z", "--full-tree", commit, "--", "intents/", root=root)
+def protected_intent_documents(root: pathlib.Path, commit: str, *, git_root: pathlib.Path | None = None) -> dict[str, str]:
+    checkout = root if git_root is None else git_root
+    tree = git("ls-tree", "-r", "-z", "--full-tree", commit, "--", "intents/", root=checkout)
     tracked = {}
     for entry in tree.decode("utf-8").split("\0"):
         if not entry:
@@ -133,7 +134,7 @@ def protected_intent_documents(root: pathlib.Path, commit: str) -> dict[str, str
     documents = {}
     for name, oid in tracked.items():
         path = actual[name]
-        raw = git("cat-file", "blob", oid, root=root)
+        raw = git("cat-file", "blob", oid, root=checkout)
         if path.resolve() != root.resolve() / name or path.is_symlink() or not path.is_file() or path.read_bytes() != raw:
             raise ValueError(f"{name} differs from the protected checkout")
         fields, _, words = read_intent(path)
