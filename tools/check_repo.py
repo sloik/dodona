@@ -3740,6 +3740,20 @@ def gap_combined_trace_requires_claim_coverage() -> None:
         problems.append("combined intent trace: exercise disjoint claim inputs and exact sampled claim credit")
 
 
+def gap_combined_trace_requires_provider_guide() -> None:
+    site = ROOT / ".github/site"
+    source = ast.parse((site / "intent_trace_status.py").read_text(encoding="utf-8"))
+    collect, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == "collect"]
+    calls = {node.func.id for node in ast.walk(collect)
+             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    if not {"stage_provider_guide", "require_provider_guide"} <= calls:
+        problems.append("combined intent trace: stage and judge the provider guide samples")
+    tests = ast.parse((site / "test_intent_trace_status.py").read_text(encoding="utf-8"))
+    names = {node.name for node in ast.walk(tests) if isinstance(node, ast.FunctionDef)}
+    if "test_requires_the_current_source_and_both_exact_samples" not in names:
+        problems.append("combined intent trace: exercise the exact provider guide receipt and stale source controls")
+
+
 def gap_counted_evidence_shares_node_pin() -> None:
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
     errors = node_fixture_problems(workflow)
@@ -4389,7 +4403,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_native_status_lists_unshown_criteria, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
-              gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable]
+              gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
+              gap_combined_trace_requires_provider_guide]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
