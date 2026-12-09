@@ -21,9 +21,9 @@ const runners = {
 // every step they understand to be out of turn or carrying a value not allowed.
 const NO_STEP = { do: {} };
 
-function runSafely(runner, scenario) {
+function runSafely(runner, scenario, options) {
   try {
-    return runner.runScenario(scenario);
+    return runner.runScenario(scenario, options);
   } catch (error) {
     process.stderr.write(`kernel2: a step threw (${error.message}); stepping through the scenario one step at a time\n`);
     // Take the steps one at a time; a step that throws is dropped and answered
@@ -46,12 +46,12 @@ function runSafely(runner, scenario) {
 }
 
 // Returns { results: [...] }, or throws if the kind is not known.
-function runScenario(scenario) {
+function runScenario(scenario, options) {
   const runner = runners[scenario.kind];
   if (runner === undefined) throw new Error(`unknown scenario kind: ${scenario.kind}`);
   // A scenario the contract calls invalid is refused whole, before any step.
   if (runner.validate) runner.validate(scenario);
-  return { results: runSafely(runner, scenario) };
+  return { results: runSafely(runner, scenario, options) };
 }
 
 module.exports = { runScenario };

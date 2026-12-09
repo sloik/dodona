@@ -633,7 +633,7 @@ function withDefaults(intents) {
   return intents;
 }
 
-function runScenario(scenario) {
+function runScenario(scenario, { finalOnly = false } = {}) {
   const state = {
     self: scenario.self,
     as_of: wholeSecond(scenario.as_of) ? scenario.as_of : null,
@@ -643,12 +643,14 @@ function runScenario(scenario) {
     intents: withDefaults(JSON.parse(JSON.stringify(scenario.intents || {}))),
   };
   const ledger = [];
-  return scenario.steps.map(({ do: step }) => {
+  const results = [];
+  for (const [index, { do: step }] of scenario.steps.entries()) {
     if (step.append && typeof step.append.kind === 'string' && isObject(step.append.body)) ledger.push({ kind: step.append.kind, body: step.append.body });
     else if (step.change && typeof step.change.obligation === 'string' && Object.hasOwn(state.obligations, step.change.obligation) && isObject(step.change.preimage)) state.obligations[step.change.obligation].preimage = step.change.preimage;
     else if (step.set_gate && typeof step.set_gate.intent === 'string' && typeof step.set_gate.criterion === 'string' && vocabulary.GATES.includes(step.set_gate.to) && Object.hasOwn(state.intents, step.set_gate.intent) && Object.hasOwn(state.intents[step.set_gate.intent].criteria, step.set_gate.criterion)) state.intents[step.set_gate.intent].criteria[step.set_gate.criterion].gate = step.set_gate.to;
-    return report(state, ledger);
-  });
+    if (!finalOnly || index === scenario.steps.length - 1) results.push(report(state, ledger));
+  }
+  return results;
 }
 
 module.exports = { baselineOf, pairingTarget, levelFor, report, runScenario, validUnsupportedReason };

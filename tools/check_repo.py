@@ -2164,6 +2164,20 @@ def gap_js_status_exercises_retained_ledger_work() -> None:
         problems.append("keep the JavaScript status ledger work test in the platform unit suite")
 
 
+def gap_js_project_status_renders_only_final_report() -> None:
+    """Keep the final-report work and project-status routing controls in CI."""
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    commands = run_blocks(workflow).splitlines()
+    controls = {
+        "kernel2/test.js": "status final-only mode validates retained evidence only once",
+        "kernel2/test-run.js": "project status requests only the final report for a retained ledger",
+    }
+    for path, name in controls.items():
+        tests = (ROOT / path).read_text(encoding="utf-8")
+        if f"test('{name}'" not in tests or f"node --test {path}" not in commands:
+            problems.append(f"keep the JavaScript final status control in the platform suite: {name}")
+
+
 def gap_site_executor_reports_measured_tool_keys() -> None:
     """Exercise tool reports with the site's fake queue."""
     tests = ROOT / ".github" / "site" / "test_kernel_executor.py"
@@ -4519,6 +4533,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
               gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
+              gap_js_project_status_renders_only_final_report,
               gap_reference_provider_writer_finishes_at_shutdown]
 
 
