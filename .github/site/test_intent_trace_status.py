@@ -93,5 +93,55 @@ class SelfStatusReceipt(unittest.TestCase):
             trace.require_self_status(reference, combined)
 
 
+class ClaimCoverageReceipt(unittest.TestCase):
+    def test_claim_inventory_stages_inputs_under_a_disjoint_binding(self):
+        commit = trace.git("rev-parse", "HEAD").decode().strip()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            binding, = tomllib.loads(trace.stage_claim_coverage(root, commit))["binding"]
+            declared = set(binding["match"])
+            self.assertEqual(binding["provider"], "dodona.node-test")
+            self.assertEqual(binding["capabilities"], trace.CAPABILITIES)
+            manifest = trace.CLAIM_SOURCE
+            self.assertIn(manifest, declared)
+            source = json.loads((root / manifest).read_bytes())
+            self.assertEqual(source["commit"], commit)
+            files = {f"{trace.CLAIM_ROOT}/{path}" for path in source["inputs"]}
+            self.assertEqual(declared, files | {manifest})
+            self.assertIn(f"{trace.CLAIM_ROOT}/spec/assurance/Assurance.tla", declared)
+            self.assertNotIn("spec/assurance/Assurance.tla", declared)
+            for path, digest in source["inputs"].items():
+                committed = trace.git("show", f"{commit}:{path}")
+                staged = (root / trace.CLAIM_ROOT / path).read_bytes()
+                self.assertEqual(staged, committed)
+                self.assertEqual(trace.raw_identity(staged), digest)
+
+    def reports(self):
+        name = trace.CLAIM_CHECK
+        report = {"judged": {
+            "obligations": {name: {"preimage": {"inputs": {"claim-source": "current"}}}},
+            "intents": {"0002": {"criteria": {"1": {"checked_by": [name]}}}},
+        }, "report": {
+            "obligations": {name: {"status": "passed"}},
+            "intents": {"0002": {"criterion_levels": {"1": "sampled"}}},
+        }}
+        return name, report
+
+    def test_counts_only_the_exact_claim_coverage_preimage(self):
+        name, sample = self.reports()
+        _, combined = self.reports()
+        trace.require_claim_coverage(sample, combined)
+        combined["judged"]["obligations"][name]["preimage"]["inputs"]["claim-source"] = "stale"
+        with self.assertRaisesRegex(ValueError, "exact claim-coverage sample"):
+            trace.require_claim_coverage(sample, combined)
+
+    def test_refuses_unearned_claim_coverage_credit(self):
+        name, sample = self.reports()
+        _, combined = self.reports()
+        combined["report"]["obligations"][name]["status"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "exact claim-coverage sample"):
+            trace.require_claim_coverage(sample, combined)
+
+
 if __name__ == "__main__":
     unittest.main()

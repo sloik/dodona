@@ -3719,6 +3719,27 @@ def gap_combined_trace_requires_current_self_status() -> None:
         problems.append("combined intent trace: exercise current self-status credit and both source mismatch controls")
 
 
+def gap_combined_trace_requires_claim_coverage() -> None:
+    import intents
+
+    path = ROOT / "intents/0002-kernel-design-is-checked.md"
+    _, criteria, _ = intents.read(path)
+    criterion = next((item for item in criteria if item["id"] == "1"), {})
+    check = "conformance/project/claim-coverage.test.js*"
+    if set(criterion.get("checks", [])) != {check, f"out/claim-coverage/{check}"}:
+        problems.append("intent 0002 criterion 1 must bind both the standalone and combined claim-coverage checks")
+    tests = ROOT / ".github/site/test_intent_trace_status.py"
+    tree = ast.parse(tests.read_text(encoding="utf-8"))
+    cases = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    required = {
+        "test_claim_inventory_stages_inputs_under_a_disjoint_binding",
+        "test_counts_only_the_exact_claim_coverage_preimage",
+        "test_refuses_unearned_claim_coverage_credit",
+    }
+    if not required <= cases:
+        problems.append("combined intent trace: exercise disjoint claim inputs and exact sampled claim credit")
+
+
 def gap_counted_evidence_shares_node_pin() -> None:
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
     errors = node_fixture_problems(workflow)
@@ -4333,6 +4354,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_intent_trace_runs_on_protected_main,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
+               gap_combined_trace_requires_claim_coverage,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,
