@@ -4747,7 +4747,7 @@ class PlantRecoveryTests(unittest.TestCase):
         extra = self.batch("dodona-plant-batch-Extra1", 2000010050, 2000010051)
         (extra / "neighbor").write_text("keep", encoding="utf-8")
         legacy = self.root / "dodona-rust-plant-batch-legacy12"
-        legacy.mkdir()
+        legacy.mkdir(mode=0o700)
         result = self.recovery.recover(self.root, look=lambda pid, _: "unknown" if pid == 2000010031 else "gone")
         self.assertEqual(result["removed"], [prepared.name], result)
         self.assertEqual(result["kept"], {unknown.name: "live-or-unknown", malformed.name: "invalid-ownership",
