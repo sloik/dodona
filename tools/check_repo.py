@@ -2177,6 +2177,13 @@ def gap_js_project_status_renders_only_final_report() -> None:
         if f"test('{name}'" not in tests or f"node --test {path}" not in commands:
             problems.append(f"keep the JavaScript final status control in the platform suite: {name}")
 
+    defects = json.loads((ROOT / "kernel2/defects.json").read_text(encoding="utf-8"))["defects"]
+    name = "status step 10: the report is the first result, not the last"
+    plants = [defect for defect in defects if defect["name"] == name and defect["file"] == "project-status.js"]
+    if len(plants) != 1 or "steps.slice(0, 1)" not in plants[0]["replace"] or \
+            not plants[0].get("witness", "").startswith("run_status_cases: "):
+        problems.append("keep the first-report defect on the first scenario step with a native status witness")
+
 
 def gap_site_executor_reports_measured_tool_keys() -> None:
     """Exercise tool reports with the site's fake queue."""
