@@ -75,6 +75,17 @@ delivery.
 
 The text status report lists self-graded grants first and says which grants count. The text view escapes control characters in ticket and actor labels. It shows whether the required confirmation and matching acts verify independence.
 
+## Read the protected combined trace
+
+The `intent-trace-evidence` artifact reports the protected model evidence,
+the sampled self-status result for criterion 0001/2, and the sampled trace
+checks for intent 0006 together. The trace reconstructs the sealed inputs
+from the successful Model run for the same revision. Both native kernels
+must agree on the combined report and reproduce the self-status obligation
+with its original preimage. Missing or mismatched inputs stop publication.
+The artifact's `inputs.json` identifies the revision and the three ledgers
+read to derive `status.json`.
+
 ## Find criteria without current evidence
 
 Run `python3 tools/status.py --from-native-report STATUS.json` on a completed native status or run report from either kernel. The compact JSON preserves the project status, policy source, any native policy comparison and doubts. The top-level `criteria_not_shown` lists all effective criteria without supporting evidence as `{"intent": "…", "criterion": "…"}` pairs, ordered by intent and criterion ID. A fully shown project has an empty list. Add `--unshown-only` to emit a JSON object containing just the top-level list. Each intent in the full readout also lists its own criterion IDs. The readout shows the current wording, reported evidence level, check verdicts, sample progress and observation schedule where available.

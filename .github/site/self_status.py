@@ -32,7 +32,8 @@ def identity(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def stage(root: pathlib.Path, commit: str, rust: pathlib.Path, javascript: pathlib.Path) -> None:
+def stage(root: pathlib.Path, commit: str, rust: pathlib.Path, javascript: pathlib.Path,
+          *, git_root: pathlib.Path | None = None) -> None:
     policy = policy_at(commit)
     raw_policy = (root / "policy.toml").read_bytes()
     if identity(raw_policy) != policy["identity"]:
@@ -41,7 +42,7 @@ def stage(root: pathlib.Path, commit: str, rust: pathlib.Path, javascript: pathl
     source = root / "kernel2" / "self-status.test.js"
     validator = protocol_validator("project-status.schema.json")
     reports = {"rust.json": rust.read_bytes(), "javascript.json": javascript.read_bytes()}
-    documents = protected_intent_documents(root, commit)
+    documents = protected_intent_documents(root, commit, git_root=git_root)
     for name, data in reports.items():
         report = host.strict_load(data, limit=None)
         errors = list(validator.iter_errors(report))
@@ -58,7 +59,7 @@ def stage(root: pathlib.Path, commit: str, rust: pathlib.Path, javascript: pathl
         (bundle / name).write_bytes(data)
 
 
-def checked_seal(root: pathlib.Path, commit: str, status: dict) -> dict:
+def checked_seal(root: pathlib.Path, commit: str, status: dict, *, git_root: pathlib.Path | None = None) -> dict:
     policy = policy_at(commit)
     require_policy_report(status, policy_source(policy), canonical.identity(policy["policy"]))
     if status["ledger"]["torn"] is not False:
@@ -68,7 +69,7 @@ def checked_seal(root: pathlib.Path, commit: str, status: dict) -> dict:
         raise ValueError("the seal differs from the protected checkout or policy")
     if identity((root / LEDGER).read_bytes()) != sealed["ledger"]:
         raise ValueError("the model ledger changed after it was sealed")
-    documents = protected_intent_documents(root, commit)
+    documents = protected_intent_documents(root, commit, git_root=git_root)
     if sealed["intents"] != sorted(documents):
         raise ValueError("the seal differs from the protected intent inventory")
     require_intent_report(status, documents)
@@ -90,8 +91,9 @@ def require_ready(root: pathlib.Path, commit: str, status: dict) -> None:
     if current.keys() != obligations.keys() or {name: current[name] for name in models} != prior:
         raise ValueError("the local run would use different model keys")
 
-def require_counted(root: pathlib.Path, commit: str, run: dict, status: dict) -> None:
-    sealed = checked_seal(root, commit, status)
+def require_counted(root: pathlib.Path, commit: str, run: dict, status: dict,
+                    *, git_root: pathlib.Path | None = None) -> None:
+    sealed = checked_seal(root, commit, status, git_root=git_root)
     if {key: value for key, value in run.items() if key != "counts"} != status:
         raise ValueError("the independent status disagrees with the self-status run")
     validator = protocol_validator("project-status.schema.json")
