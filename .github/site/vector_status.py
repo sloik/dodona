@@ -22,6 +22,8 @@ from vector_receipts import SUITES, vector_source
 CHECK = "conformance/project/platform-vectors.test.js"
 CATALOGUES = "conformance/project/vector-catalogues.test.js"
 INVENTORY = "conformance/project/vector-inventory.js"
+SOURCE = "evidence/source.json"
+GATES = {"hard": 2, "soft": 0, "deferred": 1, "deferred_open": 1}
 OBLIGATIONS = {
     "1": CATALOGUES + "::the canonical encoding and path suites have vectors",
     "2": CHECK + "::both kernels match the committed vectors on Linux and macOS",
@@ -29,7 +31,7 @@ OBLIGATIONS = {
 VECTOR_FILES = tuple(f"conformance/vectors/{suite[0]}" for suite in SUITES.values())
 PLATFORMS = ("linux", "macos")
 PRODUCERS = ("rust", "javascript")
-EVIDENCE_PATHS = (CHECK, CATALOGUES, INVENTORY, *VECTOR_FILES, "evidence/source.json",
+EVIDENCE_PATHS = (CHECK, CATALOGUES, INVENTORY, *VECTOR_FILES, SOURCE,
                   "evidence/vectors/*/*.log", f"evidence/vectors/*/{BUILD_RECORD}")
 PROJECT = f"""[project]
 name = "dodona-vector-evidence"
@@ -69,7 +71,7 @@ def stage_inputs(commit: str, artifacts: Path, root: Path) -> None:
         "rust_tree": source_tree(commit, "kernel"),
         "javascript_tree": source_tree(commit, "kernel2"),
     }
-    write(root / "evidence/source.json", json.dumps(source).encode())
+    write(root / SOURCE, json.dumps(source).encode())
     for relative in (CHECK, CATALOGUES, INVENTORY):
         write(root / relative, checkout_file(commit, relative))
 
@@ -94,7 +96,7 @@ def collect(artifacts: Path, kernel: Path, output: Path) -> dict:
         status = stage_project(commit, artifacts, root)
         result = record_sampled_project(
             root, status, kernel, output, "0004", OBLIGATIONS,
-            gates={"hard": 2, "soft": 0, "deferred": 1, "deferred_open": 1},
+            gates=GATES,
         )
     return {"commit": commit, "intent": "0004", "criteria": list(OBLIGATIONS), "score": result["score"], "level": "sampled"}
 

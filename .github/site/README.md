@@ -14,7 +14,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. |
 | [model_results.py](model_results.py) | Checks the protected policy identity, the complete intent and model inventories, and the raw outcome of every newly run case |
 | [self_status.py](self_status.py) | Seals the protected model ledger and checks that the derived self-status result counts for its linked criterion |
-| [intent_trace_status.py](intent_trace_status.py) | Reconstructs the protected self-status inputs and joins the model, self-status, trace sample, claim-coverage and provider-guide ledgers |
+| [intent_trace_status.py](intent_trace_status.py) | Reconstructs the protected self-status inputs and joins the model, self-status, trace sample, claim-coverage, provider-guide and platform-vector ledgers |
 | [test_kernel_executor.py](test_kernel_executor.py) | Exercises the batch executor against a fake queue. The fixture hashes the exact input bytes it writes on each platform |
 | [local-executor.json](local-executor.json) | The Node program and version floor for this site's test executor |
 | [local_executor.py](local_executor.py) | Stages the bound inputs and reports the exact Node runtime result |
@@ -112,6 +112,13 @@ and macOS matrix and downloads those two exact archives. Its protected push
 artifact is `counted-platform-vector-evidence`. Its pull request artifact is
 `platform-vector-evidence-preview`. A separate Windows observation follows
 delivery.
+
+The protected combined trace also downloads the two Linux and macOS archives
+from its own Repository run. It stages the inputs under `out/platform-vectors/`
+and records the two hard criteria in a separate sample ledger. Both status
+readers must retain the current source identity and the exact obligation
+preimages. The combined artifact retains the native run and status, ledger,
+source manifest, provider transcript and captures under `platform-vectors/`.
 
 The [provider guide evidence job](guide_status.py) stages the committed guide,
 schemas and reference documents. It validates every worked wire message with

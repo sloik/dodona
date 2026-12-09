@@ -3800,6 +3800,30 @@ def gap_combined_trace_requires_provider_guide() -> None:
             problems.append(f"intent 0003 criterion {row['id']} needs both provider guide selectors")
 
 
+def gap_combined_trace_requires_platform_vectors() -> None:
+    import intents
+
+    path = ROOT / "intents/0004-same-answers-on-every-platform.md"
+    _, criteria, _ = intents.read(path)
+    checks = {"1": "conformance/project/vector-catalogues.test.js*",
+              "2": "conformance/project/platform-vectors.test.js*"}
+    criteria = {item["id"]: item for item in criteria}
+    if any(set(criteria.get(key, {}).get("checks", [])) != {name, f"out/platform-vectors/{name}"}
+           for key, name in checks.items()):
+        problems.append("intent 0004 must bind both standalone and combined platform vector checks")
+    tests = ROOT / ".github/site/test_intent_trace_status.py"
+    tree = ast.parse(tests.read_text(encoding="utf-8"))
+    cases = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    required = {
+        "test_platform_vectors_stage_under_a_disjoint_binding",
+        "test_counts_only_current_exact_platform_vector_samples",
+        "test_refuses_platform_vector_samples_from_another_revision",
+        "test_refuses_unearned_platform_vector_credit",
+    }
+    if not required <= cases:
+        problems.append("combined intent trace: exercise isolated, current platform vector evidence")
+
+
 def gap_counted_evidence_shares_node_pin() -> None:
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
     errors = node_fixture_problems(workflow)
@@ -4458,6 +4482,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
                gap_combined_trace_requires_claim_coverage,
+               gap_combined_trace_requires_platform_vectors,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,

@@ -77,6 +77,11 @@ The text status report lists self-graded grants first and says which grants coun
 
 ## Read the protected combined trace
 
+The combined trace counts both hard platform-vector criteria of intent 0004.
+Its separate ledger records checks against the Linux and macOS receipts from
+the same protected run. The two native readers must count both from the same
+obligation preimages. The Windows observation remains open.
+
 The combined trace includes a fresh claim-coverage sample for intent 0002 criterion 1. Its source manifest identifies the staged copies of the claim inventory, named scenarios and model inputs. Both readers must count the result from the same preimage.
 
 The `intent-trace-evidence` artifact reports the protected model evidence,
@@ -85,7 +90,7 @@ checks for intent 0006 together. The trace reconstructs the sealed inputs
 from the successful Model run for the same revision. Both native kernels
 must agree on the combined report and reproduce the self-status obligation
 with its original preimage. Missing or mismatched inputs stop publication.
-The artifact's `inputs.json` identifies the revision and the three ledgers
+The artifact's `inputs.json` identifies the revision and the ledgers
 read to derive `status.json`.
 
 ## Find criteria without current evidence

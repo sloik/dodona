@@ -129,6 +129,55 @@ class ProviderGuideReceipt(unittest.TestCase):
             trace.require_provider_guide(report, report, source, validation, commit)
 
 
+class PlatformVectorReceipt(unittest.TestCase):
+    def reports(self, source):
+        from vector_status import OBLIGATIONS
+
+        checks = {criterion: f"out/platform-vectors/{name}" for criterion, name in OBLIGATIONS.items()}
+        obligations = {name: {"preimage": {"inputs": {"targets": [trace.raw_identity(source)]}}}
+                       for name in checks.values()}
+        report = {"judged": {"obligations": obligations, "intents": {"0004": {"criteria": {
+            criterion: {"checked_by": [name]} for criterion, name in checks.items()}}}},
+            "report": {"obligations": {name: {"status": "passed"} for name in checks.values()},
+                       "intents": {"0004": {"score": {"met": 2, "of": 3},
+                                            "gates": {"hard": 2, "soft": 0, "deferred": 1, "deferred_open": 1},
+                                            "criterion_levels": {"1": "sampled", "2": "sampled", "3": "none"}}}}}
+        return checks, report
+
+    def test_platform_vectors_stage_under_a_disjoint_binding(self):
+        from vector_status import EVIDENCE_PATHS, stage_inputs
+
+        root = Path("combined-project")
+        artifacts = root / "artifacts"
+        with patch("vector_status.stage_inputs", spec=stage_inputs) as stage:
+            binding, = tomllib.loads(trace.stage_platform_vectors(root, "current", artifacts))["binding"]
+        stage.assert_called_once_with("current", artifacts, root / "out/platform-vectors")
+        self.assertEqual(binding["match"], [f"out/platform-vectors/{path}" for path in EVIDENCE_PATHS])
+
+    def test_counts_only_current_exact_platform_vector_samples(self):
+        source = b'{"commit":"current"}'
+        checks, reference = self.reports(source)
+        _, combined = self.reports(source)
+        trace.require_platform_vectors(reference, combined, source, "current")
+        combined["judged"]["obligations"][checks["2"]]["preimage"]["inputs"]["new-closure"] = "stale"
+        with self.assertRaisesRegex(ValueError, "exact platform vector samples"):
+            trace.require_platform_vectors(reference, combined, source, "current")
+
+    def test_refuses_platform_vector_samples_from_another_revision(self):
+        source = b'{"commit":"stale"}'
+        _, report = self.reports(source)
+        with self.assertRaisesRegex(ValueError, "platform vector manifest belongs to a different revision"):
+            trace.require_platform_vectors(report, report, source, "current")
+
+    def test_refuses_unearned_platform_vector_credit(self):
+        source = b'{"commit":"current"}'
+        checks, reference = self.reports(source)
+        _, combined = self.reports(source)
+        combined["report"]["obligations"][checks["2"]]["status"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "exact platform vector samples"):
+            trace.require_platform_vectors(reference, combined, source, "current")
+
+
 class ClaimCoverageReceipt(unittest.TestCase):
     def test_claim_inventory_stages_inputs_under_a_disjoint_binding(self):
         commit = trace.git("rev-parse", "HEAD").decode().strip()
