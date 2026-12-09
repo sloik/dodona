@@ -4161,6 +4161,49 @@ def gap_provider_cases_match_the_provider() -> None:
         problems.append("conformance/provider/cases.json: a mode is listed twice")
 
 
+def gap_reference_provider_writer_finishes_at_shutdown() -> None:
+    """A provider deadline must not leave the reference host's input writer behind."""
+    import threading
+
+    import host
+
+    released = threading.Event()
+    attempted = threading.Event()
+    writing = []
+    closed_after_writer = []
+
+    def blocked_write(_data):
+        writing.append(threading.current_thread())
+        attempted.set()
+        if not released.wait(3):
+            raise RuntimeError("the simulated provider was not stopped")
+        raise BrokenPipeError()
+
+    stdin = mock.Mock()
+    stdin.write.side_effect = blocked_write
+    stdin.close.side_effect = lambda: closed_after_writer.append(
+        bool(writing) and all(not writer.is_alive() for writer in writing))
+    session = host.Session.__new__(host.Session)
+    session.tree = types.SimpleNamespace(proc=types.SimpleNamespace(stdin=stdin), end=released.set)
+    session.transcript, session.deadline_s = [], 0.02
+    session.writer = None
+    try:
+        try:
+            session.send({"type": "check"})
+        except host.Refused as error:
+            if str(error) != "deadline" or not attempted.wait(1):
+                problems.append("a blocked provider writer must yield the original deadline refusal")
+        else:
+            problems.append("a blocked provider writer unexpectedly completed")
+        session.close()
+        if len(writing) != 1 or closed_after_writer != [True]:
+            problems.append("reference provider shutdown must join the blocked writer before closing its input")
+    finally:
+        released.set()
+        for writer in writing:
+            writer.join(1)
+
+
 def gap_executor_fixture_keeps_accepted_submissions() -> None:
     """A fresh fixture process must recover accepted, lost and finished handles."""
     probe = ROOT / "conformance/project/probe_executor_resume.py"
@@ -4389,7 +4432,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_native_status_lists_unshown_criteria, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
-              gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable]
+              gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
+              gap_reference_provider_writer_finishes_at_shutdown]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
