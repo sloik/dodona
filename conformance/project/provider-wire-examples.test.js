@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const { resolve } = require('node:path');
 const test = require('node:test');
 
 const guide = 'docs/writing-a-provider.md';
@@ -29,8 +30,9 @@ function checkValidation(read, schemas) {
 }
 
 test('all provider message forms have schema-valid examples', () => {
-  const read = path => fs.readFileSync(path);
-  const paths = fs.readdirSync('protocol').filter(name => name.endsWith('.schema.json'));
+  const root = resolve(__dirname, '../..');
+  const read = path => fs.readFileSync(resolve(root, path));
+  const paths = fs.readdirSync(resolve(root, 'protocol')).filter(name => name.endsWith('.schema.json'));
   const schemas = paths.map(name => `protocol/${name}`);
   checkValidation(read, schemas);
   const changedGuide = path => path === guide ? Buffer.concat([read(path), Buffer.from('\n')]) : read(path);

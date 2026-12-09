@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { resolve } = require('node:path');
 const test = require('node:test');
 
 const guidePath = 'docs/writing-a-provider.md';
@@ -56,7 +57,8 @@ function checkReferences(guide, read) {
 }
 
 test('configuration, lock and policy each have a reference', () => {
-  const read = path => fs.readFileSync(path, 'utf8');
+  const root = resolve(__dirname, '../..');
+  const read = path => fs.readFileSync(resolve(root, path), 'utf8');
   const guide = read(guidePath);
   checkReferences(guide, read);
   for (const { name, link } of references) {

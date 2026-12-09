@@ -19,6 +19,7 @@ import tempfile
 import tomllib
 
 import claim_coverage_status
+import guide_status
 import intent_schema_status
 import self_grant_status
 import self_status
@@ -41,6 +42,13 @@ CLAIM_LEDGER = "out/claim-coverage.ledger"
 CLAIM_TRANSCRIPT = "out/claim-coverage-trace.json"
 CLAIM_SOURCE = f"{CLAIM_ROOT}/{claim_coverage_status.SOURCE}"
 CLAIM_CHECK = f"{CLAIM_ROOT}/{claim_coverage_status.OBLIGATIONS['1']}"
+GUIDE_PROJECT = "trace-provider-guide.toml"
+GUIDE_ROOT = "out/provider-guide"
+GUIDE_LEDGER = "out/provider-guide.ledger"
+GUIDE_TRANSCRIPT = "out/provider-guide-trace.json"
+GUIDE_SOURCE = f"{GUIDE_ROOT}/{guide_status.SOURCE}"
+GUIDE_VALIDATION = f"{GUIDE_ROOT}/{guide_status.VALIDATION}"
+GUIDE_CHECKS = {criterion: f"{GUIDE_ROOT}/{name}" for criterion, name in guide_status.OBLIGATIONS.items()}
 EXECUTOR_CODE = (".github/site/local_executor.py", ".github/site/local-executor.json")
 CAPABILITIES = ["obligation.enumerate", "obligation.check"]
 
@@ -94,6 +102,36 @@ def stage_claim_coverage(root: Path, commit: str) -> str:
     matches = [f"{CLAIM_ROOT}/{path}" for path in sorted(paths)]
     return ('\n[[binding]]\nname = "claim-coverage"\nprovider = "dodona.node-test"\n'
             f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
+
+
+def stage_provider_guide(root: Path, commit: str) -> str:
+    guide_status.stage_inputs(commit, root / GUIDE_ROOT)
+    seal_executor(root, commit, GUIDE_SOURCE, GUIDE_VALIDATION)
+    matches = [f"{GUIDE_ROOT}/{path}" for path in guide_status.INPUTS]
+    return ('\n[[binding]]\nname = "provider-guide"\nprovider = "dodona.node-test"\n'
+            f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
+
+
+def require_provider_guide(reference: dict, status: dict, source: bytes, validation: bytes, commit: str) -> None:
+    if json.loads(source)["commit"] != commit:
+        raise ValueError("the provider guide manifest belongs to a different revision")
+    source_id = raw_identity(source)
+    if json.loads(validation)["source"] != source_id:
+        raise ValueError("the provider guide validation belongs to a different manifest")
+    targets = {source_id, raw_identity(validation)}
+    intent = status["report"]["intents"]["0003"]
+    judged = status["judged"]["intents"]["0003"]["criteria"]
+    if (intent["score"] != {"met": 2, "of": 3}
+            or intent["criterion_levels"] != {"1": "sampled", "2": "sampled", "3": "none"}):
+        raise ValueError("the combined trace did not count the provider guide's two hard criteria")
+    for criterion, name in GUIDE_CHECKS.items():
+        expected = reference["judged"]["obligations"].get(name, {})
+        actual = status["judged"]["obligations"].get(name, {})
+        if (not expected or actual.get("preimage") != expected.get("preimage")
+                or not targets.issubset(actual["preimage"]["inputs"]["targets"])
+                or status["report"]["obligations"].get(name, {}).get("status") != "passed"
+                or judged[criterion]["checked_by"] != [name]):
+            raise ValueError("the combined trace did not reuse the exact provider guide samples")
 
 
 def require_claim_coverage(reference: dict, status: dict) -> None:
@@ -182,6 +220,7 @@ def collect(artifacts: Path, model: Path, kernel: Path, output: Path) -> dict:
         configuration = (root / "dodona.toml").read_bytes()
         bindings, local_site = stage_samples(root, commit, artifacts, kernel)
         claim_binding = stage_claim_coverage(root, commit)
+        guide_binding = stage_provider_guide(root, commit)
         intents = '''
 [[binding]]
 name = "intents"
@@ -193,19 +232,24 @@ match = ["intents/[0-9]*.md"]
                                       + bindings + intents).encode())
         write(root / CLAIM_PROJECT, ('[project]\nname = "dodona-trace-claim-coverage"\nconfig = "0.2"\n'
                                      + claim_binding + intents).encode())
-        write(root / "dodona.toml", configuration + (bindings + claim_binding).encode())
+        write(root / GUIDE_PROJECT, ('[project]\nname = "dodona-trace-provider-guide"\nconfig = "0.2"\n'
+                                     + guide_binding + intents).encode())
+        write(root / "dodona.toml", configuration + (bindings + claim_binding + guide_binding).encode())
         write(root / LEDGER, ledger)
         self_report, self_ledger = stage_protected_self_status(root, model, commit)
         require_model_rows(reference, self_report, extra={self_status.OBLIGATION})
 
         status = request(policy, run=False, self_status=True)
         status.update(root=str(root))
-        combined_checks = set(CHECKS.values()) | {self_status.OBLIGATION, CLAIM_CHECK}
+        new_samples = {*CHECKS.values(), CLAIM_CHECK, *GUIDE_CHECKS.values()}
+        combined_checks = new_samples | {self_status.OBLIGATION}
         before = answer([str(kernel.resolve()), "status"], status)
+        if "refused" in before:
+            raise ValueError(f"the combined trace inputs were refused: {before['refused']}: {before.get('detail', '')}")
         require_model_rows(reference, before, extra=combined_checks)
         require_self_status(self_report, before)
         require_trace_model_criterion(root, before)
-        if any(before["report"]["obligations"][name]["status"] != "unknown" for name in (*CHECKS.values(), CLAIM_CHECK)):
+        if any(before["report"]["obligations"][name]["status"] != "unknown" for name in new_samples):
             raise ValueError("the protected ledgers already claim one of the fresh sample outcomes")
 
         local = copy.deepcopy(status)
@@ -221,7 +265,14 @@ match = ["intents/[0-9]*.md"]
         record_sampled_project(root, local, kernel, claim_receipt, "0002", {"1": CLAIM_CHECK},
                                manifest=CLAIM_SOURCE, ledger=CLAIM_LEDGER, transcript=CLAIM_TRANSCRIPT)
 
-        status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER])
+        local.update(project=GUIDE_PROJECT, ledgers=[GUIDE_LEDGER])
+        guide_receipt = receipt / "provider-guide"
+        record_sampled_project(root, local, kernel, guide_receipt, "0003", GUIDE_CHECKS,
+                               gates=guide_status.GATES, manifest=GUIDE_SOURCE,
+                               ledger=GUIDE_LEDGER, transcript=GUIDE_TRANSCRIPT)
+        write(guide_receipt / "guide-validation.json", (root / GUIDE_VALIDATION).read_bytes())
+
+        status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER])
         first = answer([str(kernel.resolve()), "status"], status)
         second = answer(["node", str(ROOT / "kernel2/dodona-kernel2.js"), "status"], status)
         if canonical.encode(first) != canonical.encode(second):
@@ -231,6 +282,9 @@ match = ["intents/[0-9]*.md"]
         require_self_status(self_report, first)
         claim = host.strict_load((claim_receipt / "status.json").read_bytes(), limit=None)
         require_claim_coverage(claim, first)
+        guide = host.strict_load((guide_receipt / "status.json").read_bytes(), limit=None)
+        require_provider_guide(guide, first, (guide_receipt / "source.json").read_bytes(),
+                               (guide_receipt / "guide-validation.json").read_bytes(), commit)
         result = require_counted(root, first)
         samples = host.strict_load((receipt / "samples/status.json").read_bytes(), limit=None)
         for name in CHECKS.values():
@@ -243,7 +297,8 @@ match = ["intents/[0-9]*.md"]
         for manifest in (intent_schema_status.SOURCE, self_grant_status.SOURCE):
             write(receipt / Path(manifest).name, (root / manifest).read_bytes())
         write(receipt / "status.json", (canonical.encode(first) + "\n").encode())
-        ledgers = {path: artifact_bytes(root / path) for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER)}
+        ledgers = {path: artifact_bytes(root / path)
+                   for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER)}
         inputs = {path: raw_identity(data) for path, data in ledgers.items()}
         write(receipt / "inputs.json", (canonical.encode({"commit": commit, "ledgers": inputs}) + "\n").encode())
         receipt.rename(output)

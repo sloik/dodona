@@ -29,8 +29,11 @@ OBLIGATIONS = {
     "2": REFERENCES + "::configuration, lock and policy each have a reference",
 }
 VALIDATOR = "4.26.0"
+SOURCE = "evidence/source.json"
+VALIDATION = "evidence/guide-validation.json"
+GATES = {"hard": 2, "soft": 0, "deferred": 1, "deferred_open": 1}
 INPUTS = (EXAMPLES, REFERENCES, GUIDE, "docs/configuration.md", "protocol/*.schema.json",
-          "evidence/source.json", "evidence/guide-validation.json")
+          SOURCE, VALIDATION)
 PROJECT = f"""[project]
 name = "dodona-provider-guide"
 config = "0.2"
@@ -49,13 +52,13 @@ match = ["intents/[0-9]*.md"]
 """
 
 
-def stage_project(commit: str, root: Path) -> dict:
+def stage_inputs(commit: str, root: Path) -> None:
     if version("jsonschema") != VALIDATOR:
         raise ValueError(f"the guide check requires jsonschema=={VALIDATOR}")
     for path in (".github/site/guide_status.py", "tools/check_examples.py"):
         if Path(path).read_bytes() != checkout_file(commit, path):
             raise ValueError(f"{path} differs from the checkout")
-    indexed = git("ls-tree", "-r", "--name-only", "-z", commit, "--", "intents", "protocol")
+    indexed = git("ls-tree", "-r", "--name-only", "-z", commit, "--", "protocol")
     schema_paths = [path.decode() for path in indexed.split(b"\0") if re.fullmatch(rb"protocol/[^/]+\.schema\.json", path)]
     inputs = {path: checkout_file(commit, path) for path in (GUIDE, *schema_paths)}
     for path, raw in inputs.items():
@@ -72,11 +75,18 @@ def stage_project(commit: str, root: Path) -> dict:
     source = json.dumps({"commit": commit, "validator": f"jsonschema=={VALIDATOR}",
                          "inputs": {path: identity(raw) for path, raw in inputs.items()}}, sort_keys=True).encode()
     validation = {"source": identity(source), "examples": examples, "schemas": len(schemas), "problems": 0}
-    write(root / "evidence/source.json", source)
-    write(root / "evidence/guide-validation.json", json.dumps(validation).encode())
+    write(root / SOURCE, source)
+    write(root / VALIDATION, json.dumps(validation).encode())
+    for path in (EXAMPLES, REFERENCES, "docs/configuration.md"):
+        write(root / path, checkout_file(commit, path))
+
+
+def stage_project(commit: str, root: Path) -> dict:
+    stage_inputs(commit, root)
     write(root / "dodona.toml", PROJECT.encode())
+    indexed = git("ls-tree", "-r", "--name-only", "-z", commit, "--", "intents")
     intents = [path.decode() for path in indexed.split(b"\0") if re.fullmatch(rb"intents/[0-9][^/]*\.md", path)]
-    for path in (EXAMPLES, REFERENCES, "docs/configuration.md", NODE, *INTENT_CODE, *intents):
+    for path in (NODE, *INTENT_CODE, *intents):
         write(root / path, checkout_file(commit, path))
     return native_status_request(commit, root, "dodona-provider-guide")
 
@@ -89,8 +99,8 @@ def collect(kernel: Path, output: Path) -> dict:
         root = Path(work).resolve()
         status = stage_project(commit, root)
         result = record_sampled_project(root, status, kernel, output, "0003", OBLIGATIONS,
-                                        gates={"hard": 2, "soft": 0, "deferred": 1, "deferred_open": 1})
-        write(output / "guide-validation.json", (root / "evidence/guide-validation.json").read_bytes())
+                                        gates=GATES)
+        write(output / "guide-validation.json", (root / VALIDATION).read_bytes())
     return {"commit": commit, "intent": "0003", "criteria": list(OBLIGATIONS), "score": result["score"], "level": "sampled"}
 
 

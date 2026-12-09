@@ -3740,6 +3740,28 @@ def gap_combined_trace_requires_claim_coverage() -> None:
         problems.append("combined intent trace: exercise disjoint claim inputs and exact sampled claim credit")
 
 
+def gap_combined_trace_requires_provider_guide() -> None:
+    import intents
+
+    site = ROOT / ".github/site"
+    source = ast.parse((site / "intent_trace_status.py").read_text(encoding="utf-8"))
+    collect, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == "collect"]
+    calls = {node.func.id for node in ast.walk(collect)
+             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    if not {"stage_provider_guide", "require_provider_guide"} <= calls:
+        problems.append("combined intent trace: stage and judge the provider guide samples")
+    tests = ast.parse((site / "test_intent_trace_status.py").read_text(encoding="utf-8"))
+    names = {node.name for node in ast.walk(tests) if isinstance(node, ast.FunctionDef)}
+    required = {"test_guide_stages_under_a_disjoint_binding", "test_requires_the_current_source_and_both_exact_samples"}
+    if not required <= names:
+        problems.append("combined intent trace: exercise the exact provider guide receipt and stale source controls")
+    _, criteria, _ = intents.read(ROOT / "intents/0003-a-provider-can-be-written-from-the-documents.md")
+    for row, name in zip(criteria[:2], ("provider-wire-examples.test.js", "provider-references.test.js"), strict=True):
+        selector = f"conformance/project/{name}*"
+        if set(row.get("checks", [])) != {selector, f"out/provider-guide/{selector}"}:
+            problems.append(f"intent 0003 criterion {row['id']} needs both provider guide selectors")
+
+
 def gap_counted_evidence_shares_node_pin() -> None:
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
     errors = node_fixture_problems(workflow)
@@ -4428,6 +4450,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
               gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_stage0_status_binds_policy_evidence, gap_status_reports_missing_evidence_honestly,
               gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
+              gap_combined_trace_requires_provider_guide,
               gap_native_amendment_doubt_is_exercised,
               gap_native_status_lists_unshown_criteria, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,

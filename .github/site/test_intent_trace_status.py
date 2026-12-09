@@ -93,6 +93,42 @@ class SelfStatusReceipt(unittest.TestCase):
             trace.require_self_status(reference, combined)
 
 
+class ProviderGuideReceipt(unittest.TestCase):
+    def test_guide_stages_under_a_disjoint_binding(self):
+        commit = "1" * 40
+        root = Path("combined-project")
+        with patch.object(trace.guide_status, "stage_inputs") as stage, patch.object(trace, "seal_executor") as seal:
+            binding, = tomllib.loads(trace.stage_provider_guide(root, commit))["binding"]
+        stage.assert_called_once_with(commit, root / trace.GUIDE_ROOT)
+        seal.assert_called_once_with(root, commit, trace.GUIDE_SOURCE, trace.GUIDE_VALIDATION)
+        self.assertEqual(binding["match"], [f"{trace.GUIDE_ROOT}/{path}" for path in trace.guide_status.INPUTS])
+
+    def test_requires_the_current_source_and_both_exact_samples(self):
+        examples = trace.GUIDE_CHECKS["1"]
+        references = trace.GUIDE_CHECKS["2"]
+        expected = {"1": examples, "2": references}
+        commit = "1" * 40
+        source = json.dumps({"commit": commit}).encode()
+        validation = json.dumps({"source": trace.raw_identity(source)}).encode()
+        targets = [trace.raw_identity(data) for data in (source, validation)]
+        obligations = {name: {"preimage": {"inputs": {"targets": targets}}} for name in expected.values()}
+        report = {"judged": {"obligations": obligations, "intents": {"0003": {"criteria": {
+            criterion: {"checked_by": [name]} for criterion, name in expected.items()}}}},
+            "report": {"obligations": {name: {"status": "passed"} for name in expected.values()},
+                       "intents": {"0003": {"score": {"met": 2, "of": 3},
+                                            "criterion_levels": {"1": "sampled", "2": "sampled", "3": "none"}}}}}
+        trace.require_provider_guide(report, report, source, validation, commit)
+        with self.assertRaisesRegex(ValueError, "different revision"):
+            trace.require_provider_guide(report, report, source, validation, "2" * 40)
+        with self.assertRaisesRegex(ValueError, "different manifest"):
+            trace.require_provider_guide(report, report, source, b'{"source":"stale"}', commit)
+        with self.assertRaisesRegex(ValueError, "exact provider guide samples"):
+            trace.require_provider_guide(report, report, source, validation + b"\n", commit)
+        report["report"]["obligations"][references]["status"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "exact provider guide samples"):
+            trace.require_provider_guide(report, report, source, validation, commit)
+
+
 class ClaimCoverageReceipt(unittest.TestCase):
     def test_claim_inventory_stages_inputs_under_a_disjoint_binding(self):
         commit = trace.git("rev-parse", "HEAD").decode().strip()
