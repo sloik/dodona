@@ -14,7 +14,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. |
 | [model_results.py](model_results.py) | Checks the protected policy identity, the complete intent and model inventories, and the raw outcome of every newly run case |
 | [self_status.py](self_status.py) | Seals the protected model ledger and checks that the derived self-status result counts for its linked criterion |
-| [intent_trace_status.py](intent_trace_status.py) | Reconstructs the protected self-status inputs and joins the model, self-status, trace sample and claim-coverage ledgers |
+| [intent_trace_status.py](intent_trace_status.py) | Reconstructs the protected self-status inputs and joins the model, self-status, trace sample, claim-coverage and provider-guide ledgers |
 | [test_kernel_executor.py](test_kernel_executor.py) | Exercises the batch executor against a fake queue. The fixture hashes the exact input bytes it writes on each platform |
 | [local-executor.json](local-executor.json) | The Node program and version floor for this site's test executor |
 | [local_executor.py](local_executor.py) | Stages the bound inputs and reports the exact Node runtime result |
@@ -121,6 +121,12 @@ commands read the result. The pull request preview keeps
 `provider-guide-evidence-preview`. The protected push keeps
 `counted-provider-guide-evidence`. A separate authoring exercise follows
 protected delivery.
+
+The protected combined trace runs the same guide validator on its own
+checkout and records the two hard criteria in a separate sample ledger.
+Both combined status readers must count the exact guide manifest and
+validation bytes at sampled assurance. The trace archives those inputs,
+the native run and status, the provider captures, and the ledger identity.
 
 The conformance evidence job also keeps the [self-grant status sample](self_grant_status.py) for intent 0006 criterion 2. It reruns the selected sound status cases in both native kernels and reconciles the required named witnesses from the same checkout's Rust and JavaScript mutation archives. The `self-grant-evidence` artifact contains the input manifest, sound case observations, provider capture, native run and status, ledger, and transcript. This artifact and the Linux schema sample describe their own ledgers and scores. The staged evidence directory holds `self-grant-source.json` and `intent-schema-source.json` as separate manifests. Each archive still carries its own manifest as `source.json`.
 
