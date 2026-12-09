@@ -26,7 +26,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [check_node_runtime.py](check_node_runtime.py) | Checks the installed Node executable against the exact shared fixture version |
 | [vector_kernel.py](vector_kernel.py) | Builds the Rust seed from the checked-out source in a fresh Cargo target and records its executable digest and source tree |
 | [vector_receipts.py](vector_receipts.py) | Runs a canonical or path judge and records its completed result with the checkout, measured platform, committed judge, kernel identity and exact vector file |
-| [vector_status.py](vector_status.py) | Stages Linux and macOS vector receipts and counts the two hard criteria of intent 0004 with both native status readers |
+| [vector_status.py](vector_status.py) | Stages Linux and macOS vector inputs independently of the project configuration and counts the two hard criteria of intent 0004 in the standalone report |
 | [test_renovate_preview.py](test_renovate_preview.py) | Exercises focused selection and refusal of ambiguous, mixed and unsupported inputs using committed Git fixtures |
 
 The Renovate preview is a local assessment for [decision 0044](../../decisions/0044-renovate-pins-qualify-by-what-changed.md). It uses the pinned YAML reader. The caller supplies exact GitHub PR metadata, an `actions/setup-node` publisher tag mapped to its commit, and a qualification receipt containing the exact `base` SHA and `push_evidence_complete` result. The preview returns the exact supported runner labels and check selection. It has no connection to required workflow results or merge permission.

@@ -371,6 +371,11 @@ build controls also reject a substituted Rust executable and a judge in a
 dirty checkout before execution. The workflow control requires the fresh
 recorded build on all three platforms. The native
 count includes the two hard criteria. A fresh Windows observation follows delivery.
+Both vector judges also run from the parent of an isolated staging directory.
+This catches lookups that use the runner's working directory in place of the
+staged vector files and receipts.
+The staging control also checks that sharing these inputs preserves the
+combined project configuration and the original receipt bytes.
 
 `gap_every_provider_message_has_an_example` compares the worked examples in
 the provider guide with the wire schema's envelopes, capability dispatch and

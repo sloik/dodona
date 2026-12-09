@@ -49,7 +49,7 @@ match = ["intents/[0-9]*.md"]
 """
 
 
-def stage_project(commit: str, artifacts: Path, root: Path) -> dict:
+def stage_inputs(commit: str, artifacts: Path, root: Path) -> None:
     for suite, (filename, judge, _) in SUITES.items():
         raw = vector_source(commit, suite)
         if not judge.read_vectors():
@@ -70,11 +70,17 @@ def stage_project(commit: str, artifacts: Path, root: Path) -> dict:
         "javascript_tree": source_tree(commit, "kernel2"),
     }
     write(root / "evidence/source.json", json.dumps(source).encode())
+    for relative in (CHECK, CATALOGUES, INVENTORY):
+        write(root / relative, checkout_file(commit, relative))
+
+
+def stage_project(commit: str, artifacts: Path, root: Path) -> dict:
+    stage_inputs(commit, artifacts, root)
     write(root / "dodona.toml", PROJECT.encode())
     indexed = git("ls-tree", "-r", "--name-only", "-z", commit, "--", "intents")
     intents = [path.decode("utf-8") for path in indexed.split(b"\0")
                if re.fullmatch(rb"intents/[0-9][^/]*\.md", path)]
-    for relative in (CHECK, CATALOGUES, INVENTORY, NODE, *INTENT_CODE, *intents):
+    for relative in (NODE, *INTENT_CODE, *intents):
         write(root / relative, checkout_file(commit, relative))
     return native_status_request(commit, root, "dodona-vector-evidence")
 

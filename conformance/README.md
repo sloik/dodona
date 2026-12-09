@@ -37,7 +37,7 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `project/claim-coverage.test.js`, `project/claim-coverage.js` | One sampled check and its reader for named model properties and scenarios |
 | `project/claim-scenarios.json`, `project/claim-coverage-controls.js` | The scenario references and controlled failures for claim coverage |
 | `project/provider-outcomes.test.js` | One sampled Node check of named provider outcomes and platform skips |
-| `project/vector-catalogues.test.js`, `project/vector-inventory.js` | A sampled check and its shared input reader for the two platform vector catalogues |
+| `project/vector-catalogues.test.js`, `project/vector-inventory.js` | A sampled check and its shared input reader, which resolves both vector catalogues and receipts from the staged tests' project root |
 | `project/platform-vectors.test.js` | One sampled check of source-bound Linux and macOS results from both native kernels |
 | `project/provider-wire-examples.test.js` | One sampled check of source-bound schema validation for every provider message form |
 | `project/intent-schema.test.js` | One sampled check of source-bound intent and amendment schema validation |
