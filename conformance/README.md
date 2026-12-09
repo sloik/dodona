@@ -433,6 +433,8 @@ Recovery requires the matching ownership record and evidence that every admitted
 
 The project intent schema check validates the decoded intent files and the worked amendment. The native evidence fixture compares the full staged schema and intent inventories with the validation receipt and checks the sealed source identities. Its sampled result is bound to intent 0006 criterion 3.
 
+The provider wire-example and reference checks resolve inputs relative to their staged project. The combined trace puts a copy under `out/provider-guide/` so these checks use their own guide, schema inventory and validation results. Intent 0003 accepts the standalone and combined selectors for its two hard criteria.
+
 ## How a project's status is judged
 
 The `project_statuses` entries in `kernel/index.json` bind the protected-policy model cases to named status fixtures. The modelled omissions of a changed obligation and a changed provider are separate cases. Both are detected through the complete authored identity. The lower-floor fixture distinguishes the fixed reference from the working policy even when the working policy permits a pass. The hosted check requires each of the five modelled defects to have an observed named witness from both kernels.
