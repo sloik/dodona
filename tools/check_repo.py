@@ -3741,6 +3741,8 @@ def gap_combined_trace_requires_claim_coverage() -> None:
 
 
 def gap_combined_trace_requires_provider_guide() -> None:
+    import intents
+
     site = ROOT / ".github/site"
     source = ast.parse((site / "intent_trace_status.py").read_text(encoding="utf-8"))
     collect, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == "collect"]
@@ -3750,8 +3752,14 @@ def gap_combined_trace_requires_provider_guide() -> None:
         problems.append("combined intent trace: stage and judge the provider guide samples")
     tests = ast.parse((site / "test_intent_trace_status.py").read_text(encoding="utf-8"))
     names = {node.name for node in ast.walk(tests) if isinstance(node, ast.FunctionDef)}
-    if "test_requires_the_current_source_and_both_exact_samples" not in names:
+    required = {"test_guide_stages_under_a_disjoint_binding", "test_requires_the_current_source_and_both_exact_samples"}
+    if not required <= names:
         problems.append("combined intent trace: exercise the exact provider guide receipt and stale source controls")
+    _, criteria, _ = intents.read(ROOT / "intents/0003-a-provider-can-be-written-from-the-documents.md")
+    for row, name in zip(criteria[:2], ("provider-wire-examples.test.js", "provider-references.test.js"), strict=True):
+        selector = f"conformance/project/{name}*"
+        if set(row.get("checks", [])) != {selector, f"out/provider-guide/{selector}"}:
+            problems.append(f"intent 0003 criterion {row['id']} needs both provider guide selectors")
 
 
 def gap_counted_evidence_shares_node_pin() -> None:

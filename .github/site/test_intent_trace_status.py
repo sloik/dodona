@@ -94,9 +94,18 @@ class SelfStatusReceipt(unittest.TestCase):
 
 
 class ProviderGuideReceipt(unittest.TestCase):
+    def test_guide_stages_under_a_disjoint_binding(self):
+        commit = "1" * 40
+        root = Path("combined-project")
+        with patch.object(trace.guide_status, "stage_inputs") as stage, patch.object(trace, "seal_executor") as seal:
+            binding, = tomllib.loads(trace.stage_provider_guide(root, commit))["binding"]
+        stage.assert_called_once_with(commit, root / trace.GUIDE_ROOT)
+        seal.assert_called_once_with(root, commit, trace.GUIDE_SOURCE, trace.GUIDE_VALIDATION)
+        self.assertEqual(binding["match"], [f"{trace.GUIDE_ROOT}/{path}" for path in trace.guide_status.INPUTS])
+
     def test_requires_the_current_source_and_both_exact_samples(self):
-        examples = "conformance/project/provider-wire-examples.test.js::all provider message forms have schema-valid examples"
-        references = "conformance/project/provider-references.test.js::configuration, lock and policy each have a reference"
+        examples = trace.GUIDE_CHECKS["1"]
+        references = trace.GUIDE_CHECKS["2"]
         expected = {"1": examples, "2": references}
         commit = "1" * 40
         source = json.dumps({"commit": commit}).encode()

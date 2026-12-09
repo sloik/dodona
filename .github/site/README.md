@@ -123,7 +123,9 @@ commands read the result. The pull request preview keeps
 protected delivery.
 
 The protected combined trace runs the same guide validator on its own
-checkout and records the two hard criteria in a separate sample ledger.
+checkout and stages the guide checks under `out/provider-guide/`. This keeps
+their inputs separate from the schema-check binding. It records the two hard
+criteria in a separate sample ledger.
 Both combined status readers must count the exact guide manifest and
 validation bytes at sampled assurance. The trace archives those inputs,
 the native run and status, the provider captures, and the ledger identity.

@@ -43,8 +43,12 @@ CLAIM_TRANSCRIPT = "out/claim-coverage-trace.json"
 CLAIM_SOURCE = f"{CLAIM_ROOT}/{claim_coverage_status.SOURCE}"
 CLAIM_CHECK = f"{CLAIM_ROOT}/{claim_coverage_status.OBLIGATIONS['1']}"
 GUIDE_PROJECT = "trace-provider-guide.toml"
+GUIDE_ROOT = "out/provider-guide"
 GUIDE_LEDGER = "out/provider-guide.ledger"
 GUIDE_TRANSCRIPT = "out/provider-guide-trace.json"
+GUIDE_SOURCE = f"{GUIDE_ROOT}/{guide_status.SOURCE}"
+GUIDE_VALIDATION = f"{GUIDE_ROOT}/{guide_status.VALIDATION}"
+GUIDE_CHECKS = {criterion: f"{GUIDE_ROOT}/{name}" for criterion, name in guide_status.OBLIGATIONS.items()}
 EXECUTOR_CODE = (".github/site/local_executor.py", ".github/site/local-executor.json")
 CAPABILITIES = ["obligation.enumerate", "obligation.check"]
 
@@ -101,10 +105,11 @@ def stage_claim_coverage(root: Path, commit: str) -> str:
 
 
 def stage_provider_guide(root: Path, commit: str) -> str:
-    guide_status.stage_inputs(commit, root)
-    seal_executor(root, commit, guide_status.SOURCE, guide_status.VALIDATION)
+    guide_status.stage_inputs(commit, root / GUIDE_ROOT)
+    seal_executor(root, commit, GUIDE_SOURCE, GUIDE_VALIDATION)
+    matches = [f"{GUIDE_ROOT}/{path}" for path in guide_status.INPUTS]
     return ('\n[[binding]]\nname = "provider-guide"\nprovider = "dodona.node-test"\n'
-            f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(guide_status.INPUTS)}\n')
+            f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
 
 
 def require_provider_guide(reference: dict, status: dict, source: bytes, validation: bytes, commit: str) -> None:
@@ -119,7 +124,7 @@ def require_provider_guide(reference: dict, status: dict, source: bytes, validat
     if (intent["score"] != {"met": 2, "of": 3}
             or intent["criterion_levels"] != {"1": "sampled", "2": "sampled", "3": "none"}):
         raise ValueError("the combined trace did not count the provider guide's two hard criteria")
-    for criterion, name in guide_status.OBLIGATIONS.items():
+    for criterion, name in GUIDE_CHECKS.items():
         expected = reference["judged"]["obligations"].get(name, {})
         actual = status["judged"]["obligations"].get(name, {})
         if (not expected or actual.get("preimage") != expected.get("preimage")
@@ -236,9 +241,11 @@ match = ["intents/[0-9]*.md"]
 
         status = request(policy, run=False, self_status=True)
         status.update(root=str(root))
-        new_samples = {*CHECKS.values(), CLAIM_CHECK, *guide_status.OBLIGATIONS.values()}
+        new_samples = {*CHECKS.values(), CLAIM_CHECK, *GUIDE_CHECKS.values()}
         combined_checks = new_samples | {self_status.OBLIGATION}
         before = answer([str(kernel.resolve()), "status"], status)
+        if "refused" in before:
+            raise ValueError(f"the combined trace inputs were refused: {before['refused']}: {before.get('detail', '')}")
         require_model_rows(reference, before, extra=combined_checks)
         require_self_status(self_report, before)
         require_trace_model_criterion(root, before)
@@ -260,10 +267,10 @@ match = ["intents/[0-9]*.md"]
 
         local.update(project=GUIDE_PROJECT, ledgers=[GUIDE_LEDGER])
         guide_receipt = receipt / "provider-guide"
-        record_sampled_project(root, local, kernel, guide_receipt, "0003", guide_status.OBLIGATIONS,
-                               gates=guide_status.GATES, manifest=guide_status.SOURCE,
+        record_sampled_project(root, local, kernel, guide_receipt, "0003", GUIDE_CHECKS,
+                               gates=guide_status.GATES, manifest=GUIDE_SOURCE,
                                ledger=GUIDE_LEDGER, transcript=GUIDE_TRANSCRIPT)
-        write(guide_receipt / "guide-validation.json", (root / guide_status.VALIDATION).read_bytes())
+        write(guide_receipt / "guide-validation.json", (root / GUIDE_VALIDATION).read_bytes())
 
         status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER])
         first = answer([str(kernel.resolve()), "status"], status)
