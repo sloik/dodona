@@ -126,6 +126,14 @@ def stage_provider_guide(root: Path, commit: str) -> str:
             f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
 
 
+def preimage_targets(preimage: object, evidence: str) -> list:
+    inputs = preimage.get("inputs") if isinstance(preimage, dict) else None
+    targets = inputs.get("targets") if isinstance(inputs, dict) else None
+    if not isinstance(targets, list):
+        raise ValueError(f"the combined trace has a {evidence} preimage without input targets")
+    return targets
+
+
 def require_provider_guide(reference: dict, status: dict, source: bytes, validation: bytes, commit: str) -> None:
     if json.loads(source)["commit"] != commit:
         raise ValueError("the provider guide manifest belongs to a different revision")
@@ -142,7 +150,7 @@ def require_provider_guide(reference: dict, status: dict, source: bytes, validat
         expected = reference["judged"]["obligations"].get(name, {})
         actual = status["judged"]["obligations"].get(name, {})
         if (not expected or actual.get("preimage") != expected.get("preimage")
-                or not targets.issubset(actual["preimage"]["inputs"]["targets"])
+                or not targets.issubset(preimage_targets(actual["preimage"], "provider guide"))
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
                 or judged[criterion]["checked_by"] != [name]):
             raise ValueError("the combined trace did not reuse the exact provider guide samples")
@@ -167,7 +175,7 @@ def require_platform_vectors(reference: dict, status: dict, source: bytes, commi
     for criterion, name in VECTOR_CHECKS.items():
         expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
         actual = status["judged"]["obligations"].get(name, {}).get("preimage")
-        if (not expected or actual != expected or source_id not in actual["inputs"]["targets"]
+        if (not expected or actual != expected or source_id not in preimage_targets(actual, "platform vector")
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
                 or judged[criterion]["checked_by"] != [name]):
             raise ValueError("the combined trace did not reuse the exact platform vector samples")
@@ -192,7 +200,7 @@ def require_mutation_evidence(reference: dict, status: dict, source: bytes, comm
     for criterion, name in MUTATION_CHECKS.items():
         expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
         actual = status["judged"]["obligations"].get(name, {}).get("preimage")
-        if (not expected or actual != expected or source_id not in actual["inputs"]["targets"]
+        if (not expected or actual != expected or source_id not in preimage_targets(actual, "mutation evidence")
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
                 or judged[criterion]["checked_by"] != [name]):
             raise ValueError("the combined trace did not reuse the exact mutation evidence")
