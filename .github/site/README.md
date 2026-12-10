@@ -14,7 +14,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. |
 | [model_results.py](model_results.py) | Checks the protected policy identity, the complete intent and model inventories, and the raw outcome of every newly run case |
 | [self_status.py](self_status.py) | Seals the protected model ledger and checks that the derived self-status result counts for its linked criterion |
-| [intent_trace_status.py](intent_trace_status.py) | Reconstructs the protected self-status inputs and joins the model, self-status, trace sample, claim-coverage, provider-guide and platform-vector ledgers |
+| [intent_trace_status.py](intent_trace_status.py) | Reconstructs the protected self-status inputs and joins the model, self-status, trace sample, claim-coverage, provider-guide, platform-vector and mutation-evidence ledgers |
 | [test_kernel_executor.py](test_kernel_executor.py) | Exercises the batch executor against a fake queue. The fixture hashes the exact input bytes it writes on each platform |
 | [local-executor.json](local-executor.json) | The Node program and version floor for this site's test executor |
 | [local_executor.py](local_executor.py) | Stages the bound inputs and reports the exact Node runtime result |
@@ -152,6 +152,8 @@ The model job stages both native status reports, the protected policy bytes, and
 The protected combined trace fetches the successful Model artifact for its checkout. It reconstructs the six self-status inputs and compares their bytes with the producer's bundle. It checks the original producer result before staging the self-status ledger. The final status requests read the model, self-status and both fresh sample ledgers together. Both kernels must agree, and criterion 0001/2 must retain sampled credit from the exact self-status obligation preimage. Missing input, a different revision or a changed preimage stops publication. The uploaded trace pairs the native report with the identities of the input ledgers.
 
 The combined trace stages the exact inputs of the claim-coverage check under `out/claim-coverage` and runs it separately from the other Node samples. The staged paths keep ownership of the original model files with the model binding. Both readers must count the fresh claim result for criterion 0002/1 against the same obligation preimage. The combined artifact retains the separate claim ledger, transcript, source manifest and captured output.
+
+The combined trace stages the exact inputs of the mutation evidence checks under `out/mutation-evidence/` and runs all three intent 0005 criteria separately from the other Node samples. It reconstructs both kernels' mutation receipts against the committed manifests and shard logs, and reads the provider judge logs from all three platforms. The staged paths keep ownership of the original model files with the model binding, so the staged copies of the model expectation files and kernel scenarios live under the mutation root. Both readers must count all three criteria at sampled assurance on one revision against the same obligation preimages. A wrong-revision receipt or a missing provider result stops publication. The combined artifact retains the separate mutation ledger, transcript, source manifest and captured output.
 
 
 ## Historical start observation

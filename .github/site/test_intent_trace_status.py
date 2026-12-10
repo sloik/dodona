@@ -178,6 +178,58 @@ class PlatformVectorReceipt(unittest.TestCase):
             trace.require_platform_vectors(reference, combined, source, "current")
 
 
+class MutationEvidenceReceipt(unittest.TestCase):
+    def reports(self, source):
+        from mutation_status import OBLIGATIONS
+
+        checks = {criterion: f"out/mutation-evidence/{name}" for criterion, name in OBLIGATIONS.items()}
+        obligations = {name: {"preimage": {"inputs": {"targets": [trace.raw_identity(source)]}}}
+                       for name in checks.values()}
+        report = {"judged": {"obligations": obligations, "intents": {"0005": {"criteria": {
+            criterion: {"checked_by": [name]} for criterion, name in checks.items()}}}},
+            "report": {"obligations": {name: {"status": "passed"} for name in checks.values()},
+                       "intents": {"0005": {"score": {"met": 3, "of": 3},
+                                            "criterion_levels": {"1": "sampled", "2": "sampled", "3": "sampled"}}}}}
+        return checks, report
+
+    def test_mutation_evidence_stages_inputs_under_a_disjoint_binding(self):
+        from mutation_status import EVIDENCE_PATHS, stage_inputs
+
+        root = Path("combined-project")
+        artifacts = root / "artifacts"
+        with patch("mutation_status.stage_inputs", spec=stage_inputs) as stage:
+            binding, = tomllib.loads(trace.stage_mutation_evidence(root, "current", artifacts))["binding"]
+        stage.assert_called_once_with("current", artifacts, root / "out/mutation-evidence")
+        self.assertEqual(binding["match"], [f"out/mutation-evidence/{path}" for path in EVIDENCE_PATHS])
+
+    def test_counts_all_three_mutation_criteria_at_sampled_assurance_on_one_revision(self):
+        source = b'{"commit":"current"}'
+        checks, reference = self.reports(source)
+        _, combined = self.reports(source)
+        trace.require_mutation_evidence(reference, combined, source, "current")
+        combined["judged"]["obligations"][checks["2"]]["preimage"]["inputs"]["new-closure"] = "stale"
+        with self.assertRaisesRegex(ValueError, "exact mutation evidence"):
+            trace.require_mutation_evidence(reference, combined, source, "current")
+        _, combined = self.reports(source)
+        combined["report"]["intents"]["0005"]["criterion_levels"]["3"] = "none"
+        with self.assertRaisesRegex(ValueError, "sampled assurance"):
+            trace.require_mutation_evidence(reference, combined, source, "current")
+
+    def test_refuses_a_mutation_receipt_from_another_revision(self):
+        source = b'{"commit":"stale"}'
+        _, report = self.reports(source)
+        with self.assertRaisesRegex(ValueError, "mutation evidence manifest belongs to a different revision"):
+            trace.require_mutation_evidence(report, report, source, "current")
+
+    def test_refuses_a_missing_provider_result(self):
+        source = b'{"commit":"current"}'
+        checks, reference = self.reports(source)
+        _, combined = self.reports(source)
+        del combined["judged"]["obligations"][checks["2"]]
+        with self.assertRaisesRegex(ValueError, "exact mutation evidence"):
+            trace.require_mutation_evidence(reference, combined, source, "current")
+
+
 class ClaimCoverageReceipt(unittest.TestCase):
     def test_claim_inventory_stages_inputs_under_a_disjoint_binding(self):
         commit = trace.git("rev-parse", "HEAD").decode().strip()

@@ -36,6 +36,7 @@ OBLIGATIONS = {
 }
 NODE = "providers/node-test/provider.py"
 INTENT_CODE = ("providers/intents/provider.py", "providers/intents/intents_md.py")
+SOURCE = "evidence/source.json"
 SHARDS = 8
 EVIDENCE_PATHS = (MODEL_TEST, PROVIDER_TEST, RECEIPT_TEST, "evidence/source.json", "evidence/rust/*", "evidence/javascript/*",
                   "spec/*/expected.json", "conformance/kernel/index.json", "conformance/kernel/*/*.json",
@@ -113,20 +114,30 @@ def stage_provider_logs(catalog: dict, downloaded: pathlib.Path, staged: pathlib
                 write(staged / system / name, raw)
 
 
-def stage_project(commit: str, artifacts: pathlib.Path, root: pathlib.Path) -> dict:
+def stage_inputs(commit: str, artifacts: pathlib.Path, root: pathlib.Path) -> None:
     for kernel, folder in (("rust", "kernel"), ("javascript", "kernel2")):
         manifest = checkout_file(commit, f"{folder}/defects.json")
         stage_receipt(manifest, artifacts / kernel, root / "evidence" / kernel, kernel, commit, SHARDS)
     case_files = ("conformance/provider/cases.json", "conformance/provider/check-cases.json")
     sessions, checks = (host.strict_load(checkout_file(commit, rel))["cases"] for rel in case_files)
     stage_provider_logs(catalogue(commit, sessions, checks), artifacts / "providers", root / "evidence/providers")
-    (root / "evidence/source.json").write_text(json.dumps({"commit": commit, "shards": SHARDS}), encoding="utf-8")
-    (root / "dodona.toml").write_text(PROJECT, encoding="utf-8")
-    indexed = git("ls-tree", "-r", "--name-only", "-z", commit, "--", "intents", "spec", "conformance/kernel")
+    (root / SOURCE).write_text(json.dumps({"commit": commit, "shards": SHARDS}), encoding="utf-8")
+    indexed = git("ls-tree", "-r", "--name-only", "-z", commit, "--", "spec", "conformance/kernel")
     inputs = [name.decode("utf-8") for name in indexed.split(b"\0") if re.fullmatch(
-        rb"intents/[0-9][^/]*\.md|spec/[^/]+/expected\.json|conformance/kernel/(?:index\.json|[^/]+/[^/]+\.json)", name
+        rb"spec/[^/]+/expected\.json|conformance/kernel/(?:index\.json|[^/]+/[^/]+\.json)", name
     )]
-    for rel in (MODEL_TEST, PROVIDER_TEST, RECEIPT_TEST, NODE, *INTENT_CODE, *inputs):
+    for rel in (MODEL_TEST, PROVIDER_TEST, RECEIPT_TEST, *inputs):
+        write(root / rel, checkout_file(commit, rel))
+
+
+def stage_project(commit: str, artifacts: pathlib.Path, root: pathlib.Path) -> dict:
+    stage_inputs(commit, artifacts, root)
+    (root / "dodona.toml").write_text(PROJECT, encoding="utf-8")
+    indexed = git("ls-tree", "-r", "--name-only", "-z", commit, "--", "intents")
+    inputs = [name.decode("utf-8") for name in indexed.split(b"\0") if re.fullmatch(
+        rb"intents/[0-9][^/]*\.md", name
+    )]
+    for rel in (NODE, *INTENT_CODE, *inputs):
         write(root / rel, checkout_file(commit, rel))
     return native_status_request(commit, root, "dodona-mutation-evidence")
 

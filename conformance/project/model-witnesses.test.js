@@ -3,14 +3,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readdirSync, readFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+// The staged copies live under out/mutation-evidence/ in the combined trace,
+// so resolve the inventory relative to this file, not the working directory.
+const root = join(__dirname, '..', '..');
 
 function json(path) {
-  return JSON.parse(readFileSync(path, 'utf8'));
+  return JSON.parse(readFileSync(join(root, path), 'utf8'));
 }
 
 function modeledDefects() {
   const cases = new Map();
-  for (const family of readdirSync('spec')) {
+  for (const family of readdirSync(join(root, 'spec'))) {
     for (const { config } of json(`spec/${family}/expected.json`).cases) {
       if (!config.startsWith('mutant_')) continue;
       assert.match(config, /^mutant_.+\.cfg$/u);
@@ -24,9 +29,9 @@ function modeledDefects() {
 }
 
 function scenariosFor(cases) {
-  for (const group of readdirSync('conformance/kernel', { withFileTypes: true })) {
+  for (const group of readdirSync(join(root, 'conformance', 'kernel'), { withFileTypes: true })) {
     if (!group.isDirectory()) continue;
-    for (const file of readdirSync(`conformance/kernel/${group.name}`)) {
+    for (const file of readdirSync(join(root, 'conformance', 'kernel', group.name))) {
       const fixture = json(`conformance/kernel/${group.name}/${file}`);
       assert.equal(fixture.kind, group.name);
       assert.equal(file, `${fixture.name}.json`);

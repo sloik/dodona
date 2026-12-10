@@ -4,9 +4,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+// The staged copies live under out/mutation-evidence/ in the combined trace,
+// so resolve the evidence relative to this file, not the working directory.
+const root = join(__dirname, '..', '..');
 
 function read(name) {
-  return readFileSync(`evidence/${name}`);
+  return readFileSync(join(root, 'evidence', name));
 }
 
 function json(name) {

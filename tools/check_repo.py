@@ -3845,6 +3845,35 @@ def gap_combined_trace_requires_platform_vectors() -> None:
         problems.append("combined intent trace: exercise isolated, current platform vector evidence")
 
 
+def gap_combined_trace_requires_mutation_evidence() -> None:
+    import intents
+
+    path = ROOT / "intents/0005-a-kernel-can-be-judged.md"
+    _, criteria, _ = intents.read(path)
+    checks = {
+        "1": "conformance/project/model-witnesses.test.js*",
+        "2": "conformance/project/provider-outcomes.test.js*",
+        "3": "conformance/project/mutation-receipt.test.js*",
+    }
+    for number, check in checks.items():
+        criterion = next((item for item in criteria if item["id"] == number), {})
+        if set(criterion.get("checks", [])) != {check, f"out/mutation-evidence/{check}"}:
+            problems.append(f"intent 0005 criterion {number} must bind both the standalone and combined "
+                            "mutation-evidence checks")
+    tests = ROOT / ".github/site/test_intent_trace_status.py"
+    tree = ast.parse(tests.read_text(encoding="utf-8"))
+    cases = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    required = {
+        "test_mutation_evidence_stages_inputs_under_a_disjoint_binding",
+        "test_counts_all_three_mutation_criteria_at_sampled_assurance_on_one_revision",
+        "test_refuses_a_mutation_receipt_from_another_revision",
+        "test_refuses_a_missing_provider_result",
+    }
+    if not required <= cases:
+        problems.append("combined intent trace: exercise disjoint mutation staging, sampled three-criterion credit "
+                        "on one revision, and refusal of a wrong-revision receipt or a missing provider result")
+
+
 def gap_counted_evidence_shares_node_pin() -> None:
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
     errors = node_fixture_problems(workflow)
@@ -4504,6 +4533,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_requires_current_self_status,
                gap_combined_trace_requires_claim_coverage,
                gap_combined_trace_requires_platform_vectors,
+               gap_combined_trace_requires_mutation_evidence,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,
