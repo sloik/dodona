@@ -3077,12 +3077,12 @@
       "replace": "!all_links.iter().any(|l| !matched(l).is_empty() && !p.is_empty())"
     },
     {
-      "name": "status: a criterion's scope shape is not checked",
+      "name": "status: link patterns on an unscoped criterion are accepted",
       "witness": "status-judge: scoped: link patterns without scopes are refused",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        && scoped_links_shaped(c)\n",
-      "replace": ""
+      "find": "        return !links.iter().any(|l| l.opt(\"patterns\").is_some());\n",
+      "replace": "        return true;\n"
     },
     {
       "name": "status: a standby link's sample plan is judged",
