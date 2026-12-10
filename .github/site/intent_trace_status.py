@@ -21,6 +21,7 @@ import tomllib
 import claim_coverage_status
 import guide_status
 import intent_schema_status
+import mutation_status
 import self_grant_status
 import self_status
 import vector_status
@@ -56,6 +57,12 @@ VECTOR_LEDGER = "out/platform-vectors.ledger"
 VECTOR_TRANSCRIPT = "out/platform-vectors-trace.json"
 VECTOR_SOURCE = f"{VECTOR_ROOT}/{vector_status.SOURCE}"
 VECTOR_CHECKS = {criterion: f"{VECTOR_ROOT}/{name}" for criterion, name in vector_status.OBLIGATIONS.items()}
+MUTATION_PROJECT = "trace-mutation-evidence.toml"
+MUTATION_ROOT = "out/mutation-evidence"
+MUTATION_LEDGER = "out/mutation-evidence.ledger"
+MUTATION_TRANSCRIPT = "out/mutation-evidence-trace.json"
+MUTATION_SOURCE = f"{MUTATION_ROOT}/{mutation_status.SOURCE}"
+MUTATION_CHECKS = {criterion: f"{MUTATION_ROOT}/{name}" for criterion, name in mutation_status.OBLIGATIONS.items()}
 EXECUTOR_CODE = (".github/site/local_executor.py", ".github/site/local-executor.json")
 CAPABILITIES = ["obligation.enumerate", "obligation.check"]
 
@@ -166,6 +173,31 @@ def require_platform_vectors(reference: dict, status: dict, source: bytes, commi
             raise ValueError("the combined trace did not reuse the exact platform vector samples")
 
 
+def stage_mutation_evidence(root: Path, commit: str, artifacts: Path) -> str:
+    mutation_status.stage_inputs(commit, artifacts, root / MUTATION_ROOT)
+    matches = [f"{MUTATION_ROOT}/{path}" for path in mutation_status.EVIDENCE_PATHS]
+    return ('\n[[binding]]\nname = "mutation-evidence"\nprovider = "dodona.node-test"\n'
+            f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
+
+
+def require_mutation_evidence(reference: dict, status: dict, source: bytes, commit: str) -> None:
+    if json.loads(source)["commit"] != commit:
+        raise ValueError("the mutation evidence manifest belongs to a different revision")
+    source_id = raw_identity(source)
+    intent = status["report"]["intents"]["0005"]
+    judged = status["judged"]["intents"]["0005"]["criteria"]
+    if (intent["score"] != {"met": 3, "of": 3}
+            or intent["criterion_levels"] != {"1": "sampled", "2": "sampled", "3": "sampled"}):
+        raise ValueError("the combined trace did not count all three mutation criteria at sampled assurance")
+    for criterion, name in MUTATION_CHECKS.items():
+        expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
+        actual = status["judged"]["obligations"].get(name, {}).get("preimage")
+        if (not expected or actual != expected or source_id not in actual["inputs"]["targets"]
+                or status["report"]["obligations"].get(name, {}).get("status") != "passed"
+                or judged[criterion]["checked_by"] != [name]):
+            raise ValueError("the combined trace did not reuse the exact mutation evidence")
+
+
 def require_claim_coverage(reference: dict, status: dict) -> None:
     expected = reference["judged"]["obligations"].get(CLAIM_CHECK, {})
     actual = status["judged"]["obligations"].get(CLAIM_CHECK, {})
@@ -254,6 +286,7 @@ def collect(artifacts: Path, model: Path, kernel: Path, output: Path) -> dict:
         claim_binding = stage_claim_coverage(root, commit)
         guide_binding = stage_provider_guide(root, commit)
         vector_binding = stage_platform_vectors(root, commit, artifacts)
+        mutation_binding = stage_mutation_evidence(root, commit, artifacts)
         intents = '''
 [[binding]]
 name = "intents"
@@ -269,14 +302,18 @@ match = ["intents/[0-9]*.md"]
                                      + guide_binding + intents).encode())
         write(root / VECTOR_PROJECT, ('[project]\nname = "dodona-trace-platform-vectors"\nconfig = "0.2"\n'
                                       + vector_binding + intents).encode())
-        write(root / "dodona.toml", configuration + (bindings + claim_binding + guide_binding + vector_binding).encode())
+        write(root / MUTATION_PROJECT, ('[project]\nname = "dodona-trace-mutation-evidence"\nconfig = "0.2"\n'
+                                       + mutation_binding + intents).encode())
+        write(root / "dodona.toml", configuration + (bindings + claim_binding + guide_binding + vector_binding
+                                                    + mutation_binding).encode())
         write(root / LEDGER, ledger)
         self_report, self_ledger = stage_protected_self_status(root, model, commit)
         require_model_rows(reference, self_report, extra={self_status.OBLIGATION})
 
         status = request(policy, run=False, self_status=True)
         status.update(root=str(root))
-        new_samples = {*CHECKS.values(), CLAIM_CHECK, *GUIDE_CHECKS.values(), *VECTOR_CHECKS.values()}
+        new_samples = {*CHECKS.values(), CLAIM_CHECK, *GUIDE_CHECKS.values(), *VECTOR_CHECKS.values(),
+                       *MUTATION_CHECKS.values()}
         combined_checks = new_samples | {self_status.OBLIGATION}
         before = answer([str(kernel.resolve()), "status"], status)
         if "refused" in before:
@@ -313,7 +350,12 @@ match = ["intents/[0-9]*.md"]
                                gates=vector_status.GATES, manifest=VECTOR_SOURCE,
                                ledger=VECTOR_LEDGER, transcript=VECTOR_TRANSCRIPT)
 
-        status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER])
+        local.update(project=MUTATION_PROJECT, ledgers=[MUTATION_LEDGER])
+        mutation_receipt = receipt / "mutation-evidence"
+        record_sampled_project(root, local, kernel, mutation_receipt, "0005", MUTATION_CHECKS,
+                               manifest=MUTATION_SOURCE, ledger=MUTATION_LEDGER, transcript=MUTATION_TRANSCRIPT)
+
+        status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER, MUTATION_LEDGER])
         first = answer([str(kernel.resolve()), "status"], status)
         second = answer(["node", str(ROOT / "kernel2/dodona-kernel2.js"), "status"], status)
         if canonical.encode(first) != canonical.encode(second):
@@ -328,6 +370,8 @@ match = ["intents/[0-9]*.md"]
                                (guide_receipt / "guide-validation.json").read_bytes(), commit)
         vectors = host.strict_load((vectors_receipt / "status.json").read_bytes(), limit=None)
         require_platform_vectors(vectors, first, (vectors_receipt / "source.json").read_bytes(), commit)
+        mutation = host.strict_load((mutation_receipt / "status.json").read_bytes(), limit=None)
+        require_mutation_evidence(mutation, first, (mutation_receipt / "source.json").read_bytes(), commit)
         result = require_counted(root, first)
         samples = host.strict_load((receipt / "samples/status.json").read_bytes(), limit=None)
         for name in CHECKS.values():
@@ -341,7 +385,8 @@ match = ["intents/[0-9]*.md"]
             write(receipt / Path(manifest).name, (root / manifest).read_bytes())
         write(receipt / "status.json", (canonical.encode(first) + "\n").encode())
         ledgers = {path: artifact_bytes(root / path)
-                   for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER)}
+                   for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER,
+                                MUTATION_LEDGER)}
         inputs = {path: raw_identity(data) for path, data in ledgers.items()}
         write(receipt / "inputs.json", (canonical.encode({"commit": commit, "ledgers": inputs}) + "\n").encode())
         receipt.rename(output)
