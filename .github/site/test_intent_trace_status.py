@@ -128,6 +128,23 @@ class ProviderGuideReceipt(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact provider guide samples"):
             trace.require_provider_guide(report, report, source, validation, commit)
 
+    def test_refuses_a_malformed_provider_guide_preimage(self):
+        expected = {"1": trace.GUIDE_CHECKS["1"], "2": trace.GUIDE_CHECKS["2"]}
+        commit = "1" * 40
+        source = json.dumps({"commit": commit}).encode()
+        validation = json.dumps({"source": trace.raw_identity(source)}).encode()
+        obligations = {name: {"preimage": {"inputs": {"targets": []}}} for name in expected.values()}
+        obligations[expected["2"]]["preimage"] = {"closure": "no inputs"}
+        report = {"judged": {"obligations": obligations, "intents": {"0003": {"criteria": {
+            criterion: {"checked_by": [name]} for criterion, name in expected.items()}}}},
+            "report": {"obligations": {name: {"status": "passed"} for name in expected.values()},
+                       "intents": {"0003": {"score": {"met": 2, "of": 3},
+                                            "criterion_levels": {"1": "sampled", "2": "sampled", "3": "none"}}}}}
+        obligations[expected["1"]]["preimage"]["inputs"]["targets"] = [
+            trace.raw_identity(data) for data in (source, validation)]
+        with self.assertRaisesRegex(ValueError, "provider guide preimage without input targets"):
+            trace.require_provider_guide(report, report, source, validation, commit)
+
 
 class PlatformVectorReceipt(unittest.TestCase):
     def reports(self, source):
@@ -175,6 +192,15 @@ class PlatformVectorReceipt(unittest.TestCase):
         _, combined = self.reports(source)
         combined["report"]["obligations"][checks["2"]]["status"] = "unknown"
         with self.assertRaisesRegex(ValueError, "exact platform vector samples"):
+            trace.require_platform_vectors(reference, combined, source, "current")
+
+    def test_refuses_a_malformed_platform_vector_preimage(self):
+        source = b'{"commit":"current"}'
+        checks, reference = self.reports(source)
+        _, combined = self.reports(source)
+        for report in (reference, combined):
+            report["judged"]["obligations"][checks["2"]]["preimage"] = {"closure": "no inputs"}
+        with self.assertRaisesRegex(ValueError, "platform vector preimage without input targets"):
             trace.require_platform_vectors(reference, combined, source, "current")
 
 
@@ -293,6 +319,31 @@ class MutationEvidenceReceipt(unittest.TestCase):
         _, combined = self.reports(source)
         del combined["judged"]["obligations"][checks["2"]]
         with self.assertRaisesRegex(ValueError, "exact mutation evidence"):
+            trace.require_mutation_evidence(reference, combined, source, "current")
+
+    def test_refuses_a_mutation_obligation_that_did_not_pass(self):
+        source = b'{"commit":"current"}'
+        checks, reference = self.reports(source)
+        _, combined = self.reports(source)
+        combined["report"]["obligations"][checks["2"]]["status"] = "failed"
+        with self.assertRaisesRegex(ValueError, "exact mutation evidence"):
+            trace.require_mutation_evidence(reference, combined, source, "current")
+
+    def test_refuses_mutation_credit_given_by_another_check(self):
+        source = b'{"commit":"current"}'
+        checks, reference = self.reports(source)
+        _, combined = self.reports(source)
+        combined["judged"]["intents"]["0005"]["criteria"]["3"]["checked_by"] = [checks["1"]]
+        with self.assertRaisesRegex(ValueError, "exact mutation evidence"):
+            trace.require_mutation_evidence(reference, combined, source, "current")
+
+    def test_refuses_a_malformed_mutation_preimage(self):
+        source = b'{"commit":"current"}'
+        checks, reference = self.reports(source)
+        _, combined = self.reports(source)
+        for report in (reference, combined):
+            report["judged"]["obligations"][checks["1"]]["preimage"] = {"closure": "no inputs"}
+        with self.assertRaisesRegex(ValueError, "mutation evidence preimage without input targets"):
             trace.require_mutation_evidence(reference, combined, source, "current")
 
 

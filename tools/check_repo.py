@@ -3812,10 +3812,26 @@ def gap_combined_trace_downloads_provider_evidence() -> None:
         problems.append("the combined trace accepted a provider download after the count")
 
 
+def class_tests(source: str, name: str) -> set[str]:
+    """Test methods defined directly in the named test class, so a same-named test elsewhere does not count."""
+    classes = [node for node in ast.parse(source).body if isinstance(node, ast.ClassDef) and node.name == name]
+    return {node.name for cls in classes for node in cls.body if isinstance(node, ast.FunctionDef)}
+
+
+def trace_receipt_tests(name: str) -> set[str]:
+    return class_tests((ROOT / ".github/site/test_intent_trace_status.py").read_text(encoding="utf-8"), name)
+
+
+def gap_trace_receipt_tests_are_scoped_to_their_class() -> None:
+    planted = ("class Wanted(unittest.TestCase):\n    def test_inside(self):\n        pass\n"
+               "class Other(unittest.TestCase):\n    def test_outside(self):\n        pass\n"
+               "def test_module_level():\n    pass\n")
+    if class_tests(planted, "Wanted") != {"test_inside"}:
+        problems.append("combined intent trace: a required receipt test outside its class must not count")
+
+
 def gap_combined_trace_requires_current_self_status() -> None:
-    tests = ROOT / ".github/site/test_intent_trace_status.py"
-    tree = ast.parse(tests.read_text(encoding="utf-8"))
-    cases = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    cases = trace_receipt_tests("SelfStatusReceipt")
     required = {
         "test_counts_the_exact_protected_self_status_result",
         "test_refuses_self_status_from_another_revision",
@@ -3834,9 +3850,7 @@ def gap_combined_trace_requires_claim_coverage() -> None:
     check = "conformance/project/claim-coverage.test.js*"
     if set(criterion.get("checks", [])) != {check, f"out/claim-coverage/{check}"}:
         problems.append("intent 0002 criterion 1 must bind both the standalone and combined claim-coverage checks")
-    tests = ROOT / ".github/site/test_intent_trace_status.py"
-    tree = ast.parse(tests.read_text(encoding="utf-8"))
-    cases = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    cases = trace_receipt_tests("ClaimCoverageReceipt")
     required = {
         "test_claim_inventory_stages_inputs_under_a_disjoint_binding",
         "test_counts_only_the_exact_claim_coverage_preimage",
@@ -3856,11 +3870,12 @@ def gap_combined_trace_requires_provider_guide() -> None:
              if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
     if not {"stage_provider_guide", "require_provider_guide"} <= calls:
         problems.append("combined intent trace: stage and judge the provider guide samples")
-    tests = ast.parse((site / "test_intent_trace_status.py").read_text(encoding="utf-8"))
-    names = {node.name for node in ast.walk(tests) if isinstance(node, ast.FunctionDef)}
-    required = {"test_guide_stages_under_a_disjoint_binding", "test_requires_the_current_source_and_both_exact_samples"}
+    names = trace_receipt_tests("ProviderGuideReceipt")
+    required = {"test_guide_stages_under_a_disjoint_binding", "test_requires_the_current_source_and_both_exact_samples",
+                "test_refuses_a_malformed_provider_guide_preimage"}
     if not required <= names:
-        problems.append("combined intent trace: exercise the exact provider guide receipt and stale source controls")
+        problems.append("combined intent trace: exercise the exact provider guide receipt, stale source and "
+                        "malformed preimage controls")
     _, criteria, _ = intents.read(ROOT / "intents/0003-a-provider-can-be-written-from-the-documents.md")
     for row, name in zip(criteria[:2], ("provider-wire-examples.test.js", "provider-references.test.js"), strict=True):
         selector = f"conformance/project/{name}*"
@@ -3879,17 +3894,17 @@ def gap_combined_trace_requires_platform_vectors() -> None:
     if any(set(criteria.get(key, {}).get("checks", [])) != {name, f"out/platform-vectors/{name}"}
            for key, name in checks.items()):
         problems.append("intent 0004 must bind both standalone and combined platform vector checks")
-    tests = ROOT / ".github/site/test_intent_trace_status.py"
-    tree = ast.parse(tests.read_text(encoding="utf-8"))
-    cases = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    cases = trace_receipt_tests("PlatformVectorReceipt")
     required = {
         "test_platform_vectors_stage_under_a_disjoint_binding",
         "test_counts_only_current_exact_platform_vector_samples",
         "test_refuses_platform_vector_samples_from_another_revision",
         "test_refuses_unearned_platform_vector_credit",
+        "test_refuses_a_malformed_platform_vector_preimage",
     }
     if not required <= cases:
-        problems.append("combined intent trace: exercise isolated, current platform vector evidence")
+        problems.append("combined intent trace: exercise isolated, current platform vector evidence and refuse a "
+                        "malformed preimage")
 
 
 def gap_combined_trace_requires_mutation_evidence() -> None:
@@ -3907,18 +3922,20 @@ def gap_combined_trace_requires_mutation_evidence() -> None:
         if set(criterion.get("checks", [])) != {check, f"out/mutation-evidence/{check}"}:
             problems.append(f"intent 0005 criterion {number} must bind both the standalone and combined "
                             "mutation-evidence checks")
-    tests = ROOT / ".github/site/test_intent_trace_status.py"
-    tree = ast.parse(tests.read_text(encoding="utf-8"))
-    cases = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    cases = trace_receipt_tests("MutationEvidenceReceipt")
     required = {
         "test_mutation_evidence_stages_inputs_under_a_disjoint_binding",
         "test_counts_all_three_mutation_criteria_at_sampled_assurance_on_one_revision",
         "test_refuses_a_mutation_receipt_from_another_revision",
         "test_refuses_a_missing_provider_result",
+        "test_refuses_a_mutation_obligation_that_did_not_pass",
+        "test_refuses_mutation_credit_given_by_another_check",
+        "test_refuses_a_malformed_mutation_preimage",
     }
     if not required <= cases:
         problems.append("combined intent trace: exercise disjoint mutation staging, sampled three-criterion credit "
-                        "on one revision, and refusal of a wrong-revision receipt or a missing provider result")
+                        "on one revision, and refusal of a wrong-revision receipt, a missing provider result, a "
+                        "failed obligation, credit from another check or a malformed preimage")
 
 
 def gap_counted_evidence_shares_node_pin() -> None:
@@ -4582,6 +4599,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_requires_claim_coverage,
                gap_combined_trace_requires_platform_vectors,
                gap_combined_trace_requires_mutation_evidence,
+               gap_trace_receipt_tests_are_scoped_to_their_class,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,
