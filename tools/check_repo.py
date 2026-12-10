@@ -3702,6 +3702,8 @@ RECONCILIATION_WORKFLOW = ".github/workflows/trace-reconciliation.yml"
 RECONCILE_JOB = "reconcile-trace"
 DISCOVERED_SHA = "${{ steps.discover.outputs.sha }}"
 DISCOVERED_REPOSITORY_RUN = "${{ steps.discover.outputs.repository-run-id }}"
+# download-artifact reads run-id only with a token; without one it looks in the current run (issue #180).
+CROSS_RUN = {"run-id": DISCOVERED_REPOSITORY_RUN, "github-token": "${{ github.token }}"}
 READY_IF = "steps.discover.outputs.ready == 'true'"
 
 
@@ -3724,8 +3726,7 @@ def combined_trace_has_vector_inputs(steps: list[dict], count_index: int) -> boo
         index, step = matches[0]
         if (index >= count_index or not step.get("uses", "").startswith("actions/download-artifact@")
                 or step.get("if") != READY_IF or step.get("continue-on-error")
-                or step["with"] != {"name": name, "path": "${{ runner.temp }}/trace-inputs/" + name,
-                                    "run-id": DISCOVERED_REPOSITORY_RUN}):
+                or step["with"] != {"name": name, "path": "${{ runner.temp }}/trace-inputs/" + name} | CROSS_RUN):
             return False
     return True
 
@@ -3773,6 +3774,7 @@ def gap_combined_intent_trace_runs_on_protected_main() -> None:
     for replacement in (
         {"with": vector["with"] | {"run-id": "previous"}},
         {"with": {key: value for key, value in vector["with"].items() if key != "run-id"}},
+        {"with": {key: value for key, value in vector["with"].items() if key != "github-token"}},
         {"with": vector["with"] | {"path": "out/vector-inputs"}},
         {"continue-on-error": True},
         {"if": "always()"},
@@ -3801,7 +3803,7 @@ def combined_trace_has_provider_inputs(steps: list[dict], count_index: int) -> b
     index, step = matches[0]
     return (index < count_index and step.get("uses", "").startswith("actions/download-artifact@")
             and step.get("if") == READY_IF and not step.get("continue-on-error")
-            and step["with"] == PROVIDER_EVIDENCE_DOWNLOAD | {"run-id": DISCOVERED_REPOSITORY_RUN})
+            and step["with"] == PROVIDER_EVIDENCE_DOWNLOAD | CROSS_RUN)
 
 
 def gap_combined_trace_downloads_provider_evidence() -> None:
@@ -3825,6 +3827,7 @@ def gap_combined_trace_downloads_provider_evidence() -> None:
         {"with": download["with"] | {"path": "${{ runner.temp }}/mutation-inputs/providers"}},
         {"with": download["with"] | {"run-id": "previous"}},
         {"with": {key: value for key, value in download["with"].items() if key != "run-id"}},
+        {"with": {key: value for key, value in download["with"].items() if key != "github-token"}},
         {"continue-on-error": True},
         {"if": "always()"},
     ):

@@ -4,6 +4,7 @@ title: A scheduled reconciler joins the protected combined trace
 status: proposed
 date: 2026-12-10
 governs:
+  - .github/workflows/trace-reconciliation.yml
   - .github/site/reconcile_trace.py
   - .github/site/intent_trace_status.py
   - tools/check_repo.py
