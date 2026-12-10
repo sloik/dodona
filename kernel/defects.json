@@ -3075,6 +3075,14 @@
       "file": "src/project_status.rs",
       "find": "!all_links.iter().any(|l| matched(l).contains(p))",
       "replace": "!all_links.iter().any(|l| !matched(l).is_empty() && !p.is_empty())"
+    },
+    {
+      "name": "status: a criterion's scope shape is not checked",
+      "witness": "run_status_cases: scoped: link patterns without scopes are refused",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        && scoped_links_shaped(c)\n",
+      "replace": ""
     }
   ]
 }

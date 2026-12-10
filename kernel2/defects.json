@@ -3378,6 +3378,14 @@
       "file": "project-status.js",
       "find": "!links.some((link) => link.patterns.includes(pattern))",
       "replace": "!links.some((link) => link.patterns.length > 0)"
+    },
+    {
+      "name": "status: a criterion's scope shape is not checked",
+      "witness": "run_status_cases: scoped: link patterns without scopes are refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": " && scopedLinksShaped(criterion)",
+      "replace": ""
     }
   ]
 }
