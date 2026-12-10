@@ -193,14 +193,80 @@ class MutationEvidenceReceipt(unittest.TestCase):
         return checks, report
 
     def test_mutation_evidence_stages_inputs_under_a_disjoint_binding(self):
-        from mutation_status import EVIDENCE_PATHS, stage_inputs
+        from kit_adequacy import named_witnesses, select_shard
+        from mutation_status import EVIDENCE_PATHS, RECEIPT_TEST, SHARDS, reconcile_shards
+        from provider_receipts import ENGINES, PLATFORMS, SUITES
 
-        root = Path("combined-project")
-        artifacts = root / "artifacts"
-        with patch("mutation_status.stage_inputs", spec=stage_inputs) as stage:
-            binding, = tomllib.loads(trace.stage_mutation_evidence(root, "current", artifacts))["binding"]
-        stage.assert_called_once_with("current", artifacts, root / "out/mutation-evidence")
-        self.assertEqual(binding["match"], [f"out/mutation-evidence/{path}" for path in EVIDENCE_PATHS])
+        def footer(kernel, assigned, index, total):
+            numbers = {"defects": len(assigned), "caught": len(assigned), "unfinished": 0,
+                       "shard_index": index, "shard_count": SHARDS, "inventory_count": total}
+            flags = {"all_caught": False, "shard_caught": True}
+            if kernel == "javascript":
+                numbers.update(missed=0, stale=0, broken=0, caught_provisionally=0, caught_without_mismatch=0)
+                flags.update(finished=True, cleaned_up=True)
+            return {**numbers, **flags}
+
+        commit = trace.git("rev-parse", "HEAD").decode().strip()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            artifacts = root / "artifacts"
+            staged_artifacts = {}
+            for kernel, folder in (("rust", "kernel"), ("javascript", "kernel2")):
+                manifest = trace.git("show", f"{commit}:{folder}/defects.json")
+                defects = json.loads(manifest)["defects"]
+                logs = artifacts / kernel / "logs"
+                for index in range(SHARDS):
+                    assigned = select_shard(defects, index, SHARDS)
+                    lines = [f"source {commit}"]
+                    for defect in assigned:
+                        # Synthetic catches: staging only needs the manifest,
+                        # shard logs and receipt to agree. Defects without
+                        # declared witnesses get a placeholder catch.
+                        witnesses = sorted(named_witnesses(defect)) or ["plan/example"]
+                        lines.append(json.dumps({"defect": defect["name"], "witnesses": witnesses}))
+                    lines.append(json.dumps(footer(kernel, assigned, index, len(defects))))
+                    raw = ("\n".join(lines) + "\n").encode("utf-8")
+                    staged_artifacts[f"evidence/{kernel}/shard-{index}.log"] = raw
+                    trace.write(logs / f"plant-{kernel}-{index}" / f"shard-{index}.log", raw)
+                manifest_path = artifacts / kernel / "defects.json"
+                trace.write(manifest_path, manifest)
+                receipt = reconcile_shards(manifest_path, logs, kernel, SHARDS, commit=commit)
+                staged_artifacts[f"evidence/{kernel}/receipt.json"] = json.dumps(receipt).encode("utf-8")
+                trace.write(artifacts / kernel / "receipt/mutation-receipt.json",
+                            staged_artifacts[f"evidence/{kernel}/receipt.json"])
+            for platform in PLATFORMS:
+                for engine in ENGINES:
+                    for suite in SUITES:
+                        name = f"{engine}-{suite}.log"
+                        raw = f"source {commit} {platform} {engine} {suite}\nrecorded log\n".encode("ascii")
+                        staged_artifacts[f"evidence/providers/{platform}/{name}"] = raw
+                        trace.write(artifacts / "providers" / f"provider-evidence-{platform}" / name, raw)
+            binding, = tomllib.loads(trace.stage_mutation_evidence(root, commit, artifacts))["binding"]
+            declared = set(binding["match"])
+            self.assertEqual(binding["provider"], "dodona.node-test")
+            self.assertEqual(binding["capabilities"], trace.CAPABILITIES)
+            self.assertEqual(binding["match"], [f"{trace.MUTATION_ROOT}/{path}" for path in EVIDENCE_PATHS])
+            self.assertTrue(all(path.startswith(f"{trace.MUTATION_ROOT}/") for path in declared))
+            manifest = json.loads((root / trace.MUTATION_SOURCE).read_bytes())
+            self.assertEqual(manifest, {"commit": commit, "shards": SHARDS})
+            staged = sorted(path.relative_to(root / trace.MUTATION_ROOT).as_posix()
+                            for path in (root / trace.MUTATION_ROOT).rglob("*") if path.is_file())
+            self.assertEqual(trace.host.claimed(root / trace.MUTATION_ROOT, EVIDENCE_PATHS), staged)
+            self.assertIn(f"{trace.MUTATION_ROOT}/{RECEIPT_TEST}", declared)
+            self.assertNotIn(RECEIPT_TEST, declared)
+            self.assertNotIn("spec/assurance/Assurance.tla", declared)
+            catalog = json.loads((root / trace.MUTATION_ROOT / "evidence/providers/catalog.json").read_bytes())
+            self.assertEqual(catalog["commit"], commit)
+            checkout = {"evidence/rust/defects.json": "kernel/defects.json",
+                        "evidence/javascript/defects.json": "kernel2/defects.json"}
+            for rel in staged:
+                staged_bytes = (root / trace.MUTATION_ROOT / rel).read_bytes()
+                if rel in ("evidence/source.json", "evidence/providers/catalog.json"):
+                    continue
+                if rel in staged_artifacts:
+                    self.assertEqual(staged_bytes, staged_artifacts[rel])
+                else:
+                    self.assertEqual(staged_bytes, trace.git("show", f"{commit}:{checkout.get(rel, rel)}"))
 
     def test_counts_all_three_mutation_criteria_at_sampled_assurance_on_one_revision(self):
         source = b'{"commit":"current"}'
