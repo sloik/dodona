@@ -3765,6 +3765,53 @@ def gap_combined_intent_trace_runs_on_protected_main() -> None:
         problems.append("the combined trace accepted a vector download after the count")
 
 
+PROVIDER_EVIDENCE_DOWNLOAD = {"pattern": "provider-evidence-*",
+                              "path": "${{ runner.temp }}/trace-inputs/providers",
+                              "merge-multiple": False}
+
+
+def combined_trace_has_provider_inputs(steps: list[dict], count_index: int) -> bool:
+    matches = [(index, step) for index, step in enumerate(steps)
+               if step.get("with", {}).get("pattern") == "provider-evidence-*"]
+    if len(matches) != 1:
+        return False
+    index, step = matches[0]
+    return (index < count_index and step.get("uses", "").startswith("actions/download-artifact@")
+            and not step.get("if") and not step.get("continue-on-error")
+            and step["with"] == PROVIDER_EVIDENCE_DOWNLOAD)
+
+
+def gap_combined_trace_downloads_provider_evidence() -> None:
+    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"].get("intent-trace-evidence", {}).get("steps", [])
+    qualify = [index for index, step in enumerate(steps)
+               if ".github/site/intent_trace_status.py " in step.get("run", "")]
+    if len(qualify) != 1 or not combined_trace_has_provider_inputs(steps, qualify[0]):
+        problems.append("checks.yml: the combined intent trace must download every platform's provider-evidence "
+                        "artifact into trace-inputs/providers before it counts")
+        return
+    count_index = qualify[0]
+    index = next(index for index, step in enumerate(steps)
+                 if step.get("with", {}).get("pattern") == "provider-evidence-*")
+    download = steps[index]
+    for replacement in (
+        {"with": download["with"] | {"merge-multiple": True}},
+        {"with": download["with"] | {"path": "${{ runner.temp }}/mutation-inputs/providers"}},
+        {"with": download["with"] | {"run-id": "previous"}},
+        {"continue-on-error": True},
+        {"if": "always()"},
+    ):
+        changed = steps.copy()
+        changed[index] = download | replacement
+        if combined_trace_has_provider_inputs(changed, count_index):
+            problems.append(f"the combined trace accepted a misrouted or optional provider download: {replacement}")
+    if combined_trace_has_provider_inputs(steps[:index] + steps[index + 1:], count_index - 1):
+        problems.append("the combined trace accepted a missing provider download")
+    late = steps[:index] + steps[index + 1:count_index + 1] + [download] + steps[count_index + 1:]
+    if combined_trace_has_provider_inputs(late, count_index - 1):
+        problems.append("the combined trace accepted a provider download after the count")
+
+
 def gap_combined_trace_requires_current_self_status() -> None:
     tests = ROOT / ".github/site/test_intent_trace_status.py"
     tree = ast.parse(tests.read_text(encoding="utf-8"))
@@ -4500,6 +4547,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_intent_trace_sample_sources_do_not_overlap,
                gap_intent_trace_samples_share_a_provider_session,
                gap_combined_intent_trace_runs_on_protected_main,
+               gap_combined_trace_downloads_provider_evidence,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
                gap_combined_trace_requires_claim_coverage,
