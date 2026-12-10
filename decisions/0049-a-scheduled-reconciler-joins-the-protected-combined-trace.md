@@ -1,0 +1,64 @@
+---
+id: "0049"
+title: A scheduled reconciler joins the protected combined trace
+status: proposed
+date: 2026-12-10
+governs:
+  - .github/site/reconcile_trace.py
+  - .github/site/intent_trace_status.py
+  - tools/check_repo.py
+  - docs/doc-map.toml
+supersedes: []
+---
+
+# 0049. A scheduled reconciler joins the protected combined trace
+
+## Context
+
+The protected combined trace joins the Repository mutation evidence with
+the Model receipt for one protected main revision. The collector ran in
+`checks.yml` on every push and searched once for a successful Model run on
+the same SHA. [Issue #180](https://github.com/sloik/dodona/issues/180)
+records the race: when the Model was still queued, the collector failed
+with `no completed Model receipt for this revision` and nobody retried
+that SHA, so the revision never got a trace. The reverse order —
+Repository ready, Model hanging — was uncovered too.
+
+A `workflow_run` trigger on Model completion alone would fire before the
+Repository evidence exists in the Model-first order, and a new workflow
+triggered that way would need a zizmor dangerous-triggers exception the
+authors would be granting themselves. The owner delegated the trigger
+decision to the two agents, with Argo holding the deciding vote, and Argo
+decided for a scheduled reconciler in #180.
+
+## Decision
+
+A scheduled reconciler owns the single publishing path for the protected
+combined trace. The collector leaves `checks.yml`; the reconciler sweeps
+protected main revisions from successful `checks.yml` push runs of the
+last 7 days, oldest eligible first, one revision per tick, and traces a
+revision once both producers succeeded for its exact SHA, in either
+order. A `workflow_dispatch` with a required SHA is held to the same
+source checks.
+
+The reconciler binds both producer run identities, the checkout revision
+and the required artifacts to the joined report, and records the binding
+in the trace's `inputs.json`. It refuses a producer from another
+revision, workflow or event, or one that did not complete successfully,
+and it refuses a revision whose trace is already published or expired,
+so a duplicate tick cannot publish unrelated evidence or silently change
+the trace inputs. It rechecks that no trace appeared immediately before
+uploading, runs under its own concurrency group that never cancels a run
+in progress, and publishes the artifact under the SHA-named
+`intent-trace-evidence-<sha>`. A waiting or idle tick publishes nothing
+and explains why in its summary.
+
+## What would show this wrong
+
+A revision whose Model finished second never gets a trace, or gets one
+only after a new push or a rerun of the producers. A trace binds a
+producer from another revision, workflow or event, or a failed or
+cancelled producer. Two overlapping ticks publish the same SHA twice, or
+a second tick silently changes the inputs of an already published trace.
+A waiting tick publishes an empty or unrelated artifact. The reconciler
+cancels a run in progress and leaves a revision half traced.

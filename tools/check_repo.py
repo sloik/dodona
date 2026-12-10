@@ -3698,6 +3698,22 @@ def gap_intent_trace_samples_share_a_provider_session() -> None:
         problems.append("checks.yml: Linux must test the combined samples' single provider session")
 
 
+RECONCILIATION_WORKFLOW = ".github/workflows/trace-reconciliation.yml"
+RECONCILE_JOB = "reconcile-trace"
+DISCOVERED_SHA = "${{ steps.discover.outputs.sha }}"
+DISCOVERED_REPOSITORY_RUN = "${{ steps.discover.outputs.repository-run-id }}"
+READY_IF = "steps.discover.outputs.ready == 'true'"
+
+
+def reconciliation_workflow() -> dict | None:
+    """Load the scheduled reconciler, or record that it is missing and stop."""
+    path = ROOT / RECONCILIATION_WORKFLOW
+    if not path.is_file():
+        problems.append("trace-reconciliation.yml: the scheduled trace reconciler workflow is missing")
+        return None
+    return pinned_workflow_reader()().load(path.read_text(encoding="utf-8"))
+
+
 def combined_trace_has_vector_inputs(steps: list[dict], count_index: int) -> bool:
     for platform in ("linux", "macos"):
         name = f"vector-evidence-{platform}"
@@ -3707,62 +3723,69 @@ def combined_trace_has_vector_inputs(steps: list[dict], count_index: int) -> boo
             return False
         index, step = matches[0]
         if (index >= count_index or not step.get("uses", "").startswith("actions/download-artifact@")
-                or step.get("if") or step.get("continue-on-error")
-                or step["with"] != {"name": name, "path": "${{ runner.temp }}/trace-inputs/" + name}):
+                or step.get("if") != READY_IF or step.get("continue-on-error")
+                or step["with"] != {"name": name, "path": "${{ runner.temp }}/trace-inputs/" + name,
+                                    "run-id": DISCOVERED_REPOSITORY_RUN}):
             return False
     return True
 
 
 def gap_combined_intent_trace_runs_on_protected_main() -> None:
-    read_workflow = pinned_workflow_reader()
-    model_workflow = read_workflow().load((ROOT / ".github/workflows/models.yml").read_text(encoding="utf-8"))
-    if model_workflow.get("on", {}).get("push") != {"branches": ["main"]}:
-        problems.append("models.yml: start a Model receipt for every protected main push")
-
-    workflow = read_workflow().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
-    job = workflow["jobs"].get("intent-trace-evidence", {})
+    workflow = reconciliation_workflow()
+    if workflow is None:
+        return
+    job = workflow["jobs"].get(RECONCILE_JOB, {})
     steps = job.get("steps", [])
-    publish = [step for step in steps if step.get("with", {}).get("name") == "intent-trace-evidence"]
+    publish = [step for step in steps if step.get("with", {}).get("name", "").startswith("intent-trace-evidence-")]
     qualify = [step for step in steps if ".github/site/intent_trace_status.py " in step.get("run", "")]
+    bind = [step for step in steps if step.get("id") == "bind"]
     fetch = [step for step in steps if step.get("name") == "Fetch this protected revision's Model receipt"]
-    scope = ("github.repository == 'sloik/dodona' && github.event_name == 'push' "
-             "&& github.ref == 'refs/heads/main'")
-    if (job.get("if") != scope or job.get("needs") != ["mutation-evidence"]
+    scope = "github.repository == 'sloik/dodona'"
+    if (job.get("if") != scope or job.get("needs")
             or job.get("runs-on") != "ubuntu-26.04-arm" or job.get("continue-on-error")
             or job.get("permissions") != {"actions": "read", "contents": "read"}
-            or len(fetch) != 1 or len(qualify) != 1 or len(publish) != 1
-            or not steps.index(fetch[0]) < steps.index(qualify[0]) < steps.index(publish[0])
-            or any(step.get("if") or step.get("continue-on-error") for step in (fetch[0], qualify[0], publish[0]))
+            or len(fetch) != 1 or len(bind) != 1 or len(qualify) != 1 or len(publish) != 1
+            or not steps.index(bind[0]) < steps.index(fetch[0]) < steps.index(qualify[0]) < steps.index(publish[0])
+            or any(step.get("if") != READY_IF for step in (fetch[0], bind[0], qualify[0], publish[0]))
             or fetch[0].get("env", {}).get("GH_TOKEN") != "${{ github.token }}"
+            or "gh run download" not in fetch[0].get("run", "")
+            or "-n dodona-on-dodona" not in fetch[0]["run"]
             or '--model "$RUNNER_TEMP/trace-model"' not in qualify[0]["run"]
             or "--output out/intent-trace" not in qualify[0]["run"]
+            or '--producers "$RUNNER_TEMP/trace-producers.json"' not in qualify[0]["run"]
+            or '--artifacts "$RUNNER_TEMP/trace-inputs"' not in qualify[0]["run"]
             or not publish[0].get("uses", "").startswith("actions/upload-artifact@")
             or publish[0]["with"].get("path") != "out/intent-trace"
-            or publish[0]["with"].get("if-no-files-found") != "error"):
-        problems.append("checks.yml: the combined intent trace must count fresh ARM samples on protected main")
+            or publish[0]["with"].get("if-no-files-found") != "error"
+            or DISCOVERED_SHA not in publish[0]["with"].get("name", "")):
+        problems.append("trace-reconciliation.yml: the reconciler must count fresh ARM samples for one protected "
+                        "revision and publish the SHA-named trace only when it is ready")
         return
     count_index = steps.index(qualify[0])
     if (not combined_trace_has_vector_inputs(steps, count_index)
             or '--artifacts "$RUNNER_TEMP/trace-inputs"' not in qualify[0]["run"]):
-        problems.append("checks.yml: the combined intent trace must require the current Linux and macOS vector artifacts")
+        problems.append("trace-reconciliation.yml: the reconciler must require the current Linux and macOS vector "
+                        "artifacts from the discovered Repository run")
         return
     vector_index = next(index for index, step in enumerate(steps)
                         if step.get("with", {}).get("name") == "vector-evidence-macos")
     vector = steps[vector_index]
     for replacement in (
         {"with": vector["with"] | {"run-id": "previous"}},
+        {"with": {key: value for key, value in vector["with"].items() if key != "run-id"}},
         {"with": vector["with"] | {"path": "out/vector-inputs"}},
         {"continue-on-error": True},
+        {"if": "always()"},
     ):
         changed = steps.copy()
         changed[vector_index] = vector | replacement
         if combined_trace_has_vector_inputs(changed, count_index):
-            problems.append(f"the combined trace accepted a misrouted or optional macOS vector download: {replacement}")
+            problems.append(f"the reconciler accepted a misrouted or optional macOS vector download: {replacement}")
     if combined_trace_has_vector_inputs(steps[:vector_index] + steps[vector_index + 1:], count_index - 1):
-        problems.append("the combined trace accepted a missing macOS vector download")
+        problems.append("the reconciler accepted a missing macOS vector download")
     late = steps[:vector_index] + steps[vector_index + 1:count_index + 1] + [vector] + steps[count_index + 1:]
     if combined_trace_has_vector_inputs(late, count_index - 1):
-        problems.append("the combined trace accepted a vector download after the count")
+        problems.append("the reconciler accepted a vector download after the count")
 
 
 PROVIDER_EVIDENCE_DOWNLOAD = {"pattern": "provider-evidence-*",
@@ -3777,18 +3800,21 @@ def combined_trace_has_provider_inputs(steps: list[dict], count_index: int) -> b
         return False
     index, step = matches[0]
     return (index < count_index and step.get("uses", "").startswith("actions/download-artifact@")
-            and not step.get("if") and not step.get("continue-on-error")
-            and step["with"] == PROVIDER_EVIDENCE_DOWNLOAD)
+            and step.get("if") == READY_IF and not step.get("continue-on-error")
+            and step["with"] == PROVIDER_EVIDENCE_DOWNLOAD | {"run-id": DISCOVERED_REPOSITORY_RUN})
 
 
 def gap_combined_trace_downloads_provider_evidence() -> None:
-    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8"))
-    steps = workflow["jobs"].get("intent-trace-evidence", {}).get("steps", [])
+    workflow = reconciliation_workflow()
+    if workflow is None:
+        return
+    steps = workflow["jobs"].get(RECONCILE_JOB, {}).get("steps", [])
     qualify = [index for index, step in enumerate(steps)
                if ".github/site/intent_trace_status.py " in step.get("run", "")]
     if len(qualify) != 1 or not combined_trace_has_provider_inputs(steps, qualify[0]):
-        problems.append("checks.yml: the combined intent trace must download every platform's provider-evidence "
-                        "artifact into trace-inputs/providers before it counts")
+        problems.append("trace-reconciliation.yml: the reconciler must download every platform's "
+                        "provider-evidence artifact from the discovered Repository run into "
+                        "trace-inputs/providers before it counts")
         return
     count_index = qualify[0]
     index = next(index for index, step in enumerate(steps)
@@ -3798,18 +3824,219 @@ def gap_combined_trace_downloads_provider_evidence() -> None:
         {"with": download["with"] | {"merge-multiple": True}},
         {"with": download["with"] | {"path": "${{ runner.temp }}/mutation-inputs/providers"}},
         {"with": download["with"] | {"run-id": "previous"}},
+        {"with": {key: value for key, value in download["with"].items() if key != "run-id"}},
         {"continue-on-error": True},
         {"if": "always()"},
     ):
         changed = steps.copy()
         changed[index] = download | replacement
         if combined_trace_has_provider_inputs(changed, count_index):
-            problems.append(f"the combined trace accepted a misrouted or optional provider download: {replacement}")
+            problems.append(f"the reconciler accepted a misrouted or optional provider download: {replacement}")
     if combined_trace_has_provider_inputs(steps[:index] + steps[index + 1:], count_index - 1):
-        problems.append("the combined trace accepted a missing provider download")
+        problems.append("the reconciler accepted a missing provider download")
     late = steps[:index] + steps[index + 1:count_index + 1] + [download] + steps[count_index + 1:]
     if combined_trace_has_provider_inputs(late, count_index - 1):
-        problems.append("the combined trace accepted a provider download after the count")
+        problems.append("the reconciler accepted a provider download after the count")
+
+
+def reconcile_trace_tests(name: str) -> set[str]:
+    path = ROOT / ".github/site/test_reconcile_trace.py"
+    if not path.is_file():
+        return set()
+    return class_tests(path.read_text(encoding="utf-8"), name)
+
+
+def reconciler_trigger_is_scheduled(workflow: dict) -> bool:
+    on = workflow.get("on", {})
+    if not isinstance(on, dict):
+        return False
+    schedule = on.get("schedule", [])
+    dispatch = on.get("workflow_dispatch", {})
+    sha = dispatch.get("inputs", {}).get("sha", {}) if isinstance(dispatch, dict) else {}
+    return (isinstance(schedule, list)
+            and any(isinstance(entry, dict) and "cron" in entry for entry in schedule)
+            and isinstance(sha, dict) and sha.get("required") is True and sha.get("type") == "string")
+
+
+def reconciler_never_cancels(workflow: dict) -> bool:
+    concurrency = workflow.get("concurrency", {})
+    return (isinstance(concurrency, dict) and isinstance(concurrency.get("group"), str)
+            and bool(concurrency.get("group")) and concurrency.get("cancel-in-progress") is False)
+
+
+def reconciler_tests_reconciliation(steps: list[dict], count_index: int) -> bool:
+    command = ".venv-examples/bin/python .github/site/test_reconcile_trace.py"
+    tests = [index for index, step in enumerate(steps) if command in step.get("run", "").splitlines()]
+    return len(tests) == 1 and tests[0] < count_index and not steps[tests[0]].get("continue-on-error")
+
+
+def reconciler_discovers_protected_runs(steps: list[dict]) -> bool:
+    discover = [step for step in steps if step.get("id") == "discover"]
+    if len(discover) != 1 or steps.index(discover[0]) != 0:
+        return False
+    run = discover[0].get("run", "")
+    return ("--workflow checks.yml" in run and "--branch main" in run and "--event push" in run
+            and "--status success" in run and "--workflow models.yml" in run and "--commit" in run
+            and "intent-trace-evidence-" in run and "ready=false" in run and "$GITHUB_STEP_SUMMARY" in run)
+
+
+def reconciler_binds_before_count(steps: list[dict]) -> bool:
+    bind = [step for step in steps if step.get("id") == "bind"]
+    count = [step for step in steps if ".github/site/intent_trace_status.py " in step.get("run", "")]
+    if len(bind) != 1 or len(count) != 1 or steps.index(bind[0]) >= steps.index(count[0]):
+        return False
+    run = bind[0].get("run", "")
+    return (".github/site/reconcile_trace.py bind" in run and "--commit" in run and "--model-run" in run
+            and "--repository-run" in run and "--trace-artifacts" in run and "--out" in run)
+
+
+def reconciler_rechecks_before_publish(steps: list[dict]) -> bool:
+    recheck = [step for step in steps if step.get("id") == "recheck"]
+    count = [step for step in steps if ".github/site/intent_trace_status.py " in step.get("run", "")]
+    publish = [step for step in steps
+               if step.get("with", {}).get("name", "").startswith("intent-trace-evidence-")]
+    if (len(recheck) != 1 or len(count) != 1 or len(publish) != 1
+            or not steps.index(count[0]) < steps.index(recheck[0]) < steps.index(publish[0])):
+        return False
+    run = recheck[0].get("run", "")
+    return ".github/site/reconcile_trace.py check-trace" in run and "--trace-artifacts" in run and "--sha" in run
+
+
+def reconciler_publishes_once_when_ready(steps: list[dict]) -> bool:
+    count = [step for step in steps if ".github/site/intent_trace_status.py " in step.get("run", "")]
+    publish = [step for step in steps
+               if step.get("with", {}).get("name", "").startswith("intent-trace-evidence-")]
+    if len(count) != 1 or len(publish) != 1:
+        return False
+    upload = publish[0]
+    return (count[0].get("if") == READY_IF and upload.get("if") == READY_IF
+            and upload.get("uses", "").startswith("actions/upload-artifact@")
+            and DISCOVERED_SHA in upload.get("with", {}).get("name", "")
+            and upload["with"].get("path") == "out/intent-trace"
+            and upload["with"].get("if-no-files-found") == "error")
+
+
+def checks_has_no_one_shot_lookup(text: str) -> bool:
+    return "intent-trace-evidence" not in text and "gh run list --workflow models.yml" not in text
+
+
+def gap_combined_trace_reconciles_both_orders() -> None:
+    workflow = reconciliation_workflow()
+    if workflow is None:
+        return
+    model_workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/models.yml").read_text(encoding="utf-8"))
+    if model_workflow.get("on", {}).get("push") != {"branches": ["main"]}:
+        problems.append("models.yml: start a Model receipt for every protected main push")
+        return
+    job = workflow.get("jobs", {}).get(RECONCILE_JOB, {})
+    steps = job.get("steps", [])
+    checks_text = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    failures = []
+    if not reconciler_trigger_is_scheduled(workflow):
+        failures.append("the reconciler must run on a schedule and accept a required SHA by dispatch")
+    if not reconciler_never_cancels(workflow):
+        failures.append("the reconciler needs its own concurrency group that never cancels a run in progress")
+    if workflow.get("permissions") != {"contents": "read", "actions": "read"}:
+        failures.append("the reconciler must run with read-only permissions")
+    if not reconciler_discovers_protected_runs(steps):
+        failures.append("discovery must filter to protected main runs of both producers by exact SHA and "
+                        "explain a waiting revision")
+    if not reconciler_binds_before_count(steps):
+        failures.append("the reconciler must bind both producers before it counts")
+    if not reconciler_rechecks_before_publish(steps):
+        failures.append("the reconciler must recheck the trace right before it publishes")
+    if not reconciler_publishes_once_when_ready(steps):
+        failures.append("the reconciler must publish the SHA-named trace once, and only when a revision is ready")
+    if not checks_has_no_one_shot_lookup(checks_text):
+        failures.append("checks.yml: the one-shot Model lookup and the old trace job must move to the reconciler")
+    cases = reconcile_trace_tests("ReconcileTrace")
+    required = {
+        "test_refuses_a_model_producer_from_another_revision",
+        "test_refuses_a_model_producer_from_another_workflow",
+        "test_refuses_a_model_producer_from_another_event",
+        "test_refuses_a_failed_model_producer",
+        "test_refuses_a_repository_producer_from_another_revision",
+        "test_binds_both_producer_run_ids_to_the_revision",
+        "test_refuses_a_published_trace",
+        "test_refuses_an_expired_trace",
+        "test_an_absent_trace_is_reconcilable",
+        "test_an_artifact_name_without_the_sha_is_not_this_revision_trace",
+        "test_bind_writes_the_producer_binding",
+        "test_check_trace_command_refuses_a_published_trace",
+    }
+    if not required <= cases:
+        failures.append("reconciliation: exercise both producer bindings, both trace states and the bind command")
+    cases = trace_receipt_tests("ReconciledProducers")
+    required = {
+        "test_inputs_record_both_producer_run_ids",
+        "test_refuses_producers_from_another_revision",
+        "test_refuses_a_trace_without_producers",
+    }
+    if not required <= cases:
+        failures.append("combined intent trace: bind both producer run identities to the joined report")
+    source = ast.parse((ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8"))
+    collect, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == "collect"]
+    calls = {node.func.attr for node in ast.walk(collect)
+             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
+    calls |= {node.func.id for node in ast.walk(collect)
+              if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    if "check_producers_record" not in calls:
+        failures.append("combined intent trace: record both producer run identities in the joined report")
+    count = [index for index, step in enumerate(steps)
+             if ".github/site/intent_trace_status.py " in step.get("run", "")]
+    if len(count) != 1 or not reconciler_tests_reconciliation(steps, count[0]):
+        failures.append("the reconciler must test the reconciliation code before it counts")
+    for failure in failures:
+        problems.append(f"trace-reconciliation.yml: {failure}")
+    if failures:
+        return
+    changed = copy.deepcopy(workflow)
+    changed["on"] = {"schedule": [{"cron": "37 * * * *"}]}
+    if reconciler_trigger_is_scheduled(changed):
+        problems.append("the reconciler accepted a schedule without a dispatch SHA")
+    changed = copy.deepcopy(workflow)
+    changed["concurrency"] = {"group": "trace-reconciliation", "cancel-in-progress": True}
+    if reconciler_never_cancels(changed):
+        problems.append("the reconciler accepted cancelling a run in progress")
+    changed_steps = [step for step in steps if step.get("id") != "discover"]
+    if reconciler_discovers_protected_runs(changed_steps):
+        problems.append("the reconciler accepted a missing protected-source filter")
+    index = next(index for index, step in enumerate(steps) if step.get("id") == "discover")
+    changed_steps = steps.copy()
+    changed_steps[index] = dict(steps[index], run=steps[index]["run"].replace("--workflow models.yml",
+                                                                             "--workflow checks.yml"))
+    if reconciler_discovers_protected_runs(changed_steps):
+        problems.append("the reconciler accepted discovery without the Model lookup")
+    changed_steps = [step for step in steps if step.get("id") != "bind"]
+    if reconciler_binds_before_count(changed_steps):
+        problems.append("the reconciler accepted counting without binding both producers")
+    index = next(index for index, step in enumerate(steps) if step.get("id") == "bind")
+    changed_steps = steps.copy()
+    changed_steps[index] = dict(steps[index], run=steps[index]["run"].replace("--trace-artifacts", "--trace-artifact"))
+    if reconciler_binds_before_count(changed_steps):
+        problems.append("the reconciler accepted binding without checking the trace artifact")
+    changed_steps = [step for step in steps if step.get("id") != "recheck"]
+    if reconciler_rechecks_before_publish(changed_steps):
+        problems.append("the reconciler accepted publishing without rechecking the trace")
+    upload_index = next(index for index, step in enumerate(steps)
+                        if step.get("with", {}).get("name", "").startswith("intent-trace-evidence-"))
+    changed_steps = steps.copy()
+    changed_steps[upload_index] = steps[upload_index] | {
+        "with": dict(steps[upload_index]["with"], name="intent-trace-evidence")}
+    if reconciler_publishes_once_when_ready(changed_steps):
+        problems.append("the reconciler accepted an artifact name without the SHA")
+    changed_steps = steps.copy()
+    changed_steps[upload_index] = {key: value for key, value in steps[upload_index].items() if key != "if"}
+    if reconciler_publishes_once_when_ready(changed_steps):
+        problems.append("the reconciler accepted publishing without the ready condition")
+    if checks_has_no_one_shot_lookup(checks_text + "\n  intent-trace-evidence:\n"):
+        problems.append("the reconciler accepted a restored one-shot lookup in checks.yml")
+    count_index = next(index for index, step in enumerate(steps)
+                       if ".github/site/intent_trace_status.py " in step.get("run", ""))
+    test_index = next(index for index, step in enumerate(steps)
+                      if ".venv-examples/bin/python .github/site/test_reconcile_trace.py" in step.get("run", ""))
+    if reconciler_tests_reconciliation(steps[:test_index] + steps[test_index + 1:], count_index - 1):
+        problems.append("the reconciler accepted counting without testing the reconciliation code")
 
 
 def class_tests(source: str, name: str) -> set[str]:
@@ -4594,6 +4821,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_intent_trace_samples_share_a_provider_session,
                gap_combined_intent_trace_runs_on_protected_main,
                gap_combined_trace_downloads_provider_evidence,
+               gap_combined_trace_reconciles_both_orders,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
                gap_combined_trace_requires_claim_coverage,

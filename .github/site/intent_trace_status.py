@@ -1,6 +1,6 @@
 """Read the protected model ledger and freshly sampled intent evidence together.
 
-    python .github/site/intent_trace_status.py --artifacts DIR --model DIR --kernel FILE --output DIR
+    python .github/site/intent_trace_status.py --artifacts DIR --model DIR --kernel FILE --producers FILE --output DIR
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from model_request import LEDGER, ROOT, SELF_LEDGER, SELF_STATUS, git, policy_at
 from model_results import require_policy_report, require_trace_model_criterion
 from mutation_status import answer, artifact_bytes, checkout_file, identity as raw_identity, record_sampled_project, write
 from policy_input import NotValid
+from reconcile_trace import check_producers_record
 import canonical
 import host
 import run_status_cases
@@ -270,11 +271,19 @@ def require_counted(root: Path, report: dict) -> dict:
     return result
 
 
-def collect(artifacts: Path, model: Path, kernel: Path, output: Path) -> dict:
+def write_trace_inputs(receipt: Path, commit: str, ledgers: dict[str, bytes], producers: dict) -> None:
+    """Record the joined report's inputs, including both producer run identities."""
+    inputs = {path: raw_identity(data) for path, data in ledgers.items()}
+    write(receipt / "inputs.json",
+          (canonical.encode({"commit": commit, "ledgers": inputs, "producers": producers}) + "\n").encode())
+
+
+def collect(artifacts: Path, model: Path, kernel: Path, output: Path, producers: Path) -> dict:
     output = output.resolve()
     if output.exists():
         raise ValueError("the combined trace output already exists")
     commit = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
+    producers_record = check_producers_record(json.loads(producers.read_text(encoding="utf-8")), commit)
     policy = policy_at(commit, validate=True)
     identity = canonical.identity(policy["policy"])
     reference = host.strict_load(artifact_bytes(model / "native-status.json"), limit=None)
@@ -395,8 +404,7 @@ match = ["intents/[0-9]*.md"]
         ledgers = {path: artifact_bytes(root / path)
                    for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER,
                                 MUTATION_LEDGER)}
-        inputs = {path: raw_identity(data) for path, data in ledgers.items()}
-        write(receipt / "inputs.json", (canonical.encode({"commit": commit, "ledgers": inputs}) + "\n").encode())
+        write_trace_inputs(receipt, commit, ledgers, producers_record)
         receipt.rename(output)
     return {"commit": commit, "intent": INTENT, "score": result["score"], "status": result["status"],
             "levels": result["criterion_levels"], "model_ledger": raw_identity(ledger)}
@@ -407,10 +415,11 @@ def main() -> int:
     parser.add_argument("--artifacts", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--kernel", type=Path, required=True)
+    parser.add_argument("--producers", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
-        result = collect(args.artifacts, args.model, args.kernel, args.output)
+        result = collect(args.artifacts, args.model, args.kernel, args.output, args.producers)
     except (OSError, ValueError, TypeError, KeyError, NotValid, SchemaError, tarfile.TarError,
             run_status_cases.Unfinished, run_status_cases.Skip, subprocess.SubprocessError) as error:
         print(f"combined intent evidence refused: {error}", file=sys.stderr)
