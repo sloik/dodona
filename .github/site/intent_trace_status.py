@@ -23,6 +23,7 @@ import guide_status
 import intent_schema_status
 import self_grant_status
 import self_status
+import vector_status
 from model_request import LEDGER, ROOT, SELF_LEDGER, SELF_STATUS, git, policy_at, policy_source, request
 from model_results import require_policy_report, require_trace_model_criterion
 from mutation_status import answer, artifact_bytes, checkout_file, identity as raw_identity, record_sampled_project, write
@@ -49,6 +50,12 @@ GUIDE_TRANSCRIPT = "out/provider-guide-trace.json"
 GUIDE_SOURCE = f"{GUIDE_ROOT}/{guide_status.SOURCE}"
 GUIDE_VALIDATION = f"{GUIDE_ROOT}/{guide_status.VALIDATION}"
 GUIDE_CHECKS = {criterion: f"{GUIDE_ROOT}/{name}" for criterion, name in guide_status.OBLIGATIONS.items()}
+VECTOR_PROJECT = "trace-platform-vectors.toml"
+VECTOR_ROOT = "out/platform-vectors"
+VECTOR_LEDGER = "out/platform-vectors.ledger"
+VECTOR_TRANSCRIPT = "out/platform-vectors-trace.json"
+VECTOR_SOURCE = f"{VECTOR_ROOT}/{vector_status.SOURCE}"
+VECTOR_CHECKS = {criterion: f"{VECTOR_ROOT}/{name}" for criterion, name in vector_status.OBLIGATIONS.items()}
 EXECUTOR_CODE = (".github/site/local_executor.py", ".github/site/local-executor.json")
 CAPABILITIES = ["obligation.enumerate", "obligation.check"]
 
@@ -132,6 +139,31 @@ def require_provider_guide(reference: dict, status: dict, source: bytes, validat
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
                 or judged[criterion]["checked_by"] != [name]):
             raise ValueError("the combined trace did not reuse the exact provider guide samples")
+
+
+def stage_platform_vectors(root: Path, commit: str, artifacts: Path) -> str:
+    vector_status.stage_inputs(commit, artifacts, root / VECTOR_ROOT)
+    matches = [f"{VECTOR_ROOT}/{path}" for path in vector_status.EVIDENCE_PATHS]
+    return ('\n[[binding]]\nname = "platform-vectors"\nprovider = "dodona.node-test"\n'
+            f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
+
+
+def require_platform_vectors(reference: dict, status: dict, source: bytes, commit: str) -> None:
+    if json.loads(source)["commit"] != commit:
+        raise ValueError("the platform vector manifest belongs to a different revision")
+    source_id = raw_identity(source)
+    intent = status["report"]["intents"]["0004"]
+    judged = status["judged"]["intents"]["0004"]["criteria"]
+    if (intent["score"] != {"met": 2, "of": 3} or intent["gates"] != vector_status.GATES
+            or intent["criterion_levels"] != {"1": "sampled", "2": "sampled", "3": "none"}):
+        raise ValueError("the combined trace did not count both hard platform vector criteria")
+    for criterion, name in VECTOR_CHECKS.items():
+        expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
+        actual = status["judged"]["obligations"].get(name, {}).get("preimage")
+        if (not expected or actual != expected or source_id not in actual["inputs"]["targets"]
+                or status["report"]["obligations"].get(name, {}).get("status") != "passed"
+                or judged[criterion]["checked_by"] != [name]):
+            raise ValueError("the combined trace did not reuse the exact platform vector samples")
 
 
 def require_claim_coverage(reference: dict, status: dict) -> None:
@@ -221,6 +253,7 @@ def collect(artifacts: Path, model: Path, kernel: Path, output: Path) -> dict:
         bindings, local_site = stage_samples(root, commit, artifacts, kernel)
         claim_binding = stage_claim_coverage(root, commit)
         guide_binding = stage_provider_guide(root, commit)
+        vector_binding = stage_platform_vectors(root, commit, artifacts)
         intents = '''
 [[binding]]
 name = "intents"
@@ -234,14 +267,16 @@ match = ["intents/[0-9]*.md"]
                                      + claim_binding + intents).encode())
         write(root / GUIDE_PROJECT, ('[project]\nname = "dodona-trace-provider-guide"\nconfig = "0.2"\n'
                                      + guide_binding + intents).encode())
-        write(root / "dodona.toml", configuration + (bindings + claim_binding + guide_binding).encode())
+        write(root / VECTOR_PROJECT, ('[project]\nname = "dodona-trace-platform-vectors"\nconfig = "0.2"\n'
+                                      + vector_binding + intents).encode())
+        write(root / "dodona.toml", configuration + (bindings + claim_binding + guide_binding + vector_binding).encode())
         write(root / LEDGER, ledger)
         self_report, self_ledger = stage_protected_self_status(root, model, commit)
         require_model_rows(reference, self_report, extra={self_status.OBLIGATION})
 
         status = request(policy, run=False, self_status=True)
         status.update(root=str(root))
-        new_samples = {*CHECKS.values(), CLAIM_CHECK, *GUIDE_CHECKS.values()}
+        new_samples = {*CHECKS.values(), CLAIM_CHECK, *GUIDE_CHECKS.values(), *VECTOR_CHECKS.values()}
         combined_checks = new_samples | {self_status.OBLIGATION}
         before = answer([str(kernel.resolve()), "status"], status)
         if "refused" in before:
@@ -272,7 +307,13 @@ match = ["intents/[0-9]*.md"]
                                ledger=GUIDE_LEDGER, transcript=GUIDE_TRANSCRIPT)
         write(guide_receipt / "guide-validation.json", (root / GUIDE_VALIDATION).read_bytes())
 
-        status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER])
+        local.update(project=VECTOR_PROJECT, ledgers=[VECTOR_LEDGER])
+        vectors_receipt = receipt / "platform-vectors"
+        record_sampled_project(root, local, kernel, vectors_receipt, "0004", VECTOR_CHECKS,
+                               gates=vector_status.GATES, manifest=VECTOR_SOURCE,
+                               ledger=VECTOR_LEDGER, transcript=VECTOR_TRANSCRIPT)
+
+        status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER])
         first = answer([str(kernel.resolve()), "status"], status)
         second = answer(["node", str(ROOT / "kernel2/dodona-kernel2.js"), "status"], status)
         if canonical.encode(first) != canonical.encode(second):
@@ -285,6 +326,8 @@ match = ["intents/[0-9]*.md"]
         guide = host.strict_load((guide_receipt / "status.json").read_bytes(), limit=None)
         require_provider_guide(guide, first, (guide_receipt / "source.json").read_bytes(),
                                (guide_receipt / "guide-validation.json").read_bytes(), commit)
+        vectors = host.strict_load((vectors_receipt / "status.json").read_bytes(), limit=None)
+        require_platform_vectors(vectors, first, (vectors_receipt / "source.json").read_bytes(), commit)
         result = require_counted(root, first)
         samples = host.strict_load((receipt / "samples/status.json").read_bytes(), limit=None)
         for name in CHECKS.values():
@@ -298,7 +341,7 @@ match = ["intents/[0-9]*.md"]
             write(receipt / Path(manifest).name, (root / manifest).read_bytes())
         write(receipt / "status.json", (canonical.encode(first) + "\n").encode())
         ledgers = {path: artifact_bytes(root / path)
-                   for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER)}
+                   for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER)}
         inputs = {path: raw_identity(data) for path, data in ledgers.items()}
         write(receipt / "inputs.json", (canonical.encode({"commit": commit, "ledgers": inputs}) + "\n").encode())
         receipt.rename(output)

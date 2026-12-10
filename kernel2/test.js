@@ -375,6 +375,37 @@ test('status validates each ledger record once per report', () => {
   });
 });
 
+test('status final-only mode validates retained evidence only once', () => {
+  const provider = { name: 'p', version: '1', protocol: '0.2' };
+  const preimage = { obligation: 'sha256:a', kind: 'check', inputs: {}, provider };
+  let reads = 0;
+  const body = {
+    obligation: 'a', platform: 'p1', verdict: 'passed', writer: 'k', core_key: identity.identityOf(preimage),
+    preimage: { ...preimage, get provider() { reads += 1; return provider; } },
+  };
+  const accepted = { do: { append: { kind: 'evidence', body } } };
+  const wrongKey = { ...body, preimage: { ...preimage, obligation: 'sha256:other' }, verdict: 'failed' };
+  const rejected = { do: { append: { kind: 'evidence', body: wrongKey } } };
+  const scenario = {
+    kind: 'status', obligations: { a: { preimage } }, intents: {}, self: { writer: 'k', platform: 'p1' },
+    policy: { required: [], trusted_writers: [] }, steps: [accepted, rejected, { do: {} }],
+  };
+
+  status.runScenario({ ...scenario, steps: [accepted] });
+  const singleReportReads = reads;
+  assert.ok(singleReportReads > 0);
+  reads = 0;
+  const everyReport = status.runScenario(scenario);
+  assert.equal(everyReport.length, 3);
+  assert.equal(everyReport[0].rejected, 0);
+  assert.equal(everyReport[2].rejected, 1);
+  assert.ok(reads > singleReportReads);
+
+  reads = 0;
+  assert.deepEqual(status.runScenario(scenario, { finalOnly: true }), [everyReport[2]]);
+  assert.equal(reads, singleReportReads);
+});
+
 test('the safety net does not fire on any scenario of the kit', () => {
   const fs = require('node:fs');
   const path = require('node:path');

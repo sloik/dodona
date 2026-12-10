@@ -508,6 +508,31 @@ test('plan through the status command\'s own steps and status rules', async () =
   }
 });
 
+test('project status requests only the final report for a retained ledger', async (context) => {
+  const root = project();
+  const runner = require('./status');
+  const runScenario = runner.runScenario;
+  const rendered = [];
+  context.mock.method(runner, 'runScenario', (scenario, options) => {
+    const results = runScenario(scenario, options);
+    rendered.push(results.length);
+    return results;
+  });
+  try {
+    for (const obligation of ['a', 'b']) {
+      const entry = { ledger: path.join(root, 'l', 'run.ledger'), kind: 'evidence', body: { obligation } };
+      assert.ok(ledgerFile.append(entry).appended);
+    }
+    const status = await projectStatus(Buffer.from(JSON.stringify(input(root))));
+    assert.equal(status.refused, undefined, status.detail);
+    assert.equal(status.judged.steps.length, 3);
+    assert.deepEqual(status.report, runScenario(status.judged).at(-1));
+    assert.deepEqual(rendered, [1]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // Step 5 of the run: the sessions kept for checks.
 
 const CHECKER = { name: 'checker', version: '1', digest: `sha256:${'c'.repeat(64)}` };

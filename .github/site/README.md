@@ -14,7 +14,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. |
 | [model_results.py](model_results.py) | Checks the protected policy identity, the complete intent and model inventories, and the raw outcome of every newly run case |
 | [self_status.py](self_status.py) | Seals the protected model ledger and checks that the derived self-status result counts for its linked criterion |
-| [intent_trace_status.py](intent_trace_status.py) | Reconstructs the protected self-status inputs and joins the model, self-status, trace sample, claim-coverage and provider-guide ledgers |
+| [intent_trace_status.py](intent_trace_status.py) | Reconstructs the protected self-status inputs and joins the model, self-status, trace sample, claim-coverage, provider-guide and platform-vector ledgers |
 | [test_kernel_executor.py](test_kernel_executor.py) | Exercises the batch executor against a fake queue. The fixture hashes the exact input bytes it writes on each platform |
 | [local-executor.json](local-executor.json) | The Node program and version floor for this site's test executor |
 | [local_executor.py](local_executor.py) | Stages the bound inputs and reports the exact Node runtime result |
@@ -26,7 +26,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [check_node_runtime.py](check_node_runtime.py) | Checks the installed Node executable against the exact shared fixture version |
 | [vector_kernel.py](vector_kernel.py) | Builds the Rust seed from the checked-out source in a fresh Cargo target and records its executable digest and source tree |
 | [vector_receipts.py](vector_receipts.py) | Runs a canonical or path judge and records its completed result with the checkout, measured platform, committed judge, kernel identity and exact vector file |
-| [vector_status.py](vector_status.py) | Stages Linux and macOS vector receipts and counts the two hard criteria of intent 0004 with both native status readers |
+| [vector_status.py](vector_status.py) | Stages Linux and macOS vector inputs independently of the project configuration and counts the two hard criteria of intent 0004 in the standalone report |
 | [test_renovate_preview.py](test_renovate_preview.py) | Exercises focused selection and refusal of ambiguous, mixed and unsupported inputs using committed Git fixtures |
 
 The Renovate preview is a local assessment for [decision 0044](../../decisions/0044-renovate-pins-qualify-by-what-changed.md). It uses the pinned YAML reader. The caller supplies exact GitHub PR metadata, an `actions/setup-node` publisher tag mapped to its commit, and a qualification receipt containing the exact `base` SHA and `push_evidence_complete` result. The preview returns the exact supported runner labels and check selection. It has no connection to required workflow results or merge permission.
@@ -112,6 +112,13 @@ and macOS matrix and downloads those two exact archives. Its protected push
 artifact is `counted-platform-vector-evidence`. Its pull request artifact is
 `platform-vector-evidence-preview`. A separate Windows observation follows
 delivery.
+
+The protected combined trace also downloads the two Linux and macOS archives
+from its own Repository run. It stages the inputs under `out/platform-vectors/`
+and records the two hard criteria in a separate sample ledger. Both status
+readers must retain the current source identity and the exact obligation
+preimages. The combined artifact retains the native run and status, ledger,
+source manifest, provider transcript and captures under `platform-vectors/`.
 
 The [provider guide evidence job](guide_status.py) stages the committed guide,
 schemas and reference documents. It validates every worked wire message with

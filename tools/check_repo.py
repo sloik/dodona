@@ -2164,6 +2164,27 @@ def gap_js_status_exercises_retained_ledger_work() -> None:
         problems.append("keep the JavaScript status ledger work test in the platform unit suite")
 
 
+def gap_js_project_status_renders_only_final_report() -> None:
+    """Keep the final-report work and project-status routing controls in CI."""
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    commands = run_blocks(workflow).splitlines()
+    controls = {
+        "kernel2/test.js": "status final-only mode validates retained evidence only once",
+        "kernel2/test-run.js": "project status requests only the final report for a retained ledger",
+    }
+    for path, name in controls.items():
+        tests = (ROOT / path).read_text(encoding="utf-8")
+        if f"test('{name}'" not in tests or f"node --test {path}" not in commands:
+            problems.append(f"keep the JavaScript final status control in the platform suite: {name}")
+
+    defects = json.loads((ROOT / "kernel2/defects.json").read_text(encoding="utf-8"))["defects"]
+    name = "status step 10: the report is the first result, not the last"
+    plants = [defect for defect in defects if defect["name"] == name and defect["file"] == "project-status.js"]
+    if len(plants) != 1 or "steps.slice(0, 1)" not in plants[0]["replace"] or \
+            not plants[0].get("witness", "").startswith("run_status_cases: "):
+        problems.append("keep the first-report defect on the first scenario step with a native status witness")
+
+
 def gap_site_executor_reports_measured_tool_keys() -> None:
     """Exercise tool reports with the site's fake queue."""
     tests = ROOT / ".github" / "site" / "test_kernel_executor.py"
@@ -3677,6 +3698,21 @@ def gap_intent_trace_samples_share_a_provider_session() -> None:
         problems.append("checks.yml: Linux must test the combined samples' single provider session")
 
 
+def combined_trace_has_vector_inputs(steps: list[dict], count_index: int) -> bool:
+    for platform in ("linux", "macos"):
+        name = f"vector-evidence-{platform}"
+        matches = [(index, step) for index, step in enumerate(steps)
+                   if step.get("with", {}).get("name") == name]
+        if len(matches) != 1:
+            return False
+        index, step = matches[0]
+        if (index >= count_index or not step.get("uses", "").startswith("actions/download-artifact@")
+                or step.get("if") or step.get("continue-on-error")
+                or step["with"] != {"name": name, "path": "${{ runner.temp }}/trace-inputs/" + name}):
+            return False
+    return True
+
+
 def gap_combined_intent_trace_runs_on_protected_main() -> None:
     read_workflow = pinned_workflow_reader()
     model_workflow = read_workflow().load((ROOT / ".github/workflows/models.yml").read_text(encoding="utf-8"))
@@ -3704,6 +3740,29 @@ def gap_combined_intent_trace_runs_on_protected_main() -> None:
             or publish[0]["with"].get("path") != "out/intent-trace"
             or publish[0]["with"].get("if-no-files-found") != "error"):
         problems.append("checks.yml: the combined intent trace must count fresh ARM samples on protected main")
+        return
+    count_index = steps.index(qualify[0])
+    if (not combined_trace_has_vector_inputs(steps, count_index)
+            or '--artifacts "$RUNNER_TEMP/trace-inputs"' not in qualify[0]["run"]):
+        problems.append("checks.yml: the combined intent trace must require the current Linux and macOS vector artifacts")
+        return
+    vector_index = next(index for index, step in enumerate(steps)
+                        if step.get("with", {}).get("name") == "vector-evidence-macos")
+    vector = steps[vector_index]
+    for replacement in (
+        {"with": vector["with"] | {"run-id": "previous"}},
+        {"with": vector["with"] | {"path": "out/vector-inputs"}},
+        {"continue-on-error": True},
+    ):
+        changed = steps.copy()
+        changed[vector_index] = vector | replacement
+        if combined_trace_has_vector_inputs(changed, count_index):
+            problems.append(f"the combined trace accepted a misrouted or optional macOS vector download: {replacement}")
+    if combined_trace_has_vector_inputs(steps[:vector_index] + steps[vector_index + 1:], count_index - 1):
+        problems.append("the combined trace accepted a missing macOS vector download")
+    late = steps[:vector_index] + steps[vector_index + 1:count_index + 1] + [vector] + steps[count_index + 1:]
+    if combined_trace_has_vector_inputs(late, count_index - 1):
+        problems.append("the combined trace accepted a vector download after the count")
 
 
 def gap_combined_trace_requires_current_self_status() -> None:
@@ -3760,6 +3819,30 @@ def gap_combined_trace_requires_provider_guide() -> None:
         selector = f"conformance/project/{name}*"
         if set(row.get("checks", [])) != {selector, f"out/provider-guide/{selector}"}:
             problems.append(f"intent 0003 criterion {row['id']} needs both provider guide selectors")
+
+
+def gap_combined_trace_requires_platform_vectors() -> None:
+    import intents
+
+    path = ROOT / "intents/0004-same-answers-on-every-platform.md"
+    _, criteria, _ = intents.read(path)
+    checks = {"1": "conformance/project/vector-catalogues.test.js*",
+              "2": "conformance/project/platform-vectors.test.js*"}
+    criteria = {item["id"]: item for item in criteria}
+    if any(set(criteria.get(key, {}).get("checks", [])) != {name, f"out/platform-vectors/{name}"}
+           for key, name in checks.items()):
+        problems.append("intent 0004 must bind both standalone and combined platform vector checks")
+    tests = ROOT / ".github/site/test_intent_trace_status.py"
+    tree = ast.parse(tests.read_text(encoding="utf-8"))
+    cases = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    required = {
+        "test_platform_vectors_stage_under_a_disjoint_binding",
+        "test_counts_only_current_exact_platform_vector_samples",
+        "test_refuses_platform_vector_samples_from_another_revision",
+        "test_refuses_unearned_platform_vector_credit",
+    }
+    if not required <= cases:
+        problems.append("combined intent trace: exercise isolated, current platform vector evidence")
 
 
 def gap_counted_evidence_shares_node_pin() -> None:
@@ -4420,6 +4503,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
                gap_combined_trace_requires_claim_coverage,
+               gap_combined_trace_requires_platform_vectors,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,
@@ -4456,6 +4540,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
               gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
+              gap_js_project_status_renders_only_final_report,
               gap_reference_provider_writer_finishes_at_shutdown]
 
 

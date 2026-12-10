@@ -3,15 +3,20 @@
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 
 const suites = {
   canonical: ['canonical.json', ['accept', 'reject']],
   path: ['paths.json', ['accept', 'reject', 'reject_bytes', 'collisions']],
 };
 
+function readVectorInput(path, encoding) {
+  return readFileSync(join(__dirname, '..', '..', path), encoding);
+}
+
 function inventory(suite) {
   const [file, groups] = suites[suite];
-  const raw = readFileSync(`conformance/vectors/${file}`);
+  const raw = readVectorInput(`conformance/vectors/${file}`);
   const vectors = JSON.parse(raw);
   let count = 0;
   for (const group of groups) {
@@ -22,4 +27,4 @@ function inventory(suite) {
   return { count, digest: `sha256:${createHash('sha256').update(raw).digest('hex')}` };
 }
 
-module.exports = { inventory, suites };
+module.exports = { inventory, readVectorInput, suites };

@@ -879,7 +879,7 @@ function coverageOf(intents, parent, floor, report = null) {
 function ownReport(judged) {
   const read = strictJson.read(JSON.stringify(judged));
   if (read.refused !== undefined) throw new Error(`the judged scenario cannot be read back: ${read.refused}`);
-  const { results } = runScenario(plain(read.value));
+  const { results } = runScenario(plain(read.value), { finalOnly: true });
   return results[results.length - 1];
 }
 

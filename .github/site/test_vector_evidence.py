@@ -28,7 +28,7 @@ class VectorEvidence(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name) / "staged"
         self.ids = {}
         for suite, name in (("canonical", "canonical"), ("path", "paths")):
             path = Path(f"conformance/vectors/{name}.json")
@@ -60,14 +60,44 @@ class VectorEvidence(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
 
-    def run_checks(self) -> subprocess.CompletedProcess:
-        return subprocess.run(["node", "--test", "--test-reporter=tap", *CHECKS], cwd=self.root, text=True,
-                              capture_output=True, timeout=30)
+    def run_checks(self, cwd: Path | None = None) -> subprocess.CompletedProcess:
+        checks = [self.root / name for name in CHECKS]
+        return subprocess.run(["node", "--test", "--test-reporter=tap", *checks], cwd=cwd or self.root,
+                              text=True, capture_output=True, timeout=30)
 
     def test_exact_baseline(self):
         result = self.run_checks()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("# pass 2", result.stdout)
+
+    def test_staged_inputs_resolve_from_the_combined_root(self):
+        result = self.run_checks(cwd=self.root.parent)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("# pass 2", result.stdout)
+
+    def test_staging_vector_inputs_preserves_the_project(self):
+        import vector_status
+
+        artifacts = self.root.parent / "artifacts"
+        for system in vector_status.PLATFORMS:
+            shutil.copytree(self.root / "evidence" / "vectors" / system,
+                            artifacts / f"vector-evidence-{system}")
+        project = self.root.parent / "combined"
+        project.mkdir()
+        config = project / "dodona.toml"
+        config.write_bytes(b"existing project")
+        staged = project / "out" / "platform-vectors"
+        commit = vector_status.git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
+
+        vector_status.stage_inputs(commit, artifacts, staged)
+
+        self.assertEqual(config.read_bytes(), b"existing project")
+        self.assertFalse((staged / "dodona.toml").exists())
+        self.assertEqual(json.loads((staged / "evidence" / "source.json").read_bytes())["commit"], commit)
+        for system in vector_status.PLATFORMS:
+            original = artifacts / f"vector-evidence-{system}" / "rust-path.log"
+            self.assertEqual((staged / "evidence" / "vectors" / system / original.name).read_bytes(),
+                             original.read_bytes())
 
     def test_empty_vector_family(self):
         path = Path("conformance/vectors/canonical.json")
@@ -79,7 +109,7 @@ class VectorEvidence(unittest.TestCase):
     def test_missing_platform_receipt(self):
         path = self.root / "evidence/vectors/macos/rust-path.log"
         path.unlink()
-        result = self.run_checks()
+        result = self.run_checks(cwd=self.root.parent)
         self.assertEqual(result.returncode, 1)
         self.assertIn("macos/rust-path.log", result.stdout)
 
@@ -93,7 +123,7 @@ class VectorEvidence(unittest.TestCase):
                            ("judge", JUDGES["canonical"]), ("runtime", "sha256:" + "f" * 64)):
             with self.subTest(key=key):
                 path.write_text(compact(header | {key: value}) + "\n" + footer + "\n", encoding="utf-8")
-                result = self.run_checks()
+                result = self.run_checks(cwd=self.root.parent)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("macos/rust-path.log names a different checkout, vector file or producer", result.stdout)
 

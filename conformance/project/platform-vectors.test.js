@@ -2,8 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
-const { inventory, suites } = require('./vector-inventory.js');
+const { inventory, readVectorInput, suites } = require('./vector-inventory.js');
 
 const tree = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u;
 const digestIdentity = /^sha256:[a-f0-9]{64}$/u;
@@ -16,7 +15,7 @@ function receiptLine(line, name) {
 
 function rustBuild(platform, commit, kernelTree) {
   const name = `${platform}/rust-build.json`;
-  const raw = readFileSync(`evidence/vectors/${name}`, 'utf8');
+  const raw = readVectorInput(`evidence/vectors/${name}`, 'utf8');
   assert.ok(raw.endsWith('\n'), `${name} is missing the complete build record`);
   const result = receiptLine(raw.slice(0, -1), name);
   assert.match(result.binary, digestIdentity, `${name} has no executable digest`);
@@ -26,7 +25,7 @@ function rustBuild(platform, commit, kernelTree) {
 }
 
 test('both kernels match the committed vectors on Linux and macOS', () => {
-  const { commit, judges, rust_tree: rustTree, javascript_tree: javascriptTree } = JSON.parse(readFileSync('evidence/source.json'));
+  const { commit, judges, rust_tree: rustTree, javascript_tree: javascriptTree } = JSON.parse(readVectorInput('evidence/source.json'));
   for (const id of [commit, rustTree, javascriptTree]) {
     assert.match(id, tree);
   }
@@ -40,7 +39,7 @@ test('both kernels match the committed vectors on Linux and macOS', () => {
     for (const platform of platforms) {
       for (const kernel of ['rust', 'javascript']) {
         const name = `${platform}/${kernel}-${suite}.log`;
-        const raw = readFileSync(`evidence/vectors/${name}`, 'utf8');
+        const raw = readVectorInput(`evidence/vectors/${name}`, 'utf8');
         assert.ok(raw.endsWith('\n'), `${name} is missing the complete footer line`);
         const [header, result, ...extra] = raw.slice(0, -1).split(/\r?\n/u);
         assert.equal(extra.length, 0, `${name} has additional results`);
