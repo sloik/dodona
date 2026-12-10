@@ -149,7 +149,7 @@ Bounds: one obligation, which can or cannot be checked, fixed from the start; at
 
 | # | Claim | Decision | Check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Each of five defects planted in the first kernel made between 1,515 and 34,020 states disagree (an earlier run, [review](../docs/reviews/2026-11-17-kit-and-seed.md)); not repeated for this record | **checked**, run 139 |
+| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Each of five defects planted in the first kernel made between 1,515 and 34,020 states disagree (an earlier run, [review](../docs/reviews/2026-11-17-kit-and-seed.md)); not repeated for this record | **checked**, run 140 |
 
 Earlier comparisons keep their original input bundles. The comparison ties the code to the models for all states within the bounds of the dump models, which are smaller than the main ones: for evidence, two obligations, one run in flight and at most three records; for intents, two criteria and one exception. It says nothing about what the models do not cover.
 
@@ -1099,3 +1099,7 @@ This self check used TLC 1.7.4 with one worker. It checks the bounded model. [Ca
 ### Run 139 — retained states with the final project status report
 
 Both kernels agreed on all 71,744 evidence states and 78,894 intent states in four self comparisons using retained dumps. The JavaScript project reader renders its final report after applying every ledger entry. Scenario comparisons still judge each step. [Comparison record](runs/run-139/every-state/).
+
+### Run 140 — retained states with scoped criteria
+
+Both kernels agreed on all 71,744 evidence states and 78,894 intent states in four self comparisons using the same retained dumps as run 139. The project reader now credits only the judged project's scope for a scoped criterion, and a scoped baseline binds the configuration and scopes ([decision 0048](../decisions/0048-confirmations-bind-to-the-project-that-resolves-checks.md)). The dump models have no scoped criteria, so this shows the change leaves every modelled state as it was. [Comparison record](runs/run-140/every-state/).

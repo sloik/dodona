@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-10",
+  "source": {
+    "repository": "sloik/dodona",
+    "run": "48637235885",
+    "commit": "488b9ee7b0a61e3105c78d14427ed625df3b2af2",
+    "artifact": "dodona-kept",
+    "workflow": "success",
+    "members": {
+      "dumps/kernel/dump.states.dump": "23a548fe34db4e473a2fa80c1c66100776dde903d18cf3151d20e21cfdaad4b4",
+      "dumps/intent/dump.states.dump": "cf49fa62d922cf1f889cc116dba16bccd4a76768b3c9adc62efed7b55325bd9d"
+    },
+    "artifact_id": 16451873588,
+    "archive_digest": "sha256:5a8ead77424858bead2826ddf6747321dd69ffd645bd50c281814c343b07542e"
+  },
+  "staging": {
+    "candidate_source": "27b830028087aca140aae04b696cb16ee69a39a8",
+    "kernel_source_hashes": "input-files.sha256.txt",
+    "reference_comparison": "run-139-kernel-on-every-state"
+  },
+  "unchanged_since_source": [
+    "spec/kernel",
+    "spec/intent",
+    "tools/check_states.py"
+  ],
+  "separation": "self"
+}
