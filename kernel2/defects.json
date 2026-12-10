@@ -3330,6 +3330,54 @@
       "model_witnesses": {
         "executor-boundary/mutant_forget_submission": "native-executor-recovery: dropped acknowledgment reuses the same submission key"
       }
+    },
+    {
+      "name": "status: a scoped criterion credits every scope's links",
+      "witness": "run_status_cases: scoped: a standby scope's check is not required",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "          links = links.filter((link) => link.patterns.some((pattern) => active.includes(pattern)));",
+      "replace": "          links = links.filter((link) => link.patterns.length > 0);"
+    },
+    {
+      "name": "status: a scoped criterion takes the first scope, not the project's",
+      "witness": "run_status_cases: scoped: a standby scope's pass is not counted",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "const active = projectName !== null && Object.hasOwn(criterion.scopes, projectName) ? criterion.scopes[projectName] : null;",
+      "replace": "const active = Object.values(criterion.scopes)[0];"
+    },
+    {
+      "name": "status: a scoped baseline leaves out the configuration",
+      "witness": "run_status_cases: scoped: a confirmation that names no configuration is not current",
+      "model_case": "(project status)",
+      "file": "status.js",
+      "find": "const SCOPE_FIELDS = ['configuration', 'scopes'];",
+      "replace": "const SCOPE_FIELDS = ['scopes'];"
+    },
+    {
+      "name": "status: a scoped baseline leaves out the scopes",
+      "witness": "run_status_cases: scoped: a confirmation that names no scopes is not current",
+      "model_case": "(project status)",
+      "file": "status.js",
+      "find": "const SCOPE_FIELDS = ['configuration', 'scopes'];",
+      "replace": "const SCOPE_FIELDS = ['configuration'];"
+    },
+    {
+      "name": "status: a project no scope names is credited with every link",
+      "witness": "run_status_cases: scoped: a project with no scope earns no credit and is doubted",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "        if (active === null) {\n          unknownScope = true;\n          links = [];\n        } else {",
+      "replace": "        if (active === null) {\n          links = criterion.links;\n        } else {"
+    },
+    {
+      "name": "status: another configuration's match resolves the active selector",
+      "witness": "run_status_cases: scoped: another project's match does not stand in for a missing selector",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "!links.some((link) => link.patterns.includes(pattern))",
+      "replace": "!links.some((link) => link.patterns.length > 0)"
     }
   ]
 }

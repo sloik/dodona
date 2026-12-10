@@ -158,6 +158,10 @@ def check_scoped_markdown() -> list[str]:
 
         write(row)
         plain_table = intents.table([row])
+        plain = indexed()
+        plain_criterion = plain["intents"][0]["criteria"][0] if plain["intents"] else {}
+        if "scopes" in plain_criterion or any("patterns" in link for link in plain_criterion.get("links", [])):
+            problems.append("Markdown provider adds scope fields to a criterion without scopes")
         write(dict(row, scopes=scopes))
         try:
             intents.read(path)
@@ -166,6 +170,11 @@ def check_scoped_markdown() -> list[str]:
         answer = indexed()
         if answer["rejected"] or not answer["intents"]:
             problems.append("Markdown provider refuses valid project scopes")
+        else:
+            criterion = answer["intents"][0]["criteria"][0]
+            expected_links = [{"binding": "checks", "obligation": n, "patterns": [p]} for n, p in zip(names, checks, strict=True)]
+            if criterion.get("scopes") != scopes or criterion.get("links") != expected_links:
+                problems.append("Markdown provider does not answer the authored scopes and the patterns each link matched")
         try:
             status.read_intents(dict.fromkeys(names, "checks"), path.parent)
         except SystemExit as error:

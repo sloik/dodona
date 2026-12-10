@@ -17,6 +17,7 @@ function sortedCopy(list) {
 }
 
 const SCHEDULE_FIELDS = ['condition', 'limit_days'];
+const SCOPE_FIELDS = ['configuration', 'scopes'];
 
 function hasSchedule(criterion) {
   return SCHEDULE_FIELDS.some((key) => Object.hasOwn(criterion, key));
@@ -90,6 +91,10 @@ function deferredSchedule(criterion, delivered, asOf, maximum) {
 function criterionView(criterion, gate = criterion.gate) {
   const fields = { words: typeof criterion.words === 'string' ? criterion.words : '', gate, checked_by: sortedCopy(criterion.checked_by) };
   if (Object.hasOwn(criterion, 'varying')) fields.varying = criterion.varying;
+  // Decision 0048: a scoped criterion's baseline binds the judged project and the authored scopes.
+  for (const key of SCOPE_FIELDS) {
+    if (Object.hasOwn(criterion, key)) fields[key] = criterion[key];
+  }
   for (const key of SCHEDULE_FIELDS) {
     if (Object.hasOwn(criterion, key)) fields[key] = criterion[key];
   }

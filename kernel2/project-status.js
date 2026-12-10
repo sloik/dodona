@@ -43,6 +43,8 @@ const DOUBTS = {
   policy: 'policy no status rule applies',
   children: 'a required intent has an undefined descendant',
   unchecked: 'obligations the provider could not make into checks',
+  unknownScope: 'a scoped criterion declares no scope for this project',
+  unresolvedScope: 'a scoped check pattern matches no obligation in this project',
   unread: "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable",
   amendments: 'an authored amendment has no native status judgement',
   torn: 'a ledger ends in an entry cut short',
@@ -264,7 +266,7 @@ function isPattern(pattern) {
     && [...segment.matchAll(RANGE)].every(([, low, high]) => low.codePointAt(0) <= high.codePointAt(0)));
 }
 
-function readProject(raw) {
+function readProjectFile(raw) {
   let text;
   try {
     text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
@@ -275,6 +277,7 @@ function readProject(raw) {
   const singles = new Set();
   const arrays = { binding: [], platform: [], tool: [] };
   let here = null;
+  let project = null;
   text.split('\n').forEach((line, index) => {
     const number = index + 1;
     if (FORBIDDEN.test(line)) throw new Stop('bad-project', `line ${number}: a carriage return, tab or control character`);
@@ -285,6 +288,7 @@ function readProject(raw) {
         if (singles.has(header[1])) throw new Stop('bad-project', `line ${number}: [${header[1]}] is given twice`);
         singles.add(header[1]);
         here = new Map();
+        if (header[1] === 'project') project = here;
       } else {
         here = new Map();
         arrays[header[2]].push(here);
@@ -308,7 +312,13 @@ function readProject(raw) {
     if (!binding.match.every(isPattern)) throw new Stop('bad-project', `binding ${binding.name}: a match pattern outside the pattern language`);
   }
   if (new Set(bindings.map((binding) => binding.name)).size !== bindings.length) throw new Stop('bad-project', 'two bindings have one name');
-  return bindings;
+  // The project's name selects a scoped criterion's patterns (decision 0048).
+  const name = project !== null && isString(project.get('name')) ? project.get('name') : null;
+  return { bindings, projectName: name };
+}
+
+function readProject(raw) {
+  return readProjectFile(raw).bindings;
 }
 
 // Step 4. Files a binding claims.
@@ -590,6 +600,24 @@ function varyingLinks(links) {
   return Object.fromEntries(varying);
 }
 
+// Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
+// authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns.
+function scopedLinksShaped(criterion) {
+  const distinct = (items) => Array.isArray(items) && items.length > 0 && items.every((x) => isString(x) && x !== '')
+    && new Set(items).size === items.length;
+  if (!Object.hasOwn(criterion, 'scopes')) {
+    return !criterion.links.some((link) => isObject(link) && Object.hasOwn(link, 'patterns'));
+  }
+  const scopes = criterion.scopes;
+  if (!isObject(scopes) || Object.keys(scopes).length === 0) return false;
+  const declared = new Set();
+  for (const [name, patterns] of Object.entries(scopes)) {
+    if (name === '' || !distinct(patterns)) return false;
+    patterns.forEach((pattern) => declared.add(pattern));
+  }
+  return criterion.links.every((link) => distinct(own(link, 'patterns')) && link.patterns.every((pattern) => declared.has(pattern)));
+}
+
 function intentHasShape(it) {
   return isObject(it) && isString(own(it, 'name')) && it.name !== '' && isString(own(it, 'text'))
     && isPerson(own(it, 'owner')) && (!Object.hasOwn(it, 'worker') || isPerson(it.worker))
@@ -597,7 +625,7 @@ function intentHasShape(it) {
     && Array.isArray(own(it, 'criteria')) && it.criteria.every((criterion) => isObject(criterion)
       && isString(own(criterion, 'id')) && criterion.id !== '' && isString(own(criterion, 'statement'))
       && isString(own(criterion, 'gate')) && Array.isArray(own(criterion, 'links'))
-      && varyingLinks(criterion.links) !== null);
+      && varyingLinks(criterion.links) !== null && scopedLinksShaped(criterion));
 }
 
 function definitionHasShape(item) {
@@ -659,7 +687,7 @@ function touchReport(definitions, touches) {
   return { collisions, unresolved: [...unresolved] };
 }
 
-async function intentsOf(root, site, bindings, listed, claims, record, requireTouches) {
+async function intentsOf(root, site, bindings, listed, claims, record, requireTouches, projectName = null) {
   const answers = [];
   const authored = [];
   for (const binding of bindings.filter((b) => b.capabilities.includes('intent.index')).sort(byName)) {
@@ -692,16 +720,37 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
     }
   }
   const intents = new Map();
+  let unknownScope = false;
+  let unresolvedScope = false;
   for (const it of answers) {
     if (intents.has(it.name)) throw new Stop('duplicate-intent', it.name);
     const criteria = {};
     for (const criterion of it.criteria) {
-      const item = { words: criterion.statement, gate: criterion.gate, checked_by: sortedSet(criterion.links.map((link) => link.obligation)) };
+      // Decision 0048: only the judged project's scope earns credit, and every pattern in it must resolve.
+      let links = criterion.links;
+      const scoped = Object.hasOwn(criterion, 'scopes');
+      if (scoped) {
+        const active = projectName !== null && Object.hasOwn(criterion.scopes, projectName) ? criterion.scopes[projectName] : null;
+        if (active === null) {
+          unknownScope = true;
+          links = [];
+        } else {
+          if (active.some((pattern) => !links.some((link) => link.patterns.includes(pattern)))) unresolvedScope = true;
+          links = links.filter((link) => link.patterns.some((pattern) => active.includes(pattern)));
+        }
+      }
+      const item = { words: criterion.statement, gate: criterion.gate, checked_by: sortedSet(links.map((link) => link.obligation)) };
       for (const key of ['condition', 'limit_days']) {
         if (Object.hasOwn(criterion, key)) item[key] = criterion[key];
       }
-      const varying = varyingLinks(criterion.links);
+      const varying = varyingLinks(links);
       if (Object.keys(varying).length > 0) item.varying = varying;
+      if (scoped) {
+        item.configuration = projectName ?? '';
+        const scopes = {};
+        for (const name of sortedSet(Object.keys(criterion.scopes))) put(scopes, name, sortedSet(criterion.scopes[name]));
+        item.scopes = scopes;
+      }
       put(criteria, criterion.id, item);
     }
     intents.set(it.name, {
@@ -725,7 +774,7 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
     }
   }
   const touches = new Map(answers.map((item) => [item.name, item.touches ?? []]));
-  return { intents, parent, touches, unread, authored };
+  return { intents, parent, touches, unread, authored, unknownScope, unresolvedScope };
 }
 
 // Step 8. Ledgers.
@@ -906,6 +955,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     throw new Stop('unreadable-file', `${asked.project}: ${error.code || error.message}`);
   }
   const bindings = readProject(raw);
+  const { projectName } = readProjectFile(raw);
   // Step 3.
   const notServed = [];
   for (const binding of bindings) {
@@ -936,8 +986,8 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   const definitions = await definitionsOf(root, site, bindings, claims, record);
   // Steps 5 to 7.
   const obligations = await obligationsOf(root, site, digests, bindings, claims, kept, record);
-  const { intents, parent, touches, unread, authored } = await intentsOf(
-    root, site, bindings, obligations.listed, claims, record, definitions !== null,
+  const { intents, parent, touches, unread, authored, unknownScope, unresolvedScope } = await intentsOf(
+    root, site, bindings, obligations.listed, claims, record, definitions !== null, projectName,
   );
   // Step 8.
   const read = entriesOf(root, asked.owner_ledger, asked.ledgers);
@@ -968,7 +1018,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   };
   const report = ownReport(judged);
   const touchCollisions = definitions === null ? null : touchReport(definitions, touches);
-  return { judged, report, policy, obligations, intents, parent, unread, read, notServed, touchCollisions };
+  return { judged, report, policy, obligations, intents, parent, unread, unknownScope, unresolvedScope, read, notServed, touchCollisions };
 }
 
 function requiredTreeHasUndefinedChild(required, intents) {
@@ -985,11 +1035,15 @@ function requiredTreeHasUndefinedChild(required, intents) {
 }
 
 // The output, from a snapshot: doubts, coverage (step 11) and the status as stated.
-function reportOf(asked, { judged, report, policy, obligations, intents, parent, unread, read, notServed, touchCollisions }) {
+function reportOf(asked, {
+  judged, report, policy, obligations, intents, parent, unread, unknownScope, unresolvedScope, read, notServed, touchCollisions,
+}) {
   const doubts = [];
   if (asked.policy.not_applied.length > 0) doubts.push(DOUBTS.policy);
   if (requiredTreeHasUndefinedChild(policy.required, intents)) doubts.push(DOUBTS.children);
   if (obligations.unchecked.length > 0) doubts.push(DOUBTS.unchecked);
+  if (unknownScope) doubts.push(DOUBTS.unknownScope);
+  if (unresolvedScope) doubts.push(DOUBTS.unresolvedScope);
   if (unread || report.project.varying_unresolved === true || report.project.deferred_unresolved === true) doubts.push(DOUBTS.unread);
   if (report.project.amendments_pending > 0) doubts.push(DOUBTS.amendments);
   if (read.note.torn) doubts.push(DOUBTS.torn);
