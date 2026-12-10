@@ -3386,6 +3386,14 @@
       "file": "project-status.js",
       "find": " && scopedLinksShaped(criterion)",
       "replace": ""
+    },
+    {
+      "name": "status: a standby link's sample plan is judged",
+      "witness": "run_status_cases: scoped: a standby link's sample plan is not judged",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "const varying = varyingLinks(links);",
+      "replace": "const varying = varyingLinks(criterion.links);"
     }
   ]
 }

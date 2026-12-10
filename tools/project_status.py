@@ -410,12 +410,19 @@ def varying_links(links: list) -> dict | None:
     return varying
 
 
+def project_name_of(project: dict) -> str | None:
+    """The `[project] name` that selects a scoped criterion's patterns (decision 0048); none unless it is text."""
+    table = project.get("project")
+    name = table.get("name") if isinstance(table, dict) else None
+    return name if isinstance(name, str) else None
+
+
 def scoped_links_shaped(criterion: dict) -> bool:
     """Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
     authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns."""
-    scopes = criterion.get("scopes")
-    if scopes is None:
+    if "scopes" not in criterion:
         return not any(isinstance(link, dict) and "patterns" in link for link in criterion["links"])
+    scopes = criterion["scopes"]
     if not isinstance(scopes, dict) or not scopes or not all(
             isinstance(name, str) and name != "" and isinstance(patterns, list) and patterns
             and strings(patterns) and all(patterns) and len(set(patterns)) == len(patterns)
@@ -481,7 +488,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
         criteria = {}
         for criterion in it["criteria"]:
             links = criterion["links"]
-            scopes = criterion.get("scopes")
+            scopes = criterion["scopes"] if "scopes" in criterion else None
             if scopes is not None:
                 # Decision 0048: only the judged project's scope earns credit, and every pattern in it must resolve.
                 active = scopes.get(project_name) if project_name is not None else None
@@ -776,7 +783,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     obligations, listed, unchecked = obligations_of(root, site, bindings, claims)
     intents, touches, unread_criteria, authored, scope_doubts = intents_of(
         root, site, bindings, listed, claims, require_touches=definitions is not None,
-        project_name=project.get("project", {}).get("name"))
+        project_name=project_name_of(project))
     entries, ledger_note, absent = entries_of(root, asked)
     policy = policy_of(asked["policy"])
     judged = {"kind": "status", "name": "this-project",

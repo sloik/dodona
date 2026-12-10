@@ -3030,7 +3030,7 @@
     },
     {
       "name": "status: a scoped criterion credits every scope's links",
-      "witness": "run_status_cases: scoped: a standby scope's check is not required",
+      "witness": "status-judge: scoped: a standby scope's check is not required",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                            all_links.iter().filter(|l| matched(l).iter().any(|p| active.contains(p))).collect()",
@@ -3038,7 +3038,7 @@
     },
     {
       "name": "status: a scoped criterion takes the first scope, not the project's",
-      "witness": "run_status_cases: scoped: a standby scope's pass is not counted",
+      "witness": "status-judge: scoped: a standby scope's pass is not counted",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "members.iter().find(|(k, _)| k == name)",
@@ -3046,7 +3046,7 @@
     },
     {
       "name": "status: a scoped baseline leaves out the configuration",
-      "witness": "run_status_cases: scoped: a confirmation that names no configuration is not current",
+      "witness": "status-judge: scoped: a confirmation that names no configuration is not current",
       "model_case": null,
       "file": "src/status.rs",
       "find": "const SCOPE_FIELDS: [&str; 2] = [\"configuration\", \"scopes\"];",
@@ -3054,7 +3054,7 @@
     },
     {
       "name": "status: a scoped baseline leaves out the scopes",
-      "witness": "run_status_cases: scoped: a confirmation that names no scopes is not current",
+      "witness": "status-judge: scoped: a confirmation that names no scopes is not current",
       "model_case": null,
       "file": "src/status.rs",
       "find": "const SCOPE_FIELDS: [&str; 2] = [\"configuration\", \"scopes\"];",
@@ -3062,7 +3062,7 @@
     },
     {
       "name": "status: a project no scope names is credited with every link",
-      "witness": "run_status_cases: scoped: a project with no scope earns no credit and is doubted",
+      "witness": "status-judge: scoped: a project with no scope earns no credit and is doubted",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                        (Some(_), None) => {\n                            unknown_scope.set(true);\n                            Vec::new()\n                        }\n",
@@ -3070,7 +3070,7 @@
     },
     {
       "name": "status: another configuration's match resolves the active selector",
-      "witness": "run_status_cases: scoped: another project's match does not stand in for a missing selector",
+      "witness": "status-judge: scoped: another project's match does not stand in for a missing selector",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "!all_links.iter().any(|l| matched(l).contains(p))",
@@ -3078,11 +3078,19 @@
     },
     {
       "name": "status: a criterion's scope shape is not checked",
-      "witness": "run_status_cases: scoped: link patterns without scopes are refused",
+      "witness": "status-judge: scoped: link patterns without scopes are refused",
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        && scoped_links_shaped(c)\n",
       "replace": ""
+    },
+    {
+      "name": "status: a standby link's sample plan is judged",
+      "witness": "status-judge: scoped: a standby link's sample plan is not judged",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "let varying = varying_links(&kept).expect",
+      "replace": "let varying = varying_links(all_links).expect"
     }
   ]
 }
