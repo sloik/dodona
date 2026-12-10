@@ -38,6 +38,7 @@ MAX_EXACT_INTEGER = 9_007_199_254_740_991
 PLAIN = re.compile(r"[A-Za-z0-9 .,;:'()/+?%-]+")
 # What a pattern naming checks may hold.
 PATTERN = re.compile(r"[A-Za-z0-9_*?/.-]+")
+PROJECT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # a scope key: a project name (decision 0048)
 # Characters that make Markdown or HTML render something other than the text: tags, entities,
 # tables, emphasis, code, links, escapes. None may appear outside the written table.
 MARKUP = set("<>&|*_`[]\\")
@@ -123,8 +124,8 @@ def criteria_of(fields: dict) -> list[dict]:
         raise Unreadable("the criteria line must be a list with at least one criterion")
     seen = set()
     for item in items:
-        if not isinstance(item, dict) or set(item) - {"id", "words", "gate", "checks", "checked_by", "condition", "limit_days", "varying"}:
-            raise Unreadable("each criterion has only id, words, gate, checks, checked_by, condition, limit_days and varying")
+        if not isinstance(item, dict) or set(item) - {"id", "words", "gate", "checks", "checked_by", "condition", "limit_days", "varying", "scopes"}:
+            raise Unreadable("each criterion has only id, words, gate, checks, checked_by, condition, limit_days, varying and scopes")
         ident, words, gate = item.get("id"), item.get("words"), item.get("gate")
         if not (isinstance(ident, str) and ident.isascii() and ident.isdigit()) or ident in seen:
             raise Unreadable(f"criterion id {ident!r} is not a new number written in plain digits")
@@ -147,6 +148,21 @@ def criteria_of(fields: dict) -> list[dict]:
             runs, agree = counts["runs"], counts["agree"]
             if type(runs) is not int or type(agree) is not int or not 1 <= agree <= runs <= MAX_EXACT_INTEGER:
                 raise Unreadable(f"criterion {ident}: varying pattern {pattern!r} needs whole counts with 1 <= agree <= runs <= {MAX_EXACT_INTEGER}")
+        if "scopes" in item:
+            scopes = item["scopes"]
+            if not isinstance(scopes, dict) or not scopes:
+                raise Unreadable(f"criterion {ident}: scopes must be a nonempty object keyed by project name")
+            selected = set()
+            for project, patterns in scopes.items():
+                if not PROJECT.fullmatch(project):
+                    raise Unreadable(f"criterion {ident}: scope {project!r} is not a plain project name")
+                if (not isinstance(patterns, list) or not patterns
+                        or len(set(map(str, patterns))) != len(patterns)
+                        or not all(isinstance(p, str) and p in checks for p in patterns)):
+                    raise Unreadable(f"criterion {ident}: scope {project!r} must list distinct patterns from checks")
+                selected.update(patterns)
+            if selected != set(checks):
+                raise Unreadable(f"criterion {ident}: every pattern in checks must belong to a scope")
         note = item.get("checked_by", "")
         if not isinstance(note, str) or (note and not plain(note)):
             raise Unreadable(f"criterion {ident}: checked_by must be plain text")
@@ -188,6 +204,11 @@ def shown_checks(item: dict) -> str:
             label += f" ({counts['runs']} runs, {counts['agree']} must agree)"
         shown.append(label)
     cell = "checks named " + ", ".join(shown) if shown else "nothing a kernel reads yet"
+    scopes = item.get("scopes", {})
+    # The reader refuses a malformed scope map; the table only shows what it can.
+    for project, selected in sorted(scopes.items() if isinstance(scopes, dict) else []):
+        shown_scope = selected if isinstance(selected, list) else [selected]
+        cell += f"; in project `{project}`: " + ", ".join(f"`{pattern}`" for pattern in shown_scope)
     return cell + (f". {item['checked_by']}" if item.get("checked_by") else "")
 
 

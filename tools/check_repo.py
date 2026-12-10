@@ -4497,6 +4497,12 @@ def gap_markdown_varying_checks_are_exercised() -> None:
     problems.extend(check_intents_provider.check_varying_markdown())
 
 
+def gap_markdown_scoped_checks_are_exercised() -> None:
+    """The author, provider and stage-0 reader must agree about project-scoped selectors (decision 0048)."""
+    import check_intents_provider
+    problems.extend(check_intents_provider.check_scoped_markdown())
+
+
 def gap_project_intent_criteria_have_a_schema() -> None:
     """The shape of the criteria in a project file differs from the provider's wire format."""
     if not (ROOT / "protocol/project-intent-criteria.schema.json").is_file():
@@ -4635,7 +4641,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_native_status_lists_unshown_criteria, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
-              gap_markdown_varying_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
+              gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
               gap_js_project_status_renders_only_final_report,
               gap_reference_provider_writer_finishes_at_shutdown]
 

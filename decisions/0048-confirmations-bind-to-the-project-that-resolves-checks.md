@@ -2,6 +2,7 @@
 id: "0048"
 title: Confirmations bind to the project that resolves the checks
 status: proposed
+direction: owner
 date: 2026-12-09
 governs:
   - protocol/project-intent-criteria.schema.json
