@@ -55,7 +55,7 @@ The conformance index now names witnesses for 82 of 82 modelled defects. Five li
 [Rust aggregate](https://github.com/sloik/dodona/actions/runs/46619997109/job/142572705360) ·
 [JavaScript aggregate](https://github.com/sloik/dodona/actions/runs/46619997109/job/142573228783)
 
-The dedicated evidence report reads the checkout's intent definitions and policy. Criterion 1 links a named catch in each native kernel to every modeled defect. Criterion 3 checks the complete source-bound mutation receipts, including their caught fractions. Criterion 2 checks every named provider outcome and the declared skips from all three platforms. The complete self-status report still needs to read these checks.
+The dedicated evidence report reads the checkout's intent definitions and policy. Criterion 1 links a named catch in each native kernel to every modeled defect. Criterion 3 checks the complete source-bound mutation receipts, including their caught fractions. Criterion 2 checks every named provider outcome and the declared skips from all three platforms. Since [PR 185](https://github.com/sloik/dodona/pull/185), the protected combined trace also stages these checks under `out/mutation-evidence/` and runs all three criteria of intent 0005 on one revision.
 
 ## Platform vector evidence for intent 0004
 

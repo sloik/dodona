@@ -1,6 +1,6 @@
 # dodona data model
 
-Status: **draft 0.4**, not implemented. This file defines the terms the [architecture](ARCHITECTURE.md) uses. Field-level schemas live in [protocol/](protocol/README.md).
+Status: **draft 0.4**. This file defines the terms the [architecture](ARCHITECTURE.md) uses, and it is wider than what is built. Both seed kernels implement the parts the [conformance kit](conformance/README.md) judges: obligation status from the ledger (section 4); intent status, gates, confirmation, amendments, evidence levels and separation grades (section 5); and the `run` and `status` commands (section 7). Not built: decision, artifact and tool nodes; build, conformance and reproducibility obligations; the `strength`, `non_vacuous`, `isolation` and `trusted_base` of an obligation in the project report; and the agent commands other than `run` and `status`. Field-level schemas live in [protocol/](protocol/README.md).
 
 ## 1. Nodes
 
