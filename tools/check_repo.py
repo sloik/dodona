@@ -3842,6 +3842,34 @@ def gap_combined_trace_downloads_provider_evidence() -> None:
         problems.append("the reconciler accepted a provider download after the count")
 
 
+def reconciler_downloads_name_the_repository_run(steps: list[dict]) -> bool:
+    downloads = [step for step in steps if step.get("uses", "").startswith("actions/download-artifact@")]
+    return bool(downloads) and all(
+        {key: step.get("with", {}).get(key) for key in CROSS_RUN} == CROSS_RUN for step in downloads)
+
+
+def gap_reconciler_downloads_name_the_repository_run() -> None:
+    """Every artifact the reconciler downloads comes from the discovered Repository run (issue #180).
+    download-artifact ignores run-id without a token, so each download needs both."""
+    workflow = reconciliation_workflow()
+    if workflow is None:
+        return
+    steps = workflow["jobs"].get(RECONCILE_JOB, {}).get("steps", [])
+    if not reconciler_downloads_name_the_repository_run(steps):
+        problems.append("trace-reconciliation.yml: every artifact download must name the discovered Repository "
+                        "run and pass github.token, or it reads the reconciler's own run")
+        return
+    for index, step in enumerate(steps):
+        if not step.get("uses", "").startswith("actions/download-artifact@"):
+            continue
+        for key in CROSS_RUN:
+            changed = steps.copy()
+            changed[index] = step | {"with": {k: v for k, v in step["with"].items() if k != key}}
+            if reconciler_downloads_name_the_repository_run(changed):
+                problems.append(f"the reconciler accepted download {step['with'].get('name') or step['with'].get('pattern')} "
+                                f"without {key}")
+
+
 def reconcile_trace_tests(name: str) -> set[str]:
     path = ROOT / ".github/site/test_reconcile_trace.py"
     if not path.is_file():
@@ -4830,6 +4858,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_intent_trace_samples_share_a_provider_session,
                gap_combined_intent_trace_runs_on_protected_main,
                gap_combined_trace_downloads_provider_evidence,
+               gap_reconciler_downloads_name_the_repository_run,
                gap_combined_trace_reconciles_both_orders,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
