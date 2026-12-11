@@ -86,13 +86,14 @@ obligation preimages. The Windows observation remains open.
 
 The combined trace includes a fresh claim-coverage sample for intent 0002 criterion 1. Its source manifest identifies the staged copies of the claim inventory, named scenarios and model inputs. Both readers must count the result from the same preimage.
 
-The `intent-trace-evidence` artifact reports the protected model evidence,
+The `intent-trace-evidence-<sha>` artifact reports the protected model evidence,
 the sampled self-status result for criterion 0001/2, and the sampled trace
 checks for intent 0006 together. The trace reconstructs the sealed inputs
 from the successful Model run for the same revision. Both native kernels
 must agree on the combined report and reproduce the self-status obligation
 with its original preimage. Missing or mismatched inputs stop publication.
-The artifact's `inputs.json` identifies the revision and the ledgers
+The artifact's `inputs.json` identifies the revision, the ledgers, and both
+producer run identities bound to that revision.
 read to derive `status.json`.
 
 ## Find criteria without current evidence

@@ -1,0 +1,209 @@
+name: Trace reconciliation
+# The single publishing path for the protected combined trace (decision 0049, issue #180). Each tick
+# looks at protected main revisions whose Repository checks succeeded in the last 7 days, oldest
+# first, and traces the first one that has a successful Model receipt for the same SHA and no trace
+# yet, whichever producer finished second. A dispatch names one revision and is held to the same
+# checks. A tick with nothing ready publishes nothing and says why in its summary.
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The protected main revision to trace, as a full commit SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trace-reconciliation
+  cancel-in-progress: false
+env:
+  DODONA_NODE_FIXTURE_VERSION: '24.23.0'
+jobs:
+  reconcile-trace:
+    name: Reconcile the combined intent trace
+    if: github.repository == 'sloik/dodona'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Find the oldest protected revision ready to trace
+        id: discover
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          note() { printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          echo '## Combined intent trace reconciliation' >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$REQUESTED_SHA" ]; then
+            if ! printf '%s' "$REQUESTED_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              note "Requested revision is not a full commit SHA; nothing traced."
+              exit 0
+            fi
+            candidates="$REQUESTED_SHA"
+          else
+            since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+            candidates=$(gh run list -R "$R" --workflow checks.yml --branch main --event push --status success \
+              --limit 300 --json headSha,createdAt \
+              -q "[.[] | select(.createdAt >= \"$since\")] | sort_by(.createdAt) | .[].headSha" | awk '!seen[$0]++')
+          fi
+          for sha in $candidates; do
+            repository=$(gh run list -R "$R" --workflow checks.yml --branch main --event push --status success \
+              --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId // empty')
+            if [ -z "$repository" ]; then
+              note "- \`$sha\`: no successful protected Repository checks; not eligible."
+              continue
+            fi
+            traces=$(gh api "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha&per_page=100" -q '.total_count')
+            if [ "$traces" != "0" ]; then
+              note "- \`$sha\`: a trace is already published or expired; not traced again."
+              continue
+            fi
+            if ! gh api "repos/$R/contents/.github/site/reconcile_trace.py?ref=$sha" --silent 2>/dev/null; then
+              note "- \`$sha\`: predates the reconciler; not eligible."
+              continue
+            fi
+            model=$(gh run list -R "$R" --workflow models.yml --branch main --event push --status success \
+              --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId // empty')
+            if [ -z "$model" ]; then
+              note "- \`$sha\`: waiting for a successful Model receipt."
+              continue
+            fi
+            {
+              echo "ready=true"
+              echo "sha=$sha"
+              echo "repository-run-id=$repository"
+              echo "model-run-id=$model"
+            } >> "$GITHUB_OUTPUT"
+            note "- \`$sha\`: ready. Repository run $repository, Model run $model."
+            exit 0
+          done
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          note "No protected revision is ready to trace on this tick; nothing published."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          ref: ${{ steps.discover.outputs.sha }}
+          persist-credentials: false
+      - name: Bind both producers to the revision
+        id: bind
+        if: steps.discover.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.discover.outputs.sha }}
+          MODEL_RUN: ${{ steps.discover.outputs.model-run-id }}
+          REPOSITORY_RUN: ${{ steps.discover.outputs.repository-run-id }}
+        run: |
+          set -euo pipefail
+          record='{run_id: .id, workflow: (.path | split("/") | last), event, head_sha, status, conclusion}'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MODEL_RUN" -q "$record" > "$RUNNER_TEMP/model-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REPOSITORY_RUN" -q "$record" > "$RUNNER_TEMP/repository-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=intent-trace-evidence-$SHA&per_page=100" \
+            -q '[.artifacts[] | {name, expired}]' > "$RUNNER_TEMP/trace-artifacts.json"
+          python3 .github/site/reconcile_trace.py bind --commit "$SHA" --model-run "$RUNNER_TEMP/model-run.json" \
+            --repository-run "$RUNNER_TEMP/repository-run.json" --trace-artifacts "$RUNNER_TEMP/trace-artifacts.json" \
+            --out "$RUNNER_TEMP/trace-producers.json"
+      - name: Fetch this protected revision's Model receipt
+        if: steps.discover.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODEL_RUN: ${{ steps.discover.outputs.model-run-id }}
+        run: gh run download "$MODEL_RUN" -R "$GITHUB_REPOSITORY" -n dodona-on-dodona -D "$RUNNER_TEMP/trace-model"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
+          package-manager-cache: false
+      - name: Check the exact Node fixture runtime
+        if: steps.discover.outputs.ready == 'true'
+        run: python3 .github/site/check_node_runtime.py
+      - name: Test the reconciliation and the trace collector
+        if: steps.discover.outputs.ready == 'true'
+        run: |
+          python3 -m venv .venv-examples
+          .venv-examples/bin/python -m pip install --quiet jsonschema==4.26.0
+          .venv-examples/bin/python .github/site/test_reconcile_trace.py
+          .venv-examples/bin/python .github/site/test_intent_trace_status.py
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          name: mutation-receipt-rust
+          path: ${{ runner.temp }}/trace-inputs/rust/receipt
+          run-id: ${{ steps.discover.outputs.repository-run-id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          pattern: plant-rust-*
+          path: ${{ runner.temp }}/trace-inputs/rust/logs
+          run-id: ${{ steps.discover.outputs.repository-run-id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          name: mutation-receipt-javascript
+          path: ${{ runner.temp }}/trace-inputs/javascript/receipt
+          run-id: ${{ steps.discover.outputs.repository-run-id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          pattern: plant-javascript-*
+          path: ${{ runner.temp }}/trace-inputs/javascript/logs
+          run-id: ${{ steps.discover.outputs.repository-run-id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          pattern: provider-evidence-*
+          path: ${{ runner.temp }}/trace-inputs/providers
+          merge-multiple: false
+          run-id: ${{ steps.discover.outputs.repository-run-id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          name: vector-evidence-linux
+          path: ${{ runner.temp }}/trace-inputs/vector-evidence-linux
+          run-id: ${{ steps.discover.outputs.repository-run-id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          name: vector-evidence-macos
+          path: ${{ runner.temp }}/trace-inputs/vector-evidence-macos
+          run-id: ${{ steps.discover.outputs.repository-run-id }}
+          github-token: ${{ github.token }}
+      - name: Build the native kernel for the trace
+        if: steps.discover.outputs.ready == 'true'
+        run: cargo build --release --locked --manifest-path kernel/Cargo.toml
+      - name: Count the protected trace in both native kernels
+        if: steps.discover.outputs.ready == 'true'
+        run: |
+          .venv-examples/bin/python .github/site/intent_trace_status.py --artifacts "$RUNNER_TEMP/trace-inputs" \
+            --model "$RUNNER_TEMP/trace-model" --kernel kernel/target/release/dodona-kernel \
+            --producers "$RUNNER_TEMP/trace-producers.json" --output out/intent-trace
+      - name: Recheck that no trace was published meanwhile
+        id: recheck
+        if: steps.discover.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.discover.outputs.sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=intent-trace-evidence-$SHA&per_page=100" \
+            -q '[.artifacts[] | {name, expired}]' > "$RUNNER_TEMP/trace-artifacts-now.json"
+          python3 .github/site/reconcile_trace.py check-trace --sha "$SHA" --trace-artifacts "$RUNNER_TEMP/trace-artifacts-now.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          name: intent-trace-evidence-${{ steps.discover.outputs.sha }}
+          path: out/intent-trace
+          if-no-files-found: error

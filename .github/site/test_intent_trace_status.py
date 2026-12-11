@@ -5,12 +5,19 @@
 
 import json
 from pathlib import Path
+import sys
 import tempfile
 import tomllib
 import unittest
 from unittest.mock import patch
 
 import intent_trace_status as trace
+import reconcile_trace as reconcile
+
+
+def _producer(workflow, run_id, sha="a" * 40):
+    return {"run_id": run_id, "workflow": workflow, "event": "push", "head_sha": sha,
+            "status": "completed", "conclusion": "success"}
 
 
 class SampleSession(unittest.TestCase):
@@ -395,6 +402,36 @@ class ClaimCoverageReceipt(unittest.TestCase):
         combined["report"]["obligations"][name]["status"] = "unknown"
         with self.assertRaisesRegex(ValueError, "exact claim-coverage sample"):
             trace.require_claim_coverage(sample, combined)
+
+
+class ReconciledProducers(unittest.TestCase):
+    def test_inputs_record_both_producer_run_ids(self):
+        binding = reconcile.bind_producers(model=_producer("models.yml", 111),
+                                           repository=_producer("checks.yml", 222),
+                                           sha="a" * 40, artifacts=[])
+        with tempfile.TemporaryDirectory() as work:
+            receipt = Path(work) / "receipt"
+            receipt.mkdir()
+            trace.write_trace_inputs(receipt, "a" * 40, {"checks.ledger": b"ledger"}, binding)
+            inputs = json.loads((receipt / "inputs.json").read_bytes())
+        self.assertEqual(inputs["commit"], "a" * 40)
+        self.assertEqual(inputs["producers"]["model"]["run_id"], 111)
+        self.assertEqual(inputs["producers"]["repository"]["run_id"], 222)
+        self.assertEqual(inputs["producers"]["sha"], "a" * 40)
+
+    def test_refuses_producers_from_another_revision(self):
+        binding = reconcile.bind_producers(model=_producer("models.yml", 111),
+                                           repository=_producer("checks.yml", 222),
+                                           sha="a" * 40, artifacts=[])
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "b" * 40):
+            trace.check_producers_record(binding, "b" * 40)
+
+    def test_refuses_a_trace_without_producers(self):
+        argv = ["intent_trace_status.py", "--artifacts", "artifacts", "--model", "model",
+                "--kernel", "kernel", "--output", "output"]
+        with patch.object(sys, "argv", argv):
+            with self.assertRaises(SystemExit):
+                trace.main()
 
 
 if __name__ == "__main__":
