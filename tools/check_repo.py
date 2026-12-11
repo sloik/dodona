@@ -89,13 +89,29 @@ def check_json_and_toml() -> None:
             problems.append(f"{path.name}: not valid TOML: {err}")
 
 
+def exists_as_written(path: pathlib.Path) -> bool:
+    """Whether the path exists with every name in it spelt as written, letter case included, as on Linux and
+    in git; macOS and Windows would otherwise find `B.md` for a link to `b.md`."""
+    if not path.exists():
+        return False
+    here = ROOT
+    for part in pathlib.Path(os.path.relpath(os.path.normpath(path), ROOT)).parts:
+        if part == "..":
+            return True  # outside the repository: no listing of ours to compare with
+        if part not in os.listdir(here):
+            return False
+        here = here / part
+    return True
+
+
 def check_links() -> None:
-    link = re.compile(r"\]\(([^)#\s]+)(#[^)]*)?\)")
+    link = re.compile(r"\]\(([^)#\s]+)(#[^)]*)?\)|^ {0,3}\[[^\]]+\]:[ \t]+<?([^>\s#]+)", re.M)
     for path in repo_files("**/*.md"):
-        for target, _ in link.findall(path.read_text(encoding="utf-8")):
+        for inline, _, defined in link.findall(path.read_text(encoding="utf-8")):
+            target = inline or defined
             if re.match(r"[a-z]+://", target):
                 continue
-            if not (path.parent / target).exists():
+            if not exists_as_written(path.parent / target):
                 problems.append(f"{path.relative_to(ROOT).as_posix()}: broken link to {target}")
 
 
@@ -1118,6 +1134,25 @@ def gap_claims_name_real_properties() -> None:
                     problems.append(f"spec/CLAIMS.md {cells[0]}: property {prop} is not defined in {m.group(2)}.tla")
 
 
+CFG_KEYWORDS = {"CONSTANT", "CONSTANTS", "INIT", "NEXT", "SPECIFICATION", "INVARIANT", "INVARIANTS", "PROPERTY",
+                "PROPERTIES", "SYMMETRY", "VIEW", "CONSTRAINT", "CONSTRAINTS", "ACTION_CONSTRAINT", "ACTION_CONSTRAINTS",
+                "CHECK_DEADLOCK", "POSTCONDITION", "ALIAS"}
+
+
+def checked_properties(cfg: str) -> list[str]:
+    """The invariants and properties a model checker configuration checks, read as the checker reads it: by words,
+    not lines, so a name on the line after its keyword, or after an indented keyword, is still one it checks."""
+    text = re.sub(r"\(\*.*?\*\)", " ", cfg, flags=re.S)
+    text = re.sub(r"\\\*[^\n]*", " ", text)
+    found, section = [], None
+    for word in text.split():
+        if word in CFG_KEYWORDS:
+            section = word
+        elif section in ("INVARIANT", "INVARIANTS", "PROPERTY", "PROPERTIES"):
+            found.append(word)
+    return found
+
+
 def gap_every_property_has_a_defect() -> None:
     """Design properties and planted defects must have matching cases."""
     for expected in sorted(ROOT.glob("spec/*/expected.json")):
@@ -1128,12 +1163,10 @@ def gap_every_property_has_a_defect() -> None:
             if case["expect"] != "no-violation":
                 continue
             cfg = (expected.parent / case["config"]).read_text(encoding="utf-8")
-            for line in cfg.splitlines():
-                if line.startswith(("INVARIANT", "PROPERTY")):
-                    for prop in line.split()[1:]:
-                        design_properties.add(prop)
-                        if prop not in guarded and prop != "TypeOK" and not prop.startswith("Never"):
-                            problems.append(f"{expected.parent.name}: {prop} is checked in {case['config']} but no case shows it can fail")
+            for prop in checked_properties(cfg):
+                design_properties.add(prop)
+                if prop not in guarded and prop != "TypeOK" and not prop.startswith("Never"):
+                    problems.append(f"{expected.parent.name}: {prop} is checked in {case['config']} but no case shows it can fail")
         for case in spec["cases"]:
             if case["config"].startswith("mutant_") and case.get("of") not in design_properties:
                 problems.append(f"{expected.parent.name}: no clean design configuration checks {case.get('of')!r} for {case['config']}")
@@ -5367,6 +5400,76 @@ def gap_tracked_files_are_all_seen() -> None:
         problems.append("tracked-file control: a git that could not list the files was read as a clean tree")
 
 
+def gap_reference_tools_miss_nothing_they_are_given() -> None:
+    """A review found five small tools that took less than they were given for all of it: a tool-tree listing
+    naming one path twice got a digest; a property on a `.cfg` continuation line needed no planted defect; a model
+    run that explored no state was judged passed; a form feed started a Node test line; an empty intents folder read
+    as every intent readable. And a link to a file differing only in letter case passed on macOS and Windows."""
+    global ROOT
+    import tempfile
+    import tooltree
+    from importlib import util as import_util
+    sys.path.insert(0, str(ROOT / "providers" / "tlc"))
+    import judge as tlc_judge
+    item = {"path": "a", "kind": "file", "identity": "sha256:" + "0" * 64}
+    try:
+        tooltree.digest([item, dict(item)])
+        problems.append("tools/tooltree.py: a listing naming one path twice got a digest")
+    except tooltree.Unusable as err:
+        if str(err) != "colliding-paths":
+            problems.append(f"tools/tooltree.py: a listing naming one path twice was refused as {err}, not colliding-paths")
+    case = {"config": "c.cfg", "expect": "no-violation", "expect_exit": 0}
+    finished = "Model checking completed. No error has been found.\n9 states generated, {} distinct states found, 0 states left on queue.\n"
+    for states, expected in (("5", True), ("0", False)):
+        if tlc_judge.judge(case, 0, finished.format(states))["match"] is not expected:
+            problems.append(f"providers/tlc/judge.py: a run with {states} distinct states was not judged match={expected}")
+    spec = import_util.spec_from_file_location("node_test_provider", ROOT / "providers" / "node-test" / "provider.py")
+    node_test = import_util.module_from_spec(spec)
+    spec.loader.exec_module(node_test)
+    for text, names in (("test('a', () => {});\n", ["a"]), ("const x = 1;\ftest('a', () => {});\n", []),
+                        ("const x = 1;\vtest('a', () => {});\n", [])):
+        if node_test.tests_in(text)[0] != names:
+            problems.append(f"providers/node-test/provider.py: {text!r} was read as declaring {node_test.tests_in(text)[0]}")
+    import intents  # noqa: F401  puts the intents provider's reader on the path
+    import intents_md
+    saved_root, saved_intents_root, saved_problems = ROOT, intents_md.ROOT, list(problems)
+    with tempfile.TemporaryDirectory(prefix="dodona-small-tools-") as scratch:
+        tree = pathlib.Path(scratch)
+        (tree / "intents").mkdir()
+        (tree / "spec" / "m").mkdir(parents=True)
+        (tree / "spec" / "m" / "expected.json").write_text(json.dumps({"cases": [
+            {"config": "design.cfg", "expect": "no-violation"},
+            {"config": "mutant_good.cfg", "expect": "violation", "of": "Good"}]}), encoding="utf-8")
+        (tree / "spec" / "m" / "design.cfg").write_text(
+            "INIT Init\nNEXT Next\nINVARIANT Good\n    OnTheNextLine\n  INVARIANTS Indented \\* a comment\n"
+            "(* INVARIANT Commented *)\n", encoding="utf-8")
+        (tree / "a.md").write_text("[b](B.md) and [c][c]\n\n[c]: missing.md\n", encoding="utf-8")
+        (tree / "b.md").write_text("b\n", encoding="utf-8")
+        try:
+            intents_md.ROOT = tree
+            with contextlib.redirect_stdout(io.StringIO()):
+                empty = intents_md.main(False)
+            ROOT = tree
+            problems.clear()
+            gap_every_property_has_a_defect()
+            check_links()
+            seen = list(problems)
+        finally:
+            ROOT, intents_md.ROOT = saved_root, saved_intents_root
+            problems[:] = saved_problems
+    if empty == 0:
+        problems.append("tools/intents.py: an intents folder holding no intent was read as every intent readable")
+    for prop in ("OnTheNextLine", "Indented"):
+        if not any(f"{prop} is checked in design.cfg" in line for line in seen):
+            problems.append(f"gap_every_property_has_a_defect: {prop} in a .cfg needed no planted defect")
+    for prop in ("Good", "Commented", "Init", "Next"):
+        if any(f" {prop} is checked" in line for line in seen):
+            problems.append(f"gap_every_property_has_a_defect: {prop} was taken for an unwitnessed property")
+    for target in ("B.md", "missing.md"):
+        if not any(line == f"a.md: broken link to {target}" for line in seen):
+            problems.append(f"check_links: a link to {target} was not refused")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5447,7 +5550,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_reconciler_refuses_a_malformed_revision,
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_status_judge_ends_a_command_that_does_not_answer,
-              gap_tracked_files_are_all_seen]
+              gap_tracked_files_are_all_seen,
+              gap_reference_tools_miss_nothing_they_are_given]
 
 
 class ClaimRunBindingTests(unittest.TestCase):

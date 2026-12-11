@@ -17,7 +17,7 @@ Each intent has an owner, the worker whose work it judges, criteria, and for eac
 
 Behind `draft`, most criteria are also uncovered in the kernel's eyes. Many are checked by something that runs in CI, as their tables say, but only checks a provider offers as obligations reach the ledger, and so far that is the model checks. Each intent's criteria are kept as one line of JSON in its front matter, with the gate and the name patterns of the checks behind each, and for a deferred gate what is to be observed after delivery and within how many days; the table in the file is written from that line by `tools/intents.py --write`, and the repository checks refuse a file whose table differs or that holds anything else a reader might take for criteria.
 
-The project commands obtain intents from the Markdown provider. The provider shares its reader with `tools/intents.py`, so the command-line check and the provider apply the same rules to criteria and their displayed table.
+The project commands obtain intents from the Markdown provider. The provider shares its reader with `tools/intents.py`, so the command-line check and the provider apply the same rules to criteria and their displayed table. The command-line check fails when it finds no intent file at all, since then it read nothing.
 
 Add `"varying": {"quality/*": {"runs": 5, "agree": 4}}` to a criterion to require five runs, of which four must agree, for every obligation matched by `quality/*`. List the same pattern in `checks`. Each varying pattern must match an obligation, and overlapping varying patterns must agree on both counts for every shared obligation. The criteria table shows the counts. Owner confirmation includes the matched obligation, its binding and the counts in the baseline.
 

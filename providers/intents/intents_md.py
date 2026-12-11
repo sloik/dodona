@@ -268,7 +268,7 @@ def write(path: pathlib.Path) -> bool:
 
 def main(rewrite: bool = False) -> int:
     paths = sorted((ROOT / "intents").glob("[0-9]*.md"))
-    problems = check_all(paths, rewrite)
+    problems = check_all(paths, rewrite) if paths else ["no intent file was found, so none was read"]
     for problem in problems:
         print(problem)
     print(json.dumps({"intents": len(paths), "readable": len(paths) - len(problems)}))
