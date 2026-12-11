@@ -3139,6 +3139,14 @@
       "file": "src/project_status.rs",
       "find": "    reach[name.len()]\n}\n",
       "replace": "    reach[name.len()]\n        || (pattern.len() > 1\n            && pattern[pattern.len() - 2] == '*'\n            && segment_matches(&pattern[..pattern.len() - 1], name))\n}\n"
+    },
+    {
+      "name": "status: an overdue observation hides a hard gate that is not passed",
+      "witness": "status/open_comes_before_overdue",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "        } else if !self.complete || self.open {\n            \"open\"\n        } else if self.overdue {\n            \"overdue\"\n",
+      "replace": "        } else if self.overdue {\n            \"overdue\"\n        } else if !self.complete || self.open {\n            \"open\"\n"
     }
   ]
 }

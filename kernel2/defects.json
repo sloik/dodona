@@ -3458,6 +3458,14 @@
       "file": "identity.js",
       "find": "    || (inputs instanceof Map && hasUnknownEntryField(inputs.get('artifacts'), ARTIFACT_FIELDS))) return { refused: 'unknown-field' };\n",
       "replace": ") return { refused: 'unknown-field' };\n"
+    },
+    {
+      "name": "status: an overdue observation hides a hard gate that is not passed",
+      "witness": "run_kit: status/open_comes_before_overdue",
+      "model_case": null,
+      "file": "status.js",
+      "find": "  if (!intent.complete || intent.open) return 'open';\n  if (intent.overdue) return 'overdue';\n",
+      "replace": "  if (intent.overdue) return 'overdue';\n  if (!intent.complete || intent.open) return 'open';\n"
     }
   ]
 }

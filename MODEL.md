@@ -134,7 +134,7 @@ Policy sets the floor that an owner's choices cannot go below without it showing
 | `fulfilled` | Delivered, and every deferred gate closed |
 | `overdue` | Delivered, and a deferred gate passed its limit while open |
 
-The rules are read in order, and the first that applies is the status: `draft`, `uncovered`, `unguarded`, `open`, then `delivered` or `fulfilled`. An intent with no deferred gate is `fulfilled` as soon as it is delivered. Both kernels put `overdue` after `open` and before `delivered`; no scenario in the kit fixes that place yet ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)).
+The rules are read in order, and the first that applies is the status: `draft`, `uncovered`, `unguarded`, `open`, `overdue`, then `delivered` or `fulfilled`. `open` comes before `overdue`: an intent with a hard gate that is not passed is not delivered, whatever its deferred gates show, and the report still shows each overdue observation ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). An intent with no deferred gate is `fulfilled` as soon as it is delivered.
 
 A parent needs its children delivered and its own criteria met. Gate counts and scores are totalled over all descendants, so moving a criterion into a child changes nothing in the total. A tree in which any intent is unguarded is itself unguarded.
 
@@ -237,7 +237,7 @@ Assumptions 1, 2 and 5 are not left as pure trust. The conformance kit perturbs 
 
 ## 7. Agent interface
 
-A sketch, to be replaced by schemas. Every command takes and returns structured data, never prompts, and can be run repeatedly with the same result. A command never waits for a long check; it returns and can be asked again. The native `run` the kit judges waits for its executor, up to 24 hours ([conformance kit](conformance/README.md#how-a-projects-run-is-judged)). Which of the two governs is not yet decided.
+A sketch, to be replaced by schemas. Every command takes and returns structured data, never prompts, and can be run repeatedly with the same result. No command waits for a person. A command waits for a machine only within a limit it states, and what it stops waiting for is reported as unfinished, never as passed. The native `run` waits for its batch executor at least the longest `wall_ms` in the batch plus 60 seconds, or a site's floor, and at most 24 hours; a batch not answered by then gives each of its checks the verdict `error` ([conformance kit](conformance/README.md#how-a-projects-run-is-judged), [decision 0038](decisions/0038-a-site-can-set-a-minimum-batch-wait.md)). With a resumable executor ([decision 0043](decisions/0043-recover-submissions-by-key-and-handle.md)) `run` asks about each open submission once and returns, and a check still running stays unresolved until `run` is asked again.
 
 Of the commands below, both kernels have `run` and `status`; the others are not built. Both kernels also answer commands this sketch does not list, through which the kit judges them: `scenario`, `canonical`, `key`, `path`, `path-set`, `states`, `ledger-append`, `ledger-read`, `check` and `session` ([conformance kit](conformance/README.md)).
 
@@ -247,7 +247,7 @@ Of the commands below, both kernels have `run` and `status`; the others are not 
 | `index` | Asks providers for definitions, decisions and obligations | Graph summary and every rejected path or file with a reason code |
 | `status` | Derives status from the graph and ledger | Project status; per intent: status, score, weakest link, amendments, self-granted first; per obligation: status, reason, strength, non-vacuity |
 | `plan` | Works out what is stale | Ordered obligations to run, each with why it is stale |
-| `run` | Submits planned obligations to executors | Run handles; verdicts for anything that finished |
+| `run` | Submits planned obligations to executors | Counts of what was checked, reused and refused, and the status report; with a resumable executor, the submissions still open |
 | `explain` | Traces one result | Its key structure, records, trusted base, and the decisions governing its targets |
 | `review` | Lists decisions whose governed definitions changed | Decision, name, old and new identity |
 | `reproduce` | Compares records with one core key across platforms | Agreement, disagreement or `unknown` per obligation |

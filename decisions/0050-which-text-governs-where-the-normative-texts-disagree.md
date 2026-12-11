@@ -36,7 +36,7 @@ Line numbers below are those of the tree this record was written on. Every readi
 
 Each row gives the two texts, what the kit and the kernels do, the ruling, and the consequence. A row marked **open** is not ruled.
 
-### 1. Which obligations a required intent makes required: open
+### 1. Which obligations a required intent makes required: ruled against the kit, not yet in force
 
 - MODEL.md:100: "`passed` | Policy requires at least one obligation, and every required obligation is `passed` on every platform it is required on". MODEL.md:101: "`failed` | At least one required obligation is `failed` or `conflict`".
 - protocol/policy.schema.json:34, `required.intents`: "Intents whose obligations, over all descendants, must be passed, and which must be delivered."
@@ -44,9 +44,19 @@ Each row gives the two texts, what the kit and the kernels do, the ruling, and t
 
 **The kit and the kernels.** Both kernels follow the kit: kernel/src/status.rs:620-643 (`hard_failure`, `project`), and `projectStatus` from kernel2/status.js:563. The kit expects `passed` for a required intent whose deferred check has failed: `status/uncovered_comes_first_and_soft_criteria_are_scored` says "A failed deferred check leaves the intent delivered and the project passed".
 
-**Ruling: open.** Under the policy schema, and under MODEL.md §4 if every obligation behind a required intent is a required obligation, that project is not passed. The kit counts it as passed. That is P1's exception, so the row is not ruled for the kit. Two scenarios would decide it. The first is the existing one, kept or changed. The second is a status scenario that does not exist yet: a required intent whose hard criteria pass and whose one soft criterion has a `failed` obligation, with the project status the owner expects.
+**Ruling (2026-12-11).** A `failed` or `conflict` obligation behind a hard or a deferred criterion in a required subtree makes the project `failed`. One behind a soft criterion does not change the project's status; it lowers the intent's score and level, as now. A soft or deferred obligation that has not run holds nothing back. It goes against what the kit expects today, so it is not in force: both kernels and the kit stay as they are until the project owner accepts this record and the kit is changed, with planted defects, in a later change.
 
-**Consequence.** No text is changed. Follow-up: the owner decides the expected project status of those two scenarios. MODEL.md §4 and policy.schema.json:34 are then corrected, or the kit is.
+The reasons, each read from the repository:
+
+- Decision 0005 says "A pass never outranks a recorded failure". Today a deferred gate that runs out of time takes `passed` away from the project, because the intent is `overdue`, and a deferred check that has failed does not. A deferred criterion is a requirement that cannot be shown before delivery. It is not a requirement that may be false.
+- Decision 0018, whose title is the owner's direction, says a soft gate "lowers the stated assurance when it does not pass, and does not block delivery", and README.md calls soft gates "Useful signals that should not stop work". A soft check that fails was foreseen, and it is not to stop the work. A project that reads `failed` stops it.
+- No model and no checked claim in spec/CLAIMS.md is about project status, so no model changes.
+
+**Which status this is.** The ruling is about the status the status rules give: `project.status` in a status scenario and `status.project` in the native report. The native `project_status` adds what could hide a failure, and is already `unknown` while a deferred gate is unresolved. The ruling leaves that as it is.
+
+**What would reverse the soft half.** Evidence that agents acting on a report take `passed` to mean that no check behind a required intent has failed. The answer is then a status of its own for that project, not `failed`.
+
+**Consequence.** No text, scenario or kernel is changed here. When the ruling comes into force: `status/uncovered_comes_first_and_soft_criteria_are_scored` and `status/a_failing_hard_gate_fails_the_project` expect `failed` where a deferred check has failed; new scenarios fix a failed soft check under a passed project and a failed check behind a dated deferred gate; MODEL.md §4, ARCHITECTURE.md §5, policy.schema.json's `required.intents` and conformance/README.md's project rule say the same thing. Three native cases about sampling carry a failed record under a passed project; whether any sits behind a deferred criterion was not examined.
 
 ### 2. The level of a passed obligation: ruled for the shown level; the rank rule has no scenario
 
@@ -74,16 +84,16 @@ Taking the strongest is the more generous reading. Today no rule turns a level i
 
 **Consequence.** No text is changed now. Follow-up: protocol/status.schema.json no longer requires `strength` for build and reproducibility obligations. The change is made with vectors.
 
-### 4. The order of intent statuses: ruled, except for `overdue`
+### 4. The order of intent statuses: ruled
 
 - README.md:128, in the state diagram: "delivered --> fulfilled: every deferred gate closed". MODEL.md:125-135 lists the statuses and states no order.
 - conformance/README.md:312-319: "Read these rules in order", from `draft` through `uncovered`, `unguarded`, `open` and `delivered` to `fulfilled`. conformance/README.md:113: "An intent with no deferred gate is therefore fulfilled as soon as it is delivered."
 
-**The kit and the kernels.** Both kernels use the order draft, uncovered, unguarded, open, overdue, delivered, fulfilled (kernel/src/status.rs:685-700; kernel2/status.js:553-560). The kit fixes the first part in `status/uncovered_comes_first_and_soft_criteria_are_scored` and the second in `intent/nothing_deferred_is_fulfilled_at_once`. The kit's ordered list has no `overdue` line. No status scenario found while drafting this record puts an intent where `open` and `overdue` both apply. None of this lets anything count that MODEL.md would refuse: with no deferred gate, "every deferred gate closed" holds.
+**The kit and the kernels.** Both kernels use the order draft, uncovered, unguarded, open, overdue, delivered, fulfilled (kernel/src/status.rs:685-700; kernel2/status.js:553-560). The kit fixes the first part in `status/uncovered_comes_first_and_soft_criteria_are_scored` and the second in `intent/nothing_deferred_is_fulfilled_at_once`. When this record was drafted the kit's ordered list had no `overdue` line, and no status scenario put an intent where `open` and `overdue` both apply. None of this lets anything count that MODEL.md would refuse: with no deferred gate, "every deferred gate closed" holds.
 
-**Ruling.** The kit's order governs where the kit fixes it. Where `overdue` sits is open.
+**Ruling.** The kit's order governs where the kit fixes it. `open` comes before `overdue` (2026-12-11), as both kernels have it: an intent with a hard gate that is not passed is not delivered, and MODEL.md defines `overdue` as "Delivered, and a deferred gate passed its limit while open". Nothing is lost by it. The report still shows the overdue observation, and when the hard gate passes again the intent is `overdue`, not `delivered`.
 
-**Consequence.** MODEL.md §5 states the order, and that an intent with no deferred gate is fulfilled once delivered. The README state diagram gains the step from `open` to `fulfilled`. Follow-up: a status scenario in which a delivered intent with an overdue gate also has a hard gate that is no longer passed. Follow-up: the kit README's ordered list names `overdue`.
+**Consequence.** MODEL.md §5 states the order, and that an intent with no deferred gate is fulfilled once delivered. The README state diagram gains the step from `open` to `fulfilled`. `status/open_comes_before_overdue` fixes the place of `overdue`, with a planted defect in each kernel that puts `overdue` first. The kit README's ordered list names `overdue`, and the README state diagram gains the step from `overdue` to `open`.
 
 ### 5. Whether a deterministic tool is a make: ruled
 
@@ -96,7 +106,7 @@ Taking the strongest is the more generous reading. Today no rule turns a level i
 
 **Consequence.** No prose file needs a change. Decision 0024 is not edited. Follow-up: a harness or act scenario in which the checker is recorded as a deterministic tool and the grade stops below `cross-make`.
 
-### 6. The default floor for confirming criteria: open
+### 6. The default floor for confirming criteria: ruled against the kit, not yet in force
 
 - decisions/0024:77: "A sensible default ... confirming criteria needs `helper`".
 - protocol/policy.schema.json:204: "Left out for a kind: the sensible default of decision 0024, which is apart for grant-amendment and change-policy, helper for close-deferred, and self for the other two". tools/policy_input.py:23 gives no default for `confirm-baseline`.
@@ -104,9 +114,17 @@ Taking the strongest is the more generous reading. Today no rule turns a level i
 
 **The kit and the kernels.** With no floor given, both kernels let a confirmation at `self` count (kernel/src/status.rs:240-246; kernel2/status.js:303, 362). The intent then leaves `draft` and can become `delivered`. dodona's own policy.toml sets `confirm-baseline` to `helper`, so this repository is not affected.
 
-**Ruling: open.** Under 0024:77 such an intent stays a `draft`. The kit lets it count. That is P1's exception, and the schema's sentence misstates the decision it cites. A status scenario would decide it: a policy with no `confirm-baseline` floor, and a confirmation whose actor is the intent's worker, so that it grades `self`. Decision 0024 expects `draft`. The kit today gives a confirmed intent.
+**Ruling (2026-12-11).** A floor that policy does not give is the default of decision 0024, the same in a status scenario, in the native commands and in the policy a site hands over: `helper` for `confirm-baseline` and `close-deferred`, `apart` for `grant-amendment` and `change-policy`, and `self` for `match-check`, which no rule reads. No kind of act whose floor a rule reads defaults to `self`. The kernels hold the defaults, and tools/policy_input.py fills all five kinds, so a host that leaves one out cannot lower it. For `confirm-baseline` and `grant-amendment` this goes against what the kit and both kernels do today. That part is not in force: both kernels and the kit stay as they are until the project owner accepts this record and the kit is changed, with planted defects, in a later change.
 
-**Consequence.** No text is changed. Follow-up: the owner decides that scenario's expected status. policy.schema.json:204 is then corrected, or the kit and both kernels are.
+The reasons:
+
+- A level is measured against the worker, not against the actor. MODEL.md §5: "`self` | The worker did it, or nothing is recorded." An owner who is not the worker confirms at `helper`, and tools/confirm.py writes such a record. A `helper` default therefore costs an owner nothing. It refuses a confirmation by the worker, a record that names no sessions, and one that names another worker.
+- Decision 0028 lists "A confirmation by the worker ... moving an intent out of `draft`" among what would show it wrong. With a `self` default that is what a project with no policy allows.
+- policy.schema.json's sentence was copied from the first version of decision 0024, which gave no floor for confirming, and was not changed when 0024 was, later the same day. It is stale, not a second choice.
+- `close-deferred` is already `helper` in both kernels, and `status/a_worker_observation_leaves_the_gate_overdue` depends on it. Only the kit README's two sentences say otherwise, and they are corrected in this change.
+- An agent that is both owner and worker stays in `draft` until its policy says `confirm-baseline = "self"`. That is a choice the policy shows, as decision 0020 asks.
+
+**Consequence.** conformance/README.md says in both places that a missing `close-deferred` floor is `helper`. Nothing else is changed here. When the ruling comes into force: both kernels and tools/policy_input.py take the five defaults; policy.schema.json and MODEL.md §5 state them; the confirmations in the native cases and in `status/a_required_root_reads_its_grandchild_checks` name sessions, because 69 native cases and that scenario now count a confirmation with none; three status scenarios with no floor given fix the three defaults, with a planted defect for each in each kernel.
 
 ### 7. What a record carries: ruled
 
@@ -141,7 +159,7 @@ Taking the strongest is the more generous reading. Today no rule turns a level i
 
 **Consequence.** ARCHITECTURE.md §2 names the deviation next to its statement that the kernel knows no tool. Follow-up: the names a kernel ignores when it lists a project's files come from configuration. The kit then drops the fixed `.git`.
 
-### 10. A deferred criterion with no condition and no limit: open
+### 10. A deferred criterion with no condition and no limit: ruled against the kit, not yet in force
 
 - MODEL.md:123: "A deferred gate is closed by an observation, graded for separation like any other act."
 - conformance/README.md:318-319: an intent is `delivered` "if a deferred criterion in the subtree is still open", and `fulfilled` otherwise. conformance/README.md:558 gives the stricter rule only "For a deferred criterion with an authored condition or limit".
@@ -150,9 +168,17 @@ Taking the strongest is the more generous reading. Today no rule turns a level i
 
 **The kit and the kernels.** For such a criterion, an ordinary passing check closes the gate and the intent becomes `fulfilled`. The kit expects this in `status/confirmed_and_shown_is_delivered_then_fulfilled` and `intent/deferred_gate_blocks_fulfilled`.
 
-**Ruling: open.** MODEL.md would keep the gate open until an observation. The kit counts the intent as fulfilled. That is P1's exception. Two cases would decide it. The first is a native status case in which an intent provider answers a deferred criterion with neither `condition` nor `limit_days`: the kernel refuses the answer, or keeps the gate open. The second is the owner's expected status for the two scenarios above.
+**Ruling (2026-12-11).** A deferred criterion is closed only by an observation that meets its schedule. One that states no condition, no limit or neither has no schedule an observation can meet. It stays open, no check closes it, and it reports the schedule state `invalid_schedule`, as a criterion with half a schedule already does. The intent is `delivered` and not `fulfilled` until the owner grants it a schedule and an observation meets it. It goes against what the kit expects today, so it is not in force: both kernels and the kit stay as they are until the project owner accepts this record and the kit is changed, with planted defects, in a later change.
 
-**Consequence.** No text is changed. Follow-up: those two cases, and then MODEL.md §5 or the kit corrected to the owner's answer.
+The reasons, the runs among them made on 2026-12-11 with both kernels' `scenario` command and with tools/run_status_cases.py on a copy of the kit holding one more case (grade: `self`; none is a recorded run):
+
+- Decision 0018: a deferred gate "has a stated condition and time limit", and an intent is fulfilled "when every deferred gate has closed". Decision 0024: "an observation by the worker does not close a deferred gate". Under an untimed gate the worker's own check closes it, with no act and no separation.
+- Both kernels keep a deferred gate with only a condition, or only a limit, open for good. With neither, an ordinary passing check gives `fulfilled`. The criterion that says less gets the stronger word.
+- The native `status` of both kernels, given an intent provider that answers a deferred criterion with neither field, reported the intent `fulfilled` and `project_status` `passed` with no doubt. With both fields given it reported `delivered` and `unknown`. So removing the shape from the kit's scenarios would not be enough.
+- The kit already calls the shape a legacy: `status/a_new_authored_deferred_gate_needs_its_schedule` says "A legacy untimed declaration is readable, but the owner cannot create another through a new grant".
+- Refusing the criterion outright was considered. It gives no status at all, differs from how half a schedule is treated, and would mean new baselines for 22 status scenarios that are about something else.
+
+**Consequence.** No text, scenario or kernel is changed here. When the ruling comes into force: both kernels and the reference tools/project_status.py treat every deferred criterion as scheduled; `status/confirmed_and_shown_is_delivered_then_fulfilled` and `status/nothing_confirmed_is_a_draft` change their expectations; a status scenario and a native case fix the rule; MODEL.md §5 and conformance/README.md say that no check closes a deferred gate. In intent scenarios a deferred criterion's `check` stands for whatever closes the gate, so `intent/deferred_gate_blocks_fulfilled`, the intent model and claims C23 and C37 are untouched.
 
 ### 11. What makes a second kernel independent: ruled
 
@@ -165,27 +191,27 @@ Taking the strongest is the more generous reading. Today no rule turns a level i
 
 ## Consequences
 
-Edited in this change: MODEL.md §4 and §5 (row 2) and §5 (row 4); README.md's state diagram (row 4); ARCHITECTURE.md §2 (row 9), §5 and §7 (row 7) and §8 (row 11); the index in decisions/README.md, and the README's count of decisions.
+Edited in this change: MODEL.md §4 and §5 (row 2), §5 (row 4) and §7 (the wait); conformance/README.md's ordered list (row 4) and its two sentences on a missing floor (row 6); README.md's state diagram (row 4); ARCHITECTURE.md §2 (row 9), §5 and §7 (row 7) and §8 (row 11); the index in decisions/README.md, and the README's count of decisions.
 
 Follow-up, each fit to become an issue:
 
-- Decide the project status when a required intent is delivered while a soft or deferred obligation behind it has failed, and fix it with a status scenario (row 1).
+- Bring row 1's ruling into force once this record is accepted: the scenarios, both kernels with planted defects, and the four texts (row 1).
 - Fix with a scenario how an obligation whose records state different ranks reports its rank, before any kernel reports one (row 2).
 - Fix with a scenario which level or rank a level or strength minimum is compared with, before any kernel applies one (row 2).
 - Stop requiring `strength` in status.schema.json for build and reproducibility obligations, with vectors (row 3).
-- Add a status scenario in which `open` and `overdue` both apply, and name `overdue` in the kit's ordered list (row 4).
 - Add a scenario in which a checker recorded as a deterministic tool is graded below `cross-make` (row 5).
-- Decide the default `confirm-baseline` floor with a status scenario, and correct policy.schema.json:204 or the kernels (row 6).
+- Bring row 6's ruling into force once this record is accepted: the five defaults in both kernels and in tools/policy_input.py, sessions in the fixtures' confirmations, three scenarios and their planted defects (row 6).
 - Make the native evidence record carry `exit_status`, the output digest and `isolation`, with kit cases (row 7).
 - Make policy.schema.json's `min_hard` say a value below 1 is read as 1, with vectors (row 8).
 - Take the names a kernel skips when listing a project's files from configuration, and drop the fixed `.git` from the kit (row 9).
-- Decide what a kernel does with a deferred criterion that has no condition and no limit, with a native status case (row 10).
+- Bring row 10's ruling into force once this record is accepted: both kernels and the reference, a status scenario and a native case, and the two texts (row 10).
 
-Two more disagreements were found while drafting this record. They are not among the eleven rows and are not ruled here:
+Three more disagreements were found while drafting this record. They are not among the eleven rows. They were ruled on 2026-12-11:
 
-- The default floor for `close-deferred`. conformance/README.md:300 and :468 say a floor policy does not give is `self`. Both kernels use `helper` for `close-deferred` (kernel/src/status.rs:240-246; kernel2/status.js:50), as does tools/policy_input.py:23.
-- The default floor for `grant-amendment`. tools/policy_input.py:23 gives `apart` for the native commands. In status scenarios, kernel2/status.js:304 and :460 read a missing floor as `self`.
+- The default floor for `close-deferred`. conformance/README.md:300 and :468 said a floor policy does not give is `self`. Both kernels use `helper` for `close-deferred` (kernel/src/status.rs:240-246; kernel2/status.js:50), as does tools/policy_input.py:23, and a kit scenario depends on it. The kit and the kernels govern, and the two sentences are corrected in this change (row 6).
+- The default floor for `grant-amendment`. tools/policy_input.py:23 gives `apart` for the native commands. In status scenarios both kernels read a missing floor as `self` (kernel/src/status.rs:240-246; kernel2/status.js:304 and :460). No scenario or native case leaves that floor out. Row 6's ruling gives `apart` everywhere, and is not yet in force.
+- Whether a command waits. MODEL.md §7 said "A command never waits for a long check; it returns and can be asked again". The native `run` the kit judges waits for its batch executor, within a stated limit, and what it stops waiting for is reported as `error`, never as passed (conformance/README.md; decisions 0038 and 0043). Nothing counts by waiting that would not otherwise, so the kit and the kernels govern, and MODEL.md §7 is corrected in this change: no command waits for a person, and a command waits for a machine only within a limit it states.
 
 ## What would show this wrong
 
-A ruled row whose kit scenario or kernel source, read again, does not say what this record says. A row ruled for the kit in which the kit lets something count as passed, met, fulfilled or delivered that the corrected prose refuses. An open row that a later scenario settles against the reading given here, while the prose this record changed already says the opposite. A rule 5 deviation other than the `.git` skip found in a kernel and not recorded.
+A ruling not yet in force that a kernel or the kit is found to follow already, or one in force that they do not follow. A ruled row whose kit scenario or kernel source, read again, does not say what this record says. A row ruled for the kit in which the kit lets something count as passed, met, fulfilled or delivered that the corrected prose refuses. A row that a later scenario settles against the reading given here, while the prose this record changed already says the opposite. A rule 5 deviation other than the `.git` skip found in a kernel and not recorded.
