@@ -63,8 +63,10 @@ jobs:
             fi
             # Artifact names are shared by every run; only the protected reconciler's counts (#197).
             published=0
-            for run in $(gh api "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha&per_page=100" \
-                -q '.artifacts[].workflow_run.id'); do
+            # An assignment stops the step under set -e if the listing fails; a for-list would not.
+            makers=$(gh api "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha&per_page=100" \
+              -q '.artifacts[].workflow_run.id')
+            for run in $makers; do
               maker=$(gh api "repos/$R/actions/runs/$run" -q '[.path, .event, .head_branch, .repository.full_name,
                 .head_repository.full_name, .status, .conclusion] | join(" ")')
               case "$maker" in
