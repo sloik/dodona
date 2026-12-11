@@ -1,6 +1,6 @@
 # dodona architecture
 
-Status: **draft 0.5**. This document is the design, and it is wider than what is built. Two seed kernels derive statuses, host providers, run a project's checks and keep a ledger ([kernel/](kernel/README.md), [kernel2/](kernel2/README.md)); the resolver and lock, the agent commands other than `run` and `status`, and the build, conformance, toolchain, store and decision provider kinds are not built. Draft 0.1 was reviewed by five independent reviewers; what they found and what changed is in [docs/reviews/](docs/reviews/2026-11-17-draft-0.1.md). Where a claim has a formal model, the [claims table](spec/CLAIMS.md) says whether a model checker has actually run on it.
+Status: **draft 0.5**. This document is the design, and it is wider than what is built. Two seed kernels derive statuses, host providers, run a project's checks and keep a ledger ([kernel/](kernel/README.md), [kernel2/](kernel2/README.md)); a resolver in a kernel (a stage-0 helper drafts a lock from staged releases), the agent commands other than `run` and `status`, and the build, conformance, toolchain, store and decision provider kinds are not built. Draft 0.1 was reviewed by five independent reviewers; what they found and what changed is in [docs/reviews/](docs/reviews/2026-11-17-draft-0.1.md). Where a claim has a formal model, the [claims table](spec/CLAIMS.md) says whether a model checker has actually run on it.
 
 The decisions behind this document are recorded in [`decisions/`](decisions/README.md). No numbered decision is accepted yet: all are proposals, and those marked `direction: owner` follow a direction the project owner gave. Once a decision is accepted it overrides this file. Terms are defined in [the data model](MODEL.md).
 
@@ -181,7 +181,7 @@ The trust in this chain is stated plainly:
 
 - The first seed is trusted because its source and build were reviewed, and its provenance is recorded: who built it, from which commit, with which tools. It is pinned by digest in the lock like any other tool.
 - A kernel checking itself cannot raise trust in itself. Stages 3 and 4 show capability and reproducibility only.
-- Stage 5 helps only as far as the two kernels are independent: different language, different libraries for parsing and hashing, and authors who have not seen each other's work. Where agents write them, a different make of model is the user's choice and not a requirement ([0024](decisions/0024-separation-is-graded-not-enforced.md)). Two kernels that misread the same ambiguous sentence the same way will agree and both be wrong. That residual risk is reduced by making the specification executable as scenarios, and is never zero.
+- Stage 5 helps only as far as the two kernels are independent: different language, different libraries for parsing and hashing, different authors, and where agents write them, different model families. Two kernels that misread the same ambiguous sentence the same way will agree and both be wrong. That residual risk is reduced by making the specification executable as scenarios, and is never zero.
 - When two kernels disagree, the status is `conflict`. The more optimistic answer is never taken.
 
 ## 9. Repository layout

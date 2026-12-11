@@ -47,7 +47,7 @@ dodona is bootstrapped in six stages ([decision 0011](decisions/0011-self-hostin
 
 ### Not planned yet
 
-Stage 4, and the parts of the design no kernel has yet: the resolver and lock, the agent commands other than `run` and `status`, and the build, conformance, toolchain, store and decision provider kinds. A harness the working agent cannot reach is proposed and begun, not finished ([issue 26](https://github.com/sloik/dodona/issues/26), [decision 0046](decisions/0046-a-harness-the-working-agent-cannot-reach.md)). Intent trees deeper than one level ([issue 32](https://github.com/sloik/dodona/issues/32)) and a planner that does not take a test's truth from the build key ([issue 33](https://github.com/sloik/dodona/issues/33)) were listed here and are closed. What each intent asks for is in [intents/](intents/README.md).
+Stage 4, and the parts of the design no kernel has yet: a resolver in a kernel, the agent commands other than `run` and `status`, and the build, conformance, toolchain, store and decision provider kinds. A harness the working agent cannot reach is proposed and begun, not finished ([issue 26](https://github.com/sloik/dodona/issues/26), [decision 0046](decisions/0046-a-harness-the-working-agent-cannot-reach.md)). Intent trees deeper than one level ([issue 32](https://github.com/sloik/dodona/issues/32)) and a planner that does not take a test's truth from the build key ([issue 33](https://github.com/sloik/dodona/issues/33)) were listed here and are closed. What each intent asks for is in [intents/](intents/README.md).
 
 ## The chain dodona watches
 
