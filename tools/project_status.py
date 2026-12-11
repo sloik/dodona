@@ -410,6 +410,30 @@ def varying_links(links: list) -> dict | None:
     return varying
 
 
+def project_name_of(project: dict) -> str | None:
+    """The `[project] name` that selects a scoped criterion's patterns (decision 0048); none unless it is text."""
+    table = project.get("project")
+    name = table.get("name") if isinstance(table, dict) else None
+    return name if isinstance(name, str) else None
+
+
+def scoped_links_shaped(criterion: dict) -> bool:
+    """Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
+    authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns."""
+    if "scopes" not in criterion:
+        return not any(isinstance(link, dict) and "patterns" in link for link in criterion["links"])
+    scopes = criterion["scopes"]
+    if not isinstance(scopes, dict) or not scopes or not all(
+            isinstance(name, str) and name != "" and isinstance(patterns, list) and patterns
+            and strings(patterns) and all(patterns) and len(set(patterns)) == len(patterns)
+            for name, patterns in scopes.items()):
+        return False
+    declared = {pattern for patterns in scopes.values() for pattern in patterns}
+    return all(isinstance(link.get("patterns"), list) and link["patterns"] and strings(link["patterns"])
+               and len(set(link["patterns"])) == len(link["patterns"]) and set(link["patterns"]) <= declared
+               for link in criterion["links"])
+
+
 def intent_shape(it) -> bool:
     def person(p):
         return isinstance(p, dict) and isinstance(p.get("id"), str)
@@ -419,12 +443,12 @@ def intent_shape(it) -> bool:
         and isinstance(it.get("criteria"), list) and all(
             isinstance(c, dict) and isinstance(c.get("id"), str) and c["id"] != "" and isinstance(c.get("statement"), str)
             and isinstance(c.get("gate"), str) and isinstance(c.get("links"), list)
-            and varying_links(c["links"]) is not None
+            and varying_links(c["links"]) is not None and scoped_links_shaped(c)
             for c in it["criteria"])
 
 
 def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: list, claims: dict,
-               *, require_touches: bool) -> tuple[dict, dict, bool, list]:
+               *, require_touches: bool, project_name: str | None = None) -> tuple[dict, dict, bool, list, list]:
     answers = []
     authored = []
     for binding in sorted((b for b in bindings if "intent.index" in b["capabilities"]), key=lambda b: sort_key(b["name"])):
@@ -457,14 +481,29 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
                 if (link["binding"], link["obligation"]) not in known:
                     raise Stop("unknown-link", f"{it['name']} criterion {c['id']}: {link['binding']}/{link['obligation']}")
     intents = {}
+    scope_doubts: set = set()
     for it in answers:
         if it["name"] in intents:
             raise Stop("duplicate-intent", it["name"])
         criteria = {}
         for criterion in it["criteria"]:
             links = criterion["links"]
+            scopes = criterion["scopes"] if "scopes" in criterion else None
+            if scopes is not None:
+                # Decision 0048: only the judged project's scope earns credit, and every pattern in it must resolve.
+                active = scopes.get(project_name) if project_name is not None else None
+                if active is None:
+                    scope_doubts.add(UNKNOWN_SCOPE_DOUBT)
+                    links = []
+                else:
+                    if any(not any(pattern in link["patterns"] for link in links) for pattern in active):
+                        scope_doubts.add(UNRESOLVED_SCOPE_DOUBT)
+                    links = [link for link in links if set(link["patterns"]) & set(active)]
             item = {"words": criterion["statement"], "gate": criterion["gate"],
                     "checked_by": canonical_sorted(link["obligation"] for link in links)}
+            if scopes is not None:
+                item["configuration"] = project_name if project_name is not None else ""
+                item["scopes"] = {name: canonical_sorted(patterns) for name, patterns in scopes.items()}
             item.update({key: criterion[key] for key in ("condition", "limit_days") if key in criterion})
             varying = varying_links(links)
             if varying:
@@ -486,7 +525,8 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
                 raise Stop("intent-cycle", name)
             seen.add(here)
     touches = {intent["name"]: intent.get("touches", []) for intent in answers}
-    return intents, touches, unread_criteria, authored
+    ordered = [doubt for doubt in (UNKNOWN_SCOPE_DOUBT, UNRESOLVED_SCOPE_DOUBT) if doubt in scope_doubts]
+    return intents, touches, unread_criteria, authored, ordered
 
 
 # Step 8. Ledgers.
@@ -634,6 +674,8 @@ def required_tree_has_undefined_child(required: list, intents: dict) -> bool:
 
 
 AMENDMENT_DOUBT = "an authored amendment has no native status judgement"
+UNKNOWN_SCOPE_DOUBT = "a scoped criterion declares no scope for this project"
+UNRESOLVED_SCOPE_DOUBT = "a scoped check pattern matches no obligation in this project"
 CRITERIA_DOUBT = "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
 VARYING_UNJUDGED = "varying sample results have no status judgement yet"
 DEFERRED_UNJUDGED = "dated observations have no status judgement yet"
@@ -647,7 +689,7 @@ def has_authored_amendments(proposals: list | None, entries: list) -> bool:
                                   for entry in entries)
 
 
-def doubts(out: dict, unread_criteria: bool, unread_amendments: bool) -> list[str]:
+def doubts(out: dict, unread_criteria: bool, unread_amendments: bool, scope_doubts: list[str] = ()) -> list[str]:
     """What keeps the report's passed or nothing-required from being the project's: each could hide a failure."""
     found = []
     if out["policy_not_applied"]:
@@ -656,6 +698,7 @@ def doubts(out: dict, unread_criteria: bool, unread_amendments: bool) -> list[st
         found.append("a required intent has an undefined descendant")
     if out["not_checkable"]:
         found.append("obligations the provider could not make into checks")
+    found.extend(scope_doubts)
     if unread_criteria:
         found.append(CRITERIA_DOUBT)
     if unread_amendments:
@@ -738,8 +781,9 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
                     owners[f["path"]] = b["name"]
     definitions = definitions_of(root, site, bindings, claims)
     obligations, listed, unchecked = obligations_of(root, site, bindings, claims)
-    intents, touches, unread_criteria, authored = intents_of(
-        root, site, bindings, listed, claims, require_touches=definitions is not None)
+    intents, touches, unread_criteria, authored, scope_doubts = intents_of(
+        root, site, bindings, listed, claims, require_touches=definitions is not None,
+        project_name=project_name_of(project))
     entries, ledger_note, absent = entries_of(root, asked)
     policy = policy_of(asked["policy"])
     judged = {"kind": "status", "name": "this-project",
@@ -755,7 +799,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
            "policy_not_applied": asked["policy"]["not_applied"]}
     if comparison is not None:
         out["policy_comparison"] = comparison
-    out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries))
+    out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries), scope_doubts)
     criteria = [criterion for intent in intents.values() for criterion in intent["criteria"].values()]
     markers = (
         (VARYING_UNJUDGED, any("varying" in item for item in criteria)),

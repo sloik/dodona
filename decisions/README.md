@@ -79,5 +79,5 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0045](0045-split-windows-qualification-without-dropping-checks.md) | Split Windows qualification without dropping checks | proposed, owner direction |
 | [0046](0046-a-harness-the-working-agent-cannot-reach.md) | A harness the working agent cannot reach | proposed |
 | [0047](0047-serialise-recoverable-ledger-writes.md) | Serialise recoverable ledger writes for the lifetime of a writer | proposed |
-| [0048](0048-confirmations-bind-to-the-project-that-resolves-checks.md) | Confirmations bind to the project that resolves the checks | proposed |
+| [0048](0048-confirmations-bind-to-the-project-that-resolves-checks.md) | Confirmations bind to the project that resolves the checks | proposed, owner direction |
 | [0049](0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md) | A scheduled reconciler joins the protected combined trace | proposed |

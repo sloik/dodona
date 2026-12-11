@@ -5,12 +5,14 @@ files it is given, it reads each with intents_md.py, which refuses a file that c
 than one way, and answers each intent with its whole text, its owner and worker, its children and
 its touched paths and criteria. Each criterion names the obligations that check it: the obligations the request
 lists whose names its `checks` patterns match. A selected pattern's authored sample counts are
-attached to every matching link. The kernel matches no patterns.
+attached to every matching link. For a criterion with project scopes (decision 0048) the answer repeats
+the scopes and each link names the authored patterns it matched. The kernel matches no patterns.
 
     python providers/intents/provider.py
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import pathlib
 import re
@@ -58,8 +60,12 @@ def index(body: dict) -> dict:
                     link = {"binding": binding, "obligation": name}
                     if matches[name] is not None:
                         link["varying"] = matches[name]
+                    if "scopes" in item:  # which authored patterns matched, so a kernel can tell the scopes apart
+                        link["patterns"] = sorted(p for p in item["checks"] if fnmatch.fnmatchcase(name, p))
                     links.append(link)
             criterion = {"id": item["id"], "statement": item["words"], "gate": item["gate"], "links": links}
+            if "scopes" in item:
+                criterion["scopes"] = item["scopes"]
             if item["gate"] == "deferred":  # the reader requires both on a deferred criterion
                 criterion["condition"], criterion["limit_days"] = item["condition"], item["limit_days"]
             criteria.append(criterion)

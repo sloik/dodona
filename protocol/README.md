@@ -26,7 +26,7 @@ A message that fails validation, a missing required field, or a mismatched `id` 
 
 | Capability | Request carries | Result carries |
 |---|---|---|
-| `intent.index` | Intent and amendment files, and the obligations every binding enumerated | Intents: the whole text, owner, worker, criteria with the obligations that check each, gates, children, what each touches; amendments |
+| `intent.index` | Intent and amendment files, and the obligations every binding enumerated | Intents: the whole text, owner, worker, criteria with the obligations that check each, gates, children, what each touches, and for a criterion with project scopes the scopes and the authored patterns each link matched; amendments |
 | `decision.index` | Decision files | Decision nodes: status, governed names, supersedes |
 | `definition.index` | Claimed files | Definitions: name, identity, dependencies, granularity, materialising files |
 | `obligation.enumerate` | A binding and its indexed definitions | Obligations: name, specified-by, targets, kind, expectation, planted-defect link, configuration, the files a check may read |
@@ -67,7 +67,7 @@ A **run description** (see [messages.schema.json](messages.schema.json)) names: 
 | [messages.schema.json](messages.schema.json) | Every line on the wire: hello, the manifest answer, request, result, error and shutdown envelopes; the request and result body of every capability; the run description and the executor's report; what the indexers and enumeration return |
 | [project-amendment.schema.json](project-amendment.schema.json) | A recorded amendment delta, its reason, grantor and judgment ticket. The intent provider result refers to this schema. |
 | [project-intent.schema.json](project-intent.schema.json) | The decoded front matter of a project intent and its touched paths. The Markdown source reader also checks layout and the displayed table. |
-| [project-intent-criteria.schema.json](project-intent-criteria.schema.json) | The decoded `criteria` value in a project intent file, including the ASCII digits in criterion IDs, fields for deferred gates and sample counts keyed by varying check pattern |
+| [project-intent-criteria.schema.json](project-intent-criteria.schema.json) | The decoded `criteria` value in a project intent file, including the ASCII digits in criterion IDs, fields for deferred gates, sample counts keyed by varying check pattern and check patterns scoped by project name (decision 0048) |
 | [lock.schema.json](lock.schema.json) | The lock: providers and tools pinned to exact versions, one digest and entry point per platform, upstream source, requirement closure |
 | [policy.schema.json](policy.schema.json) | What must pass: required obligations and intents, minimum evidence, the gate floor, acceptable providers, executors and record origins, the separation floor per kind of act including the minimum run count and agreement percentage for varying samples |
 | [project-status.schema.json](project-status.schema.json) | The implemented native project status output and refusal, with the judged scenario, per-link progress and unresolved varying samples, optional binding-scoped touch reports, coverage and stated project verdict |

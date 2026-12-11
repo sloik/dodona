@@ -73,7 +73,7 @@ A defect with a `witness` must produce a repeated rejection from that exact judg
 
 The collision scenarios resolve shared definitions from a supplied complete index and hold work until collisions have been published. [Collision scenarios](../conformance/README.md#collisions-scenarios).
 
-Native project status and run report binding-scoped collisions and unresolved touch references when a definition index is configured. [Native project cases](../conformance/README.md).
+Native project status and run report binding-scoped collisions and unresolved touch references when a definition index is configured. For a criterion with project scopes they credit only the scope of the project's own name and bind the configuration and scopes into its baseline; six planted defects, each with a named status case, guard that rule ([decision 0048](../decisions/0048-confirmations-bind-to-the-project-that-resolves-checks.md)). [Native project cases](../conformance/README.md).
 
 Status includes the authored condition and limit in the deferred criterion’s baseline. A dated observation stays open after ordinary passing evidence. Its deadline uses the first matching owner delivery and a caller-supplied UTC clock. Once confirmed, the schedule names the confirming act and first delivery by identity. An eligible observation records its exact target, time and separation before the dated gate closes. A qualifying owner grant can revise the effective condition or limit. The schedule keeps its first delivery, publishes the effective criterion, and requires a fresh observation recorded after the grant.
 

@@ -49,6 +49,23 @@
           }
         }
       },
+      "scopes": {
+        "type": "object",
+        "minProperties": 1,
+        "description": "Check patterns selected for each named project configuration (decision 0048), keyed by project name. Every pattern comes from checks, and every pattern in checks belongs to a scope. The reader checks membership and distinctness.",
+        "propertyNames": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "additionalProperties": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
       "checked_by": {
         "type": "string",
         "description": "A note shown alongside the check patterns."
@@ -62,7 +79,7 @@
         "minimum": 1
       }
     },
-    "dependentRequired": { "varying": ["checks"] },
+    "dependentRequired": { "varying": ["checks"], "scopes": ["checks"] },
     "if": {
       "properties": {
         "gate": {

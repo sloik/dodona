@@ -562,7 +562,7 @@ fn pattern_ok(p: &str) -> bool {
     relative(p) && p.split('/').all(pattern_segment)
 }
 
-fn read_project(raw: &[u8]) -> Step<Vec<Binding>> {
+fn read_project(raw: &[u8]) -> Step<(Vec<Binding>, Option<String>)> {
     let bad = |why: String| stop("bad-project", why);
     let text = match std::str::from_utf8(raw) {
         Ok(t) => t,
@@ -687,7 +687,12 @@ fn read_project(raw: &[u8]) -> Step<Vec<Binding>> {
             return bad(format!("two bindings are named {}", b.name));
         }
     }
-    Ok(out)
+    // The project's name selects a scoped criterion's patterns (decision 0048).
+    let name = project.as_ref().and_then(|t| t.iter().find(|(k, _)| k == "name")).and_then(|(_, v)| match v {
+        Toml::Text(n) => Some(n.clone()),
+        _ => None,
+    });
+    Ok((out, name))
 }
 
 // Step 4. Files a binding claims.
@@ -1422,6 +1427,28 @@ fn criterion_shaped(c: &Value) -> bool {
         && c.text("statement").is_some()
         && c.text("gate").is_some()
         && list(c.opt("links")).is_some_and(|links| varying_links(links).is_some())
+        && scoped_links_shaped(c)
+}
+/// Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
+/// authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns.
+fn scoped_links_shaped(c: &Value) -> bool {
+    let links = list(c.opt("links")).unwrap_or(&[]);
+    let distinct = |items: &[String]| !items.is_empty() && (1..items.len()).all(|k| !items[..k].contains(&items[k]));
+    let Some(scopes) = c.opt("scopes") else {
+        return !links.iter().any(|l| l.opt("patterns").is_some());
+    };
+    let Value::Object(members) = scopes else { return false };
+    let mut declared: Vec<String> = Vec::new();
+    for (name, patterns) in members.iter() {
+        match strings(Some(patterns)) {
+            Some(p) if !name.is_empty() && distinct(&p) && p.iter().all(|x| !x.is_empty()) => declared.extend(p),
+            _ => return false,
+        }
+    }
+    !members.is_empty()
+        && links.iter().all(|l| {
+            strings(l.opt("patterns")).is_some_and(|p| distinct(&p) && p.iter().all(|x| declared.contains(x)))
+        })
 }
 fn intent_shaped(i: &Value) -> bool {
     is_object(Some(i))
@@ -1596,6 +1623,9 @@ struct Intents {
     touches: BTreeMap<String, Vec<String>>,
     /// A criterion declares what no status rule reads yet.
     unread: bool,
+    /// A scoped criterion has no scope for this project, or a pattern of its scope matches nothing (decision 0048).
+    unknown_scope: bool,
+    unresolved_scope: bool,
     /// Authored deltas, in provider and reply order. Status judges their owner acts.
     amendments: Vec<Value>,
 }
@@ -1606,6 +1636,7 @@ fn intents(
     claims: &[(String, Vec<(String, String)>)],
     listed: &[(String, String)],
     require_touches: bool,
+    project_name: Option<&str>,
 ) -> Step<Intents> {
     let mut answers: Vec<Value> = Vec::new();
     let mut authored = Vec::new();
@@ -1723,6 +1754,7 @@ fn intents(
             here = p;
         }
     }
+    let (unknown_scope, unresolved_scope) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
     let judged = answers
         .iter()
         .map(|i| {
@@ -1731,9 +1763,29 @@ fn intents(
                 .array()
                 .iter()
                 .map(|c| {
+                    // Decision 0048: only the judged project's scope earns credit, and every pattern in it must resolve.
+                    let all_links = c.get("links").array();
+                    let scopes = c.opt("scopes");
+                    let active: Option<Vec<String>> = scopes.and_then(|s| match (s, project_name) {
+                        (Value::Object(members), Some(name)) => members.iter().find(|(k, _)| k == name).and_then(|(_, p)| strings(Some(p))),
+                        _ => None,
+                    });
+                    let links: Vec<&Value> = match (scopes, &active) {
+                        (None, _) => all_links.iter().collect(),
+                        (Some(_), None) => {
+                            unknown_scope.set(true);
+                            Vec::new()
+                        }
+                        (Some(_), Some(active)) => {
+                            let matched = |l: &Value| strings(l.opt("patterns")).unwrap_or_default();
+                            if active.iter().any(|p| !all_links.iter().any(|l| matched(l).contains(p))) {
+                                unresolved_scope.set(true);
+                            }
+                            all_links.iter().filter(|l| matched(l).iter().any(|p| active.contains(p))).collect()
+                        }
+                    };
                     let checked_by = sort_set(
-                        c.get("links")
-                            .array()
+                        links
                             .iter()
                             .map(|l| l.get("obligation").str().to_owned())
                             .collect(),
@@ -1744,9 +1796,16 @@ fn intents(
                         ("checked_by", texts(&checked_by)),
                     ];
                     fields.extend(["condition", "limit_days"].into_iter().filter_map(|key| c.opt(key).map(|value| (key, value.clone()))));
-                    let varying = varying_links(c.get("links").array()).expect("validated intent links");
+                    let kept: Vec<Value> = links.iter().map(|l| (*l).clone()).collect();
+                    let varying = varying_links(&kept).expect("validated intent links");
                     if !varying.is_empty() {
                         fields.push(("varying", sorted_object(varying)));
+                    }
+                    if let Some(Value::Object(members)) = scopes {
+                        fields.push(("configuration", json::string(project_name.unwrap_or(""))));
+                        fields.push(("scopes", sorted_object(members.iter().map(|(name, p)| {
+                            (name.clone(), texts(&sort_set(strings(Some(p)).unwrap_or_default())))
+                        }).collect())));
                     }
                     (c.get("id").str().to_owned(), json::object(fields))
                 })
@@ -1773,6 +1832,8 @@ fn intents(
         judged,
         touches,
         unread,
+        unknown_scope: unknown_scope.get(),
+        unresolved_scope: unresolved_scope.get(),
         amendments: authored,
     })
 }
@@ -2116,7 +2177,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
         Ok(p) => p,
         Err(e) => return stop("unreadable-file", format!("{}: {e}", input.project)),
     };
-    let bindings = read_project(&project)?;
+    let (bindings, project_name) = read_project(&project)?;
     // Step 3.
     let mut not_served: Vec<(String, String)> = bindings
         .iter()
@@ -2168,7 +2229,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
     // Steps 5 and 6.
     let mut obligations = obligations(input, &bindings, &claims, keep)?;
     // Step 7.
-    let intents = intents(input, &bindings, &claims, &obligations.listed, definitions.is_some())?;
+    let intents = intents(input, &bindings, &claims, &obligations.listed, definitions.is_some(), project_name.as_deref())?;
     let touch_collisions = definitions.as_ref().map(|index| touch_report(index, &intents.touches));
     // Step 8.
     let read = ledgers(input)?;
@@ -2318,6 +2379,8 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
             !obligations.not_checkable.is_empty(),
             "obligations the provider could not make into checks",
         ),
+        (intents.unknown_scope, "a scoped criterion declares no scope for this project"),
+        (intents.unresolved_scope, "a scoped check pattern matches no obligation in this project"),
         (
             intents.unread || matches!(report.get("project").opt("varying_unresolved"), Some(Value::Bool(true)))
                 || matches!(report.get("project").opt("deferred_unresolved"), Some(Value::Bool(true))),
@@ -5327,6 +5390,8 @@ mod run_input {
                     judged: vec![],
                     touches: BTreeMap::new(),
                     unread: false,
+                    unknown_scope: false,
+                    unresolved_scope: false,
                     amendments: vec![],
                 },
                 touch_collisions: None,

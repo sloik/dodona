@@ -130,13 +130,98 @@ def check_varying_markdown() -> list[str]:
     return problems
 
 
+def check_scoped_markdown() -> list[str]:
+    """Project-scoped selectors (decision 0048): the reader, provider and stage-0 view accept one shape only,
+    the table shows every scope, and a criterion without scopes reads and renders as before."""
+    problems = []
+    checks = ["conformance/claims.test.js*", "out/trace/conformance/claims.test.js*"]
+    scopes = {"dodona": [checks[0]], "dodona-trace": [checks[1]]}
+    row = {"id": "1", "words": "Claims are covered", "gate": "hard", "checks": checks}
+    names = ["conformance/claims.test.js::all", "out/trace/conformance/claims.test.js::all"]
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work)
+        path = root / "intents" / "0001-probe.md"
+        path.parent.mkdir()
+
+        def write(item):
+            path.write_text('---\nid: "0001"\ntitle: Scoped\nowner: owner\nworker: worker\ncriteria: '
+                            + json.dumps([item]) + '\n---\n\n# Scoped\n\n## Criteria\n\n'
+                            + intents.table([item]) + "\n", encoding="utf-8")
+
+        def indexed():
+            reader = host.Session([sys.executable, str(ROOT / "providers" / "intents" / "provider.py")], root, [])
+            try:
+                return reader.ask("intent.index", {"binding": "intents", "files": [host.file_ref(path, root)],
+                                                   "obligations": [{"binding": "checks", "name": n} for n in names]})
+            finally:
+                reader.close()
+
+        write(row)
+        plain_table = intents.table([row])
+        plain = indexed()
+        plain_criterion = plain["intents"][0]["criteria"][0] if plain["intents"] else {}
+        if "scopes" in plain_criterion or any("patterns" in link for link in plain_criterion.get("links", [])):
+            problems.append("Markdown provider adds scope fields to a criterion without scopes")
+        write(dict(row, scopes=scopes))
+        try:
+            intents.read(path)
+        except intents.Unreadable as error:
+            problems.append(f"the intent reader refuses valid project scopes: {error}")
+        answer = indexed()
+        if answer["rejected"] or not answer["intents"]:
+            problems.append("Markdown provider refuses valid project scopes")
+        else:
+            criterion = answer["intents"][0]["criteria"][0]
+            expected_links = [{"binding": "checks", "obligation": n, "patterns": [p]} for n, p in zip(names, checks, strict=True)]
+            if criterion.get("scopes") != scopes or criterion.get("links") != expected_links:
+                problems.append("Markdown provider does not answer the authored scopes and the patterns each link matched")
+        try:
+            status.read_intents(dict.fromkeys(names, "checks"), path.parent)
+        except SystemExit as error:
+            problems.append(f"the stage-0 view refuses valid project scopes: {error}")
+        text = path.read_text(encoding="utf-8")
+        for scope, patterns in scopes.items():
+            if f"in project `{scope}`: " + ", ".join(f"`{x}`" for x in patterns) not in text:
+                problems.append(f"the generated table hides project scope {scope}")
+        if intents.table([row]) != plain_table or "in project" in plain_table:
+            problems.append("a criterion without scopes renders differently")
+
+        for label, bad in (
+            ("an empty scope map", {}),
+            ("an empty scope", {"dodona": [], "dodona-trace": [checks[1]]}),
+            ("a scoped pattern that is not in checks", {"dodona": [checks[0], "missing*"], "dodona-trace": [checks[1]]}),
+            ("a check that no scope selects", {"dodona": [checks[0]]}),
+            ("a repeated scoped pattern", {"dodona": [checks[0], checks[0]], "dodona-trace": [checks[1]]}),
+            ("a project name that is not plain", {"dodona trace": checks}),
+            ("a scope that is not a list", {"dodona": checks[0], "dodona-trace": [checks[1]]}),
+            ("a scope map that is a list", [checks]),
+        ):
+            write(dict(row, scopes=bad))
+            try:
+                intents.read(path)
+            except intents.Unreadable:
+                pass
+            else:
+                problems.append(f"the intent reader accepts {label}")
+            refused = indexed()
+            if refused["intents"] or not refused["rejected"]:
+                problems.append(f"Markdown provider accepts {label}")
+            try:
+                status.read_intents(dict.fromkeys(names, "checks"), path.parent)
+            except SystemExit:
+                pass
+            else:
+                problems.append(f"the stage-0 view accepts {label}")
+    return problems
+
+
 def main() -> int:
     seen, rejected, bindings = provider_view(ROOT)
     read = status.read_intents(bindings)
     for item in read.values():
         item["children"] = sorted(item["children"])
     linked = sum(1 for it in seen.values() for c in it["criteria"].values() if c["checked_by"])
-    problems = check_varying_markdown()
+    problems = check_varying_markdown() + check_scoped_markdown()
     if rejected:
         problems.append(f"the provider rejected {json.dumps(rejected)}")
     if seen != read:
