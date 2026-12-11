@@ -735,10 +735,29 @@ process.stdin.on('end', () => {
 
 const KERNEL = path.join(__dirname, 'dodona-kernel2.js');
 
+// The host answers with one JSON object and status 0. Anything else is the
+// host failing — a throw ends it with status 2, the cause on stderr and
+// empty stdout — and the failure must name that cause instead of surfacing
+// as a JSON parse error that hides it (#200).
+function hostAnswer(run) {
+  assert.equal(run.status, 0,
+    `host exited with status ${run.status}${run.signal ? ` (signal ${run.signal})` : ''}: ${run.stderr}`);
+  return JSON.parse(run.stdout);
+}
+
+test('a host failure is reported with its status and stderr, not as a JSON error', () => {
+  assert.throws(
+    () => hostAnswer({ status: 2, signal: null, stdout: '', stderr: 'error: boom\n' }),
+    /status 2: error: boom/);
+  assert.deepEqual(
+    hostAnswer({ status: 0, signal: null, stdout: '{"outcome":"ok"}\n', stderr: '' }),
+    { outcome: 'ok' });
+});
+
 function hostSession(mode) {
   const run = spawnSync(process.execPath, [KERNEL, 'session', '--deadline-ms', '5000', '--max-line', '65536', '--max-log', '100', '--',
     process.execPath, '-e', PROVIDER, mode], { encoding: 'utf8' });
-  return JSON.parse(run.stdout);
+  return hostAnswer(run);
 }
 
 test('a session with a provider that keeps the protocol is ok, and one carriage return ends it', () => {
@@ -756,7 +775,7 @@ function hostCheck(exitStatus, changes = {}) {
       inputs: [A], tools: [{ name: 'checker', version: '1', digest: `sha256:${'c'.repeat(64)}` }], platform: PLATFORM, deadline_ms: 5000, ...changes,
     };
     const run = spawnSync(process.execPath, [KERNEL, 'check'], { input: JSON.stringify(asked), encoding: 'utf8' });
-    return JSON.parse(run.stdout);
+    return hostAnswer(run);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
