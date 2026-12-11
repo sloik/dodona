@@ -412,7 +412,9 @@ class ReconciledProducers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             receipt = Path(work) / "receipt"
             receipt.mkdir()
-            trace.write_trace_inputs(receipt, "a" * 40, {"checks.ledger": b"ledger"}, binding)
+            request = {"project": "dodona.toml", "owner_ledger": "records/owner.ledger",
+                       "ledgers": ["checks.ledger"]}
+            trace.publish_trace_inputs(receipt, "a" * 40, {"checks.ledger": b"ledger"}, {}, binding, request)
             inputs = json.loads((receipt / "inputs.json").read_bytes())
         self.assertEqual(inputs["commit"], "a" * 40)
         self.assertEqual(inputs["producers"]["model"]["run_id"], 111)
@@ -432,6 +434,56 @@ class ReconciledProducers(unittest.TestCase):
         with patch.object(sys, "argv", argv):
             with self.assertRaises(SystemExit):
                 trace.main()
+
+
+class PublishedTraceInputs(unittest.TestCase):
+    """Decision 0048 slice 4: the trace publishes the exact staged project it judged."""
+
+    def request(self, ledgers=("checks.ledger",)):
+        return {"root": "/where/the/trace/ran", "project": "dodona.toml",
+                "owner_ledger": "records/owner.ledger", "ledgers": list(ledgers)}
+
+    def test_publishes_staged_files_ledgers_and_final_request(self):
+        committed = {"dodona.toml": b'[project]\nname = "dodona"\n', "intents/1.md": b"one\n",
+                     "records/owner.ledger": b"owner"}
+        with tempfile.TemporaryDirectory() as work:
+            root, receipt = Path(work) / "project", Path(work) / "receipt"
+            for path, data in {**committed, "dodona.toml": committed["dodona.toml"] + b"# staged\n",
+                               "trace-samples.toml": b"[project]\n", "out/a/source.json": b"{}\n",
+                               "checks.ledger": b"ledger bytes"}.items():
+                trace.write(root / path, data)
+            ledgers = {"checks.ledger": b"ledger bytes"}
+            files = trace.staged_files(root, committed, set(ledgers))
+            self.assertEqual(sorted(files), ["dodona.toml", "out/a/source.json", "trace-samples.toml"])
+            trace.publish_trace_inputs(receipt, "a" * 40, ledgers, files, {"sha": "a" * 40}, self.request())
+            inputs = json.loads((receipt / "inputs.json").read_bytes())
+            self.assertEqual(sorted(inputs["files"]), sorted(files))
+            self.assertEqual(sorted(inputs["ledgers"]), ["checks.ledger"])
+            for path, data in {**ledgers, **files}.items():
+                self.assertEqual((receipt / "staged" / path).read_bytes(), data)
+                section = "ledgers" if path in ledgers else "files"
+                self.assertEqual(inputs[section][path], trace.raw_identity(data))
+            self.assertFalse((receipt / "staged/records/owner.ledger").exists())
+            self.assertEqual(json.loads((receipt / "request.json").read_bytes()), self.request())
+
+    def test_refuses_a_staged_file_that_replaces_a_commit_file(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            trace.write(root / "intents/1.md", b"changed\n")
+            with self.assertRaisesRegex(ValueError, "replaces a file of the protected commit"):
+                trace.staged_files(root, {"intents/1.md": b"one\n"}, set())
+
+    def test_refuses_publishing_the_owner_ledger(self):
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(ValueError, "may not supply the owner ledger"):
+                trace.publish_trace_inputs(Path(work), "a" * 40, {"records/owner.ledger": b"owner"}, {},
+                                           {}, self.request(["records/owner.ledger"]))
+
+    def test_refuses_a_request_reading_other_ledgers(self):
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(ValueError, "exactly the ledgers"):
+                trace.publish_trace_inputs(Path(work), "a" * 40, {"checks.ledger": b"ledger"}, {},
+                                           {}, self.request(["checks.ledger", "other.ledger"]))
 
 
 if __name__ == "__main__":
