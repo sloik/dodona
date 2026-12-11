@@ -5035,20 +5035,13 @@
         {
          "name": "o1",
          "kind": "check",
-         "specified_by": [
-          "m/a.txt"
-         ],
-         "targets": [
-          "m/b.txt"
-         ],
+         "specified_by": [],
+         "targets": [],
          "expect": "holds",
          "config": {
           "n": 1
          },
-         "inputs": [
-          "m/a.txt",
-          "m/b.txt"
-         ]
+         "inputs": []
         }
        ],
        "rejected": []
@@ -5124,12 +5117,16 @@
    "ledgers": [],
    "owner_ledger": null,
    "name": "a pattern with many stars that matches nothing is answered at once",
-   "why": "A pattern that matches no file is a binding that claims nothing, not an error: the provider is given no file and the status is answered. A name of 45 letters against thirteen stars and no match is the shape on which a matcher that tries every split of every star does not finish; this one must be answered within the judge's time bound, and a command that is not answered in time leaves the case unfinished (issue 208).",
+   "why": "A pattern that matches no file is a binding that claims nothing, not an error: the provider is given no file, so the obligation it lists reads none, and the status is answered. A name of 45 letters against thirteen stars and no match is the shape on which a matcher that tries every split of every star does not finish; this one must be answered within the judge's time bound, and a command that is not answered in time leaves the case unfinished (issue 208).",
    "expect": {
     "status": {
      "obligations": {
       "o1": "unknown"
-     }
+     },
+     "intents": {
+      "i1": "draft"
+     },
+     "project": "unknown"
     }
    }
   },
