@@ -1,5 +1,5 @@
 ---
-id: "0050"
+id: "0051"
 title: A host reports a teardown it cannot confirm
 status: proposed
 date: 2026-12-11
@@ -15,7 +15,7 @@ governs:
 supersedes: []
 ---
 
-# 0050. A host reports a teardown it cannot confirm
+# 0051. A host reports a teardown it cannot confirm
 
 ## Context
 
