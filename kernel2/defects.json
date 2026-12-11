@@ -3418,6 +3418,22 @@
       "file": "platforms.js",
       "find": "    put(status, key, byPlatform);\n    put(reproduced, key, reproducibility(recorded, key));",
       "replace": "    status[key] = byPlatform;\n    reproduced[key] = reproducibility(recorded, key);"
+    },
+    {
+      "name": "intent: a policy that gives no min_hard_gates has no floor at all",
+      "witness": "run_kit: intent/a_policy_without_a_floor_has_a_floor_of_one",
+      "model_case": "(issue 205 kit)",
+      "file": "intent.js",
+      "find": "  const minimum = hardGateFloor(policy);",
+      "replace": "  const minimum = Math.max(1, policy.min_hard_gates);"
+    },
+    {
+      "name": "tree: a policy that gives no min_hard_gates has no floor at all",
+      "witness": "run_kit: tree/a_policy_without_a_floor_has_a_floor_of_one",
+      "model_case": "(issue 205 kit)",
+      "file": "tree.js",
+      "find": "  const floor = hardGateFloor(policy);",
+      "replace": "  const floor = Math.max(1, policy.min_hard_gates);"
     }
   ]
 }
