@@ -29,7 +29,7 @@ dodona is bootstrapped in six stages ([decision 0011](decisions/0011-self-hostin
 | **0. Design and models** | The rules are written down and checked by a model checker before any kernel exists | **Done**, with a caveat: every model ran to its end on the shared queue, but some properties still restate their rule ([claims](spec/CLAIMS.md)) |
 | **1. Conformance kit** | Scenarios, vectors and planted defects that judge any kernel, written apart from the kernels | **Done**, and growing with every round of review ([conformance/](conformance/README.md)) |
 | **2. Seed kernel** | A first kernel that passes the kit | **Done** ([kernel/](kernel/README.md)) |
-| **3. The seed checks dodona** | dodona's own obligations are run, recorded in a ledger and reported on by a kernel | **In progress.** It runs on every change to `main`, but through stage-0 helpers in Python. Next: the kernels run the pipeline and the status command themselves |
+| **3. The seed checks dodona** | dodona's own obligations are run, recorded in a ledger and reported on by a kernel | **In progress.** It runs on every change to `main`: a kernel runs the project's checks and a kernel reports the status. Stage-0 helpers in Python still stand around them, for the site's executor, the staged lock and the owner's confirmation. No intent is confirmed yet, so nothing is delivered |
 | **4. The seed builds its successor** | A kernel built and checked by dodona, which rebuilds itself | Not started |
 | **5. A second, independent kernel** | Written apart from the first, so a defect must be in both to go unnoticed | **In progress.** It exists, passes the same kit and is compared with the first on every change ([kernel2/](kernel2/README.md)); one exposure between the authors is recorded below |
 
@@ -37,17 +37,17 @@ dodona is bootstrapped in six stages ([decision 0011](decisions/0011-self-hostin
 
 | Step | Status |
 |---|---|
-| The owner confirms an intent's criteria and gates, recorded in a ledger in the repository | Done |
+| The owner confirms an intent's criteria and gates, recorded in a ledger in the repository | The way to confirm is done ([records/](records/README.md)). No intent has been confirmed yet, so every intent is still `draft` |
 | Checks that already have a current result are reused between CI runs, with the counts shown | Done ([issue 22](https://github.com/sloik/dodona/issues/22)) |
 | The formal models repaired so each property can fail, with planted defects both ways | Done ([issue 27](https://github.com/sloik/dodona/issues/27)) |
 | A kernel hosts providers itself: a provider session and one check to a verdict | Done ([decision 0033](decisions/0033-a-kernel-hosts-providers.md), first step; [PR 36](https://github.com/sloik/dodona/pull/36)) |
 | A kernel runs the whole pipeline and answers one status command an agent can run, replacing the Python helpers | Both kernels support native `run` and `status`. The protected model workflow uses them for the project run and status ([decision 0034](decisions/0034-a-kernel-runs-a-project-and-reports-its-status.md)) |
 | A second real provider of another kind, a test runner, end to end into the ledger and the status | The Node provider records sampled pass and fail evidence. Both kernels show a skipped test as unknown and reuse the recorded results on a rerun ([decision 0035](decisions/0035-a-test-runner-provider.md)) |
-| Checks that documentation follows code, and a metrics ratchet, on every pull request | In review, on their own branches |
+| Checks that documentation follows code, and a metrics ratchet, on every pull request | Both run on every pull request. Neither stops a merge until `main`'s rules require it ([documents](docs/gap-checks.md#a-change-must-bring-its-documents), [metrics](docs/metrics.md)) |
 
 ### Not planned yet
 
-Intent trees deeper than one level ([issue 32](https://github.com/sloik/dodona/issues/32)), a planner that does not take a test's truth from the build key ([issue 33](https://github.com/sloik/dodona/issues/33)), a harness the working agent cannot reach ([issue 26](https://github.com/sloik/dodona/issues/26)), and stage 4. What each intent asks for is in [intents/](intents/README.md).
+Stage 4, and the parts of the design no kernel has yet: the resolver and lock, the agent commands other than `run` and `status`, and the build, conformance, toolchain, store and decision provider kinds. A harness the working agent cannot reach is proposed and begun, not finished ([issue 26](https://github.com/sloik/dodona/issues/26), [decision 0046](decisions/0046-a-harness-the-working-agent-cannot-reach.md)). Intent trees deeper than one level ([issue 32](https://github.com/sloik/dodona/issues/32)) and a planner that does not take a test's truth from the build key ([issue 33](https://github.com/sloik/dodona/issues/33)) were listed here and are closed. What each intent asks for is in [intents/](intents/README.md).
 
 ## The chain dodona watches
 

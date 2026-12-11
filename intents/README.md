@@ -1,6 +1,6 @@
 # Intents
 
-What dodona is meant to do, in plain words. This directory is dodona used on itself before dodona exists: the intents are real, and until a kernel can derive their status it is worked out by hand and stated honestly.
+What dodona is meant to do, in plain words. This directory is dodona used on itself while dodona is still being built: the intents are real, and their status is derived by a seed kernel and stated honestly.
 
 Each intent has an owner, the worker whose work it judges, criteria, and for each criterion a gate ([data model](../MODEL.md#5-intent-gates-and-assurance)). Children can be worked on in parallel where they touch different things.
 
@@ -21,7 +21,7 @@ The project commands obtain intents from the Markdown provider. The provider sha
 
 Add `"varying": {"quality/*": {"runs": 5, "agree": 4}}` to a criterion to require five runs, of which four must agree, for every obligation matched by `quality/*`. List the same pattern in `checks`. Each varying pattern must match an obligation, and overlapping varying patterns must agree on both counts for every shared obligation. The criteria table shows the counts. Owner confirmation includes the matched obligation, its binding and the counts in the baseline.
 
-Add `"scopes": {"dodona": ["conformance/x.test.js*"], "dodona-trace": ["out/trace/conformance/x.test.js*"]}` to a criterion whose check is staged at a different path in another project configuration. Each key is a project name. Each scope lists distinct patterns from `checks`, and every pattern in `checks` must belong to a scope. The criteria table shows each scope with its patterns. The provider repeats the scopes and names, on each link, the patterns it matched. Both kernels credit only the scope of the project they judge, doubt a project no scope names or an active pattern that matches nothing, and bind the project and its scopes into the confirmation baseline ([decision 0048](../decisions/0048-confirmations-bind-to-the-project-that-resolves-checks.md)). No intent declares a scope yet: the owner's confirmation preview reads them in the next slice.
+Add `"scopes": {"dodona": ["conformance/x.test.js*"], "dodona-trace": ["out/trace/conformance/x.test.js*"]}` to a criterion whose check is staged at a different path in another project configuration. Each key is a project name. Each scope lists distinct patterns from `checks`, and every pattern in `checks` must belong to a scope. The criteria table shows each scope with its patterns. The provider repeats the scopes and names, on each link, the patterns it matched. Both kernels credit only the scope of the project they judge, doubt a project no scope names or an active pattern that matches nothing, and bind the project and its scopes into the confirmation baseline ([decision 0048](../decisions/0048-confirmations-bind-to-the-project-that-resolves-checks.md)). Intents 0002 to 0005 declare scopes, and the owner's confirmation preview reads them ([records](../records/README.md)).
 
 The condition and limit of a dated observation enter the baseline the owner confirms. A result from a linked check leaves the dated observation open. The deadline runs from the first recorded owner delivery that matches the current confirmation.
 

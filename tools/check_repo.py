@@ -4916,6 +4916,116 @@ def gap_documents_follow_the_code() -> None:
     problems.extend("documents: " + p for p in check_docs.self_test(repo, with_git=False))  # CI runs it whole
 
 
+LAYOUT_HEADING = "## 9. Repository layout"
+
+
+def layout_problems(text: str, top_level: set[str], holds_files) -> list[str]:
+    """What ARCHITECTURE.md's repository layout says, against the directories the repository holds.
+    `holds_files(name)` says whether a listed path exists and, for a directory, holds a file."""
+    after = text.split(LAYOUT_HEADING, 1)
+    block = re.search(r"```\n(.*?)```", after[1], re.S) if len(after) == 2 else None
+    if not block:
+        return ["ARCHITECTURE.md: the repository layout block is missing"]
+    found, listed = [], set()
+    for line in block.group(1).splitlines():
+        if not line.strip():
+            continue
+        name = line.split()[0]
+        listed.add(name.split("/")[0])
+        if not holds_files(name.rstrip("/")):
+            found.append(f"ARCHITECTURE.md: the repository layout lists {name}, which the repository does not hold")
+        elif re.search(r"\bempty\b", line):
+            found.append(f"ARCHITECTURE.md: the repository layout calls {name} empty, and it holds files")
+    for name in sorted(top_level - listed):
+        found.append(f"ARCHITECTURE.md: the repository layout does not list {name}/")
+    return found
+
+
+def _kernels_exist() -> bool:
+    return (ROOT / "kernel" / "src" / "main.rs").is_file() and (ROOT / "kernel2" / "dodona-kernel2.js").is_file()
+
+
+def _most_claims_are_checked() -> bool:
+    rows = _claims_rows()
+    return 2 * sum("**checked**" in row for _, row in rows) > len(rows)
+
+
+def _an_intent_declares_scopes() -> bool:
+    return any('"scopes"' in path.read_text(encoding="utf-8") for path in sorted((ROOT / "intents").glob("[0-9]*.md")))
+
+
+def _document_gates_are_on_main() -> bool:
+    return all((ROOT / part).is_file() for part in ("tools/check_docs.py", "tools/metrics.py",
+                                                    ".github/workflows/docs.yml", ".github/workflows/metrics.yml"))
+
+
+# A sentence that was true when it was written, the document it stood in, and what in the tree makes it false.
+OUTDATED_STATEMENTS = (
+    ("ARCHITECTURE.md", "Almost nothing in this document is implemented", _kernels_exist, "two kernels exist"),
+    ("ARCHITECTURE.md", "not yet executable", _kernels_exist, "both kernels read the project configuration"),
+    ("docs/configuration.md", "No kernel reads this file yet", _kernels_exist, "both kernels read the project configuration"),
+    ("intents/README.md", "until a kernel can derive their status it is worked out by hand", _kernels_exist,
+     "a kernel derives the status"),
+    ("decisions/README.md", "the links are checked by hand", _kernels_exist, "the repository checks read the records"),
+    ("CONTRIBUTING.md", "Most of it has not", _most_claims_are_checked, "most claims are marked checked"),
+    ("intents/README.md", "No intent declares a scope yet", _an_intent_declares_scopes, "an intent declares scopes"),
+    ("README.md", "In review, on their own branches", _document_gates_are_on_main,
+     "the documentation and metrics checks are in the repository"),
+)
+
+
+def outdated_statement_problems(read, statements=OUTDATED_STATEMENTS) -> list[str]:
+    found = []
+    for name, sentence, now_false, why in statements:
+        if sentence in " ".join(read(name).split()) and now_false():
+            found.append(f"{name}: still says \"{sentence}\", and {why}")
+    return found
+
+
+def gap_status_statements_match_the_tree() -> None:
+    """Documents went on saying that nothing was implemented, that no kernel read the configuration and that
+    the providers directory was empty, long after two kernels and four providers were in the repository."""
+    import shutil
+    import subprocess
+    top_level: set[str] = set()
+    if shutil.which("git") and (ROOT / ".git").exists():
+        listing = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True)
+        if listing.returncode != 0:
+            problems.append("repository layout: git could not list the files, so the layout was not compared")
+            return
+        top_level = {line.split("/")[0] for line in listing.stdout.splitlines() if "/" in line}
+    else:
+        top_level = {path.relative_to(ROOT).parts[0] for path in repo_files() if len(path.relative_to(ROOT).parts) > 1}
+
+    def holds_files(name: str) -> bool:
+        path = ROOT / name
+        return path.is_file() or (path.is_dir() and any(item.is_file() for item in path.rglob("*")))
+
+    text = (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    problems.extend(layout_problems(text, top_level, holds_files))
+    problems.extend(outdated_statement_problems(lambda name: (ROOT / name).read_text(encoding="utf-8")))
+
+    # Controls: each planted fault must be refused, and the clean form accepted.
+    clean = LAYOUT_HEADING + "\n\n```\nREADME.md    the front page\nkernel/      a kernel\ndocs/reviews/  reviews\n```\n"
+    here = {"README.md", "kernel", "docs/reviews"}
+    plants = {
+        "clean": (clean, {"kernel", "docs"}, 0),
+        "an unlisted directory": (clean, {"kernel", "docs", "kernel2"}, 1),
+        "a listed path that is absent": (clean.replace("kernel/ ", "gone/   "), {"docs"}, 1),
+        "a directory called empty": (clean.replace("a kernel", "empty until later"), {"kernel", "docs"}, 1),
+        "no layout block": ("## 9. Something else\n", {"kernel"}, 1),
+    }
+    for label, (planted, dirs, expected) in plants.items():
+        if len(layout_problems(planted, dirs, lambda name: name in here)) != expected:
+            problems.append(f"repository layout control: {label} did not give {expected} finding(s)")
+    sample = (("a.md", "nothing is built", lambda: True, "something is built"),
+              ("a.md", "nothing is built", lambda: False, "something is built"))
+    wrapped = outdated_statement_problems(lambda name: "As of today nothing\nis built.", sample)
+    absent = outdated_statement_problems(lambda name: "Two kernels are built.", sample)
+    if len(wrapped) != 1 or absent:
+        problems.append("outdated statement control: a planted sentence was not judged by its condition")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -4987,7 +5097,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_capture_identity_is_checked_before_passback,
               gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
               gap_js_project_status_renders_only_final_report,
-              gap_reference_provider_writer_finishes_at_shutdown]
+              gap_reference_provider_writer_finishes_at_shutdown,
+              gap_status_statements_match_the_tree]
 
 
 class ClaimRunBindingTests(unittest.TestCase):

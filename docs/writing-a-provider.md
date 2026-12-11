@@ -41,7 +41,7 @@ Rules of the road, all from [the protocol README](../protocol/README.md):
 - Do not put anything on standard output that is not a message.
 - A message that fails validation ends the session, and any check in progress ends in `error`. An answer after its deadline is logged and dropped.
 - Bulk data never travels in a message. Files are named by relative path, inside the working directory of the request, together with their identity (a `sha256:` hash of the bytes). Paths use `/`, are relative, and may not contain `.` or `..` segments.
-- Lists that are sets are sorted by their UTF-8 bytes. Numbers are integers. Commands are argument lists, never a string for a shell. No clock reading takes part in anything the kernel hashes.
+- Lists that are sets are sorted by their UTF-16 code units, the order the [canonical encoding](../protocol/canonical-encoding.md) uses for keys; for ASCII this is byte order. Numbers are integers. Commands are argument lists, never a string for a shell. No clock reading takes part in anything the kernel hashes.
 - Hashing structured values uses the canonical encoding (`protocol/canonical-encoding.md`). You rarely need it: the kernel computes the keys, and you only report identities of files and definitions.
 
 ## An example: a verifier

@@ -1,8 +1,8 @@
 # dodona architecture
 
-Status: **draft 0.5**. Almost nothing in this document is implemented: a first seed kernel covers status derivation only. Draft 0.1 was reviewed by five independent reviewers; what they found and what changed is in [docs/reviews/](docs/reviews/2026-11-17-draft-0.1.md). Where a claim has a formal model, the [claims table](spec/CLAIMS.md) says whether a model checker has actually run on it.
+Status: **draft 0.5**. This document is the design, and it is wider than what is built. Two seed kernels derive statuses, host providers, run a project's checks and keep a ledger ([kernel/](kernel/README.md), [kernel2/](kernel2/README.md)); the resolver and lock, the agent commands other than `run` and `status`, and the build, conformance, toolchain, store and decision provider kinds are not built. Draft 0.1 was reviewed by five independent reviewers; what they found and what changed is in [docs/reviews/](docs/reviews/2026-11-17-draft-0.1.md). Where a claim has a formal model, the [claims table](spec/CLAIMS.md) says whether a model checker has actually run on it.
 
-The decisions behind this document are recorded in [`decisions/`](decisions/README.md). No decision is accepted yet: all are proposals, and those marked `direction: owner` follow a direction the project owner gave. Once a decision is accepted it overrides this file. Terms are defined in [the data model](MODEL.md).
+The decisions behind this document are recorded in [`decisions/`](decisions/README.md). No numbered decision is accepted yet: all are proposals, and those marked `direction: owner` follow a direction the project owner gave. Once a decision is accepted it overrides this file. Terms are defined in [the data model](MODEL.md).
 
 ## 1. What dodona is
 
@@ -151,7 +151,7 @@ Reproducing a project on another machine means resolving the same lock and getti
 
 A level a provider cannot meet is an error at resolve time. Records with the same core key and different platforms are compared at the chosen level; disagreement is a `failed` reproducibility obligation. If only one platform has run, reproducibility is `unknown`, not assumed. A provider's claim to be platform-independent removes nothing from the key; it only allows the stand-in described in section 5, after the claim has itself been checked on two platforms.
 
-Platforms are supported in a fixed order: macOS, then Linux, then Windows, then others. The portability rules in [0009](decisions/0009-platform-order-and-portability-rules.md) apply now, and are tested now with data-only vectors that need no second machine.
+Platforms are supported in a fixed order: macOS, then Linux, then Windows, then others. The portability rules in [0009](decisions/0009-platform-order-and-portability-rules.md) apply now. They are tested with data-only vectors that need no second machine, and both kernels are built and judged on all three systems on every change.
 
 ## 7. Integrity
 
@@ -181,7 +181,7 @@ The trust in this chain is stated plainly:
 
 - The first seed is trusted because its source and build were reviewed, and its provenance is recorded: who built it, from which commit, with which tools. It is pinned by digest in the lock like any other tool.
 - A kernel checking itself cannot raise trust in itself. Stages 3 and 4 show capability and reproducibility only.
-- Stage 5 helps only as far as the two kernels are independent: different language, different libraries for parsing and hashing, different authors, and where agents write them, different model families. Two kernels that misread the same ambiguous sentence the same way will agree and both be wrong. That residual risk is reduced by making the specification executable as scenarios, and is never zero.
+- Stage 5 helps only as far as the two kernels are independent: different language, different libraries for parsing and hashing, and authors who have not seen each other's work. Where agents write them, a different make of model is the user's choice and not a requirement ([0024](decisions/0024-separation-is-graded-not-enforced.md)). Two kernels that misread the same ambiguous sentence the same way will agree and both be wrong. That residual risk is reduced by making the specification executable as scenarios, and is never zero.
 - When two kernels disagree, the status is `conflict`. The more optimistic answer is never taken.
 
 ## 9. Repository layout
@@ -192,19 +192,24 @@ MODEL.md            data model, status rules, gates and assurance, trusted base,
 CONTRIBUTING.md     how to take part
 intents/            dodona's own intents: what it is meant to do, in plain words
 AGENTS.md           rules for agents working in this repository
-dodona.toml         dodona's own project configuration (not yet executable)
+dodona.toml         dodona's own project configuration, read by both kernels
 policy.toml         dodona's own policy: the bar it holds itself to
 kernel/             the first seed kernel
+kernel2/            the second seed kernel, written apart from the first
 tools/              disposable helpers: the checks, the judges
 decisions/          decision records, in the default decision format
 protocol/           provider protocol: message and record schemas
 spec/               formal models of the kernel, and the claims table
 conformance/        scenarios, vectors and planted defects for kernels and providers
-providers/          reference providers (empty until stage 2)
+providers/          reference providers: model checks, a test runner, intents
+examples/           a worked example project with its recorded evidence
+records/            the owner's ledger of confirmations, once there is one
+docs/               configuration, provider guide, gap checks, metrics, static checks
 docs/reviews/       review rounds: findings and what was done about each
+.github/            this repository's own site binding: workflows and their helpers
 ```
 
-`kernel/` holds the first seed ([0025](decisions/0025-the-first-seed-kernel.md)): it does only what the conformance kit can judge.
+`kernel/` holds the first seed ([0025](decisions/0025-the-first-seed-kernel.md)) and `kernel2/` the second: each does only what the conformance kit can judge.
 
 ## 10. What makes this verifiable
 

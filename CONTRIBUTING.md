@@ -7,7 +7,7 @@ dodona is public while it is still a design, on purpose: it is cheapest to chang
 - [ARCHITECTURE.md](ARCHITECTURE.md) and [MODEL.md](MODEL.md): the current design. Both are drafts.
 - [intents/](intents/README.md): what dodona is meant to do, in plain words, broken into pieces that can be worked on in parallel.
 - [decisions/](decisions/README.md): why the design is the way it is. Every record is a proposal until the project owner accepts it.
-- [spec/CLAIMS.md](spec/CLAIMS.md): what has actually been checked. Most of it has not.
+- [spec/CLAIMS.md](spec/CLAIMS.md): what has actually been checked, claim by claim, and where a check only restates its rule.
 - [docs/reviews/](docs/reviews/): past review rounds and what was done about each finding.
 
 ## Useful ways to help now

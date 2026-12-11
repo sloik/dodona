@@ -1,6 +1,6 @@
 # Decisions
 
-dodona's own decisions, written in the default decision format. This directory is dodona used on itself, before dodona exists: the records are real, and the links are checked by hand until a kernel can check them.
+dodona's own decisions, written in the default decision format. This directory is dodona used on itself while dodona is still being built: the records are real. The repository checks read their headers, index and links; no kernel reads decisions yet, because no decision provider exists.
 
 ## Format
 
@@ -14,7 +14,7 @@ Each record is a Markdown file with a header:
 | `supersedes` | Ids of decisions this one replaces |
 | `direction` | Optional. `owner` when the project owner set the direction |
 
-`accepted` means the project owner has read the record and decided it. `proposed` means it is the current design and still open to challenge. No record is accepted yet.
+`accepted` means the project owner has read the record and decided it. `proposed` means it is the current design and still open to challenge. No numbered record is accepted yet; the one accepted record is an owner approval, listed below.
 
 `direction: owner` in the header marks a proposed record whose direction, as stated in its title, was given by the project owner. The detail in the body is still a proposal.
 
