@@ -239,6 +239,7 @@ def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
     if not intent.get("owner") or not intent.get("worker") or not report.get("baseline"):
         raise DeliveryRefused("native status did not resolve the intent, owner, worker and baseline")
     criteria = intent["criteria"]
+    scoped = {}
     for item in status.written_criteria(intent_id):
         judged = criteria.get(item["id"], {})
         checked_by = judged.get("checked_by", [])
@@ -254,12 +255,18 @@ def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
             if configuration not in item["scopes"]:
                 raise DeliveryRefused(f"criterion {item['id']} declares no scope for configuration {configuration!r}")
             required, where = item["scopes"][configuration], f" for configuration {configuration!r}"
+            scoped[item["id"]] = {"configuration": configuration, "credited_selectors": required,
+                                  "declared, not credited in this report": {
+                                      name: patterns for name, patterns in sorted(item["scopes"].items())
+                                      if name != configuration}}
         for pattern in required:
             if not any(fnmatchcase(name, pattern) for name in checked_by):
                 raise DeliveryRefused(f"native status did not resolve criterion {item['id']} check {pattern!r}{where}")
     entry = {"kind": "act", "body": record(intent_id, intent, report["baseline"], identity)}
     details = {"owner": intent["owner"], "worker": intent["worker"], "policy": view["policy_source"],
                "criteria": criteria, "children": intent.get("children", []), "status": report["status"]}
+    if scoped:
+        details["scopes"] = scoped
     return entry, details
 
 

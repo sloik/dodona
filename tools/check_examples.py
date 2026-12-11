@@ -312,6 +312,21 @@ def executor_recovery_problems(messages) -> list[str]:
     return problems
 
 
+def scoped_criterion_problems(criterion) -> list[str]:
+    """A link carries patterns exactly when its criterion has scopes (decision 0048), as the kernels refuse."""
+    link = {"binding": "checks", "obligation": "o1"}
+    scoped = {"id": "1", "statement": "s", "gate": "hard", "links": [dict(link, patterns=["o*"])], "scopes": {"p": ["o*"]}}
+    unscoped = {"id": "1", "statement": "s", "gate": "hard", "links": [link]}
+    cases = (
+        ("a scoped criterion with patterned links", scoped, True),
+        ("an unscoped criterion without patterns", unscoped, True),
+        ("a scoped link without patterns", dict(scoped, links=[link]), False),
+        ("link patterns without scopes", dict(unscoped, links=[dict(link, patterns=["o*"])]), False),
+    )
+    return [f"intent criterion schema: wrong result for {label}"
+            for label, candidate, valid in cases if criterion.is_valid(candidate) != valid]
+
+
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^`\n]*)$")
 
 
@@ -603,6 +618,8 @@ def main() -> int:
     messages = jsonschema.Draft202012Validator(schemas["messages.schema.json"], registry=registry)
     problems.extend(executor_recovery_problems(messages))
     problems.extend(definition_index_problems(messages))
+    criterion_id = schemas["messages.schema.json"]["$id"] + "#/$defs/criterion"
+    problems.extend(scoped_criterion_problems(jsonschema.Draft202012Validator({"$ref": criterion_id}, registry=registry)))
     guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
     examples, guide_problems = check_provider_guide(guide, messages, schemas["common.schema.json"])
     problems.extend(guide_problems)

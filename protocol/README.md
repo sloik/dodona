@@ -26,7 +26,7 @@ A message that fails validation, a missing required field, or a mismatched `id` 
 
 | Capability | Request carries | Result carries |
 |---|---|---|
-| `intent.index` | Intent and amendment files, and the obligations every binding enumerated | Intents: the whole text, owner, worker, criteria with the obligations that check each, gates, children, what each touches, and for a criterion with project scopes the scopes and the authored patterns each link matched; amendments |
+| `intent.index` | Intent and amendment files, and the obligations every binding enumerated | Intents: the whole text, owner, worker, criteria with the obligations that check each, gates, children, what each touches, and for a criterion with project scopes the scopes and the authored patterns each link matched (the schema requires `patterns` on every link of a scoped criterion and forbids them otherwise); amendments |
 | `decision.index` | Decision files | Decision nodes: status, governed names, supersedes |
 | `definition.index` | Claimed files | Definitions: name, identity, dependencies, granularity, materialising files |
 | `obligation.enumerate` | A binding and its indexed definitions | Obligations: name, specified-by, targets, kind, expectation, planted-defect link, configuration, the files a check may read |
