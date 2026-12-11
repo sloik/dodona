@@ -219,6 +219,14 @@ def native_confirmation_policy(request: dict) -> dict:
     return {"judged_identity": identity, "reference_identity": identity, "comparison": "same"}
 
 
+def scope_sets(scopes) -> dict | None:
+    """Scopes as sets of patterns, so the kernel's sorted lists equal the authored ones; None if malformed."""
+    if not isinstance(scopes, dict) or not all(isinstance(v, list) and all(isinstance(p, str) for p in v)
+                                               for v in scopes.values()):
+        return None
+    return {name: frozenset(patterns) for name, patterns in scopes.items()}
+
+
 def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
                          identity: tuple[str, str]) -> tuple[dict, dict]:
     comparison = native_confirmation_policy(request)
@@ -232,10 +240,23 @@ def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
         raise DeliveryRefused("native status did not resolve the intent, owner, worker and baseline")
     criteria = intent["criteria"]
     for item in status.written_criteria(intent_id):
-        checked_by = criteria.get(item["id"], {}).get("checked_by", [])
-        for pattern in item.get("checks", []):
+        judged = criteria.get(item["id"], {})
+        checked_by = judged.get("checked_by", [])
+        required, where = item.get("checks", []), ""
+        # Decision 0048: a scoped criterion needs only the selectors of the configuration the kernel
+        # judged; the other scopes are shown in the preview and earn no credit here.
+        if "scopes" in item or "scopes" in judged or "configuration" in judged:
+            if ("scopes" not in item or scope_sets(judged.get("scopes")) is None
+                    or scope_sets(judged["scopes"]) != scope_sets(item["scopes"])
+                    or not isinstance(judged.get("configuration"), str)):
+                raise DeliveryRefused(f"native status did not judge criterion {item['id']}'s written scopes")
+            configuration = judged["configuration"]
+            if configuration not in item["scopes"]:
+                raise DeliveryRefused(f"criterion {item['id']} declares no scope for configuration {configuration!r}")
+            required, where = item["scopes"][configuration], f" for configuration {configuration!r}"
+        for pattern in required:
             if not any(fnmatchcase(name, pattern) for name in checked_by):
-                raise DeliveryRefused(f"native status did not resolve criterion {item['id']} check {pattern!r}")
+                raise DeliveryRefused(f"native status did not resolve criterion {item['id']} check {pattern!r}{where}")
     entry = {"kind": "act", "body": record(intent_id, intent, report["baseline"], identity)}
     details = {"owner": intent["owner"], "worker": intent["worker"], "policy": view["policy_source"],
                "criteria": criteria, "children": intent.get("children", []), "status": report["status"]}

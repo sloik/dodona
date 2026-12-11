@@ -127,7 +127,7 @@ These checks need no model checker. They run on every pull request on macOS, Lin
 
 The platform checks exercise both native `run` commands against the project cases. A planted defect in each kernel repeated checks with current passing results. The judge rejected both plants, including the cases that name reuse and an executor that must receive nothing.
 
-`NativeConfirmationTests` exercises the terminal entry point with a resolved project check. The legacy path refused that request, so the owner could only see the model-only baseline. The first native confirmation compares against an empty ledger head. A changed baseline or request, an unresolved check and an unanchored policy cannot become recordings.
+`NativeConfirmationTests` exercises the terminal entry point with a resolved project check. The legacy path refused that request, so the owner could only see the model-only baseline. The first native confirmation compares against an empty ledger head. A changed baseline or request, an unresolved check and an unanchored policy cannot become recordings. For a scoped criterion (decision 0048) only the judged configuration's selectors must resolve; a configuration no scope names, a missing active selector, and judged scopes that are missing, malformed or differ from the intent's are refused.
 
 ## Documents that follow the code
 
