@@ -2059,7 +2059,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "        return stop(\"duplicate-intent\", names[k].to_owned());\n",
-      "replace": "        return intents(input, &[], claims, listed, require_touches);\n",
+      "replace": "        return intents(input, &[], claims, listed, require_touches, project_name);\n",
       "witness": "status-judge: an intent twice"
     },
     {
@@ -2074,7 +2074,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "                return stop(\"intent-cycle\", (*name).to_owned());\n",
-      "replace": "                return intents(input, &[], claims, listed, require_touches);\n",
+      "replace": "                return intents(input, &[], claims, listed, require_touches, project_name);\n",
       "witness": "status-judge: intents in a cycle"
     },
     {
@@ -2082,7 +2082,7 @@
       "model_case": null,
       "file": "src/project_status.rs",
       "find": "            return stop(\"duplicate-criterion\", i.get(\"name\").str().to_owned());\n",
-      "replace": "            return intents(input, &[], claims, listed, require_touches);\n",
+      "replace": "            return intents(input, &[], claims, listed, require_touches, project_name);\n",
       "witness": "status-judge: a criterion id twice"
     },
     {
