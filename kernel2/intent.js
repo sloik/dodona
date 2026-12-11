@@ -3,6 +3,7 @@
 // the `scenario` and `states` commands.
 
 const vocabulary = require('./vocabulary');
+const { put } = require('./plain');
 
 const LEVELS = ['self', 'helper', 'apart', 'tested', 'cross-make', 'credentialed'];
 
@@ -57,7 +58,8 @@ function validAmend(step, known) {
 // Runs an intent scenario. Returns the list of results, one per step.
 function runScenario(scenario) {
   const criteria = {};
-  for (const [name, details] of Object.entries(scenario.criteria)) criteria[name] = { gate: details.gate, check: 'unknown' };
+  // Criteria are named by the input: a criterion named `__proto__` is kept as one.
+  for (const [name, details] of Object.entries(scenario.criteria)) put(criteria, name, { gate: details.gate, check: 'unknown' });
   let confirmed = false;
   const results = [];
 

@@ -917,3 +917,116 @@ test('coverage: where each intent tree\'s hard gates sit', () => {
   assert.deepEqual(coverage.intents.a, { own_hard: 1, subtree_hard: 1, root: 'r', tree_hard: 2, floor: 2, floor_met_only_over_tree: true });
   assert.deepEqual(coverage.thinnest, { r: 'b' });
 });
+
+// A copy of one kernel module with one text replaced, loaded beside the real modules: the
+// planted-defect form for a fault no kit case judges yet. The needle must be found exactly
+// once, so a plant that changes nothing cannot pass.
+function plantedCopy(file, needle, replacement, body) {
+  const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
+  assert.equal(source.split(needle).length, 2, `the needle ${needle} is in ${file} once`);
+  const damaged = source.replace(needle, replacement)
+    .replace(/require\('\.\/([^']+)'\)/g, (whole, name) => `require(${JSON.stringify(path.join(__dirname, name))})`);
+  const where = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-planted-'));
+  try {
+    fs.writeFileSync(path.join(where, file), damaged);
+    return body(path.join(where, file));
+  } finally {
+    fs.rmSync(where, { recursive: true, force: true });
+  }
+}
+
+// Issue 204: a name from the input never reaches an object's prototype.
+const MEMBER_NAMES = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf'];
+
+// An intent whose only hard criterion is named `name`; confirmed and passed, it is fulfilled.
+function intentNamed(name) {
+  const criteria = {};
+  Object.defineProperty(criteria, name, { value: { gate: 'hard' }, enumerable: true });
+  return {
+    policy: { exception_separation: 'helper', min_hard_gates: 1 }, criteria,
+    steps: [{ do: { confirm: true } }, { do: { check: { criterion: name, status: 'passed' } } }],
+  };
+}
+
+test('intent: a criterion named like an object member is an ordinary criterion', () => {
+  for (const name of MEMBER_NAMES) {
+    assert.deepEqual(intent.runScenario(intentNamed(name)), [{ status: 'open' }, { status: 'fulfilled' }], name);
+  }
+});
+
+test('planted: an intent criteria map written by assignment loses a criterion named __proto__', () => {
+  plantedCopy('intent.js', "put(criteria, name, { gate: details.gate, check: 'unknown' })", "criteria[name] = { gate: details.gate, check: 'unknown' }", (file) => {
+    assert.deepEqual(require(file).runScenario(intentNamed('__proto__')), [{ status: 'unguarded' }, { status: 'unguarded' }]);
+  });
+});
+
+test('evidence and platforms: names like object members are reported under their names', () => {
+  for (const name of MEMBER_NAMES) {
+    const obligations = {};
+    Object.defineProperty(obligations, name, { value: { depends_on: [name] }, enumerable: true });
+    const definitions = {};
+    Object.defineProperty(definitions, name, { value: 'a', enumerable: true });
+    const results = evidence.runScenario({
+      obligations, start: { definitions, tool: 't', backend: 'up' },
+      steps: [{ do: { submit: { obligation: name, as: 'j' } } }, { do: { complete: { run: 'j', verdict: 'passed' } } },
+        { do: { edit: { definition: name, to: 'b' } } }],
+    });
+    assert.deepEqual(results.map((result) => Object.hasOwn(result, name) && result[name].status), ['unknown', 'passed', 'unknown'], name);
+    const states = judgeStates({ kind: 'evidence', obligations, states: [{ definitions, tool: 't', records: [], running: [] }] }).results;
+    assert.deepEqual(Object.entries(states[0]), [[name, { status: 'unknown', pending: false }]], name);
+    const judged = platforms.runScenario({ keys: [name], platforms: [name], steps: [{ do: { record: { key: name, platform: name, verdict: 'failed' } } }] });
+    assert.equal(JSON.stringify(judged[0].status), JSON.stringify({ [name]: { [name]: 'failed' } }), name);
+  }
+});
+
+test('scenario: a kind named like an object member is an unknown kind', () => {
+  const { runScenario } = require('./scenario');
+  for (const kind of MEMBER_NAMES) assert.throws(() => runScenario({ kind, steps: [] }), /unknown scenario kind/, kind);
+});
+
+test('planted: a scenario kind looked up by inheritance answers a kind named constructor', () => {
+  plantedCopy('scenario.js', 'Object.hasOwn(runners, scenario.kind) ? runners[scenario.kind] : undefined', 'runners[scenario.kind]', (file) => {
+    assert.deepEqual(require(file).runScenario({ kind: 'constructor', steps: [] }), { results: [] });
+  });
+});
+
+// The command line names a command; a name an object inherits is no command.
+function kernelCommand(script, name) {
+  return spawnSync(process.execPath, [script, name], { input: '{}', encoding: 'utf8' });
+}
+
+test('command: a command named like an object member is no command', () => {
+  for (const name of ['constructor', 'toString', '__proto__']) {
+    const run = kernelCommand(path.join(__dirname, 'dodona-kernel2.js'), name);
+    assert.equal(run.status, 2, `${name}: ${run.stdout}${run.stderr}`);
+    assert.equal(run.stdout, '', name);
+    assert.match(run.stderr, /^usage:/, name);
+  }
+});
+
+test('planted: a command looked up by inheritance runs a command named constructor', () => {
+  plantedCopy('dodona-kernel2.js', 'if (Object.hasOwn(noInput, name)) {', 'if (noInput[name] !== undefined) {', (file) => {
+    const run = kernelCommand(file, 'constructor');
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, '[]\n');
+  });
+});
+
+// A plan whose obligation is the artifact of one the scenario does not define.
+function planWithArtifactOf(source) {
+  return {
+    definitions: { d: { depends_on: [] } }, obligations: { o: { targets: ['d'], artifact_of: source } },
+    start: { content: { d: 'a' }, tools: {} }, steps: [{ do: { run: { obligation: 'o' } } }],
+  };
+}
+
+test('plan: an undefined obligation named like an object member is as undefined as any other', () => {
+  assert.throws(() => plan.runScenario(planWithArtifactOf('zz')));
+  for (const name of MEMBER_NAMES) assert.throws(() => plan.runScenario(planWithArtifactOf(name)), name);
+});
+
+test('planted: a plan read through inheritance takes constructor for a defined obligation', () => {
+  plantedCopy('plan.js', 'own(scenario.obligations, obligation)', 'scenario.obligations[obligation]', (file) => {
+    assert.deepEqual(require(file).runScenario(planWithArtifactOf('constructor')), [{ plan: ['o'], ran: false }]);
+  });
+});

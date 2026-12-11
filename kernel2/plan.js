@@ -1,5 +1,6 @@
 'use strict';
 const { isString } = require('./vocabulary');
+const { own } = require('./plain');
 
 // What is planned to run (conformance/README.md, plan scenarios).
 //
@@ -7,6 +8,9 @@ const { isString } = require('./vocabulary');
 // depend on, however indirectly, plus its tool. An obligation that is
 // `artifact_of` another also has that other obligation's inputs. A result is
 // kept for the inputs it was run on.
+//
+// Definitions, obligations and tools are named by the input, so each is read with `own`: a name
+// such as `constructor` that the scenario does not define is undefined, as any other such name is.
 
 // The definitions a list of targets depends on, the targets included.
 function reachable(definitions, targets) {
@@ -16,7 +20,7 @@ function reachable(definitions, targets) {
     const name = pending.pop();
     if (seen.has(name)) continue;
     seen.add(name);
-    pending.push(...definitions[name].depends_on);
+    pending.push(...own(definitions, name).depends_on);
   }
   return [...seen].sort();
 }
@@ -24,15 +28,15 @@ function reachable(definitions, targets) {
 // What stands for the content of a definition: its own content, or with
 // file-level identity the content of every definition in the same file.
 function identityOf(scenario, content, name) {
-  if (scenario.granularity !== 'file') return content[name];
-  const file = scenario.definitions[name].file;
+  if (scenario.granularity !== 'file') return own(content, name);
+  const file = own(scenario.definitions, name).file;
   const members = Object.keys(scenario.definitions).filter((other) => scenario.definitions[other].file === file).sort();
-  return members.map((member) => [member, content[member]]);
+  return members.map((member) => [member, own(content, member)]);
 }
 
 // The inputs of an obligation as a list of [label, value] pairs.
 function inputsOf(scenario, state, obligation) {
-  const details = scenario.obligations[obligation];
+  const details = own(scenario.obligations, obligation);
   const inputs = [];
   if (details.artifact_of !== undefined) inputs.push(...inputsOf(scenario, state, details.artifact_of));
   if (details.targets !== undefined) {
@@ -40,7 +44,7 @@ function inputsOf(scenario, state, obligation) {
       inputs.push([`definition:${name}`, identityOf(scenario, state.content, name)]);
     }
   }
-  if (details.tool !== undefined) inputs.push([`tool:${details.tool}`, state.tools[details.tool]]);
+  if (details.tool !== undefined) inputs.push([`tool:${details.tool}`, own(state.tools, details.tool)]);
   return inputs;
 }
 
