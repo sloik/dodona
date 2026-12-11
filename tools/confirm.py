@@ -301,7 +301,7 @@ def trace_snapshot(trace: pathlib.Path) -> dict:
     return {path.relative_to(trace).as_posix(): path.read_bytes() for path in sorted(trace.rglob("*")) if path.is_file()}
 
 
-def rebuild_trace(trace: pathlib.Path, work: pathlib.Path) -> tuple[dict, bytes, str]:
+def rebuild_trace(trace: pathlib.Path, work: pathlib.Path) -> tuple[dict, bytes, str, str | None]:
     """Rebuild the combined trace's staged project (decision 0048): the protected commit's own files,
     then every published file and ledger, each checked against the identity inputs.json gives it."""
     inputs = host.strict_load((trace / "inputs.json").read_bytes())
@@ -354,7 +354,29 @@ def rebuild_trace(trace: pathlib.Path, work: pathlib.Path) -> tuple[dict, bytes,
     ledgers = request.get("ledgers")
     if not isinstance(ledgers, list) or sorted(set(ledgers)) != sorted(inputs["ledgers"]) or len(ledgers) != len(set(ledgers)):
         raise DeliveryRefused("the trace's request must read exactly the ledgers inputs.json identifies")
-    return dict(request, root=str(project)), (trace / "status.json").read_bytes(), commit
+    request, interpreter = local_interpreter(request)
+    return dict(request, root=str(project)), (trace / "status.json").read_bytes(), commit, interpreter
+
+
+def local_interpreter(request: dict) -> tuple[dict, str | None]:
+    """Run the trace's providers under this machine's interpreter, changing nothing else.
+
+    Status starts each provider command; the trace names the runner's interpreter, which this
+    machine does not have. Only that one path is replaced, and only when every provider ran
+    under it. The byte-for-byte status comparison then shows the replacement changed nothing."""
+    site = request.get("site")
+    providers = site.get("providers") if isinstance(site, dict) else None
+    if not isinstance(providers, dict) or not providers:
+        return request, None
+    commands = [provider.get("command") if isinstance(provider, dict) else None for provider in providers.values()]
+    if not all(isinstance(command, list) and command and isinstance(command[0], str) for command in commands):
+        raise DeliveryRefused("the trace's provider commands must each start with an interpreter")
+    interpreters = {command[0] for command in commands}
+    if len(interpreters) != 1:
+        raise DeliveryRefused("the trace's provider commands do not share one interpreter")
+    local = {name: dict(provider, command=[sys.executable, *provider["command"][1:]])
+             for name, provider in providers.items()}
+    return dict(request, site=dict(site, providers=local)), interpreters.pop()
 
 
 def record_trace_confirmation_at_terminal(args) -> int:
@@ -367,7 +389,7 @@ def record_trace_confirmation_at_terminal(args) -> int:
         raise DeliveryRefused("recording needs a regular owner ledger reached without links")
     head = delivery_ledger_head(args.kernel, ledger, allow_first=True)
     with tempfile.TemporaryDirectory(prefix="dodona-trace-review-") as work:
-        request, published, commit = rebuild_trace(trace, pathlib.Path(work))
+        request, published, commit, interpreter = rebuild_trace(trace, pathlib.Path(work))
         # The trace judged the commit's own owner ledger: reproduce that first, byte for byte.
         view = host.kernel(args.kernel, "status", request)
         if (canonical.encode(view) + "\n").encode() != published:
@@ -380,7 +402,9 @@ def record_trace_confirmation_at_terminal(args) -> int:
         elif mirror.exists():
             mirror.unlink()
         entry, details = preview_confirmation(args.intent, args.kernel, request, identity)
-    print(json.dumps({"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace)},
+    replaced = {"as_traced": interpreter, "here": sys.executable} if interpreter else None
+    print(json.dumps({"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace),
+                                                              "provider_interpreter": replaced},
                       "scope": details, "pending_entry": entry}, indent=2, ensure_ascii=True))
     if args.check_only:
         print("check only: the trace reproduces and the preview is complete; nothing was recorded")

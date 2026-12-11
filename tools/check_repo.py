@@ -7783,7 +7783,10 @@ class TraceConfirmationTests(unittest.TestCase):
                        "files": {"dodona.toml": ident(files["dodona.toml"]),
                                  "out/a/source.json": ident(files["out/a/source.json"])}}
         self.write_inputs()
-        traced = dict(self.request, root="/where/the/trace/ran", ledgers=["checks.ledger"])
+        self.site = {"platform": {"os": "linux", "arch": "x86_64"}, "writer": "ci", "tools": [],
+                     "providers": {"p.one": {"command": ["/runner/python", "providers/one.py"], "code": ["providers/one.py"]},
+                                   "p.two": {"command": ["/runner/python", "providers/two.py", "--x"], "code": []}}}
+        traced = dict(self.request, root="/where/the/trace/ran", ledgers=["checks.ledger"], site=self.site)
         (self.trace / "request.json").write_text(json.dumps(traced), encoding="utf-8")
         (self.trace / "status.json").write_bytes((self.confirm.canonical.encode(self.view) + "\n").encode())
         archive = io.BytesIO()
@@ -7802,6 +7805,7 @@ class TraceConfirmationTests(unittest.TestCase):
     def run_trace(self, answers, responses):
         def kernel(command, verb, request):
             if verb == "status":
+                self.status_requests = getattr(self, "status_requests", []) + [request]
                 root = pathlib.Path(request["root"])
                 owner = root / "records/owner.ledger"
                 self.seen.append({"root": root, "toml": (root / "dodona.toml").read_bytes(),
@@ -7895,6 +7899,36 @@ class TraceConfirmationTests(unittest.TestCase):
         self.assertIn("check only", output)
         self.assertEqual([call.args[1] for call in calls], ["status", "status"])
         self.assertFalse(self.ledger.exists())
+
+    def rewrite_site(self, providers):
+        traced = json.loads((self.trace / "request.json").read_text(encoding="utf-8"))
+        traced["site"] = dict(traced["site"], providers=providers)
+        (self.trace / "request.json").write_text(json.dumps(traced), encoding="utf-8")
+
+    def test_trace_status_runs_the_providers_under_this_machines_interpreter(self):
+        self.check_only = ["--check-only"]
+        code, output, calls = self.run_trace([], [self.view, self.view])
+        self.assertEqual(code, 0, output)
+        for request in self.status_requests:
+            providers = request["site"]["providers"]
+            self.assertEqual(providers["p.one"]["command"], [sys.executable, "providers/one.py"])
+            self.assertEqual(providers["p.two"]["command"], [sys.executable, "providers/two.py", "--x"])
+            self.assertEqual(providers["p.one"]["code"], ["providers/one.py"])
+            self.assertEqual({k: v for k, v in request["site"].items() if k != "providers"},
+                             {k: v for k, v in self.site.items() if k != "providers"})
+        self.assertIn("/runner/python", output)
+        self.assertIn(json.dumps(sys.executable)[1:-1], output)
+
+    def test_trace_refuses_providers_that_ran_under_different_interpreters(self):
+        self.rewrite_site({"p.one": {"command": ["/runner/python", "a.py"], "code": []},
+                           "p.two": {"command": ["/usr/bin/node", "b.js"], "code": []}})
+        self.assert_refused("do not share one interpreter")
+
+    def test_trace_refuses_a_provider_without_a_command(self):
+        for command in ([], None, [7], "python a.py"):
+            with self.subTest(command=command):
+                self.rewrite_site({"p.one": {"command": command, "code": []}})
+                self.assert_refused("must each start with an interpreter")
 
     def publish(self, path, data, section="files"):
         target = self.trace / "staged" / path
