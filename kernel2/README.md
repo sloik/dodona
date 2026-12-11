@@ -120,7 +120,7 @@ Native status applies an exact owner-granted gate delta to a confirmed baseline 
 
 The varying-criterion mutation names the direct kernel scenario that rejects reusing an ordinary pass. The native status fixture also exercises this rule.
 
-A ledger append can supply `if_previous` to preserve the reviewed head. The comparison runs under the ledger lock. [Ledger format](../protocol/ledger.md).
+`ledger-append` answers only after its entry is written whole and flushed. A write that comes back short is carried on, and a write that fails or makes no progress cuts the file back to the entries it held. The command then answers nothing and exits 2 (protocol/ledger.md, "Appending"). The kit has no case for a short write, so `test.js` judges it, with an in-test planted copy that takes one short write for the whole entry. A ledger append can supply `if_previous` to preserve the reviewed head. The comparison runs under the ledger lock. [Ledger format](../protocol/ledger.md).
 
 The direct amendment scenario rejects a move to a deferred gate when the grant supplies no schedule.
 

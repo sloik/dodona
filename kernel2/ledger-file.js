@@ -55,19 +55,31 @@ function readBytes(path) {
   }
 }
 
-function syncedWrite(path, flag, bytes, truncateTo) {
-  const descriptor = fs.openSync(path, flag);
+// Opens `path`, cuts it to `truncateTo` when given, writes all of `bytes` (at `truncateTo`, or
+// where the file's flag puts them) and flushes it to disk. A write can come back short (a full
+// disk, a quota, a file size limit): the rest is written by further writes, and a write that makes
+// no progress throws, so nothing is taken as written that is not. `io` is node:fs unless a test gives another.
+function syncedWrite(path, flag, bytes, truncateTo, io = fs) {
+  const descriptor = io.openSync(path, flag);
   try {
-    if (truncateTo !== undefined) fs.ftruncateSync(descriptor, truncateTo);
-    if (bytes) fs.writeSync(descriptor, bytes, 0, bytes.length, truncateTo === undefined ? null : truncateTo);
-    fs.fsyncSync(descriptor);
+    if (truncateTo !== undefined) io.ftruncateSync(descriptor, truncateTo);
+    let written = 0;
+    while (bytes && written < bytes.length) {
+      const count = io.writeSync(descriptor, bytes, written, bytes.length - written, truncateTo === undefined ? null : truncateTo + written);
+      if (!Number.isSafeInteger(count) || count <= 0) throw new Error(`a write made no progress (${count})`);
+      written += count;
+    }
+    io.fsyncSync(descriptor);
   } finally {
-    fs.closeSync(descriptor);
+    io.closeSync(descriptor);
   }
 }
 
 // { ledger, kind, body, wait_ms } to { appended } or { refused: locked, corrupt or bad-request }.
-function append(request) {
+// A result is reported only after the entry behind it has been written (protocol/ledger.md,
+// "Appending"): a write that fails, or comes back short and cannot be finished, cuts the file back
+// to the whole entries it held and throws, so the command answers nothing and exits other than 0.
+function append(request, { io = fs } = {}) {
   // A request with no string kind, no body, or no ledger name is refused and writes nothing.
   if (typeof request.kind !== 'string' || request.kind === '' || request.body === undefined || typeof request.ledger !== 'string') {
     return { refused: 'bad-request' };
@@ -95,7 +107,16 @@ function append(request) {
     if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };
     const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });
     if (read.torn) syncedWrite(path, 'r+', null, read.keep);
-    syncedWrite(path, 'a', entry.line);
+    try {
+      syncedWrite(path, 'a', entry.line, undefined, io);
+    } catch (failure) {
+      try {
+        syncedWrite(path, 'r+', null, read.keep, io);
+      } catch (undo) {
+        throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });
+      }
+      throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });
+    }
     return { appended: entry.identity };
   } finally {
     releaseLock(lock, lockPath);

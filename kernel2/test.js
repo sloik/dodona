@@ -1059,3 +1059,59 @@ test('planted: the provider open to x- names keys a preimage the definition clos
     assert.ok(require(copy).coreKey(preimageWith((preimage) => { preimage.provider['x-note'] = 'n'; })).core_key);
   });
 });
+
+// Issue 206. protocol/ledger.md, "Appending": "A kernel reports a result to anyone only after the
+// entry behind it has been written." A write that comes back short is not the whole entry.
+const ledgerFile = require('./ledger-file');
+const ledgerIo = (writeSync) => ({
+  openSync: fs.openSync, ftruncateSync: fs.ftruncateSync, fsyncSync: fs.fsyncSync, closeSync: fs.closeSync, writeSync,
+});
+// Writes at most `most` bytes a call; after `calls` calls, writes nothing more.
+const writesShort = (most, calls = Infinity) => {
+  let made = 0;
+  return (descriptor, bytes, offset, length, position) => {
+    made += 1;
+    return made > calls ? 0 : fs.writeSync(descriptor, bytes, offset, Math.min(length, most), position);
+  };
+};
+
+function withLedger(body) {
+  const where = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-ledger-'));
+  try {
+    const file = path.join(where, 'l.ledger');
+    assert.ok(ledgerFile.append({ ledger: file, kind: 'note', body: { n: 0 }, wait_ms: 1000 }).appended);
+    return body(file, fs.readFileSync(file));
+  } finally {
+    fs.rmSync(where, { recursive: true, force: true });
+  }
+}
+
+test('ledger-append: a write that comes back short is carried on until the entry is whole', () => {
+  withLedger((file) => {
+    const answer = ledgerFile.append({ ledger: file, kind: 'note', body: { text: 'a'.repeat(300) }, wait_ms: 1000 }, { io: ledgerIo(writesShort(7)) });
+    assert.ok(answer.appended);
+    const read = ledgerFile.read({ ledger: file });
+    assert.equal(read.torn, false);
+    assert.deepEqual(read.entries.map((entry) => entry.body), [{ n: 0 }, { text: 'a'.repeat(300) }]);
+  });
+});
+
+test('ledger-append: a write that stops short reports nothing and leaves the ledger as it was', () => {
+  withLedger((file, whole) => {
+    const request = { ledger: file, kind: 'note', body: { text: 'a'.repeat(300) }, wait_ms: 1000 };
+    assert.throws(() => ledgerFile.append(request, { io: ledgerIo(writesShort(30, 1)) }), /the entry was not written/);
+    assert.deepEqual(fs.readFileSync(file), whole);
+    assert.equal(fs.existsSync(`${file}.lock`), false);
+  });
+});
+
+test('planted: ledger-append takes one short write for the whole entry', () => {
+  plantedCopy('ledger-file.js', '    while (bytes && written < bytes.length) {\n', '    if (bytes && written < bytes.length) {\n', (copy) => {
+    withLedger((file) => {
+      const request = { ledger: file, kind: 'note', body: { text: 'a'.repeat(300) }, wait_ms: 1000 };
+      assert.ok(require(copy).append(request, { io: ledgerIo(writesShort(30, 1)) }).appended, 'the damaged copy says it appended');
+      const read = ledgerFile.read({ ledger: file });
+      assert.deepEqual([read.entries.length, read.torn], [1, true], 'but the ledger holds only a torn ending after the first entry');
+    });
+  });
+});
