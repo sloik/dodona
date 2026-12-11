@@ -8107,6 +8107,75 @@ class NativeConfirmationTests(unittest.TestCase):
         self.assertIn("did not resolve criterion 2", output)
         self.assertEqual([call.args[1] for call in calls], ["status"])
 
+    def scoped(self, configuration="dodona", judged_scopes=None):
+        """Decision 0048: criterion 2 lists one selector per project configuration. The kernel judged
+        `configuration` and credits only that scope's checks."""
+        scopes = {"dodona": ["project/protected-status.test.js*"], "dodona-trace": ["out/protected-status.test.js*"]}
+        self.written = [{"id": "2", "checks": ["project/protected-status.test.js*", "out/protected-status.test.js*"],
+                         "scopes": scopes}]
+        view = copy.deepcopy(self.view)
+        criterion = view["judged"]["intents"]["0001"]["criteria"]["2"]
+        criterion["scopes"] = copy.deepcopy(scopes if judged_scopes is None else judged_scopes)
+        if configuration is not None:
+            criterion["configuration"] = configuration
+        return view
+
+    def test_scoped_confirmation_needs_only_the_judged_configurations_selectors(self):
+        view = self.scoped()
+        code, output, calls = self.terminal([view, view, {"appended": self.baseline}], ["0001"])
+        self.assertEqual(code, 0, output)
+        self.assertIn('"configuration": "dodona"', output)
+        self.assertIn("out/protected-status.test.js*", output)
+        self.assertEqual([call.args[1] for call in calls], ["status", "status", "ledger-append"])
+
+    def test_scoped_confirmation_takes_the_kernels_sorted_patterns_as_the_written_ones(self):
+        view = self.scoped()
+        both = ["project/protected-status.test.js*", "project/a.test.js*"]
+        self.written[0]["scopes"]["dodona"] = both
+        view["judged"]["intents"]["0001"]["criteria"]["2"]["scopes"]["dodona"] = sorted(both)
+        view["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"].append("project/a.test.js::a")
+        code, output, calls = self.terminal([view, view, {"appended": self.baseline}], ["0001"])
+        self.assertEqual(code, 0, output)
+
+    def test_scoped_confirmation_refuses_an_unresolved_active_selector(self):
+        view = self.scoped("dodona-trace")
+        code, output, calls = self.terminal([view], [])
+        self.assertEqual(code, 1, output)
+        self.assertIn("did not resolve criterion 2 check 'out/protected-status.test.js*' for configuration 'dodona-trace'", output)
+        self.assertFalse(self.ledger.exists())
+
+    def test_scoped_confirmation_refuses_a_configuration_no_scope_names(self):
+        code, output, calls = self.terminal([self.scoped("elsewhere")], [])
+        self.assertEqual(code, 1, output)
+        self.assertIn("criterion 2 declares no scope for configuration 'elsewhere'", output)
+        self.assertFalse(self.ledger.exists())
+
+    def test_scoped_confirmation_refuses_a_view_that_names_no_configuration(self):
+        code, output, calls = self.terminal([self.scoped(None)], [])
+        self.assertEqual(code, 1, output)
+        self.assertIn("native status did not judge criterion 2's written scopes", output)
+        self.assertFalse(self.ledger.exists())
+
+    def test_scoped_confirmation_refuses_scopes_other_than_the_written_ones(self):
+        code, output, calls = self.terminal([self.scoped(judged_scopes={"dodona": ["*"]})], [])
+        self.assertEqual(code, 1, output)
+        self.assertIn("native status did not judge criterion 2's written scopes", output)
+        self.assertFalse(self.ledger.exists())
+
+    def test_scoped_confirmation_refuses_malformed_judged_scopes(self):
+        code, output, calls = self.terminal([self.scoped(judged_scopes={"dodona": 5})], [])
+        self.assertEqual(code, 1, output)
+        self.assertIn("native status did not judge criterion 2's written scopes", output)
+        self.assertFalse(self.ledger.exists())
+
+    def test_unscoped_confirmation_refuses_a_judged_configuration(self):
+        view = copy.deepcopy(self.view)
+        view["judged"]["intents"]["0001"]["criteria"]["2"]["configuration"] = "dodona"
+        code, output, calls = self.terminal([view], [])
+        self.assertEqual(code, 1, output)
+        self.assertIn("native status did not judge criterion 2's written scopes", output)
+        self.assertFalse(self.ledger.exists())
+
     def test_native_confirmation_refuses_an_unanchored_request(self):
         self.request["reference_policy_identity"] = None
         code, output, calls = self.terminal([], [])
