@@ -4070,6 +4070,43 @@ def gap_combined_trace_reconciles_both_orders() -> None:
         problems.append("the reconciler accepted counting without testing the reconciliation code")
 
 
+
+def reconciler_uploads_whole_receipt(steps: list) -> bool:
+    uploads = [step for step in steps if "upload-artifact@" in step.get("uses", "")]
+    return len(uploads) == 1 and uploads[0].get("with", {}).get("path") == "out/intent-trace"
+
+
+def gap_combined_trace_publishes_staged_inputs() -> None:
+    """Decision 0048 slice 4: the owner rebuilds the staged project from the trace, so collect()
+    must publish every staged file and ledger byte with its identity, plus the final request."""
+    failures = []
+    required = {
+        "test_publishes_staged_files_ledgers_and_final_request",
+        "test_refuses_a_staged_file_that_replaces_a_commit_file",
+        "test_refuses_publishing_the_owner_ledger",
+        "test_refuses_a_request_reading_other_ledgers",
+    }
+    if not required <= trace_receipt_tests("PublishedTraceInputs"):
+        failures.append("combined intent trace: publish staged inputs with refusal controls")
+    source = ast.parse((ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8"))
+    collect, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == "collect"]
+    calls = {node.func.id for node in ast.walk(collect)
+             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    if not {"staged_files", "publish_trace_inputs"} <= calls:
+        failures.append("combined intent trace: collect() must publish the staged files it judged")
+    workflow = reconciliation_workflow()
+    steps = workflow.get("jobs", {}).get(RECONCILE_JOB, {}).get("steps", []) if workflow else []
+    if not reconciler_uploads_whole_receipt(steps):
+        failures.append("trace-reconciliation.yml: upload the whole out/intent-trace receipt")
+    else:
+        changed = copy.deepcopy(steps)
+        upload, = [step for step in changed if "upload-artifact@" in step.get("uses", "")]
+        upload["with"]["path"] = "out/intent-trace/status.json"
+        if reconciler_uploads_whole_receipt(changed):
+            failures.append("the reconciler accepted uploading only part of the trace receipt")
+    problems.extend(failures)
+
+
 def class_tests(source: str, name: str) -> set[str]:
     """Test methods defined directly in the named test class, so a same-named test elsewhere does not count."""
     classes = [node for node in ast.parse(source).body if isinstance(node, ast.ClassDef) and node.name == name]
@@ -4860,6 +4897,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_downloads_provider_evidence,
                gap_reconciler_downloads_name_the_repository_run,
                gap_combined_trace_reconciles_both_orders,
+               gap_combined_trace_publishes_staged_inputs,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
                gap_combined_trace_requires_claim_coverage,

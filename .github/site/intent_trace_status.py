@@ -271,11 +271,61 @@ def require_counted(root: Path, report: dict) -> dict:
     return result
 
 
-def write_trace_inputs(receipt: Path, commit: str, ledgers: dict[str, bytes], producers: dict) -> None:
-    """Record the joined report's inputs, including both producer run identities."""
-    inputs = {path: raw_identity(data) for path, data in ledgers.items()}
-    write(receipt / "inputs.json",
-          (canonical.encode({"commit": commit, "ledgers": inputs, "producers": producers}) + "\n").encode())
+def staged_files(root: Path, committed: dict[str, bytes], ledgers: set[str]) -> dict[str, bytes]:
+    """Every staged byte the protected commit does not already supply (decision 0048 slice 4).
+
+    The owner rebuilds the project from the commit archive plus these files, so a staged file
+    may extend only dodona.toml; replacing any other commit file would make the trace
+    unrebuildable and refuses publication instead."""
+    files = {}
+    seen = set()
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            raise ValueError(f"the staged project contains a link at {relative}")
+        if not path.is_file():
+            continue
+        seen.add(relative)
+        if relative in ledgers:
+            continue
+        data = path.read_bytes()
+        if committed.get(relative) == data:
+            continue
+        if relative == "dodona.toml":
+            if not data.startswith(committed.get(relative, b"")):
+                raise ValueError("the staged dodona.toml must extend the commit's own configuration")
+        elif relative in committed:
+            raise ValueError(f"the staged {relative} replaces a file of the protected commit")
+        files[relative] = data
+    missing = sorted(set(committed) - seen)
+    if missing:
+        raise ValueError(f"the staged project dropped the commit's {missing[0]}")
+    return files
+
+
+def publish_trace_inputs(receipt: Path, commit: str, ledgers: dict[str, bytes],
+                         files: dict[str, bytes], producers: dict, request: dict) -> None:
+    """Publish the staged project beside the status: bytes under staged/<path>, their identities
+    in inputs.json, and the final native request that judged them (decision 0048 slice 4)."""
+    overlap = sorted(set(ledgers) & set(files))
+    if overlap:
+        raise ValueError(f"the trace lists {overlap[0]} both as a ledger and as a file")
+    if "records/owner.ledger" in ledgers or "records/owner.ledger" in files:
+        raise ValueError("the trace may not supply the owner ledger; it is judged as the commit has it")
+    if request.get("project") != "dodona.toml" or request.get("owner_ledger") != "records/owner.ledger":
+        raise ValueError("the trace's request must judge dodona.toml with records/owner.ledger")
+    read = request.get("ledgers")
+    if not isinstance(read, list) or sorted(set(read)) != sorted(ledgers) or len(read) != len(set(read)):
+        raise ValueError("the trace's request must read exactly the ledgers inputs.json identifies")
+    for path, data in sorted({**ledgers, **files}.items()):
+        write(receipt / "staged" / path, data)
+    write(receipt / "request.json", (canonical.encode(request) + "\n").encode())
+    write(receipt / "inputs.json", (canonical.encode({
+        "commit": commit,
+        "ledgers": {path: raw_identity(data) for path, data in ledgers.items()},
+        "files": {path: raw_identity(data) for path, data in files.items()},
+        "producers": producers,
+    }) + "\n").encode())
 
 
 def collect(artifacts: Path, model: Path, kernel: Path, output: Path, producers: Path) -> dict:
@@ -296,7 +346,11 @@ def collect(artifacts: Path, model: Path, kernel: Path, output: Path, producers:
         root = Path(directory) / "project"
         receipt = Path(directory) / "receipt"
         root.mkdir()
+        committed = {}
         with tarfile.open(fileobj=BytesIO(git("archive", commit))) as source:
+            for member in source.getmembers():
+                if member.isfile():
+                    committed[member.name] = source.extractfile(member).read()
             source.extractall(root, filter="data")
         configuration = (root / "dodona.toml").read_bytes()
         bindings, local_site = stage_samples(root, commit, artifacts, kernel)
@@ -404,7 +458,8 @@ match = ["intents/[0-9]*.md"]
         ledgers = {path: artifact_bytes(root / path)
                    for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER,
                                 MUTATION_LEDGER)}
-        write_trace_inputs(receipt, commit, ledgers, producers_record)
+        files = staged_files(root, committed, set(ledgers))
+        publish_trace_inputs(receipt, commit, ledgers, files, producers_record, status)
         receipt.rename(output)
     return {"commit": commit, "intent": INTENT, "score": result["score"], "status": result["status"],
             "levels": result["criterion_levels"], "model_ledger": raw_identity(ledger)}
