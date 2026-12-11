@@ -29,6 +29,22 @@ import random
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import run_kit  # noqa: E402
+
+
+def read(output: bytes):
+    """A kernel's answer, read strictly; anything else is recorded as no answer."""
+    try:
+        return run_kit.read_answer(output.decode("utf-8"))
+    except ValueError:
+        return {"did-not-answer": "not-json"}
+
+
+def agree(one, two) -> bool:
+    """Equal in value and in type: `true` beside 1 is a difference between two kernels."""
+    return run_kit.same(one, two)
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -39,10 +55,7 @@ def ask(command: list[str], scenario: dict):
         return {"did-not-answer": type(err).__name__}
     if done.returncode != 0:
         return {"did-not-answer": "exit"}
-    try:
-        return json.loads(done.stdout.decode("utf-8"))
-    except ValueError:
-        return {"did-not-answer": "not-json"}
+    return read(done.stdout)
 
 
 ODD = [True, False, 0, 7, -1, "", "x", [], {}, ["a"], {"a": 1}, None]
@@ -118,7 +131,7 @@ def main() -> int:
                 unanswered += 1  # every input made here is built from valid parts, so this is counted and reported
                 if unanswered <= 3:
                     print(f"NEITHER ANSWERED {path.parent.name}/{path.stem}, variant {number} (seed {args.seed}):", json.dumps(variant)[:900])
-            if one != two:
+            if not agree(one, two):
                 differed += 1
                 if differed <= 5:
                     print(f"DIFFERENT {path.parent.name}/{path.stem}, variant {number} (seed {args.seed}):")

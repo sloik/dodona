@@ -21,6 +21,17 @@ import pathlib
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import run_kit  # noqa: E402
+
+
+def matches(output: bytes, want) -> bool:
+    """Whether a kernel's answer is exactly the expected one: read strictly, equal in value and in type."""
+    try:
+        return run_kit.same(run_kit.read_answer(output.decode("utf-8")), want)
+    except ValueError:
+        return False
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -52,13 +63,9 @@ def main() -> int:
             unfinished += 1
             print(f"UNFINISHED {name}: the key command exited with {done.returncode}")
             continue
-        try:
-            got = json.loads(done.stdout.decode("utf-8"))
-        except ValueError:
-            got = None
-        if got != want:
+        if not matches(done.stdout, want):
             rejected.append(name)
-            print(f"MISMATCH {name}: expected {want}, got {got}")
+            print(f"MISMATCH {name}: expected {want}, got {done.stdout[:400]!r}")
     matched = len(cases) - len(rejected) - unfinished if cases else 0
     print(json.dumps({"vectors": len(cases), "matched": matched,
                       "all_matched": not rejected and not unfinished and bool(cases),

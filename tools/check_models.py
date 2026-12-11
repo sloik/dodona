@@ -80,14 +80,14 @@ def run_batch(site: dict, only: list[str], dumps: bool) -> pathlib.Path | None:
 
 
 def nothing_sent(collected: dict) -> tuple[int, dict]:
-    """The answer for a record in which no check was sent. A change that reuses every result is a pass over no
-    cases; a record that names no reused result either is not a run, and is never all matched."""
+    """The answer for a record in which no check was sent. Every planner writes a plan that names what it runs
+    and what it reuses, both as lists, even when both are empty (a plan for state dumps alone). A record
+    without such a plan was not written by a collection, and is never all matched."""
     plan = collected.get("plan")
-    reuse = plan.get("reuse") if isinstance(plan, dict) else None
-    reused = len(reuse) if isinstance(reuse, list) else 0
-    if reused == 0:
+    lists = [plan.get(name) for name in ("run", "reuse")] if isinstance(plan, dict) else [None]
+    if not all(isinstance(entry, list) for entry in lists) or not isinstance(collected.get("pending"), list):
         return 1, {"cases": 0, "reused": 0, "all_matched": False}
-    return 0, {"cases": 0, "reused": reused, "all_matched": True}
+    return 0, {"cases": 0, "reused": len(plan["reuse"]), "all_matched": True}
 
 
 def main() -> int:
@@ -126,7 +126,7 @@ def main() -> int:
             if code == 0:
                 print(f"nothing was run: {summary['reused']} checks kept their results from earlier runs, and the ledger says what they are")
             else:
-                print("nothing is judged: the record names no check that was sent and none that kept an earlier result")
+                print("nothing is judged: the record holds no plan of what was run and what was reused, so no collection wrote it")
             print(json.dumps(summary))
             return code
         fault = host.job_fault(collected)

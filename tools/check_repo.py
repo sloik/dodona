@@ -5039,7 +5039,7 @@ def gap_status_statements_match_the_tree() -> None:
         problems.append("outdated statement control: a planted sentence was not judged by its condition")
 
 
-PUSH_CHECK_WORKFLOWS = ("checks.yml", "lint.yml")
+PUSH_CHECK_WORKFLOWS = ("checks.yml", "lint.yml", "metrics-self-test.yml")
 
 
 def push_run_is_never_cancelled(workflow: dict) -> bool:
@@ -5084,23 +5084,60 @@ def gap_push_checks_are_not_cancelled() -> None:
 
 
 def gap_model_judge_refuses_an_empty_run() -> None:
-    """The judge of collected model runs answered `all_matched: true` for a runs file that recorded no check
-    sent and none reused: an empty file read like a change that reused every result."""
+    """The judge of collected model runs answered `all_matched: true` for a runs file that held `{}`: with no
+    check sent it reported a change that reused every result, whether or not a collection had written the file."""
     answer = getattr(check_models, "nothing_sent", None)
     if answer is None:
         problems.append("tools/check_models.py: no judgment for a run that sent nothing")
         return
+    # The shape .github/site/model_request.py writes when it plans state dumps and no model check.
+    dumps_only = {"run": [], "reuse": [], "dumps_run": ["intent"], "dumps_reuse": [], "dump_keys": {"intent": "k"}}
     cases = {
-        "an empty record": ({}, False),
-        "a plan that reuses nothing": ({"plan": {"reuse": []}}, False),
-        "a plan that is not a mapping": ({"plan": []}, False),
-        "a reuse entry that is not a list": ({"plan": {"reuse": 3}}, False),
-        "a plan that reuses two results": ({"plan": {"reuse": ["a", "b"]}}, True),
+        "an empty record": ({}, False, 0),
+        "a record with no plan": ({"pending": []}, False, 0),
+        "a plan that is not a mapping": ({"plan": [], "pending": []}, False, 0),
+        "a plan with no list of what it reuses": ({"plan": {"run": []}, "pending": []}, False, 0),
+        "a reuse entry that is not a list": ({"plan": {"run": [], "reuse": 3}, "pending": []}, False, 0),
+        "a plan with no list of what was sent": ({"plan": {"run": [], "reuse": []}}, False, 0),
+        "a plan that reuses two results": ({"plan": {"run": [], "reuse": ["a", "b"]}, "pending": []}, True, 2),
+        "the plan for state dumps alone": ({"plan": dumps_only, "pending": []}, True, 0),
     }
-    for label, (collected, expected) in cases.items():
+    for label, (collected, expected, reused) in cases.items():
         code, summary = answer(collected)
-        if summary.get("all_matched") is not expected or (code == 0) is not expected or summary.get("cases") != 0:
+        if (summary.get("all_matched") is not expected or (code == 0) is not expected
+                or summary.get("cases") != 0 or summary.get("reused") != reused):
             problems.append(f"model judge: {label} was not judged all_matched={expected}")
+
+
+def gap_other_judges_compare_by_type() -> None:
+    """The key-vector judge and the differential between the two kernels compared answers with Python's ==
+    and read them with a reader that takes a repeated key: `true` beside 1 counted as agreement."""
+    import kernel_differential
+    import run_key_vectors
+    matches = getattr(run_key_vectors, "matches", None)
+    agree = getattr(kernel_differential, "agree", None)
+    read = getattr(kernel_differential, "read", None)
+    if matches is None or agree is None or read is None:
+        problems.append("tools/run_key_vectors.py and tools/kernel_differential.py: no typed comparison of answers")
+        return
+    key_cases = [(b'{"key": "sha256:aa"}', {"key": "sha256:aa"}, True),
+                 (b'{"key": "sha256:aa", "key": "sha256:aa"}', {"key": "sha256:aa"}, False),
+                 (b'{"refused": 1}', {"refused": True}, False),
+                 (b'{"key": "sha256:aa", "more": 1}', {"key": "sha256:aa"}, False),
+                 (b'not json', {"key": "sha256:aa"}, False),
+                 (b'\xff', {"key": "sha256:aa"}, False)]
+    for output, want, expected in key_cases:
+        if matches(output, want) is not expected:
+            problems.append(f"key-vector judge: wrong answer for {output!r}")
+    pairs = [({"results": [{"n": 1}]}, {"results": [{"n": 1}]}, True),
+             ({"results": [{"n": 1}]}, {"results": [{"n": True}]}, False),
+             ({"results": [{"n": 1}]}, {"results": [{"n": 1.0}]}, False),
+             ({"results": [{"n": 0}]}, {"results": [{"n": False}]}, False)]
+    for one, two, expected in pairs:
+        if agree(one, two) is not expected:
+            problems.append(f"kernel differential: {one} and {two} were not judged agree={expected}")
+    if read(b'{"results": [], "results": []}') != {"did-not-answer": "not-json"}:
+        problems.append("kernel differential: an answer that names a key twice was read as an answer")
 
 
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
@@ -5177,7 +5214,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_reference_provider_writer_finishes_at_shutdown,
               gap_status_statements_match_the_tree,
               gap_push_checks_are_not_cancelled,
-              gap_model_judge_refuses_an_empty_run]
+              gap_model_judge_refuses_an_empty_run,
+              gap_other_judges_compare_by_type]
 
 
 class ClaimRunBindingTests(unittest.TestCase):

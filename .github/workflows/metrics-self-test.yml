@@ -10,8 +10,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: metrics-self-test-${{ github.ref }}
-  cancel-in-progress: true
+  # Each push is judged on its own and never cancelled; a pull request's run is replaced by its next one.
+  group: metrics-self-test-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   self-test:
     strategy:
