@@ -2,6 +2,7 @@
 
     python .github/site/reconcile_trace.py bind --commit SHA --model-run FILE --repository-run FILE --trace-artifacts FILE --out FILE
     python .github/site/reconcile_trace.py check-trace --sha SHA --trace-artifacts FILE
+    python .github/site/reconcile_trace.py fetch --sha SHA --out DIR
 
 The reconciler discovers a protected main revision whose Model receipt
 finished after the Repository evidence, then binds both successful
@@ -16,13 +17,28 @@ another event, or one that did not complete successfully, and it
 refuses to bind a revision whose trace is already published or
 expired, so a duplicate tick cannot publish unrelated evidence or
 silently change the trace inputs.
+
+`fetch` is the owner's side: it downloads the trace of one revision only
+when the protected reconciler published it (this repository's
+reconciliation workflow, on main, started by its schedule or a dispatch,
+completed successfully), when the revision was part of that run and is
+on origin/main, and when the downloaded bytes match the published
+digest. The digest is transfer integrity; the run checks are the
+provenance. The trace's own layout is judged later by
+`tools/confirm.py --trace`.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
+import re
+import stat
+import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 SCHEMA = "https://dodona.dev/schemas/trace-producers/v1"
@@ -30,6 +46,10 @@ TRACE_ARTIFACT_PREFIX = "intent-trace-evidence-"
 WORKFLOW_CHECKS = "checks.yml"
 WORKFLOW_MODELS = "models.yml"
 EVENT_PUSH = "push"
+REPOSITORY = "sloik/dodona"
+RECONCILER_WORKFLOW = ".github/workflows/trace-reconciliation.yml"
+RECONCILER_EVENTS = ("schedule", "workflow_dispatch")
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 class ReconciliationError(ValueError):
@@ -116,6 +136,130 @@ def check_producers_record(record: dict, sha: str) -> dict:
     return {"schema": SCHEMA, "sha": sha, "model": model, "repository": repository}
 
 
+def is_protected_reconciler_run(run: object) -> bool:
+    """Whether a run record is this repository's reconciler on protected main."""
+    return (isinstance(run, dict)
+            and run.get("path") == RECONCILER_WORKFLOW
+            and run.get("event") in RECONCILER_EVENTS
+            and run.get("head_branch") == "main"
+            and (run.get("repository") or {}).get("full_name") == REPOSITORY
+            and (run.get("head_repository") or {}).get("full_name") == REPOSITORY
+            and run.get("status") == "completed"
+            and run.get("conclusion") == "success")
+
+
+def choose_published_trace(artifacts: list[dict], runs: dict, sha: str) -> dict:
+    """The one trace of `sha` that the protected reconciler published."""
+    if not isinstance(artifacts, list):
+        raise ReconciliationError("trace artifacts must be a list of artifact records")
+    matches = [artifact for artifact in artifacts
+               if isinstance(artifact, dict) and artifact.get("name") == trace_artifact_name(sha)]
+    if not matches:
+        raise ReconciliationError(f"no trace is published for {sha}")
+    for artifact in matches:
+        run_id = (artifact.get("workflow_run") or {}).get("id")
+        if not is_protected_reconciler_run(runs.get(run_id)):
+            raise ReconciliationError(
+                f"artifact {artifact.get('id')} for {sha} was not published by the protected reconciler")
+    if len(matches) > 1:
+        raise ReconciliationError(f"the trace for {sha} was published more than once")
+    artifact = matches[0]
+    if artifact.get("expired") is not False:
+        raise ReconciliationError(f"the trace for {sha} has expired")
+    digest = artifact.get("digest")
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ReconciliationError(f"the trace for {sha} has no sha256 digest")
+    run = runs[artifact["workflow_run"]["id"]]
+    return {"artifact_id": artifact.get("id"), "digest": digest, "run_id": run["id"],
+            "run_head_sha": run.get("head_sha"), "event": run["event"]}
+
+
+def plain_member(name: str) -> bool:
+    parts = name.split("/")
+    return (bool(name) and "\\" not in name and ":" not in name
+            and all(part not in ("", ".", "..") for part in parts))
+
+
+def unpack_trace(data: bytes, digest: str, out: Path, sha: str) -> None:
+    """Write a downloaded trace into a new directory after checking its bytes."""
+    if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+        raise ReconciliationError("the downloaded bytes differ from the published digest")
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise ReconciliationError(f"{out} must be a new or empty directory")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        members = archive.infolist()
+        seen = set()
+        for member in members:
+            if not plain_member(member.filename):
+                raise ReconciliationError(f"trace member {member.filename!r} is not a plain relative path")
+            if member.filename in seen:
+                raise ReconciliationError(f"trace member {member.filename} is listed more than once")
+            seen.add(member.filename)
+            mode = member.external_attr >> 16
+            if member.is_dir() or (stat.S_IFMT(mode) and not stat.S_ISREG(mode)):
+                raise ReconciliationError(f"trace member {member.filename} is not a regular file")
+        try:
+            inputs = json.loads(archive.read("inputs.json"))
+        except (KeyError, ValueError) as error:
+            raise ReconciliationError("the trace has no readable inputs.json") from error
+        if not isinstance(inputs, dict) or inputs.get("commit") != sha:
+            commit = inputs.get("commit") if isinstance(inputs, dict) else None
+            raise ReconciliationError(f"the downloaded artifact is the trace of {commit}, not {sha}")
+        out.mkdir(parents=True, exist_ok=True)
+        for member in members:
+            target = out.joinpath(*member.filename.split("/"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as handle:
+                handle.write(archive.read(member))
+
+
+def fetch_trace(sha: str, out: Path, *, list_artifacts, get_run, download, is_ancestor) -> dict:
+    """Download the protected trace of `sha` into `out`; refuse anything else."""
+    if not isinstance(sha, str) or not FULL_SHA.fullmatch(sha):
+        raise ReconciliationError("the revision must be a full commit SHA")
+    artifacts = list_artifacts(trace_artifact_name(sha))
+    run_ids = {(artifact.get("workflow_run") or {}).get("id") for artifact in artifacts
+               if isinstance(artifact, dict) and artifact.get("name") == trace_artifact_name(sha)}
+    runs = {run_id: get_run(run_id) for run_id in run_ids if isinstance(run_id, int)}
+    chosen = choose_published_trace(artifacts, runs, sha)
+    if not isinstance(chosen["run_head_sha"], str) or not is_ancestor(sha, chosen["run_head_sha"]):
+        raise ReconciliationError(f"{sha} was not part of the reconciler run that published its trace")
+    if not is_ancestor(sha, "origin/main"):
+        raise ReconciliationError(f"{sha} is not on origin/main; fetch first")
+    unpack_trace(download(chosen["artifact_id"]), chosen["digest"], out, sha)
+    return chosen
+
+
+def github_api(path: str) -> bytes:
+    return subprocess.check_output(
+        ["gh", "api", "--hostname", "github.com", f"repos/{REPOSITORY}/{path}"], timeout=120)
+
+
+def git_is_ancestor(commit: str, of: str) -> bool:
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, of],
+                          capture_output=True).returncode == 0
+
+
+def fetch_command(args: argparse.Namespace) -> int:
+    def list_artifacts(name):
+        payload = json.loads(github_api(f"actions/artifacts?name={name}&per_page=100"))
+        if len(payload["artifacts"]) != payload["total_count"]:
+            raise ReconciliationError("the artifact listing is incomplete")
+        return payload["artifacts"]
+
+    def get_run(run_id):
+        return json.loads(github_api(f"actions/runs/{run_id}"))
+
+    def download(artifact_id):
+        return github_api(f"actions/artifacts/{artifact_id}/zip")
+
+    chosen = fetch_trace(args.sha, args.out, list_artifacts=list_artifacts, get_run=get_run,
+                         download=download, is_ancestor=git_is_ancestor)
+    print(f"trace of {args.sha} from reconciler run {chosen['run_id']} ({chosen['event']}), "
+          f"{chosen['digest']}, written to {args.out}")
+    return 0
+
+
 def load_json(path: Path) -> object:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -154,6 +298,10 @@ def main(argv: list[str] | None = None) -> int:
     check_trace.add_argument("--sha", required=True)
     check_trace.add_argument("--trace-artifacts", type=Path, required=True)
     check_trace.set_defaults(func=check_trace_command)
+    fetch = subparsers.add_parser("fetch", help="download the trace the protected reconciler published")
+    fetch.add_argument("--sha", required=True)
+    fetch.add_argument("--out", type=Path, required=True)
+    fetch.set_defaults(func=fetch_command)
     args = parser.parse_args(argv)
     try:
         return args.func(args)
