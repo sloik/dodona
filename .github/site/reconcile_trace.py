@@ -50,6 +50,8 @@ REPOSITORY = "sloik/dodona"
 RECONCILER_WORKFLOW = ".github/workflows/trace-reconciliation.yml"
 RECONCILER_EVENTS = ("schedule", "workflow_dispatch")
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
+MAX_TRACE_BYTES = 256 * 1024 * 1024
+MAX_TRACE_MEMBERS = 20_000
 
 
 class ReconciliationError(ValueError):
@@ -169,6 +171,8 @@ def choose_published_trace(artifacts: list[dict], runs: dict, sha: str) -> dict:
     digest = artifact.get("digest")
     if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         raise ReconciliationError(f"the trace for {sha} has no sha256 digest")
+    if not isinstance(artifact.get("id"), int) or isinstance(artifact.get("id"), bool):
+        raise ReconciliationError(f"the trace for {sha} has no artifact id")
     run = runs[artifact["workflow_run"]["id"]]
     return {"artifact_id": artifact.get("id"), "digest": digest, "run_id": run["id"],
             "run_head_sha": run.get("head_sha"), "event": run["event"]}
@@ -182,35 +186,61 @@ def plain_member(name: str) -> bool:
 
 def unpack_trace(data: bytes, digest: str, out: Path, sha: str) -> None:
     """Write a downloaded trace into a new directory after checking its bytes."""
+    if len(data) > MAX_TRACE_BYTES:
+        raise ReconciliationError("the downloaded trace is larger than a trace may be")
     if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
         raise ReconciliationError("the downloaded bytes differ from the published digest")
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ReconciliationError(f"{out} must be a new or empty directory")
+    try:
+        files = read_trace_members(data)
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, OSError, ValueError) as error:
+        raise ReconciliationError(f"the downloaded trace is not a readable archive: {error}") from error
+    try:
+        inputs = json.loads(files["inputs.json"])
+    except (KeyError, ValueError) as error:
+        raise ReconciliationError("the trace has no readable inputs.json") from error
+    if not isinstance(inputs, dict) or inputs.get("commit") != sha:
+        commit = inputs.get("commit") if isinstance(inputs, dict) else None
+        raise ReconciliationError(f"the downloaded artifact is the trace of {commit}, not {sha}")
+    # Everything is read and judged before the first byte is written.
+    out.mkdir(parents=True, exist_ok=True)
+    for name, content in files.items():
+        target = out.joinpath(*name.split("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as handle:
+            handle.write(content)
+
+
+def read_trace_members(data: bytes) -> dict[str, bytes]:
+    """Every member of a trace archive, judged as a set before anything is written."""
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         members = archive.infolist()
-        seen = set()
+        if len(members) > MAX_TRACE_MEMBERS:
+            raise ReconciliationError("the trace has more members than a trace may have")
+        seen: dict[str, str] = {}
         for member in members:
             if not plain_member(member.filename):
                 raise ReconciliationError(f"trace member {member.filename!r} is not a plain relative path")
-            if member.filename in seen:
+            folded = member.filename.casefold()
+            if folded in seen:
                 raise ReconciliationError(f"trace member {member.filename} is listed more than once")
-            seen.add(member.filename)
+            seen[folded] = member.filename
             mode = member.external_attr >> 16
             if member.is_dir() or (stat.S_IFMT(mode) and not stat.S_ISREG(mode)):
                 raise ReconciliationError(f"trace member {member.filename} is not a regular file")
-        try:
-            inputs = json.loads(archive.read("inputs.json"))
-        except (KeyError, ValueError) as error:
-            raise ReconciliationError("the trace has no readable inputs.json") from error
-        if not isinstance(inputs, dict) or inputs.get("commit") != sha:
-            commit = inputs.get("commit") if isinstance(inputs, dict) else None
-            raise ReconciliationError(f"the downloaded artifact is the trace of {commit}, not {sha}")
-        out.mkdir(parents=True, exist_ok=True)
+        for folded, name in seen.items():
+            parts = folded.split("/")
+            for depth in range(1, len(parts)):
+                if "/".join(parts[:depth]) in seen:
+                    raise ReconciliationError(f"trace member {name} sits under the file {'/'.join(name.split('/')[:depth])}")
+        files, total = {}, 0
         for member in members:
-            target = out.joinpath(*member.filename.split("/"))
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("xb") as handle:
-                handle.write(archive.read(member))
+            total += member.file_size
+            if total > MAX_TRACE_BYTES:
+                raise ReconciliationError("the trace unpacks larger than a trace may be")
+            files[member.filename] = archive.read(member)
+        return files
 
 
 def fetch_trace(sha: str, out: Path, *, list_artifacts, get_run, download, is_ancestor) -> dict:
@@ -231,8 +261,11 @@ def fetch_trace(sha: str, out: Path, *, list_artifacts, get_run, download, is_an
 
 
 def github_api(path: str) -> bytes:
-    return subprocess.check_output(
-        ["gh", "api", "--hostname", "github.com", f"repos/{REPOSITORY}/{path}"], timeout=120)
+    try:
+        return subprocess.check_output(
+            ["gh", "api", "--hostname", "github.com", f"repos/{REPOSITORY}/{path}"], timeout=300)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ReconciliationError(f"GitHub could not be asked for {path}: {error}") from error
 
 
 def git_is_ancestor(commit: str, of: str) -> bool:

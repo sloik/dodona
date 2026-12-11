@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 import reconcile_trace as reconcile
@@ -212,6 +213,12 @@ class ChoosePublishedTrace(unittest.TestCase):
             self.choose([published(), published(artifact_id=8, run_id=901)],
                         [reconciler_run(), reconciler_run(901)])
 
+    def test_refuses_an_artifact_without_an_integer_id(self):
+        for artifact_id in (None, "7", True):
+            with self.subTest(artifact_id=artifact_id):
+                with self.assertRaisesRegex(reconcile.ReconciliationError, "has no artifact id"):
+                    self.choose([published(artifact_id=artifact_id)], [reconciler_run()])
+
     def test_refuses_an_artifact_without_a_sha256_digest(self):
         with self.assertRaisesRegex(reconcile.ReconciliationError, "no sha256 digest"):
             self.choose([published(digest=None)], [reconciler_run()])
@@ -268,6 +275,41 @@ class UnpackTrace(unittest.TestCase):
         with self.assertRaisesRegex(reconcile.ReconciliationError, "not a regular file"):
             self.unpack(buffer.getvalue())
 
+    def test_refuses_a_member_under_another_member(self):
+        for names in (("a", "a/b"), ("a/b", "a")):
+            with self.subTest(names=names):
+                self.setUp()
+                with self.assertRaisesRegex(reconcile.ReconciliationError, "sits under the file"):
+                    self.unpack(zipped([("inputs.json", self.inputs), (names[0], b"x"), (names[1], b"y")]))
+                self.assertFalse(self.out.exists())
+
+    def test_refuses_members_that_differ_only_in_case(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "more than once"):
+            self.unpack(zipped([("inputs.json", self.inputs), ("Out/a", b"x"), ("out/a", b"y")]))
+        self.assertFalse(self.out.exists())
+
+    def test_refuses_bytes_that_are_not_an_archive(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "not a readable archive"):
+            self.unpack(b"not a zip")
+        self.assertFalse(self.out.exists())
+
+    def test_refuses_a_member_whose_bytes_are_corrupt(self):
+        data = bytearray(zipped([("inputs.json", self.inputs)]))
+        data[data.index(b'"commit"')] ^= 0x01
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "not a readable archive"):
+            self.unpack(bytes(data))
+        self.assertFalse(self.out.exists())
+
+    def test_refuses_a_trace_with_too_many_members(self):
+        with unittest.mock.patch.object(reconcile, "MAX_TRACE_MEMBERS", 1):
+            with self.assertRaisesRegex(reconcile.ReconciliationError, "more members than a trace may have"):
+                self.unpack(zipped([("inputs.json", self.inputs), ("b", b"y")]))
+
+    def test_refuses_a_trace_that_unpacks_too_large(self):
+        with unittest.mock.patch.object(reconcile, "MAX_TRACE_BYTES", len(zipped([("inputs.json", self.inputs)])) + 8):
+            with self.assertRaisesRegex(reconcile.ReconciliationError, "larger than a trace may be"):
+                self.unpack(zipped([("inputs.json", self.inputs), ("b", b"y" * 4096)]))
+
     def test_refuses_a_directory_that_is_not_new_and_empty(self):
         self.out.mkdir(parents=True)
         (self.out / "left-over").write_text("x")
@@ -306,6 +348,12 @@ class FetchCommand(unittest.TestCase):
         self.ancestors[(SHA, "origin/main")] = False
         with self.assertRaisesRegex(reconcile.ReconciliationError, "is not on origin/main"):
             self.fetch()
+
+    def test_a_failed_github_call_is_a_refusal(self):
+        with unittest.mock.patch.object(reconcile.subprocess, "check_output",
+                                        side_effect=reconcile.subprocess.CalledProcessError(1, "gh")):
+            with self.assertRaisesRegex(reconcile.ReconciliationError, "GitHub could not be asked"):
+                reconcile.github_api("actions/runs/1")
 
     def test_refuses_a_malformed_commit(self):
         with self.assertRaisesRegex(reconcile.ReconciliationError, "full commit SHA"):
