@@ -3099,6 +3099,38 @@
       "file": "src/intent.rs",
       "find": "        None => 1,\n",
       "replace": "        None => 0,\n"
+    },
+    {
+      "name": "core key: an unknown field inside the inputs is keyed",
+      "model_case": null,
+      "witness": "core-key-judge: a field inside the inputs that the schema does not have",
+      "file": "src/canonical.rs",
+      "find": "|| has_unknown(inputs, &INPUTS, |k| k.starts_with(\"x-\"))",
+      "replace": "|| has_unknown(inputs, &INPUTS, |_| true)"
+    },
+    {
+      "name": "core key: an unknown field inside the provider is keyed",
+      "model_case": null,
+      "witness": "core-key-judge: a field inside the provider that the definition does not have",
+      "file": "src/canonical.rs",
+      "find": "|| has_unknown(v.opt(\"provider\"), &PROVIDER, closed)",
+      "replace": "|| has_unknown(None, &PROVIDER, closed)"
+    },
+    {
+      "name": "core key: an unknown field inside a tool entry is keyed",
+      "model_case": null,
+      "witness": "core-key-judge: a field inside a tool entry that the schema does not have",
+      "file": "src/canonical.rs",
+      "find": "|| entries(\"tools\", &TOOL)",
+      "replace": "|| entries(\"\", &TOOL)"
+    },
+    {
+      "name": "core key: an unknown field inside an artifact entry is keyed",
+      "model_case": null,
+      "witness": "core-key-judge: a field inside an artifact entry that the schema does not have",
+      "file": "src/canonical.rs",
+      "find": "|| entries(\"artifacts\", &ARTIFACT)",
+      "replace": "|| entries(\"\", &ARTIFACT)"
     }
   ]
 }

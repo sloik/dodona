@@ -161,6 +161,46 @@ mod tests {
 
 /// The fields a core-key preimage has. Any other is refused.
 const PREIMAGE: [&str; 4] = ["obligation", "kind", "inputs", "provider"];
+/// The fields a record's inputs have. Any other is refused, except a name that
+/// starts with `x-`, which the record schema allows there and nowhere else.
+const INPUTS: [&str; 9] = [
+    "specified_by",
+    "targets",
+    "closure",
+    "artifacts",
+    "tools",
+    "config",
+    "declared",
+    "expect",
+    "mapping",
+];
+/// The fields of a preimage's provider, of an entry of its tools and of an entry of its artifacts.
+const PROVIDER: [&str; 3] = ["name", "version", "protocol"];
+const TOOL: [&str; 2] = ["name", "digest"];
+const ARTIFACT: [&str; 2] = ["artifact", "produced_by_core_key"];
+/// An object that has a field outside `known` and not allowed by `open`.
+fn has_unknown(v: Option<&Value>, known: &[&str], open: fn(&str) -> bool) -> bool {
+    match v {
+        Some(Value::Object(fields)) => fields
+            .iter()
+            .any(|(k, _)| !known.contains(&k.as_str()) && !open(k)),
+        _ => false,
+    }
+}
+/// The fields a preimage has that its definition closes, at every level it closes them.
+fn unknown_field(v: &Value) -> bool {
+    let closed = |_: &str| false;
+    let inputs = v.opt("inputs");
+    let entries = |name: &str, known: &[&str]| match inputs.and_then(|i| i.opt(name)) {
+        Some(Value::Array(a)) => a.iter().any(|e| has_unknown(Some(e), known, closed)),
+        _ => false,
+    };
+    has_unknown(Some(v), &PREIMAGE, closed)
+        || has_unknown(inputs, &INPUTS, |k| k.starts_with("x-"))
+        || has_unknown(v.opt("provider"), &PROVIDER, closed)
+        || entries("tools", &TOOL)
+        || entries("artifacts", &ARTIFACT)
+}
 /// The arrays in a preimage's inputs that are sets.
 const SETS: [&str; 5] = ["specified_by", "targets", "closure", "declared", "mapping"];
 /// The core key of an evidence record from its preimage, or why it has none.
@@ -170,10 +210,7 @@ pub fn core_key(v: &Value) -> Result<String, &'static str> {
     if v.opt("platform").is_some() || inputs.is_some_and(|i| i.opt("platform").is_some()) {
         return Err("platform-in-core-key");
     }
-    let unknown = match v {
-        Value::Object(fields) => fields.iter().any(|(k, _)| !PREIMAGE.contains(&k.as_str())),
-        _ => false,
-    };
+    let unknown = unknown_field(v);
     if unknown {
         return Err("unknown-field");
     }
@@ -232,6 +269,35 @@ mod key_tests {
         let v = json::parse(br#"{"inputs":{},"extra":1}"#).unwrap();
         assert_eq!(core_key(&v), Err("unknown-field"));
         let v = json::parse(br#"{"inputs":{"platform":null}}"#).unwrap();
+        assert_eq!(core_key(&v), Err("platform-in-core-key"));
+        // Every level the definition closes is closed (issue 227); only the
+        // inputs are open, and only to names that start with `x-`.
+        for text in [
+            r#"{"x-note":1}"#,
+            r#"{"inputs":{"bogus":1}}"#,
+            r#"{"inputs":{"X-note":1}}"#,
+            r#"{"inputs":{"x":1}}"#,
+            r#"{"provider":{"name":"p","extra":1}}"#,
+            r#"{"provider":{"x-note":1}}"#,
+            r#"{"inputs":{"tools":[{"name":"t","digest":"d"},{"name":"u","extra":1}]}}"#,
+            r#"{"inputs":{"tools":[{"x-note":1}]}}"#,
+            r#"{"inputs":{"artifacts":[{"artifact":"a","produced_by_core_key":"k","extra":1}]}}"#,
+            r#"{"inputs":{"artifacts":[{"x-note":1}]}}"#,
+        ] {
+            let v = json::parse(text.as_bytes()).unwrap();
+            assert_eq!(core_key(&v), Err("unknown-field"), "{text}");
+        }
+        for text in [
+            r#"{"inputs":{"x-note":1,"x-":{"anything":[1]}}}"#,
+            r#"{"provider":{"name":"p","version":"1","protocol":"0.2"}}"#,
+            r#"{"inputs":{"tools":[{"name":"t","digest":"d"}],"artifacts":[{"artifact":"a","produced_by_core_key":"k"}]}}"#,
+            r#"{"inputs":{"specified_by":[],"targets":[],"closure":[],"config":"c","declared":[],"expect":"holds","mapping":[]}}"#,
+        ] {
+            let v = json::parse(text.as_bytes()).unwrap();
+            assert_eq!(core_key(&v), Ok(identity(&v)), "{text}");
+        }
+        // A platform keeps its own reason beside an unknown field.
+        let v = json::parse(br#"{"inputs":{"platform":1,"bogus":1}}"#).unwrap();
         assert_eq!(core_key(&v), Err("platform-in-core-key"));
         let v = json::parse(br#"{"platform":null}"#).unwrap();
         assert_eq!(core_key(&v), Err("platform-in-core-key"));
