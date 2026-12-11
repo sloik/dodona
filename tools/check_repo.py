@@ -59,6 +59,22 @@ def repo_files(pattern: str = "**/*"):
             if p.is_file() and not SKIPPED_PARTS & set(p.relative_to(ROOT).parts)]
 
 
+def tracked_files() -> list[str] | None:
+    """The files git tracks, or None where there is no git or no repository. A git that fails is a problem,
+    never an empty listing: a tree that could not be listed was not seen to be clean."""
+    import shutil
+    import subprocess
+    if not shutil.which("git") or not (ROOT / ".git").exists():
+        return None
+    listing = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True)
+    if listing.returncode != 0:
+        said = listing.stderr.decode("utf-8", "replace").strip().splitlines()
+        problems.append(f"git ls-files exited with {listing.returncode} ({said[-1] if said else 'nothing said'}), "
+                        "so the tracked files were not checked")
+        return None
+    return [name for name in listing.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
+
+
 
 def check_json_and_toml() -> None:
     for path in repo_files("**/*.json"):
@@ -1159,18 +1175,40 @@ def gap_vocabulary_is_the_same_everywhere() -> None:
                 problems.append(f"{key} value {value} is in the schema but not explained in the documents")
 
 
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "pwsh", "powershell"}
+
+
+def is_shell_script(path: pathlib.Path, head: bytes) -> bool:
+    """A shell script by its suffix, or by a first line that starts a shell, with or without `env`."""
+    if path.suffix in {".sh", ".bat", ".cmd", ".ps1"}:
+        return True
+    if not head.startswith(b"#!"):
+        return False
+    words = head[2:].split(b"\n", 1)[0].decode("utf-8", "replace").split()
+    if words and words[0].rsplit("/", 1)[-1] == "env":
+        words = [w for w in words[1:] if not w.startswith("-")]
+    return bool(words) and words[0].rsplit("/", 1)[-1] in SHELLS
+
+
 def gap_nothing_private_or_unportable() -> None:
-    """The repository is public and must run on three platforms."""
-    private = re.compile(r"/Users/|/home/[a-z]|\bC:\\\\Users")
-    for path in repo_files():
-        rel = path.relative_to(ROOT).as_posix()
+    """The repository is public and must run on three platforms. Every tracked file is read, whatever its suffix,
+    and a Windows home path is found with one backslash or two (as JSON writes it)."""
+    private = re.compile(r"/Users/|/home/[a-z]|\bC:(?:\\{1,2}|/)Users")
+    listed = tracked_files()
+    # Untracked files (build output, a local environment) are read as before, by suffix; every tracked file is read.
+    paths = {p.relative_to(ROOT).as_posix(): p for p in repo_files()
+             if p.suffix in {".md", ".json", ".toml", ".py", ".yml", ".tla", ".cfg", ".rs"}}
+    paths.update({rel: ROOT / rel for rel in (listed or []) if (ROOT / rel).is_file()})
+    for rel, path in sorted(paths.items()):
         if rel.startswith("spec/runs/"):
             continue
-        if path.suffix in {".sh", ".bat", ".cmd", ".ps1"}:
+        data = path.read_bytes()
+        if is_shell_script(path, data[:256]):
             problems.append(f"{rel}: shell scripts are not allowed (decision 0009)")
-        if path.suffix in {".md", ".json", ".toml", ".py", ".yml", ".tla", ".cfg", ".rs"} and rel != "tools/check_repo.py":
-            if private.search(path.read_text(encoding="utf-8", errors="replace")):
-                problems.append(f"{rel}: contains a private or absolute path")
+        if b"\0" in data or rel == "tools/check_repo.py":
+            continue  # not text, or the checks' own planted paths
+        if private.search(data.decode("utf-8", errors="replace")):
+            problems.append(f"{rel}: contains a private or absolute path")
 
 
 def gap_owner_rule_review_is_exact() -> None:
@@ -3424,13 +3462,10 @@ def gap_evidence_strength_follows_kind() -> None:
 
 def gap_no_generated_files_are_tracked() -> None:
     """Compiled caches and installed dependency trees are generated files."""
-    import shutil
-    import subprocess
-    if not shutil.which("git") or not (ROOT / ".git").exists():
-        return
-    listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
-    for path in listed:
-        if "__pycache__" in path or path.endswith(".pyc") or path.startswith("kernel/target/") or "node_modules" in path.split("/"):
+    listed = tracked_files()
+    for path in listed or []:
+        # Every check reads files through repo_files(), which skips these parts: a file tracked under one is seen by none.
+        if path.endswith(".pyc") or SKIPPED_PARTS & set(path.split("/")):
             problems.append(f"{path}: a generated file is under version control")
 
 
@@ -5271,6 +5306,65 @@ def gap_status_judge_ends_a_command_that_does_not_answer() -> None:
                 problems.append(f"status judge control: a {role} that never answers was left unfinished for another reason: {err}")
         if time.monotonic() - started > 20:
             problems.append(f"status judge: a {role} that never answers held the judge for {time.monotonic() - started:.0f} seconds with a limit of 1")
+def gap_tracked_files_are_all_seen() -> None:
+    """The private-path guard read eight suffixes and missed every `.js` file, a Windows home path written with
+    one backslash and a shell script with no suffix; a file tracked under any `target/` but the first kernel's
+    was skipped by every check and refused by none; and a `git ls-files` that failed read as a clean tree."""
+    import shutil
+    import subprocess
+    import tempfile
+    if not shutil.which("git"):
+        problems.append("tracked-file controls: git is not available, so the controls could not run")
+        return
+    global ROOT
+    planted = {
+        "kernel2/lib.js": "const home = '/Users/someone/work';\n",
+        "notes.md": "Kept in C:\\Users\\someone\\work.\n",
+        "tools/launch": "#!/bin/sh\necho hi\n",
+        "kernel2/target/debug/a.o": "built\n",
+    }
+    expected = {
+        "kernel2/lib.js": "contains a private or absolute path",
+        "notes.md": "contains a private or absolute path",
+        "tools/launch": "shell scripts are not allowed",
+        "kernel2/target/debug/a.o": "a generated file is under version control",
+    }
+    sound = {"run.js": "#!/usr/bin/env node\nconsole.log(1);\n", "docs/a.md": "See C:Users and /home/ alone.\n"}
+    saved_root, saved_problems, saved_git_dir = ROOT, list(problems), os.environ.get("GIT_DIR")
+    with tempfile.TemporaryDirectory(prefix="dodona-tracked-") as scratch:
+        tree = pathlib.Path(scratch)
+        for rel, text in {**planted, **sound}.items():
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tree / rel).write_text(text, encoding="utf-8")
+        quiet = {"cwd": tree, "capture_output": True,  # never the real repository's index, whatever git is told outside
+                 "env": {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}}
+        subprocess.run(["git", "init", "-q"], **quiet)
+        subprocess.run(["git", "add", "-f", "."], **quiet)
+        try:
+            ROOT = tree
+            problems.clear()
+            gap_nothing_private_or_unportable()
+            gap_no_generated_files_are_tracked()
+            seen = list(problems)
+            problems.clear()
+            os.environ["GIT_DIR"] = str(tree / "no-such-git-directory")
+            gap_no_generated_files_are_tracked()
+            unlisted = list(problems)
+        finally:
+            ROOT = saved_root
+            problems[:] = saved_problems
+            if saved_git_dir is None:
+                os.environ.pop("GIT_DIR", None)
+            else:
+                os.environ["GIT_DIR"] = saved_git_dir
+    for rel, reason in expected.items():
+        if not any(line.startswith(f"{rel}: ") and reason in line for line in seen):
+            problems.append(f"tracked-file control: {rel} was not refused ({reason})")
+    for rel in sound:
+        if any(line.startswith(f"{rel}: ") for line in seen):
+            problems.append(f"tracked-file control: {rel} was refused, and it is sound")
+    if not unlisted:
+        problems.append("tracked-file control: a git that could not list the files was read as a clean tree")
 
 
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
@@ -5352,7 +5446,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_workflow_installs_are_hash_locked,
               gap_reconciler_refuses_a_malformed_revision,
               gap_pattern_matching_does_not_backtrack_without_bound,
-              gap_status_judge_ends_a_command_that_does_not_answer]
+              gap_status_judge_ends_a_command_that_does_not_answer,
+              gap_tracked_files_are_all_seen]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
