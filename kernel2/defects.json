@@ -1059,7 +1059,7 @@
       "name": "core key: an unknown field in a preimage is accepted",
       "model_case": "(round 4)",
       "file": "identity.js",
-      "find": "  if (hasUnknownField(preimage, TOP_FIELDS)\n    || (inputs instanceof Map && hasUnknownField(inputs, INPUT_FIELDS))\n    || (provider instanceof Map && hasUnknownField(provider, PROVIDER_FIELDS))) return { refused: 'unknown-field' };\n",
+      "find": "  if (hasUnknownField(preimage, TOP_FIELDS)\n    || (inputs instanceof Map && hasUnknownField(inputs, INPUT_FIELDS, true))\n    || (provider instanceof Map && hasUnknownField(provider, PROVIDER_FIELDS))\n    || (inputs instanceof Map && hasUnknownEntryField(inputs.get('tools'), TOOL_FIELDS))\n    || (inputs instanceof Map && hasUnknownEntryField(inputs.get('artifacts'), ARTIFACT_FIELDS))) return { refused: 'unknown-field' };\n",
       "replace": ""
     },
     {
@@ -3434,6 +3434,30 @@
       "file": "tree.js",
       "find": "  const floor = hardGateFloor(policy);",
       "replace": "  const floor = Math.max(1, policy.min_hard_gates);"
+    },
+    {
+      "name": "core key: an x- name is accepted outside the inputs",
+      "witness": "run_key_vectors: a field at the top level named with an x- prefix",
+      "model_case": "(issue 227 kit)",
+      "file": "identity.js",
+      "find": "!(extensions && key.startsWith('x-'))",
+      "replace": "!key.startsWith('x-')"
+    },
+    {
+      "name": "core key: a tool entry's fields are not checked",
+      "witness": "run_key_vectors: a field inside a tool entry that the schema does not have",
+      "model_case": "(issue 227 kit)",
+      "file": "identity.js",
+      "find": "    || (inputs instanceof Map && hasUnknownEntryField(inputs.get('tools'), TOOL_FIELDS))\n",
+      "replace": ""
+    },
+    {
+      "name": "core key: an artifact entry's fields are not checked",
+      "witness": "run_key_vectors: a field inside an artifact entry that the schema does not have",
+      "model_case": "(issue 227 kit)",
+      "file": "identity.js",
+      "find": "    || (inputs instanceof Map && hasUnknownEntryField(inputs.get('artifacts'), ARTIFACT_FIELDS))) return { refused: 'unknown-field' };\n",
+      "replace": ") return { refused: 'unknown-field' };\n"
     }
   ]
 }

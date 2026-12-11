@@ -1030,3 +1030,32 @@ test('planted: a plan read through inheritance takes constructor for a defined o
     assert.deepEqual(require(file).runScenario(planWithArtifactOf('constructor')), [{ plan: ['o'], ran: false }]);
   });
 });
+
+// Issue 227: a core-key preimage is closed at every level except `inputs`, which the record
+// schema opens to names that start `x-` (conformance/README.md, "Core keys").
+function preimageWith(change) {
+  const kit = path.join(process.env.DODONA_ROOT || path.join(__dirname, '..'), 'conformance');
+  const vectors = JSON.parse(fs.readFileSync(path.join(kit, 'vectors', 'core-key.json'), 'utf8'));
+  const preimage = structuredClone(vectors.accept[0].preimage);
+  change(preimage);
+  return JSON.stringify(preimage);
+}
+
+test('core key: an x- name is open inside the inputs only', () => {
+  assert.ok(identity.coreKey(preimageWith(() => {})).core_key);
+  assert.ok(identity.coreKey(preimageWith((preimage) => { preimage.inputs['x-note'] = 'n'; })).core_key);
+  assert.deepEqual(identity.coreKey(preimageWith((preimage) => { preimage.provider['x-note'] = 'n'; })), { refused: 'unknown-field' });
+  assert.deepEqual(identity.coreKey(preimageWith((preimage) => { preimage['x-note'] = 'n'; })), { refused: 'unknown-field' });
+});
+
+test('planted: the inputs closed to x- names refuses a preimage the record schema allows', () => {
+  plantedCopy('identity.js', 'hasUnknownField(inputs, INPUT_FIELDS, true)', 'hasUnknownField(inputs, INPUT_FIELDS)', (copy) => {
+    assert.deepEqual(require(copy).coreKey(preimageWith((preimage) => { preimage.inputs['x-note'] = 'n'; })), { refused: 'unknown-field' });
+  });
+});
+
+test('planted: the provider open to x- names keys a preimage the definition closes', () => {
+  plantedCopy('identity.js', '!(extensions && key.startsWith(\'x-\'))', '!key.startsWith(\'x-\')', (copy) => {
+    assert.ok(require(copy).coreKey(preimageWith((preimage) => { preimage.provider['x-note'] = 'n'; })).core_key);
+  });
+});
