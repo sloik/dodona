@@ -19,6 +19,7 @@ fn sorted(v: &Value) -> Value {
     Value::Array(a)
 }
 const SCHEDULE_FIELDS: [&str; 2] = ["condition", "limit_days"];
+const SCOPE_FIELDS: [&str; 2] = ["configuration", "scopes"];
 
 fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
     let mut fields = vec![
@@ -28,6 +29,12 @@ fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
     ];
     if let Some(varying) = criterion.opt("varying") {
         fields.push(("varying", varying.clone()));
+    }
+    // Decision 0048: a scoped criterion's baseline binds the judged project and the authored scopes.
+    for key in SCOPE_FIELDS {
+        if let Some(value) = criterion.opt(key) {
+            fields.push((key, value.clone()));
+        }
     }
     fields.extend(SCHEDULE_FIELDS.into_iter().filter_map(|key| criterion.opt(key).map(|value| (key, value.clone()))));
     json::object(fields)
