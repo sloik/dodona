@@ -218,7 +218,7 @@ An architecture claim counts only if something can show it false. Each claim in 
 - the property, stated precisely
 - how it is checked: a model property, a conformance scenario, or a falsifiable consequence in a decision record
 - a **planted defect** that must make the check fail, so a check that cannot fail is not counted as passing
-- its status: `checked` with a reference to the run, `modelled, unchecked`, or `not yet modelled`
+- its status: `checked` with a reference to the run, `modelled, unchecked`, `not yet modelled`, or, for a claim no model checks, `sampled by the kit`, which is never counted as checked
 
 The same rule is part of the product: an obligation can carry planted defects, and its status reports whether each was caught.
 

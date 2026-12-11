@@ -7,7 +7,8 @@ The [claim coverage check](../conformance/project/claim-coverage.test.js) reads 
 Status values:
 
 - **checked**: every case of the check ran to completion with the expected outcome, including its planted defects, against the model files as they are now. The run is listed under [Recorded runs](#recorded-runs) and in [runs/index.json](runs/index.json); the repository checks fail if a claim is marked checked and its model files have changed since.
-- **modelled, unchecked**: a model exists; no completed run is recorded.
+- **modelled, unchecked**: a model exists; no completed run of every case, its planted defects included, is recorded for the files as they are now.
+- **sampled by the kit**: no model checks the claim; the named tools run the listed cases on every change. It says those cases gave the expected answers on the kernels judged. It does not say the claim holds beyond them, and it is never counted as checked.
 - **not yet modelled**: the claim is only prose so far.
 
 What a `checked` status means here, and no more:
@@ -44,7 +45,7 @@ The model was rewritten on 2026-11-17 to add the baseline, the unguarded rule an
 | C25 | While an intent is confirmed, a gate differs from the baseline only through an amendment on record that took effect, and only the owner's amendments take effect | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `GateProvenance`, `OnlyOwnerAmends` | A gate is edited and the intent stays confirmed; the worker's amendment takes effect | **checked**, run 9 |
 | C28 | Amendments are live rules: a sufficiently separate owner's amendment can open the way to delivery, and one below the floor cannot | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `NeverDeliveredByAmendment` is violated in [the reachability case](intent/reach_delivered_by_amendment.cfg) and holds in [the weak-grantor case](intent/floor_blocks_weak_grantor.cfg) | (reachability) | **checked**, run 9 |
 | C29 | An intent the owner has not confirmed, or that was edited since, is never reported delivered | [0017](../decisions/0017-intent-in-plain-words-broken-down.md) | `DeliveredConfirmed` | An unconfirmed intent is reported delivered | **checked**, run 9 |
-| C30 | An intent with fewer hard gates than policy demands is never reported delivered. Children are not modelled | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredGuarded` | An intent with no hard gate is reported delivered | **checked**, run 9 |
+| C30 | An intent with fewer hard gates than policy demands is never reported delivered. Children are not modelled. Every configuration sets `MinHard = 1`, so the model shows this only for an intent with no hard gate, not for a higher floor | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredGuarded` | An intent with no hard gate is reported delivered | **checked**, run 9 |
 | C33 | An act with no separation recorded is graded `self`, as is the worker granting to itself; an amendment below policy's floor does not take effect; the level reported is the level used | [0024](../decisions/0024-separation-is-graded-not-enforced.md) | `DefaultIsLowest`, `WorkerIsSelf`, `FloorHolds`, `LevelShown` | Nothing recorded treated as a high level; the worker keeps the level it wrote down; an amendment below the floor takes effect; a higher level shown than recorded | **checked**, run 9 |
 
 ## Modelled in `planner/Planner.tla`
@@ -73,7 +74,7 @@ Every combination of three links, each with one of six levels or unreported, and
 
 | # | Claim | Decision | Property | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C24 | The shown level of a criterion is the weakest of its evidence links. Native reports expose the level of each effective criterion, including the cap applied after an amendment | [0019](../decisions/0019-assurance-is-stated-per-link.md) | `WeakestLink` | The links are averaged; the level is always the lowest; the middle link is skipped; the kernel's scale puts observed above sampled | **checked**, run 9 |
+| C24 | The shown level of a criterion is the weakest of its evidence links. Native reports expose the level of each effective criterion, including the cap applied after an amendment. The model covers three links and no amendment; the native reports and the cap after an amendment are judged by kit scenarios, not by `WeakestLink` | [0019](../decisions/0019-assurance-is-stated-per-link.md) | `WeakestLink` | The links are averaged; the level is always the lowest; the middle link is skipped; the kernel's scale puts observed above sampled | **checked**, run 9 |
 | C31 | A link with nothing reported counts as none and never raises the level | [0019](../decisions/0019-assurance-is-stated-per-link.md) | `WeakestLink` | A link nobody reported is left out | **checked**, run 9 |
 | C19 | A check is reported as shown able to fail exactly when it has planted defects and every one was caught; with none planted it says so, and with one missed it says that | [data model](../MODEL.md#3-obligations) | `NonVacuitySound` | A planted defect that never ran counts as caught; a check with none planted is reported as shown; a check whose planted defect was missed is reported as having none | **checked**, run 9 |
 
@@ -149,7 +150,7 @@ Bounds: one obligation, which can or cannot be checked, fixed from the start; at
 
 | # | Claim | Decision | Check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Each of five defects planted in the first kernel made between 1,515 and 34,020 states disagree (an earlier run, [review](../docs/reviews/2026-11-17-kit-and-seed.md)); not repeated for this record | **checked**, run 140 |
+| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Each of five defects planted in the first kernel made between 1,515 and 34,020 states disagree (an earlier run, [review](../docs/reviews/2026-11-17-kit-and-seed.md)). That run is not recorded, and no planted defect was run with run 140 or any later comparison, so the check has no recorded planted defects. Run 140 records only the comparison of both unchanged kernels | modelled, unchecked |
 
 Earlier comparisons keep their original input bundles. The comparison ties the code to the models for all states within the bounds of the dump models, which are smaller than the main ones: for evidence, two obligations, one run in flight and at most three records; for intents, two criteria and one exception. It says nothing about what the models do not cover.
 
@@ -227,7 +228,7 @@ The model follows one logical submission with a fixed request, one executor and 
 
 | # | Claim | Decision | Property or check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C12 | A run is not submitted twice and not lost across a kernel restart | [0007](../decisions/0007-execution-backend-is-separate-from-the-verifier.md) | `AtMostOneStart`, `SameSubmission`, `PreparationSurvives`, `SavedHandleIsPolled` | Replay with a different key, lose the prepared submission, or resubmit instead of polling a saved handle. An executor assumption control starts twice under one key | **checked**, run 138 |
+| C12 | A run is not submitted twice and not lost across a kernel restart, within the bounds below: one submission, one restart, no confirmed loss, and an executor that keeps its key-to-handle association, so that it does not start a second run under one key | [0007](../decisions/0007-execution-backend-is-separate-from-the-verifier.md) | `AtMostOneStart`, `SameSubmission`, `PreparationSurvives`, `SavedHandleIsPolled` | Replay with a different key, lose the prepared submission, or resubmit instead of polling a saved handle. An executor assumption control starts twice under one key | **checked**, run 138 |
 
 ## Not yet modelled
 
