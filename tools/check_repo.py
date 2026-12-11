@@ -7865,7 +7865,11 @@ class NativeConfirmationTests(unittest.TestCase):
         code, output, calls = self.terminal([view, view, {"appended": self.baseline}], ["0001"])
         self.assertEqual(code, 0, output)
         self.assertIn('"configuration": "dodona"', output)
-        self.assertIn("out/protected-status.test.js*", output)
+        self.assertIn('"declared, not credited in this report": {\n', output)
+        shown = json.loads(output[output.index("{"):output.rindex("}") + 1])["scope"]["scopes"]["2"]
+        self.assertEqual(shown["credited_selectors"], ["project/protected-status.test.js*"])
+        self.assertEqual(shown["declared, not credited in this report"],
+                         {"dodona-trace": ["out/protected-status.test.js*"]})
         self.assertEqual([call.args[1] for call in calls], ["status", "status", "ledger-append"])
 
     def test_scoped_confirmation_takes_the_kernels_sorted_patterns_as_the_written_ones(self):
@@ -7898,6 +7902,14 @@ class NativeConfirmationTests(unittest.TestCase):
 
     def test_scoped_confirmation_refuses_scopes_other_than_the_written_ones(self):
         code, output, calls = self.terminal([self.scoped(judged_scopes={"dodona": ["*"]})], [])
+        self.assertEqual(code, 1, output)
+        self.assertIn("native status did not judge criterion 2's written scopes", output)
+        self.assertFalse(self.ledger.exists())
+
+    def test_scoped_confirmation_refuses_a_judged_scope_the_intent_does_not_declare(self):
+        extra = {"dodona": ["project/protected-status.test.js*"], "dodona-trace": ["out/protected-status.test.js*"],
+                 "elsewhere": ["project/protected-status.test.js*"]}
+        code, output, calls = self.terminal([self.scoped(judged_scopes=extra)], [])
         self.assertEqual(code, 1, output)
         self.assertIn("native status did not judge criterion 2's written scopes", output)
         self.assertFalse(self.ledger.exists())

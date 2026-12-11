@@ -127,7 +127,7 @@ These checks need no model checker. They run on every pull request on macOS, Lin
 
 The platform checks exercise both native `run` commands against the project cases. A planted defect in each kernel repeated checks with current passing results. The judge rejected both plants, including the cases that name reuse and an executor that must receive nothing.
 
-`NativeConfirmationTests` exercises the terminal entry point with a resolved project check. The legacy path refused that request, so the owner could only see the model-only baseline. The first native confirmation compares against an empty ledger head. A changed baseline or request, an unresolved check and an unanchored policy cannot become recordings. For a scoped criterion (decision 0048) only the judged configuration's selectors must resolve; a configuration no scope names, a missing active selector, and judged scopes that are missing, malformed or differ from the intent's are refused.
+`NativeConfirmationTests` exercises the terminal entry point with a resolved project check. The legacy path refused that request, so the owner could only see the model-only baseline. The first native confirmation compares against an empty ledger head. A changed baseline or request, an unresolved check and an unanchored policy cannot become recordings. For a scoped criterion (decision 0048) only the judged configuration's selectors must resolve; a configuration no scope names, a missing active selector, and judged scopes that are missing, malformed or differ from the intent's are refused. The preview labels each other scope as declared, not credited in this report.
 
 ## Documents that follow the code
 
@@ -300,7 +300,7 @@ More checks run as their own tools in CI, because they need to build or install 
 
 | Tool | The gap behind it |
 |---|---|
-| `tools/check_examples.py` | Validates the provider guide examples, project intent files and offline lock fixtures. The worked amendment must fit both its standalone schema and the provider result. Missing reason and a claimed separation field are refused. The controls exercise deferred limits, criterion IDs and platform pin uniqueness |
+| `tools/check_examples.py` | Validates the provider guide examples, project intent files and offline lock fixtures. The worked amendment must fit both its standalone schema and the provider result. Missing reason and a claimed separation field are refused. The controls exercise deferred limits, criterion IDs and platform pin uniqueness, and an intent criterion's link `patterns` present exactly when the criterion has `scopes` (decision 0048) |
 | `tools/kit_adequacy.py` | A kit that no defective kernel fails proves nothing. Each planted defect must be rejected |
 | `tools/path_differential.py` | Two implementations of the path check written from one document could disagree unnoticed |
 | `tools/run_check_cases.py` | The rules a schema cannot express were prose. A checker that breaks each one in turn must be refused by the host, and nothing recorded as passed. It judges any host command from what the provider and the executor record: runs, run keys, hello's protocol, limits and echo, every request's capability, the start request, the reports passed back, compared type for type, and the closing shutdown. A host written to forge those records is beyond it |

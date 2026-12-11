@@ -1085,7 +1085,15 @@
           "condition",
           "limit_days"
         ]
-      }
+      },
+      "allOf": [
+        {
+          "$comment": "Decision 0048: a link carries patterns exactly when its criterion has scopes.",
+          "if": {"required": ["scopes"]},
+          "then": {"properties": {"links": {"items": {"required": ["patterns"]}}}},
+          "else": {"properties": {"links": {"items": {"not": {"required": ["patterns"]}}}}}
+        }
+      ]
     },
     "intent": {
       "type": "object",
