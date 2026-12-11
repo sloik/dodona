@@ -8106,6 +8106,301 @@ class StagedLockTests(unittest.TestCase):
                 self.assertFalse(self.lock.exists())
 
 
+class TraceConfirmationTests(unittest.TestCase):
+    """Decision 0048: the owner confirms from the published combined trace by rebuilding its exact
+    staged project from the protected commit and the published files, never from a summary."""
+
+    def setUp(self):
+        NativeConfirmationTests.setUp(self)
+        import tarfile
+
+        self.commit = "c" * 40
+        self.trace = self.root / "trace"
+        files = {"dodona.toml": b'[project]\nname = "dodona"\n# staged\n', "out/a/source.json": b"{}\n",
+                 "checks.ledger": b"ledger bytes"}
+        for path, data in files.items():
+            target = self.trace / "staged" / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        ident = lambda data: "sha256:" + hashlib.sha256(data).hexdigest()
+        self.inputs = {"commit": self.commit, "ledgers": {"checks.ledger": ident(files["checks.ledger"])},
+                       "files": {"dodona.toml": ident(files["dodona.toml"]),
+                                 "out/a/source.json": ident(files["out/a/source.json"])}}
+        self.write_inputs()
+        self.site = {"platform": {"os": "linux", "arch": "x86_64"}, "writer": "ci", "tools": [],
+                     "providers": {"p.one": {"command": ["/runner/python", "providers/one.py"], "code": ["providers/one.py"]},
+                                   "p.two": {"command": ["/runner/python", "providers/two.py", "--x"], "code": []}}}
+        traced = dict(self.request, root="/where/the/trace/ran", ledgers=["checks.ledger"], site=self.site)
+        (self.trace / "request.json").write_text(json.dumps(traced), encoding="utf-8")
+        (self.trace / "status.json").write_bytes((self.confirm.canonical.encode(self.view) + "\n").encode())
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as tar:
+            for name, data in (("dodona.toml", b'[project]\nname = "dodona"\n'), ("intents/1.md", b"one\n")):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        self.archive = archive.getvalue()
+        self.head, self.protected = self.commit, True
+        self.seen = []
+
+    def write_inputs(self):
+        (self.trace / "inputs.json").write_text(json.dumps(self.inputs), encoding="utf-8")
+
+    def run_trace(self, answers, responses):
+        def kernel(command, verb, request):
+            if verb == "status":
+                self.status_requests = getattr(self, "status_requests", []) + [request]
+                root = pathlib.Path(request["root"])
+                owner = root / "records/owner.ledger"
+                self.seen.append({"root": root, "toml": (root / "dodona.toml").read_bytes(),
+                                  "owner_bytes": owner.read_bytes() if owner.exists() else None,
+                                  "source": (root / "out/a/source.json").read_bytes(),
+                                  "intents": (root / "intents/1.md").is_file(),
+                                  "owner": (root / "records/owner.ledger").exists()})
+            return responses.pop(0)
+
+        argv = ["confirm.py", "--intent", "0001", "--trace", str(self.trace), *getattr(self, "check_only", []),
+                "--kernel", "kernel"]
+        selection = (self.authored, "protected policy", {"reference": {"commit": "4" * 40, "identity": self.policy_digest}})
+        output = io.StringIO()
+        tty = not getattr(self, "check_only", [])
+        with patch.object(self.confirm, "ROOT", self.root), patch.object(sys, "argv", argv), \
+                patch.object(sys.stdin, "isatty", return_value=tty), patch.object(output, "isatty", return_value=tty), \
+                patch.object(self.confirm.status, "policy_selection", return_value=selection), \
+                patch.object(self.confirm.status, "written_criteria", return_value=self.written), \
+                (contextlib.nullcontext() if getattr(self, "head_patch", False)
+                 else patch.object(self.confirm, "git_head", return_value=self.head)), \
+                patch.object(self.confirm, "on_protected_main", return_value=self.protected), \
+                patch.object(self.confirm, "git_archive", return_value=self.archive), \
+                patch.object(self.confirm.host, "kernel", side_effect=kernel) as judge, \
+                patch("builtins.input", side_effect=answers), contextlib.redirect_stdout(output):
+            code = self.confirm.main()
+        return code, output.getvalue(), judge.call_args_list
+
+    def test_trace_confirmation_judges_the_rebuilt_project_and_appends_here(self):
+        code, output, calls = self.run_trace(["0001"], [self.view, self.view, {"appended": self.baseline}])
+        self.assertEqual(code, 0, output)
+        self.assertEqual([call.args[1] for call in calls], ["status", "status", "ledger-append"])
+        first = self.seen[0]
+        self.assertNotEqual(first["root"], self.root)
+        self.assertEqual(first["toml"], b'[project]\nname = "dodona"\n# staged\n')
+        self.assertEqual(first["source"], b"{}\n")
+        self.assertTrue(first["intents"])
+        self.assertFalse(first["root"].exists(), "the rebuilt project is removed after review")
+        appended = calls[-1].args[2]
+        self.assertEqual(appended["ledger"], str(self.ledger))
+        self.assertIsNone(appended["if_previous"])
+        self.assertEqual(appended["body"]["target"], self.baseline)
+        self.assertIn(self.commit, output)
+
+    def assert_refused(self, reason, responses=()):
+        code, output, calls = self.run_trace([], list(responses))
+        self.assertEqual(code, 1, output)
+        self.assertIn(reason, output)
+        self.assertFalse(self.ledger.exists())
+        return calls
+
+    def test_trace_confirmation_refuses_a_file_that_differs_from_its_identity(self):
+        (self.trace / "staged/out/a/source.json").write_bytes(b'{"changed": true}\n')
+        self.assertEqual(self.assert_refused("out/a/source.json does not match the published identity"), [])
+
+    def test_trace_confirmation_refuses_a_changed_ledger(self):
+        (self.trace / "staged/checks.ledger").write_bytes(b"other ledger")
+        self.assert_refused("checks.ledger does not match the published identity")
+
+    def test_trace_confirmation_refuses_a_missing_file(self):
+        (self.trace / "staged/out/a/source.json").unlink()
+        self.assert_refused("out/a/source.json is missing from the trace")
+
+    def test_trace_confirmation_refuses_an_unlisted_file(self):
+        (self.trace / "staged/out/a/extra.json").write_bytes(b"{}")
+        self.assert_refused("out/a/extra.json is in the trace but not in inputs.json")
+
+    def test_trace_confirmation_reproduces_with_the_commits_ledger_and_previews_with_the_working_one(self):
+        self.ledger.write_bytes(b"working ledger")
+        entry = {"kind": "act", "body": {"ticket": "earlier"}}
+        snapshot = {"entries": [entry], "torn": False}
+        responses = [snapshot, self.view, self.view, snapshot, {"appended": self.baseline}]
+        code, output, calls = self.run_trace(["0001"], responses)
+        self.assertEqual(code, 0, output)
+        self.assertEqual([call.args[1] for call in calls],
+                         ["ledger-read", "status", "status", "ledger-read", "ledger-append"])
+        self.assertEqual([seen["owner_bytes"] for seen in self.seen], [None, b"working ledger"])
+        self.assertEqual(calls[-1].args[2]["if_previous"], self.confirm.canonical.identity(entry))
+
+    def test_trace_confirmation_refuses_a_configuration_that_does_not_extend_the_commits(self):
+        data = b'[project]\nname = "elsewhere"\n'
+        (self.trace / "staged/dodona.toml").write_bytes(data)
+        self.inputs["files"]["dodona.toml"] = "sha256:" + hashlib.sha256(data).hexdigest()
+        self.write_inputs()
+        self.assert_refused("the staged dodona.toml must extend the commit's own configuration")
+
+    def test_trace_check_only_reproduces_and_previews_without_a_terminal_or_a_write(self):
+        argv_extra = ["--check-only"]
+        self.check_only = argv_extra
+        code, output, calls = self.run_trace([], [self.view, self.view])
+        self.assertEqual(code, 0, output)
+        self.assertIn("check only", output)
+        self.assertEqual([call.args[1] for call in calls], ["status", "status"])
+        self.assertFalse(self.ledger.exists())
+
+    def rewrite_site(self, providers):
+        traced = json.loads((self.trace / "request.json").read_text(encoding="utf-8"))
+        traced["site"] = dict(traced["site"], providers=providers)
+        (self.trace / "request.json").write_text(json.dumps(traced), encoding="utf-8")
+
+    def test_trace_status_runs_the_providers_under_this_machines_interpreter(self):
+        self.check_only = ["--check-only"]
+        code, output, calls = self.run_trace([], [self.view, self.view])
+        self.assertEqual(code, 0, output)
+        for request in self.status_requests:
+            providers = request["site"]["providers"]
+            self.assertEqual(providers["p.one"]["command"], [sys.executable, "providers/one.py"])
+            self.assertEqual(providers["p.two"]["command"], [sys.executable, "providers/two.py", "--x"])
+            self.assertEqual(providers["p.one"]["code"], ["providers/one.py"])
+            self.assertEqual({k: v for k, v in request["site"].items() if k != "providers"},
+                             {k: v for k, v in self.site.items() if k != "providers"})
+        self.assertIn("/runner/python", output)
+        self.assertIn(json.dumps(sys.executable)[1:-1], output)
+
+    def test_trace_refuses_providers_that_ran_under_different_interpreters(self):
+        self.rewrite_site({"p.one": {"command": ["/runner/python", "a.py"], "code": []},
+                           "p.two": {"command": ["/usr/bin/node", "b.js"], "code": []}})
+        self.assert_refused("do not share one interpreter")
+
+    def test_trace_names_the_interpreter_before_status_starts_any_provider(self):
+        self.check_only = ["--check-only"]
+        code, output, calls = self.run_trace([], [self.view, self.view])
+        self.assertEqual(code, 0, output)
+        announcement = output.index("status will start the trace's providers under")
+        self.assertLess(announcement, output.index('"owner_ledger"'))
+        self.assertIn("/runner/python", output[announcement:].splitlines()[0])
+
+    def test_trace_refuses_a_request_whose_ledgers_are_not_text(self):
+        traced = json.loads((self.trace / "request.json").read_text(encoding="utf-8"))
+        (self.trace / "request.json").write_text(json.dumps(dict(traced, ledgers=[1, "checks.ledger"])), encoding="utf-8")
+        self.assert_refused("must read exactly the ledgers inputs.json identifies")
+
+    def test_trace_refuses_a_provider_without_a_command(self):
+        for command in ([], None, [7], "python a.py", ["/runner/python", 7]):
+            with self.subTest(command=command):
+                self.rewrite_site({"p.one": {"command": command, "code": []}})
+                self.assert_refused("must each start with an interpreter")
+
+    def publish(self, path, data, section="files"):
+        target = self.trace / "staged" / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        self.inputs[section][path] = "sha256:" + hashlib.sha256(data).hexdigest()
+        self.write_inputs()
+
+    def test_trace_confirmation_refuses_a_trace_supplied_owner_ledger(self):
+        self.publish("records/owner.ledger", b"forged confirmations", "ledgers")
+        self.assert_refused("the trace may not supply the owner ledger")
+
+    def test_trace_confirmation_refuses_a_path_listed_as_ledger_and_file(self):
+        self.inputs["files"]["checks.ledger"] = self.inputs["ledgers"]["checks.ledger"]
+        self.write_inputs()
+        self.assert_refused("lists checks.ledger both as a ledger and as a file")
+
+    def test_trace_confirmation_refuses_a_request_for_another_project_or_owner_ledger(self):
+        for field, value in (("project", "trace-claim-coverage.toml"), ("owner_ledger", "checks.ledger")):
+            with self.subTest(field=field):
+                traced = json.loads((self.trace / "request.json").read_text(encoding="utf-8"))
+                (self.trace / "request.json").write_text(json.dumps(dict(traced, **{field: value})), encoding="utf-8")
+                self.assert_refused("must judge dodona.toml with records/owner.ledger")
+                (self.trace / "request.json").write_text(json.dumps(traced), encoding="utf-8")
+
+    def test_trace_confirmation_refuses_a_request_reading_other_ledgers(self):
+        traced = json.loads((self.trace / "request.json").read_text(encoding="utf-8"))
+        (self.trace / "request.json").write_text(json.dumps(dict(traced, ledgers=["checks.ledger", "other.ledger"])),
+                                                 encoding="utf-8")
+        self.assert_refused("must read exactly the ledgers inputs.json identifies")
+
+    def test_trace_confirmation_refuses_paths_that_are_not_plain(self):
+        for path in ("/abs/file", "C:/file", "a\\b", "a//b", "./a", "a/../b"):
+            with self.subTest(path=path):
+                self.setUp()
+                self.inputs["files"][path] = self.inputs["files"]["dodona.toml"]
+                self.write_inputs()
+                self.assert_refused("is not a plain relative path")
+
+    def test_trace_confirmation_refuses_a_symlinked_staged_file(self):
+        source = self.trace / "staged/out/a/source.json"
+        real = self.root / "elsewhere.json"
+        real.write_bytes(source.read_bytes())
+        source.unlink()
+        source.symlink_to(real)
+        self.assert_refused("out/a/source.json is missing from the trace")
+
+    def test_trace_confirmation_refuses_an_owner_ledger_changed_during_review(self):
+        def edit(prompt):
+            self.ledger.write_bytes(b"concurrent")
+            return "0001"
+
+        snapshot = {"entries": [{"kind": "act", "body": {"ticket": "other"}}], "torn": False}
+        code, output, calls = self.run_trace(edit, [self.view, self.view, snapshot])
+        self.assertEqual(code, 1, output)
+        self.assertIn("the owner ledger changed during review", output)
+
+    def test_trace_confirmation_refuses_a_checkout_moved_during_review(self):
+        heads = iter([self.commit, "e" * 40])
+        with patch.object(self.confirm, "git_head", side_effect=lambda: next(heads)):
+            self.head_patch = True
+            code, output, calls = self.run_trace(["0001"], [self.view, self.view])
+        self.assertEqual(code, 1, output)
+        self.assertIn("this checkout moved off the traced commit during review", output)
+        self.assertFalse(self.ledger.exists())
+
+    def test_trace_refuses_other_modes_beside_it(self):
+        for extra in (["--native-request", "r.json"], ["--as-of", "1"], ["--policy-ref", "main"],
+                      ["--delivered-at", "1"], ["--observation", "o.json"]):
+            with self.subTest(extra=extra):
+                argv = ["confirm.py", "--intent", "0001", "--trace", str(self.trace), *extra, "--kernel", "kernel"]
+                error = io.StringIO()
+                with patch.object(sys, "argv", argv), contextlib.redirect_stderr(error):
+                    with self.assertRaises(SystemExit) as stopped:
+                        self.confirm.main()
+                self.assertEqual(stopped.exception.code, 2)
+                self.assertIn("--trace confirms from the published trace alone", error.getvalue())
+
+    def test_trace_confirmation_refuses_a_file_that_replaces_the_commits_own(self):
+        data = b"altered intent\n"
+        (self.trace / "staged/intents").mkdir()
+        (self.trace / "staged/intents/1.md").write_bytes(data)
+        self.inputs["files"]["intents/1.md"] = "sha256:" + hashlib.sha256(data).hexdigest()
+        self.write_inputs()
+        self.assert_refused("intents/1.md would replace a file of the protected commit")
+
+    def test_trace_confirmation_refuses_a_path_outside_the_project(self):
+        self.inputs["files"]["../escape"] = self.inputs["files"]["dodona.toml"]
+        self.write_inputs()
+        self.assert_refused("is not a plain relative path")
+
+    def test_trace_confirmation_refuses_a_trace_of_another_commit(self):
+        self.head = "d" * 40
+        self.assert_refused("the trace is of " + self.commit + ", but this checkout is at " + "d" * 40)
+
+    def test_trace_confirmation_refuses_a_commit_off_protected_main(self):
+        self.protected = False
+        self.assert_refused("is not on the protected main branch")
+
+    def test_trace_confirmation_refuses_status_other_than_the_published_one(self):
+        changed = copy.deepcopy(self.view)
+        changed["report"]["intents"]["0001"]["status"] = "confirmed"
+        self.assert_refused("native status of the rebuilt project differs from the published status.json", [changed])
+
+    def test_trace_confirmation_refuses_a_trace_changed_during_review(self):
+        def edit(prompt):
+            (self.trace / "status.json").write_bytes(b"{}\n")
+            return "0001"
+
+        code, output, calls = self.run_trace(edit, [self.view, self.view])
+        self.assertEqual(code, 1, output)
+        self.assertIn("the published trace changed during review", output)
+        self.assertFalse(self.ledger.exists())
+
+
 class NativeConfirmationTests(unittest.TestCase):
     def setUp(self):
         import confirm
@@ -8335,6 +8630,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckHostJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StatusJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeConfirmationTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
