@@ -3,10 +3,14 @@
     python .github/site/test_reconcile_trace.py
 """
 
+import hashlib
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+import unittest.mock
+import zipfile
 
 import reconcile_trace as reconcile
 
@@ -130,6 +134,231 @@ class ReconcileTrace(unittest.TestCase):
         del binding["model"]
         with self.assertRaisesRegex(reconcile.ReconciliationError, "models.yml"):
             reconcile.check_producers_record(binding, SHA)
+
+
+REPO = reconcile.REPOSITORY
+
+
+def reconciler_run(run_id=900, **overrides):
+    record = {"id": run_id, "path": reconcile.RECONCILER_WORKFLOW, "event": "schedule",
+              "head_branch": "main", "head_sha": OTHER_SHA, "status": "completed", "conclusion": "success",
+              "repository": {"full_name": REPO}, "head_repository": {"full_name": REPO}}
+    record.update(overrides)
+    return record
+
+
+def published(artifact_id=7, run_id=900, sha=SHA, expired=False, digest="sha256:" + "0" * 64):
+    return {"id": artifact_id, "name": reconcile.trace_artifact_name(sha), "expired": expired,
+            "digest": digest, "workflow_run": {"id": run_id}}
+
+
+def zipped(members):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in members:
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+def digest_of(data):
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+class ChoosePublishedTrace(unittest.TestCase):
+    def choose(self, artifacts, runs):
+        return reconcile.choose_published_trace(artifacts, {run["id"]: run for run in runs}, SHA)
+
+    def test_chooses_the_trace_a_protected_reconciler_run_published(self):
+        chosen = self.choose([published()], [reconciler_run()])
+        self.assertEqual((chosen["artifact_id"], chosen["run_id"], chosen["run_head_sha"]), (7, 900, OTHER_SHA))
+
+    def test_accepts_a_dispatched_reconciler_run(self):
+        self.assertEqual(self.choose([published()], [reconciler_run(event="workflow_dispatch")])["run_id"], 900)
+
+    def test_refuses_when_no_trace_is_published(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "no trace is published for"):
+            self.choose([published(sha=OTHER_SHA)], [reconciler_run()])
+
+    def test_refuses_an_expired_trace(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "has expired"):
+            self.choose([published(expired=True)], [reconciler_run()])
+
+    def test_refuses_a_trace_from_a_run_that_is_not_the_protected_reconciler(self):
+        cases = {
+            "another workflow": {"path": ".github/workflows/checks.yml"},
+            "a push": {"event": "push"},
+            "a pull request": {"event": "pull_request"},
+            "another branch": {"head_branch": "feature"},
+            "another repository": {"repository": {"full_name": "someone/fork"}},
+            "a fork's head": {"head_repository": {"full_name": "someone/fork"}},
+            "an unfinished run": {"status": "in_progress"},
+            "a failed run": {"conclusion": "failure"},
+        }
+        for case, overrides in cases.items():
+            with self.subTest(case=case):
+                with self.assertRaisesRegex(reconcile.ReconciliationError, "not published by the protected reconciler"):
+                    self.choose([published()], [reconciler_run(**overrides)])
+
+    def test_refuses_a_trace_whose_run_cannot_be_found(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "not published by the protected reconciler"):
+            self.choose([published(run_id=901)], [reconciler_run()])
+
+    def test_refuses_a_same_named_artifact_beside_the_real_one(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "not published by the protected reconciler"):
+            self.choose([published(), published(artifact_id=8, run_id=901)],
+                        [reconciler_run(), reconciler_run(901, event="push")])
+
+    def test_refuses_two_reconciler_traces_for_one_revision(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "published more than once"):
+            self.choose([published(), published(artifact_id=8, run_id=901)],
+                        [reconciler_run(), reconciler_run(901)])
+
+    def test_refuses_an_artifact_without_an_integer_id(self):
+        for artifact_id in (None, "7", True):
+            with self.subTest(artifact_id=artifact_id):
+                with self.assertRaisesRegex(reconcile.ReconciliationError, "has no artifact id"):
+                    self.choose([published(artifact_id=artifact_id)], [reconciler_run()])
+
+    def test_refuses_an_artifact_without_a_sha256_digest(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "no sha256 digest"):
+            self.choose([published(digest=None)], [reconciler_run()])
+
+
+class UnpackTrace(unittest.TestCase):
+    def setUp(self):
+        self.out = Path(tempfile.mkdtemp()) / "trace"
+        self.inputs = json.dumps({"commit": SHA, "ledgers": {}, "files": {}}).encode()
+
+    def unpack(self, data, digest=None):
+        return reconcile.unpack_trace(data, digest or digest_of(data), self.out, SHA)
+
+    def test_unpacks_a_trace_whose_digest_and_commit_match(self):
+        data = zipped([("inputs.json", self.inputs), ("staged/out/a.json", b"{}")])
+        self.unpack(data)
+        self.assertEqual((self.out / "staged/out/a.json").read_bytes(), b"{}")
+        self.assertEqual(json.loads((self.out / "inputs.json").read_text())["commit"], SHA)
+
+    def test_refuses_bytes_that_differ_from_the_published_digest(self):
+        data = zipped([("inputs.json", self.inputs)])
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "differ from the published digest"):
+            self.unpack(data, digest_of(data + b"x"))
+        self.assertFalse(self.out.exists())
+
+    def test_refuses_a_trace_of_another_commit(self):
+        other = json.dumps({"commit": OTHER_SHA}).encode()
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "is the trace of " + OTHER_SHA):
+            self.unpack(zipped([("inputs.json", other)]))
+
+    def test_refuses_a_trace_without_inputs(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "has no readable inputs.json"):
+            self.unpack(zipped([("status.json", b"{}")]))
+
+    def test_refuses_members_that_are_not_plain_relative_paths(self):
+        for name in ("/abs", "../up", "a/../b", "a\\b", "C:/x", "a//b", "./a"):
+            with self.subTest(name=name):
+                self.setUp()
+                with self.assertRaisesRegex(reconcile.ReconciliationError, "not a plain relative path"):
+                    self.unpack(zipped([("inputs.json", self.inputs), (name, b"x")]))
+                self.assertFalse(self.out.exists())
+
+    def test_refuses_a_member_listed_twice(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "more than once"):
+            self.unpack(zipped([("inputs.json", self.inputs), ("inputs.json", self.inputs)]))
+
+    def test_refuses_a_symbolic_link_member(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("inputs.json", self.inputs)
+            link = zipfile.ZipInfo("staged/link")
+            link.external_attr = (0o120777 << 16)
+            archive.writestr(link, "/etc/passwd")
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "not a regular file"):
+            self.unpack(buffer.getvalue())
+
+    def test_refuses_a_member_under_another_member(self):
+        for names in (("a", "a/b"), ("a/b", "a")):
+            with self.subTest(names=names):
+                self.setUp()
+                with self.assertRaisesRegex(reconcile.ReconciliationError, "^trace member .* sits under the file"):
+                    self.unpack(zipped([("inputs.json", self.inputs), (names[0], b"x"), (names[1], b"y")]))
+                self.assertFalse(self.out.exists())
+
+    def test_refuses_members_that_differ_only_in_case(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "more than once"):
+            self.unpack(zipped([("inputs.json", self.inputs), ("Out/a", b"x"), ("out/a", b"y")]))
+        self.assertFalse(self.out.exists())
+
+    def test_refuses_bytes_that_are_not_an_archive(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "not a readable archive"):
+            self.unpack(b"not a zip")
+        self.assertFalse(self.out.exists())
+
+    def test_refuses_a_member_whose_bytes_are_corrupt(self):
+        data = bytearray(zipped([("inputs.json", self.inputs)]))
+        data[data.index(b'"commit"')] ^= 0x01
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "not a readable archive"):
+            self.unpack(bytes(data))
+        self.assertFalse(self.out.exists())
+
+    def test_refuses_a_trace_with_too_many_members(self):
+        with unittest.mock.patch.object(reconcile, "MAX_TRACE_MEMBERS", 1):
+            with self.assertRaisesRegex(reconcile.ReconciliationError, "more members than a trace may have"):
+                self.unpack(zipped([("inputs.json", self.inputs), ("b", b"y")]))
+
+    def test_refuses_a_trace_that_unpacks_too_large(self):
+        with unittest.mock.patch.object(reconcile, "MAX_TRACE_BYTES", len(zipped([("inputs.json", self.inputs)])) + 8):
+            with self.assertRaisesRegex(reconcile.ReconciliationError, "larger than a trace may be"):
+                self.unpack(zipped([("inputs.json", self.inputs), ("b", b"y" * 4096)]))
+
+    def test_refuses_a_directory_that_is_not_new_and_empty(self):
+        self.out.mkdir(parents=True)
+        (self.out / "left-over").write_text("x")
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "must be a new or empty directory"):
+            self.unpack(zipped([("inputs.json", self.inputs)]))
+
+
+class FetchCommand(unittest.TestCase):
+    def setUp(self):
+        self.out = Path(tempfile.mkdtemp()) / "trace"
+        self.data = zipped([("inputs.json", json.dumps({"commit": SHA}).encode())])
+        self.artifacts = [published(digest=digest_of(self.data))]
+        self.runs = {900: reconciler_run()}
+        self.ancestors = {(SHA, OTHER_SHA): True, (SHA, "origin/main"): True}
+
+    def fetch(self):
+        return reconcile.fetch_trace(
+            SHA, self.out,
+            list_artifacts=lambda name: self.artifacts,
+            get_run=lambda run_id: self.runs.get(run_id),
+            download=lambda artifact_id: self.data,
+            is_ancestor=lambda commit, of: self.ancestors.get((commit, of), False))
+
+    def test_fetches_and_unpacks_the_protected_trace(self):
+        chosen = self.fetch()
+        self.assertEqual(chosen["run_id"], 900)
+        self.assertTrue((self.out / "inputs.json").exists())
+
+    def test_refuses_a_commit_the_reconciler_run_did_not_contain(self):
+        self.ancestors[(SHA, OTHER_SHA)] = False
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "was not part of the reconciler run"):
+            self.fetch()
+        self.assertFalse(self.out.exists())
+
+    def test_refuses_a_commit_that_is_not_on_protected_main(self):
+        self.ancestors[(SHA, "origin/main")] = False
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "is not on origin/main"):
+            self.fetch()
+
+    def test_a_failed_github_call_is_a_refusal(self):
+        with unittest.mock.patch.object(reconcile.subprocess, "check_output",
+                                        side_effect=reconcile.subprocess.CalledProcessError(1, "gh")):
+            with self.assertRaisesRegex(reconcile.ReconciliationError, "GitHub could not be asked"):
+                reconcile.github_api("actions/runs/1")
+
+    def test_refuses_a_malformed_commit(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "full commit SHA"):
+            reconcile.fetch_trace("abc", self.out, list_artifacts=None, get_run=None, download=None,
+                                  is_ancestor=None)
 
 
 if __name__ == "__main__":
