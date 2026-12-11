@@ -237,7 +237,9 @@ Assumptions 1, 2 and 5 are not left as pure trust. The conformance kit perturbs 
 
 ## 7. Agent interface
 
-A sketch, to be replaced by schemas. Every command takes and returns structured data, never prompts, and can be run repeatedly with the same result. A command never waits for a long check; it returns and can be asked again.
+A sketch, to be replaced by schemas. Every command takes and returns structured data, never prompts, and can be run repeatedly with the same result. A command never waits for a long check; it returns and can be asked again. The native `run` the kit judges waits for its executor, up to 24 hours ([conformance kit](conformance/README.md#how-a-projects-run-is-judged)). Which of the two governs is not yet decided.
+
+Of the commands below, both kernels have `run` and `status`; the others are not built. Both kernels also answer commands this sketch does not list, through which the kit judges them: `scenario`, `canonical`, `key`, `path`, `path-set`, `states`, `ledger-append`, `ledger-read`, `check` and `session` ([conformance kit](conformance/README.md)).
 
 | Command | Does | Returns |
 |---|---|---|

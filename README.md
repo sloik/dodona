@@ -26,9 +26,9 @@ dodona is bootstrapped in six stages ([decision 0011](decisions/0011-self-hostin
 
 | Stage | What it means | Where it is |
 |---|---|---|
-| **0. Design and models** | The rules are written down and checked by a model checker before any kernel exists | **Done**, with a caveat: every model ran to its end on the shared queue, but some properties still restate their rule ([claims](spec/CLAIMS.md)) |
-| **1. Conformance kit** | Scenarios, vectors and planted defects that judge any kernel, written apart from the kernels | **Done**, and growing with every round of review ([conformance/](conformance/README.md)) |
-| **2. Seed kernel** | A first kernel that passes the kit | **Done** ([kernel/](kernel/README.md)) |
+| **0. Design and models** | The rules are written down and checked by a model checker before any kernel exists | **Done**, with caveats: every model ran to its end on the shared queue, but some properties still restate their rule. Eight claims have no model and are only sampled by the kit, and the planted defects of C37 have no recorded run ([claims](spec/CLAIMS.md)) |
+| **1. Conformance kit** | Scenarios, vectors and planted defects that judge any kernel, written apart from the kernels | **Done**, and growing with every round of review ([conformance/](conformance/README.md)). Not built: a kit that judges a provider rather than a host ([protocol](protocol/README.md)) |
+| **2. Seed kernel** | A first kernel that passes the kit | **Partly done.** The seed exists and passes the kit ([kernel/](kernel/README.md)). Not built: the conformance obligation that ties it to the specification, which [the architecture](ARCHITECTURE.md#8-building-dodona-with-dodona) asks of this stage; no provider offers `conformance.check` ([decision 0012](decisions/0012-spec-to-code-conformance-is-an-explicit-seam.md)) |
 | **3. The seed checks dodona** | dodona's own obligations are run, recorded in a ledger and reported on by a kernel | **In progress.** It runs on every change to `main`: a kernel runs the project's checks and a kernel reports the status. Stage-0 helpers in Python still stand around them, for the site's executor, the staged lock and the owner's confirmation. No intent is confirmed yet, so nothing is delivered |
 | **4. The seed builds its successor** | A kernel built and checked by dodona, which rebuilds itself | Not started |
 | **5. A second, independent kernel** | Written apart from the first, so a defect must be in both to go unnoticed | **In progress.** It exists, passes the same kit and is compared with the first on every change ([kernel2/](kernel2/README.md)); one exposure between the authors is recorded below |
@@ -37,7 +37,7 @@ dodona is bootstrapped in six stages ([decision 0011](decisions/0011-self-hostin
 
 | Step | Status |
 |---|---|
-| The owner confirms an intent's criteria and gates, recorded in a ledger in the repository | The way to confirm is done ([records/](records/README.md)). No intent has been confirmed yet, so every intent is still `draft` |
+| The owner confirms an intent's criteria and gates, recorded in a ledger in the repository | The way to confirm is done ([records/](records/README.md)). No intent has been confirmed yet, so every intent is still `draft`. In progress: making the protected combined report usable for the owner's confirmation ([issue 178](https://github.com/sloik/dodona/issues/178), [decision 0048](decisions/0048-confirmations-bind-to-the-project-that-resolves-checks.md)). Criterion 1 of intent 0001 has a hard gate and no check a kernel reads; dropping it is proposed ([issue 202](https://github.com/sloik/dodona/issues/202)), and until it is settled intent 0001 cannot be delivered |
 | Checks that already have a current result are reused between CI runs, with the counts shown | Done ([issue 22](https://github.com/sloik/dodona/issues/22)) |
 | The formal models repaired so each property can fail, with planted defects both ways | Done ([issue 27](https://github.com/sloik/dodona/issues/27)) |
 | A kernel hosts providers itself: a provider session and one check to a verdict | Done ([decision 0033](decisions/0033-a-kernel-hosts-providers.md), first step; [PR 36](https://github.com/sloik/dodona/pull/36)) |
@@ -186,8 +186,8 @@ flowchart LR
     S0["<b>0</b> design<br/>and models"] --> S1["<b>1</b> conformance kit"] --> S2["<b>2</b> seed kernel"] --> S3["<b>3</b> seed checks<br/>dodona"] --> S4["<b>4</b> seed builds<br/>its successor"] --> S5["<b>5</b> second,<br/>independent kernel"]
     classDef done fill:#d9f2e3,stroke:#2e8555,color:#123
     classDef now fill:#fff3cd,stroke:#b8860b,color:#332
-    class S0,S1,S2 done
-    class S3,S5 now
+    class S0,S1 done
+    class S2,S3,S5 now
 ```
 
 Where each stage stands is in the [roadmap](#roadmap-where-we-are) above. The project is between stages. A first seed in Rust and a second in JavaScript pass the same kit. The second was written without sight of the first, from the documents alone. Run on dodona's own repository, the seed reports honestly that nothing is delivered yet. A kernel checking itself adds no trust in itself; that is what the second kernel is for, and the two are compared on every change.

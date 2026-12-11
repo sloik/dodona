@@ -46,7 +46,7 @@ The **kernel** is small and has no knowledge of any language or tool. One deviat
 |---|---|
 | Graph | Nodes and typed edges, as defined in [the data model](MODEL.md) |
 | Identity | How anything is hashed and how paths are validated, identically on every platform |
-| Resolver | Turns configuration into a lock: exact providers and tools, with digests per platform |
+| Resolver | Turns configuration into a lock: exact providers and tools, with digests per platform. Not built in a kernel; a stage-0 helper, `tools/resolve_staged_lock.py`, drafts a lock from staged releases |
 | Planner | Decides which obligations are stale and in what order to run them |
 | Ledger | Durable, single-writer, append-only record of every check that ran |
 | Policy | What is required to pass, compared against what actually passed |
@@ -62,15 +62,15 @@ A provider implements one or more *capabilities*. Capabilities are the unit of m
 | Kind | Capability | Supplies |
 |---|---|---|
 | Intent | `intent.index` | Intents with owner, criteria, gates and children; amendments |
-| Decision | `decision.index` | Decision nodes: status, what each governs (by name), what it supersedes |
+| Decision | `decision.index` | Decision nodes: status, what each governs (by name), what it supersedes. Not built: no provider offers it, and the repository checks read dodona's own decisions |
 | Language | `definition.index` | Definitions: stable name, content identity, dependencies, and the files that materialise them |
-| Language | `artifact.build` | Build outputs as graph nodes, and whether the output is deterministic |
+| Language | `artifact.build` | Build outputs as graph nodes, and whether the output is deterministic. Not built |
 | Verifier, language, conformance | `obligation.enumerate` | The obligations a binding gives rise to, each with a stable name. Required of any provider that checks, builds or tests conformance |
 | Verifier | `obligation.check` | A verdict and evidence for one obligation |
-| Conformance | `conformance.check` | Evidence that an implementation matches a specification, with method and trusted base |
+| Conformance | `conformance.check` | Evidence that an implementation matches a specification, with method and trusted base. Not built |
 | Executor | `run.submit` | A place for a tool to run: submit, poll, cancel; reports what actually ran and where |
-| Toolchain | `tool.resolve` | An exact tool tree for a platform, with its digest and what it requires |
-| Store | `store.blob` | Storage for attachments and build outputs |
+| Toolchain | `tool.resolve` | An exact tool tree for a platform, with its digest and what it requires. Not built |
+| Store | `store.blob` | Storage for attachments and build outputs. Not built |
 
 Seams that are easy to blur, and are kept apart on purpose:
 
