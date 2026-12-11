@@ -61,7 +61,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RANKS = ["documented", "sampled", "bounded", "exhaustive"]
 # A provider states how strong its check is by rank; the status report speaks in levels of the assurance scale.
 LEVEL_OF_RANK = {"documented": "asserted", "sampled": "sampled", "bounded": "bounded", "exhaustive": "proven"}
-PLATFORM = {"os": "linux", "arch": "aarch64", "libc": "gnu"}
+# The platform the site's executor runs checks on, as the site's own file states it (AGENTS.md rule 9): what this
+# host asks for and what it writes into evidence. The executor's report must name the same platform.
+PLATFORM = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8"))["platform"]
 # Characters that can start or join a path, or make a program read one: a separator, the parent
 # directory, a home directory, an argument file, a variable.
 PATHLIKE = re.compile(r"[/\\~@$%]|\.\.|[^\x20-\x7e]")  # look-alikes of / and .. are outside printable ASCII
@@ -852,6 +854,11 @@ def preimage(obligation: dict, inputs: list[dict], tools: list[dict], manifest: 
             "provider": {"name": manifest["name"], "version": f"{manifest['version']}+{provider_code()}+{runner_code()}", "protocol": manifest["protocol"]}}
 
 
+def platform_name() -> str:
+    """The platform as evidence names it: the operating system and the architecture."""
+    return f"{PLATFORM['os']}/{PLATFORM['arch']}"
+
+
 def runner_code() -> str:
     """A digest of the code that sends runs and judges what a provider says: a change to its rules makes earlier
     results stop counting, as a change to the provider does."""
@@ -1104,7 +1111,7 @@ def conclude(args) -> int:
             counts[verdict] += 1
             if verdict in ("passed", "failed"):
                 key = kernel(args.kernel, "key", made_with)["core_key"]
-                body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": "linux/aarch64", "verdict": verdict,
+                body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": platform_name(), "verdict": verdict,
                         "writer": args.writer, "level": LEVEL_OF_RANK.get(final["strength"]["rank"], "asserted"), "strength": final["strength"], "summary": final.get("summary", {}),
                         "executor": runs["executor"], "unpinned_tools": unpinned,
                         # What the job found, outside the key: a tool pinned by a floor keeps its results across builds.

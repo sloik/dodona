@@ -5504,6 +5504,28 @@ def gap_harness_refuses_a_short_key_and_an_unstarted_checker() -> None:
             problems.append("tools/harness.py: a checker that could not start was read as a verdict in strict mode")
 
 
+STAGE0_PLATFORM_FILES = ("tools/host.py", "tools/status.py")
+ARCH_NAMES = re.compile(r"aarch64|x86_64|arm64|amd64")
+
+
+def gap_stage0_platform_comes_from_the_site() -> None:
+    """The stage-0 host wrote the platform of this repository's own runner into evidence as a constant, in a
+    tool outside `.github/`, where ARCHITECTURE.md says it is the platform the executor ran on (rule 9)."""
+    import host
+    if not ARCH_NAMES.search('body = {"platform": "linux/aarch64"}') or ARCH_NAMES.search('body = {"platform": platform_name()}'):
+        problems.append("stage-0 platform control: the architecture names are not told from code that names none")
+    for rel in STAGE0_PLATFORM_FILES:
+        for number, line in enumerate((ROOT / rel).read_text(encoding="utf-8").splitlines(), 1):
+            if ARCH_NAMES.search(line):
+                problems.append(f"{rel}:{number}: names a platform; take it from the site's executor file")
+    site = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8")).get("platform")
+    if not isinstance(site, dict) or host.PLATFORM != site:
+        problems.append("tools/host.py: PLATFORM is not the platform in .github/site/executor.json")
+    name = getattr(host, "platform_name", None)
+    if name is None or not isinstance(site, dict) or name() != f"{site.get('os')}/{site.get('arch')}":
+        problems.append("tools/host.py: the evidence's platform is not made from the site's platform")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5586,7 +5608,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_tracked_files_are_all_seen,
               gap_reference_tools_miss_nothing_they_are_given,
-              gap_harness_refuses_a_short_key_and_an_unstarted_checker]
+              gap_harness_refuses_a_short_key_and_an_unstarted_checker,
+              gap_stage0_platform_comes_from_the_site]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
