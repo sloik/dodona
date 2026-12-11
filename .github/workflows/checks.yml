@@ -74,7 +74,7 @@ jobs:
         if: matrix.os == 'ubuntu-26.04'
         run: |
           python3 -m venv .venv-examples
-          .venv-examples/bin/python -m pip install --quiet jsonschema==4.26.0
+          .venv-examples/bin/python -m pip install --quiet --require-hashes -r .github/schema-validator.txt
           .venv-examples/bin/python tools/check_examples.py
           .venv-examples/bin/python tools/policy_input.py --self-test
           .venv-examples/bin/python .github/site/test_intent_trace_status.py
@@ -513,7 +513,7 @@ jobs:
         run: |
           V="$RUNNER_TEMP/venv-mutation"
           python3 -m venv "$V"
-          "$V/bin/python" -m pip install --quiet jsonschema==4.26.0
+          "$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt
           "$V/bin/python" .github/site/mutation_status.py --artifacts "$RUNNER_TEMP/mutation-inputs" --kernel kernel/target/release/dodona-kernel --output out/mutation-status
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -574,7 +574,7 @@ jobs:
         run: |
           V="$RUNNER_TEMP/venv-vectors"
           python3 -m venv "$V"
-          "$V/bin/python" -m pip install --quiet jsonschema==4.26.0
+          "$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt
           "$V/bin/python" .github/site/vector_status.py --artifacts "$RUNNER_TEMP/vector-inputs" --kernel kernel/target/release/dodona-kernel --output out/vector-status
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -605,7 +605,7 @@ jobs:
         run: |
           V="$RUNNER_TEMP/venv-provider-guide"
           python3 -m venv "$V"
-          "$V/bin/python" -m pip install --quiet jsonschema==4.26.0
+          "$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt
           "$V/bin/python" .github/site/guide_status.py --kernel kernel/target/release/dodona-kernel --output out/provider-guide-status
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

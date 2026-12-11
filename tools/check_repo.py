@@ -899,7 +899,7 @@ def platform_vector_problems(jobs: dict) -> list[str]:
         ".github/site/vector_status.py": (
             'V="$RUNNER_TEMP/venv-vectors"',
             'python3 -m venv "$V"',
-            '"$V/bin/python" -m pip install --quiet jsonschema==4.26.0',
+            '"$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt',
             '"$V/bin/python" .github/site/vector_status.py --artifacts "$RUNNER_TEMP/vector-inputs" '
             '--kernel kernel/target/release/dodona-kernel --output out/vector-status',
         ),
@@ -934,7 +934,7 @@ def provider_guide_workflow_problems(jobs: dict) -> list[str]:
         "count the two guide criteria": (
             'V="$RUNNER_TEMP/venv-provider-guide"',
             'python3 -m venv "$V"',
-            '"$V/bin/python" -m pip install --quiet jsonschema==4.26.0',
+            '"$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt',
             '"$V/bin/python" .github/site/guide_status.py --kernel kernel/target/release/dodona-kernel '
             '--output out/provider-guide-status',
         ),
@@ -5140,6 +5140,49 @@ def gap_other_judges_compare_by_type() -> None:
         problems.append("kernel differential: an answer that names a key twice was read as an answer")
 
 
+def unlocked_installs(text: str) -> list[str]:
+    """The lines of a workflow that install a package without requiring the hash of every file installed."""
+    return [line.strip() for line in text.splitlines()
+            if re.search(r"\bpip3?\s+install\b", line) and not line.lstrip().startswith("#")
+            and "--require-hashes" not in line]
+
+
+def gap_workflow_installs_are_hash_locked() -> None:
+    """Seven jobs, the one that publishes the protected combined trace among them, installed the schema
+    validator by version alone: the version pin does not cover the four packages it depends on."""
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for line in unlocked_installs(path.read_text(encoding="utf-8")):
+            problems.append(f".github/workflows/{path.name}: installs without --require-hashes: {line}")
+    plants = {
+        "by version alone": ("          python -m pip install --quiet jsonschema==4.26.0\n", 1),
+        "pip3, no pin": ("          pip3 install requests\n", 1),
+        "hash-locked": ("          python -m pip install --quiet --require-hashes -r .github/schema-validator.txt\n", 0),
+        "a comment": ("          # pip install jsonschema\n", 0),
+        "not an install": ("          python -m pip --version\n", 0),
+    }
+    for label, (text, expected) in plants.items():
+        if len(unlocked_installs(text)) != expected:
+            problems.append(f"hash-locked install control: {label} was not judged as {expected} unlocked installs")
+    locked = ROOT / ".github" / "schema-validator.txt"
+    if not locked.is_file():
+        problems.append(".github/schema-validator.txt: the hash-locked list for the schema validator is missing")
+        return
+    block = ""
+    for line in locked.read_text(encoding="utf-8").splitlines():
+        if line.startswith("#") or not line.strip():
+            continue
+        if not line.startswith(" "):
+            if block and "--hash=sha256:" not in block:
+                problems.append(f".github/schema-validator.txt: {block.split()[0]} has no hash")
+            block = line
+            if not re.match(r"[A-Za-z0-9_.-]+==[0-9][A-Za-z0-9.]*( ;.*)? \\$", line):
+                problems.append(f".github/schema-validator.txt: not one exact version: {line}")
+        else:
+            block += line
+    if block and "--hash=sha256:" not in block:
+        problems.append(f".github/schema-validator.txt: {block.split()[0]} has no hash")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5215,7 +5258,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_status_statements_match_the_tree,
               gap_push_checks_are_not_cancelled,
               gap_model_judge_refuses_an_empty_run,
-              gap_other_judges_compare_by_type]
+              gap_other_judges_compare_by_type,
+              gap_workflow_installs_are_hash_locked]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
