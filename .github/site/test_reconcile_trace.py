@@ -26,8 +26,9 @@ def producer(workflow, sha=SHA, **overrides):
     return record
 
 
-def artifact(name, expired=False):
-    return {"name": name, "expired": expired}
+def artifact(name, expired=False, run="protected"):
+    """An artifact record as the workflow writes it: its name, whether it expired, and the run that made it."""
+    return {"name": name, "expired": expired, "run": reconciler_run() if run == "protected" else run}
 
 
 class ReconcileTrace(unittest.TestCase):
@@ -162,6 +163,39 @@ def zipped(members):
 
 def digest_of(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+class TraceNameProvenance(unittest.TestCase):
+    """#197: only the protected reconciler's artifact counts as this revision's trace."""
+
+    def test_a_protected_trace_counts_as_published_or_expired(self):
+        self.assertEqual(reconcile.trace_state([artifact(reconcile.trace_artifact_name(SHA))], SHA), "present")
+        self.assertEqual(reconcile.trace_state([artifact(reconcile.trace_artifact_name(SHA), expired=True)], SHA),
+                         "expired")
+
+    def test_a_same_named_artifact_from_another_run_is_refused_not_counted(self):
+        for case, run in {"a push": reconciler_run(event="push"), "another branch": reconciler_run(head_branch="x"),
+                          "another workflow": reconciler_run(path=".github/workflows/checks.yml"),
+                          "no run": None}.items():
+            with self.subTest(case=case):
+                with self.assertRaisesRegex(reconcile.ReconciliationError, "not published by the protected reconciler"):
+                    reconcile.trace_state([artifact(reconcile.trace_artifact_name(SHA), run=run)], SHA)
+
+    def test_bind_refuses_a_revision_whose_trace_name_is_taken_by_another_run(self):
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "not published by the protected reconciler"):
+            reconcile.bind_producers(model=producer("models.yml"), repository=producer("checks.yml"), sha=SHA,
+                                     artifacts=[artifact(reconcile.trace_artifact_name(SHA),
+                                                         run=reconciler_run(event="push"))])
+
+    def test_check_trace_refuses_a_taken_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            listing = Path(folder) / "artifacts.json"
+            listing.write_text(json.dumps([artifact(reconcile.trace_artifact_name(SHA),
+                                                    run=reconciler_run(head_branch="x"))]), encoding="utf-8")
+            error = io.StringIO()
+            with unittest.mock.patch.object(reconcile.sys, "stderr", error):
+                self.assertEqual(reconcile.main(["check-trace", "--sha", SHA, "--trace-artifacts", str(listing)]), 1)
+            self.assertIn("not published by the protected reconciler", error.getvalue())
 
 
 class ChoosePublishedTrace(unittest.TestCase):

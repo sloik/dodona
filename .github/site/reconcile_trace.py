@@ -68,11 +68,20 @@ def is_this_revision_trace(name: str, sha: str) -> bool:
 
 
 def trace_state(artifacts: list[dict], sha: str) -> str:
-    """Classify this revision's trace artifact: present, expired, or absent."""
+    """Classify this revision's trace artifact: present, expired, or absent.
+
+    Artifact names are shared by every run in the repository, so a same-named artifact counts only
+    when the protected reconciler made it. Any other is refused, never counted and never skipped
+    (#197): otherwise it would block the real trace silently until it expired."""
     if not isinstance(artifacts, list):
         raise ReconciliationError("trace artifacts must be a list of artifact records")
     matches = [artifact for artifact in artifacts
                if isinstance(artifact, dict) and artifact.get("name") == trace_artifact_name(sha)]
+    for artifact in matches:
+        if not is_protected_reconciler_run(artifact.get("run")):
+            run_id = (artifact.get("run") or {}).get("id") if isinstance(artifact.get("run"), dict) else None
+            raise ReconciliationError(f"an artifact named like the trace of {sha} (run {run_id}) "
+                                      f"was not published by the protected reconciler")
     if len(matches) > 1:
         raise ReconciliationError(f"the trace for {sha} was published more than once")
     if not matches:
