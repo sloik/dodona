@@ -1916,8 +1916,8 @@
       "name": "status step 4: * matches no empty run",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        Some('*') => (0..=name.len()).any(|i| segment_matches(&pattern[1..], &name[i..])),\n",
-      "replace": "        Some('*') => (1..=name.len()).any(|i| segment_matches(&pattern[1..], &name[i..])),\n"
+      "find": "                seen |= *r;\n                *r = seen;\n",
+      "replace": "                let was = *r;\n                *r = seen;\n                seen |= was;\n"
     },
     {
       "name": "status step 4: a file claimed twice for one capability is not an overlap",
@@ -3131,6 +3131,14 @@
       "file": "src/canonical.rs",
       "find": "|| entries(\"artifacts\", &ARTIFACT)",
       "replace": "|| entries(\"\", &ARTIFACT)"
+    },
+    {
+      "name": "status step 4: a literal after the last star is not required",
+      "model_case": null,
+      "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
+      "file": "src/project_status.rs",
+      "find": "    reach[name.len()]\n}\n",
+      "replace": "    reach[name.len()]\n        || (pattern.len() > 1\n            && pattern[pattern.len() - 2] == '*'\n            && segment_matches(&pattern[..pattern.len() - 1], name))\n}\n"
     }
   ]
 }
