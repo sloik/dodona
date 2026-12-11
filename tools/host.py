@@ -686,15 +686,44 @@ def pattern_ok(pattern) -> bool:
 
 def segment_matches(pattern: str, name: str) -> bool:
     """One path segment against one pattern segment: `*` is any run of characters, `[a-b]` one character from a
-    to b, anything else itself. There is no `?`, no `**`, and no escape. The pattern is one pattern_ok accepts."""
-    if not pattern:
-        return not name
-    if pattern[0] == "*":
-        return any(segment_matches(pattern[1:], name[i:]) for i in range(len(name) + 1))
-    if pattern[0] == "[":
-        low, high = pattern[1], pattern[3]
-        return bool(name) and low <= name[0] <= high and segment_matches(pattern[5:], name[1:])
-    return bool(name) and name[0] == pattern[0] and segment_matches(pattern[1:], name[1:])
+    to b, anything else itself. There is no `?`, no `**`, and no escape. The pattern is one pattern_ok accepts.
+    The cost is the length of the pattern times the length of the name, whatever the number of stars: the matcher
+    keeps the set of positions in the pattern that the name read so far can have reached, and never tries a split twice."""
+    tokens: list[tuple[str, str, str]] = []
+    at = 0
+    while at < len(pattern):
+        if pattern[at] == "*":
+            tokens.append(("*", "", ""))
+            at += 1
+        elif pattern[at] == "[":
+            tokens.append(("[", pattern[at + 1], pattern[at + 3]))
+            at += 5
+        else:
+            tokens.append(("c", pattern[at], pattern[at]))
+            at += 1
+
+    def settle(position: int, into: set[int]) -> None:
+        into.add(position)
+        while position < len(tokens) and tokens[position][0] == "*":  # a star may match nothing
+            position += 1
+            into.add(position)
+
+    reached: set[int] = set()
+    settle(0, reached)
+    for char in name:
+        following: set[int] = set()
+        for position in reached:
+            if position == len(tokens):
+                continue
+            kind, low, high = tokens[position]
+            if kind == "*":
+                settle(position, following)  # one more character for the star, and whatever follows it
+            elif low <= char <= high:
+                settle(position + 1, following)
+        reached = following
+        if not reached:
+            return False
+    return len(tokens) in reached
 
 
 def is_junction(path) -> bool:

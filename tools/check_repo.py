@@ -5210,6 +5210,67 @@ def gap_reconciler_refuses_a_malformed_revision() -> None:
     for label, (run, expected) in plants.items():
         if malformed_revision_fails(run) is not expected:
             problems.append(f"malformed revision control: {label} was not judged {expected}")
+def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
+    """A `match` pattern with many stars made the reference matcher try every split of every star, so a file name of
+    45 letters against thirteen stars and no match never finished (issue 208). The reference matcher must answer that
+    shape at once and agree with the plain recursive definition of the pattern language on small names."""
+    import itertools
+    import host
+
+    def plain(pattern: str, name: str) -> bool:
+        """The definition, written as the recursion it is, for names too short for its cost to matter."""
+        if not pattern:
+            return not name
+        if pattern[0] == "*":
+            return any(plain(pattern[1:], name[i:]) for i in range(len(name) + 1))
+        if pattern[0] == "[":
+            return bool(name) and pattern[1] <= name[0] <= pattern[3] and plain(pattern[5:], name[1:])
+        return bool(name) and name[0] == pattern[0] and plain(pattern[1:], name[1:])
+
+    stars = "*a" * 13 + "*b"
+    # A child process, so that a matcher that does not finish is ended and reported instead of stalling the check.
+    probe = ("import sys; sys.path.insert(0, sys.argv[1]); import host; "
+             "print(host.segment_matches(sys.argv[2], 'a' * 45), host.segment_matches(sys.argv[2][:-1], 'a' * 45))")
+    try:
+        done = subprocess.run([sys.executable, "-c", probe, str(ROOT / "tools"), stars], capture_output=True, text=True, timeout=30)
+        if done.returncode != 0 or done.stdout.split() != ["False", "True"]:
+            problems.append(f"pattern matching: thirteen stars against 45 letters answered {done.stdout.split()} (exit {done.returncode}), not False and True")
+    except subprocess.TimeoutExpired:
+        problems.append("pattern matching: thirteen stars against 45 letters did not answer within 30 seconds")
+    tokens = ["*", "a", "b", "[a-b]", "[b-b]"]
+    names = ["".join(item) for size in range(0, 6) for item in itertools.product("ab", repeat=size)]
+    for size in range(0, 5):
+        for parts in itertools.product(tokens, repeat=size):
+            pattern = "".join(parts)
+            for name in names:
+                if host.segment_matches(pattern, name) != plain(pattern, name):
+                    problems.append(f"pattern matching: {pattern!r} against {name!r} differs from the recursive definition")
+                    return
+    # The control that the comparison can fail: a matcher that reads `*` as one character is refused by the same loop.
+    wrong = lambda pattern, name: plain(pattern.replace("*", "[a-b]"), name)  # noqa: E731
+    if all(wrong(pattern, name) == plain(pattern, name) for pattern, name in (("*", ""), ("*", "ab"), ("a*", "a"))):
+        problems.append("pattern matching control: a planted matcher was not told apart from the definition")
+
+
+def gap_status_judge_ends_a_command_that_does_not_answer() -> None:
+    """The status judge's unit tests replace the process call, so none noticed that the call carried no time limit:
+    a status command that never answers (issue 208) would have held the judge for ever. A real command that sleeps is
+    given a short limit and must leave the case unfinished soon after it, for each of the three roles."""
+    import time
+    sleeper = [sys.executable, "-c", "import time; time.sleep(40)"]
+    case = {"name": "a command that does not answer", "files": {}, "providers": {}, "ledgers": [], "policy": {}, "expect": {}}
+    for role, call in (("status command", lambda: run_status_cases.run(sleeper, case, {}, {}, "status command")),
+                       ("independent scenario", lambda: run_status_cases.scenario_report(sleeper, {"steps": [{}]}))):
+        started = time.monotonic()
+        try:
+            with patch.object(run_status_cases, "COMMAND_TIMEOUT", 1):
+                call()
+            problems.append(f"status judge control: a {role} that never answers was not left unfinished")
+        except run_status_cases.Unfinished as err:
+            if "timed out" not in str(err):
+                problems.append(f"status judge control: a {role} that never answers was left unfinished for another reason: {err}")
+        if time.monotonic() - started > 20:
+            problems.append(f"status judge: a {role} that never answers held the judge for {time.monotonic() - started:.0f} seconds with a limit of 1")
 
 
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
@@ -5289,7 +5350,9 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_model_judge_refuses_an_empty_run,
               gap_other_judges_compare_by_type,
               gap_workflow_installs_are_hash_locked,
-              gap_reconciler_refuses_a_malformed_revision]
+              gap_reconciler_refuses_a_malformed_revision,
+              gap_pattern_matching_does_not_backtrack_without_bound,
+              gap_status_judge_ends_a_command_that_does_not_answer]
 
 
 class ClaimRunBindingTests(unittest.TestCase):

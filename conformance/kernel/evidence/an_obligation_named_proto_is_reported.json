@@ -1,0 +1,100 @@
+{
+  "kind": "evidence",
+  "name": "an_obligation_named_proto_is_reported",
+  "claim": "C1",
+  "covers": [],
+  "why": "An obligation literally named `__proto__` has a status in every result, like any other obligation, and a completed failure is reported as failed under that name (issue 204).",
+  "obligations": {
+    "__proto__": {
+      "depends_on": [
+        "d1"
+      ]
+    },
+    "o2": {
+      "depends_on": [
+        "d1",
+        "d2"
+      ]
+    }
+  },
+  "start": {
+    "definitions": {
+      "d1": "a",
+      "d2": "a"
+    },
+    "tool": "t1",
+    "backend": "up"
+  },
+  "steps": [
+    {
+      "do": {
+        "submit": {
+          "obligation": "__proto__",
+          "as": "j1"
+        }
+      },
+      "expect": {
+        "__proto__": {
+          "status": "unknown",
+          "reason": "pending"
+        },
+        "o2": {
+          "status": "unknown",
+          "reason": "never-run"
+        }
+      }
+    },
+    {
+      "do": {
+        "complete": {
+          "run": "j1",
+          "verdict": "failed"
+        }
+      },
+      "expect": {
+        "__proto__": {
+          "status": "failed"
+        },
+        "o2": {
+          "status": "unknown",
+          "reason": "never-run"
+        }
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "definition": "d2",
+          "to": "b"
+        }
+      },
+      "expect": {
+        "__proto__": {
+          "status": "failed"
+        },
+        "o2": {
+          "status": "unknown",
+          "reason": "never-run"
+        }
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "definition": "d1",
+          "to": "b"
+        }
+      },
+      "expect": {
+        "__proto__": {
+          "status": "unknown",
+          "reason": "never-run"
+        },
+        "o2": {
+          "status": "unknown",
+          "reason": "never-run"
+        }
+      }
+    }
+  ]
+}
