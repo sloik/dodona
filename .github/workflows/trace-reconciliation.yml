@@ -45,7 +45,7 @@ jobs:
             if ! printf '%s' "$REQUESTED_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
               echo "ready=false" >> "$GITHUB_OUTPUT"
               note "Requested revision is not a full commit SHA; nothing traced."
-              exit 0
+              exit 1
             fi
             candidates="$REQUESTED_SHA"
           else

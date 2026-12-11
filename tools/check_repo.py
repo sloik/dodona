@@ -5183,6 +5183,35 @@ def gap_workflow_installs_are_hash_locked() -> None:
         problems.append(f".github/schema-validator.txt: {block.split()[0]} has no hash")
 
 
+def malformed_revision_fails(run: str) -> bool:
+    """Whether the branch that meets a requested revision that is not a full commit SHA ends the step in failure."""
+    start = run.find("grep -Eq '^[0-9a-f]{40}$'")
+    if start < 0:
+        return False
+    end = run.find("\nfi", start) if run.find("\n            fi", start) < 0 else run.find("\n            fi", start)
+    branch = run[start:end if end > 0 else len(run)]
+    exits = re.findall(r"^\s*exit\s+(\d+)\s*$", branch, re.M)
+    return exits == ["1"]
+
+
+def gap_reconciler_refuses_a_malformed_revision() -> None:
+    """A dispatch of the reconciler with a revision that was not a full commit SHA ended green: it wrote
+    `ready=false` and exited 0, so a run that traced nothing looked like one that worked."""
+    text = (ROOT / ".github/workflows/trace-reconciliation.yml").read_text(encoding="utf-8")
+    if not malformed_revision_fails(text):
+        problems.append(".github/workflows/trace-reconciliation.yml: a requested revision that is not a full commit "
+                        "SHA must fail the run, not end it green")
+    sound = ("if ! printf '%s' \"$REQUESTED_SHA\" | grep -Eq '^[0-9a-f]{40}$'; then\n"
+             "              note \"not a full commit SHA\"\n              exit 1\n            fi\n")
+    plants = {"sound": (sound, True),
+              "ends green": (sound.replace("exit 1", "exit 0"), False),
+              "does not end the step": (sound.replace("              exit 1\n", ""), False),
+              "no test of the revision": ("candidates=\"$REQUESTED_SHA\"\n", False)}
+    for label, (run, expected) in plants.items():
+        if malformed_revision_fails(run) is not expected:
+            problems.append(f"malformed revision control: {label} was not judged {expected}")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5259,7 +5288,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_push_checks_are_not_cancelled,
               gap_model_judge_refuses_an_empty_run,
               gap_other_judges_compare_by_type,
-              gap_workflow_installs_are_hash_locked]
+              gap_workflow_installs_are_hash_locked,
+              gap_reconciler_refuses_a_malformed_revision]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
