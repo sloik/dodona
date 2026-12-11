@@ -7924,8 +7924,21 @@ class TraceConfirmationTests(unittest.TestCase):
                            "p.two": {"command": ["/usr/bin/node", "b.js"], "code": []}})
         self.assert_refused("do not share one interpreter")
 
+    def test_trace_names_the_interpreter_before_status_starts_any_provider(self):
+        self.check_only = ["--check-only"]
+        code, output, calls = self.run_trace([], [self.view, self.view])
+        self.assertEqual(code, 0, output)
+        announcement = output.index("status will start the trace's providers under")
+        self.assertLess(announcement, output.index('"owner_ledger"'))
+        self.assertIn("/runner/python", output[announcement:].splitlines()[0])
+
+    def test_trace_refuses_a_request_whose_ledgers_are_not_text(self):
+        traced = json.loads((self.trace / "request.json").read_text(encoding="utf-8"))
+        (self.trace / "request.json").write_text(json.dumps(dict(traced, ledgers=[1, "checks.ledger"])), encoding="utf-8")
+        self.assert_refused("must read exactly the ledgers inputs.json identifies")
+
     def test_trace_refuses_a_provider_without_a_command(self):
-        for command in ([], None, [7], "python a.py"):
+        for command in ([], None, [7], "python a.py", ["/runner/python", 7]):
             with self.subTest(command=command):
                 self.rewrite_site({"p.one": {"command": command, "code": []}})
                 self.assert_refused("must each start with an interpreter")

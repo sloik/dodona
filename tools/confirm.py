@@ -352,7 +352,8 @@ def rebuild_trace(trace: pathlib.Path, work: pathlib.Path) -> tuple[dict, bytes,
             or request.get("owner_ledger") != "records/owner.ledger"):
         raise DeliveryRefused("the trace's request must judge dodona.toml with records/owner.ledger")
     ledgers = request.get("ledgers")
-    if not isinstance(ledgers, list) or sorted(set(ledgers)) != sorted(inputs["ledgers"]) or len(ledgers) != len(set(ledgers)):
+    if (not isinstance(ledgers, list) or not all(isinstance(ledger, str) for ledger in ledgers)
+            or sorted(set(ledgers)) != sorted(inputs["ledgers"]) or len(ledgers) != len(set(ledgers))):
         raise DeliveryRefused("the trace's request must read exactly the ledgers inputs.json identifies")
     request, interpreter = local_interpreter(request)
     return dict(request, root=str(project)), (trace / "status.json").read_bytes(), commit, interpreter
@@ -369,8 +370,9 @@ def local_interpreter(request: dict) -> tuple[dict, str | None]:
     if not isinstance(providers, dict) or not providers:
         return request, None
     commands = [provider.get("command") if isinstance(provider, dict) else None for provider in providers.values()]
-    if not all(isinstance(command, list) and command and isinstance(command[0], str) for command in commands):
-        raise DeliveryRefused("the trace's provider commands must each start with an interpreter")
+    if not all(isinstance(command, list) and command and all(isinstance(part, str) for part in command)
+               for command in commands):
+        raise DeliveryRefused("the trace's provider commands must each start with an interpreter and hold only text")
     interpreters = {command[0] for command in commands}
     if len(interpreters) != 1:
         raise DeliveryRefused("the trace's provider commands do not share one interpreter")
@@ -390,6 +392,9 @@ def record_trace_confirmation_at_terminal(args) -> int:
     head = delivery_ledger_head(args.kernel, ledger, allow_first=True)
     with tempfile.TemporaryDirectory(prefix="dodona-trace-review-") as work:
         request, published, commit, interpreter = rebuild_trace(trace, pathlib.Path(work))
+        if interpreter:
+            print(f"status will start the trace's providers under {sys.executable} (the trace ran them under {interpreter})",
+                  flush=True)
         # The trace judged the commit's own owner ledger: reproduce that first, byte for byte.
         view = host.kernel(args.kernel, "status", request)
         if (canonical.encode(view) + "\n").encode() != published:
