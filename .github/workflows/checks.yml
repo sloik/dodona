@@ -11,8 +11,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  # Each push is judged on its own and never cancelled, so the next merge cannot take away
+  # the result for the merge before it; a pull request's run is replaced by its next one.
+  group: checks-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   DODONA_NODE_FIXTURE_VERSION: '24.23.0'
 jobs:

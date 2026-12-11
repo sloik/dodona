@@ -5026,6 +5026,50 @@ def gap_status_statements_match_the_tree() -> None:
         problems.append("outdated statement control: a planted sentence was not judged by its condition")
 
 
+PUSH_CHECK_WORKFLOWS = ("checks.yml", "lint.yml")
+
+
+def push_run_is_never_cancelled(workflow: dict) -> bool:
+    """A workflow that runs on a push to main must give each pushed commit a group of its own, and cancel only
+    for a pull request: with one group for the branch, the next merge cancels the run for the merge before it."""
+    concurrency = workflow.get("concurrency")
+    if concurrency is None:
+        return True
+    if not isinstance(concurrency, dict):
+        return False
+    group, cancel = concurrency.get("group"), concurrency.get("cancel-in-progress")
+    if cancel is False:
+        return True
+    return (isinstance(group, str) and "github.event_name == 'push' && github.sha" in group
+            and cancel == "${{ github.event_name == 'pull_request' }}")
+
+
+def gap_push_checks_are_not_cancelled() -> None:
+    """Eleven of thirty runs of the checks on main were cancelled by the next merge: every push shared one
+    concurrency group that cancelled a run in progress, so the commit before never got its result."""
+    reader = pinned_workflow_reader()()
+    for name in PUSH_CHECK_WORKFLOWS:
+        workflow = reader.load(ROOT / ".github" / "workflows" / name)
+        if not push_run_is_never_cancelled(workflow):
+            problems.append(f".github/workflows/{name}: a push to main can cancel the run for the push before it; "
+                            "give each pushed commit its own concurrency group and cancel only for a pull request")
+    sound = {"group": "checks-${{ github.event_name == 'push' && github.sha || github.ref }}",
+             "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"}
+    plants = {
+        "sound": (sound, True),
+        "never cancels": ({"group": "g", "cancel-in-progress": False}, True),
+        "no concurrency": (None, True),
+        "one group for the branch, always cancelling": ({"group": "checks-${{ github.ref }}", "cancel-in-progress": True}, False),
+        "a group per commit that still cancels": ({**sound, "cancel-in-progress": True}, False),
+        "one group for the branch, cancelling for pull requests": ({**sound, "group": "checks-${{ github.ref }}"}, False),
+        "concurrency that is not a mapping": ("checks", False),
+    }
+    for label, (concurrency, expected) in plants.items():
+        workflow = {} if concurrency is None else {"concurrency": concurrency}
+        if push_run_is_never_cancelled(workflow) is not expected:
+            problems.append(f"push cancellation control: {label} was not judged {expected}")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5098,7 +5142,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
               gap_js_project_status_renders_only_final_report,
               gap_reference_provider_writer_finishes_at_shutdown,
-              gap_status_statements_match_the_tree]
+              gap_status_statements_match_the_tree,
+              gap_push_checks_are_not_cancelled]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
