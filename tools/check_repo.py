@@ -7820,7 +7820,8 @@ class TraceConfirmationTests(unittest.TestCase):
                 patch.object(sys.stdin, "isatty", return_value=tty), patch.object(output, "isatty", return_value=tty), \
                 patch.object(self.confirm.status, "policy_selection", return_value=selection), \
                 patch.object(self.confirm.status, "written_criteria", return_value=self.written), \
-                patch.object(self.confirm, "git_head", return_value=self.head), \
+                (contextlib.nullcontext() if getattr(self, "head_patch", False)
+                 else patch.object(self.confirm, "git_head", return_value=self.head)), \
                 patch.object(self.confirm, "on_protected_main", return_value=self.protected), \
                 patch.object(self.confirm, "git_archive", return_value=self.archive), \
                 patch.object(self.confirm.host, "kernel", side_effect=kernel) as judge, \
@@ -7894,6 +7895,83 @@ class TraceConfirmationTests(unittest.TestCase):
         self.assertIn("check only", output)
         self.assertEqual([call.args[1] for call in calls], ["status", "status"])
         self.assertFalse(self.ledger.exists())
+
+    def publish(self, path, data, section="files"):
+        target = self.trace / "staged" / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        self.inputs[section][path] = "sha256:" + hashlib.sha256(data).hexdigest()
+        self.write_inputs()
+
+    def test_trace_confirmation_refuses_a_trace_supplied_owner_ledger(self):
+        self.publish("records/owner.ledger", b"forged confirmations", "ledgers")
+        self.assert_refused("the trace may not supply the owner ledger")
+
+    def test_trace_confirmation_refuses_a_path_listed_as_ledger_and_file(self):
+        self.inputs["files"]["checks.ledger"] = self.inputs["ledgers"]["checks.ledger"]
+        self.write_inputs()
+        self.assert_refused("lists checks.ledger both as a ledger and as a file")
+
+    def test_trace_confirmation_refuses_a_request_for_another_project_or_owner_ledger(self):
+        for field, value in (("project", "trace-claim-coverage.toml"), ("owner_ledger", "checks.ledger")):
+            with self.subTest(field=field):
+                traced = json.loads((self.trace / "request.json").read_text(encoding="utf-8"))
+                (self.trace / "request.json").write_text(json.dumps(dict(traced, **{field: value})), encoding="utf-8")
+                self.assert_refused("must judge dodona.toml with records/owner.ledger")
+                (self.trace / "request.json").write_text(json.dumps(traced), encoding="utf-8")
+
+    def test_trace_confirmation_refuses_a_request_reading_other_ledgers(self):
+        traced = json.loads((self.trace / "request.json").read_text(encoding="utf-8"))
+        (self.trace / "request.json").write_text(json.dumps(dict(traced, ledgers=["checks.ledger", "other.ledger"])),
+                                                 encoding="utf-8")
+        self.assert_refused("must read exactly the ledgers inputs.json identifies")
+
+    def test_trace_confirmation_refuses_paths_that_are_not_plain(self):
+        for path in ("/abs/file", "C:/file", "a\\b", "a//b", "./a", "a/../b"):
+            with self.subTest(path=path):
+                self.setUp()
+                self.inputs["files"][path] = self.inputs["files"]["dodona.toml"]
+                self.write_inputs()
+                self.assert_refused("is not a plain relative path")
+
+    def test_trace_confirmation_refuses_a_symlinked_staged_file(self):
+        source = self.trace / "staged/out/a/source.json"
+        real = self.root / "elsewhere.json"
+        real.write_bytes(source.read_bytes())
+        source.unlink()
+        source.symlink_to(real)
+        self.assert_refused("out/a/source.json is missing from the trace")
+
+    def test_trace_confirmation_refuses_an_owner_ledger_changed_during_review(self):
+        def edit(prompt):
+            self.ledger.write_bytes(b"concurrent")
+            return "0001"
+
+        snapshot = {"entries": [{"kind": "act", "body": {"ticket": "other"}}], "torn": False}
+        code, output, calls = self.run_trace(edit, [self.view, self.view, snapshot])
+        self.assertEqual(code, 1, output)
+        self.assertIn("the owner ledger changed during review", output)
+
+    def test_trace_confirmation_refuses_a_checkout_moved_during_review(self):
+        heads = iter([self.commit, "e" * 40])
+        with patch.object(self.confirm, "git_head", side_effect=lambda: next(heads)):
+            self.head_patch = True
+            code, output, calls = self.run_trace(["0001"], [self.view, self.view])
+        self.assertEqual(code, 1, output)
+        self.assertIn("this checkout moved off the traced commit during review", output)
+        self.assertFalse(self.ledger.exists())
+
+    def test_trace_refuses_other_modes_beside_it(self):
+        for extra in (["--native-request", "r.json"], ["--as-of", "1"], ["--policy-ref", "main"],
+                      ["--delivered-at", "1"], ["--observation", "o.json"]):
+            with self.subTest(extra=extra):
+                argv = ["confirm.py", "--intent", "0001", "--trace", str(self.trace), *extra, "--kernel", "kernel"]
+                error = io.StringIO()
+                with patch.object(sys, "argv", argv), contextlib.redirect_stderr(error):
+                    with self.assertRaises(SystemExit) as stopped:
+                        self.confirm.main()
+                self.assertEqual(stopped.exception.code, 2)
+                self.assertIn("--trace confirms from the published trace alone", error.getvalue())
 
     def test_trace_confirmation_refuses_a_file_that_replaces_the_commits_own(self):
         data = b"altered intent\n"

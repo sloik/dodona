@@ -315,7 +315,12 @@ def rebuild_trace(trace: pathlib.Path, work: pathlib.Path) -> tuple[dict, bytes,
         raise DeliveryRefused(f"the trace is of {commit}, but this checkout is at {head}")
     if not on_protected_main(commit):
         raise DeliveryRefused(f"the traced commit {commit} is not on the protected main branch")
+    overlap = sorted(set(inputs["ledgers"]) & set(inputs["files"]))
+    if overlap:
+        raise DeliveryRefused(f"the trace lists {overlap[0]} both as a ledger and as a file")
     expected = {**inputs["ledgers"], **inputs["files"]}
+    if "records/owner.ledger" in expected:
+        raise DeliveryRefused("the trace may not supply the owner ledger; it is judged as the commit has it")
     for path in expected:
         if not plain_relative(path):
             raise DeliveryRefused(f"the trace names {path!r}, which is not a plain relative path")
@@ -343,9 +348,12 @@ def rebuild_trace(trace: pathlib.Path, work: pathlib.Path) -> tuple[dict, bytes,
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     request = host.strict_load((trace / "request.json").read_bytes())
-    if (not isinstance(request, dict) or not plain_relative(request.get("owner_ledger"))
-            or not plain_relative(request.get("project"))):
-        raise DeliveryRefused("the trace's request must name its project and owner ledger inside the project")
+    if (not isinstance(request, dict) or request.get("project") != "dodona.toml"
+            or request.get("owner_ledger") != "records/owner.ledger"):
+        raise DeliveryRefused("the trace's request must judge dodona.toml with records/owner.ledger")
+    ledgers = request.get("ledgers")
+    if not isinstance(ledgers, list) or sorted(set(ledgers)) != sorted(inputs["ledgers"]) or len(ledgers) != len(set(ledgers)):
+        raise DeliveryRefused("the trace's request must read exactly the ledgers inputs.json identifies")
     return dict(request, root=str(project)), (trace / "status.json").read_bytes(), commit
 
 
@@ -384,6 +392,8 @@ def record_trace_confirmation_at_terminal(args) -> int:
         raise DeliveryRefused("the published trace changed during review")
     if delivery_ledger_head(args.kernel, ledger, allow_first=True) != head:
         raise DeliveryRefused("the owner ledger changed during review")
+    if git_head() != commit:
+        raise DeliveryRefused("this checkout moved off the traced commit during review")
     answer = host.kernel(args.kernel, "ledger-append", {"ledger": str(ledger), "wait_ms": 5000,
                                                          "if_previous": head, **entry})
     if "appended" not in answer:
