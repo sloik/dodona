@@ -79,6 +79,17 @@ def run_batch(site: dict, only: list[str], dumps: bool) -> pathlib.Path | None:
     return job["fetched"]
 
 
+def nothing_sent(collected: dict) -> tuple[int, dict]:
+    """The answer for a record in which no check was sent. A change that reuses every result is a pass over no
+    cases; a record that names no reused result either is not a run, and is never all matched."""
+    plan = collected.get("plan")
+    reuse = plan.get("reuse") if isinstance(plan, dict) else None
+    reused = len(reuse) if isinstance(reuse, list) else 0
+    if reused == 0:
+        return 1, {"cases": 0, "reused": 0, "all_matched": False}
+    return 0, {"cases": 0, "reused": reused, "all_matched": True}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = ap.add_mutually_exclusive_group(required=True)
@@ -111,10 +122,13 @@ def main() -> int:
                 print(json.dumps({"cases": 0, "matched": 0, "all_matched": False}))
                 return 1
         if not sent:
-            reused = len((collected.get("plan") or {}).get("reuse", []))
-            print(f"nothing was run: {reused} checks kept their results from earlier runs, and the ledger says what they are")
-            print(json.dumps({"cases": 0, "reused": reused, "all_matched": True}))
-            return 0
+            code, summary = nothing_sent(collected)
+            if code == 0:
+                print(f"nothing was run: {summary['reused']} checks kept their results from earlier runs, and the ledger says what they are")
+            else:
+                print("nothing is judged: the record names no check that was sent and none that kept an earlier result")
+            print(json.dumps(summary))
+            return code
         fault = host.job_fault(collected)
         if fault:
             print(f"nothing is judged: {fault}")

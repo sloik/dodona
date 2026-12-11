@@ -2946,10 +2946,23 @@ def gap_kit_judge_is_strict() -> None:
              ('{"results": [{"o1": {"status": "failed"}}]}', False),
              ('{"results": [{"o1": {}}]}', False),
              ('{"results": [{"o1": {"status": "passed"}}, {}]}', False),
-             ('{"results": [{"o1": {"status": "passed", "extra": 1}}]}', True)]
+             ('{"results": [{"o1": {"status": "passed", "extra": 1}}]}', True),
+             ('{"results": [{"o1": {"status": "passed"}, "o1": {"status": "passed"}}]}', False),
+             ('{"results": [{"o1": {"status": "passed", "extra": NaN}}]}', False)]
     for output, should_match in cases:
         if (run_kit.judge(scenario, output) == []) != should_match:
             problems.append(f"kit judge: wrong answer for kernel output {output!r}")
+    # In Python True == 1 and 1.0 == 1, so a kernel answering `true` where the kit expects 1 once matched.
+    typed = {"steps": [{"do": {}, "expect": {"count": 1, "flag": False, "list": [1, True]}}]}
+    typed_cases = [('{"results": [{"count": 1, "flag": false, "list": [1, true]}]}', True),
+                   ('{"results": [{"count": true, "flag": false, "list": [1, true]}]}', False),
+                   ('{"results": [{"count": 1.0, "flag": false, "list": [1, true]}]}', False),
+                   ('{"results": [{"count": 1, "flag": 0, "list": [1, true]}]}', False),
+                   ('{"results": [{"count": 1, "flag": false, "list": [true, 1]}]}', False),
+                   ('{"results": [{"count": 1, "flag": false, "list": [1, 1]}]}', False)]
+    for output, should_match in typed_cases:
+        if (run_kit.judge(typed, output) == []) != should_match:
+            problems.append(f"kit judge: wrong answer for typed kernel output {output!r}")
 
 
 def gap_kit_judge_reads_the_selected_artifact() -> None:
@@ -5070,6 +5083,26 @@ def gap_push_checks_are_not_cancelled() -> None:
             problems.append(f"push cancellation control: {label} was not judged {expected}")
 
 
+def gap_model_judge_refuses_an_empty_run() -> None:
+    """The judge of collected model runs answered `all_matched: true` for a runs file that recorded no check
+    sent and none reused: an empty file read like a change that reused every result."""
+    answer = getattr(check_models, "nothing_sent", None)
+    if answer is None:
+        problems.append("tools/check_models.py: no judgment for a run that sent nothing")
+        return
+    cases = {
+        "an empty record": ({}, False),
+        "a plan that reuses nothing": ({"plan": {"reuse": []}}, False),
+        "a plan that is not a mapping": ({"plan": []}, False),
+        "a reuse entry that is not a list": ({"plan": {"reuse": 3}}, False),
+        "a plan that reuses two results": ({"plan": {"reuse": ["a", "b"]}}, True),
+    }
+    for label, (collected, expected) in cases.items():
+        code, summary = answer(collected)
+        if summary.get("all_matched") is not expected or (code == 0) is not expected or summary.get("cases") != 0:
+            problems.append(f"model judge: {label} was not judged all_matched={expected}")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5143,7 +5176,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_js_project_status_renders_only_final_report,
               gap_reference_provider_writer_finishes_at_shutdown,
               gap_status_statements_match_the_tree,
-              gap_push_checks_are_not_cancelled]
+              gap_push_checks_are_not_cancelled,
+              gap_model_judge_refuses_an_empty_run]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
