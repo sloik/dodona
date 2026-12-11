@@ -279,7 +279,7 @@ class UnpackTrace(unittest.TestCase):
         for names in (("a", "a/b"), ("a/b", "a")):
             with self.subTest(names=names):
                 self.setUp()
-                with self.assertRaisesRegex(reconcile.ReconciliationError, "sits under the file"):
+                with self.assertRaisesRegex(reconcile.ReconciliationError, "^trace member .* sits under the file"):
                     self.unpack(zipped([("inputs.json", self.inputs), (names[0], b"x"), (names[1], b"y")]))
                 self.assertFalse(self.out.exists())
 

@@ -194,6 +194,8 @@ def unpack_trace(data: bytes, digest: str, out: Path, sha: str) -> None:
         raise ReconciliationError(f"{out} must be a new or empty directory")
     try:
         files = read_trace_members(data)
+    except ReconciliationError:
+        raise
     except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, OSError, ValueError) as error:
         raise ReconciliationError(f"the downloaded trace is not a readable archive: {error}") from error
     try:
