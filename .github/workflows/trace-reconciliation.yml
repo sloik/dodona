@@ -24,7 +24,7 @@ env:
 jobs:
   reconcile-trace:
     name: Reconcile the combined intent trace
-    if: github.repository == 'sloik/dodona'
+    if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 40
     permissions:
@@ -61,8 +61,24 @@ jobs:
               note "- \`$sha\`: no successful protected Repository checks; not eligible."
               continue
             fi
-            traces=$(gh api "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha&per_page=100" -q '.total_count')
-            if [ "$traces" != "0" ]; then
+            # Artifact names are shared by every run; only the protected reconciler's counts (#197).
+            published=0
+            # An assignment stops the step under set -e if the listing fails; a for-list would not.
+            makers=$(gh api "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha&per_page=100" \
+              -q '.artifacts[].workflow_run.id')
+            for run in $makers; do
+              maker=$(gh api "repos/$R/actions/runs/$run" -q '[.path, .event, .head_branch, .repository.full_name,
+                .head_repository.full_name, .status, .conclusion] | join(" ")')
+              case "$maker" in
+                ".github/workflows/trace-reconciliation.yml schedule main $R $R completed success" | \
+                ".github/workflows/trace-reconciliation.yml workflow_dispatch main $R $R completed success")
+                  published=1 ;;
+                *)
+                  note "- \`$sha\`: run $run published an artifact named like its trace but is not the protected reconciler ($maker); refusing."
+                  exit 1 ;;
+              esac
+            done
+            if [ "$published" = "1" ]; then
               note "- \`$sha\`: a trace is already published or expired; not traced again."
               continue
             fi
@@ -105,8 +121,16 @@ jobs:
           record='{run_id: .id, workflow: (.path | split("/") | last), event, head_sha, status, conclusion}'
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MODEL_RUN" -q "$record" > "$RUNNER_TEMP/model-run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REPOSITORY_RUN" -q "$record" > "$RUNNER_TEMP/repository-run.json"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=intent-trace-evidence-$SHA&per_page=100" \
-            -q '[.artifacts[] | {name, expired}]' > "$RUNNER_TEMP/trace-artifacts.json"
+          list_traces() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=intent-trace-evidence-$SHA&per_page=100" \
+              -q '.artifacts[] | [.name, .expired, .workflow_run.id] | @tsv' |
+            while IFS=$'\t' read -r name expired run; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq --arg name "$name" --argjson expired "$expired" \
+                '{name: $name, expired: $expired, run: {id, path, event, head_branch, head_sha, status, conclusion,
+                  repository: {full_name: .repository.full_name}, head_repository: {full_name: .head_repository.full_name}}}'
+            done | jq -s . > "$1"
+          }
+          list_traces "$RUNNER_TEMP/trace-artifacts.json"
           python3 .github/site/reconcile_trace.py bind --commit "$SHA" --model-run "$RUNNER_TEMP/model-run.json" \
             --repository-run "$RUNNER_TEMP/repository-run.json" --trace-artifacts "$RUNNER_TEMP/trace-artifacts.json" \
             --out "$RUNNER_TEMP/trace-producers.json"
@@ -198,8 +222,16 @@ jobs:
           SHA: ${{ steps.discover.outputs.sha }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=intent-trace-evidence-$SHA&per_page=100" \
-            -q '[.artifacts[] | {name, expired}]' > "$RUNNER_TEMP/trace-artifacts-now.json"
+          list_traces() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=intent-trace-evidence-$SHA&per_page=100" \
+              -q '.artifacts[] | [.name, .expired, .workflow_run.id] | @tsv' |
+            while IFS=$'\t' read -r name expired run; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq --arg name "$name" --argjson expired "$expired" \
+                '{name: $name, expired: $expired, run: {id, path, event, head_branch, head_sha, status, conclusion,
+                  repository: {full_name: .repository.full_name}, head_repository: {full_name: .head_repository.full_name}}}'
+            done | jq -s . > "$1"
+          }
+          list_traces "$RUNNER_TEMP/trace-artifacts-now.json"
           python3 .github/site/reconcile_trace.py check-trace --sha "$SHA" --trace-artifacts "$RUNNER_TEMP/trace-artifacts-now.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.discover.outputs.ready == 'true'

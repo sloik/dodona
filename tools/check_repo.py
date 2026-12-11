@@ -3741,8 +3741,7 @@ def gap_combined_intent_trace_runs_on_protected_main() -> None:
     qualify = [step for step in steps if ".github/site/intent_trace_status.py " in step.get("run", "")]
     bind = [step for step in steps if step.get("id") == "bind"]
     fetch = [step for step in steps if step.get("name") == "Fetch this protected revision's Model receipt"]
-    scope = "github.repository == 'sloik/dodona'"
-    if (job.get("if") != scope or job.get("needs")
+    if (job.get("if") != RECONCILER_REF_IF or job.get("needs")
             or job.get("runs-on") != "ubuntu-26.04-arm" or job.get("continue-on-error")
             or job.get("permissions") != {"actions": "read", "contents": "read"}
             or len(fetch) != 1 or len(bind) != 1 or len(qualify) != 1 or len(publish) != 1
@@ -3875,6 +3874,52 @@ def reconcile_trace_tests(name: str) -> set[str]:
     if not path.is_file():
         return set()
     return class_tests(path.read_text(encoding="utf-8"), name)
+
+
+RECONCILER_REF_IF = "github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main'"
+
+
+def reconciler_job_runs_only_on_main(workflow: dict) -> bool:
+    """A dispatch from another branch would run that branch's copy and could take the trace's name."""
+    return workflow.get("jobs", {}).get(RECONCILE_JOB, {}).get("if") == RECONCILER_REF_IF
+
+
+def reconciler_judges_trace_name_provenance(steps: list[dict]) -> bool:
+    """Discovery, binding and the recheck all judge the run behind a same-named artifact, not its name."""
+    by_id = {step.get("id"): step.get("run", "") for step in steps if step.get("id")}
+    discover, bind, recheck = by_id.get("discover", ""), by_id.get("bind", ""), by_id.get("recheck", "")
+    return (RECONCILIATION_WORKFLOW in discover and "actions/runs/" in discover
+            and "workflow_run.id" in discover and "exit 1" in discover
+            and all("workflow_run.id" in run and "actions/runs/" in run for run in (bind, recheck)))
+
+
+def gap_reconciler_judges_trace_name_provenance() -> None:
+    workflow = reconciliation_workflow()
+    if workflow is None:
+        return
+    steps = workflow.get("jobs", {}).get(RECONCILE_JOB, {}).get("steps", [])
+    if not reconciler_job_runs_only_on_main(workflow):
+        problems.append("trace-reconciliation.yml: the reconciler job must refuse any ref but main (#197)")
+    if not reconciler_judges_trace_name_provenance(steps):
+        problems.append("trace-reconciliation.yml: discovery, binding and the recheck must judge the run behind "
+                        "a same-named trace artifact, and discovery must fail on one the reconciler did not make (#197)")
+    required = {"test_a_protected_trace_counts_as_published_or_expired",
+                "test_a_same_named_artifact_from_another_run_is_refused_not_counted",
+                "test_bind_refuses_a_revision_whose_trace_name_is_taken_by_another_run",
+                "test_check_trace_refuses_a_taken_name"}
+    if not required <= reconcile_trace_tests("TraceNameProvenance"):
+        problems.append("reconciliation: exercise a same-named trace artifact from another run (#197)")
+    changed = copy.deepcopy(workflow)
+    changed["jobs"][RECONCILE_JOB]["if"] = "github.repository == 'sloik/dodona'"
+    if reconciler_job_runs_only_on_main(changed):
+        problems.append("the reconciler ref guard accepted a job that runs on any ref")
+    for step_id in ("discover", "bind", "recheck"):
+        changed = copy.deepcopy(steps)
+        for step in changed:
+            if step.get("id") == step_id:
+                step["run"] = step.get("run", "").replace("actions/runs/", "actions/artifacts/")
+        if reconciler_judges_trace_name_provenance(changed):
+            problems.append(f"the trace-name provenance guard accepted a {step_id} step that judges names only")
 
 
 def reconciler_trigger_is_scheduled(workflow: dict) -> bool:
@@ -4896,6 +4941,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_intent_trace_runs_on_protected_main,
                gap_combined_trace_downloads_provider_evidence,
                gap_reconciler_downloads_name_the_repository_run,
+    gap_reconciler_judges_trace_name_provenance,
                gap_combined_trace_reconciles_both_orders,
                gap_combined_trace_publishes_staged_inputs,
                gap_renovate_shadow_requires_exact_receipts,
