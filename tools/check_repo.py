@@ -5470,6 +5470,40 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
             problems.append(f"check_links: a link to {target} was not refused")
 
 
+def gap_harness_refuses_a_short_key_and_an_unstarted_checker() -> None:
+    """The reference harness signed with an empty key (`bytes.fromhex("")` is `b""`), as did `attest.py sign`, and
+    a checker that could not start was read as a refusal of the known-wrong case unless the caller asked for strict."""
+    import argparse
+    import subprocess
+    import tempfile
+    nods = [sys.executable, "-c", "print('agreed')"]
+    with tempfile.TemporaryDirectory(prefix="dodona-harness-key-") as scratch:
+        room = pathlib.Path(scratch)
+        for name, text in {"work": "w\n", "criteria": "c\n", "brief": "b\n", "wrong": "x\n", "right": "y\n",
+                           "empty.key": "", "short.key": "ab" * 31, "full.key": "ab" * 32}.items():
+            (room / name).write_text(text, encoding="ascii")
+
+        def made(key: str, checker: list[str], strict: bool = False):
+            args = argparse.Namespace(key_file=str(room / key), key_name="k", ticket="t", kind="review", target="x",
+                                      intent="0001", criterion=None, worker_id="w", worker_session="s", brief_from="owner",
+                                      work=str(room / "work"), criteria=str(room / "criteria"), brief=str(room / "brief"),
+                                      known_wrong=str(room / "wrong"), known_right=str(room / "right"), known_from="owner",
+                                      checker_make=None, worker_make=None)
+            try:
+                return harness.run(args, checker, strict=strict)
+            except (ValueError, harness.CheckerUnfinished) as err:
+                return err
+        for key, signs in (("empty.key", False), ("short.key", False), ("full.key", True)):
+            if isinstance(made(key, nods), dict) is not signs:
+                problems.append(f"tools/harness.py: a record was {'not ' if signs else ''}signed with {key}")
+            said = subprocess.run([sys.executable, str(ROOT / "tools" / "attest.py"), "sign", "--key-file", str(room / key),
+                                   "--key-name", "k", "--covers", "kind"], input=b'{"kind": "review"}', capture_output=True)
+            if (said.returncode == 0) is not signs:
+                problems.append(f"tools/attest.py sign: exited {said.returncode} with {key}")
+        if not isinstance(made("full.key", [str(room / "no-such-checker")], strict=True), harness.CheckerUnfinished):
+            problems.append("tools/harness.py: a checker that could not start was read as a verdict in strict mode")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5551,7 +5585,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_tracked_files_are_all_seen,
-              gap_reference_tools_miss_nothing_they_are_given]
+              gap_reference_tools_miss_nothing_they_are_given,
+              gap_harness_refuses_a_short_key_and_an_unstarted_checker]
 
 
 class ClaimRunBindingTests(unittest.TestCase):

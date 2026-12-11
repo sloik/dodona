@@ -33,6 +33,15 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 
 BINDS = ["kind", "target", "result", "lineage", "ticket"]
+MIN_KEY_BYTES = hashlib.sha256().digest_size  # a key shorter than the check value it makes
+
+
+def read_key(path) -> bytes:
+    """The signing key in a file, in hexadecimal; ValueError for one shorter than the check value, the empty one included."""
+    key = bytes.fromhex(pathlib.Path(path).read_text(encoding="ascii").strip())
+    if len(key) < MIN_KEY_BYTES:
+        raise ValueError(f"the key in {path} is {len(key)} bytes; a signing key must be at least {MIN_KEY_BYTES}")
+    return key
 
 
 def check_value(record: dict, covers: list[str], key: bytes) -> str:
@@ -61,7 +70,13 @@ def main() -> int:
     ap.add_argument("--key-name")
     ap.add_argument("--covers", default="")
     args = ap.parse_args()
-    key = bytes.fromhex(args.key_file.read_text(encoding="ascii").strip())
+    if args.command == "sign":
+        try:
+            key = read_key(args.key_file)
+        except ValueError as err:
+            ap.error(str(err))
+    else:
+        key = bytes.fromhex(args.key_file.read_text(encoding="ascii").strip())
     record = json.load(sys.stdin)
     if args.command == "verify":
         ok = verify(record, key)
