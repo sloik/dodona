@@ -86,7 +86,7 @@ A submission with no closing entry is `pending`. Only evidence records are reusa
 
 Each status also reports:
 
-- `strength`: the provider's name for its kind of evidence (its evidence class, such as proof, bounded model check, test) together with a **rank** the provider picks from a list the kernel owns: `exhaustive` (all inputs), `bounded` (all inputs within stated bounds), `sampled` (some inputs), `documented` (no check, only a written mapping). Policy sets minimums by rank. A rank maps onto the evidence scale as: exhaustive, `proven`; bounded, `bounded`; sampled, `sampled`; documented, `asserted`. The rank in a provider's manifest is a ceiling, and a result claiming more is lowered to it. A status reports the weakest rank among the records it rests on
+- `strength`: the provider's name for its kind of evidence (its evidence class, such as proof, bounded model check, test) together with a **rank** the provider picks from a list the kernel owns: `exhaustive` (all inputs), `bounded` (all inputs within stated bounds), `sampled` (some inputs), `documented` (no check, only a written mapping). Policy sets minimums by rank. A rank maps onto the evidence scale as: exhaustive, `proven`; bounded, `bounded`; sampled, `sampled`; documented, `asserted`. The rank in a provider's manifest is a ceiling, and a result claiming more is lowered to it. A status reports the weakest rank among the records it rests on. No scenario in the kit judges this rule yet, and the project report of both kernels does not carry a rank ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md))
 - `non_vacuous`: `shown` if every planted defect of this obligation is itself `passed`, `not-shown` if any is not, `none-planted` if there are none
 - `trusted_base`: the union of the kernel's, the provider's and the records' assumptions
 - `isolation`: the weakest isolation level among the runs
@@ -134,6 +134,8 @@ Policy sets the floor that an owner's choices cannot go below without it showing
 | `fulfilled` | Delivered, and every deferred gate closed |
 | `overdue` | Delivered, and a deferred gate passed its limit while open |
 
+The rules are read in order, and the first that applies is the status: `draft`, `uncovered`, `unguarded`, `open`, then `delivered` or `fulfilled`. An intent with no deferred gate is `fulfilled` as soon as it is delivered. Both kernels put `overdue` after `open` and before `delivered`; no scenario in the kit fixes that place yet ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)).
+
 A parent needs its children delivered and its own criteria met. Gate counts and scores are totalled over all descendants, so moving a criterion into a child changes nothing in the total. A tree in which any intent is unguarded is itself unguarded.
 
 An intent with no criteria and no children is allowed. It has zero hard gates and is `unguarded` once confirmed.
@@ -172,7 +174,7 @@ dodona cannot judge either of these, and says so. What it can do is make sure th
 
 Every evidence link is always evaluated. One with nothing reported is `none`; a link can be declared not applicable only in the baseline, where the owner confirmed it. A result measured over several runs is `sampled` with its count, so one run is `sampled (1 of 1)` and reads as what it is.
 
-A criterion's **shown** level is its weakest evidence link. An intent's score is a count: criteria whose shown level is at or above what policy demands for their gate, out of all criteria.
+A criterion's **shown** level is its weakest evidence link. For the specification → code link, a `passed` obligation has the strongest level among the records that count for it, because each of them is a complete pass for the same key; any other obligation has `none`. A criterion has the weakest level among its obligations, and an intent the weakest among its criteria ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). An intent's score is a count: criteria whose shown level is at or above what policy demands for their gate, out of all criteria.
 
 **Separation.** How separate the party behind an act was from the work ([0024](decisions/0024-separation-is-graded-not-enforced.md)). dodona cannot enforce independence, so it grades it:
 

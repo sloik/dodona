@@ -40,7 +40,7 @@ When anything changes, dodona works out which evidence is no longer valid, rerun
                          (each a provider)
 ```
 
-The **kernel** is small and has no knowledge of any language or tool. It owns:
+The **kernel** is small and has no knowledge of any language or tool. One deviation is recorded: when a kernel lists a project's files it skips any path segment `.git`, the directory of one version-control tool, until the names to skip come from configuration. Ending a process tree with an operating-system facility is platform code, not a tool a project is checked with ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). It owns:
 
 | Part | Responsibility |
 |---|---|
@@ -130,7 +130,7 @@ The kernel computes the key; providers never do. It is fixed at submission from 
 
 There is one exception, and it is explicit: where a provider's claim to be platform-independent has been verified, meaning the same core key has been checked on at least two platforms with agreeing results, no platform disagrees about it, and policy accepts that ([decision 0032](decisions/0032-a-stand-in-is-verified-for-its-own-key-and-any-disagreement-withdraws-it.md)), a record from another platform may stand in. The status then says so, naming the platform the record came from.
 
-Every record, including every pass, also carries the exit status and the digest of the raw output it was derived from, so any verdict can be audited later.
+Every record, including every pass, also carries the exit status and the digest of the raw output it was derived from, so any verdict can be audited later. That is the [evidence record](protocol/evidence-record.schema.json) the design aims at. The record the native `run` writes today ([project-evidence schema](protocol/project-evidence.schema.json)) carries no exit status of its own, only a digest of each executor report, and its runs and output digest are optional ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)).
 
 Reuse is sound only under stated assumptions, the **trusted base**. dodona lists them instead of hiding them, at three levels: the kernel's own ([MODEL.md](MODEL.md#6-trusted-base)), each provider's standing additions in its manifest, and anything a particular result additionally rests on, such as an axiom a proof used.
 
@@ -162,7 +162,7 @@ A reported pass is worth only as much as the path it took ([0015](decisions/0015
 - **A record's key is recomputed from its stated inputs whenever it is read.** A record whose key does not match is rejected.
 - **Records have an origin.** Records this kernel wrote are trusted. Records arriving from anywhere else, such as a shared store, are not reusable until policy names their origin as trusted and their signature verifies.
 - **Providers are bounded.** Every request has a deadline on a monotonic clock, and message and log sizes are capped. A late answer is logged and dropped.
-- **Isolation is stated, not assumed.** Each platform offers a different ability to confine a process. Every record states the isolation level its providers and tools ran under: `enforced`, `best-effort` or `none`. Policy can require a level.
+- **Isolation is stated, not assumed.** Each platform offers a different ability to confine a process. Every record states the isolation level its providers and tools ran under: `enforced`, `best-effort` or `none`. Policy can require a level. The native record does not carry the isolation level yet, so no kernel applies such a requirement: a policy that sets one is reported as not applied, and the project is not `passed` ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)).
 
 ## 8. Building dodona with dodona
 
@@ -181,7 +181,7 @@ The trust in this chain is stated plainly:
 
 - The first seed is trusted because its source and build were reviewed, and its provenance is recorded: who built it, from which commit, with which tools. It is pinned by digest in the lock like any other tool.
 - A kernel checking itself cannot raise trust in itself. Stages 3 and 4 show capability and reproducibility only.
-- Stage 5 helps only as far as the two kernels are independent: different language, different libraries for parsing and hashing, different authors, and where agents write them, different model families. Two kernels that misread the same ambiguous sentence the same way will agree and both be wrong. That residual risk is reduced by making the specification executable as scenarios, and is never zero.
+- Stage 5 helps only as far as the two kernels are independent: different language, different libraries for parsing and hashing, and authors who worked in a fresh context, without sight of each other's work. Where agents write them, a different make of model is not required; a project may ask for one ([decision 0024](decisions/0024-separation-is-graded-not-enforced.md), owner direction of 2026-11-18, which governs decision 0011 here: [decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). Two kernels that misread the same ambiguous sentence the same way will agree and both be wrong. That residual risk is reduced by making the specification executable as scenarios, and is never zero.
 - When two kernels disagree, the status is `conflict`. The more optimistic answer is never taken.
 
 ## 9. Repository layout
