@@ -1,6 +1,7 @@
 """The owner confirms an intent's criteria and gates. Stage-0 helper (decision 0028).
 
     python tools/confirm.py --intent ID --native-request REQUEST [--as-of SECOND] --kernel CMD...
+    python tools/confirm.py --intent ID --trace DIR [--check-only] --kernel CMD...
     python tools/confirm.py --intent ID [--policy-ref REF] [--ledger FILE] --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --delivered-at SECOND --as-of SECOND --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...
@@ -28,6 +29,11 @@ which stops accidents and nothing more.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
+import subprocess
+import tarfile
+import tempfile
 from fnmatch import fnmatchcase
 import json
 import pathlib
@@ -270,6 +276,122 @@ def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
     return entry, details
 
 
+def git_head() -> str:
+    return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "HEAD"], check=True,
+                          capture_output=True, timeout=30).stdout.decode("ascii").strip()
+
+
+def on_protected_main(commit: str) -> bool:
+    return subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", "--end-of-options", commit,
+                           "origin/main"], capture_output=True, timeout=30).returncode == 0
+
+
+def git_archive(commit: str) -> bytes:
+    return subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", "--end-of-options", commit],
+                          check=True, capture_output=True, timeout=120).stdout
+
+
+def plain_relative(path) -> bool:
+    return (isinstance(path, str) and path != "" and "\\" not in path and not pathlib.PurePosixPath(path).is_absolute()
+            and not pathlib.PureWindowsPath(path).drive and all(part not in ("", ".", "..") for part in path.split("/")))
+
+
+def trace_snapshot(trace: pathlib.Path) -> dict:
+    """Every byte of the published trace the review relies on, to see that it does not change during review."""
+    return {path.relative_to(trace).as_posix(): path.read_bytes() for path in sorted(trace.rglob("*")) if path.is_file()}
+
+
+def rebuild_trace(trace: pathlib.Path, work: pathlib.Path) -> tuple[dict, bytes, str]:
+    """Rebuild the combined trace's staged project (decision 0048): the protected commit's own files,
+    then every published file and ledger, each checked against the identity inputs.json gives it."""
+    inputs = host.strict_load((trace / "inputs.json").read_bytes())
+    if not isinstance(inputs, dict) or not isinstance(inputs.get("ledgers"), dict) or not isinstance(inputs.get("files"), dict):
+        raise DeliveryRefused("the trace's inputs.json must name its commit, ledgers and files")
+    commit = inputs.get("commit")
+    if not isinstance(commit, str) or len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+        raise DeliveryRefused("the trace's inputs.json must name a full commit")
+    head = git_head()
+    if commit != head:
+        raise DeliveryRefused(f"the trace is of {commit}, but this checkout is at {head}")
+    if not on_protected_main(commit):
+        raise DeliveryRefused(f"the traced commit {commit} is not on the protected main branch")
+    expected = {**inputs["ledgers"], **inputs["files"]}
+    for path in expected:
+        if not plain_relative(path):
+            raise DeliveryRefused(f"the trace names {path!r}, which is not a plain relative path")
+    staged = trace / "staged"
+    published = {path.relative_to(staged).as_posix() for path in staged.rglob("*") if path.is_file()} if staged.is_dir() else set()
+    for path in sorted(published - set(expected)):
+        raise DeliveryRefused(f"{path} is in the trace but not in inputs.json")
+    project = work / "project"
+    project.mkdir()
+    with tarfile.open(fileobj=io.BytesIO(git_archive(commit))) as source:
+        source.extractall(project, filter="data")
+    for path, identity in sorted(expected.items()):
+        source = staged.joinpath(*path.split("/"))
+        if not source.is_file() or source.is_symlink():
+            raise DeliveryRefused(f"{path} is missing from the trace")
+        data = source.read_bytes()
+        if "sha256:" + hashlib.sha256(data).hexdigest() != identity:
+            raise DeliveryRefused(f"{path} does not match the published identity")
+        target = project.joinpath(*path.split("/"))
+        if path == "dodona.toml" and (not target.is_file() or not data.startswith(target.read_bytes())):
+            raise DeliveryRefused("the staged dodona.toml must extend the commit's own configuration")
+        if path != "dodona.toml" and (target.exists() or target.is_symlink()):
+            # Only the configuration is extended; a published file never replaces what the commit says.
+            raise DeliveryRefused(f"{path} would replace a file of the protected commit")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    request = host.strict_load((trace / "request.json").read_bytes())
+    if (not isinstance(request, dict) or not plain_relative(request.get("owner_ledger"))
+            or not plain_relative(request.get("project"))):
+        raise DeliveryRefused("the trace's request must name its project and owner ledger inside the project")
+    return dict(request, root=str(project)), (trace / "status.json").read_bytes(), commit
+
+
+def record_trace_confirmation_at_terminal(args) -> int:
+    """Confirm from the published combined trace. The entry goes to this checkout's records/owner.ledger."""
+    identity = confirmation_identity()
+    trace = args.trace.resolve(strict=True)
+    before = trace_snapshot(trace)
+    ledger = ROOT / "records" / "owner.ledger"
+    if not ledger.parent.is_dir() or (ledger.exists() and (ledger.is_symlink() or not ledger.is_file())):
+        raise DeliveryRefused("recording needs a regular owner ledger reached without links")
+    head = delivery_ledger_head(args.kernel, ledger, allow_first=True)
+    with tempfile.TemporaryDirectory(prefix="dodona-trace-review-") as work:
+        request, published, commit = rebuild_trace(trace, pathlib.Path(work))
+        # The trace judged the commit's own owner ledger: reproduce that first, byte for byte.
+        view = host.kernel(args.kernel, "status", request)
+        if (canonical.encode(view) + "\n").encode() != published:
+            raise DeliveryRefused("native status of the rebuilt project differs from the published status.json")
+        # The preview then reads this checkout's owner ledger, so confirmations not yet committed count.
+        mirror = pathlib.Path(request["root"]).joinpath(*request["owner_ledger"].split("/"))
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        if ledger.exists():
+            mirror.write_bytes(ledger.read_bytes())
+        elif mirror.exists():
+            mirror.unlink()
+        entry, details = preview_confirmation(args.intent, args.kernel, request, identity)
+    print(json.dumps({"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace)},
+                      "scope": details, "pending_entry": entry}, indent=2, ensure_ascii=True))
+    if args.check_only:
+        print("check only: the trace reproduces and the preview is complete; nothing was recorded")
+        return 0
+    if input(f"Type {args.intent} to record this confirmation, anything else to leave it: ").strip() != args.intent:
+        print("nothing was recorded")
+        return 1
+    if trace_snapshot(trace) != before:
+        raise DeliveryRefused("the published trace changed during review")
+    if delivery_ledger_head(args.kernel, ledger, allow_first=True) != head:
+        raise DeliveryRefused("the owner ledger changed during review")
+    answer = host.kernel(args.kernel, "ledger-append", {"ledger": str(ledger), "wait_ms": 5000,
+                                                         "if_previous": head, **entry})
+    if "appended" not in answer:
+        raise DeliveryRefused(f"the kernel refused to write the confirmation: {answer}")
+    print(f"Recorded {answer['appended']} in {ledger}. Review and commit the owner ledger.")
+    return 0
+
+
 def record_confirmation_at_terminal(args) -> int:
     identity = confirmation_identity()
 
@@ -329,12 +451,31 @@ def main() -> int:
                     help="only for trying the command out: a confirmation counts only in records/owner.ledger")
     ap.add_argument("--policy-ref")
     ap.add_argument("--native-request", type=pathlib.Path)
+    ap.add_argument("--trace", type=pathlib.Path,
+                    help="the downloaded combined trace (decision 0048): confirm from its exact staged project")
+    ap.add_argument("--check-only", action="store_true",
+                    help="with --trace: rebuild, reproduce and preview, then stop; nothing is recorded")
     ap.add_argument("--as-of", type=int)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--delivered-at", type=int)
     mode.add_argument("--observation", type=pathlib.Path)
     ap.add_argument("--kernel", nargs=argparse.REMAINDER, required=True)
     args = ap.parse_args()
+    if args.check_only and args.trace is None:
+        ap.error("--check-only needs --trace")
+    if args.trace is not None:
+        if (args.native_request is not None or args.delivered_at is not None or args.observation is not None
+                or args.policy_ref is not None or args.as_of is not None or args.ledger != OWNER_LEDGER):
+            ap.error("--trace confirms from the published trace alone")
+        if not args.check_only and not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print("refused: an owner record is reviewed at a terminal")
+            return 2
+        try:
+            return record_trace_confirmation_at_terminal(args)
+        except (DeliveryRefused, EOFError, OSError, ValueError, RuntimeError, host.Refused, policy_input.NotValid,
+                tarfile.TarError, subprocess.SubprocessError) as err:
+            print(f"refused: {err}")
+            return 1
     if args.native_request is not None or args.delivered_at is not None or args.observation is not None:
         if args.native_request is None or args.policy_ref is not None or args.ledger != OWNER_LEDGER:
             ap.error("owner records use --native-request for the policy and ledger")
