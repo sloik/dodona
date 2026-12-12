@@ -40,7 +40,7 @@ why = "The site binding is described only under .github/ (AGENTS.md rule 9)."
 
 [[rule]]
 id = "status"
-code = ["tools/status.py", "tools/confirm.py", "tools/intents.py"]
+code = ["tools/status.py", "tools/confirm.py", "tools/intents.py", "records/owner.ledger"]
 docs = ["records/README.md", "intents/README.md"]
 why = "The owner's ledger that confirm.py writes, and how intents are read and their status reported, are described there."
 
@@ -175,10 +175,6 @@ why = "Repository housekeeping that no document describes."
 [[exempt]]
 paths = ["docs/doc-map.toml"]
 why = "These rules themselves. A change is judged by the rules on its base, and an exemption it adds fails it."
-
-[[absent]]
-path = "records/owner.ledger"
-why = "Written by tools/confirm.py at the owner's first confirmation; records/README.md says it does not exist until then."
 
 [[absent]]
 path = "tools/widthcheck"

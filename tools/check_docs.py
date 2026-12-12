@@ -1433,7 +1433,7 @@ def planted_faults(repo: Repo) -> list[tuple[object, str, dict]]:
         (docs_links_and_anchors_resolve, "a heading renamed under its links",
          _edit(repo, "ARCHITECTURE.md", "## 6. Reproducibility", "## 6. Reproducing results")),
         (docs_named_paths_exist, "a document naming a file that is gone", {"docs/probe.md": "See `tools/gone_tool.py`.\n"}),
-        (docs_named_paths_exist, "an absent path that now exists", {"records/owner.ledger": "x\n"}),
+        (docs_named_paths_exist, "an absent path that now exists", {"tools/widthcheck": "x\n"}),
         (docs_named_paths_exist, "a file under a top-level directory that is gone",
          {"docs/probe.md": "See `olddir/tool.py`.\n"}),
         (docs_protocol_matches_the_schemas, "a schema the table does not list", {"protocol/new.schema.json": "{}\n"}),
@@ -1477,7 +1477,7 @@ EXPECTED = {
     "a mention of a decision that does not exist": "names decision " "0999",  # split so this line does not name it
     "a heading renamed under its links": "#6-reproducibility",
     "a document naming a file that is gone": "names `tools/gone_tool.py`",
-    "an absent path that now exists": "records/owner.ledger is listed as absent but now exists",
+    "an absent path that now exists": "tools/widthcheck is listed as absent but now exists",
     "a file under a top-level directory that is gone": "names `olddir/tool.py`",
     "a schema the table does not list": "does not list protocol/new.schema.json",
     "a capability with no row": "no row for store.list",
