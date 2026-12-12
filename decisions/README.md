@@ -14,7 +14,7 @@ Each record is a Markdown file with a header:
 | `supersedes` | Ids of decisions this one replaces |
 | `direction` | Optional. `owner` when the project owner set the direction |
 
-`accepted` means the project owner has read the record and decided it. `proposed` means it is the current design and still open to challenge. No record is accepted yet.
+`accepted` means the person has decided it; how it was put to them is recorded at the end of the record. `proposed` means it is the current design and still open to challenge. [Decision 0052](0052-the-agents-building-dodona-own-it.md) is the first accepted record; how it was accepted is recorded at its end.
 
 `direction: owner` in the header marks a proposed record whose direction, as stated in its title, was given by the project owner. The detail in the body is still a proposal.
 
@@ -82,3 +82,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0048](0048-confirmations-bind-to-the-project-that-resolves-checks.md) | Confirmations bind to the project that resolves the checks | proposed, owner direction |
 | [0049](0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md) | A scheduled reconciler joins the protected combined trace | proposed |
 | [0051](0051-a-host-reports-a-teardown-it-cannot-confirm.md) | A host reports a teardown it cannot confirm | proposed |
+| [0052](0052-the-agents-building-dodona-own-it.md) | The agents building dodona own it, and merging is theirs | accepted, owner direction |
