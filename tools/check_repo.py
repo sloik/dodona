@@ -5391,6 +5391,37 @@ def gap_status_judge_ends_a_command_that_does_not_answer() -> None:
                 problems.append(f"status judge control: a {role} that never answers was left unfinished for another reason: {err}")
         if time.monotonic() - started > 20:
             problems.append(f"status judge: a {role} that never answers held the judge for {time.monotonic() - started:.0f} seconds with a limit of 1")
+def gap_status_judge_sees_a_provider_left_running() -> None:
+    """The case "a provider slower than the deadline" read the providers' records as soon as the command returned, and
+    nothing else looked at its sleeping provider: a status command that never ended it matched (issue 200, decision
+    0051). The reference status command, with its one way of ending a provider made to do nothing, is put to that case
+    through the judge's own `judge`, and must be rejected for the provider it left running; the reference as it is
+    must match."""
+    import time
+    spec = json.loads(run_status_cases.CASES.read_text(encoding="utf-8"))
+    case = next((each for each in spec["cases"] if each["name"] == "a provider slower than the deadline"), None)
+    if case is None:
+        problems.append("status judge control: the case 'a provider slower than the deadline' is gone")
+        return
+    tools = str(ROOT / "tools")
+    never_ends = [sys.executable, "-c",
+                  "import runpy, sys; sys.path.insert(0, sys.argv[1]); import provider_host; "
+                  "provider_host.Tree.end = lambda self: None; sys.argv = sys.argv[1:]; "
+                  "runpy.run_path(sys.argv[0] + '/project_status.py', run_name='__main__')", tools]
+    started = time.monotonic()
+    try:
+        left = run_status_cases.judge(case, spec["site"], never_ends, ["no-kernel-is-asked-for-a-refusal"])
+        if not any("still running" in problem for problem in left):
+            problems.append(f"status judge control: a status command that never ends its provider matched the slow-provider case ({left})")
+        kept = run_status_cases.judge(case, spec["site"], run_status_cases.REFERENCE, ["no-kernel-is-asked-for-a-refusal"])
+        if kept:
+            problems.append(f"status judge control: the reference was rejected on the slow-provider case: {kept}")
+    except (run_status_cases.Unfinished, run_status_cases.Skip) as err:
+        problems.append(f"status judge control: the slow-provider case did not finish: {err}")
+    if time.monotonic() - started > 90:
+        problems.append(f"status judge control: the slow-provider controls took {time.monotonic() - started:.0f} seconds")
+
+
 def gap_tracked_files_are_all_seen() -> None:
     """The private-path guard read eight suffixes and missed every `.js` file, a Windows home path written with
     one backslash and a shell script with no suffix; a file tracked under any `target/` but the first kernel's
@@ -5755,6 +5786,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_reconciler_refuses_a_malformed_revision,
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_status_judge_ends_a_command_that_does_not_answer,
+              gap_status_judge_sees_a_provider_left_running,
               gap_tracked_files_are_all_seen,
               gap_reference_tools_miss_nothing_they_are_given,
               gap_harness_refuses_a_short_key_and_an_unstarted_checker,
@@ -8234,6 +8266,22 @@ class StatusJudgeTests(unittest.TestCase):
                     self.assertEqual(code, 2)
                     self.assertEqual((summary["matched"], summary["unfinished"], summary["rejected"]), (0, 1, []))
                     self.assertIn(role, lines[0])
+
+    def test_refused_case_prints_both_request_lists_when_they_differ(self):
+        refused = {"refused": "deadline", "detail": "d"}
+        case = dict(self.case, name="a refusal", expect={"refused": "deadline"})
+        command_asked = {"t.check.record.jsonl": [{"type": "hello"}, {"type": "request"}, {"type": "shutdown"}]}
+        reference_asked = {"t.check.record.jsonl": [{"type": "hello"}, {"type": "request"}]}
+        with patch.object(run_status_cases, "requests", side_effect=[command_asked, reference_asked]):
+            code, summary, lines = self.exercise([self.answered(refused), self.answered(refused)], cases=[case])
+        self.assertEqual((code, summary["rejected"]), (1, ["a refusal"]))
+        self.assertIn(json.dumps(command_asked, sort_keys=True, ensure_ascii=False), lines[0])
+        self.assertIn(json.dumps(reference_asked, sort_keys=True, ensure_ascii=False), lines[0])
+        # The control: the same records on both sides match, and print no list.
+        with patch.object(run_status_cases, "requests", side_effect=[reference_asked, reference_asked]):
+            code, summary, lines = self.exercise([self.answered(refused), self.answered(refused)], cases=[case])
+        self.assertEqual((code, summary["matched"]), (0, 1))
+        self.assertNotIn("shutdown", "\n".join(lines))
 
     def test_final_report_adds_a_new_amendment_doubt_before_ledger_doubts(self):
         reason = "an authored amendment has no native status judgement"

@@ -2,7 +2,9 @@
 // One check taken from a provider to a verdict (conformance/README.md, "Host checks").
 //
 // In:  {"root", "provider": [argv], "obligation", "inputs", "tools", "platform", "executor": [argv], "deadline_ms"}
-// Out: {"outcome": "verdict", "verdict": V} or {"outcome": "refused", "reason": R}
+// Out: {"outcome": "verdict", "verdict": V} or {"outcome": "refused", "reason": R}; a
+// verdict reached before a teardown that could not be confirmed (processes.js) is given as
+// {"outcome": "verdict", "verdict": "error", "reason": "teardown"}, never as itself.
 //
 // The provider and the executor are commands the kernel is given; it names neither.
 
@@ -37,6 +39,12 @@ function refused(reason) {
 
 function verdict(value) {
   return { outcome: 'verdict', verdict: value };
+}
+
+// What a check answers in place of its verdict when a process it started could not be
+// confirmed gone (decision 0051): a fault on the host's side, never a pass.
+function teardown() {
+  return { outcome: 'verdict', verdict: 'error', reason: 'teardown' };
 }
 
 // The files the obligation names.
@@ -130,13 +138,17 @@ async function openOutputReader(command, root) {
     return null;
   }
   const wire = new Wire(child, { maxLine: 8 * 1048576, maxLog: 4096, strict: true });
-  let closed = false;
+  let closed = null;
+  // Ends the reader once, and answers how its teardown went (processes.endTree), the
+  // same answer every time it is asked again.
   const close = async () => {
-    if (closed) return;
-    closed = true;
-    wire.close();
-    await Promise.race([child.exited, processes.pause(1000)]);
-    await processes.endTree(child);
+    if (closed !== null) return closed;
+    closed = (async () => {
+      wire.close();
+      await Promise.race([child.exited, processes.pause(1000)]);
+      return processes.endTree(child);
+    })();
+    return closed;
   };
   const ready = await wire.next(performance.now() + 30000);
   if (!isDeepStrictEqual(ready.message, { type: 'ready' })) {
@@ -145,7 +157,7 @@ async function openOutputReader(command, root) {
   }
   let nextId = 0;
   const measure = async (stored) => {
-    if (closed || typeof stored !== 'string' || !checkPath(Buffer.from(stored)).accepted) return null;
+    if (closed !== null || typeof stored !== 'string' || !checkPath(Buffer.from(stored)).accepted) return null;
     const until = performance.now() + 30000;
     nextId += 1;
     if (await wire.send({ type: 'measure', id: nextId, path: stored }, until) !== null) {
@@ -292,8 +304,9 @@ function executorWait(run) {
   return Number.isSafeInteger(wall) && wall > 0 ? Math.min(wall + EXECUTOR_MARGIN_MS, EXECUTOR_MOST_MS) : EXECUTOR_MOST_MS;
 }
 
-// Gives one run to the executor and returns its report, or null. Every process the
-// executor started is ended once it has answered, or once the host stops waiting.
+// Gives one run to the executor and returns { report, ended }: its report, or null, and
+// how its teardown went (processes.endTree). Every process the executor started is ended
+// once it has answered, or once the host stops waiting.
 async function execute(executor, root, asked) {
   const child = processes.start(executor, root);
   let overflowed;
@@ -312,11 +325,14 @@ async function execute(executor, root, asked) {
   const how = await Promise.race([child.exited.then(() => 'exited'), stopped, over]);
   clearTimeout(timer);
   if (how === 'exited') await Promise.race([ended, over, processes.pause(1000)]);
-  await processes.endTree(child);
-  if (output.over()) return null;
-  if (how === 'timed-out') return { end: 'timed-out' };
-  if (child.exitCode !== 0) return null;
-  return readReport(output.first());
+  const torn = await processes.endTree(child);
+  const reportOf = () => {
+    if (output.over()) return null;
+    if (how === 'timed-out') return { end: 'timed-out' };
+    if (child.exitCode !== 0) return null;
+    return readReport(output.first());
+  };
+  return { report: reportOf(), ended: torn };
 }
 
 async function converse(wire, request, reader) {
@@ -364,7 +380,9 @@ async function converse(wire, request, reader) {
     if (problem !== null) return refused(problem);
     check.runs += 1;
     const number = check.runs;
-    const report = await execute(request.executor, request.root, { number, run_key: runKey(checkKey, number, body.next), run: body.next });
+    const { report, ended } = await execute(request.executor, request.root, { number, run_key: runKey(checkKey, number, body.next), run: body.next });
+    // An executor not confirmed gone ends the check here, the provider not asked.
+    if (!processes.confirmed(ended)) return teardown();
     const ending = await reportEnding(report, body.next, reader, request.root);
     if (ending !== null) return ending;
     sent += 1;
@@ -381,20 +399,27 @@ async function runCheck(request) {
   if (!namedFiles(request.obligation).every((file) => given.has(file))) return refused('unknown-file');
   const reader = request.output_reader === undefined ? null : await openOutputReader(request.output_reader, request.root);
   if (request.output_reader !== undefined && reader === null) return refused('output-reader-not-ready');
+  let answer;
+  let providerEnded;
+  let readerEnded = { confirmed: true };
   try {
     const child = processes.start(request.provider, request.root);
     const wire = new Wire(child, { maxLine: MAX_LINE_BYTES, maxLog: MAX_LOG_BYTES, strict: true });
     try {
-      return await converse(wire, request, reader);
+      answer = await converse(wire, request, reader);
     } finally {
       wire.post({ type: 'shutdown' });
       wire.close();
       await Promise.race([child.exited, processes.pause(1000)]);
-      await processes.endTree(child);
+      providerEnded = await processes.endTree(child);
     }
   } finally {
-    if (reader !== null) await reader.close();
+    if (reader !== null) readerEnded = await reader.close();
   }
+  // A verdict stands only if every process the check started is confirmed gone; a
+  // refusal already reached stands whatever the teardown.
+  if (answer.outcome === 'verdict' && !(processes.confirmed(providerEnded) && processes.confirmed(readerEnded))) return teardown();
+  return answer;
 }
 
 module.exports = { runCheck, runKey, reportEnding, openOutputReader, answerProblem, shapeProblem, readReport, firstLineReader, isRegularFile, executorWait, fileIdentity, namedFiles };

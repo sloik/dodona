@@ -853,6 +853,313 @@ test('the processes below a command are found through parents that have gone, ne
   assert.deepEqual(pids(below([e(10, 5, 200), e(11, 10, 110), e(15, 10, 210), e(16, 15, 220)], 10, 100n, true)), [11]);
 });
 
+// Decision 0051, issue 200: ending first, one bound for confirming, and `teardown` in
+// place of a crash. On Windows the second kernel ends a tree from the process table; no
+// kit case can make that teardown fail without a fault input, which the decision forbids,
+// so these tests replace the system processes.js confirms against (`useSystem`) with a
+// world they script. Nothing here reaches a real process but the providers and executors
+// the session and check tests start themselves, which their fake system ends for real.
+
+// A scripted Windows: `procs` maps an id to { parent, created (in milliseconds of the fake
+// clock) }; `calls` logs what the teardown did, in order. Ending a tree takes the process
+// and everything below it as the world is at that moment, as `taskkill /T` is documented
+// to (an assumption about the real command, not observed here). Each read of the table
+// costs `readMs` of the fake clock, runs `beforeRead` (the world changing while the read
+// stalls) and gives `failure` instead of a table when one is set. A process in `stays`
+// cannot be ended. A teardown that runs on past `boundMs` plus three reads is stopped
+// with an error, so that a teardown without a bound fails a test instead of hanging it.
+function scriptedWindows({ procs, readMs = 1000, failure = null, stays = [], beforeRead = () => {}, boundMs = 60000 }) {
+  const world = new Map(Object.entries(procs).map(([pid, entry]) => [Number(pid), entry]));
+  const calls = [];
+  const reads = [];
+  let clock = 0;
+  const step = (ms) => {
+    clock += ms;
+    if (clock > boundMs + 3 * readMs) throw new Error(`the teardown ran on to ${clock} ms of a ${boundMs} ms bound`);
+  };
+  const end = (pid) => {
+    if (!stays.includes(pid)) world.delete(pid);
+  };
+  const system = {
+    endTree(pid, limitMs) {
+      calls.push(`end-tree ${pid}`);
+      const doomed = new Set([pid]);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const [id, entry] of world) {
+          if (!doomed.has(id) && doomed.has(entry.parent)) {
+            doomed.add(id);
+            grew = true;
+          }
+        }
+      }
+      assert.ok(limitMs > 0, 'ending has a limit of its own');
+      for (const id of doomed) end(id);
+    },
+    kill(pid) {
+      calls.push(`kill ${pid}`);
+      end(pid);
+    },
+    readTable(limitMs) {
+      calls.push('read');
+      reads.push({ at: clock, limitMs });
+      beforeRead(world, reads.length);
+      if (failure !== null) {
+        step(Math.min(readMs, limitMs));
+        return failure;
+      }
+      if (readMs > limitMs) {
+        step(limitMs);
+        return { failure: 'not-read', detail: 'timed out' };
+      }
+      step(readMs);
+      return { table: [...world].map(([pid, entry]) => ({ pid, parent: entry.parent, created: BigInt(entry.created) })) };
+    },
+    now: () => clock,
+    pause: async (ms) => step(ms),
+    // Creation times are in the same fake milliseconds, the world being older than 1000.
+    fileTimeNow: () => BigInt(1000 + clock),
+  };
+  return { system, world, calls, reads, clock: () => clock };
+}
+
+// A child of the scripted world: 10, started at 100 and still running.
+const scriptedChild = (pid = 10, startedAt = 100n) => ({ pid, startedAt, hasExited: false, exited: Promise.resolve() });
+
+async function teardownIn(processes, scripted, child = scriptedChild()) {
+  const restore = processes.useSystem(scripted.system);
+  try {
+    return await processes.endTree(child);
+  } finally {
+    restore();
+  }
+}
+
+// The witnesses the planted copies below are put to. Each fails with its own message.
+const ENDS_FIRST = 'the tree is ended before the table is first read';
+const STAYS_IN_BOUND = 'confirming stays within its one bound';
+const NO_OK_AFTER_FAILED_TEARDOWN = 'a session that was ok is not ok after a teardown that cannot be confirmed';
+
+async function witnessEndsFirst(processes) {
+  // The table cannot be read in time: the tree was still ended, first, and that is reported.
+  const scripted = scriptedWindows({ procs: { 10: { parent: 1, created: 100 }, 11: { parent: 10, created: 110 } }, readMs: 90000 });
+  const report = await teardownIn(processes, scripted);
+  const firstRead = scripted.calls.indexOf('read');
+  assert.ok(firstRead > 0 && scripted.calls.slice(0, firstRead).includes('end-tree 10') && scripted.calls.slice(0, firstRead).includes('kill 10'),
+    `${ENDS_FIRST}: ${scripted.calls.join(', ')}`);
+  assert.deepEqual([report.confirmed, report.why], [false, 'not-read']);
+  assert.equal(scripted.world.has(11), false, 'what the child started is ended, though the table was never read');
+}
+
+async function witnessStaysInBound(processes) {
+  // 11 cannot be ended: every read is given no more than what is left of one 60 s bound,
+  // the reads stop when it is spent, and the survivor is reported.
+  const scripted = scriptedWindows({ procs: { 10: { parent: 1, created: 100 }, 11: { parent: 10, created: 110 } }, readMs: 7000, stays: [11] });
+  let report;
+  try {
+    report = await teardownIn(processes, scripted);
+  } catch (error) {
+    assert.fail(`${STAYS_IN_BOUND}: ${error.message}`);
+  }
+  const bound = processes.CONFIRM_BOUND_MS;
+  assert.ok(scripted.reads.every((read) => read.limitMs <= bound - read.at) && scripted.clock() <= bound,
+    `${STAYS_IN_BOUND}: reads ${JSON.stringify(scripted.reads)}, ended at ${scripted.clock()} ms`);
+  assert.ok(scripted.reads.length >= 2, 'the table was read again after the survivor was ended');
+  assert.deepEqual([report.confirmed, report.why], [false, 'survived']);
+}
+
+test('teardown: the tree is ended before the table is read, and a reader that times out is reported, not thrown', async () => {
+  await witnessEndsFirst(require('./processes'));
+});
+
+test('teardown: each way the table cannot be read is reported as itself', async () => {
+  const processes = require('./processes');
+  for (const why of ['not-read', 'exit-status', 'empty']) {
+    const scripted = scriptedWindows({ procs: { 10: { parent: 1, created: 100 } }, failure: { failure: why, detail: why } });
+    const report = await teardownIn(processes, scripted);
+    assert.deepEqual(report, { confirmed: false, why, detail: why });
+    assert.deepEqual(scripted.calls.slice(0, 3), ['end-tree 10', 'kill 10', 'read'], why);
+  }
+  // The real reader tells the three apart from what its command did.
+  const { windowsTable } = processes;
+  const timedOut = Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), { code: 'ETIMEDOUT' });
+  assert.equal(windowsTable(5, () => ({ error: timedOut, status: null, stdout: '' })).failure, 'not-read');
+  assert.equal(windowsTable(5, () => ({ error: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }), status: null })).failure, 'not-read');
+  assert.equal(windowsTable(5, () => ({ status: 1, stdout: '4 0 0\n' })).failure, 'exit-status');
+  assert.equal(windowsTable(5, () => ({ status: 0, stdout: 'not a table\n' })).failure, 'empty');
+  assert.deepEqual(windowsTable(5, () => ({ status: 0, stdout: '4 0 0\r\n10 4 133000000000000000\n' })).table,
+    [{ pid: 4, parent: 0, created: 0n }, { pid: 10, parent: 4, created: 133000000000000000n }]);
+  let given;
+  windowsTable(1234.7, (command, args, options) => {
+    given = options.timeout;
+    return { status: 0, stdout: '4 0 0\n' };
+  });
+  assert.equal(given, 1234, 'a read is given what is left of the bound');
+});
+
+test('teardown: a survivor after the table is read again is teardown, within the one bound', async () => {
+  await witnessStaysInBound(require('./processes'));
+});
+
+test('teardown: a tree that ends is confirmed, and what was started below it in the meantime is ended too', async () => {
+  const processes = require('./processes');
+  // 12, and 13 below it, are started from 10 while the first read stalls, after the tree
+  // was ended; 99's process 20 is no one's here.
+  const procs = { 10: { parent: 1, created: 100 }, 20: { parent: 99, created: 50 } };
+  const scripted = scriptedWindows({
+    procs,
+    beforeRead: (world, n) => {
+      if (n === 1) {
+        world.set(12, { parent: 10, created: 120 });
+        world.set(13, { parent: 12, created: 130 });
+      }
+    },
+  });
+  const report = await teardownIn(processes, scripted);
+  assert.deepEqual(report, { confirmed: true });
+  assert.deepEqual([...scripted.world.keys()], [20], 'only what was not started from the child is left');
+});
+
+test('teardown: a chain whose middle process has gone before the table is read', async () => {
+  const processes = require('./processes');
+  const { below } = processes;
+  // 10 started 11, which started 12. Once 11 has gone, the table cannot link 12 to 10:
+  // nothing a read shows is below 10.
+  assert.deepEqual(below([{ pid: 10, parent: 1, created: 100n }, { pid: 12, parent: 11, created: 120n }], 10, 100n, false), []);
+  // The middle process exits while the first read stalls. Ending first, `taskkill /T` on
+  // 10 reached 12 through 11 before that; the read finds nothing left.
+  const chain = () => ({ 10: { parent: 1, created: 100 }, 11: { parent: 10, created: 110 }, 12: { parent: 11, created: 120 } });
+  const middleGoes = (world, n) => {
+    if (n === 1) world.delete(11);
+  };
+  const scripted = scriptedWindows({ procs: chain(), beforeRead: middleGoes });
+  assert.deepEqual(await teardownIn(processes, scripted), { confirmed: true });
+  assert.equal(scripted.world.has(12), false, 'the grandchild is ended');
+  // The order this rests on: read first, and the same world leaves 12 running, unseen.
+  let damaged = null;
+  plantedCopy('processes.js', TEARDOWN_DEFECTS[1].find, TEARDOWN_DEFECTS[1].replace, (copy) => {
+    damaged = require(copy);
+  });
+  const late = scriptedWindows({ procs: chain(), beforeRead: middleGoes });
+  await teardownIn(damaged, late);
+  assert.equal(late.world.has(12), true, 'reading first loses the grandchild');
+});
+
+// A system that ends real processes as Unix does, and whose table can never be read: the
+// session and check below start real providers and executors, and none is left running.
+function unreadableTable(why = 'not-read') {
+  const ending = (pid) => {
+    for (const target of [-pid, pid]) {
+      try {
+        process.kill(target, 'SIGKILL');
+      } catch (error) {
+        // already gone
+      }
+    }
+  };
+  return {
+    endTree: ending,
+    kill: ending,
+    readTable: () => ({ failure: why, detail: `the scripted table is ${why}` }),
+    now: () => performance.now(),
+    pause: async () => {},
+    fileTimeNow: () => require('./processes').fileTimeNow(),
+  };
+}
+
+async function sessionWith(runSession, providerArgs, deadline = '5000') {
+  return runSession(['--deadline-ms', deadline, '--max-line', '65536', '--max-log', '100', '--', process.execPath, '-e', ...providerArgs]);
+}
+
+async function witnessNoOkAfterFailedTeardown(runSession) {
+  const processes = require('./processes');
+  const restore = processes.useSystem(unreadableTable());
+  let answer;
+  try {
+    answer = await sessionWith(runSession, [PROVIDER, 'well']);
+  } finally {
+    restore();
+  }
+  assert.ok(answer.outcome === 'error' && answer.reason === 'teardown', `${NO_OK_AFTER_FAILED_TEARDOWN}: ${JSON.stringify(answer)}`);
+}
+
+test('teardown: a session that was ok answers teardown when its table cannot be read; another reason stands', async () => {
+  const { runSession } = require('./session');
+  await witnessNoOkAfterFailedTeardown(runSession);
+  const processes = require('./processes');
+  const restore = processes.useSystem(unreadableTable('empty'));
+  try {
+    assert.equal((await sessionWith(runSession, [PROVIDER, 'cr'])).reason, 'framing');
+    assert.equal((await sessionWith(runSession, ["process.stdin.on('data', () => process.stdout.write('[1]\\n'))"])).reason, 'malformed');
+    assert.equal((await sessionWith(runSession, ['process.stdin.resume()'], '300')).reason, 'deadline');
+  } finally {
+    restore();
+  }
+  // With a table that can be read, the same session is ok.
+  assert.equal((await sessionWith(runSession, [PROVIDER, 'well'])).outcome, 'ok');
+});
+
+test('teardown: a check whose verdict was reached is not passed after a teardown that cannot be confirmed', async () => {
+  const { runCheck } = require('./check');
+  const processes = require('./processes');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-teardown-'));
+  try {
+    fs.writeFileSync(path.join(root, 'a.txt'), 'a\n');
+    const asked = (provider = 'well') => ({
+      root, provider: [process.execPath, '-e', PROVIDER, provider], executor: [process.execPath, '-e', EXECUTOR, '0'],
+      obligation: { binding: 'b', name: 'o', kind: 'check', specified_by: ['a.txt'], targets: ['a.txt'], expect: 'holds', config: {} },
+      inputs: [A], tools: [{ name: 'checker', version: '1', digest: `sha256:${'c'.repeat(64)}` }], platform: PLATFORM, deadline_ms: 5000,
+    });
+    assert.deepEqual(await runCheck(asked()), { outcome: 'verdict', verdict: 'passed' }, 'the control: with a table, passed');
+    const restore = processes.useSystem(unreadableTable('exit-status'));
+    try {
+      assert.deepEqual(await runCheck(asked()), { outcome: 'verdict', verdict: 'error', reason: 'teardown' });
+      // A refusal reached before the teardown stands.
+      assert.deepEqual(await runCheck(asked('cr')), { outcome: 'refused', reason: 'framing' });
+    } finally {
+      restore();
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// The three planted defects decision 0051 names. They are planted here, in the unit
+// tests, and are not in defects.json: no kit case can make a teardown fail without a fault
+// input in a request, which the decision forbids, and the planter counts only a kit
+// judge's rejection (kernel2/README.md). Each must be rejected by its own witness, with
+// that witness's message, and the unchanged module must pass the same witness.
+const TEARDOWN_DEFECTS = [
+  { name: 'teardown: a session reports ok after a teardown that could not be confirmed', file: 'session.js',
+    find: "  if (reason === null && !processes.confirmed(ended)) reason = 'teardown';\n", replace: '' },
+  { name: 'teardown: the process table is read before the tree is ended', file: 'processes.js',
+    find: '  endNow();\n  const endedAt', replace: '  on.readTable(ENDING_LIMIT_MS);\n  endNow();\n  const endedAt' },
+  { name: 'teardown: confirming runs on past its bound', file: 'processes.js',
+    find: 'const left = () => CONFIRM_BOUND_MS - (on.now() - started);', replace: 'const left = () => CONFIRM_BOUND_MS;' },
+];
+const TEARDOWN_WITNESSES = [
+  [NO_OK_AFTER_FAILED_TEARDOWN, (module) => witnessNoOkAfterFailedTeardown(module.runSession), () => require('./session')],
+  [ENDS_FIRST, witnessEndsFirst, () => require('./processes')],
+  [STAYS_IN_BOUND, witnessStaysInBound, () => require('./processes')],
+];
+
+for (const [index, defect] of TEARDOWN_DEFECTS.entries()) {
+  const [message, witness, original] = TEARDOWN_WITNESSES[index];
+  test(`planted: ${defect.name}`, async () => {
+    await witness(original());
+    let damaged = null;
+    plantedCopy(defect.file, defect.find, defect.replace, (copy) => {
+      damaged = require(copy);
+    });
+    await assert.rejects(witness(damaged), (error) => {
+      assert.ok(error instanceof assert.AssertionError && error.message.startsWith(message),
+        `rejected by its own witness (${message}), not by ${error && error.message}`);
+      return true;
+    });
+  });
+}
+
 test('the status command reads its input as one JSON object, with at most one line feed after it', () => {
   const { readInput } = require('./project-status');
   assert.deepEqual(readInput(bytes('{"a":1}')), { a: 1 });

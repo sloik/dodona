@@ -446,11 +446,19 @@ async function converse(wire, binding, deadline, capability, body) {
 }
 
 // shutdown at the end of every session, a moment to exit, and every process ended.
+// Answers how the teardown went (processes.endTree): it never throws for one that cannot
+// be confirmed, and its caller says what that makes of its answer.
 async function endSession(wire, child) {
   wire.post({ type: 'shutdown' });
   wire.close();
   await Promise.race([child.exited, processes.pause(1000)]);
-  await processes.endTree(child);
+  return processes.endTree(child);
+}
+
+// The refusal for a process not confirmed gone after an answer was read (decision 0051):
+// a fault on the host's side, which a later status or run can try again.
+function teardownStop(subject, ended) {
+  return new Stop('teardown', `${subject}: its processes could not be confirmed gone (${ended && ended.why}: ${ended && ended.detail})`);
 }
 
 // One session, one request. The session ends here, after its answer or on any rule
@@ -490,13 +498,16 @@ async function ask(root, site, binding, capability, body, keep = null, record = 
   const wire = new Wire(child, { maxLine: MAX_LINE_BYTES, maxLog: MAX_LOG_BYTES, strict: true });
   if (record !== null) recordOn(wire, record);
   let answer = null;
+  let ended = { confirmed: true };
   try {
     answer = await converse(wire, binding, site.deadline_ms, capability, body);
-    return answer;
   } finally {
-    if (keep === null || answer === null) await endSession(wire, child);
+    if (keep === null || answer === null) ended = await endSession(wire, child);
     else keep({ binding, wire, child, manifest: answer.manifest, next_id: 2 });
   }
+  // Reached only with an answer: a reason the session broke with is thrown above, and stands.
+  if (!processes.confirmed(ended)) throw teardownStop(`binding ${binding.name}`, ended);
+  return answer;
 }
 
 function byName(a, b) {
@@ -1107,5 +1118,5 @@ module.exports = {
   // Reused by the run command's checks of its own input (project-run.js).
   checkInput, isDirectory, fileId, stepsOf,
   // Reused by its plan: the same steps 2 to 10 and the same output.
-  snapshotOf, reportOf, endSession, rereadOf, openHello, recordOn, MAX_LINE_BYTES, MAX_LOG_BYTES,
+  snapshotOf, reportOf, endSession, teardownStop, rereadOf, openHello, recordOn, MAX_LINE_BYTES, MAX_LOG_BYTES,
 };

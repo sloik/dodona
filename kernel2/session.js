@@ -6,7 +6,10 @@
 // Starts the provider, sends hello, requires the manifest with the echo unchanged,
 // sends one decision.index request, requires its result, sends shutdown, and ends
 // every process in the provider's process group (Unix) or below it (Windows). One
-// deadline covers the whole session, sending as well as waiting.
+// deadline covers the conversation, sending as well as waiting. Ending the provider's
+// processes follows it, is never skipped, and is confirmed within a bound of its own
+// (processes.js): a session whose conversation was ok but whose teardown cannot be
+// confirmed answers `teardown`; any other reason the conversation ended with stands.
 
 const processes = require('./processes');
 const { Wire, isObject } = require('./wire');
@@ -92,13 +95,15 @@ async function runSession(argv) {
   const child = processes.start(options.provider, process.cwd());
   const wire = new Wire(child, { maxLine: options.maxLine, maxLog: options.maxLog, strict: false });
   let reason;
+  let ended;
   try {
     reason = await converse(child, wire, options, until);
   } finally {
     wire.post({ type: 'shutdown' });
     wire.close();
-    await processes.endTree(child);
+    ended = await processes.endTree(child);
   }
+  if (reason === null && !processes.confirmed(ended)) reason = 'teardown';
   const outcome = reason === null ? { outcome: 'ok' } : { outcome: 'error', reason };
   return { ...outcome, ...wire.logSummary() };
 }

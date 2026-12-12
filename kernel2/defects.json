@@ -1798,16 +1798,16 @@
       "name": "check: a provider process is left running",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "      wire.post({ type: 'shutdown' });\n      wire.close();\n      await Promise.race([child.exited, processes.pause(1000)]);\n      await processes.endTree(child);\n",
-      "replace": "      wire.post({ type: 'shutdown' });\n      wire.close();\n      child.kill();\n",
+      "find": "      wire.post({ type: 'shutdown' });\n      wire.close();\n      await Promise.race([child.exited, processes.pause(1000)]);\n      providerEnded = await processes.endTree(child);\n",
+      "replace": "      wire.post({ type: 'shutdown' });\n      wire.close();\n      child.kill();\n      providerEnded = { confirmed: true };\n",
       "witness": "run_check_cases: leaves-a-child (exited) [2d37ea838d7e6ea4]"
     },
     {
       "name": "session: a provider process is left running",
       "model_case": "(session)",
       "file": "session.js",
-      "find": "    await processes.endTree(child);\n",
-      "replace": "    child.kill();\n"
+      "find": "    ended = await processes.endTree(child);\n",
+      "replace": "    child.kill();\n    ended = { confirmed: true };\n"
     },
     {
       "name": "session: JSON is read strictly",
@@ -1898,8 +1898,8 @@
       "name": "processes: the process group is not ended",
       "model_case": "(session)",
       "file": "processes.js",
-      "find": "  if (POSIX) {\n    killGroup(pid);\n    kill(pid);",
-      "replace": "  if (POSIX) {\n    kill(pid);"
+      "find": "  if (system === null) {\n    killGroup(pid);\n    kill(pid);",
+      "replace": "  if (system === null) {\n    kill(pid);"
     },
     {
       "name": "final: an attachment's path is not checked",
@@ -1919,15 +1919,15 @@
       "name": "check: the executor's processes are not ended when it returns",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  await processes.endTree(child);\n  if (output.over()) return null;\n  if (how === 'timed-out') return { end: 'timed-out' };",
-      "replace": "  if (output.over() || how === 'timed-out') await processes.endTree(child);\n  if (output.over()) return null;\n  if (how === 'timed-out') return { end: 'timed-out' };"
+      "find": "  const torn = await processes.endTree(child);\n  const reportOf = () => {\n    if (output.over()) return null;\n    if (how === 'timed-out') return { end: 'timed-out' };",
+      "replace": "  const torn = output.over() || how === 'timed-out' ? await processes.endTree(child) : { confirmed: true };\n  const reportOf = () => {\n    if (output.over()) return null;\n    if (how === 'timed-out') return { end: 'timed-out' };"
     },
     {
       "name": "check: the executor's exit status is ignored",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (child.exitCode !== 0) return null;\n  return readReport(output.first());",
-      "replace": "  return readReport(output.first());"
+      "find": "    if (child.exitCode !== 0) return null;\n    return readReport(output.first());",
+      "replace": "    return readReport(output.first());"
     },
     {
       "name": "host rule 4: a tool the run does not list may be named",
@@ -3554,6 +3554,14 @@
       "file": "ledger-file.js",
       "find": "  if (ledger.tooDeep(request)) return { refused: 'bad-request' };\n",
       "replace": ""
+    },
+    {
+      "name": "status: a provider session is not ended, only told to shut down",
+      "witness": "run_status_cases: a provider slower than the deadline",
+      "model_case": "(issue 200 kit, case strengthened to see a provider left running)",
+      "file": "project-status.js",
+      "find": "  await Promise.race([child.exited, processes.pause(1000)]);\n  return processes.endTree(child);\n}",
+      "replace": "  await Promise.race([child.exited, processes.pause(1000)]);\n  return { confirmed: true };\n}"
     }
   ]
 }
