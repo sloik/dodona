@@ -1125,6 +1125,43 @@ test('teardown: a check whose verdict was reached is not passed after a teardown
   }
 });
 
+// A ledger writer that answers `open` with busy, or holds the lock and confirms the commit.
+const LEDGER_WRITER = `
+const crypto = require('node:crypto');
+const mode = process.argv[1];
+let buffered = '';
+let opened = false;
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+process.stdin.on('data', (data) => {
+  buffered += data;
+  if (!opened && buffered.includes('\\n')) {
+    opened = true;
+    if (mode === 'busy') send({ type: 'busy' });
+    else send({ type: 'held', snapshot: 'sha256:' + crypto.createHash('sha256').update('').digest('hex') });
+  }
+});
+process.stdin.on('end', () => {
+  if (mode !== 'busy') send({ type: 'committed' });
+});`;
+
+test('teardown: a ledger writer\'s refusal stands; teardown replaces only an append it confirmed', async () => {
+  const processes = require('./processes');
+  const { appendRecoverable } = require('./ledger-file');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-writer-'));
+  const restore = processes.useSystem(unreadableTable());
+  try {
+    const append = (mode) => appendRecoverable(root, 'run.ledger', [process.execPath, '-e', LEDGER_WRITER, mode], 5000,
+      [{ kind: 'note', body: {} }], 100, () => null);
+    assert.deepEqual(await append('busy'), { refused: 'locked' }, 'a refusal reached first stands');
+    const confirmedAppend = await append('commit');
+    assert.equal(confirmedAppend.refused, 'teardown');
+    assert.equal(confirmedAppend.written.appended.length, 1, 'what the writer confirmed is kept');
+  } finally {
+    restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // The three planted defects decision 0051 names. They are planted here, in the unit
 // tests, and are not in defects.json: no kit case can make a teardown fail without a fault
 // input in a request, which the decision forbids, and the planter counts only a kit

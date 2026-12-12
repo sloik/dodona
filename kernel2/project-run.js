@@ -677,8 +677,8 @@ function requireAppend(relative, written) {
   if (written.refused === 'teardown') {
     // The writer not confirmed gone (decision 0051): the run is refused, and what the writer
     // confirmed appended stays, as after a refusal at step 14.
-    const said = written.written?.appended !== undefined ? 'its entries were appended' : 'nothing was confirmed appended';
-    throw new Stop('teardown', `${relative}: ${said}; ${written.detail}`);
+    // Only a confirmed append is turned into teardown (ledger-file.js); a writer's refusal stands.
+    throw new Stop('teardown', `${relative}: its entries were appended; ${written.detail}`);
   }
   if (written.refused === 'not-unlocked') {
     // Only what was seen is said: the append under the lock, then a lock not released.

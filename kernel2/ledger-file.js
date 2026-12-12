@@ -246,9 +246,10 @@ function pack(before, entries) {
 
 // The configured worker owns the lock and disk write. The host checks and packs
 // against the same snapshot before sending a commit and ending its input. The writer
-// and everything it started are then ended, always; a writer whose teardown cannot be
-// confirmed (decision 0051) makes the answer { refused: 'teardown', detail, written },
-// `written` what it would have answered, since what it confirmed appended stays.
+// and everything it started are then ended, always. A writer whose teardown cannot be
+// confirmed (decision 0051) turns a confirmed append into { refused: 'teardown', detail,
+// written }, `written` the append, since what it confirmed appended stays; a refusal the
+// writer had reached already stands as it is.
 async function appendRecoverable(root, relative, command, deadline, entries, waitMs, check) {
   const child = processes.start(command, root);
   let written;
@@ -259,7 +260,7 @@ async function appendRecoverable(root, relative, command, deadline, entries, wai
     await Promise.race([child.exited, processes.pause(100)]);
     ended = await processes.endTree(child);
   }
-  if (!processes.confirmed(ended)) {
+  if (written.refused === undefined && !processes.confirmed(ended)) {
     return { refused: 'teardown', detail: `the ledger writer could not be confirmed gone (${ended && ended.why}: ${ended && ended.detail})`, written };
   }
   return written;
