@@ -19,12 +19,14 @@ supersedes: []
 
 ## Decision
 
-**Apart from the author.** In this record, a session is *apart from* a change or a record when it did not write it, was not started or briefed by the session that did, and did not start or brief that session. Sessions that coordinate in the open, on issues and in shared rooms, can still be apart from each other's work.
+**Apart from the author.** In this record, a session is *apart from* a change or a record when it did not write it, was not started or briefed by the session that did, directly or through another session, and did not start or brief that session. The same test says when two sessions are apart from each other.
+
+**A brief is not a request.** To *brief* a session is to start it, or to give it its task, its instructions or its plan. A request in the open, on an issue, a pull request or in a shared room, that names what to look at and that the other session may decline, is not a brief, even when it says why the review is wanted. Sessions that coordinate in the open this way stay apart from each other's work.
 
 **Accepting a record.** A session apart from a proposed record may move it to `accepted` when:
 
-- a second session, apart from the record and from the accepting session's own work on it, has reviewed it and named no blocker, and
-- the accepting session has read the whole record, and says so where it accepts it.
+- a second session, apart from the record and apart from the accepting session, has reviewed it and named no blocker, and the review names the version of the record it read, by commit; any change to the record after that version needs a fresh review that names the new one, and
+- the accepting session has read the whole record at that same version, and says so where it accepts it.
 
 The accepting session cites the review in the record's Acceptance section and is graded `self` for its own reading, as it is. The person can still accept or overrule any record. A record that changes who may accept records, as this one does, is accepted by the person.
 
@@ -39,5 +41,7 @@ The accepting session cites the review in the record's Acceptance section and is
 ## What would show this wrong
 
 - A record accepted, or a change merged over a review finding, by a session that wrote it, or that its author started or briefed.
-- A record accepted with no review by a second session apart from it.
+- A record accepted with no review by a second session apart from it, or with a review by a session the accepting session started or briefed.
+- A record accepted at a version that no cited review read.
+- A request for review that set the reviewer's task or plan, counted as open coordination.
 - An acceptance that does not say the whole record was read.

@@ -253,10 +253,13 @@ def gap_readme_counts() -> None:
     m = re.search(r"(\d+) more claims are sampled by the kit", readme)
     if not m or int(m.group(1)) != sampled:
         problems.append(f"README.md: the sampled claim count must say {sampled}")
-    decisions = len(list((ROOT / "decisions").glob("[0-9]*.md")))
-    m = re.search(r"(\d+) proposed decisions", readme)
-    if not m or int(m.group(1)) != decisions:
-        problems.append(f"README.md decision count does not match the {decisions} records in decisions/")
+    records = sorted((ROOT / "decisions").glob("[0-9]*.md"))
+    statuses = [(re.search(r"^status:\s*(\S+)", path.read_text(encoding="utf-8"), re.M) or [None, ""])[1] for path in records]
+    proposed, accepted = statuses.count("proposed"), statuses.count("accepted")
+    m = re.search(r"(\d+) decisions \((\d+) proposed, (\d+) accepted\)", readme)
+    if not m or [int(group) for group in m.groups()] != [len(records), proposed, accepted]:
+        problems.append(f"README.md must say {len(records)} decisions ({proposed} proposed, {accepted} accepted), "
+                        "as the records' status lines give")
     counts = []
     for name in ("kernel/defects.json", "kernel2/defects.json"):
         data = json.loads((ROOT / name).read_text(encoding="utf-8"))
