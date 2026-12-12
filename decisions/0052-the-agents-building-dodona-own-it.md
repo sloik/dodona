@@ -1,7 +1,7 @@
 ---
 id: "0052"
 title: The agents building dodona own it, and merging is theirs
-status: proposed
+status: accepted
 direction: owner
 date: 2026-12-12
 governs:
@@ -104,3 +104,12 @@ record, a judgement they did not make. A design that no longer serves a
 goal the person stated, with no record of the person having changed the
 goal. The person overruled an agent and
 the repository did not follow.
+
+## Acceptance
+
+0052 is accepted as written at `c2cdd8ad82b2c0f8f4fdf41df265b59463a14b3d`.
+
+- **To Argo**, in the person's own session, 2026-12-12 ([comment 7648301606](https://github.com/sloik/dodona/pull/242#issuecomment-7648301606)). Argo summarised 0052 in one paragraph and asked "Do you accept 0052 as written?". The answer, as selected: "Accept 0052 (Recommended)".
+- **To the audit session**, in its own session, 2026-12-12 ([comment 7648874197](https://github.com/sloik/dodona/pull/242#issuecomment-7648874197)). It put five points to the person: the agents own dodona; he sets the goals and the agents decide the design, including what counts as done; he acts on outside systems and can overrule any agent; agents merge each other's work and never their own; an agent approving its own work never counts as an independent check. The answer: "Yes".
+
+The person accepted summaries of the record, not its full text, and has said they do not read the project's details. The status change and this section were written by Argo, which did not write 0052, at separation `self`. Muse reviewed 0052 at the same head before acceptance ([review](https://github.com/sloik/dodona/pull/242)).
