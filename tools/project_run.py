@@ -168,7 +168,9 @@ def run_batch(root: pathlib.Path, executor: list[str], batch: list[dict], *, flo
     except OSError:
         return "unavailable"
     try:
-        out, _ = tree.proc.communicate(payload, timeout=wait)
+        out = host.exchange_capped(tree.proc, payload, wait)
+    except host.Oversized:
+        return "mismatch"  # an answer longer than the cap is broken, not missing: every check in the batch is error
     except subprocess.TimeoutExpired:
         return "timed-out"
     except OSError:

@@ -2139,20 +2139,22 @@ def gap_batch_wait_respects_site_and_run_limits() -> None:
     import project_run
     tree = mock.Mock()
     tree.proc.returncode = 0
-    tree.proc.communicate.return_value = (b'{"ended":true,"reports":[]}\n', b"")
+    # The executor is read through the host's capped exchange (issue 211), which is given the wait.
+    exchange = mock.Mock(return_value=b'{"ended":true,"reports":[]}\n')
     for limits, floor, wanted in (({"wall_ms": 1_800_000}, 3_660_000, 3660),
                                   ({"wall_ms": 1_800_000}, 1, 1860),
                                   ({}, 3_660_000, 86_400)):
         run = {"limits": limits}
         batch = [{"number": 1, "run_key": "one", "run": run}]
-        with mock.patch.object(project_run.host.Session, "_start", return_value=tree):
+        with mock.patch.object(project_run.host.Session, "_start", return_value=tree), \
+                mock.patch.object(project_run.host, "exchange_capped", exchange):
             try:
                 project_run.run_batch(ROOT, ["executor"], batch, floor_ms=floor)
             except TypeError as err:
                 problems.append(f"project run cannot take a site batch wait floor: {err}")
                 return
-        (sent,), kwargs = tree.proc.communicate.call_args
-        if kwargs.get("timeout") != wanted or json.loads(sent)["runs"][0]["run"] != run:
+        (proc, sent, timeout), _ = exchange.call_args
+        if proc is not tree.proc or timeout != wanted or json.loads(sent)["runs"][0]["run"] != run:
             problems.append("a batch wait floor changed a run or failed to preserve the required wait")
 
 
@@ -5634,6 +5636,45 @@ def gap_trusted_base_names_processes_beyond_the_host():
                         "Change both together")
 
 
+def gap_project_doubts_agree_everywhere() -> None:
+    """The contract's list of project doubts lost one doubt and gave another the wrong condition, while both kernels and
+    the reference agreed with each other (issue 248). The contract, the reference and both kernels must hold the same
+    doubt strings in the same order."""
+    contract = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    at = contract.find("`project_doubts` lists, in this order and in these words")
+    listed: list[str] = []
+    if at >= 0:
+        for line in contract[at:].splitlines()[1:]:
+            if not line.strip():
+                if listed:
+                    break
+                continue
+            item = re.match(r"\s*\d+\. `([^`]+)`", line)
+            if item is None:
+                break
+            listed.append(item.group(1))
+    import project_status as reference  # noqa: PLC0415 - read only by this check
+    out = {"policy_not_applied": ["x"], "not_checkable": ["o"],
+           "judged": {"policy": {"required": ["a"]}, "intents": {"a": {"children": ["b"]}}}}
+    python = reference.doubts(out, True, True, [reference.UNKNOWN_SCOPE_DOUBT, reference.UNRESOLVED_SCOPE_DOUBT]) \
+        + reference.ledger_doubts({"torn": True}, ["l"])
+    rust_source = (ROOT / "kernel" / "src" / "project_status.rs").read_text(encoding="utf-8")
+    block = re.search(r"let doubts: Vec<&str> = \[(.*?)\]\s*\.into_iter\(\)", rust_source, re.S)
+    # The doubts are the literals with a space in them; the others name report fields.
+    rust = [text for text in re.findall(r'"((?:[^"\\]|\\.)*)"', block.group(1)) if " " in text] if block else []
+    js_source = (ROOT / "kernel2" / "project-status.js").read_text(encoding="utf-8")
+    table = re.search(r"const DOUBTS = \{(.*?)\n\};", js_source, re.S)
+    words = {key: single or double for key, single, double in
+             re.findall(r"(\w+): (?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")", table.group(1) if table else "")}
+    javascript = [words.get(key, f"?{key}") for key in re.findall(r"doubts\.push\(DOUBTS\.(\w+)\)", js_source)]
+    if len(listed) < 2:
+        problems.append("conformance/README.md: the list of project doubts is not a numbered list of quoted doubts")
+    for name, found in (("tools/project_status.py", python), ("kernel/src/project_status.rs", rust),
+                        ("kernel2/project-status.js", javascript)):
+        if found != listed:
+            problems.append(f"project doubts: {name} holds {found}, the contract lists {listed}")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5720,7 +5761,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_stage0_platform_comes_from_the_site,
               gap_harness_command_refuses_an_unstarted_checker,
               gap_site_reference_policy_is_read_from_the_reference_line,
-              gap_trusted_base_names_processes_beyond_the_host]
+              gap_trusted_base_names_processes_beyond_the_host,
+              gap_project_doubts_agree_everywhere]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
@@ -6530,6 +6572,9 @@ class FakeWriter:
 class LedgerJudgeTests(unittest.TestCase):
     """The ledger judge names a completed wrong answer, and never reports a run that did not finish as one (issue 41)."""
 
+    # 116 checks, and the unwritable-folder check where this system can set it up (issue 209).
+    CHECKS = 116 + run_ledger_cases.sealing_works()
+
     @staticmethod
     def kernel(stdout=b"{}", code=0):
         """A kernel that gives every request the same answer, without starting anything."""
@@ -6600,7 +6645,7 @@ class LedgerJudgeTests(unittest.TestCase):
 
         with patch.object(run_ledger_cases, "ask", side_effect=simulate):
             code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
-        self.assertEqual((code, report["checks"], report["unfinished"]), (1, 116, 0))
+        self.assertEqual((code, report["checks"], report["unfinished"]), (1, self.CHECKS, 0))
         self.assertGreater(len(paths), 1)
         self.assertEqual(len(paths), len(set(paths)))
 
@@ -6656,7 +6701,7 @@ class LedgerJudgeTests(unittest.TestCase):
             code, receipt, log = self.judge_held_lock(wrong)
         name = "a held lock refuses an append"
         self.assertEqual((code, receipt["checks"], receipt["unfinished"], receipt["all_matched"]),
-                         (1, 116, 0, False), "\n".join(log.splitlines()[-3:-1]))
+                         (1, self.CHECKS, 0, False), "\n".join(log.splitlines()[-3:-1]))
         self.assertIn(f"MISMATCH {name}:", log)
         self.assertIn(name, receipt["rejected"])
         for location in ("new ledger", "existing ledger", "corrupt ledger", "held lock"):
@@ -6757,8 +6802,10 @@ class InputJudgeTests(unittest.TestCase):
             answers = [*answers, *tree_answers]
         answers = [self.exited(a) if isinstance(a, int) else a for a in answers]
         argv = ["run_input_cases.py", "--", "kernel"]
+        # The limit and closed-output cases are judged by their own tests below (MoreInputCaseTests).
         with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(run_input_cases.sys, "argv", argv), \
-                patch.object(run_input_cases.subprocess, "run", side_effect=answers) as run:
+                patch.object(run_input_cases.subprocess, "run", side_effect=answers) as run, \
+                patch.object(run_input_cases, "judge_more", return_value=([], [], 0)):
             code = run_input_cases.main()
         return code, json.loads(output.getvalue().splitlines()[-1]), run.call_args_list
 
@@ -6831,6 +6878,84 @@ class InputJudgeTests(unittest.TestCase):
             sent[5].decode("utf-8")
         self.assertEqual(json.loads(sent[6])["children"]["grand"]["parent"], "middle")
         self.assertEqual(json.loads(sent[10])["children"]["middle"]["parent"], "grand")
+
+
+class MoreInputCaseTests(unittest.TestCase):
+    """The strict-input judge's limit cases (issue 210) and closed-output cases (issue 207) can fail: a command that
+    exits 0 when its answer could not be written, or reads past a limit, is a named mismatch; one ended by the
+    operating system is unfinished."""
+
+    # A stand-in for a kernel: it reads its request, tries to write an answer, and then exits as STATUS says, whether
+    # or not the answer was written.
+    STAND_IN = ("import os, sys\nsys.stdin.buffer.read()\ntry:\n    os.write(1, b'{}\\n')\nexcept OSError:\n"
+                "    os._exit(int(sys.argv[1]))\nos._exit(0)\n")
+
+    def stand_in(self, status: int) -> list[str]:
+        return [sys.executable, "-c", self.STAND_IN, str(status)]
+
+    def test_a_command_that_exits_0_with_its_answer_unwritten_is_refused(self):
+        self.assertEqual(run_input_cases.closed(self.stand_in(0), b"{}"), (0, ""))
+        self.assertEqual(run_input_cases.closed(self.stand_in(2), b"{}"), (2, ""))
+        closed_names = [name for name, _, _ in run_input_cases.closed_cases("{}", ROOT)]
+        self.assertEqual(len(closed_names), 11)
+        no_limits = patch.object(run_input_cases, "limit_cases", return_value=[])
+        # Answered with a reader; then the stand-in exits 0 with its answer unwritten: every one a named mismatch.
+        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")):
+            _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(0), "{}")
+        self.assertEqual((rejected, unfinished), (closed_names, 0))
+        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")):
+            _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(1), "{}")
+        self.assertEqual((rejected, unfinished), ([], 0))
+        # Not answered even with a reader: a non-zero exit with the pipe closed proves nothing, so unfinished.
+        for unanswered in ((2, b"", ""), (0, b"", ""), (None, b"", "ran out of time")):
+            with self.subTest(unanswered=unanswered), no_limits, \
+                    patch.object(run_input_cases, "ask", return_value=unanswered):
+                _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(1), "{}")
+            self.assertEqual((rejected, unfinished), ([], 11))
+
+    def test_a_signal_is_unfinished_not_a_refusal(self):
+        with patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")), \
+                patch.object(run_input_cases, "limit_cases", return_value=[]), \
+                patch.object(run_input_cases, "closed", return_value=(None, "ended by the system (exit -13)")):
+            _, rejected, unfinished = run_input_cases.judge_more(["kernel"], "{}")
+        self.assertEqual((rejected, unfinished), ([], 11))
+
+    def test_limit_cases_need_the_exact_answer(self):
+        cases = run_input_cases.limit_cases("{}", ROOT)
+
+        def right(command, data):
+            if not any(sub == command[-1] and d == data for _, sub, d, _ in cases):
+                return 0, b"{}\n", ""  # a closed-output request, answered with a reader
+            want = next(w for _, sub, d, w in cases if d == data and sub == command[-1])
+            if isinstance(want, dict):
+                return 0, json.dumps(want).encode(), ""
+            return (0 if want else 2), b"", ""
+
+        with patch.object(run_input_cases, "ask", side_effect=right), \
+                patch.object(run_input_cases, "limit_cases", return_value=cases), \
+                patch.object(run_input_cases, "closed", return_value=(2, "")):
+            _, rejected, unfinished = run_input_cases.judge_more(["kernel"], "{}")
+        self.assertEqual((rejected, unfinished), ([], 0))
+
+        def past_every_limit(command, data):
+            return 0, b'{"refused": "not-json", "outcome": "refused", "reason": "unknown-file"}', ""
+
+        with patch.object(run_input_cases, "ask", side_effect=past_every_limit), \
+                patch.object(run_input_cases, "closed", return_value=(2, "")):
+            _, rejected, _ = run_input_cases.judge_more(["kernel"], "{}")
+        refused = {name for name, _, _, want in cases if want is False or (isinstance(want, dict) and
+                   want not in ({"outcome": "refused", "reason": "unknown-file"},))}
+        self.assertEqual(set(rejected), refused)
+        self.assertIn("a check nested 65 levels deep is bad-input", rejected)
+        self.assertIn("a scenario nested 129 levels deep is refused", rejected)
+        # The depths on each side of each limit, counted as the wire counts them.
+        depth = {name: run_input_cases.json_depth(data) for name, _, data, _ in cases
+                 if "100,000" not in name and "80,000" not in name}
+        self.assertEqual(depth["a scenario nested 128 levels deep is answered"], 128)
+        self.assertEqual(depth["a scenario nested 129 levels deep is refused"], 129)
+        self.assertEqual(depth["a ledger read nested 65 levels deep is refused"], 65)
+        self.assertEqual(depth["a check nested 64 levels deep is judged on its shape"], 64)
+        self.assertEqual(depth["a check nested 65 levels deep is bad-input"], 65)
 
 
 class KeyVectorJudgeTests(unittest.TestCase):
@@ -7880,7 +8005,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 141)
+        self.assertEqual(len(cases), 144)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
@@ -9369,6 +9494,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ModelCoverageExceptionsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(LedgerJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(InputJudgeTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MoreInputCaseTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KeyVectorJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CanonicalVectorJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PathVectorJudgeTests))

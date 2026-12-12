@@ -89,7 +89,7 @@ def fill(value, preimages: dict):
         return canonical.identity(preimages.get(value[len("$key:"):], {}))
     if isinstance(value, str) and value.startswith("$baseline:"):
         it = preimages.get("$intents", {}).get(value[len("$baseline:"):], {})
-        kept = ("varying", "condition", "limit_days", "configuration", "scopes")
+        kept = ("varying", "condition", "limit_days", "configuration", "scopes", "not_applicable")
         return canonical.identity({"owner": it.get("owner"), "words": it.get("words", ""), "children": canonical.sort_set(it.get("children", [])),
                                    "criteria": {c: {"words": v.get("words", ""), "gate": v["gate"], "checked_by": canonical.sort_set(v["checked_by"]),
                                                     **{key: v[key] for key in kept if key in v}}

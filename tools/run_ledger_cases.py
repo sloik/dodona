@@ -13,6 +13,9 @@ signal or exited with a status other than 0, and a judge that could not go on
 run as `UNFINISHED`. Exit status is 0 if every check matched, 1 if the run
 completed with mismatches, and 2 if it did not complete or no check ran.
 Output that is not JSON from a kernel that exited with 0 is a wrong answer.
+A check this system cannot set up (a folder that cannot be written, where the
+judge itself can write it) is printed as SKIPPED with the reason and is not
+counted among the checks.
 
 A writer exits 0 when every append was taken, 3 when the kernel answered
 something else, and 2 when it could not finish. The parent treats other codes
@@ -100,6 +103,7 @@ def main() -> int:
         return 2
     command = sys.argv[sys.argv.index("--") + 1:]
     results: list[tuple[str, bool, str]] = []
+    skipped: list[str] = []  # checks this system cannot set up, each with why; never counted as matched
 
     def check(name: str, ok: bool, detail: str = "") -> None:
         results.append((name, ok, detail))
@@ -293,6 +297,21 @@ def main() -> int:
         # A wrong answer may already have removed the fixture's marker.
         lock.unlink(missing_ok=observed_marker is None)
 
+        # A folder the kernel cannot write: no lock is ever seen held, so the wait ends in not-writable (issue 209).
+        sealed = folder / "not-writable"
+        sealed.mkdir()
+        try:
+            why_not = seal(sealed)
+            if why_not is None:
+                target = sealed / "sealed.ledger"
+                answer = ask(command, "ledger-append", {"ledger": str(target), "kind": "evidence", "body": {}, "wait_ms": 300})
+                check("an append in a folder that cannot be written is not-writable", answer == {"refused": "not-writable"}
+                      and not target.exists() and not pathlib.Path(str(target) + ".lock").exists(), f"answered {answer}")
+        finally:
+            sealed.chmod(0o755)  # restored, so that the temporary folder can be removed
+        if why_not is not None:
+            skipped.append(f"an append in a folder that cannot be written is not-writable: {why_not}")
+
         # Two writers at once.
         shared = folder / "shared.ledger"
         each = 20
@@ -331,6 +350,8 @@ def main() -> int:
         else:
             rejected.append(name)
             print(f"MISMATCH {name}: {detail}")
+    for why in skipped:
+        print(f"SKIPPED  {why}")
     unfinished = 1 if stopped.reason else 0
     if unfinished:
         print(f"UNFINISHED after {len(results)} checks: {stopped.reason}")
@@ -340,6 +361,29 @@ def main() -> int:
     if unfinished or not results:
         return 2
     return 1 if rejected else 0
+
+
+def seal(folder: pathlib.Path) -> str | None:
+    """Take write permission from `folder`; None when it then refuses this judge too, otherwise why the check of an
+    unwritable folder cannot be set up here. The caller gives the permission back."""
+    folder.chmod(0o555)
+    try:
+        (folder / "probe").write_bytes(b"")  # the folder must refuse this judge too, or nothing is shown
+    except PermissionError:
+        return None
+    (folder / "probe").unlink()
+    return "this system lets this user write a folder without write permission (a superuser, or no POSIX permissions)"
+
+
+def sealing_works() -> bool:
+    """Whether the unwritable-folder check can be set up on this system, so that it counts among the checks."""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = pathlib.Path(tmp) / "sealed"
+        folder.mkdir()
+        try:
+            return seal(folder) is None
+        finally:
+            folder.chmod(0o755)
 
 
 def not_canonical(entry: dict) -> bytes:
