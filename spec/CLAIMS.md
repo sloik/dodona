@@ -21,13 +21,12 @@ What a `checked` status means here, and no more:
 
 | # | Claim | Decision | Property | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C1 | Given a provider that is correct and declares all its inputs: a reported pass means the obligation holds for the current inputs, and a reported failure means it does not, under any interleaving of edits, tool changes, lost runs and completions | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Sound` | Key leaves out the tool digest; result filed under the key at completion | **checked**, run 9 |
-| C2 | Every reusable record was produced by a run that completed; an unreachable backend never produces one | [0005](../decisions/0005-closed-verdict-set.md) | `Provenance` | Unavailable recorded as passed | **checked**, run 9 |
-| C3 | With a correct provider, no evidence key ever holds both a pass and a failure | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Consistent` | Result filed under the key at completion | **checked**, run 9 |
-| C4 | Even with a provider that can be wrong, a pass is never reported while a failure is recorded for the same key | [0005](../decisions/0005-closed-verdict-set.md) | `NoPassOverFail`, small instance | With conflicting records, the pass wins | **checked**, run 9 |
-| C5 | The design does reuse records after a change that does not affect them, so C1 is not satisfied by rerunning everything | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | Reachability: `NeverReusedAfterChange` must be violated | (reachability) | **checked**, run 9 |
-| C6 | C1 depends on two trusted-base assumptions: complete declared inputs, and a correct provider. Removing either breaks it | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Sound` must be violated in both cases | (the broken assumption is the check) | **checked**, run 9 |
-
+| C1 | Given a provider that is correct and declares all its inputs: a reported pass means the obligation holds for the current inputs, and a reported failure means it does not, under any interleaving of edits, tool changes, lost runs and completions | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Sound` | Key leaves out the tool digest; result filed under the key at completion | **checked**, run 141 |
+| C2 | Every reusable record was produced by a run that completed; an unreachable backend never produces one | [0005](../decisions/0005-closed-verdict-set.md) | `Provenance` | Unavailable recorded as passed | **checked**, run 141 |
+| C3 | With a correct provider, no evidence key ever holds both a pass and a failure | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Consistent` | Result filed under the key at completion | **checked**, run 141 |
+| C4 | Even with a provider that can be wrong, a pass is never reported while a failure is recorded for the same key | [0005](../decisions/0005-closed-verdict-set.md) | `NoPassOverFail`, small instance | With conflicting records, the pass wins | **checked**, run 141 |
+| C5 | The design does reuse records after a change that does not affect them, so C1 is not satisfied by rerunning everything | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | Reachability: `NeverReusedAfterChange` must be violated | (reachability) | **checked**, run 141 |
+| C6 | C1 depends on two trusted-base assumptions: complete declared inputs, and a correct provider. Removing either breaks it | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Sound` must be violated in both cases | (the broken assumption is the check) | **checked**, run 141 |
 C6 does not show the assumptions hold. It shows they are load-bearing, which is why they are in the [trusted base](../MODEL.md#6-trusted-base).
 
 ## Modelled in `intent/IntentGates.tla`
@@ -40,13 +39,12 @@ The model was rewritten on 2026-11-17 to add the baseline, the unguarded rule an
 
 | # | Claim | Decision | Property | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C23 | An intent is never reported delivered with a hard gate not passed, nor fulfilled with a deferred gate open | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredSound`, `FulfilledSound` | A hard gate whose check has not run is treated as passed; an open deferred gate does not block fulfilment | **checked**, run 9 |
-| C25 | While an intent is confirmed, a gate differs from the baseline only through an amendment on record that took effect, and only the owner's amendments take effect | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `GateProvenance`, `OnlyOwnerAmends` | A gate is edited and the intent stays confirmed; the worker's amendment takes effect | **checked**, run 9 |
-| C28 | Amendments are live rules: a sufficiently separate owner's amendment can open the way to delivery, and one below the floor cannot | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `NeverDeliveredByAmendment` is violated in [the reachability case](intent/reach_delivered_by_amendment.cfg) and holds in [the weak-grantor case](intent/floor_blocks_weak_grantor.cfg) | (reachability) | **checked**, run 9 |
-| C29 | An intent the owner has not confirmed, or that was edited since, is never reported delivered | [0017](../decisions/0017-intent-in-plain-words-broken-down.md) | `DeliveredConfirmed` | An unconfirmed intent is reported delivered | **checked**, run 9 |
-| C30 | An intent with fewer hard gates than policy demands is never reported delivered. Children are not modelled | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredGuarded` | An intent with no hard gate is reported delivered | **checked**, run 9 |
-| C33 | An act with no separation recorded is graded `self`, as is the worker granting to itself; an amendment below policy's floor does not take effect; the level reported is the level used | [0024](../decisions/0024-separation-is-graded-not-enforced.md) | `DefaultIsLowest`, `WorkerIsSelf`, `FloorHolds`, `LevelShown` | Nothing recorded treated as a high level; the worker keeps the level it wrote down; an amendment below the floor takes effect; a higher level shown than recorded | **checked**, run 9 |
-
+| C23 | An intent is never reported delivered with a hard gate not passed, nor fulfilled with a deferred gate open | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredSound`, `FulfilledSound` | A hard gate whose check has not run is treated as passed; an open deferred gate does not block fulfilment | **checked**, run 141 |
+| C25 | While an intent is confirmed, a gate differs from the baseline only through an amendment on record that took effect, and only the owner's amendments take effect | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `GateProvenance`, `OnlyOwnerAmends` | A gate is edited and the intent stays confirmed; the worker's amendment takes effect | **checked**, run 141 |
+| C28 | Amendments are live rules: a sufficiently separate owner's amendment can open the way to delivery, and one below the floor cannot | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `NeverDeliveredByAmendment` is violated in [the reachability case](intent/reach_delivered_by_amendment.cfg) and holds in [the weak-grantor case](intent/floor_blocks_weak_grantor.cfg) | (reachability) | **checked**, run 141 |
+| C29 | An intent the owner has not confirmed, or that was edited since, is never reported delivered | [0017](../decisions/0017-intent-in-plain-words-broken-down.md) | `DeliveredConfirmed` | An unconfirmed intent is reported delivered | **checked**, run 141 |
+| C30 | An intent with fewer hard gates than policy demands is never reported delivered. Children are not modelled | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredGuarded` | An intent with no hard gate is reported delivered | **checked**, run 141 |
+| C33 | An act with no separation recorded is graded `self`, as is the worker granting to itself; an amendment below policy's floor does not take effect; the level reported is the level used | [0024](../decisions/0024-separation-is-graded-not-enforced.md) | `DefaultIsLowest`, `WorkerIsSelf`, `FloorHolds`, `LevelShown` | Nothing recorded treated as a high level; the worker keeps the level it wrote down; an amendment below the floor takes effect; a higher level shown than recorded | **checked**, run 141 |
 ## Modelled in `planner/Planner.tla`
 
 Bounds: five definitions, two of them in one file, with a dependency chain or diamond. Two hash values, one build target, a repinnable compiler and test runner, and every behaviour of at most eight steps. Builds always complete successfully.
@@ -149,8 +147,7 @@ Bounds: one obligation, which can or cannot be checked, fixed from the start; at
 
 | # | Claim | Decision | Check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Each of five defects planted in the first kernel made between 1,515 and 34,020 states disagree (an earlier run, [review](../docs/reviews/2026-11-17-kit-and-seed.md)); not repeated for this record | **checked**, run 140 |
-
+| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Each of five defects planted in the first kernel made between 1,515 and 34,020 states disagree (an earlier run, [review](../docs/reviews/2026-11-17-kit-and-seed.md)); not repeated for this record | modelled, unchecked |
 Earlier comparisons keep their original input bundles. The comparison ties the code to the models for all states within the bounds of the dump models, which are smaller than the main ones: for evidence, two obligations, one run in flight and at most three records; for intents, two criteria and one exception. It says nothing about what the models do not cover.
 
 ## Shown by the conformance kit, not by a model
@@ -1103,3 +1100,51 @@ Both kernels agreed on all 71,744 evidence states and 78,894 intent states in fo
 ### Run 140 — retained states with scoped criteria
 
 Both kernels agreed on all 71,744 evidence states and 78,894 intent states in four self comparisons using the same retained dumps as run 139. The project reader now credits only the judged project's scope for a scoped criterion, and a scoped baseline binds the configuration and scopes ([decision 0048](../decisions/0048-confirmations-bind-to-the-project-that-resolves-checks.md)). The dump models have no scoped criteria, so this shows the change leaves every modelled state as it was. [Comparison record](runs/run-140/every-state/).
+
+### Run 141 — the kernel and intent models with planted defects of C5 and C28
+
+2026-12-12. Two jobs on the shared Oracle queue, sent from the owner's development machine by `tools/check_models.py --batch --only <model>` through the stage-0 host; each completed and listed every case sent, and every case matched. The new `unreach_` cases are planted defects of the reachability cases `reach_reuse` (C5) and `reach_delivered_by_amendment` (C28): variants in which the behaviour cannot happen, so each must search its whole bounded space with no violation. `reach_reuse` and its defect use the model's small instance. Three earlier jobs ended `resource_exhausted` (workspace output limit) and are not evidence: `101d76408a4a4dabbfe10365284fe8c5` (both models), `fd66e8b1d8e847799689c88c2aaa66ce` (kernel), `d3f5041cd5404deab926ba94cc7a386c` (the C5 defect on the main instance). Run from a development machine, not CI. Outputs: [runs/run-141/](runs/run-141/).
+
+**`kernel`** (15 cases; job `50e55272d836430a88ce7bc199a3754a`, commit `525b800c`)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design` | no-violation | no-violation | 27,385,032 / 3,575,936 |
+| `design_three_hashes` | no-violation | no-violation | 1,660,815 / 202,428 |
+| `design_flaky` | no-violation | no-violation | 315,212 / 38,704 |
+| `reach_pass` | violation | violation of NeverPassed | 68 / 37 |
+| `reach_fail` | violation | violation of NeverFailed | 88 / 47 |
+| `reach_reuse` | violation | violation of NeverReusedAfterChange | 158 / 66 |
+| `reach_conflict` | violation | violation of NeverConflict | 274 / 134 |
+| `mutant_key_omits_tool` | violation | violation of Sound | 230 / 120 |
+| `mutant_complete_with_current_key` | violation | violation of Sound | 223 / 117 |
+| `mutant_complete_with_current_key_consistent` | violation | violation of Consistent | 2,904 / 1,190 |
+| `mutant_unavailable_is_pass` | violation | violation of Provenance | 61 / 33 |
+| `mutant_pass_outranks_fail` | violation | violation of NoPassOverFail | 274 / 134 |
+| `assumption_undeclared_dep` | violation | violation of Sound | 266 / 140 |
+| `assumption_flaky_provider` | violation | violation of Sound | 33 / 16 |
+| `unreach_reuse_rerun_after_change` | no-violation | no-violation | 30,296 / 4,240 |
+
+**`intent`** (19 cases; job `77ec558389b442c2ab96c9fb2283a017`, commit `418d1865`)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design_three_criteria` | no-violation | no-violation | 48,990,988 / 2,964,114 |
+| `design_two_criteria` | no-violation | no-violation | 59,977,018 / 3,803,598 |
+| `design_low_floor` | no-violation | no-violation | 76,469,914 / 4,032,666 |
+| `floor_blocks_weak_grantor` | no-violation | no-violation | 34,565,536 / 2,224,908 |
+| `reach_delivered` | violation | violation of NeverDelivered | 285 / 185 |
+| `reach_fulfilled` | violation | violation of NeverFulfilled | 12,729 / 2,167 |
+| `reach_delivered_by_amendment` | violation | violation of NeverDeliveredByAmendment | 393 / 265 |
+| `mutant_worker_can_amend` | violation | violation of OnlyOwnerAmends | 59 / 39 |
+| `mutant_worker_keeps_level` | violation | violation of WorkerIsSelf | 59 / 39 |
+| `mutant_below_floor_counts` | violation | violation of FloorHolds | 55 / 35 |
+| `mutant_missing_is_apart` | violation | violation of DefaultIsLowest | 79 / 59 |
+| `mutant_hide_level` | violation | violation of LevelShown | 55 / 35 |
+| `mutant_edit_keeps_confirmation` | violation | violation of GateProvenance | 51 / 35 |
+| `mutant_draft_delivers` | violation | violation of DeliveredConfirmed | 2 / 2 |
+| `mutant_unguarded_delivers` | violation | violation of DeliveredGuarded | 88 / 68 |
+| `mutant_delivered_ignores_unknown` | violation | violation of DeliveredSound | 6 / 6 |
+| `mutant_deferred_as_passed` | violation | violation of FulfilledSound | 15 / 13 |
+| `mutant_declared_counts_in_full` | violation | violation of DeclaredIsCapped | 55 / 35 |
+| `unreach_delivered_by_amendment_never_applies` | no-violation | no-violation | 48,518,596 / 2,959,740 |

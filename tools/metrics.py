@@ -1097,7 +1097,17 @@ def self_test(mutants: bool) -> int:
               must_say="the scenario \\| judged \\`a\\` rule")
 
         # A claim un-checked.
-        unchecked = planted(lambda r: replace_once(r, "spec/CLAIMS.md", "| **checked**, run 9 |", "| modelled, unchecked |"))
+        def uncheck_c1(root: pathlib.Path) -> None:
+            # C1's own row, whatever run it cites: a plant tied to one run number lands on another claim once C1 is rerun.
+            path = root / "spec/CLAIMS.md"
+            lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+            rows = [i for i, line in enumerate(lines) if line.startswith("| C1 |")]
+            if len(rows) != 1 or not re.search(r"\| \*\*checked\*\*, run \d+ \|\s*$", lines[rows[0]]):
+                raise SystemExit("self-test: cannot plant: C1 is not one checked row of spec/CLAIMS.md")
+            lines[rows[0]] = re.sub(r"\| \*\*checked\*\*, run \d+ \|(\s*)$", r"| modelled, unchecked |\1", lines[rows[0]])
+            path.write_text("".join(lines), encoding="utf-8")
+
+        unchecked = planted(uncheck_c1)
         judge("a claim un-checked", unchecked, 1, fails="claims.checked", must_say="claims: C1 taken away")
 
         # Every list each ratchet reads from.
