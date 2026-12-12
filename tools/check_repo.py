@@ -1108,7 +1108,15 @@ def gap_every_property_has_a_defect() -> None:
         spec = json.loads(expected.read_text(encoding="utf-8"))
         guarded = {c["of"] for c in spec["cases"] if c["expect"] in ("violation", "temporal-violation")}
         design_properties = set()
+        # An unreach_ configuration is a planted defect of a reachability case: it must show no
+        # violation of the property its reach_ case violates. It is not a design, so it vouches
+        # for no property, and its reach case must exist.
+        reaches = {c.get("of") for c in spec["cases"] if c["config"].startswith("reach_") and c["expect"] == "violation"}
         for case in spec["cases"]:
+            if case["config"].startswith("unreach_"):
+                if case["expect"] != "no-violation" or case.get("of") not in reaches:
+                    problems.append(f"{expected.parent.name}: no reachability case shows {case.get('of')!r}, which {case['config']} must remove")
+                continue
             if case["expect"] != "no-violation":
                 continue
             cfg = (expected.parent / case["config"]).read_text(encoding="utf-8")
@@ -4192,14 +4200,28 @@ def gap_combined_trace_requires_claim_coverage() -> None:
     check = "conformance/project/claim-coverage.test.js*"
     if set(criterion.get("checks", [])) != {check, f"out/claim-coverage/{check}"}:
         problems.append("intent 0002 criterion 1 must bind both the standalone and combined claim-coverage checks")
+    defects = next((item for item in criteria if item["id"] == "2"), {})
+    check = "conformance/project/claim-defects.test.js*"
+    models = ["*/mutant_*", "*/assumption_*", "*/unreach_*", "planner/file_costs_reruns"]
+    if (set(defects.get("checks", [])) != {*models, check, f"out/claim-coverage/{check}"}
+            or defects.get("scopes") != {"dodona-claim-coverage": [check],
+                                         "dodona-trace-claim-coverage": [f"out/claim-coverage/{check}"],
+                                         "dodona": [*models, f"out/claim-coverage/{check}"]}):
+        problems.append("intent 0002 criterion 2 must bind the planted-defect cases and both claim-defect checks, "
+                        "each in the project that resolves it")
     cases = trace_receipt_tests("ClaimCoverageReceipt")
     required = {
         "test_claim_inventory_stages_inputs_under_a_disjoint_binding",
         "test_counts_only_the_exact_claim_coverage_preimage",
         "test_refuses_unearned_claim_coverage_credit",
+        "test_claim_defects_stage_every_claimed_case_list",
+        "test_counts_only_the_exact_claim_defects_preimage",
+        "test_refuses_unearned_claim_defects_credit",
+        "test_refuses_claim_defects_credit_shared_with_the_model_binding",
     }
     if not required <= cases:
-        problems.append("combined intent trace: exercise disjoint claim inputs and exact sampled claim credit")
+        problems.append("combined intent trace: exercise disjoint claim inputs and exact sampled claim credit "
+                        "for both claim criteria")
 
 
 def gap_combined_trace_requires_provider_guide() -> None:
@@ -7718,6 +7740,51 @@ class NativeExecutorFixtureTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 2)
                     self.assertTrue(result.stdout.startswith("UNFINISHED the executor fixture cannot be read or compiled"))
                     self.assertNotIn("MISMATCH", result.stdout)
+
+
+class TlcProviderTests(unittest.TestCase):
+    """A planted defect of a reachability case is tied to that case, never taken for a design."""
+
+    @staticmethod
+    def enumerate(cases: dict[str, str], expected: list[dict]) -> dict:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("tlc_provider_under_test", ROOT / "providers/tlc/provider.py")
+        provider = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(provider)
+        with tempfile.TemporaryDirectory() as work, contextlib.chdir(work):
+            folder = pathlib.Path("spec/m")
+            folder.mkdir(parents=True)
+            (folder / "M.tla").write_text("---- MODULE M ----\n====\n", encoding="utf-8")
+            for name, text in cases.items():
+                (folder / name).write_text(text, encoding="utf-8")
+            (folder / "expected.json").write_text(json.dumps(
+                {"model": "M.tla", "arguments": ["-config", "<config>", "M.tla"], "cases": expected}), encoding="utf-8")
+            files = [{"path": str(path.as_posix())} for path in sorted(folder.iterdir())]
+            return provider.enumerate_obligations({"files": files})
+
+    cfgs = {"design.cfg": "INVARIANT Safe\n", "mutant_unsafe.cfg": "INVARIANT Safe\n",
+            "reach_x.cfg": "INVARIANT NeverX\n", "unreach_x.cfg": "INVARIANT NeverX\n"}
+    cases = [{"config": "design.cfg", "expect": "no-violation", "expect_exit": 0},
+             {"config": "mutant_unsafe.cfg", "expect": "violation", "expect_exit": 12, "of": "Safe"},
+             {"config": "reach_x.cfg", "expect": "violation", "expect_exit": 12, "of": "NeverX"},
+             {"config": "unreach_x.cfg", "expect": "no-violation", "expect_exit": 0, "of": "NeverX"}]
+
+    def test_a_reachability_defect_breaks_its_reach_case(self):
+        result = self.enumerate(self.cfgs, self.cases)
+        self.assertEqual(result["rejected"], [])
+        by_name = {item["name"]: item for item in result["obligations"]}
+        self.assertEqual(by_name["m/unreach_x"]["expect"], "violated")
+        self.assertEqual(by_name["m/unreach_x"]["defect_of"], "m/reach_x")
+        self.assertEqual(by_name["m/reach_x"]["expect"], "holds")
+        self.assertNotIn("defect_of", by_name["m/reach_x"])
+        self.assertEqual(by_name["m/design"]["expect"], "holds")
+        self.assertEqual(by_name["m/mutant_unsafe"]["defect_of"], "m/design")
+
+    def test_a_reachability_defect_with_no_reach_case_is_refused(self):
+        cases = [case for case in self.cases if case["config"] != "reach_x.cfg"]
+        result = self.enumerate(self.cfgs, cases)
+        self.assertEqual([item["name"] for item in result["rejected"]], ["m/unreach_x"])
+        self.assertNotIn("m/unreach_x", {item["name"] for item in result["obligations"]})
 
 
 class JudgeTests(unittest.TestCase):

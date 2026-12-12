@@ -41,22 +41,35 @@ def enumerate_obligations(body: dict) -> dict:
     for folder in folders:
         spec = json.loads(pathlib.Path(folder, "expected.json").read_text(encoding="utf-8"))
         modules = sorted(f["path"] for f in body["files"] if f["path"].startswith(folder + "/") and f["path"].endswith(".tla"))
-        designs = [c for c in spec["cases"] if c["expect"] == "no-violation"]
+        # An unreach_ configuration is a planted defect of a reachability case: a variant in which
+        # the behaviour that case shows can no longer happen, so it must show no violation. It is
+        # never a design.
+        def unreachable(case):
+            return case["config"].startswith("unreach_")
+        designs = [c for c in spec["cases"] if c["expect"] == "no-violation" and not unreachable(c)]
+        reaches = [c for c in spec["cases"] if c["config"].startswith("reach_") and c["expect"] == "violation"]
         for case in spec["cases"]:
             config = f"{folder}/{case['config']}"
+            short = pathlib.PurePosixPath(folder).name
+            if unreachable(case):
+                found = [c for c in reaches if c.get("of") == case.get("of")]
+                if not found:
+                    rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-of-nothing",
+                                     "detail": "no reachability case shows the behaviour this planted defect must remove"})
+                    continue
             # A configuration that must show a violation is one of two things. If the property it
             # breaks is one a design configuration checks, it is a planted defect of that design.
             # Otherwise it shows that something can happen (a state can be reached, an assumption
             # is needed), and what holds is that it can.
-            guards = [d for d in designs if case.get("of") in pathlib.Path(folder, d["config"]).read_text(encoding="utf-8").split()]
-            short = pathlib.PurePosixPath(folder).name
-            if case["config"].startswith("mutant_") and not guards:
+            guards = found if unreachable(case) else [
+                d for d in designs if case.get("of") in pathlib.Path(folder, d["config"]).read_text(encoding="utf-8").split()]
+            if (case["config"].startswith("mutant_") or unreachable(case)) and not guards:
                 rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-of-nothing",
                                  "detail": "no design configuration checks the property this planted defect must break"})
                 continue
             item = {"name": f"{short}/{case['config'][:-4]}", "kind": "check",
                     "specified_by": modules, "targets": [config],
-                    "expect": "violated" if guards and case["expect"] != "no-violation" else "holds",
+                    "expect": "violated" if guards and (case["expect"] != "no-violation" or unreachable(case)) else "holds",
                     "config": {"root": case.get("model", spec["model"]), "config": case["config"], "folder": folder,
                                "arguments": spec["arguments"], "model": spec["model"],
                                "case": {k: case[k] for k in ("config", "expect", "expect_exit", "of") if k in case}}}

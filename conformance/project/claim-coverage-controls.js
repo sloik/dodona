@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const test = require('node:test');
-const { CLAIMS, SCENARIOS, checkClaimCoverage } = require('./claim-coverage.js');
+const { CLAIMS, SCENARIOS, checkClaimCoverage, checkClaimDefects } = require('./claim-coverage.js');
 
 function read(path) {
   return readFileSync(path, 'utf8');
@@ -63,4 +63,46 @@ test('a duplicate live claim fails and a fenced example is ignored', () => {
   assert.deepEqual(checkClaimCoverage(fenced), checkClaimCoverage(read));
   const commented = changeClaim('C1', (row) => `<!--\n## Not yet modelled\n${row}\n-->\n${row}`);
   assert.deepEqual(checkClaimCoverage(commented), checkClaimCoverage(read));
+});
+
+function fabricated(cases, extraRows = []) {
+  const files = new Map([
+    [CLAIMS, [
+      '## Modelled in `toy/Toy.tla`',
+      '',
+      '| Id | Claim | Decision | Property | Status | Run |',
+      '|---|---|---|---|---|---|',
+      '| C1 | Toy claim | none | `Safe` holds | checked | run 1 |',
+      '| C2 | Toy reachability | none | `NeverDone` must be violated | (reachability) | run 1 |',
+      ...extraRows,
+      '',
+    ].join('\n')],
+    ['spec/toy/expected.json', JSON.stringify({ cases })],
+  ]);
+  return (path) => {
+    assert.ok(files.has(path), path);
+    return files.get(path);
+  };
+}
+
+test('a modelled claim with no planted defect of its property is refused', () => {
+  const reach = { config: 'reach_done.cfg', of: 'NeverDone' };
+  const safe = { config: 'mutant_unsafe.cfg', of: 'Safe' };
+  assert.throws(() => checkClaimDefects(fabricated([safe, reach])), /without a planted defect.*C2 \(toy: NeverDone\)/u);
+  assert.throws(() => checkClaimDefects(fabricated([reach, { config: 'design.cfg', of: 'Safe' }])),
+    /C1 \(toy: Safe\); C2 \(toy: NeverDone\)/u);
+  assert.throws(() => checkClaimDefects(fabricated([{ config: 'mutant_other.cfg', of: 'Other' }])),
+    /C1 \(toy: Safe\); C2/u);
+});
+
+test('a planted defect or broken assumption of each modelled property is accepted', () => {
+  const cases = [{ config: 'mutant_unsafe.cfg', of: 'Safe' }, { config: 'assumption_done.cfg', of: 'NeverDone' }];
+  assert.deepEqual(checkClaimDefects(fabricated(cases)), { modeled: 2 });
+});
+
+test('a claim naming several properties needs a planted defect of each one', () => {
+  const both = ['| C3 | Toy pair | none | `Safe` and `Live` hold | checked | run 1 |'];
+  const some = [{ config: 'mutant_unsafe.cfg', of: 'Safe' }, { config: 'assumption_done.cfg', of: 'NeverDone' }];
+  assert.throws(() => checkClaimDefects(fabricated(some, both)), /without a planted defect.*C3 \(toy: Live\)/u);
+  assert.deepEqual(checkClaimDefects(fabricated([...some, { config: 'mutant_dead.cfg', of: 'Live' }], both)), { modeled: 3 });
 });

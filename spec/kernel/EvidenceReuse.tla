@@ -42,7 +42,8 @@ VARIABLES
 vars == <<defHash, toolHash, backend, running, ledger, completed, changed>>
 
 Mutants == {"none", "key_omits_tool", "complete_with_current_key",
-            "unavailable_is_pass", "undeclared_dep", "pass_outranks_fail"}
+            "unavailable_is_pass", "undeclared_dep", "pass_outranks_fail",
+            "rerun_after_change"}
 
 ASSUME /\ Mutant \in Mutants
        /\ Flaky \in BOOLEAN
@@ -63,7 +64,10 @@ Key(o) == [ deps |-> [d \in DeclaredDeps(o) |-> defHash[d]],
 Holds(o, dh, th) ==
     (Cardinality({d \in TrueDeps[o] : dh[d] % 2 = 1}) + th) % 2 = 0
 
-Reusable(o) == {r \in ledger : r.ob = o /\ r.key = Key(o)}
+\* The "rerun_after_change" mutant uses no record written before the latest
+\* change, so every edit reruns everything; reach_reuse then finds no reuse.
+Reusable(o) == {r \in ledger : r.ob = o /\ r.key = Key(o)
+                                /\ (Mutant # "rerun_after_change" \/ o \notin changed)}
 
 HasPass(o) == \E r \in Reusable(o) : r.verdict = "passed"
 HasFail(o) == \E r \in Reusable(o) : r.verdict = "failed"
