@@ -1036,6 +1036,7 @@ test('batches: an answer that is no answer, or that breaks the batch, ends every
   for (const [answer, outcomes, why] of [
     [() => ({ timedOut: true }), ['error', 'error'], 'not answered in time'],
     [() => ({ overCap: true }), ['error', 'error'], 'a first line longer than 16 MiB (issue 211)'],
+    [() => ({ teardown: true }), ['error', 'error'], 'its processes not confirmed gone (decision 0051)'],
     [() => ({}), ['unavailable', 'unavailable'], 'could not start, or exited otherwise'],
     [() => ({ answer: [] }), ['unavailable', 'unavailable'], 'not an object'],
     [(runs) => ({ answer: { ended: false, reports: reportsFor(runs).answer.reports } }), ['unavailable', 'unavailable'], 'did not end'],
@@ -1103,8 +1104,8 @@ test('batches: a site floor can extend the batch wait', () => {
 
 // Step 12's executor command, with a stand-in for the process: no command is started.
 // `act(child)` plays the executor once it has been started; `stall` holds its standard
-// input unread, `fail` breaks it.
-function standInExecutor(act, { stall = false, fail = false, starts = true } = {}) {
+// input unread, `fail` breaks it. Ending it reports `ending` (processes.endTree's answer).
+function standInExecutor(act, { stall = false, fail = false, starts = true, ending = { confirmed: true } } = {}) {
   const { PassThrough, Writable } = require('node:stream');
   const started = [];
   const ended = [];
@@ -1131,6 +1132,7 @@ function standInExecutor(act, { stall = false, fail = false, starts = true } = {
   };
   const end = async (child) => {
     ended.push(child);
+    return ending;
   };
   return { start, end, started, ended };
 }
@@ -1241,6 +1243,49 @@ test('executor: a first line of up to 16 MiB is read, a longer one is over the c
   });
   assert.deepEqual(await executeBatch(['run-batch'], 'the-root', { runs: [] }, 40, hung), { timedOut: true });
   assert.equal(hung.ended.length, 1);
+});
+
+test('executor: a batch whose processes cannot be confirmed gone is teardown, whatever it answered (decision 0051)', async () => {
+  const unconfirmed = { confirmed: false, why: 'not-read', detail: 'the table could not be read in time' };
+  for (const [ending, why] of [[unconfirmed, 'a report that does not confirm'], [null, 'no report at all']]) {
+    const fake = standInExecutor(answers(ANSWER_LINE, 'eof', 0), { ending });
+    assert.deepEqual(await executeBatch(['run-batch'], 'the-root', { runs: [] }, 1000, fake), { teardown: true }, why);
+    assert.equal(fake.ended.length, 1, `${why}: ended once`);
+  }
+  const confirmed = standInExecutor(answers(ANSWER_LINE, 'eof', 0));
+  assert.deepEqual(await executeBatch(['run-batch'], 'the-root', { runs: [] }, 1000, confirmed), { answer: { ended: true, reports: [] } });
+});
+
+test('closing: a kept session whose processes cannot be confirmed gone refuses with teardown; a refusal reached first stands', async () => {
+  const processes = require('./processes');
+  const unreadable = {
+    endTree() {},
+    kill() {},
+    readTable: () => ({ failure: 'empty', detail: 'no process' }),
+    now: () => 0,
+    pause: async () => {},
+    fileTimeNow: () => 0n,
+  };
+  // Stand-ins with an id, so that their teardown is confirmed against the system above; no process is behind them.
+  const withId = (name, calls) => ({ ...standIn(name, calls), child: { pid: 4243, startedAt: 0n, hasExited: false, exited: Promise.resolve() } });
+  const restore = processes.useSystem(unreadable);
+  try {
+    const calls = [];
+    const sessions = [withId('a', calls), withId('b', calls)];
+    await assert.rejects(closeSessions(sessions), (error) => {
+      assert.ok(error instanceof Stop, String(error));
+      assert.equal(error.reason, 'teardown');
+      assert.match(error.detail, /binding a: .*empty: no process/);
+      return true;
+    });
+    assert.deepEqual(calls, ['a:shutdown', 'a:close', 'b:shutdown', 'b:close'], 'every session is still ended');
+    const stop = new Stop('deadline', 'binding z: the session broke');
+    const given = await afterClosing(stop, [withId('c', calls)]);
+    assert.equal(given.reason, 'deadline', 'the reason the run had reached stands');
+    assert.equal(given.cleanup.reason, 'teardown');
+  } finally {
+    restore();
+  }
 });
 
 test('planted: an answer taken before the command\'s output has closed', async () => {

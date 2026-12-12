@@ -33,8 +33,11 @@ from project_status import Stop  # noqa: E402
 
 VERDICTS = ("passed", "failed", "error", "unavailable", "unsupported")
 # Reasons that say the session itself can no longer be trusted: the whole run is refused, nothing is recorded.
+# `teardown` (decision 0051: a host could not confirm a session's processes gone) is listed deliberately, as a fault
+# on the host's side that can be tried again. This host never gives it: it ends a process group or a job in one step
+# and has no process table to read (provider_host.Tree.end).
 SESSION_REASONS = {"deadline", "closed", "framing", "too-long", "encoding", "malformed", "not-an-integer", "duplicate-key",
-                   "too-deep", "wrong-id", "wrong-capability", "unexpected", "provider-error"}
+                   "too-deep", "wrong-id", "wrong-capability", "unexpected", "provider-error", "teardown"}
 LOCK_WAIT_S = 60
 
 
