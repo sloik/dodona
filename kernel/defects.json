@@ -1720,8 +1720,8 @@
       "name": "host executor: an empty first line skipped",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "    let end = out.iter().position(|b| *b == b'\\n')?;\n",
-      "replace": "    let out = out.strip_prefix(b\"\\n\").unwrap_or(out);\n    let end = out.iter().position(|b| *b == b'\\n')?;\n"
+      "find": "                found = end.is_some();\n",
+      "replace": "                found = end.is_some();\n                if found && line == b\"\\n\" {\n                    line.clear();\n                    let rest = &buf[take..n];\n                    match rest.iter().position(|b| *b == b'\\n') {\n                        Some(p) => line.extend_from_slice(&rest[..=p]),\n                        None => {\n                            line.extend_from_slice(rest);\n                            found = false;\n                        }\n                    }\n                }\n"
     },
     {
       "name": "session: a provider that ignores shutdown is a deadline",
