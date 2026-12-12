@@ -3203,6 +3203,14 @@
       "file": "src/host.rs",
       "find": "pub const REPORT_CAP: usize = 16 << 20;\n",
       "replace": "pub const REPORT_CAP: usize = usize::MAX >> 1;\n"
+    },
+    {
+      "name": "host: an answer carrying declared is accepted",
+      "model_case": null,
+      "witness": "host-check-judge: declares-inputs (exited) [eff778e510ca7759]",
+      "file": "src/host.rs",
+      "find": "    if body.opt(\"declared\").is_some() {\n        return None;\n    }\n",
+      "replace": ""
     }
   ]
 }

@@ -597,6 +597,28 @@ pub fn attachment(root: &Path, path: &str) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= MAX_ATTACHMENT).then_some(bytes)
 }
 
+/// What one answer of a check asks for.
+pub enum Shape<'a> {
+    Next(&'a Value),
+    Final(&'a Value),
+}
+
+/// The answer's body as one of the two shapes the contract gives it: exactly one
+/// of `next` and `final`. None is `neither-or-both`, and so is a body that
+/// carries `declared`, whatever else it carries: no host builds a provider's
+/// further inputs into the key, so such an answer is refused rather than read
+/// with the field dropped (issue 225). A check and a run read answers with this.
+pub fn shape(body: &Value) -> Option<Shape<'_>> {
+    if body.opt("declared").is_some() {
+        return None;
+    }
+    match (body.opt("next"), body.opt("final")) {
+        (Some(run), None) => Some(Shape::Next(run)),
+        (None, Some(f)) => Some(Shape::Final(f)),
+        _ => None,
+    }
+}
+
 /// The verdict a `final` gives, or why it is refused. `runs` is how many runs exited.
 pub fn final_verdict(
     g: &Given,
@@ -945,18 +967,16 @@ fn drive(
         if let Some(fault) = answer_fault(&answer, &id.to_string(), "obligation.check") {
             return Err(fault);
         }
-        let body = answer.opt("body");
-        if !is_object(body) {
-            return Err("unexpected");
-        }
-        let next = body.and_then(|b| b.opt("next"));
-        let fin = body.and_then(|b| b.opt("final"));
-        let run = match (next, fin) {
-            (Some(run), None) => run,
-            (None, Some(f)) => {
+        let body = match answer.opt("body") {
+            Some(body @ Value::Object(_)) => body,
+            _ => return Err("unexpected"),
+        };
+        let run = match shape(body) {
+            Some(Shape::Next(run)) => run,
+            Some(Shape::Final(f)) => {
                 return final_verdict(g, *runs, f, Path::new(&asked.root)).map(Outcome::Verdict)
             }
-            _ => return Err("neither-or-both"),
+            None => return Err("neither-or-both"),
         };
         if let Some(fault) = run_fault(g, *runs, run) {
             return Err(fault);

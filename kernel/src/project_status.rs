@@ -3100,14 +3100,13 @@ mod run_input {
         if let Some(fault) = crate::session::answer_fault(&a, &check.awaited, "obligation.check") {
             return Err(fault);
         }
-        let body = a.opt("body");
-        if !is_object(body) {
-            return Err("unexpected");
-        }
-        let (next, fin) = (body.and_then(|b| b.opt("next")), body.and_then(|b| b.opt("final")));
-        let run = match (next, fin) {
-            (Some(run), None) => run,
-            (None, Some(f)) => {
+        let body = match a.opt("body") {
+            Some(body @ Value::Object(_)) => body,
+            _ => return Err("unexpected"),
+        };
+        let run = match host::shape(body) {
+            Some(host::Shape::Next(run)) => run,
+            Some(host::Shape::Final(f)) => {
                 return Ok(match host::final_verdict(&check.given, check.runs, f, root) {
                     Ok(verdict) => Answer::Verdict {
                         reason: f.text("reason").filter(|reason| {
@@ -3119,7 +3118,7 @@ mod run_input {
                     Err(reason) => Answer::Refused(reason),
                 })
             }
-            _ => return Ok(Answer::Refused("neither-or-both")),
+            None => return Ok(Answer::Refused("neither-or-both")),
         };
         if let Some(fault) = host::run_fault(&check.given, check.runs, run) {
             return Ok(Answer::Refused(fault));
@@ -5036,6 +5035,11 @@ mod run_input {
             assert_eq!(refused("{}"), Ok(Answer::Refused("neither-or-both")));
             let both = format!(r#"{{"next":{},"final":{{"verdict":"passed"}}}}"#, good_run());
             assert_eq!(refused(&both), Ok(Answer::Refused("neither-or-both")));
+            // Further inputs declared by the provider are not built (issue 225).
+            let declares = format!(r#"{{"next":{},"declared":["a.txt"]}}"#, good_run());
+            assert_eq!(refused(&declares), Ok(Answer::Refused("neither-or-both")));
+            let declares = r#"{"final":{"verdict":"error"},"declared":[]}"#;
+            assert_eq!(refused(declares), Ok(Answer::Refused("neither-or-both")));
             let fin = r#"{"final":{"verdict":"passed","strength":{"class":"model","rank":"bounded"}}}"#;
             assert_eq!(refused(fin), Ok(Answer::Refused("verdict-without-run")));
             let other_platform = good_run().replace(r#""libc":"musl","#, "");
