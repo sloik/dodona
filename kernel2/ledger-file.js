@@ -105,10 +105,10 @@ function append(request, { io = fs } = {}) {
     return { refused: 'bad-request' };
   }
   // A request nested deeper than 64 levels, counted over the whole request with its outermost
-  // object at level 1, is refused, wherever the depth lies (issue 210).
+  // object at level 1, is refused, wherever the depth lies (issue 210). The entry is the
+  // request's kind and body one level down, as they are in the request, so this also keeps
+  // out an entry nested deeper than a reader reads (protocol/ledger.md).
   if (ledger.tooDeep(request)) return { refused: 'bad-request' };
-  // No entry nested deeper than a reader reads (protocol/ledger.md): it is never written.
-  if (ledger.tooDeep({ previous: null, kind: request.kind, body: request.body })) return { refused: 'bad-request' };
   try {
     ledger.encodeEntry({ previous: null, kind: request.kind, body: request.body });
   } catch (error) {
