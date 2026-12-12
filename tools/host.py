@@ -61,7 +61,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RANKS = ["documented", "sampled", "bounded", "exhaustive"]
 # A provider states how strong its check is by rank; the status report speaks in levels of the assurance scale.
 LEVEL_OF_RANK = {"documented": "asserted", "sampled": "sampled", "bounded": "bounded", "exhaustive": "proven"}
-PLATFORM = {"os": "linux", "arch": "aarch64", "libc": "gnu"}
+# The platform the site's executor runs checks on, as the site's own file states it (AGENTS.md rule 9): what this
+# host asks for and what it writes into evidence. The executor's report must name the same platform.
+PLATFORM = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8"))["platform"]
 # Characters that can start or join a path, or make a program read one: a separator, the parent
 # directory, a home directory, an argument file, a variable.
 PATHLIKE = re.compile(r"[/\\~@$%]|\.\.|[^\x20-\x7e]")  # look-alikes of / and .. are outside printable ASCII
@@ -686,15 +688,44 @@ def pattern_ok(pattern) -> bool:
 
 def segment_matches(pattern: str, name: str) -> bool:
     """One path segment against one pattern segment: `*` is any run of characters, `[a-b]` one character from a
-    to b, anything else itself. There is no `?`, no `**`, and no escape. The pattern is one pattern_ok accepts."""
-    if not pattern:
-        return not name
-    if pattern[0] == "*":
-        return any(segment_matches(pattern[1:], name[i:]) for i in range(len(name) + 1))
-    if pattern[0] == "[":
-        low, high = pattern[1], pattern[3]
-        return bool(name) and low <= name[0] <= high and segment_matches(pattern[5:], name[1:])
-    return bool(name) and name[0] == pattern[0] and segment_matches(pattern[1:], name[1:])
+    to b, anything else itself. There is no `?`, no `**`, and no escape. The pattern is one pattern_ok accepts.
+    The cost is the length of the pattern times the length of the name, whatever the number of stars: the matcher
+    keeps the set of positions in the pattern that the name read so far can have reached, and never tries a split twice."""
+    tokens: list[tuple[str, str, str]] = []
+    at = 0
+    while at < len(pattern):
+        if pattern[at] == "*":
+            tokens.append(("*", "", ""))
+            at += 1
+        elif pattern[at] == "[":
+            tokens.append(("[", pattern[at + 1], pattern[at + 3]))
+            at += 5
+        else:
+            tokens.append(("c", pattern[at], pattern[at]))
+            at += 1
+
+    def settle(position: int, into: set[int]) -> None:
+        into.add(position)
+        while position < len(tokens) and tokens[position][0] == "*":  # a star may match nothing
+            position += 1
+            into.add(position)
+
+    reached: set[int] = set()
+    settle(0, reached)
+    for char in name:
+        following: set[int] = set()
+        for position in reached:
+            if position == len(tokens):
+                continue
+            kind, low, high = tokens[position]
+            if kind == "*":
+                settle(position, following)  # one more character for the star, and whatever follows it
+            elif low <= char <= high:
+                settle(position + 1, following)
+        reached = following
+        if not reached:
+            return False
+    return len(tokens) in reached
 
 
 def is_junction(path) -> bool:
@@ -821,6 +852,11 @@ def preimage(obligation: dict, inputs: list[dict], tools: list[dict], manifest: 
                        "tools": [{"name": t["name"], "digest": t["digest"]} for t in tools], "config": canonical.identity(obligation["config"]), "expect": obligation["expect"]},
             # The version a provider states is its word; its code is what ran. Both are in the key.
             "provider": {"name": manifest["name"], "version": f"{manifest['version']}+{provider_code()}+{runner_code()}", "protocol": manifest["protocol"]}}
+
+
+def platform_name() -> str:
+    """The platform as evidence names it: the operating system and the architecture."""
+    return f"{PLATFORM['os']}/{PLATFORM['arch']}"
 
 
 def runner_code() -> str:
@@ -1075,7 +1111,7 @@ def conclude(args) -> int:
             counts[verdict] += 1
             if verdict in ("passed", "failed"):
                 key = kernel(args.kernel, "key", made_with)["core_key"]
-                body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": "linux/aarch64", "verdict": verdict,
+                body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": platform_name(), "verdict": verdict,
                         "writer": args.writer, "level": LEVEL_OF_RANK.get(final["strength"]["rank"], "asserted"), "strength": final["strength"], "summary": final.get("summary", {}),
                         "executor": runs["executor"], "unpinned_tools": unpinned,
                         # What the job found, outside the key: a tool pinned by a floor keeps its results across builds.

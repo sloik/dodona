@@ -47,7 +47,8 @@ function runSafely(runner, scenario, options) {
 
 // Returns { results: [...] }, or throws if the kind is not known.
 function runScenario(scenario, options) {
-  const runner = runners[scenario.kind];
+  // The kind is named by the input: only the runners' own names count, never one an object inherits.
+  const runner = Object.hasOwn(runners, scenario.kind) ? runners[scenario.kind] : undefined;
   if (runner === undefined) throw new Error(`unknown scenario kind: ${scenario.kind}`);
   // A scenario the contract calls invalid is refused whole, before any step.
   if (runner.validate) runner.validate(scenario);

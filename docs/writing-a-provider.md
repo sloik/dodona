@@ -41,7 +41,7 @@ Rules of the road, all from [the protocol README](../protocol/README.md):
 - Do not put anything on standard output that is not a message.
 - A message that fails validation ends the session, and any check in progress ends in `error`. An answer after its deadline is logged and dropped.
 - Bulk data never travels in a message. Files are named by relative path, inside the working directory of the request, together with their identity (a `sha256:` hash of the bytes). Paths use `/`, are relative, and may not contain `.` or `..` segments.
-- Lists that are sets are sorted by their UTF-8 bytes. Numbers are integers. Commands are argument lists, never a string for a shell. No clock reading takes part in anything the kernel hashes.
+- Lists that are sets are sorted by their UTF-16 code units, the order the [canonical encoding](../protocol/canonical-encoding.md) uses for keys; for ASCII this is byte order. Numbers are integers. Commands are argument lists, never a string for a shell. No clock reading takes part in anything the kernel hashes.
 - Hashing structured values uses the canonical encoding (`protocol/canonical-encoding.md`). You rarely need it: the kernel computes the keys, and you only report identities of files and definitions.
 
 ## An example: a verifier
@@ -164,6 +164,15 @@ These apply to `obligation.check`, `artifact.build` and `conformance.check`.
 - **An obligation that expects a violation** (`expect` is `violated`, a planted defect) is `passed` when your check finds the violation it names.
 - **Builds** answer `final` with `outputs`: each output file by relative path and identity, and whether the build is `deterministic`. A build's kind is `build`.
 - **Conformance checks** also receive a `mapping`, the files that connect the specification to the implementation. The `class` in your `strength` is the method you used, such as trace replay.
+
+The [conformance kit](../conformance/README.md#host-checks-rules-a-schema-cannot-express) requires a host to apply these limits. The code in brackets is the refusal the host records.
+
+- **Nesting.** A message nested deeper than 64 levels is refused, after the line is read whole (`too-deep`). The `limits` in `hello` hold only `max_line_bytes` and `deadline_ms`, so this limit is not announced there.
+- **Runs.** A check may ask for at most eight runs. A request for a ninth is refused (`too-many-runs`).
+- **Arguments.** An argument that holds any of `/`, `\`, `~`, `@`, `$`, `%`, `..`, or a character outside printable ASCII must be, exactly and whole, one of the run's input paths or one `${tool:NAME}/PATH` (`bad-path`). A run description has no `env` field (`env-not-allowed`).
+- **Strength.** A `passed` or `failed` verdict rests on at least one run (`verdict-without-run`). Its `strength` has a rank no higher than the manifest declares for `obligation.check` (`strength-above-ceiling`), and the same `class` as the manifest (`strength-class-mismatch`). Declare the strength you will report in the manifest.
+- **Attachments.** Each attachment is a regular file reached without a link, at most 64 MiB, and its bytes have the identity it states (`bad-path`, `identity-mismatch`).
+- **Waiting.** The host waits for a run at least its `limits.wall_ms` plus 60 seconds and at most 24 hours. A run that states no `wall_ms` is waited for 24 hours.
 
 ## Example: intent.index
 

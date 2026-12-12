@@ -225,7 +225,7 @@
       "name": "plan follows only direct targets",
       "model_case": "planner/mutant_no_deps",
       "file": "plan.js",
-      "find": "    pending.push(...definitions[name].depends_on);\n",
+      "find": "    pending.push(...own(definitions, name).depends_on);\n",
       "replace": "",
       "witness": "run_kit: plan/a_dependency_is_followed"
     },
@@ -400,8 +400,8 @@
       "name": "plan dependencies followed one level only",
       "model_case": "planner/mutant_direct_deps_only",
       "file": "plan.js",
-      "find": "pending.push(...definitions[name].depends_on);",
-      "replace": "if (targets.includes(name)) pending.push(...definitions[name].depends_on);",
+      "find": "pending.push(...own(definitions, name).depends_on);",
+      "replace": "if (targets.includes(name)) pending.push(...own(definitions, name).depends_on);",
       "witness": "run_kit: plan/dependency_two_levels_away"
     },
     {
@@ -537,16 +537,16 @@
       "name": "a stand-in is always reported passed",
       "model_case": "platforms/mutant_stand_in_always_passed",
       "file": "platforms.js",
-      "find": "status[key][platform] = [...others[0][1]][0];",
-      "replace": "status[key][platform] = 'passed';",
+      "find": "put(byPlatform, platform, [...others[0][1]][0]);",
+      "replace": "put(byPlatform, platform, 'passed');",
       "witness": "run_kit: platforms/a_failing_result_can_stand_in_too"
     },
     {
       "name": "another platform's record overrides a platform's own",
       "model_case": "platforms/mutant_other_overrides_own",
       "file": "platforms.js",
-      "find": "status[key][platform] = own.size > 1 ? 'conflict' : [...own][0];",
-      "replace": "const selected = others[0]?.[1] || own;\n        status[key][platform] = selected.size > 1 ? 'conflict' : [...selected][0];",
+      "find": "put(byPlatform, platform, own.size > 1 ? 'conflict' : [...own][0]);",
+      "replace": "const selected = others[0]?.[1] || own;\n        put(byPlatform, platform, selected.size > 1 ? 'conflict' : [...selected][0]);",
       "witness": "run_kit: platforms/own_record_always_decides"
     },
     {
@@ -868,8 +868,8 @@
       "name": "ledger: the lock is not taken",
       "model_case": "(round 3)",
       "file": "ledger-file.js",
-      "find": "  const waitMs = Number(request.wait_ms) || 0;\n  const lockPath = `${path}.lock`;\n  const lock = takeLock(lockPath, waitMs);\n  if (lock === null) return { refused: 'locked' };\n  try {\n    const read = ledger.readLedger(readBytes(path));\n    if (read.refused) return { refused: 'corrupt' };\n    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n    const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n    if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n    syncedWrite(path, 'a', entry.line);\n    return { appended: entry.identity };\n  } finally {\n    releaseLock(lock, lockPath);\n  }",
-      "replace": "  const read = ledger.readLedger(readBytes(path));\n  if (read.refused) return { refused: 'corrupt' };\n  if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n  const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n  if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n  syncedWrite(path, 'a', entry.line);\n  return { appended: entry.identity };",
+      "find": "  const waitMs = Number(request.wait_ms) || 0;\n  const lockPath = `${path}.lock`;\n  const lock = takeLock(lockPath, waitMs);\n  if (lock === null) return { refused: 'locked' };\n  try {\n    const read = ledger.readLedger(readBytes(path));\n    if (read.refused) return { refused: 'corrupt' };\n    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n    const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n    if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n    try {\n      syncedWrite(path, 'a', entry.line, undefined, io);\n    } catch (failure) {\n      try {\n        syncedWrite(path, 'r+', null, read.keep, io);\n      } catch (undo) {\n        throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });\n      }\n      throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n    }\n    return { appended: entry.identity };\n  } finally {\n    releaseLock(lock, lockPath);\n  }",
+      "replace": "  const read = ledger.readLedger(readBytes(path));\n  if (read.refused) return { refused: 'corrupt' };\n  if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n  const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n  if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n  try {\n    syncedWrite(path, 'a', entry.line, undefined, io);\n  } catch (failure) {\n    try {\n      syncedWrite(path, 'r+', null, read.keep, io);\n    } catch (undo) {\n      throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });\n    }\n    throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n  }\n  return { appended: entry.identity };",
       "witness": "run_ledger_cases: a held lock refuses an append"
     },
     {
@@ -1059,7 +1059,7 @@
       "name": "core key: an unknown field in a preimage is accepted",
       "model_case": "(round 4)",
       "file": "identity.js",
-      "find": "  if (hasUnknownField(preimage, TOP_FIELDS)\n    || (inputs instanceof Map && hasUnknownField(inputs, INPUT_FIELDS))\n    || (provider instanceof Map && hasUnknownField(provider, PROVIDER_FIELDS))) return { refused: 'unknown-field' };\n",
+      "find": "  if (hasUnknownField(preimage, TOP_FIELDS)\n    || (inputs instanceof Map && hasUnknownField(inputs, INPUT_FIELDS, true))\n    || (provider instanceof Map && hasUnknownField(provider, PROVIDER_FIELDS))\n    || (inputs instanceof Map && hasUnknownEntryField(inputs.get('tools'), TOOL_FIELDS))\n    || (inputs instanceof Map && hasUnknownEntryField(inputs.get('artifacts'), ARTIFACT_FIELDS))) return { refused: 'unknown-field' };\n",
       "replace": ""
     },
     {
@@ -1186,8 +1186,8 @@
       "name": "dependency discovery stops after two expansions",
       "model_case": "planner/mutant_closure_two_passes",
       "file": "plan.js",
-      "find": "function reachable(definitions, targets) {\n  const seen = new Set();\n  const pending = [...targets];\n  while (pending.length > 0) {\n    const name = pending.pop();\n    if (seen.has(name)) continue;\n    seen.add(name);\n    pending.push(...definitions[name].depends_on);\n  }\n  return [...seen].sort();\n}",
-      "replace": "function reachable(definitions, targets) {\n  const seen = new Set(targets);\n  for (let pass = 0; pass < 2; pass += 1) {\n    for (const name of [...seen]) {\n      for (const dependency of definitions[name].depends_on) seen.add(dependency);\n    }\n  }\n  return [...seen].sort();\n}",
+      "find": "function reachable(definitions, targets) {\n  const seen = new Set();\n  const pending = [...targets];\n  while (pending.length > 0) {\n    const name = pending.pop();\n    if (seen.has(name)) continue;\n    seen.add(name);\n    pending.push(...own(definitions, name).depends_on);\n  }\n  return [...seen].sort();\n}",
+      "replace": "function reachable(definitions, targets) {\n  const seen = new Set(targets);\n  for (let pass = 0; pass < 2; pass += 1) {\n    for (const name of [...seen]) {\n      for (const dependency of own(definitions, name).depends_on) seen.add(dependency);\n    }\n  }\n  return [...seen].sort();\n}",
       "witness": "run_kit: plan/dependency_three_levels_away"
     },
     {
@@ -1302,8 +1302,8 @@
       "name": "a platform's own conflicting verdicts are reported as passed",
       "model_case": "platforms/mutant_self_disagreement_ignored",
       "file": "platforms.js",
-      "find": "status[key][platform] = own.size > 1 ? 'conflict' : [...own][0];",
-      "replace": "status[key][platform] = own.size > 1 ? 'passed' : [...own][0];",
+      "find": "put(byPlatform, platform, own.size > 1 ? 'conflict' : [...own][0]);",
+      "replace": "put(byPlatform, platform, own.size > 1 ? 'passed' : [...own][0]);",
       "witness": "run_kit: platforms/a_platform_can_disagree_with_itself"
     },
     {
@@ -3394,6 +3394,78 @@
       "file": "project-status.js",
       "find": "const varying = varyingLinks(links);",
       "replace": "const varying = varyingLinks(criterion.links);"
+    },
+    {
+      "name": "evidence: a definition's content filed by assignment, so one named __proto__ is dropped from the inputs",
+      "witness": "run_kit: evidence/a_definition_named_proto_is_an_ordinary_name",
+      "model_case": "(issue 204 kit)",
+      "file": "evidence.js",
+      "find": "put(inputs, definition, own(definitions, definition));",
+      "replace": "inputs[definition] = definitions[definition];"
+    },
+    {
+      "name": "evidence: an obligation's result filed by assignment, so one named __proto__ is not reported",
+      "witness": "run_kit: evidence/an_obligation_named_proto_is_reported",
+      "model_case": "(issue 204 kit)",
+      "file": "evidence.js",
+      "find": "put(result, obligation, judged.status === 'unknown' ? { status: 'unknown', reason: judged.reason } : { status: judged.status });",
+      "replace": "result[obligation] = judged.status === 'unknown' ? { status: 'unknown', reason: judged.reason } : { status: judged.status };"
+    },
+    {
+      "name": "platforms: a key's status and reproducibility filed by assignment, so a key named __proto__ is not reported",
+      "witness": "run_kit: platforms/a_key_named_proto_is_an_ordinary_key",
+      "model_case": "(issue 204 kit)",
+      "file": "platforms.js",
+      "find": "    put(status, key, byPlatform);\n    put(reproduced, key, reproducibility(recorded, key));",
+      "replace": "    status[key] = byPlatform;\n    reproduced[key] = reproducibility(recorded, key);"
+    },
+    {
+      "name": "intent: a policy that gives no min_hard_gates has no floor at all",
+      "witness": "run_kit: intent/a_policy_without_a_floor_has_a_floor_of_one",
+      "model_case": "(issue 205 kit)",
+      "file": "intent.js",
+      "find": "  const minimum = hardGateFloor(policy);",
+      "replace": "  const minimum = Math.max(1, policy.min_hard_gates);"
+    },
+    {
+      "name": "tree: a policy that gives no min_hard_gates has no floor at all",
+      "witness": "run_kit: tree/a_policy_without_a_floor_has_a_floor_of_one",
+      "model_case": "(issue 205 kit)",
+      "file": "tree.js",
+      "find": "  const floor = hardGateFloor(policy);",
+      "replace": "  const floor = Math.max(1, policy.min_hard_gates);"
+    },
+    {
+      "name": "core key: an x- name is accepted outside the inputs",
+      "witness": "run_key_vectors: a field at the top level named with an x- prefix",
+      "model_case": "(issue 227 kit)",
+      "file": "identity.js",
+      "find": "!(extensions && key.startsWith('x-'))",
+      "replace": "!key.startsWith('x-')"
+    },
+    {
+      "name": "core key: a tool entry's fields are not checked",
+      "witness": "run_key_vectors: a field inside a tool entry that the schema does not have",
+      "model_case": "(issue 227 kit)",
+      "file": "identity.js",
+      "find": "    || (inputs instanceof Map && hasUnknownEntryField(inputs.get('tools'), TOOL_FIELDS))\n",
+      "replace": ""
+    },
+    {
+      "name": "core key: an artifact entry's fields are not checked",
+      "witness": "run_key_vectors: a field inside an artifact entry that the schema does not have",
+      "model_case": "(issue 227 kit)",
+      "file": "identity.js",
+      "find": "    || (inputs instanceof Map && hasUnknownEntryField(inputs.get('artifacts'), ARTIFACT_FIELDS))) return { refused: 'unknown-field' };\n",
+      "replace": ") return { refused: 'unknown-field' };\n"
+    },
+    {
+      "name": "status: an overdue observation hides a hard gate that is not passed",
+      "witness": "run_kit: status/open_comes_before_overdue",
+      "model_case": null,
+      "file": "status.js",
+      "find": "  if (!intent.complete || intent.open) return 'open';\n  if (intent.overdue) return 'overdue';\n",
+      "replace": "  if (intent.overdue) return 'overdue';\n  if (!intent.complete || intent.open) return 'open';\n"
     }
   ]
 }

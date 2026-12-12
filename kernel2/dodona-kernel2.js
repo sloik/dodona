@@ -102,11 +102,12 @@ function fail(error) {
 
 function main() {
   const name = process.argv[2];
-  if (noInput[name] !== undefined) {
+  // Only a command's own name counts: `constructor` or `toString` names no command.
+  if (Object.hasOwn(noInput, name)) {
     Promise.resolve().then(() => noInput[name](process.argv.slice(3))).then((answer) => finish(answer, 0), fail);
     return;
   }
-  const command = commands[name];
+  const command = Object.hasOwn(commands, name) ? commands[name] : undefined;
   if (command === undefined) {
     process.stderr.write(USAGE);
     process.exitCode = 2;

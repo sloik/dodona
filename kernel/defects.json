@@ -145,8 +145,8 @@
       "name": "unguarded is delivered",
       "model_case": "intent/mutant_unguarded_delivers",
       "file": "src/intent.rs",
-      "find": "hard < min.max(1)",
-      "replace": "hard < 0",
+      "find": "} else if hard < min {",
+      "replace": "} else if hard < 0 {",
       "witness": "intent/exception_that_removes_the_last_hard_gate"
     },
     {
@@ -594,8 +594,8 @@
       "name": "hard minimum always one",
       "model_case": null,
       "file": "src/intent.rs",
-      "find": "hard < min.max(1)",
-      "replace": "hard < 1"
+      "find": "} else if hard < min {",
+      "replace": "} else if hard < 1 {"
     },
     {
       "name": "floor capped apart",
@@ -1916,8 +1916,8 @@
       "name": "status step 4: * matches no empty run",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        Some('*') => (0..=name.len()).any(|i| segment_matches(&pattern[1..], &name[i..])),\n",
-      "replace": "        Some('*') => (1..=name.len()).any(|i| segment_matches(&pattern[1..], &name[i..])),\n"
+      "find": "                seen |= *r;\n                *r = seen;\n",
+      "replace": "                let was = *r;\n                *r = seen;\n                seen |= was;\n"
     },
     {
       "name": "status step 4: a file claimed twice for one capability is not an overlap",
@@ -2241,16 +2241,16 @@
       "name": "a child's gate edit leaves the ancestor hard count stale",
       "model_case": "tree/mutant_count_misses_child_edit",
       "file": "src/tree.rs",
-      "find": "    let min = input.get(\"policy\").get(\"min_hard_gates\").number().max(1);\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        node.gate = to;",
-      "replace": "    let mut min = input.get(\"policy\").get(\"min_hard_gates\").number().max(1);\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let child = e.text(\"node\").is_some_and(|name| name != \"root\");\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        if child {\n                            min += i64::from(to == \"hard\") - i64::from(node.gate == \"hard\");\n                        }\n                        node.gate = to;",
+      "find": "    let min = intent::hard_gate_floor(input.get(\"policy\"));\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        node.gate = to;",
+      "replace": "    let mut min = intent::hard_gate_floor(input.get(\"policy\"));\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let child = e.text(\"node\").is_some_and(|name| name != \"root\");\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        if child {\n                            min += i64::from(to == \"hard\") - i64::from(node.gate == \"hard\");\n                        }\n                        node.gate = to;",
       "witness": "tree/a_child_edit_changes_its_parents_count"
     },
     {
       "name": "a removed branch leaves the ancestor hard count stale",
       "model_case": "tree/mutant_count_kept_on_remove",
       "file": "src/tree.rs",
-      "find": "    let min = input.get(\"policy\").get(\"min_hard_gates\").number().max(1);\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        node.gate = to;\n                        confirmed = false;\n                    }\n                }\n            }\n            if let Some(r) = a.opt(\"remove\") {\n                if r.text(\"child\")\n                    .is_some_and(|child| remove_branch(&mut children, child))\n                {\n                    confirmed = false;",
-      "replace": "    let mut min = input.get(\"policy\").get(\"min_hard_gates\").number().max(1);\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        node.gate = to;\n                        confirmed = false;\n                    }\n                }\n            }\n            if let Some(r) = a.opt(\"remove\") {\n                let removed = r.text(\"child\").filter(|child| children.contains_key(*child))\n                    .map(|child| subtree(child, &child_links(&children)).into_iter()\n                        .filter(|name| children[*name].criterion.gate == \"hard\").count() as i64)\n                    .unwrap_or(0);\n                if r.text(\"child\")\n                    .is_some_and(|child| remove_branch(&mut children, child))\n                {\n                    min -= removed;\n                    confirmed = false;",
+      "find": "    let min = intent::hard_gate_floor(input.get(\"policy\"));\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        node.gate = to;\n                        confirmed = false;\n                    }\n                }\n            }\n            if let Some(r) = a.opt(\"remove\") {\n                if r.text(\"child\")\n                    .is_some_and(|child| remove_branch(&mut children, child))\n                {\n                    confirmed = false;",
+      "replace": "    let mut min = intent::hard_gate_floor(input.get(\"policy\"));\n    let mut confirmed = false;\n    Ok(input\n        .get(\"steps\")\n        .array()\n        .iter()\n        .map(|step| {\n            let a = step.get(\"do\");\n            if a.opt(\"confirm\").is_some() {\n                confirmed = true;\n            }\n            if let Some(c) = a.opt(\"check\") {\n                // A check of a child that is not there has nothing to act on.\n                let status = c.text(\"status\").filter(|s| intent::CHECKS.contains(s));\n                let node = c\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(status)) = (node, status) {\n                    node.check = status.into();\n                }\n            }\n            if let Some(e) = a.opt(\"edit\") {\n                let node = e\n                    .text(\"node\")\n                    .and_then(|n| node(&mut root, &mut children, n));\n                if let (Some(node), Some(to)) = (node, gate(e, \"to\")) {\n                    if node.gate != to {\n                        node.gate = to;\n                        confirmed = false;\n                    }\n                }\n            }\n            if let Some(r) = a.opt(\"remove\") {\n                let removed = r.text(\"child\").filter(|child| children.contains_key(*child))\n                    .map(|child| subtree(child, &child_links(&children)).into_iter()\n                        .filter(|name| children[*name].criterion.gate == \"hard\").count() as i64)\n                    .unwrap_or(0);\n                if r.text(\"child\")\n                    .is_some_and(|child| remove_branch(&mut children, child))\n                {\n                    min -= removed;\n                    confirmed = false;",
       "witness": "tree/the_count_follows_every_change"
     },
     {
@@ -3091,6 +3091,62 @@
       "file": "src/project_status.rs",
       "find": "let varying = varying_links(&kept).expect",
       "replace": "let varying = varying_links(all_links).expect"
+    },
+    {
+      "name": "intent and tree: a policy with no floor has the floor 0",
+      "model_case": null,
+      "witness": "intent/a_policy_without_a_floor_has_a_floor_of_one",
+      "file": "src/intent.rs",
+      "find": "        None => 1,\n",
+      "replace": "        None => 0,\n"
+    },
+    {
+      "name": "core key: an unknown field inside the inputs is keyed",
+      "model_case": null,
+      "witness": "core-key-judge: a field inside the inputs that the schema does not have",
+      "file": "src/canonical.rs",
+      "find": "|| has_unknown(inputs, &INPUTS, |k| k.starts_with(\"x-\"))",
+      "replace": "|| has_unknown(inputs, &INPUTS, |_| true)"
+    },
+    {
+      "name": "core key: an unknown field inside the provider is keyed",
+      "model_case": null,
+      "witness": "core-key-judge: a field inside the provider that the definition does not have",
+      "file": "src/canonical.rs",
+      "find": "|| has_unknown(v.opt(\"provider\"), &PROVIDER, closed)",
+      "replace": "|| has_unknown(None, &PROVIDER, closed)"
+    },
+    {
+      "name": "core key: an unknown field inside a tool entry is keyed",
+      "model_case": null,
+      "witness": "core-key-judge: a field inside a tool entry that the schema does not have",
+      "file": "src/canonical.rs",
+      "find": "|| entries(\"tools\", &TOOL)",
+      "replace": "|| entries(\"\", &TOOL)"
+    },
+    {
+      "name": "core key: an unknown field inside an artifact entry is keyed",
+      "model_case": null,
+      "witness": "core-key-judge: a field inside an artifact entry that the schema does not have",
+      "file": "src/canonical.rs",
+      "find": "|| entries(\"artifacts\", &ARTIFACT)",
+      "replace": "|| entries(\"\", &ARTIFACT)"
+    },
+    {
+      "name": "status step 4: a literal after the last star is not required",
+      "model_case": null,
+      "witness": "status-judge: a pattern with many stars that matches nothing is answered at once",
+      "file": "src/project_status.rs",
+      "find": "    reach[name.len()]\n}\n",
+      "replace": "    reach[name.len()]\n        || (pattern.len() > 1\n            && pattern[pattern.len() - 2] == '*'\n            && segment_matches(&pattern[..pattern.len() - 1], name))\n}\n"
+    },
+    {
+      "name": "status: an overdue observation hides a hard gate that is not passed",
+      "witness": "status/open_comes_before_overdue",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "        } else if !self.complete || self.open {\n            \"open\"\n        } else if self.overdue {\n            \"overdue\"\n",
+      "replace": "        } else if self.overdue {\n            \"overdue\"\n        } else if !self.complete || self.open {\n            \"open\"\n"
     }
   ]
 }

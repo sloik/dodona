@@ -1,6 +1,6 @@
 # Configuration reference: `dodona.toml`
 
-Status: **draft 0.2**. **No kernel reads this file yet.** What follows records what the repository's own [dodona.toml](../dodona.toml) uses and what the architecture documents imply. Where something is undecided, this page says "not decided" and does not guess.
+Status: **draft 0.2**. **Both kernels read the part of this file their `run` and `status` commands need** ([what they read](../conformance/README.md)); no kernel resolves a lock from it yet, and a stage-0 helper drafts one from staged releases ([below](#generate-a-draft-lock-from-staged-releases)). What follows records what the repository's own [dodona.toml](../dodona.toml) uses and what the architecture documents imply. Where something is undecided, this page says "not decided" and does not guess.
 
 Configuration states **intent**: which provider handles which files, which tools are wanted, and where the policy file is. It is separate from two other things:
 

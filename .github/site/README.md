@@ -4,7 +4,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 
 | File | Holds |
 |---|---|
-| [executor.json](executor.json) | The command that sends one job of model-checker cases to the shared queue, its time limit, and where the checker's files are on the executor |
+| [executor.json](executor.json) | The command that sends one job of model-checker cases to the shared queue, its time limit, the platform the queue runs them on, and where the checker's files are on the executor. `tools/host.py` takes its `PLATFORM` from this file's `platform`, and writes it into the evidence it records and the status request it sends, so no tool outside `.github/` names this site's platform |
 | [pins.json](pins.json) | The digest the executor must measure for each of those files before a result from it is accepted, and where each digest came from |
 | [batch_driver.py](batch_driver.py) | Runs the cases of one job one after another inside the executor, writing each case's output and exit status. It refuses to run outside a job of the queue |
 | [kernel_executor.py](kernel_executor.py) | Sends batches from the kernel's `run` command to the site's executor and returns reports from their recorded outcomes |

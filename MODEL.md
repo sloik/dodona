@@ -1,6 +1,6 @@
 # dodona data model
 
-Status: **draft 0.4**, not implemented. This file defines the terms the [architecture](ARCHITECTURE.md) uses. Field-level schemas live in [protocol/](protocol/README.md).
+Status: **draft 0.4**. This file defines the terms the [architecture](ARCHITECTURE.md) uses, and it is wider than what is built. Both seed kernels implement the parts the [conformance kit](conformance/README.md) judges: obligation status from the ledger (section 4); intent status, gates, confirmation, amendments, evidence levels and separation grades (section 5); and the `run` and `status` commands (section 7). Not built: decision, artifact and tool nodes; build, conformance and reproducibility obligations; the `strength`, `non_vacuous`, `isolation` and `trusted_base` of an obligation in the project report; and the agent commands other than `run` and `status`. Field-level schemas live in [protocol/](protocol/README.md).
 
 ## 1. Nodes
 
@@ -86,7 +86,7 @@ A submission with no closing entry is `pending`. Only evidence records are reusa
 
 Each status also reports:
 
-- `strength`: the provider's name for its kind of evidence (its evidence class, such as proof, bounded model check, test) together with a **rank** the provider picks from a list the kernel owns: `exhaustive` (all inputs), `bounded` (all inputs within stated bounds), `sampled` (some inputs), `documented` (no check, only a written mapping). Policy sets minimums by rank. A rank maps onto the evidence scale as: exhaustive, `proven`; bounded, `bounded`; sampled, `sampled`; documented, `asserted`. The rank in a provider's manifest is a ceiling, and a result claiming more is lowered to it. A status reports the weakest rank among the records it rests on
+- `strength`: the provider's name for its kind of evidence (its evidence class, such as proof, bounded model check, test) together with a **rank** the provider picks from a list the kernel owns: `exhaustive` (all inputs), `bounded` (all inputs within stated bounds), `sampled` (some inputs), `documented` (no check, only a written mapping). Policy sets minimums by rank. A rank maps onto the evidence scale as: exhaustive, `proven`; bounded, `bounded`; sampled, `sampled`; documented, `asserted`. The rank in a provider's manifest is a ceiling, and a result claiming more is lowered to it. A status reports the weakest rank among the records it rests on. No scenario in the kit judges this rule yet, and the project report of both kernels does not carry a rank ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md))
 - `non_vacuous`: `shown` if every planted defect of this obligation is itself `passed`, `not-shown` if any is not, `none-planted` if there are none
 - `trusted_base`: the union of the kernel's, the provider's and the records' assumptions
 - `isolation`: the weakest isolation level among the runs
@@ -134,6 +134,8 @@ Policy sets the floor that an owner's choices cannot go below without it showing
 | `fulfilled` | Delivered, and every deferred gate closed |
 | `overdue` | Delivered, and a deferred gate passed its limit while open |
 
+The rules are read in order, and the first that applies is the status: `draft`, `uncovered`, `unguarded`, `open`, `overdue`, then `delivered` or `fulfilled`. `open` comes before `overdue`: an intent with a hard gate that is not passed is not delivered, whatever its deferred gates show, and the report still shows each overdue observation ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). An intent with no deferred gate is `fulfilled` as soon as it is delivered.
+
 A parent needs its children delivered and its own criteria met. Gate counts and scores are totalled over all descendants, so moving a criterion into a child changes nothing in the total. A tree in which any intent is unguarded is itself unguarded.
 
 An intent with no criteria and no children is allowed. It has zero hard gates and is `unguarded` once confirmed.
@@ -172,7 +174,7 @@ dodona cannot judge either of these, and says so. What it can do is make sure th
 
 Every evidence link is always evaluated. One with nothing reported is `none`; a link can be declared not applicable only in the baseline, where the owner confirmed it. A result measured over several runs is `sampled` with its count, so one run is `sampled (1 of 1)` and reads as what it is.
 
-A criterion's **shown** level is its weakest evidence link. An intent's score is a count: criteria whose shown level is at or above what policy demands for their gate, out of all criteria.
+A criterion's **shown** level is its weakest evidence link. For the specification → code link, a `passed` obligation has the strongest level among the records that count for it, because each of them is a complete pass for the same key; any other obligation has `none`. A criterion has the weakest level among its obligations, and an intent the weakest among its criteria ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). An intent's score is a count: criteria whose shown level is at or above what policy demands for their gate, out of all criteria.
 
 **Separation.** How separate the party behind an act was from the work ([0024](decisions/0024-separation-is-graded-not-enforced.md)). dodona cannot enforce independence, so it grades it:
 
@@ -235,7 +237,9 @@ Assumptions 1, 2 and 5 are not left as pure trust. The conformance kit perturbs 
 
 ## 7. Agent interface
 
-A sketch, to be replaced by schemas. Every command takes and returns structured data, never prompts, and can be run repeatedly with the same result. A command never waits for a long check; it returns and can be asked again.
+A sketch, to be replaced by schemas. Every command takes and returns structured data, never prompts, and can be run repeatedly with the same result. No command waits for a person. A command waits for a machine only within a limit it states, and what it stops waiting for is reported as unfinished, never as passed. The native `run` waits for its batch executor at least the longest `wall_ms` in the batch plus 60 seconds, or a site's floor, and at most 24 hours; a batch not answered by then gives each of its checks the verdict `error` ([conformance kit](conformance/README.md#how-a-projects-run-is-judged), [decision 0038](decisions/0038-a-site-can-set-a-minimum-batch-wait.md)). With a resumable executor ([decision 0043](decisions/0043-recover-submissions-by-key-and-handle.md)) `run` asks about each open submission once and returns, and a check still running stays unresolved until `run` is asked again.
+
+Of the commands below, both kernels have `run` and `status`; the others are not built. Both kernels also answer commands this sketch does not list, through which the kit judges them: `scenario`, `canonical`, `key`, `path`, `path-set`, `states`, `ledger-append`, `ledger-read`, `check` and `session` ([conformance kit](conformance/README.md)).
 
 | Command | Does | Returns |
 |---|---|---|
@@ -243,7 +247,7 @@ A sketch, to be replaced by schemas. Every command takes and returns structured 
 | `index` | Asks providers for definitions, decisions and obligations | Graph summary and every rejected path or file with a reason code |
 | `status` | Derives status from the graph and ledger | Project status; per intent: status, score, weakest link, amendments, self-granted first; per obligation: status, reason, strength, non-vacuity |
 | `plan` | Works out what is stale | Ordered obligations to run, each with why it is stale |
-| `run` | Submits planned obligations to executors | Run handles; verdicts for anything that finished |
+| `run` | Submits planned obligations to executors | Counts of what was checked, reused and refused, and the status report; with a resumable executor, the submissions still open |
 | `explain` | Traces one result | Its key structure, records, trusted base, and the decisions governing its targets |
 | `review` | Lists decisions whose governed definitions changed | Decision, name, old and new identity |
 | `reproduce` | Compares records with one core key across platforms | Agreement, disagreement or `unknown` per obligation |

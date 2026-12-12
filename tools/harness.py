@@ -88,6 +88,7 @@ def ask(checker: list[str], material: dict[str, bytes], log: list[bytes], strict
 def run(args, checker: list[str], strict: bool = False) -> dict:
     read = lambda path: pathlib.Path(path).read_bytes()  # noqa: E731
     ask_ = lambda checker, material, log: ask(checker, material, log, strict)  # noqa: E731
+    key = attest.read_key(args.key_file)  # refused before any checker is started: an empty or short key signs nothing
     work, criteria, brief = read(args.work), read(args.criteria), read(args.brief)
     log: list[bytes] = []
     given = [{"role": "brief", "content": identity(brief)}, {"role": "criteria", "content": identity(criteria)}]
@@ -118,7 +119,6 @@ def run(args, checker: list[str], strict: bool = False) -> dict:
               "transcript": identity(b"".join(log))}
     if known:
         record["known_bad"] = known
-    key = bytes.fromhex(pathlib.Path(args.key_file).read_text(encoding="ascii").strip())
     return attest.sign(record, COVERS, key, args.key_name)
 
 
@@ -135,7 +135,12 @@ def main() -> int:
         ap.add_argument("--" + name)
     ap.add_argument("--known-from", choices=["kernel", "owner"], default="owner")
     args = ap.parse_args(sys.argv[1:at])
-    print(json.dumps(run(args, sys.argv[at + 1:])))
+    try:
+        record = run(args, sys.argv[at + 1:])
+    except ValueError as err:
+        print(f"harness: {err}", file=sys.stderr)
+        return 2
+    print(json.dumps(record))
     return 0
 
 

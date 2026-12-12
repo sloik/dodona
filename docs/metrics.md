@@ -24,7 +24,7 @@ The tool's docstring shows the rest. The exit code is 0 when nothing ratcheted w
 
 CI shows the numbers and what changed on each pull request and each push to `main`, judged by the copy of this tool on `main` (for a push, the copy from before it). The check fails when a ratcheted item was taken away, and when a change edits `tools/metrics.py`, `.github/workflows/metrics.yml` or `.github/workflows/metrics-self-test.yml`, because that changes how changes are judged. The owner decides whether to merge over a failure.
 
-The check stops a merge only once `main`'s ruleset requires it. Until then it reports and blocks nothing. The owner adds it there after this tool is on `main` and after a live pull request has shown that the check attaches to the pull request's head commit. The pull request that brings this tool is never judged by it, because the check runs `main`'s copy and there is none yet.
+The check stops a merge only once `main`'s ruleset requires it. Until then it reports and blocks nothing. The owner adds it there after this tool is on `main` and after a live pull request has shown that the check attaches to the pull request's head commit. The pull request that brought this tool was not judged by it, because the check runs `main`'s copy and there was none then. The tool is on `main` now; `main`'s rules do not require the check yet.
 
 ## What is measured
 
@@ -51,7 +51,7 @@ The check stops a merge only once `main`'s ruleset requires it. Until then it re
 
 The planted-defect lists are read for their names only. A kernel is judged by planting the defects (`tools/kit_adequacy.py`, `kernel2/plant.js`), not by this list.
 
-`kit.vectors` counts the same 119 vectors as the README. `kit.ledger_listed_cases` is the 46 cases the two files list. It is not the README's 89 ledger checks, which are what `tools/run_ledger_cases.py` makes of those cases when it runs, including a cut at every byte.
+`kit.vectors` counts the same 119 vectors as the README. `kit.ledger_listed_cases` is the 50 cases the two files list. It is not the README's 116 ledger checks, which are what `tools/run_ledger_cases.py` makes of those cases when it runs, including a cut at every byte.
 
 Open GitHub issues are not measured, because they are not a file in the repository.
 

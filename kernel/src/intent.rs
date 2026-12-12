@@ -13,6 +13,14 @@ pub fn gate_as_read(gate: Option<&Value>) -> &'static str {
         _ => "hard",
     }
 }
+/// The hard-gate floor of a policy: its `min_hard_gates`, at least 1, and 1
+/// where the policy gives none. An intent with no hard gate is never delivered.
+pub fn hard_gate_floor(policy: &Value) -> i64 {
+    match policy.opt("min_hard_gates") {
+        Some(floor) => floor.number().max(1),
+        None => 1,
+    }
+}
 /// What the check behind a criterion can say.
 pub const CHECKS: [&str; 4] = ["unknown", "passed", "failed", "conflict"];
 /// A criterion as the status rule sees it: its gate, and the status of each check behind it.
@@ -45,7 +53,7 @@ pub fn run(input: &Value) -> Vec<Value> {
         .collect();
     let policy = input.get("policy");
     let floor = rank(policy.get("exception_separation").str());
-    let min = policy.get("min_hard_gates").number();
+    let min = hard_gate_floor(policy);
     let mut confirmed = false;
     let mut results = Vec::new();
     for step in input.get("steps").array() {
@@ -152,6 +160,7 @@ fn grade(a: &Value, floor: usize) -> (bool, &str) {
 }
 /// The status of an intent: the one rule, for intent scenarios and for status scenarios.
 /// In intent scenarios every criterion has exactly one check, so `uncovered` never applies.
+/// `min` is the floor as `hard_gate_floor` gives it.
 pub fn status(confirmed: bool, criteria: &[&Criterion], min: i64) -> &'static str {
     let hard = criteria.iter().filter(|c| c.gate == "hard").count() as i64;
     let lacking = |gate: &str| criteria.iter().any(|c| c.gate == gate && c.lacking());
@@ -159,7 +168,7 @@ pub fn status(confirmed: bool, criteria: &[&Criterion], min: i64) -> &'static st
         "draft"
     } else if criteria.iter().any(|c| c.checks.is_empty()) {
         "uncovered"
-    } else if hard < min.max(1) {
+    } else if hard < min {
         "unguarded"
     } else if lacking("hard") {
         "open"
@@ -202,7 +211,7 @@ pub fn states(input: &Value) -> Vec<Value> {
                     json::string(status(
                         confirmed,
                         &criteria.iter().collect::<Vec<_>>(),
-                        policy.get("min_hard_gates").number(),
+                        hard_gate_floor(policy),
                     )),
                 ),
                 ("amendments", Value::Array(amendments)),
@@ -231,7 +240,31 @@ mod tests {
         assert_eq!(of(&c, true, 1), "delivered");
         c[2].checks.clear();
         assert_eq!(of(&c, true, 1), "uncovered");
-        assert_eq!(of(&[], true, 0), "unguarded");
+        assert_eq!(of(&[], true, 1), "unguarded");
+    }
+    #[test]
+    fn the_floor_is_at_least_one() {
+        let floor = |text: &str| hard_gate_floor(&json::parse(text.as_bytes()).unwrap());
+        assert_eq!(floor("{}"), 1);
+        assert_eq!(floor(r#"{"exception_separation":"helper"}"#), 1);
+        assert_eq!(floor(r#"{"min_hard_gates":0}"#), 1);
+        assert_eq!(floor(r#"{"min_hard_gates":-3}"#), 1);
+        assert_eq!(floor(r#"{"min_hard_gates":1}"#), 1);
+        assert_eq!(floor(r#"{"min_hard_gates":3}"#), 3);
+        // A policy with no floor holds an intent with no hard gate (issue 205).
+        let input = json::parse(
+            br#"{"criteria":{"c":{"gate":"soft"}},"policy":{"exception_separation":"helper"},"steps":[
+                {"do":{"confirm":{}}},{"do":{"check":{"criterion":"c","status":"passed"}}}]}"#,
+        )
+        .unwrap();
+        let got: Vec<String> = run(&input).iter().map(json::encode).collect();
+        assert_eq!(got, [r#"{"status":"unguarded"}"#; 2]);
+        let input = json::parse(
+            br#"{"policy":{"exception_separation":"helper"},"states":[
+                {"confirmed":true,"criteria":{"c":{"gate":"soft","check":"passed"}},"amendments":[]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(states(&input)[0].get("status").str(), "unguarded");
     }
     #[test]
     fn unreadable_gates() {

@@ -7,7 +7,7 @@ dodona is public while it is still a design, on purpose: it is cheapest to chang
 - [ARCHITECTURE.md](ARCHITECTURE.md) and [MODEL.md](MODEL.md): the current design. Both are drafts.
 - [intents/](intents/README.md): what dodona is meant to do, in plain words, broken into pieces that can be worked on in parallel.
 - [decisions/](decisions/README.md): why the design is the way it is. Every record is a proposal until the project owner accepts it.
-- [spec/CLAIMS.md](spec/CLAIMS.md): what has actually been checked. Most of it has not.
+- [spec/CLAIMS.md](spec/CLAIMS.md): what has actually been checked, claim by claim, and where a check only restates its rule.
 - [docs/reviews/](docs/reviews/): past review rounds and what was done about each finding.
 
 ## Useful ways to help now
@@ -15,7 +15,7 @@ dodona is public while it is still a design, on purpose: it is cheapest to chang
 - **Break something.** Find a sequence of events in which dodona as designed would report something as delivered that was not. A concrete scenario is worth more than a general concern.
 - **Bring a tool.** Try, on paper, to fit a checker, compiler or decision format you know into the provider kinds, and report where it does not fit.
 - **Bring a use case.** Describe work you would want judged, and what could not be expressed.
-- **Take an open step.** Current pieces of work are [issues labelled `step`](https://github.com/sloik/dodona/issues?q=is%3Aissue+is%3Aopen+label%3Astep), each tied to an intent in [intents/](intents/README.md).
+- **Take an open step.** Current pieces of work are [issues labelled `step`](https://github.com/sloik/dodona/issues?q=is%3Aissue+is%3Aopen+label%3Astep), each tied to an intent in [intents/](intents/README.md). Few issues carry that label. Most current work is in [issues labelled `coordination`](https://github.com/sloik/dodona/issues?q=is%3Aissue+is%3Aopen+label%3Acoordination) and in issues about one intent; read those before you choose.
 
 ## Work in progress
 

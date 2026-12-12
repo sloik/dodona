@@ -78,11 +78,24 @@ def core_keys() -> None:
              {"name": "a platform at the top level", "preimage": top_platform, "reason": "platform-in-core-key"},
              {"name": "a null platform at the top level", "preimage": top_null, "reason": "platform-in-core-key"},
              {"name": "a field at the top level that the definition does not have", "preimage": dict(copy.deepcopy(base), extra=1), "reason": "unknown-field"}]
+    # One refusal for each other object the schema closes (protocol/evidence-record.schema.json: inputs, provider,
+    # a tool entry, an artifact entry), and the top level with an x- name, which the preimage definition does not open.
+    def closed(change):
+        variant = copy.deepcopy(base)
+        change(variant)
+        return variant
+    more += [{"name": "a field at the top level named with an x- prefix", "preimage": dict(copy.deepcopy(base), **{"x-note": 1}), "reason": "unknown-field"},
+             {"name": "a field inside the inputs that the schema does not have", "preimage": closed(lambda p: p["inputs"].__setitem__("bogus", 1)), "reason": "unknown-field"},
+             {"name": "a field inside the provider that the definition does not have", "preimage": closed(lambda p: p["provider"].__setitem__("extra", 1)), "reason": "unknown-field"},
+             {"name": "a field inside a tool entry that the schema does not have", "preimage": closed(lambda p: p["inputs"]["tools"][0].__setitem__("extra", 1)), "reason": "unknown-field"},
+             {"name": "a field inside an artifact entry that the schema does not have",
+              "preimage": closed(lambda p: p["inputs"].__setitem__("artifacts", [{"artifact": ident("artifact a"), "produced_by_core_key": ident("core key a"), "extra": 1}])),
+              "reason": "unknown-field"}]
     both_sorted = copy.deepcopy(base)
     for name in ("specified_by", "targets", "declared", "mapping"):
         both_sorted["inputs"][name] = canonical.sort_set([ident("code a"), ident("lib b")])
     put("conformance/vectors/core-key-more.json", {
-        "about": "More vectors for the core key, in the format of core-key.json (conformance/README.md, Core keys). Every set in a preimage is checked, not only closure; two members in descending order are unsorted; a repeat in any set is refused; and a platform is refused at the top level as well as inside the inputs, null included. Any field at the top level that the preimage definition does not have is refused with the same reason as a platform, `platform-in-core-key`: there is one reason for both. `accept` holds one preimage with two members in every set, so a kernel that refuses every set of more than one member does not pass.",
+        "about": "More vectors for the core key, in the format of core-key.json (conformance/README.md, Core keys). Every set in a preimage is checked, not only closure; two members in descending order are unsorted; a repeat in any set is refused; and a platform is refused at the top level as well as inside the inputs, null included. Any other field that the preimage definition or the record schema it refers to closes is refused with the reason `unknown-field`: one at the top level (an `x-` name included, which the preimage definition does not open), inside the inputs, inside the provider, inside a tool entry and inside an artifact entry. A platform keeps its own reason, `platform-in-core-key`. `accept` holds one preimage with two members in every set, so a kernel that refuses every set of more than one member does not pass.",
         "accept": [{"name": "two sorted members in every set", "preimage": both_sorted, "core_key": canonical.identity(both_sorted)}],
         "reject": more})
 

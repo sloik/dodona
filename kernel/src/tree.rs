@@ -162,7 +162,7 @@ fn remove_branch(children: &mut Children, name: &str) -> bool {
 
 pub fn run(input: &Value) -> Result<Vec<Value>, String> {
     let (mut root, mut children) = read_tree(input)?;
-    let min = input.get("policy").get("min_hard_gates").number().max(1);
+    let min = intent::hard_gate_floor(input.get("policy"));
     let mut confirmed = false;
     Ok(input
         .get("steps")
@@ -303,5 +303,21 @@ mod tests {
                 "delivered"
             ]
         );
+    }
+    #[test]
+    fn a_policy_with_no_floor_has_a_floor_of_one() {
+        // Issue 205: an absent `min_hard_gates` is the floor 1, as a lower one is.
+        for policy in ["{}", r#"{"min_hard_gates":0}"#] {
+            let text = format!(
+                r#"{{"root":{{"gate":"soft"}},"children":{{}},"policy":{policy},"steps":[
+                    {{"do":{{"confirm":{{}}}}}},{{"do":{{"check":{{"node":"root","status":"passed"}}}}}}]}}"#
+            );
+            let got: Vec<String> = run(&json::parse(text.as_bytes()).unwrap())
+                .unwrap()
+                .iter()
+                .map(|r| r.get("status").str().to_owned())
+                .collect();
+            assert_eq!(got, ["unguarded"; 2], "{policy}");
+        }
     }
 }

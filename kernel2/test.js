@@ -917,3 +917,201 @@ test('coverage: where each intent tree\'s hard gates sit', () => {
   assert.deepEqual(coverage.intents.a, { own_hard: 1, subtree_hard: 1, root: 'r', tree_hard: 2, floor: 2, floor_met_only_over_tree: true });
   assert.deepEqual(coverage.thinnest, { r: 'b' });
 });
+
+// A copy of one kernel module with one text replaced, loaded beside the real modules: the
+// planted-defect form for a fault no kit case judges yet. The needle must be found exactly
+// once, so a plant that changes nothing cannot pass.
+function plantedCopy(file, needle, replacement, body) {
+  const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
+  assert.equal(source.split(needle).length, 2, `the needle ${needle} is in ${file} once`);
+  const damaged = source.replace(needle, replacement)
+    .replace(/require\('\.\/([^']+)'\)/g, (whole, name) => `require(${JSON.stringify(path.join(__dirname, name))})`);
+  const where = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-planted-'));
+  try {
+    fs.writeFileSync(path.join(where, file), damaged);
+    return body(path.join(where, file));
+  } finally {
+    fs.rmSync(where, { recursive: true, force: true });
+  }
+}
+
+// Issue 204: a name from the input never reaches an object's prototype.
+const MEMBER_NAMES = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf'];
+
+// An intent whose only hard criterion is named `name`; confirmed and passed, it is fulfilled.
+function intentNamed(name) {
+  const criteria = {};
+  Object.defineProperty(criteria, name, { value: { gate: 'hard' }, enumerable: true });
+  return {
+    policy: { exception_separation: 'helper', min_hard_gates: 1 }, criteria,
+    steps: [{ do: { confirm: true } }, { do: { check: { criterion: name, status: 'passed' } } }],
+  };
+}
+
+test('intent: a criterion named like an object member is an ordinary criterion', () => {
+  for (const name of MEMBER_NAMES) {
+    assert.deepEqual(intent.runScenario(intentNamed(name)), [{ status: 'open' }, { status: 'fulfilled' }], name);
+  }
+});
+
+test('planted: an intent criteria map written by assignment loses a criterion named __proto__', () => {
+  plantedCopy('intent.js', "put(criteria, name, { gate: details.gate, check: 'unknown' })", "criteria[name] = { gate: details.gate, check: 'unknown' }", (file) => {
+    assert.deepEqual(require(file).runScenario(intentNamed('__proto__')), [{ status: 'unguarded' }, { status: 'unguarded' }]);
+  });
+});
+
+test('evidence and platforms: names like object members are reported under their names', () => {
+  for (const name of MEMBER_NAMES) {
+    const obligations = {};
+    Object.defineProperty(obligations, name, { value: { depends_on: [name] }, enumerable: true });
+    const definitions = {};
+    Object.defineProperty(definitions, name, { value: 'a', enumerable: true });
+    const results = evidence.runScenario({
+      obligations, start: { definitions, tool: 't', backend: 'up' },
+      steps: [{ do: { submit: { obligation: name, as: 'j' } } }, { do: { complete: { run: 'j', verdict: 'passed' } } },
+        { do: { edit: { definition: name, to: 'b' } } }],
+    });
+    assert.deepEqual(results.map((result) => Object.hasOwn(result, name) && result[name].status), ['unknown', 'passed', 'unknown'], name);
+    const states = judgeStates({ kind: 'evidence', obligations, states: [{ definitions, tool: 't', records: [], running: [] }] }).results;
+    assert.deepEqual(Object.entries(states[0]), [[name, { status: 'unknown', pending: false }]], name);
+    const judged = platforms.runScenario({ keys: [name], platforms: [name], steps: [{ do: { record: { key: name, platform: name, verdict: 'failed' } } }] });
+    assert.equal(JSON.stringify(judged[0].status), JSON.stringify({ [name]: { [name]: 'failed' } }), name);
+  }
+});
+
+test('scenario: a kind named like an object member is an unknown kind', () => {
+  const { runScenario } = require('./scenario');
+  for (const kind of MEMBER_NAMES) assert.throws(() => runScenario({ kind, steps: [] }), /unknown scenario kind/, kind);
+});
+
+test('planted: a scenario kind looked up by inheritance answers a kind named constructor', () => {
+  plantedCopy('scenario.js', 'Object.hasOwn(runners, scenario.kind) ? runners[scenario.kind] : undefined', 'runners[scenario.kind]', (file) => {
+    assert.deepEqual(require(file).runScenario({ kind: 'constructor', steps: [] }), { results: [] });
+  });
+});
+
+// The command line names a command; a name an object inherits is no command.
+function kernelCommand(script, name) {
+  return spawnSync(process.execPath, [script, name], { input: '{}', encoding: 'utf8' });
+}
+
+test('command: a command named like an object member is no command', () => {
+  for (const name of ['constructor', 'toString', '__proto__']) {
+    const run = kernelCommand(path.join(__dirname, 'dodona-kernel2.js'), name);
+    assert.equal(run.status, 2, `${name}: ${run.stdout}${run.stderr}`);
+    assert.equal(run.stdout, '', name);
+    assert.match(run.stderr, /^usage:/, name);
+  }
+});
+
+test('planted: a command looked up by inheritance runs a command named constructor', () => {
+  plantedCopy('dodona-kernel2.js', 'if (Object.hasOwn(noInput, name)) {', 'if (noInput[name] !== undefined) {', (file) => {
+    const run = kernelCommand(file, 'constructor');
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, '[]\n');
+  });
+});
+
+// A plan whose obligation is the artifact of one the scenario does not define.
+function planWithArtifactOf(source) {
+  return {
+    definitions: { d: { depends_on: [] } }, obligations: { o: { targets: ['d'], artifact_of: source } },
+    start: { content: { d: 'a' }, tools: {} }, steps: [{ do: { run: { obligation: 'o' } } }],
+  };
+}
+
+test('plan: an undefined obligation named like an object member is as undefined as any other', () => {
+  assert.throws(() => plan.runScenario(planWithArtifactOf('zz')));
+  for (const name of MEMBER_NAMES) assert.throws(() => plan.runScenario(planWithArtifactOf(name)), name);
+});
+
+test('planted: a plan read through inheritance takes constructor for a defined obligation', () => {
+  plantedCopy('plan.js', 'own(scenario.obligations, obligation)', 'scenario.obligations[obligation]', (file) => {
+    assert.deepEqual(require(file).runScenario(planWithArtifactOf('constructor')), [{ plan: ['o'], ran: false }]);
+  });
+});
+
+// Issue 227: a core-key preimage is closed at every level except `inputs`, which the record
+// schema opens to names that start `x-` (conformance/README.md, "Core keys").
+function preimageWith(change) {
+  const kit = path.join(process.env.DODONA_ROOT || path.join(__dirname, '..'), 'conformance');
+  const vectors = JSON.parse(fs.readFileSync(path.join(kit, 'vectors', 'core-key.json'), 'utf8'));
+  const preimage = structuredClone(vectors.accept[0].preimage);
+  change(preimage);
+  return JSON.stringify(preimage);
+}
+
+test('core key: an x- name is open inside the inputs only', () => {
+  assert.ok(identity.coreKey(preimageWith(() => {})).core_key);
+  assert.ok(identity.coreKey(preimageWith((preimage) => { preimage.inputs['x-note'] = 'n'; })).core_key);
+  assert.deepEqual(identity.coreKey(preimageWith((preimage) => { preimage.provider['x-note'] = 'n'; })), { refused: 'unknown-field' });
+  assert.deepEqual(identity.coreKey(preimageWith((preimage) => { preimage['x-note'] = 'n'; })), { refused: 'unknown-field' });
+});
+
+test('planted: the inputs closed to x- names refuses a preimage the record schema allows', () => {
+  plantedCopy('identity.js', 'hasUnknownField(inputs, INPUT_FIELDS, true)', 'hasUnknownField(inputs, INPUT_FIELDS)', (copy) => {
+    assert.deepEqual(require(copy).coreKey(preimageWith((preimage) => { preimage.inputs['x-note'] = 'n'; })), { refused: 'unknown-field' });
+  });
+});
+
+test('planted: the provider open to x- names keys a preimage the definition closes', () => {
+  plantedCopy('identity.js', '!(extensions && key.startsWith(\'x-\'))', '!key.startsWith(\'x-\')', (copy) => {
+    assert.ok(require(copy).coreKey(preimageWith((preimage) => { preimage.provider['x-note'] = 'n'; })).core_key);
+  });
+});
+
+// Issue 206. protocol/ledger.md, "Appending": "A kernel reports a result to anyone only after the
+// entry behind it has been written." A write that comes back short is not the whole entry.
+const ledgerFile = require('./ledger-file');
+const ledgerIo = (writeSync) => ({
+  openSync: fs.openSync, ftruncateSync: fs.ftruncateSync, fsyncSync: fs.fsyncSync, closeSync: fs.closeSync, writeSync,
+});
+// Writes at most `most` bytes a call; after `calls` calls, writes nothing more.
+const writesShort = (most, calls = Infinity) => {
+  let made = 0;
+  return (descriptor, bytes, offset, length, position) => {
+    made += 1;
+    return made > calls ? 0 : fs.writeSync(descriptor, bytes, offset, Math.min(length, most), position);
+  };
+};
+
+function withLedger(body) {
+  const where = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-ledger-'));
+  try {
+    const file = path.join(where, 'l.ledger');
+    assert.ok(ledgerFile.append({ ledger: file, kind: 'note', body: { n: 0 }, wait_ms: 1000 }).appended);
+    return body(file, fs.readFileSync(file));
+  } finally {
+    fs.rmSync(where, { recursive: true, force: true });
+  }
+}
+
+test('ledger-append: a write that comes back short is carried on until the entry is whole', () => {
+  withLedger((file) => {
+    const answer = ledgerFile.append({ ledger: file, kind: 'note', body: { text: 'a'.repeat(300) }, wait_ms: 1000 }, { io: ledgerIo(writesShort(7)) });
+    assert.ok(answer.appended);
+    const read = ledgerFile.read({ ledger: file });
+    assert.equal(read.torn, false);
+    assert.deepEqual(read.entries.map((entry) => entry.body), [{ n: 0 }, { text: 'a'.repeat(300) }]);
+  });
+});
+
+test('ledger-append: a write that stops short reports nothing and leaves the ledger as it was', () => {
+  withLedger((file, whole) => {
+    const request = { ledger: file, kind: 'note', body: { text: 'a'.repeat(300) }, wait_ms: 1000 };
+    assert.throws(() => ledgerFile.append(request, { io: ledgerIo(writesShort(30, 1)) }), /the entry was not written/);
+    assert.deepEqual(fs.readFileSync(file), whole);
+    assert.equal(fs.existsSync(`${file}.lock`), false);
+  });
+});
+
+test('planted: ledger-append takes one short write for the whole entry', () => {
+  plantedCopy('ledger-file.js', '    while (bytes && written < bytes.length) {\n', '    if (bytes && written < bytes.length) {\n', (copy) => {
+    withLedger((file) => {
+      const request = { ledger: file, kind: 'note', body: { text: 'a'.repeat(300) }, wait_ms: 1000 };
+      assert.ok(require(copy).append(request, { io: ledgerIo(writesShort(30, 1)) }).appended, 'the damaged copy says it appended');
+      const read = ledgerFile.read({ ledger: file });
+      assert.deepEqual([read.entries.length, read.torn], [1, true], 'but the ledger holds only a torn ending after the first entry');
+    });
+  });
+});

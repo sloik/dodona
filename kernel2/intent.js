@@ -3,6 +3,7 @@
 // the `scenario` and `states` commands.
 
 const vocabulary = require('./vocabulary');
+const { put } = require('./plain');
 
 const LEVELS = ['self', 'helper', 'apart', 'tested', 'cross-make', 'credentialed'];
 
@@ -34,9 +35,15 @@ function judgeAmendment(policy, amendment) {
   return { takes_effect: takesEffect, level };
 }
 
+// The hard-gate floor (conformance/README.md, intent and tree scenarios): `min_hard_gates`, and
+// at least 1. A policy that does not give a number has the floor 1, never none.
+function hardGateFloor(policy) {
+  return typeof policy.min_hard_gates === 'number' ? Math.max(1, policy.min_hard_gates) : 1;
+}
+
 // Intent status. `criteria` maps a criterion to { gate, check }.
 function intentStatus(policy, confirmed, criteria) {
-  const minimum = Math.max(1, policy.min_hard_gates); // a floor below 1 is 1
+  const minimum = hardGateFloor(policy);
   const all = Object.values(criteria);
   const hard = all.filter((criterion) => criterion.gate === 'hard');
   const deferred = all.filter((criterion) => criterion.gate === 'deferred');
@@ -57,7 +64,8 @@ function validAmend(step, known) {
 // Runs an intent scenario. Returns the list of results, one per step.
 function runScenario(scenario) {
   const criteria = {};
-  for (const [name, details] of Object.entries(scenario.criteria)) criteria[name] = { gate: details.gate, check: 'unknown' };
+  // Criteria are named by the input: a criterion named `__proto__` is kept as one.
+  for (const [name, details] of Object.entries(scenario.criteria)) put(criteria, name, { gate: details.gate, check: 'unknown' });
   let confirmed = false;
   const results = [];
 
@@ -97,4 +105,4 @@ function judgeStates(request) {
   }));
 }
 
-module.exports = { LEVELS, rank, grantedLevel, judgeAmendment, intentStatus, runScenario, judgeStates };
+module.exports = { LEVELS, rank, hardGateFloor, grantedLevel, judgeAmendment, intentStatus, runScenario, judgeStates };

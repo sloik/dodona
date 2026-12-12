@@ -22,6 +22,11 @@
   "batch_timeout_seconds": 3600,
   "native_batch_wait_floor_ms": 7200000,
   "executor_name": "shared-queue",
+  "platform": {
+    "os": "linux",
+    "arch": "aarch64",
+    "libc": "gnu"
+  },
   "tool_files": {
     "java/bin/java": "/usr/bin/java",
     "tla2tools/tla2tools.jar": "/opt/tla/tla2tools-1.7.4.jar"

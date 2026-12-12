@@ -1,8 +1,8 @@
 # dodona architecture
 
-Status: **draft 0.5**. Almost nothing in this document is implemented: a first seed kernel covers status derivation only. Draft 0.1 was reviewed by five independent reviewers; what they found and what changed is in [docs/reviews/](docs/reviews/2026-11-17-draft-0.1.md). Where a claim has a formal model, the [claims table](spec/CLAIMS.md) says whether a model checker has actually run on it.
+Status: **draft 0.5**. This document is the design, and it is wider than what is built. Two seed kernels derive statuses, host providers, run a project's checks and keep a ledger ([kernel/](kernel/README.md), [kernel2/](kernel2/README.md)); a resolver in a kernel (a stage-0 helper drafts a lock from staged releases), the agent commands other than `run` and `status`, and the build, conformance, toolchain, store and decision provider kinds are not built. Draft 0.1 was reviewed by five independent reviewers; what they found and what changed is in [docs/reviews/](docs/reviews/2026-11-17-draft-0.1.md). Where a claim has a formal model, the [claims table](spec/CLAIMS.md) says whether a model checker has actually run on it.
 
-The decisions behind this document are recorded in [`decisions/`](decisions/README.md). No decision is accepted yet: all are proposals, and those marked `direction: owner` follow a direction the project owner gave. Once a decision is accepted it overrides this file. Terms are defined in [the data model](MODEL.md).
+The decisions behind this document are recorded in [`decisions/`](decisions/README.md). No numbered decision is accepted yet: all are proposals, and those marked `direction: owner` follow a direction the project owner gave. Once a decision is accepted it overrides this file. Terms are defined in [the data model](MODEL.md).
 
 ## 1. What dodona is
 
@@ -40,13 +40,13 @@ When anything changes, dodona works out which evidence is no longer valid, rerun
                          (each a provider)
 ```
 
-The **kernel** is small and has no knowledge of any language or tool. It owns:
+The **kernel** is small and has no knowledge of any language or tool. One deviation is recorded: when a kernel lists a project's files it skips any path segment `.git`, the directory of one version-control tool, until the names to skip come from configuration. Ending a process tree with an operating-system facility is platform code, not a tool a project is checked with ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). It owns:
 
 | Part | Responsibility |
 |---|---|
 | Graph | Nodes and typed edges, as defined in [the data model](MODEL.md) |
 | Identity | How anything is hashed and how paths are validated, identically on every platform |
-| Resolver | Turns configuration into a lock: exact providers and tools, with digests per platform |
+| Resolver | Turns configuration into a lock: exact providers and tools, with digests per platform. Not built in a kernel; a stage-0 helper, `tools/resolve_staged_lock.py`, drafts a lock from staged releases |
 | Planner | Decides which obligations are stale and in what order to run them |
 | Ledger | Durable, single-writer, append-only record of every check that ran |
 | Policy | What is required to pass, compared against what actually passed |
@@ -62,15 +62,15 @@ A provider implements one or more *capabilities*. Capabilities are the unit of m
 | Kind | Capability | Supplies |
 |---|---|---|
 | Intent | `intent.index` | Intents with owner, criteria, gates and children; amendments |
-| Decision | `decision.index` | Decision nodes: status, what each governs (by name), what it supersedes |
+| Decision | `decision.index` | Decision nodes: status, what each governs (by name), what it supersedes. Not built: no provider offers it, and the repository checks read dodona's own decisions |
 | Language | `definition.index` | Definitions: stable name, content identity, dependencies, and the files that materialise them |
-| Language | `artifact.build` | Build outputs as graph nodes, and whether the output is deterministic |
+| Language | `artifact.build` | Build outputs as graph nodes, and whether the output is deterministic. Not built |
 | Verifier, language, conformance | `obligation.enumerate` | The obligations a binding gives rise to, each with a stable name. Required of any provider that checks, builds or tests conformance |
 | Verifier | `obligation.check` | A verdict and evidence for one obligation |
-| Conformance | `conformance.check` | Evidence that an implementation matches a specification, with method and trusted base |
+| Conformance | `conformance.check` | Evidence that an implementation matches a specification, with method and trusted base. Not built |
 | Executor | `run.submit` | A place for a tool to run: submit, poll, cancel; reports what actually ran and where |
-| Toolchain | `tool.resolve` | An exact tool tree for a platform, with its digest and what it requires |
-| Store | `store.blob` | Storage for attachments and build outputs |
+| Toolchain | `tool.resolve` | An exact tool tree for a platform, with its digest and what it requires. Not built |
+| Store | `store.blob` | Storage for attachments and build outputs. Not built |
 
 Seams that are easy to blur, and are kept apart on purpose:
 
@@ -130,7 +130,7 @@ The kernel computes the key; providers never do. It is fixed at submission from 
 
 There is one exception, and it is explicit: where a provider's claim to be platform-independent has been verified, meaning the same core key has been checked on at least two platforms with agreeing results, no platform disagrees about it, and policy accepts that ([decision 0032](decisions/0032-a-stand-in-is-verified-for-its-own-key-and-any-disagreement-withdraws-it.md)), a record from another platform may stand in. The status then says so, naming the platform the record came from.
 
-Every record, including every pass, also carries the exit status and the digest of the raw output it was derived from, so any verdict can be audited later.
+Every record, including every pass, also carries the exit status and the digest of the raw output it was derived from, so any verdict can be audited later. That is the [evidence record](protocol/evidence-record.schema.json) the design aims at. The record the native `run` writes today ([project-evidence schema](protocol/project-evidence.schema.json)) carries no exit status of its own, only a digest of each executor report, and its runs and output digest are optional ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)).
 
 Reuse is sound only under stated assumptions, the **trusted base**. dodona lists them instead of hiding them, at three levels: the kernel's own ([MODEL.md](MODEL.md#6-trusted-base)), each provider's standing additions in its manifest, and anything a particular result additionally rests on, such as an axiom a proof used.
 
@@ -151,7 +151,7 @@ Reproducing a project on another machine means resolving the same lock and getti
 
 A level a provider cannot meet is an error at resolve time. Records with the same core key and different platforms are compared at the chosen level; disagreement is a `failed` reproducibility obligation. If only one platform has run, reproducibility is `unknown`, not assumed. A provider's claim to be platform-independent removes nothing from the key; it only allows the stand-in described in section 5, after the claim has itself been checked on two platforms.
 
-Platforms are supported in a fixed order: macOS, then Linux, then Windows, then others. The portability rules in [0009](decisions/0009-platform-order-and-portability-rules.md) apply now, and are tested now with data-only vectors that need no second machine.
+Platforms are supported in a fixed order: macOS, then Linux, then Windows, then others. The portability rules in [0009](decisions/0009-platform-order-and-portability-rules.md) apply now. They are tested with data-only vectors that need no second machine, and both kernels are built and judged on all three systems on every change.
 
 ## 7. Integrity
 
@@ -162,7 +162,7 @@ A reported pass is worth only as much as the path it took ([0015](decisions/0015
 - **A record's key is recomputed from its stated inputs whenever it is read.** A record whose key does not match is rejected.
 - **Records have an origin.** Records this kernel wrote are trusted. Records arriving from anywhere else, such as a shared store, are not reusable until policy names their origin as trusted and their signature verifies.
 - **Providers are bounded.** Every request has a deadline on a monotonic clock, and message and log sizes are capped. A late answer is logged and dropped.
-- **Isolation is stated, not assumed.** Each platform offers a different ability to confine a process. Every record states the isolation level its providers and tools ran under: `enforced`, `best-effort` or `none`. Policy can require a level.
+- **Isolation is stated, not assumed.** Each platform offers a different ability to confine a process. Every record states the isolation level its providers and tools ran under: `enforced`, `best-effort` or `none`. Policy can require a level. The native record does not carry the isolation level yet, so no kernel applies such a requirement: a policy that sets one is reported as not applied, and the project is not `passed` ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)).
 
 ## 8. Building dodona with dodona
 
@@ -181,7 +181,7 @@ The trust in this chain is stated plainly:
 
 - The first seed is trusted because its source and build were reviewed, and its provenance is recorded: who built it, from which commit, with which tools. It is pinned by digest in the lock like any other tool.
 - A kernel checking itself cannot raise trust in itself. Stages 3 and 4 show capability and reproducibility only.
-- Stage 5 helps only as far as the two kernels are independent: different language, different libraries for parsing and hashing, different authors, and where agents write them, different model families. Two kernels that misread the same ambiguous sentence the same way will agree and both be wrong. That residual risk is reduced by making the specification executable as scenarios, and is never zero.
+- Stage 5 helps only as far as the two kernels are independent: different language, different libraries for parsing and hashing, and authors who worked in a fresh context, without sight of each other's work. Where agents write them, a different make of model is not required; a project may ask for one ([decision 0024](decisions/0024-separation-is-graded-not-enforced.md), owner direction of 2026-11-18, which governs decision 0011 here: [decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). Two kernels that misread the same ambiguous sentence the same way will agree and both be wrong. That residual risk is reduced by making the specification executable as scenarios, and is never zero.
 - When two kernels disagree, the status is `conflict`. The more optimistic answer is never taken.
 
 ## 9. Repository layout
@@ -192,19 +192,24 @@ MODEL.md            data model, status rules, gates and assurance, trusted base,
 CONTRIBUTING.md     how to take part
 intents/            dodona's own intents: what it is meant to do, in plain words
 AGENTS.md           rules for agents working in this repository
-dodona.toml         dodona's own project configuration (not yet executable)
+dodona.toml         dodona's own project configuration, read by both kernels
 policy.toml         dodona's own policy: the bar it holds itself to
 kernel/             the first seed kernel
+kernel2/            the second seed kernel, written apart from the first
 tools/              disposable helpers: the checks, the judges
 decisions/          decision records, in the default decision format
 protocol/           provider protocol: message and record schemas
 spec/               formal models of the kernel, and the claims table
 conformance/        scenarios, vectors and planted defects for kernels and providers
-providers/          reference providers (empty until stage 2)
+providers/          reference providers: model checks, a test runner, intents
+examples/           a worked example project with its recorded evidence
+records/            the owner's ledger of confirmations, once there is one
+docs/               configuration, provider guide, gap checks, metrics, static checks
 docs/reviews/       review rounds: findings and what was done about each
+.github/            this repository's own site binding: workflows and their helpers
 ```
 
-`kernel/` holds the first seed ([0025](decisions/0025-the-first-seed-kernel.md)): it does only what the conformance kit can judge.
+`kernel/` holds the first seed ([0025](decisions/0025-the-first-seed-kernel.md)) and `kernel2/` the second: each does only what the conformance kit can judge.
 
 ## 10. What makes this verifiable
 
@@ -213,7 +218,7 @@ An architecture claim counts only if something can show it false. Each claim in 
 - the property, stated precisely
 - how it is checked: a model property, a conformance scenario, or a falsifiable consequence in a decision record
 - a **planted defect** that must make the check fail, so a check that cannot fail is not counted as passing
-- its status: `checked` with a reference to the run, `modelled, unchecked`, or `not yet modelled`
+- its status: `checked` with a reference to the run, `modelled, unchecked`, `not yet modelled`, or, for a claim no model checks, `sampled by the kit`, which is never counted as checked
 
 The same rule is part of the product: an obligation can carry planted defects, and its status reports whether each was caught.
 

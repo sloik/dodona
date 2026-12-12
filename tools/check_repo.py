@@ -59,6 +59,22 @@ def repo_files(pattern: str = "**/*"):
             if p.is_file() and not SKIPPED_PARTS & set(p.relative_to(ROOT).parts)]
 
 
+def tracked_files() -> list[str] | None:
+    """The files git tracks, or None where there is no git or no repository. A git that fails is a problem,
+    never an empty listing: a tree that could not be listed was not seen to be clean."""
+    import shutil
+    import subprocess
+    if not shutil.which("git") or not (ROOT / ".git").exists():
+        return None
+    listing = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True)
+    if listing.returncode != 0:
+        said = listing.stderr.decode("utf-8", "replace").strip().splitlines()
+        problems.append(f"git ls-files exited with {listing.returncode} ({said[-1] if said else 'nothing said'}), "
+                        "so the tracked files were not checked")
+        return None
+    return [name for name in listing.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
+
+
 
 def check_json_and_toml() -> None:
     for path in repo_files("**/*.json"):
@@ -73,13 +89,29 @@ def check_json_and_toml() -> None:
             problems.append(f"{path.name}: not valid TOML: {err}")
 
 
+def exists_as_written(path: pathlib.Path) -> bool:
+    """Whether the path exists with every name in it spelt as written, letter case included, as on Linux and
+    in git; macOS and Windows would otherwise find `B.md` for a link to `b.md`."""
+    if not path.exists():
+        return False
+    here = ROOT
+    for part in pathlib.Path(os.path.relpath(os.path.normpath(path), ROOT)).parts:
+        if part == "..":
+            return True  # outside the repository: no listing of ours to compare with
+        if part not in os.listdir(here):
+            return False
+        here = here / part
+    return True
+
+
 def check_links() -> None:
-    link = re.compile(r"\]\(([^)#\s]+)(#[^)]*)?\)")
+    link = re.compile(r"\]\(([^)#\s]+)(#[^)]*)?\)|^ {0,3}\[[^\]]+\]:[ \t]+<?([^>\s#]+)", re.M)
     for path in repo_files("**/*.md"):
-        for target, _ in link.findall(path.read_text(encoding="utf-8")):
+        for inline, _, defined in link.findall(path.read_text(encoding="utf-8")):
+            target = inline or defined
             if re.match(r"[a-z]+://", target):
                 continue
-            if not (path.parent / target).exists():
+            if not exists_as_written(path.parent / target):
                 problems.append(f"{path.relative_to(ROOT).as_posix()}: broken link to {target}")
 
 
@@ -899,7 +931,7 @@ def platform_vector_problems(jobs: dict) -> list[str]:
         ".github/site/vector_status.py": (
             'V="$RUNNER_TEMP/venv-vectors"',
             'python3 -m venv "$V"',
-            '"$V/bin/python" -m pip install --quiet jsonschema==4.26.0',
+            '"$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt',
             '"$V/bin/python" .github/site/vector_status.py --artifacts "$RUNNER_TEMP/vector-inputs" '
             '--kernel kernel/target/release/dodona-kernel --output out/vector-status',
         ),
@@ -934,7 +966,7 @@ def provider_guide_workflow_problems(jobs: dict) -> list[str]:
         "count the two guide criteria": (
             'V="$RUNNER_TEMP/venv-provider-guide"',
             'python3 -m venv "$V"',
-            '"$V/bin/python" -m pip install --quiet jsonschema==4.26.0',
+            '"$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt',
             '"$V/bin/python" .github/site/guide_status.py --kernel kernel/target/release/dodona-kernel '
             '--output out/provider-guide-status',
         ),
@@ -1102,6 +1134,25 @@ def gap_claims_name_real_properties() -> None:
                     problems.append(f"spec/CLAIMS.md {cells[0]}: property {prop} is not defined in {m.group(2)}.tla")
 
 
+CFG_KEYWORDS = {"CONSTANT", "CONSTANTS", "INIT", "NEXT", "SPECIFICATION", "INVARIANT", "INVARIANTS", "PROPERTY",
+                "PROPERTIES", "SYMMETRY", "VIEW", "CONSTRAINT", "CONSTRAINTS", "ACTION_CONSTRAINT", "ACTION_CONSTRAINTS",
+                "CHECK_DEADLOCK", "POSTCONDITION", "ALIAS"}
+
+
+def checked_properties(cfg: str) -> list[str]:
+    """The invariants and properties a model checker configuration checks, read as the checker reads it: by words,
+    not lines, so a name on the line after its keyword, or after an indented keyword, is still one it checks."""
+    text = re.sub(r"\(\*.*?\*\)", " ", cfg, flags=re.S)
+    text = re.sub(r"\\\*[^\n]*", " ", text)
+    found, section = [], None
+    for word in text.split():
+        if word in CFG_KEYWORDS:
+            section = word
+        elif section in ("INVARIANT", "INVARIANTS", "PROPERTY", "PROPERTIES"):
+            found.append(word)
+    return found
+
+
 def gap_every_property_has_a_defect() -> None:
     """Design properties and planted defects must have matching cases."""
     for expected in sorted(ROOT.glob("spec/*/expected.json")):
@@ -1112,12 +1163,10 @@ def gap_every_property_has_a_defect() -> None:
             if case["expect"] != "no-violation":
                 continue
             cfg = (expected.parent / case["config"]).read_text(encoding="utf-8")
-            for line in cfg.splitlines():
-                if line.startswith(("INVARIANT", "PROPERTY")):
-                    for prop in line.split()[1:]:
-                        design_properties.add(prop)
-                        if prop not in guarded and prop != "TypeOK" and not prop.startswith("Never"):
-                            problems.append(f"{expected.parent.name}: {prop} is checked in {case['config']} but no case shows it can fail")
+            for prop in checked_properties(cfg):
+                design_properties.add(prop)
+                if prop not in guarded and prop != "TypeOK" and not prop.startswith("Never"):
+                    problems.append(f"{expected.parent.name}: {prop} is checked in {case['config']} but no case shows it can fail")
         for case in spec["cases"]:
             if case["config"].startswith("mutant_") and case.get("of") not in design_properties:
                 problems.append(f"{expected.parent.name}: no clean design configuration checks {case.get('of')!r} for {case['config']}")
@@ -1159,18 +1208,40 @@ def gap_vocabulary_is_the_same_everywhere() -> None:
                 problems.append(f"{key} value {value} is in the schema but not explained in the documents")
 
 
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "pwsh", "powershell"}
+
+
+def is_shell_script(path: pathlib.Path, head: bytes) -> bool:
+    """A shell script by its suffix, or by a first line that starts a shell, with or without `env`."""
+    if path.suffix in {".sh", ".bat", ".cmd", ".ps1"}:
+        return True
+    if not head.startswith(b"#!"):
+        return False
+    words = head[2:].split(b"\n", 1)[0].decode("utf-8", "replace").split()
+    if words and words[0].rsplit("/", 1)[-1] == "env":
+        words = [w for w in words[1:] if not w.startswith("-")]
+    return bool(words) and words[0].rsplit("/", 1)[-1] in SHELLS
+
+
 def gap_nothing_private_or_unportable() -> None:
-    """The repository is public and must run on three platforms."""
-    private = re.compile(r"/Users/|/home/[a-z]|\bC:\\\\Users")
-    for path in repo_files():
-        rel = path.relative_to(ROOT).as_posix()
+    """The repository is public and must run on three platforms. Every tracked file is read, whatever its suffix,
+    and a Windows home path is found with one backslash or two (as JSON writes it)."""
+    private = re.compile(r"/Users/|/home/[a-z]|\bC:(?:\\{1,2}|/)Users")
+    listed = tracked_files()
+    # Untracked files (build output, a local environment) are read as before, by suffix; every tracked file is read.
+    paths = {p.relative_to(ROOT).as_posix(): p for p in repo_files()
+             if p.suffix in {".md", ".json", ".toml", ".py", ".yml", ".tla", ".cfg", ".rs"}}
+    paths.update({rel: ROOT / rel for rel in (listed or []) if (ROOT / rel).is_file()})
+    for rel, path in sorted(paths.items()):
         if rel.startswith("spec/runs/"):
             continue
-        if path.suffix in {".sh", ".bat", ".cmd", ".ps1"}:
+        data = path.read_bytes()
+        if is_shell_script(path, data[:256]):
             problems.append(f"{rel}: shell scripts are not allowed (decision 0009)")
-        if path.suffix in {".md", ".json", ".toml", ".py", ".yml", ".tla", ".cfg", ".rs"} and rel != "tools/check_repo.py":
-            if private.search(path.read_text(encoding="utf-8", errors="replace")):
-                problems.append(f"{rel}: contains a private or absolute path")
+        if b"\0" in data or rel == "tools/check_repo.py":
+            continue  # not text, or the checks' own planted paths
+        if private.search(data.decode("utf-8", errors="replace")):
+            problems.append(f"{rel}: contains a private or absolute path")
 
 
 def gap_owner_rule_review_is_exact() -> None:
@@ -2946,10 +3017,23 @@ def gap_kit_judge_is_strict() -> None:
              ('{"results": [{"o1": {"status": "failed"}}]}', False),
              ('{"results": [{"o1": {}}]}', False),
              ('{"results": [{"o1": {"status": "passed"}}, {}]}', False),
-             ('{"results": [{"o1": {"status": "passed", "extra": 1}}]}', True)]
+             ('{"results": [{"o1": {"status": "passed", "extra": 1}}]}', True),
+             ('{"results": [{"o1": {"status": "passed"}, "o1": {"status": "passed"}}]}', False),
+             ('{"results": [{"o1": {"status": "passed", "extra": NaN}}]}', False)]
     for output, should_match in cases:
         if (run_kit.judge(scenario, output) == []) != should_match:
             problems.append(f"kit judge: wrong answer for kernel output {output!r}")
+    # In Python True == 1 and 1.0 == 1, so a kernel answering `true` where the kit expects 1 once matched.
+    typed = {"steps": [{"do": {}, "expect": {"count": 1, "flag": False, "list": [1, True]}}]}
+    typed_cases = [('{"results": [{"count": 1, "flag": false, "list": [1, true]}]}', True),
+                   ('{"results": [{"count": true, "flag": false, "list": [1, true]}]}', False),
+                   ('{"results": [{"count": 1.0, "flag": false, "list": [1, true]}]}', False),
+                   ('{"results": [{"count": 1, "flag": 0, "list": [1, true]}]}', False),
+                   ('{"results": [{"count": 1, "flag": false, "list": [true, 1]}]}', False),
+                   ('{"results": [{"count": 1, "flag": false, "list": [1, 1]}]}', False)]
+    for output, should_match in typed_cases:
+        if (run_kit.judge(typed, output) == []) != should_match:
+            problems.append(f"kit judge: wrong answer for typed kernel output {output!r}")
 
 
 def gap_kit_judge_reads_the_selected_artifact() -> None:
@@ -3411,13 +3495,10 @@ def gap_evidence_strength_follows_kind() -> None:
 
 def gap_no_generated_files_are_tracked() -> None:
     """Compiled caches and installed dependency trees are generated files."""
-    import shutil
-    import subprocess
-    if not shutil.which("git") or not (ROOT / ".git").exists():
-        return
-    listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
-    for path in listed:
-        if "__pycache__" in path or path.endswith(".pyc") or path.startswith("kernel/target/") or "node_modules" in path.split("/"):
+    listed = tracked_files()
+    for path in listed or []:
+        # Every check reads files through repo_files(), which skips these parts: a file tracked under one is seen by none.
+        if path.endswith(".pyc") or SKIPPED_PARTS & set(path.split("/")):
             problems.append(f"{path}: a generated file is under version control")
 
 
@@ -4916,6 +4997,535 @@ def gap_documents_follow_the_code() -> None:
     problems.extend("documents: " + p for p in check_docs.self_test(repo, with_git=False))  # CI runs it whole
 
 
+LAYOUT_HEADING = "## 9. Repository layout"
+
+
+def layout_problems(text: str, top_level: set[str], holds_files) -> list[str]:
+    """What ARCHITECTURE.md's repository layout says, against the directories the repository holds.
+    `holds_files(name)` says whether a listed path exists and, for a directory, holds a file."""
+    after = text.split(LAYOUT_HEADING, 1)
+    block = re.search(r"```\n(.*?)```", after[1], re.S) if len(after) == 2 else None
+    if not block:
+        return ["ARCHITECTURE.md: the repository layout block is missing"]
+    found, listed = [], set()
+    for line in block.group(1).splitlines():
+        if not line.strip():
+            continue
+        name = line.split()[0]
+        listed.add(name.split("/")[0])
+        if not holds_files(name.rstrip("/")):
+            found.append(f"ARCHITECTURE.md: the repository layout lists {name}, which the repository does not hold")
+        elif re.search(r"\bempty\b", line):
+            found.append(f"ARCHITECTURE.md: the repository layout calls {name} empty, and it holds files")
+    for name in sorted(top_level - listed):
+        found.append(f"ARCHITECTURE.md: the repository layout does not list {name}/")
+    return found
+
+
+def _kernels_exist() -> bool:
+    return (ROOT / "kernel" / "src" / "main.rs").is_file() and (ROOT / "kernel2" / "dodona-kernel2.js").is_file()
+
+
+def _most_claims_are_checked() -> bool:
+    rows = _claims_rows()
+    return 2 * sum("**checked**" in row for _, row in rows) > len(rows)
+
+
+def _an_intent_declares_scopes() -> bool:
+    return any('"scopes"' in path.read_text(encoding="utf-8") for path in sorted((ROOT / "intents").glob("[0-9]*.md")))
+
+
+def _document_gates_are_on_main() -> bool:
+    return all((ROOT / part).is_file() for part in ("tools/check_docs.py", "tools/metrics.py",
+                                                    ".github/workflows/docs.yml", ".github/workflows/metrics.yml"))
+
+
+# A sentence that was true when it was written, the document it stood in, and what in the tree makes it false.
+OUTDATED_STATEMENTS = (
+    ("ARCHITECTURE.md", "Almost nothing in this document is implemented", _kernels_exist, "two kernels exist"),
+    ("ARCHITECTURE.md", "not yet executable", _kernels_exist, "both kernels read the project configuration"),
+    ("docs/configuration.md", "No kernel reads this file yet", _kernels_exist, "both kernels read the project configuration"),
+    ("intents/README.md", "until a kernel can derive their status it is worked out by hand", _kernels_exist,
+     "a kernel derives the status"),
+    ("decisions/README.md", "the links are checked by hand", _kernels_exist, "the repository checks read the records"),
+    ("CONTRIBUTING.md", "Most of it has not", _most_claims_are_checked, "most claims are marked checked"),
+    ("intents/README.md", "No intent declares a scope yet", _an_intent_declares_scopes, "an intent declares scopes"),
+    ("README.md", "In review, on their own branches", _document_gates_are_on_main,
+     "the documentation and metrics checks are in the repository"),
+)
+
+
+def outdated_statement_problems(read, statements=OUTDATED_STATEMENTS) -> list[str]:
+    found = []
+    for name, sentence, now_false, why in statements:
+        if sentence in " ".join(read(name).split()) and now_false():
+            found.append(f"{name}: still says \"{sentence}\", and {why}")
+    return found
+
+
+def gap_status_statements_match_the_tree() -> None:
+    """Documents went on saying that nothing was implemented, that no kernel read the configuration and that
+    the providers directory was empty, long after two kernels and four providers were in the repository."""
+    import shutil
+    import subprocess
+    top_level: set[str] = set()
+    if shutil.which("git") and (ROOT / ".git").exists():
+        listing = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True)
+        if listing.returncode != 0:
+            problems.append("repository layout: git could not list the files, so the layout was not compared")
+            return
+        top_level = {line.split("/")[0] for line in listing.stdout.splitlines() if "/" in line}
+    else:
+        top_level = {path.relative_to(ROOT).parts[0] for path in repo_files() if len(path.relative_to(ROOT).parts) > 1}
+
+    def holds_files(name: str) -> bool:
+        path = ROOT / name
+        return path.is_file() or (path.is_dir() and any(item.is_file() for item in path.rglob("*")))
+
+    text = (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    problems.extend(layout_problems(text, top_level, holds_files))
+    problems.extend(outdated_statement_problems(lambda name: (ROOT / name).read_text(encoding="utf-8")))
+
+    # Controls: each planted fault must be refused, and the clean form accepted.
+    clean = LAYOUT_HEADING + "\n\n```\nREADME.md    the front page\nkernel/      a kernel\ndocs/reviews/  reviews\n```\n"
+    here = {"README.md", "kernel", "docs/reviews"}
+    plants = {
+        "clean": (clean, {"kernel", "docs"}, 0),
+        "an unlisted directory": (clean, {"kernel", "docs", "kernel2"}, 1),
+        "a listed path that is absent": (clean.replace("kernel/ ", "gone/   "), {"docs"}, 1),
+        "a directory called empty": (clean.replace("a kernel", "empty until later"), {"kernel", "docs"}, 1),
+        "no layout block": ("## 9. Something else\n", {"kernel"}, 1),
+    }
+    for label, (planted, dirs, expected) in plants.items():
+        if len(layout_problems(planted, dirs, lambda name: name in here)) != expected:
+            problems.append(f"repository layout control: {label} did not give {expected} finding(s)")
+    sample = (("a.md", "nothing is built", lambda: True, "something is built"),
+              ("a.md", "nothing is built", lambda: False, "something is built"))
+    wrapped = outdated_statement_problems(lambda name: "As of today nothing\nis built.", sample)
+    absent = outdated_statement_problems(lambda name: "Two kernels are built.", sample)
+    if len(wrapped) != 1 or absent:
+        problems.append("outdated statement control: a planted sentence was not judged by its condition")
+
+
+PUSH_CHECK_WORKFLOWS = ("checks.yml", "lint.yml", "metrics-self-test.yml")
+
+
+def push_run_is_never_cancelled(workflow: dict) -> bool:
+    """A workflow that runs on a push to main must give each pushed commit a group of its own, and cancel only
+    for a pull request: with one group for the branch, the next merge cancels the run for the merge before it."""
+    concurrency = workflow.get("concurrency")
+    if concurrency is None:
+        return True
+    if not isinstance(concurrency, dict):
+        return False
+    group, cancel = concurrency.get("group"), concurrency.get("cancel-in-progress")
+    if cancel is False:
+        return True
+    return (isinstance(group, str) and "github.event_name == 'push' && github.sha" in group
+            and cancel == "${{ github.event_name == 'pull_request' }}")
+
+
+def gap_push_checks_are_not_cancelled() -> None:
+    """Eleven of thirty runs of the checks on main were cancelled by the next merge: every push shared one
+    concurrency group that cancelled a run in progress, so the commit before never got its result."""
+    reader = pinned_workflow_reader()()
+    for name in PUSH_CHECK_WORKFLOWS:
+        workflow = reader.load(ROOT / ".github" / "workflows" / name)
+        if not push_run_is_never_cancelled(workflow):
+            problems.append(f".github/workflows/{name}: a push to main can cancel the run for the push before it; "
+                            "give each pushed commit its own concurrency group and cancel only for a pull request")
+    sound = {"group": "checks-${{ github.event_name == 'push' && github.sha || github.ref }}",
+             "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"}
+    plants = {
+        "sound": (sound, True),
+        "never cancels": ({"group": "g", "cancel-in-progress": False}, True),
+        "no concurrency": (None, True),
+        "one group for the branch, always cancelling": ({"group": "checks-${{ github.ref }}", "cancel-in-progress": True}, False),
+        "a group per commit that still cancels": ({**sound, "cancel-in-progress": True}, False),
+        "one group for the branch, cancelling for pull requests": ({**sound, "group": "checks-${{ github.ref }}"}, False),
+        "concurrency that is not a mapping": ("checks", False),
+    }
+    for label, (concurrency, expected) in plants.items():
+        workflow = {} if concurrency is None else {"concurrency": concurrency}
+        if push_run_is_never_cancelled(workflow) is not expected:
+            problems.append(f"push cancellation control: {label} was not judged {expected}")
+
+
+def gap_model_judge_refuses_an_empty_run() -> None:
+    """The judge of collected model runs answered `all_matched: true` for a runs file that held `{}`: with no
+    check sent it reported a change that reused every result, whether or not a collection had written the file."""
+    answer = getattr(check_models, "nothing_sent", None)
+    if answer is None:
+        problems.append("tools/check_models.py: no judgment for a run that sent nothing")
+        return
+    # The shape .github/site/model_request.py writes when it plans state dumps and no model check.
+    dumps_only = {"run": [], "reuse": [], "dumps_run": ["intent"], "dumps_reuse": [], "dump_keys": {"intent": "k"}}
+    cases = {
+        "an empty record": ({}, False, 0),
+        "a record with no plan": ({"pending": []}, False, 0),
+        "a plan that is not a mapping": ({"plan": [], "pending": []}, False, 0),
+        "a plan with no list of what it reuses": ({"plan": {"run": []}, "pending": []}, False, 0),
+        "a reuse entry that is not a list": ({"plan": {"run": [], "reuse": 3}, "pending": []}, False, 0),
+        "a plan with no list of what was sent": ({"plan": {"run": [], "reuse": []}}, False, 0),
+        "a plan that reuses two results": ({"plan": {"run": [], "reuse": ["a", "b"]}, "pending": []}, True, 2),
+        "the plan for state dumps alone": ({"plan": dumps_only, "pending": []}, True, 0),
+    }
+    for label, (collected, expected, reused) in cases.items():
+        code, summary = answer(collected)
+        if (summary.get("all_matched") is not expected or (code == 0) is not expected
+                or summary.get("cases") != 0 or summary.get("reused") != reused):
+            problems.append(f"model judge: {label} was not judged all_matched={expected}")
+
+
+def gap_other_judges_compare_by_type() -> None:
+    """The key-vector judge and the differential between the two kernels compared answers with Python's ==
+    and read them with a reader that takes a repeated key: `true` beside 1 counted as agreement."""
+    import kernel_differential
+    import run_key_vectors
+    matches = getattr(run_key_vectors, "matches", None)
+    agree = getattr(kernel_differential, "agree", None)
+    read = getattr(kernel_differential, "read", None)
+    if matches is None or agree is None or read is None:
+        problems.append("tools/run_key_vectors.py and tools/kernel_differential.py: no typed comparison of answers")
+        return
+    key_cases = [(b'{"key": "sha256:aa"}', {"key": "sha256:aa"}, True),
+                 (b'{"key": "sha256:aa", "key": "sha256:aa"}', {"key": "sha256:aa"}, False),
+                 (b'{"refused": 1}', {"refused": True}, False),
+                 (b'{"key": "sha256:aa", "more": 1}', {"key": "sha256:aa"}, False),
+                 (b'not json', {"key": "sha256:aa"}, False),
+                 (b'\xff', {"key": "sha256:aa"}, False)]
+    for output, want, expected in key_cases:
+        if matches(output, want) is not expected:
+            problems.append(f"key-vector judge: wrong answer for {output!r}")
+    pairs = [({"results": [{"n": 1}]}, {"results": [{"n": 1}]}, True),
+             ({"results": [{"n": 1}]}, {"results": [{"n": True}]}, False),
+             ({"results": [{"n": 1}]}, {"results": [{"n": 1.0}]}, False),
+             ({"results": [{"n": 0}]}, {"results": [{"n": False}]}, False)]
+    for one, two, expected in pairs:
+        if agree(one, two) is not expected:
+            problems.append(f"kernel differential: {one} and {two} were not judged agree={expected}")
+    if read(b'{"results": [], "results": []}') != {"did-not-answer": "not-json"}:
+        problems.append("kernel differential: an answer that names a key twice was read as an answer")
+
+
+def unlocked_installs(text: str) -> list[str]:
+    """The lines of a workflow that install a package without requiring the hash of every file installed."""
+    return [line.strip() for line in text.splitlines()
+            if re.search(r"\bpip3?\s+install\b", line) and not line.lstrip().startswith("#")
+            and "--require-hashes" not in line]
+
+
+def gap_workflow_installs_are_hash_locked() -> None:
+    """Seven jobs, the one that publishes the protected combined trace among them, installed the schema
+    validator by version alone: the version pin does not cover the four packages it depends on."""
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for line in unlocked_installs(path.read_text(encoding="utf-8")):
+            problems.append(f".github/workflows/{path.name}: installs without --require-hashes: {line}")
+    plants = {
+        "by version alone": ("          python -m pip install --quiet jsonschema==4.26.0\n", 1),
+        "pip3, no pin": ("          pip3 install requests\n", 1),
+        "hash-locked": ("          python -m pip install --quiet --require-hashes -r .github/schema-validator.txt\n", 0),
+        "a comment": ("          # pip install jsonschema\n", 0),
+        "not an install": ("          python -m pip --version\n", 0),
+    }
+    for label, (text, expected) in plants.items():
+        if len(unlocked_installs(text)) != expected:
+            problems.append(f"hash-locked install control: {label} was not judged as {expected} unlocked installs")
+    locked = ROOT / ".github" / "schema-validator.txt"
+    if not locked.is_file():
+        problems.append(".github/schema-validator.txt: the hash-locked list for the schema validator is missing")
+        return
+    block = ""
+    for line in locked.read_text(encoding="utf-8").splitlines():
+        if line.startswith("#") or not line.strip():
+            continue
+        if not line.startswith(" "):
+            if block and "--hash=sha256:" not in block:
+                problems.append(f".github/schema-validator.txt: {block.split()[0]} has no hash")
+            block = line
+            if not re.match(r"[A-Za-z0-9_.-]+==[0-9][A-Za-z0-9.]*( ;.*)? \\$", line):
+                problems.append(f".github/schema-validator.txt: not one exact version: {line}")
+        else:
+            block += line
+    if block and "--hash=sha256:" not in block:
+        problems.append(f".github/schema-validator.txt: {block.split()[0]} has no hash")
+
+
+def malformed_revision_fails(run: str) -> bool:
+    """Whether the branch that meets a requested revision that is not a full commit SHA ends the step in failure."""
+    start = run.find("grep -Eq '^[0-9a-f]{40}$'")
+    if start < 0:
+        return False
+    end = run.find("\nfi", start) if run.find("\n            fi", start) < 0 else run.find("\n            fi", start)
+    branch = run[start:end if end > 0 else len(run)]
+    exits = re.findall(r"^\s*exit\s+(\d+)\s*$", branch, re.M)
+    return exits == ["1"]
+
+
+def gap_reconciler_refuses_a_malformed_revision() -> None:
+    """A dispatch of the reconciler with a revision that was not a full commit SHA ended green: it wrote
+    `ready=false` and exited 0, so a run that traced nothing looked like one that worked."""
+    text = (ROOT / ".github/workflows/trace-reconciliation.yml").read_text(encoding="utf-8")
+    if not malformed_revision_fails(text):
+        problems.append(".github/workflows/trace-reconciliation.yml: a requested revision that is not a full commit "
+                        "SHA must fail the run, not end it green")
+    sound = ("if ! printf '%s' \"$REQUESTED_SHA\" | grep -Eq '^[0-9a-f]{40}$'; then\n"
+             "              note \"not a full commit SHA\"\n              exit 1\n            fi\n")
+    plants = {"sound": (sound, True),
+              "ends green": (sound.replace("exit 1", "exit 0"), False),
+              "does not end the step": (sound.replace("              exit 1\n", ""), False),
+              "no test of the revision": ("candidates=\"$REQUESTED_SHA\"\n", False)}
+    for label, (run, expected) in plants.items():
+        if malformed_revision_fails(run) is not expected:
+            problems.append(f"malformed revision control: {label} was not judged {expected}")
+def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
+    """A `match` pattern with many stars made the reference matcher try every split of every star, so a file name of
+    45 letters against thirteen stars and no match never finished (issue 208). The reference matcher must answer that
+    shape at once and agree with the plain recursive definition of the pattern language on small names."""
+    import itertools
+    import host
+
+    def plain(pattern: str, name: str) -> bool:
+        """The definition, written as the recursion it is, for names too short for its cost to matter."""
+        if not pattern:
+            return not name
+        if pattern[0] == "*":
+            return any(plain(pattern[1:], name[i:]) for i in range(len(name) + 1))
+        if pattern[0] == "[":
+            return bool(name) and pattern[1] <= name[0] <= pattern[3] and plain(pattern[5:], name[1:])
+        return bool(name) and name[0] == pattern[0] and plain(pattern[1:], name[1:])
+
+    stars = "*a" * 13 + "*b"
+    # A child process, so that a matcher that does not finish is ended and reported instead of stalling the check.
+    probe = ("import sys; sys.path.insert(0, sys.argv[1]); import host; "
+             "print(host.segment_matches(sys.argv[2], 'a' * 45), host.segment_matches(sys.argv[2][:-1], 'a' * 45))")
+    try:
+        done = subprocess.run([sys.executable, "-c", probe, str(ROOT / "tools"), stars], capture_output=True, text=True, timeout=30)
+        if done.returncode != 0 or done.stdout.split() != ["False", "True"]:
+            problems.append(f"pattern matching: thirteen stars against 45 letters answered {done.stdout.split()} (exit {done.returncode}), not False and True")
+    except subprocess.TimeoutExpired:
+        problems.append("pattern matching: thirteen stars against 45 letters did not answer within 30 seconds")
+    tokens = ["*", "a", "b", "[a-b]", "[b-b]"]
+    names = ["".join(item) for size in range(0, 6) for item in itertools.product("ab", repeat=size)]
+    for size in range(0, 5):
+        for parts in itertools.product(tokens, repeat=size):
+            pattern = "".join(parts)
+            for name in names:
+                if host.segment_matches(pattern, name) != plain(pattern, name):
+                    problems.append(f"pattern matching: {pattern!r} against {name!r} differs from the recursive definition")
+                    return
+    # The control that the comparison can fail: a matcher that reads `*` as one character is refused by the same loop.
+    wrong = lambda pattern, name: plain(pattern.replace("*", "[a-b]"), name)  # noqa: E731
+    if all(wrong(pattern, name) == plain(pattern, name) for pattern, name in (("*", ""), ("*", "ab"), ("a*", "a"))):
+        problems.append("pattern matching control: a planted matcher was not told apart from the definition")
+
+
+def gap_status_judge_ends_a_command_that_does_not_answer() -> None:
+    """The status judge's unit tests replace the process call, so none noticed that the call carried no time limit:
+    a status command that never answers (issue 208) would have held the judge for ever. A real command that sleeps is
+    given a short limit and must leave the case unfinished soon after it, for each of the three roles."""
+    import time
+    sleeper = [sys.executable, "-c", "import time; time.sleep(40)"]
+    case = {"name": "a command that does not answer", "files": {}, "providers": {}, "ledgers": [], "policy": {}, "expect": {}}
+    for role, call in (("status command", lambda: run_status_cases.run(sleeper, case, {}, {}, "status command")),
+                       ("independent scenario", lambda: run_status_cases.scenario_report(sleeper, {"steps": [{}]}))):
+        started = time.monotonic()
+        try:
+            with patch.object(run_status_cases, "COMMAND_TIMEOUT", 1):
+                call()
+            problems.append(f"status judge control: a {role} that never answers was not left unfinished")
+        except run_status_cases.Unfinished as err:
+            if "timed out" not in str(err):
+                problems.append(f"status judge control: a {role} that never answers was left unfinished for another reason: {err}")
+        if time.monotonic() - started > 20:
+            problems.append(f"status judge: a {role} that never answers held the judge for {time.monotonic() - started:.0f} seconds with a limit of 1")
+def gap_tracked_files_are_all_seen() -> None:
+    """The private-path guard read eight suffixes and missed every `.js` file, a Windows home path written with
+    one backslash and a shell script with no suffix; a file tracked under any `target/` but the first kernel's
+    was skipped by every check and refused by none; and a `git ls-files` that failed read as a clean tree."""
+    import shutil
+    import subprocess
+    import tempfile
+    if not shutil.which("git"):
+        problems.append("tracked-file controls: git is not available, so the controls could not run")
+        return
+    global ROOT
+    planted = {
+        "kernel2/lib.js": "const home = '/Users/someone/work';\n",
+        "notes.md": "Kept in C:\\Users\\someone\\work.\n",
+        "tools/launch": "#!/bin/sh\necho hi\n",
+        "kernel2/target/debug/a.o": "built\n",
+    }
+    expected = {
+        "kernel2/lib.js": "contains a private or absolute path",
+        "notes.md": "contains a private or absolute path",
+        "tools/launch": "shell scripts are not allowed",
+        "kernel2/target/debug/a.o": "a generated file is under version control",
+    }
+    sound = {"run.js": "#!/usr/bin/env node\nconsole.log(1);\n", "docs/a.md": "See C:Users and /home/ alone.\n"}
+    saved_root, saved_problems, saved_git_dir = ROOT, list(problems), os.environ.get("GIT_DIR")
+    with tempfile.TemporaryDirectory(prefix="dodona-tracked-") as scratch:
+        tree = pathlib.Path(scratch)
+        for rel, text in {**planted, **sound}.items():
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tree / rel).write_text(text, encoding="utf-8")
+        quiet = {"cwd": tree, "capture_output": True,  # never the real repository's index, whatever git is told outside
+                 "env": {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}}
+        subprocess.run(["git", "init", "-q"], **quiet)
+        subprocess.run(["git", "add", "-f", "."], **quiet)
+        try:
+            ROOT = tree
+            problems.clear()
+            gap_nothing_private_or_unportable()
+            gap_no_generated_files_are_tracked()
+            seen = list(problems)
+            problems.clear()
+            os.environ["GIT_DIR"] = str(tree / "no-such-git-directory")
+            gap_no_generated_files_are_tracked()
+            unlisted = list(problems)
+        finally:
+            ROOT = saved_root
+            problems[:] = saved_problems
+            if saved_git_dir is None:
+                os.environ.pop("GIT_DIR", None)
+            else:
+                os.environ["GIT_DIR"] = saved_git_dir
+    for rel, reason in expected.items():
+        if not any(line.startswith(f"{rel}: ") and reason in line for line in seen):
+            problems.append(f"tracked-file control: {rel} was not refused ({reason})")
+    for rel in sound:
+        if any(line.startswith(f"{rel}: ") for line in seen):
+            problems.append(f"tracked-file control: {rel} was refused, and it is sound")
+    if not unlisted:
+        problems.append("tracked-file control: a git that could not list the files was read as a clean tree")
+
+
+def gap_reference_tools_miss_nothing_they_are_given() -> None:
+    """A review found five small tools that took less than they were given for all of it: a tool-tree listing
+    naming one path twice got a digest; a property on a `.cfg` continuation line needed no planted defect; a model
+    run that explored no state was judged passed; a form feed started a Node test line; an empty intents folder read
+    as every intent readable. And a link to a file differing only in letter case passed on macOS and Windows."""
+    global ROOT
+    import tempfile
+    import tooltree
+    from importlib import util as import_util
+    sys.path.insert(0, str(ROOT / "providers" / "tlc"))
+    import judge as tlc_judge
+    item = {"path": "a", "kind": "file", "identity": "sha256:" + "0" * 64}
+    try:
+        tooltree.digest([item, dict(item)])
+        problems.append("tools/tooltree.py: a listing naming one path twice got a digest")
+    except tooltree.Unusable as err:
+        if str(err) != "colliding-paths":
+            problems.append(f"tools/tooltree.py: a listing naming one path twice was refused as {err}, not colliding-paths")
+    case = {"config": "c.cfg", "expect": "no-violation", "expect_exit": 0}
+    finished = "Model checking completed. No error has been found.\n9 states generated, {} distinct states found, 0 states left on queue.\n"
+    for states, expected in (("5", True), ("0", False)):
+        if tlc_judge.judge(case, 0, finished.format(states))["match"] is not expected:
+            problems.append(f"providers/tlc/judge.py: a run with {states} distinct states was not judged match={expected}")
+    spec = import_util.spec_from_file_location("node_test_provider", ROOT / "providers" / "node-test" / "provider.py")
+    node_test = import_util.module_from_spec(spec)
+    spec.loader.exec_module(node_test)
+    for text, names in (("test('a', () => {});\n", ["a"]), ("const x = 1;\ftest('a', () => {});\n", []),
+                        ("const x = 1;\vtest('a', () => {});\n", [])):
+        if node_test.tests_in(text)[0] != names:
+            problems.append(f"providers/node-test/provider.py: {text!r} was read as declaring {node_test.tests_in(text)[0]}")
+    import intents  # noqa: F401  puts the intents provider's reader on the path
+    import intents_md
+    saved_root, saved_intents_root, saved_problems = ROOT, intents_md.ROOT, list(problems)
+    with tempfile.TemporaryDirectory(prefix="dodona-small-tools-") as scratch:
+        tree = pathlib.Path(scratch)
+        (tree / "intents").mkdir()
+        (tree / "spec" / "m").mkdir(parents=True)
+        (tree / "spec" / "m" / "expected.json").write_text(json.dumps({"cases": [
+            {"config": "design.cfg", "expect": "no-violation"},
+            {"config": "mutant_good.cfg", "expect": "violation", "of": "Good"}]}), encoding="utf-8")
+        (tree / "spec" / "m" / "design.cfg").write_text(
+            "INIT Init\nNEXT Next\nINVARIANT Good\n    OnTheNextLine\n  INVARIANTS Indented \\* a comment\n"
+            "(* INVARIANT Commented *)\n", encoding="utf-8")
+        (tree / "a.md").write_text("[b](B.md) and [c][c]\n\n[c]: missing.md\n", encoding="utf-8")
+        (tree / "b.md").write_text("b\n", encoding="utf-8")
+        try:
+            intents_md.ROOT = tree
+            with contextlib.redirect_stdout(io.StringIO()):
+                empty = intents_md.main(False)
+            ROOT = tree
+            problems.clear()
+            gap_every_property_has_a_defect()
+            check_links()
+            seen = list(problems)
+        finally:
+            ROOT, intents_md.ROOT = saved_root, saved_intents_root
+            problems[:] = saved_problems
+    if empty == 0:
+        problems.append("tools/intents.py: an intents folder holding no intent was read as every intent readable")
+    for prop in ("OnTheNextLine", "Indented"):
+        if not any(f"{prop} is checked in design.cfg" in line for line in seen):
+            problems.append(f"gap_every_property_has_a_defect: {prop} in a .cfg needed no planted defect")
+    for prop in ("Good", "Commented", "Init", "Next"):
+        if any(f" {prop} is checked" in line for line in seen):
+            problems.append(f"gap_every_property_has_a_defect: {prop} was taken for an unwitnessed property")
+    for target in ("B.md", "missing.md"):
+        if not any(line == f"a.md: broken link to {target}" for line in seen):
+            problems.append(f"check_links: a link to {target} was not refused")
+
+
+def gap_harness_refuses_a_short_key_and_an_unstarted_checker() -> None:
+    """The reference harness signed with an empty key (`bytes.fromhex("")` is `b""`), as did `attest.py sign`, and
+    a checker that could not start was read as a refusal of the known-wrong case unless the caller asked for strict."""
+    import argparse
+    import subprocess
+    import tempfile
+    nods = [sys.executable, "-c", "print('agreed')"]
+    with tempfile.TemporaryDirectory(prefix="dodona-harness-key-") as scratch:
+        room = pathlib.Path(scratch)
+        for name, text in {"work": "w\n", "criteria": "c\n", "brief": "b\n", "wrong": "x\n", "right": "y\n",
+                           "empty.key": "", "short.key": "ab" * 31, "full.key": "ab" * 32}.items():
+            (room / name).write_text(text, encoding="ascii")
+
+        def made(key: str, checker: list[str], strict: bool = False):
+            args = argparse.Namespace(key_file=str(room / key), key_name="k", ticket="t", kind="review", target="x",
+                                      intent="0001", criterion=None, worker_id="w", worker_session="s", brief_from="owner",
+                                      work=str(room / "work"), criteria=str(room / "criteria"), brief=str(room / "brief"),
+                                      known_wrong=str(room / "wrong"), known_right=str(room / "right"), known_from="owner",
+                                      checker_make=None, worker_make=None)
+            try:
+                return harness.run(args, checker, strict=strict)
+            except (ValueError, harness.CheckerUnfinished) as err:
+                return err
+        for key, signs in (("empty.key", False), ("short.key", False), ("full.key", True)):
+            if isinstance(made(key, nods), dict) is not signs:
+                problems.append(f"tools/harness.py: a record was {'not ' if signs else ''}signed with {key}")
+            said = subprocess.run([sys.executable, str(ROOT / "tools" / "attest.py"), "sign", "--key-file", str(room / key),
+                                   "--key-name", "k", "--covers", "kind"], input=b'{"kind": "review"}', capture_output=True)
+            if (said.returncode == 0) is not signs:
+                problems.append(f"tools/attest.py sign: exited {said.returncode} with {key}")
+        if not isinstance(made("full.key", [str(room / "no-such-checker")], strict=True), harness.CheckerUnfinished):
+            problems.append("tools/harness.py: a checker that could not start was read as a verdict in strict mode")
+
+
+STAGE0_PLATFORM_FILES = ("tools/host.py", "tools/status.py")
+ARCH_NAMES = re.compile(r"aarch64|x86_64|arm64|amd64")
+
+
+def gap_stage0_platform_comes_from_the_site() -> None:
+    """The stage-0 host wrote the platform of this repository's own runner into evidence as a constant, in a
+    tool outside `.github/`, where ARCHITECTURE.md says it is the platform the executor ran on (rule 9)."""
+    import host
+    if not ARCH_NAMES.search('body = {"platform": "linux/aarch64"}') or ARCH_NAMES.search('body = {"platform": platform_name()}'):
+        problems.append("stage-0 platform control: the architecture names are not told from code that names none")
+    for rel in STAGE0_PLATFORM_FILES:
+        for number, line in enumerate((ROOT / rel).read_text(encoding="utf-8").splitlines(), 1):
+            if ARCH_NAMES.search(line):
+                problems.append(f"{rel}:{number}: names a platform; take it from the site's executor file")
+    site = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8")).get("platform")
+    if not isinstance(site, dict) or host.PLATFORM != site:
+        problems.append("tools/host.py: PLATFORM is not the platform in .github/site/executor.json")
+    name = getattr(host, "platform_name", None)
+    if name is None or not isinstance(site, dict) or name() != f"{site.get('os')}/{site.get('arch')}":
+        problems.append("tools/host.py: the evidence's platform is not made from the site's platform")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -4987,7 +5597,19 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_capture_identity_is_checked_before_passback,
               gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
               gap_js_project_status_renders_only_final_report,
-              gap_reference_provider_writer_finishes_at_shutdown]
+              gap_reference_provider_writer_finishes_at_shutdown,
+              gap_status_statements_match_the_tree,
+              gap_push_checks_are_not_cancelled,
+              gap_model_judge_refuses_an_empty_run,
+              gap_other_judges_compare_by_type,
+              gap_workflow_installs_are_hash_locked,
+              gap_reconciler_refuses_a_malformed_revision,
+              gap_pattern_matching_does_not_backtrack_without_bound,
+              gap_status_judge_ends_a_command_that_does_not_answer,
+              gap_tracked_files_are_all_seen,
+              gap_reference_tools_miss_nothing_they_are_given,
+              gap_harness_refuses_a_short_key_and_an_unstarted_checker,
+              gap_stage0_platform_comes_from_the_site]
 
 
 class ClaimRunBindingTests(unittest.TestCase):

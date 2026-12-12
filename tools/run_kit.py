@@ -11,8 +11,9 @@ and must print one JSON object:
     {"results": [ <result after step 1>, <result after step 2>, ... ]}
 
 The shape of a result is described in conformance/README.md. Every field a
-scenario expects must be present and equal; fields it does not mention are
-ignored. Exit status is 0 if every scenario matched, 1 if the suite completed
+scenario expects must be present and equal in value and in type (`true` is
+not 1, and 1.0 is not 1); fields it does not mention are ignored. An answer
+that names a key twice, or holds NaN or Infinity, is not read. Exit status is 0 if every scenario matched, 1 if the suite completed
 with mismatches, and 2 if a process did not complete or no scenarios ran.
 """
 from __future__ import annotations
@@ -31,7 +32,31 @@ def contains(actual, expected) -> bool:
     """True if every field in `expected` is present in `actual` with the same value."""
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(k in actual and contains(actual[k], v) for k, v in expected.items())
+    return same(actual, expected)
+
+
+def same(actual, expected) -> bool:
+    """Equal in value and in type. Python's == takes True for 1 and 1.0 for 1, and a kernel must not."""
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return actual.keys() == expected.keys() and all(same(actual[k], v) for k, v in expected.items())
+    if isinstance(expected, list):
+        return len(actual) == len(expected) and all(same(a, e) for a, e in zip(actual, expected))
     return actual == expected
+
+
+def read_answer(output: str):
+    """A kernel's answer, read strictly: no key twice in one object, and no NaN or Infinity, which are not JSON."""
+    def no_repeats(pairs):
+        if len({key for key, _ in pairs}) != len(pairs):
+            raise ValueError("an object names a key twice")
+        return dict(pairs)
+
+    def not_json(name):
+        raise ValueError(f"{name} is not JSON")
+
+    return json.loads(output, object_pairs_hook=no_repeats, parse_constant=not_json)
 
 
 def question(scenario: dict) -> dict:
@@ -82,7 +107,7 @@ def judge_artifacts(files: dict, steps: list, results: list) -> list[str]:
 def judge(scenario: dict, output: str) -> list[str]:
     """Return the list of differences; empty means the scenario matched."""
     try:
-        results = json.loads(output)["results"]
+        results = read_answer(output)["results"]
     except (ValueError, KeyError, TypeError):
         return ["output is not a JSON object with a results list"]
     steps = scenario["steps"]

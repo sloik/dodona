@@ -29,7 +29,7 @@ def digest(items: list[dict]) -> str:
     for path in paths:
         if pathcheck.check(path.encode("utf-8", errors="surrogatepass")) is not None:
             raise Unusable("bad-path")
-    if pathcheck.collisions(paths):
+    if len(set(paths)) != len(paths) or pathcheck.collisions(paths):  # the same path twice is the same after folding
         raise Unusable("colliding-paths")
     for item in items:
         if item["kind"] not in ("file", "program", "link"):

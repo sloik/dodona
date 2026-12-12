@@ -756,18 +756,37 @@ fn regular_files(root: &Path) -> Step<Vec<Found>> {
 
 /// One segment of a path against one segment of a pattern: `*` is any run of
 /// characters, `[a-b]` one character from `a` to `b`, anything else itself.
+/// `[` opens a range only when the five characters of one are left.
+///
+/// It takes time in proportion to the pattern's length times the name's,
+/// however many stars there are (issue 208): `reach[j]` says whether the
+/// pattern read so far matches the first `j` characters of the name.
 fn segment_matches(pattern: &[char], name: &[char]) -> bool {
-    match pattern.first() {
-        None => name.is_empty(),
-        Some('*') => (0..=name.len()).any(|i| segment_matches(&pattern[1..], &name[i..])),
-        Some('[') if pattern.len() >= 5 => {
-            !name.is_empty()
-                && pattern[1] <= name[0]
-                && name[0] <= pattern[3]
-                && segment_matches(&pattern[5..], &name[1..])
+    let mut reach = vec![false; name.len() + 1];
+    reach[0] = true;
+    let mut rest = pattern;
+    while let Some(&first) = rest.first() {
+        if first == '*' {
+            // A run of any length, the empty run included.
+            let mut seen = false;
+            for r in reach.iter_mut() {
+                seen |= *r;
+                *r = seen;
+            }
+            rest = &rest[1..];
+            continue;
         }
-        Some(c) => name.first() == Some(c) && segment_matches(&pattern[1..], &name[1..]),
+        let (low, high, width) = match rest {
+            ['[', low, _, high, _, ..] => (*low, *high, 5),
+            _ => (first, first, 1),
+        };
+        for j in (1..reach.len()).rev() {
+            reach[j] = reach[j - 1] && low <= name[j - 1] && name[j - 1] <= high;
+        }
+        reach[0] = false;
+        rest = &rest[width..];
     }
+    reach[name.len()]
 }
 /// A pattern and a path have the same number of segments, and each segment matches.
 fn matches(pattern: &str, rel: &str) -> bool {
@@ -779,6 +798,77 @@ fn matches(pattern: &str, rel: &str) -> bool {
                 &b.chars().collect::<Vec<_>>(),
             )
         })
+}
+
+#[cfg(test)]
+mod pattern_tests {
+    use super::*;
+
+    /// The pattern language as a plain recursion, the way it is defined.
+    fn defined(pattern: &[char], name: &[char]) -> bool {
+        match pattern.first() {
+            None => name.is_empty(),
+            Some('*') => (0..=name.len()).any(|i| defined(&pattern[1..], &name[i..])),
+            Some('[') if pattern.len() >= 5 => {
+                !name.is_empty()
+                    && pattern[1] <= name[0]
+                    && name[0] <= pattern[3]
+                    && defined(&pattern[5..], &name[1..])
+            }
+            Some(c) => name.first() == Some(c) && defined(&pattern[1..], &name[1..]),
+        }
+    }
+    fn chars(s: &str) -> Vec<char> {
+        s.chars().collect()
+    }
+    #[test]
+    fn agrees_with_the_definition() {
+        let tokens = ["*", "a", "b", "[a-b]", "[b-b]", "[", "[a-"];
+        let mut names = vec![String::new()];
+        for _ in 0..5 {
+            let longer: Vec<String> = names
+                .iter()
+                .flat_map(|n| ["a", "b", "["].map(|c| format!("{n}{c}")))
+                .collect();
+            names.extend(longer.into_iter().filter(|n| n.len() <= 5));
+            names.sort();
+            names.dedup();
+        }
+        let mut patterns = vec![String::new()];
+        for _ in 0..4 {
+            let next: Vec<String> = patterns
+                .iter()
+                .flat_map(|p| tokens.map(|t| format!("{p}{t}")))
+                .collect();
+            patterns.extend(next);
+            patterns.sort();
+            patterns.dedup();
+        }
+        for p in &patterns {
+            for n in &names {
+                assert_eq!(
+                    segment_matches(&chars(p), &chars(n)),
+                    defined(&chars(p), &chars(n)),
+                    "{p:?} against {n:?}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn many_stars_answer_at_once() {
+        // Issue 208: thirteen stars against 45 letters never finished.
+        let (stars, name) = ("*a".repeat(13), format!("m/{}", "a".repeat(45)));
+        let started = std::time::Instant::now();
+        assert!(!matches(&format!("m/{stars}*b"), &name));
+        assert!(matches(&format!("m/{stars}*"), &name));
+        let long = format!("{}b", "a".repeat(400));
+        assert!(segment_matches(&chars(&"*".repeat(500)), &chars(&long)));
+        assert!(!segment_matches(
+            &chars(&format!("{}c", "*a".repeat(200))),
+            &chars(&"a".repeat(400))
+        ));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
 }
 
 /// The files a binding claims, each `{"path", "identity"}`, sorted by path.

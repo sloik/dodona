@@ -18,9 +18,20 @@ function open(value) {
   return null;
 }
 
-function put(out, key, value) {
+// Sets `key` on `object` as an own data property, whatever the name: a name taken from
+// input (`__proto__`, `constructor`, `toString`) is an ordinary key, written and read as data.
+function put(object, key, value) {
+  Object.defineProperty(object, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+// The value of an own property, or undefined: never one that an object inherits.
+function own(object, key) {
+  return Object.hasOwn(object, key) ? object[key] : undefined;
+}
+
+function putMember(out, key, value) {
   if (Array.isArray(out)) out.push(value);
-  else Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
+  else put(out, key, value);
 }
 
 function plain(value) {
@@ -37,13 +48,13 @@ function plain(value) {
     frame.next += 1;
     const inner = open(member);
     if (inner === null) {
-      put(frame.out, key, scalar(member));
+      putMember(frame.out, key, scalar(member));
     } else {
-      put(frame.out, key, inner.out);
+      putMember(frame.out, key, inner.out);
       stack.push(inner);
     }
   }
   return root.out;
 }
 
-module.exports = { plain };
+module.exports = { plain, put, own };

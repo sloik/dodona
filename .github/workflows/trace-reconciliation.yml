@@ -45,7 +45,7 @@ jobs:
             if ! printf '%s' "$REQUESTED_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
               echo "ready=false" >> "$GITHUB_OUTPUT"
               note "Requested revision is not a full commit SHA; nothing traced."
-              exit 0
+              exit 1
             fi
             candidates="$REQUESTED_SHA"
           else
@@ -152,7 +152,7 @@ jobs:
         if: steps.discover.outputs.ready == 'true'
         run: |
           python3 -m venv .venv-examples
-          .venv-examples/bin/python -m pip install --quiet jsonschema==4.26.0
+          .venv-examples/bin/python -m pip install --quiet --require-hashes -r .github/schema-validator.txt
           .venv-examples/bin/python .github/site/test_reconcile_trace.py
           .venv-examples/bin/python .github/site/test_intent_trace_status.py
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

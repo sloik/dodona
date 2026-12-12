@@ -42,6 +42,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CASES = ROOT / "conformance" / "project" / "cases.json"
 FIXTURE = ROOT / "conformance" / "project" / "fixture_provider.py"
 REFERENCE = [sys.executable, str(ROOT / "tools" / "project_status.py")]
+COMMAND_TIMEOUT = 120  # seconds each command gets, the command under judgement, the reference and the scenario alike; past it the case is unfinished
 
 
 class Skip(Exception):
@@ -230,9 +231,9 @@ def requests(aux: pathlib.Path) -> dict:
 
 
 def answer(command: list[str], stdin: bytes, role: str, *, cwd: pathlib.Path | None = None,
-           env: dict | None = None, timeout: int = 120) -> dict:
+           env: dict | None = None, timeout: float | None = None) -> dict:
     try:
-        done = subprocess.run(command, input=stdin, capture_output=True, timeout=timeout, cwd=cwd, env=env)
+        done = subprocess.run(command, input=stdin, capture_output=True, timeout=COMMAND_TIMEOUT if timeout is None else timeout, cwd=cwd, env=env)
     except OSError as err:
         raise Unfinished(f"{role} could not start: {err}") from err
     except subprocess.TimeoutExpired as err:
@@ -308,7 +309,7 @@ def _preimages(case: dict, site: dict) -> dict:
     return found
 
 
-def scenario_report(kernel: list[str], view: dict, *, timeout: int = 120) -> dict:
+def scenario_report(kernel: list[str], view: dict, *, timeout: float | None = None) -> dict:
     got = answer(kernel + ["scenario"], json.dumps(view).encode("utf-8"), "independent scenario", timeout=timeout)
     results = got.get("results")
     if (set(got) != {"results"} or not isinstance(results, list) or len(results) != len(view["steps"])
