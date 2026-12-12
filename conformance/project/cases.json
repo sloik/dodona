@@ -34456,7 +34456,7 @@
        ],
        "rejected": []
       },
-      "delay_ms": 7000
+      "delay_ms": 70000
      }
     },
     "t.intents": {
@@ -34537,7 +34537,7 @@
     ]
    ],
    "name": "a provider slower than the deadline",
-   "why": "The provider answers hello and receives enumeration, then replies after the message deadline.",
+   "why": "The provider answers hello and receives enumeration, then replies after the message deadline. It waits 70 seconds: the 5-second deadline, one second of shutdown grace and the 60-second bound on confirming a teardown (decision 0051), with time to spare, so a provider ended within that bound never lives to read shutdown. A host that does not end it is told by the probe the waiting provider answers.",
    "expect": {
     "refused": "deadline",
     "provider_messages": {

@@ -10,13 +10,14 @@ report breaks the session that way after any configured `late_ms`), `bad_input_i
 and, as before, 
 `wrong_echo` is true) and, for each capability, the body to answer with; under `raw`, for a
 capability, a line to send as it is instead, with %ID% replaced by the request's id; `delay_ms`, a
-wait before each answer; and `long_line`, an answer longer than any line limit a host sets. Every message the host
+wait before each answer, during which the provider answers the judge's probe for providers left running (`wait`); and `long_line`, an answer longer than any line limit a host sets. Every message the host
 sends is appended to RECORD.jsonl, so the judge can see what it was asked. A capability with no
 answer gets an `error`.
 """
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 
@@ -99,6 +100,33 @@ def describe_run(script: dict, start: dict) -> dict:
             "tools": tools, "platform": platform, "limits": {"wall_ms": plan.get("wall_ms", 10000)}}
 
 
+def wait(ms: int, record: str) -> None:
+    """Sleep `ms` before answering, looking every 50 ms at three files beside RECORD, so that the judge can tell a
+    provider still waiting when its host returned (issue 200): RECORD.probe, once the judge has made it, is answered by
+    RECORD.alive-PID; RECORD.stop ends the wait, and the provider, after RECORD.stopped-PID is made. A provider that
+    was ended while it waited makes neither."""
+    pid = os.getpid()
+    ends = time.monotonic() + ms / 1000
+    acknowledged = False
+    while time.monotonic() < ends:
+        if not acknowledged and os.path.exists(record + ".probe"):
+            mark(f"{record}.alive-{pid}")
+            acknowledged = True
+        if os.path.exists(record + ".stop"):
+            mark(f"{record}.stopped-{pid}")
+            sys.exit(0)
+        time.sleep(min(0.05, max(0.0, ends - time.monotonic())))
+
+
+def mark(path: str) -> None:
+    """Creates `path` if it is not there; never writes over a file that is."""
+    try:
+        with open(path, "x", encoding="utf-8") as made:
+            made.write(str(os.getpid()))
+    except FileExistsError:
+        pass
+
+
 CURRENT_ID = [None]
 # The answer to a run's report that breaks the session in each way a host must refuse it, by reason.
 _OK = b'{"type": "result", "id": "%ID%", "capability": "obligation.check", "body": {"final": {"verdict": "error", "reason": "x"}}}'
@@ -141,7 +169,7 @@ def main() -> int:
             CURRENT_ID[0] = message.get("id")
             capability = message.get("capability")
             if answers.get("delay_ms"):
-                time.sleep(answers["delay_ms"] / 1000)
+                wait(answers["delay_ms"], sys.argv[2])
             raw = answers.get("raw", {}).get(capability)
             if raw is not None:
                 # Bytes as the case writes them, with the request's id put in: for answers no JSON writer makes.

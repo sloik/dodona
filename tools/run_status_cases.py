@@ -17,6 +17,8 @@ tools/project_status.py, are each run on their own copy. A case matches when:
 The curated refusals and statuses are never taken from a kernel. KERNEL recomputes the report
 from the reference's scenario, which must equal what the command says it judged.
 An incomplete process or broken reference premise leaves the case unfinished.
+A provider the case makes wait (`delay_ms`) answers a probe while it waits; one still answering after the command
+returned was left running, which is a mismatch (issue 200). Records that differ from the reference's are printed.
 With --schema-check, the command's actual answer also has to match the native status schema.
 """
 from __future__ import annotations
@@ -32,6 +34,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
@@ -42,6 +45,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CASES = ROOT / "conformance" / "project" / "cases.json"
 FIXTURE = ROOT / "conformance" / "project" / "fixture_provider.py"
 REFERENCE = [sys.executable, str(ROOT / "tools" / "project_status.py")]
+PROBE_WAIT = 2.0  # seconds a waiting provider is given to answer the probe, and an answering one to stop
 COMMAND_TIMEOUT = 120  # seconds each command gets, the command under judgement, the reference and the scenario alike; past it the case is unfinished
 
 
@@ -51,6 +55,11 @@ class Skip(Exception):
 
 class Unfinished(Exception):
     """The judge lacks a completed answer or a usable reference premise."""
+
+
+def text(value) -> str:
+    """A value as `same` compares it, so that two that differ are printed as they differ (issue 200)."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
 def same(a, b) -> bool:
@@ -251,7 +260,40 @@ def answer(command: list[str], stdin: bytes, role: str, *, cwd: pathlib.Path | N
     return result
 
 
-def run(command: list[str], case: dict, site: dict, preimages: dict, role: str) -> tuple[dict, dict]:
+def left_running(case: dict, aux: pathlib.Path) -> list[str]:
+    """The providers of the case that were still waiting when the command returned (issue 200). Only a provider given a
+    `delay_ms` waits, and while it waits it answers RECORD.probe with RECORD.alive-PID (fixture_provider.wait): the
+    probe is made for each such provider and looked at for up to PROBE_WAIT seconds, then RECORD.stop ends whatever
+    answered. A provider that was ended cannot answer; this judge signals no process."""
+    waiting = [name for name, p in case["providers"].items() if isinstance(p.get("answers"), dict) and p["answers"].get("delay_ms")]
+    if not waiting:
+        return []
+    records = {name: aux / f"{name}.record.jsonl" for name in waiting}
+    for record in records.values():
+        (record.parent / (record.name + ".probe")).touch()
+    alive = {}
+    until = time.monotonic() + PROBE_WAIT
+    while True:
+        alive = {name: sorted(record.parent.glob(record.name + ".alive-*")) for name, record in records.items()}
+        if all(alive.values()) or time.monotonic() >= until:
+            break
+        time.sleep(0.05)
+    for record in records.values():
+        (record.parent / (record.name + ".stop")).touch()
+    found = [name for name in waiting if alive[name]]
+    stopped_by = time.monotonic() + PROBE_WAIT
+    for name in found:
+        for marker in alive[name]:
+            stopped = marker.parent / marker.name.replace(".alive-", ".stopped-")
+            while not stopped.exists() and time.monotonic() < stopped_by:
+                time.sleep(0.05)
+    return found
+
+
+def run(command: list[str], case: dict, site: dict, preimages: dict, role: str,
+        survivors: list | None = None) -> tuple[dict, dict]:
+    """The command's answer to the case and what it asked each provider; with `survivors`, the providers it left
+    running are added to that list."""
     with tempfile.TemporaryDirectory() as tmp:
         where = pathlib.Path(tmp)
         root, aux = where / "root", where / "aux"
@@ -262,8 +304,14 @@ def run(command: list[str], case: dict, site: dict, preimages: dict, role: str) 
                 command = [str(pathlib.Path(arg).resolve()) if pathlib.Path(arg).is_file() else arg for arg in command]
                 cwd = root
             env = dict(os.environ, PWD=str(root)) if cwd else None  # so a command that reads $PWD finds the project too
-            got = answer(command, stdin, role, cwd=cwd, env=env)
-            return got, requests(aux)
+            try:
+                got = answer(command, stdin, role, cwd=cwd, env=env)
+                asked = requests(aux)
+            finally:
+                running = left_running(case, aux)
+            if survivors is not None:
+                survivors.extend(running)
+            return got, asked
         finally:
             closed = [root / rel for rel in list(case.get("unreadable", [])) + list(case.get("unreadable_mode", {}))]
             closed.extend(aux / ("outside-" + rel.replace("/", "-")) for rel, spec in case.get("outside_links", {}).items()
@@ -280,7 +328,10 @@ def refusal(answer: dict) -> bool:
 
 
 def reference_status(case: dict, site: dict, preimages: dict) -> tuple[dict, dict]:
-    ref, asked = run(REFERENCE, case, site, preimages, "reference status")
+    survivors = []
+    ref, asked = run(REFERENCE, case, site, preimages, "reference status", survivors)
+    if survivors:
+        raise Unfinished(f"the reference left a provider running: {', '.join(survivors)}")
     if "refused" in ref:
         if not refusal(ref):
             raise Unfinished("the reference gave a malformed refusal")
@@ -356,7 +407,8 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
     # The current preimages, for ledgers that hold results under the current key: from the reference.
     needs_preimages = "$" in json.dumps(case["ledgers"]) + json.dumps(case.get("owner_ledger"))
     preimages = _preimages(case, site) if needs_preimages else {}
-    got, asked = run(command, case, site, preimages, "status command")
+    survivors = []
+    got, asked = run(command, case, site, preimages, "status command", survivors)
     ref, ref_asked = reference_status(case, site, preimages)
     expect = ({"refused": ref["refused"]} if "refused" in ref else {}) if generated else case["expect"]
     if "refused" in expect:
@@ -375,6 +427,8 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
         raise Unfinished("the reference refused to read the fixture's preimages")
 
     problems = []
+    if survivors:
+        problems.append(f"a provider was still running after the command returned: {', '.join(survivors)}")
     if schema_validator is not None and not schema_validator.is_valid(got):
         problems.append("the status answer does not match protocol/project-status.schema.json")
     deadline = dict(site, **case.get("site_edit", {})).get("deadline_ms")
@@ -392,7 +446,8 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
             problems.append(f"expected exactly refused {expect['refused']} with a detail, got {json.dumps(got)[:200]}")
         # Nothing after the broken rule is done: the providers started, and what each was asked, are the reference's.
         if not same(asked, ref_asked):
-            problems.append(f"refused at {expect['refused']}, but the providers started or asked differ from the reference's")
+            problems.append(f"refused at {expect['refused']}, but the providers started or asked differ from the reference's: "
+                            f"the command's {text(asked)}, the reference's {text(ref_asked)}")
         return problems
 
     # Use the known input even if the command's `judged` is itself wrong.
@@ -412,7 +467,8 @@ def judge(case: dict, site: dict, command: list[str], kernel: list[str], generat
         if not same(got.get(field), ref.get(field)):
             problems.append(f"{field} differs from the reference")
     if not same(asked, ref_asked):
-        problems.append("the requests sent to the providers differ from the reference's")
+        problems.append(f"the requests sent to the providers differ from the reference's: the command's {text(asked)}, "
+                        f"the reference's {text(ref_asked)}")
     if not same(got.get("report"), own):
         problems.append("the report is not what the scenario command gives for what was judged")
     if got.get("project_status") != headline:
