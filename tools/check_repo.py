@@ -6572,8 +6572,8 @@ class FakeWriter:
 class LedgerJudgeTests(unittest.TestCase):
     """The ledger judge names a completed wrong answer, and never reports a run that did not finish as one (issue 41)."""
 
-    # 116 checks, and the unwritable-folder check where this system can set it up (issue 209).
-    CHECKS = 116 + run_ledger_cases.sealing_works()
+    # 118 checks, and the unwritable-folder check where this system can set it up (issue 209).
+    CHECKS = 118 + run_ledger_cases.sealing_works()
 
     @staticmethod
     def kernel(stdout=b"{}", code=0):

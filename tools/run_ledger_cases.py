@@ -51,6 +51,14 @@ class Deep(dict):
         return '{"body": ' + '{"x": ' * (self.levels - 1) + "{}" + "}" * (self.levels - 1) + (", " + rest if rest != "}" else "}")
 
 
+class DeepOutside(Deep):
+    """A request nested `levels` deep in a member beside its body: the request itself is the first level."""
+
+    def text(self) -> str:
+        rest = json.dumps(dict(self))[1:]
+        return '{"beside": ' + "[" * (self.levels - 1) + "]" * (self.levels - 1) + (", " + rest if rest != "}" else "}")
+
+
 class Unfinished(Exception):
     """The kernel gave no answer: it could not be started, timed out, was ended by a signal or exited with a status other than 0."""
 
@@ -247,6 +255,18 @@ def main() -> int:
         answer = ask(command, "ledger-append", dict(deepest["then"]["append"], ledger=str(path), wait_ms=2000))
         check("an append after an entry nested 64 levels deep works", isinstance(answer, dict) and "appended" in answer
               and path.read_bytes() == deepest["then"]["file"].encode("utf-8"), str(answer)[:200])
+
+        # The depth limit is on the whole request, not on its body alone (issue 210).
+        path = fresh("deep-beside.ledger", good)
+        request = {"ledger": str(path), "kind": "note", "body": {}, "wait_ms": 2000}
+        before = path.read_bytes()
+        answer = ask(command, "ledger-append", DeepOutside(request, 64))
+        check("an append request nested 64 levels deep outside its body is appended",
+              isinstance(answer, dict) and "appended" in answer and path.read_bytes() != before, str(answer)[:200])
+        before = path.read_bytes()
+        answer = ask(command, "ledger-append", DeepOutside(request, 65))
+        check("an append request nested 65 levels deep outside its body is a bad request",
+              answer == {"refused": "bad-request"} and path.read_bytes() == before, str(answer)[:200])
 
         # Requests that are not requests: refused, and nothing written.
         def req(case: dict, **more_fields):
