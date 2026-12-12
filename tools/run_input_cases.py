@@ -37,6 +37,11 @@ Depth is judged after every other problem of the text (a repeated key in a
 text too deep is still `duplicate-key`), and before anything about its shape.
 A text 100,000 levels deep is refused the same way, never by a crash. An
 object of 80,000 distinct keys is read like any other.
+
+Last, an answer that cannot be written (issue 207): each command is started
+with its output on a pipe whose reading end this judge closes before it sends
+the request, and must end with a status other than 0 that it returned on its
+own. A command that exits 0 there has reported an answer nobody received.
 """
 from __future__ import annotations
 
@@ -177,6 +182,19 @@ def limit_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, str, byt
     ]
 
 
+def closed_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, list[str], bytes]]:
+    """(name, command and arguments, input): one valid request for each command, whose answer would be written."""
+    key = json.loads((ROOT / "conformance" / "vectors" / "core-key.json").read_text(encoding="utf-8"))["accept"][0]["preimage"]
+    append = {"ledger": str(folder / "closed.ledger"), "kind": "note", "body": {}, "wait_ms": 1000}
+    session = ["session", "--deadline-ms", "10000", "--max-line", "4096", "--max-log", "4096", "--", sys.executable, "-c", "pass"]
+    return [(f"{argv[0]}: an answer that cannot be written does not exit 0", argv, data) for argv, data in (
+        (["canonical"], b'{"a": 1}'), (["key"], json.dumps(key).encode()), (["scenario"], scenario.encode()),
+        (["path"], b'{"hex": "61"}'), (["path-set"], b'{"paths": ["a", "b"]}'),
+        (["ledger-read"], json.dumps({"ledger": str(folder / "absent.ledger")}).encode()),
+        (["ledger-append"], json.dumps(append).encode()), (["check"], b"{}"), (["status"], b"{}"), (["run"], b"{}"),
+        (session, b""))]
+
+
 def ask(command: list[str], data: bytes) -> tuple[int | None, bytes, str]:
     """The kernel's own exit status and its output, or None and why when it gave no status of its own."""
     try:
@@ -190,8 +208,32 @@ def ask(command: list[str], data: bytes) -> tuple[int | None, bytes, str]:
     return result.returncode, result.stdout, ""
 
 
+def closed(command: list[str], data: bytes) -> tuple[int | None, str]:
+    """Start the command with its output on a pipe whose reading end is closed before the request is sent; its own
+    exit status, or None and why when it gave none."""
+    try:
+        child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as err:
+        return None, f"{type(err).__name__}: {err}"
+    child.stdout.close()  # no reader is left: every write of the answer fails
+    try:
+        child.stdin.write(data)
+        child.stdin.close()
+    except OSError:
+        pass  # the command stopped reading; its exit status still says whether it claims an answer
+    try:
+        code = child.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+        return None, "ran out of time"
+    if ended_by_the_system(code):
+        return None, f"ended by the system (exit {code})"
+    return code, ""
+
+
 def judge_more(command: list[str], scenario: str) -> tuple[list[str], list[str], int]:
-    """The limit cases: the lines to print, the names rejected and how many did not finish."""
+    """The limit and closed-output cases: the lines to print, the names rejected and how many did not finish."""
     lines: list[str] = []
     rejected: list[str] = []
     unfinished = 0
@@ -216,6 +258,23 @@ def judge_more(command: list[str], scenario: str) -> tuple[list[str], list[str],
             lines.append(f"{'match   ' if ok else 'MISMATCH'} {name} ({said})")
             if not ok:
                 rejected.append(name)
+        for name, argv, data in closed_cases(scenario, folder):
+            # The same request with a reader attached must be answered, or a non-zero exit below proves nothing.
+            code, out, why = ask(command + argv, data)
+            if code != 0 or not out.strip():
+                unfinished += 1
+                lines.append(f"UNFINISHED {name}: the request is not answered even with a reader "
+                             f"({why or f'exit {code}'})")
+                continue
+            code, why = closed(command + argv, data)
+            if code is None:
+                unfinished += 1
+                lines.append(f"UNFINISHED {name}: {why}")
+            elif code == 0:
+                rejected.append(name)
+                lines.append(f"MISMATCH {name} (exit 0)")
+            else:
+                lines.append(f"match    {name} (exit {code})")
     return lines, rejected, unfinished
 
 
@@ -255,7 +314,7 @@ def main() -> int:
             lines, more_rejected, more_unfinished = judge_more(command, text)
         except Exception as err:  # the judge could not build or clean up its cases: nothing was judged
             unfinished += 1
-            print(f"UNFINISHED the limit cases: {type(err).__name__}: {err}")
+            print(f"UNFINISHED the limit and output cases: {type(err).__name__}: {err}")
         else:
             for line in lines:
                 print(line)

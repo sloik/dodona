@@ -6691,7 +6691,7 @@ class InputJudgeTests(unittest.TestCase):
             answers = [*answers, *tree_answers]
         answers = [self.exited(a) if isinstance(a, int) else a for a in answers]
         argv = ["run_input_cases.py", "--", "kernel"]
-        # The limit cases are judged by their own tests below (MoreInputCaseTests).
+        # The limit and closed-output cases are judged by their own tests below (MoreInputCaseTests).
         with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(run_input_cases.sys, "argv", argv), \
                 patch.object(run_input_cases.subprocess, "run", side_effect=answers) as run, \
                 patch.object(run_input_cases, "judge_more", return_value=([], [], 0)):
@@ -6770,27 +6770,67 @@ class InputJudgeTests(unittest.TestCase):
 
 
 class MoreInputCaseTests(unittest.TestCase):
-    """The strict-input judge's limit cases (issue 210) can fail: a command that reads past a limit is a named
-    mismatch."""
+    """The strict-input judge's limit cases (issue 210) and closed-output cases (issue 207) can fail: a command that
+    exits 0 when its answer could not be written, or reads past a limit, is a named mismatch; one ended by the
+    operating system is unfinished."""
+
+    # A stand-in for a kernel: it reads its request, tries to write an answer, and then exits as STATUS says, whether
+    # or not the answer was written.
+    STAND_IN = ("import os, sys\nsys.stdin.buffer.read()\ntry:\n    os.write(1, b'{}\\n')\nexcept OSError:\n"
+                "    os._exit(int(sys.argv[1]))\nos._exit(0)\n")
+
+    def stand_in(self, status: int) -> list[str]:
+        return [sys.executable, "-c", self.STAND_IN, str(status)]
+
+    def test_a_command_that_exits_0_with_its_answer_unwritten_is_refused(self):
+        self.assertEqual(run_input_cases.closed(self.stand_in(0), b"{}"), (0, ""))
+        self.assertEqual(run_input_cases.closed(self.stand_in(2), b"{}"), (2, ""))
+        closed_names = [name for name, _, _ in run_input_cases.closed_cases("{}", ROOT)]
+        self.assertEqual(len(closed_names), 11)
+        no_limits = patch.object(run_input_cases, "limit_cases", return_value=[])
+        # Answered with a reader; then the stand-in exits 0 with its answer unwritten: every one a named mismatch.
+        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")):
+            _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(0), "{}")
+        self.assertEqual((rejected, unfinished), (closed_names, 0))
+        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")):
+            _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(1), "{}")
+        self.assertEqual((rejected, unfinished), ([], 0))
+        # Not answered even with a reader: a non-zero exit with the pipe closed proves nothing, so unfinished.
+        for unanswered in ((2, b"", ""), (0, b"", ""), (None, b"", "ran out of time")):
+            with self.subTest(unanswered=unanswered), no_limits, \
+                    patch.object(run_input_cases, "ask", return_value=unanswered):
+                _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(1), "{}")
+            self.assertEqual((rejected, unfinished), ([], 11))
+
+    def test_a_signal_is_unfinished_not_a_refusal(self):
+        with patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")), \
+                patch.object(run_input_cases, "limit_cases", return_value=[]), \
+                patch.object(run_input_cases, "closed", return_value=(None, "ended by the system (exit -13)")):
+            _, rejected, unfinished = run_input_cases.judge_more(["kernel"], "{}")
+        self.assertEqual((rejected, unfinished), ([], 11))
 
     def test_limit_cases_need_the_exact_answer(self):
         cases = run_input_cases.limit_cases("{}", ROOT)
 
         def right(command, data):
+            if not any(sub == command[-1] and d == data for _, sub, d, _ in cases):
+                return 0, b"{}\n", ""  # a closed-output request, answered with a reader
             want = next(w for _, sub, d, w in cases if d == data and sub == command[-1])
             if isinstance(want, dict):
                 return 0, json.dumps(want).encode(), ""
             return (0 if want else 2), b"", ""
 
         with patch.object(run_input_cases, "ask", side_effect=right), \
-                patch.object(run_input_cases, "limit_cases", return_value=cases):
+                patch.object(run_input_cases, "limit_cases", return_value=cases), \
+                patch.object(run_input_cases, "closed", return_value=(2, "")):
             _, rejected, unfinished = run_input_cases.judge_more(["kernel"], "{}")
         self.assertEqual((rejected, unfinished), ([], 0))
 
         def past_every_limit(command, data):
             return 0, b'{"refused": "not-json", "outcome": "refused", "reason": "unknown-file"}', ""
 
-        with patch.object(run_input_cases, "ask", side_effect=past_every_limit):
+        with patch.object(run_input_cases, "ask", side_effect=past_every_limit), \
+                patch.object(run_input_cases, "closed", return_value=(2, "")):
             _, rejected, _ = run_input_cases.judge_more(["kernel"], "{}")
         refused = {name for name, _, _, want in cases if want is False or (isinstance(want, dict) and
                    want not in ({"outcome": "refused", "reason": "unknown-file"},))}
