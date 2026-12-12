@@ -210,6 +210,10 @@ jobs:
         run: cargo build --release --locked --manifest-path kernel/Cargo.toml
       - name: Count the protected trace in both native kernels
         if: steps.discover.outputs.ready == 'true'
+        # The reconciler has established that the traced commit is a protected push to main: it was the reference line
+        # when pushed, so it is its own reference policy (issue 251), never a later tip of main.
+        env:
+          DODONA_REFERENCE_COMMIT: ${{ steps.discover.outputs.sha }}
         run: |
           .venv-examples/bin/python .github/site/intent_trace_status.py --artifacts "$RUNNER_TEMP/trace-inputs" \
             --model "$RUNNER_TEMP/trace-model" --kernel kernel/target/release/dodona-kernel \

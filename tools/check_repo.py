@@ -2288,6 +2288,56 @@ def gap_site_model_requests_use_protected_policy() -> None:
         problems.append("site model request conformance failed: " + result.stderr.strip())
 
 
+def gap_site_reference_policy_is_read_from_the_reference_line() -> None:
+    """The site's status request gave `canonical.identity(policy["policy"])`, the identity of the very policy it hands
+    over, as `reference_policy_identity`, so the kernel's comparison read `same` by construction (issue 251). The
+    reference identity must come from the policy on the reference line, read separately, or be null."""
+    site = str(ROOT / ".github" / "site")
+    sys.path.insert(0, site)
+    try:
+        import model_request
+    finally:
+        sys.path.remove(site)
+    tests = (ROOT / ".github" / "site" / "test_model_request.py").read_text(encoding="utf-8")
+    for name in ("test_reference_identity_is_the_judged_one_when_the_reference_line_has_the_same_policy",
+                 "test_reference_identity_differs_when_the_reference_line_has_another_policy",
+                 "test_reference_identity_is_null_when_the_reference_line_cannot_be_read"):
+        if f"def {name}(" not in tests:
+            problems.append(f".github/site/test_model_request.py: no test {name}")
+    with tempfile.TemporaryDirectory(prefix="dodona-reference-policy-") as scratch:
+        root = pathlib.Path(scratch)
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgSign=false",
+                                   *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "--quiet")
+        (root / "policy.toml").write_text('policy = "0.2"\n[required]\nintents = ["0001"]\n', encoding="utf-8")
+        git("add", "policy.toml")
+        git("commit", "--quiet", "-m", "reference")
+        git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"))
+        reference = model_request.policy_input.from_bytes((root / "policy.toml").read_bytes(), check_schema=False)
+        (root / "policy.toml").write_text('policy = "0.2"\n[required]\nintents = []\n', encoding="utf-8")
+        git("commit", "--quiet", "-am", "judged")
+        named = getattr(model_request, "REFERENCE_COMMIT", "DODONA_REFERENCE_COMMIT")
+        with mock.patch.object(model_request, "ROOT", root), mock.patch.dict(os.environ), \
+                mock.patch.object(model_request, "runner_identity", return_value="sha256:" + "1" * 64):
+            os.environ.pop(named, None)
+            judged = model_request.policy_at(git("rev-parse", "HEAD"))
+            asked = [model_request.request(judged, run=False)]
+            reference_commit = git("rev-parse", "refs/remotes/origin/main")
+            git("update-ref", "-d", "refs/remotes/origin/main")
+            unread = model_request.request(judged, run=False)
+            os.environ[named] = reference_commit  # the reference commit named by the workflow instead
+            asked.append(model_request.request(judged, run=False))
+    for way, request in zip(("origin/main", "the named reference commit"), asked, strict=True):
+        if request["reference_policy_identity"] == model_request.canonical.identity(request["policy"]):
+            problems.append(f".github/site/model_request.py: with {way}, the reference policy identity is the judged policy's own")
+        elif request["reference_policy_identity"] != model_request.canonical.identity(reference):
+            problems.append(f".github/site/model_request.py: with {way}, the reference policy identity is not the reference commit's")
+    if unread["reference_policy_identity"] is not None:
+        problems.append(".github/site/model_request.py: a reference line that cannot be read does not give a null identity")
+
+
 def gap_native_model_results_need_raw_evidence() -> None:
     """A native result is accepted only with the exact case inventory and judged outputs."""
     tests = ROOT / ".github" / "site" / "test_model_results.py"
@@ -5649,7 +5699,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_reference_tools_miss_nothing_they_are_given,
               gap_harness_refuses_a_short_key_and_an_unstarted_checker,
               gap_stage0_platform_comes_from_the_site,
-              gap_harness_command_refuses_an_unstarted_checker]
+              gap_harness_command_refuses_an_unstarted_checker,
+              gap_site_reference_policy_is_read_from_the_reference_line]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
