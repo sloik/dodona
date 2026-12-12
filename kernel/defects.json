@@ -3147,6 +3147,14 @@
       "file": "src/status.rs",
       "find": "        } else if !self.complete || self.open {\n            \"open\"\n        } else if self.overdue {\n            \"overdue\"\n",
       "replace": "        } else if self.overdue {\n            \"overdue\"\n        } else if !self.complete || self.open {\n            \"open\"\n"
+    },
+    {
+      "name": "a command exits 0 when its answer could not be written",
+      "model_case": null,
+      "witness": "input-judge: check: an answer that cannot be written does not exit 0",
+      "file": "src/main.rs",
+      "find": "                Err(_) => ExitCode::FAILURE,\n",
+      "replace": "                Err(_) if matches!(command.as_str(), \"check\" | \"status\") => ExitCode::SUCCESS,\n                Err(_) => ExitCode::FAILURE,\n"
     }
   ]
 }
