@@ -89,11 +89,27 @@ const noInput = {
 const USAGE = 'usage: dodona-kernel2.js scenario | canonical | key | path | path-set | states | ledger-append | ledger-read | check | status | run\n'
   + '       dodona-kernel2.js session --deadline-ms N --max-line N --max-log N -- <provider command>\n';
 
+// The status a command ends with when its answer could not be written in full: never 0,
+// so a caller that reads the status alone does not take an answer nobody received for one,
+// and not 2, which means input the command could not handle (issue 207).
+const NOT_WRITTEN = 1;
+
+// The status to end with once the write of the answer is done: `code`, unless it failed.
+function statusAfterWrite(error, code) {
+  return error ? NOT_WRITTEN : code;
+}
+
+// A failed write of the answer is also reported as an event on standard output (EPIPE when
+// whatever read it has gone). Without this it would be an uncaught crash; with it, the
+// exit is deliberate.
+process.stdout.on('error', (error) => process.exit(statusAfterWrite(error, 0)));
+
 // Prints the answer, then ends the process: a process a provider left behind and that
-// was ended must not keep this one waiting on a stream it held.
+// was ended must not keep this one waiting on a stream it held. Every command's answer
+// is printed here.
 function finish(answer, code) {
   const text = answer === undefined ? '' : `${JSON.stringify(answer)}\n`;
-  process.stdout.write(text, () => process.exit(code));
+  process.stdout.write(text, (error) => process.exit(statusAfterWrite(error, code)));
 }
 
 function fail(error) {
@@ -124,7 +140,7 @@ function main() {
     answer.then((value) => finish(value, 0), fail);
     return;
   }
-  process.stdout.write(`${JSON.stringify(answer)}\n`);
+  finish(answer, 0);
 }
 
 main();

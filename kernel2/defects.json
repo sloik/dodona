@@ -3466,6 +3466,14 @@
       "file": "status.js",
       "find": "  if (!intent.complete || intent.open) return 'open';\n  if (intent.overdue) return 'overdue';\n",
       "replace": "  if (intent.overdue) return 'overdue';\n  if (!intent.complete || intent.open) return 'open';\n"
+    },
+    {
+      "name": "a command exits 0 when its answer could not be written",
+      "witness": "run_input_cases: check: an answer that cannot be written does not exit 0",
+      "model_case": "(issue 207 kit)",
+      "file": "dodona-kernel2.js",
+      "find": "  return error ? NOT_WRITTEN : code;\n",
+      "replace": "  return code;\n"
     }
   ]
 }

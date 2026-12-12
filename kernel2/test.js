@@ -1115,3 +1115,25 @@ test('planted: ledger-append takes one short write for the whole entry', () => {
     });
   });
 });
+
+// Starts the kernel with its standard output on a pipe whose reading end is closed before
+// the request is sent, and resolves to how it ended and what it wrote on standard error.
+function answerNobodyReads(command, request) {
+  const { spawn } = require('node:child_process');
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [KERNEL, command], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (data) => { stderr += data; });
+    child.stdout.destroy();
+    setTimeout(() => child.stdin.end(request), 200);
+    child.on('exit', (code, signal) => resolve({ code, signal, stderr }));
+  });
+}
+
+test('a command whose answer cannot be written exits 1 on purpose, never 0 (issue 207)', async () => {
+  // canonical answers at once; check answers after a promise (a refusal: no provider is asked).
+  for (const [command, request] of [['canonical', '{}'], ['check', '{}']]) {
+    const ended = await answerNobodyReads(command, request);
+    assert.deepEqual(ended, { code: 1, signal: null, stderr: '' }, `${command}: a deliberate exit with no crash report`);
+  }
+});
