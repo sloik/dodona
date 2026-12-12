@@ -5619,14 +5619,19 @@ def gap_trusted_base_names_processes_beyond_the_host():
     """The kit said a process that leaves its provider's or executor's group or job is beyond what a host can end,
     and every host left one running, but the trusted base that every status rests on did not name it."""
     readme = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
-    if "deliberately leaves a provider's or an executor's process group or job" not in readme:
-        return  # the limit is no longer stated as one; a host would then be judged on ending such a process
+    limit = "A process that deliberately leaves a provider's or an executor's process group or job; no host is judged on ending it."
+    stated = limit in readme
     model = (ROOT / "MODEL.md").read_text(encoding="utf-8")
     section = re.search(r"^## 6\. Trusted base\n(.*?)^## 7\.", model, re.S | re.M)
     items = re.findall(r"^\d+\. (.*)$", section.group(1), re.M) if section else []
-    if not any("process group" in item and "job" in item for item in items):
+    assumed = any("process group" in item and "job" in item for item in items)
+    if stated and not assumed:
         problems.append("MODEL.md section 6: the trusted base must name the assumption that a provider or executor "
                         "leaves no process outside its process group or job, while conformance/README.md says no host ends one")
+    if assumed and not stated:
+        problems.append("conformance/README.md: the known limits no longer say, word for word, that a process leaving a "
+                        "provider's or executor's process group or job is not judged; MODEL.md's trusted base still assumes it. "
+                        "Change both together")
 
 
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
