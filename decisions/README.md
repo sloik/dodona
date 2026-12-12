@@ -83,4 +83,3 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0049](0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md) | A scheduled reconciler joins the protected combined trace | proposed |
 | [0050](0050-which-text-governs-where-the-normative-texts-disagree.md) | Which text governs where the normative texts disagree | proposed |
 | [0051](0051-a-host-reports-a-teardown-it-cannot-confirm.md) | A host reports a teardown it cannot confirm | proposed |
-| [0052](0052-the-agents-building-dodona-own-it.md) | The agents building dodona own it, and merging is theirs | proposed, owner direction |
