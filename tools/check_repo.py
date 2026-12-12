@@ -5615,6 +5615,20 @@ def gap_stage0_platform_comes_from_the_site() -> None:
         problems.append("tools/host.py: the evidence's platform is not made from the site's platform")
 
 
+def gap_trusted_base_names_processes_beyond_the_host():
+    """The kit said a process that leaves its provider's or executor's group or job is beyond what a host can end,
+    and every host left one running, but the trusted base that every status rests on did not name it."""
+    readme = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    if "deliberately leaves a provider's or an executor's process group or job" not in readme:
+        return  # the limit is no longer stated as one; a host would then be judged on ending such a process
+    model = (ROOT / "MODEL.md").read_text(encoding="utf-8")
+    section = re.search(r"^## 6\. Trusted base\n(.*?)^## 7\.", model, re.S | re.M)
+    items = re.findall(r"^\d+\. (.*)$", section.group(1), re.M) if section else []
+    if not any("process group" in item and "job" in item for item in items):
+        problems.append("MODEL.md section 6: the trusted base must name the assumption that a provider or executor "
+                        "leaves no process outside its process group or job, while conformance/README.md says no host ends one")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5700,7 +5714,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_harness_refuses_a_short_key_and_an_unstarted_checker,
               gap_stage0_platform_comes_from_the_site,
               gap_harness_command_refuses_an_unstarted_checker,
-              gap_site_reference_policy_is_read_from_the_reference_line]
+              gap_site_reference_policy_is_read_from_the_reference_line,
+              gap_trusted_base_names_processes_beyond_the_host]
 
 
 class ClaimRunBindingTests(unittest.TestCase):

@@ -228,6 +228,7 @@ Assumed by the kernel's design:
 11. An intent's owner is who the record says, and an owner confirming criteria has read them.
 12. A reviewer who says a check tests a criterion is right.
 13. A declared separation level is true, and a harness that attests to one is honest and controls its own key.
+14. A provider or an executor leaves no process running outside its own process group (on Unix) or job (on Windows). A host ends every process inside them when it returns. On Unix, a process that starts a session of its own leaves the group. It can outlive the host, and no host ends it ([conformance kit](conformance/README.md#session)).
 
 Declared by each provider in its manifest, for example: the model checker is correct, the language runtime under it is correct, the foreign-function shell is not covered by the proof.
 
