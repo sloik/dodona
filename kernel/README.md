@@ -22,7 +22,7 @@ The kernel reads one JSON value on standard input, takes the command as its one 
 | `key` | Gives the core key of an evidence record from its preimage, or refuses it |
 | `path`, `path-set` | Checks one path given as hexadecimal bytes; lists the paths in a set that collide |
 | `ledger-read` | Reads a ledger file: its entries and whether its ending was torn, or `corrupt` and the line |
-| `ledger-append` | Adds one entry to a ledger file, or refuses with `locked`, `corrupt` or `bad-request` |
+| `ledger-append` | Adds one entry to a ledger file, or refuses with `locked`, `not-writable`, `corrupt` or `bad-request` |
 | `session --deadline-ms N --max-line N --max-log N -- <provider>` | Holds one session with the provider command and reports `ok` or the reason it failed. Reads no input |
 | `check` | Takes one obligation through the provider command to a verdict, giving each run to the executor command, or refuses the check with the reason |
 | `status` | Reports the status of a whole project from its project file, its providers and its ledgers, or refuses it with the reason. Runs nothing |

@@ -3155,6 +3155,14 @@
       "file": "src/main.rs",
       "find": "                Err(_) => ExitCode::FAILURE,\n",
       "replace": "                Err(_) if matches!(command.as_str(), \"check\" | \"status\") => ExitCode::SUCCESS,\n                Err(_) => ExitCode::FAILURE,\n"
+    },
+    {
+      "name": "ledger: an append in a folder that cannot be written answers locked",
+      "model_case": null,
+      "witness": "ledger-judge: an append in a folder that cannot be written is not-writable",
+      "file": "src/ledger.rs",
+      "find": "return Ok(Err(if seen_held { \"locked\" } else { \"not-writable\" }));",
+      "replace": "return Ok(Err(\"locked\"));"
     }
   ]
 }

@@ -94,24 +94,32 @@ impl Drop for Lock {
         let _ = fs::remove_file(&self.0);
     }
 }
-/// Take the lock, waiting up to `wait`. `Ok(None)` means someone else still holds it.
-fn lock(path: &str, wait: Duration) -> Result<Option<Lock>, String> {
+/// Take the lock, waiting up to `wait`. `Ok(Err(reason))` is the refusal once the
+/// wait is spent: `locked` if the lock was seen held at any attempt, `not-writable`
+/// if every attempt failed with a permission error and it never was (protocol/ledger.md,
+/// step 1): no waiting clears a folder that cannot be written.
+fn lock(path: &str, wait: Duration) -> Result<Result<Lock, &'static str>, String> {
     let name = format!("{path}.lock");
+    let mut seen_held = false;
     let start = Instant::now();
     loop {
         match OpenOptions::new().write(true).create_new(true).open(&name) {
-            Ok(_) => return Ok(Some(Lock(name))),
+            Ok(_) => return Ok(Ok(Lock(name))),
             // While another kernel is removing the lock, some systems refuse to create it
-            // with a permission error instead of saying it exists. Both mean: held, try again.
+            // with a permission error instead of saying it exists. Both mean: held, try again;
+            // a permission error counts as held only if the lock file is there to be seen.
             Err(e)
                 if matches!(
                     e.kind(),
                     ErrorKind::AlreadyExists | ErrorKind::PermissionDenied
                 ) =>
             {
+                seen_held = seen_held
+                    || e.kind() == ErrorKind::AlreadyExists
+                    || fs::symlink_metadata(&name).is_ok();
                 let left = wait.saturating_sub(start.elapsed());
                 if left.is_zero() {
-                    return Ok(None);
+                    return Ok(Err(if seen_held { "locked" } else { "not-writable" }));
                 }
                 thread::sleep(left.min(Duration::from_millis(5)));
             }
@@ -191,8 +199,9 @@ fn append_read(v: &Value, body_depth: usize) -> Result<Value, String> {
         }) => Some(Some(identity.as_str())),
         _ => return Ok(refused("bad-request")),
     };
-    let Some(_lock) = lock(path, wait)? else {
-        return Ok(refused("locked"));
+    let _lock = match lock(path, wait)? {
+        Ok(held) => held,
+        Err(refusal) => return Ok(refused(refusal)),
     };
     // From here the lock is held; it is released when `_lock` goes out of
     // scope, after the file has been written, synced and closed.
@@ -351,8 +360,12 @@ pub fn append_kinds_if<'a>(
     {
         fs::create_dir_all(folder).map_err(|e| failed("cannot make the ledger's folder", e))?;
     }
-    let Some(_lock) = lock(path, wait).map_err(NotWritten::Failed)? else {
-        return Err(NotWritten::Locked);
+    let _lock = match lock(path, wait).map_err(NotWritten::Failed)? {
+        Ok(held) => held,
+        Err("not-writable") => {
+            return Err(NotWritten::Failed("the ledger's folder cannot be written".into()))
+        }
+        Err(_) => return Err(NotWritten::Locked),
     };
     // From here the lock is held, and released when `_lock` is dropped,
     // after the file has been written, synced and closed.
