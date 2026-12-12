@@ -7786,6 +7786,15 @@ class TlcProviderTests(unittest.TestCase):
         self.assertEqual([item["name"] for item in result["rejected"]], ["m/unreach_x"])
         self.assertNotIn("m/unreach_x", {item["name"] for item in result["obligations"]})
 
+    def test_a_reachability_defect_that_expects_a_violation_is_refused(self):
+        # It would still show the behaviour, so it removes nothing; the provider refuses it, not only the guard.
+        cases = [dict(case, expect="violation", expect_exit=12) if case["config"] == "unreach_x.cfg" else case
+                 for case in self.cases]
+        result = self.enumerate(self.cfgs, cases)
+        self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
+                         [("m/unreach_x", "defect-that-removes-nothing")])
+        self.assertNotIn("m/unreach_x", {item["name"] for item in result["obligations"]})
+
 
 class JudgeTests(unittest.TestCase):
     """The judge must never turn an unfinished or wrong run into a match."""

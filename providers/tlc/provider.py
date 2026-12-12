@@ -51,6 +51,10 @@ def enumerate_obligations(body: dict) -> dict:
         for case in spec["cases"]:
             config = f"{folder}/{case['config']}"
             short = pathlib.PurePosixPath(folder).name
+            if unreachable(case) and case["expect"] != "no-violation":
+                rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-that-removes-nothing",
+                                 "detail": "a planted defect of a reachability case must show no violation"})
+                continue
             if unreachable(case):
                 found = [c for c in reaches if c.get("of") == case.get("of")]
                 if not found:
