@@ -543,7 +543,7 @@ jobs:
 
   vector-evidence:
     name: Count platform vector evidence
-    needs: checks
+    needs: [checks, windows_kernel]
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -565,11 +565,15 @@ jobs:
         with:
           name: vector-evidence-macos
           path: ${{ runner.temp }}/vector-inputs/vector-evidence-macos
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vector-evidence-windows
+          path: ${{ runner.temp }}/vector-inputs/vector-evidence-windows
       - name: Refuse incomplete or misrouted vector evidence
         run: python3 .github/site/test_vector_evidence.py
       - name: Build the native kernel for the vector evidence project
         run: cargo build --release --locked --manifest-path kernel/Cargo.toml
-      - name: Count the two hard vector criteria with both kernels
+      - name: Count the three hard vector criteria with both kernels
         shell: bash
         run: |
           V="$RUNNER_TEMP/venv-vectors"

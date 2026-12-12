@@ -28,7 +28,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [check_node_runtime.py](check_node_runtime.py) | Checks the installed Node executable against the exact shared fixture version |
 | [vector_kernel.py](vector_kernel.py) | Builds the Rust seed from the checked-out source in a fresh Cargo target and records its executable digest and source tree |
 | [vector_receipts.py](vector_receipts.py) | Runs a canonical or path judge and records its completed result with the checkout, measured platform, committed judge, kernel identity and exact vector file |
-| [vector_status.py](vector_status.py) | Stages Linux and macOS vector inputs independently of the project configuration and counts the two hard criteria of intent 0004 in the standalone report |
+| [vector_status.py](vector_status.py) | Stages Linux, macOS and Windows vector inputs independently of the project configuration and counts the three hard criteria of intent 0004 in the standalone report |
 | [test_renovate_preview.py](test_renovate_preview.py) | Exercises focused selection and refusal of ambiguous, mixed and unsupported inputs using committed Git fixtures |
 
 The Renovate preview is a local assessment for [decision 0044](../../decisions/0044-renovate-pins-qualify-by-what-changed.md). It uses the pinned YAML reader. The caller supplies exact GitHub PR metadata, an `actions/setup-node` publisher tag mapped to its commit, and a qualification receipt containing the exact `base` SHA and `push_evidence_complete` result. The preview returns the exact supported runner labels and check selection. It has no connection to required workflow results or merge permission.
@@ -110,14 +110,13 @@ and one receipt per kernel and vector family. The producer checks its source
 and the built executable before and after the judge. The consumer reconciles
 the retained build record and the committed judge and JavaScript source
 identities with all four receipts. The hard-criterion counting job starts after the Linux
-and macOS matrix and downloads those two exact archives. Its protected push
-artifact is `counted-platform-vector-evidence`. Its pull request artifact is
-`platform-vector-evidence-preview`. A separate Windows observation follows
-delivery.
+and macOS matrix and the Windows kernel job, and downloads those three exact
+archives. Its protected push artifact is `counted-platform-vector-evidence`.
+Its pull request artifact is `platform-vector-evidence-preview`.
 
-The protected combined trace also downloads the two Linux and macOS archives
-from its own Repository run. It stages the inputs under `out/platform-vectors/`
-and records the two hard criteria in a separate sample ledger. Both status
+The protected combined trace also downloads the three Linux, macOS and Windows
+archives from its own Repository run. It stages the inputs under `out/platform-vectors/`
+and records the three hard criteria in a separate sample ledger. Both status
 readers must retain the current source identity and the exact obligation
 preimages. The combined artifact retains the native run and status, ledger,
 source manifest, provider transcript and captures under `platform-vectors/`.

@@ -39,7 +39,8 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `project/claim-scenarios.json`, `project/claim-coverage-controls.js` | The scenario references and controlled failures for claim coverage |
 | `project/provider-outcomes.test.js` | One sampled Node check of named provider outcomes and platform skips |
 | `project/vector-catalogues.test.js`, `project/vector-inventory.js` | A sampled check and its shared input reader, which resolves both vector catalogues and receipts from the staged tests' project root |
-| `project/platform-vectors.test.js` | One sampled check of source-bound Linux and macOS results from both native kernels |
+| `project/platform-vectors.test.js` | A sampled check of source-bound results from both native kernels on Linux and macOS |
+| `project/platform-vectors-windows.test.js` | The same sampled check on Windows, in its own file because an evidence file declares one test |
 | `project/provider-wire-examples.test.js` | One sampled check of source-bound schema validation for every provider message form |
 | `project/intent-schema.test.js` | One sampled check of source-bound intent and amendment schema validation |
 | `project/provider-references.test.js` | One sampled check that the provider guide links to the configuration, lock and policy references |
@@ -55,10 +56,13 @@ It covers what the formal models cover and no more: obligation status, intent st
 Every scenario names the claim it bears on and the model cases it covers. The repository checks require each modelled case to have a named witness or a stated coverage gap in the kernel index.
 
 The [platform vector evidence checks](project/platform-vectors.test.js) read
-the canonical and path vector files and the native Linux and macOS receipts.
-Each receipt identifies its checkout, vector file, committed judge, measured
-platform, kernel source or executable, and suite. Both kernels must match every vector. The Windows result is
-observed after delivery of intent 0004.
+the canonical and path vector files and the native Linux, macOS and Windows
+receipts. Each receipt identifies its checkout, vector file, committed judge,
+measured platform, kernel source or executable, and suite. Both kernels must
+match every vector. Linux and macOS are one check and Windows another, in
+[its own file](project/platform-vectors-windows.test.js), so each criterion of
+intent 0004 is shown by its own platforms' receipts. Both files call the
+shared matcher in `project/vector-inventory.js`.
 
 ## How a kernel is judged
 
