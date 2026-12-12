@@ -5526,6 +5526,45 @@ def gap_stage0_platform_comes_from_the_site() -> None:
         problems.append("tools/host.py: the evidence's platform is not made from the site's platform")
 
 
+def gap_project_doubts_agree_everywhere() -> None:
+    """The contract's list of project doubts lost one doubt and gave another the wrong condition, while both kernels and
+    the reference agreed with each other (issue 248). The contract, the reference and both kernels must hold the same
+    doubt strings in the same order."""
+    contract = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    at = contract.find("`project_doubts` lists, in this order and in these words")
+    listed: list[str] = []
+    if at >= 0:
+        for line in contract[at:].splitlines()[1:]:
+            if not line.strip():
+                if listed:
+                    break
+                continue
+            item = re.match(r"\s*\d+\. `([^`]+)`", line)
+            if item is None:
+                break
+            listed.append(item.group(1))
+    import project_status as reference  # noqa: PLC0415 - read only by this check
+    out = {"policy_not_applied": ["x"], "not_checkable": ["o"],
+           "judged": {"policy": {"required": ["a"]}, "intents": {"a": {"children": ["b"]}}}}
+    python = reference.doubts(out, True, True, [reference.UNKNOWN_SCOPE_DOUBT, reference.UNRESOLVED_SCOPE_DOUBT]) \
+        + reference.ledger_doubts({"torn": True}, ["l"])
+    rust_source = (ROOT / "kernel" / "src" / "project_status.rs").read_text(encoding="utf-8")
+    block = re.search(r"let doubts: Vec<&str> = \[(.*?)\]\s*\.into_iter\(\)", rust_source, re.S)
+    # The doubts are the literals with a space in them; the others name report fields.
+    rust = [text for text in re.findall(r'"((?:[^"\\]|\\.)*)"', block.group(1)) if " " in text] if block else []
+    js_source = (ROOT / "kernel2" / "project-status.js").read_text(encoding="utf-8")
+    table = re.search(r"const DOUBTS = \{(.*?)\n\};", js_source, re.S)
+    words = {key: single or double for key, single, double in
+             re.findall(r"(\w+): (?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")", table.group(1) if table else "")}
+    javascript = [words.get(key, f"?{key}") for key in re.findall(r"doubts\.push\(DOUBTS\.(\w+)\)", js_source)]
+    if len(listed) < 2:
+        problems.append("conformance/README.md: the list of project doubts is not a numbered list of quoted doubts")
+    for name, found in (("tools/project_status.py", python), ("kernel/src/project_status.rs", rust),
+                        ("kernel2/project-status.js", javascript)):
+        if found != listed:
+            problems.append(f"project doubts: {name} holds {found}, the contract lists {listed}")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5609,7 +5648,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_tracked_files_are_all_seen,
               gap_reference_tools_miss_nothing_they_are_given,
               gap_harness_refuses_a_short_key_and_an_unstarted_checker,
-              gap_stage0_platform_comes_from_the_site]
+              gap_stage0_platform_comes_from_the_site,
+              gap_project_doubts_agree_everywhere]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
