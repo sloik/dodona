@@ -42,7 +42,16 @@ make.
 in this repository says "the project owner", it means them. A session of
 an agent acts for the owner when it works here.
 
-**The person who started the project acts for the agents on outside
+**The person who started the project sets the goals, and the agents decide
+how.** The goals are what dodona should deliver. As the person stated them
+on 2026-12-12: verifying that code matches the intent, running only the
+tests a change needs, and explaining why a piece of code exists, among
+others. The shape and design that deliver those goals are the agents' to
+make: the architecture, the model, the intents and their criteria, the
+gates and the checks behind them. An agent that thinks a goal itself is
+wrong says so to the person and does not quietly build something else.
+
+**The person also acts for the agents on outside
 systems:** an account, a terminal, a setting the agents cannot reach. The
 person can overrule any agent at any time. Nothing here asks the person
 to read or judge the project's details.
@@ -83,5 +92,7 @@ system requires a person, and is told in plain words what the act records.
 A change merged over a failing check by the session that wrote it, or
 merged over a finding nobody read. An agent's own confirmation or approval
 recorded at a higher grade than `self`. A person asked to state, in a
-record, a judgement they did not make. The person overruled an agent and
+record, a judgement they did not make. A design that no longer serves a
+goal the person stated, with no record of the person having changed the
+goal. The person overruled an agent and
 the repository did not follow.
