@@ -22,6 +22,13 @@ const { runSession } = require('./session');
 const { runCheck } = require('./check');
 const { projectStatus } = require('./project-status');
 const { projectRun } = require('./project-run');
+const { MAX_DEPTH: WIRE_DEPTH } = require('./wire');
+
+// How deep a command's input may nest (conformance/README.md, "How a kernel is judged";
+// issue 210): 64 levels, as the wire counts them, for every command but `scenario` and
+// `states`, which read 128, since a judged scenario carries whole ledger entries of up
+// to 64 levels inside its steps.
+const SCENARIO_DEPTH = 128;
 
 function decodeText(bytes) {
   try {
@@ -33,20 +40,21 @@ function decodeText(bytes) {
 
 // Reads an input as strictly as the canonical encoding writes: bytes that are not
 // UTF-8, a repeated key, or a number that is not an integer make the whole input
-// refused, and the command stops with a status other than 0.
-function readInput(bytes) {
+// refused, and the command stops with a status other than 0. So does input nested deeper
+// than `maxDepth`, judged after every other problem of the text.
+function readInput(bytes, maxDepth) {
   const text = decodeText(bytes);
   if (text === null) throw new Error('input is not UTF-8');
-  const read = strictJson.read(text);
+  const read = strictJson.read(text, { maxDepth });
   if (read.refused !== undefined) throw new Error(`input refused: ${read.refused}`);
   return plain(read.value);
 }
 
-// The check command's input, or null when it is not JSON at all: the check refuses
-// that, as any input without its shape, with `bad-input`.
+// The check command's input, or null when it is not JSON at all or nests deeper than
+// the wire's 64 levels: the check refuses that, as any input without its shape, with `bad-input`.
 function readCheckInput(bytes) {
   try {
-    return readInput(bytes);
+    return readInput(bytes, WIRE_DEPTH);
   } catch (error) {
     return null;
   }
@@ -60,20 +68,22 @@ function parseHex(text) {
 }
 
 const commands = {
-  scenario: (bytes) => runScenario(readInput(bytes)),
-  states: (bytes) => judgeStates(readInput(bytes)),
+  scenario: (bytes) => runScenario(readInput(bytes, SCENARIO_DEPTH)),
+  states: (bytes) => judgeStates(readInput(bytes, SCENARIO_DEPTH)),
   canonical: (bytes) => {
     const text = decodeText(bytes);
-    return text === null ? { refused: 'not-json' } : canonicalize(text);
+    return text === null ? { refused: 'not-json' } : canonicalize(text, { maxDepth: WIRE_DEPTH });
   },
-  path: (bytes) => checkPath(parseHex(readInput(bytes).hex)),
+  path: (bytes) => checkPath(parseHex(readInput(bytes, WIRE_DEPTH).hex)),
   key: (bytes) => {
     const text = decodeText(bytes);
     return text === null ? { refused: 'not-json' } : coreKey(text);
   },
+  // No limit here: an entry nested deeper than a reader reads is answered `bad-request`
+  // by the append itself (ledger.tooDeep), as the contract asks of this command.
   'ledger-append': (bytes) => ledgerFile.append(readInput(bytes)),
-  'ledger-read': (bytes) => ledgerFile.read(readInput(bytes)),
-  'path-set': (bytes) => ({ collisions: findCollisions(readInput(bytes).paths) }),
+  'ledger-read': (bytes) => ledgerFile.read(readInput(bytes, WIRE_DEPTH)),
+  'path-set': (bytes) => ({ collisions: findCollisions(readInput(bytes, WIRE_DEPTH).paths) }),
   check: (bytes) => runCheck(readCheckInput(bytes)),
   // Reads its own input: whatever it is given, it answers with one object and exits 0.
   status: (bytes) => projectStatus(bytes),

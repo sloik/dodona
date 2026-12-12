@@ -38,10 +38,14 @@ function hasUnknownEntryField(list, allowed) {
   return Array.isArray(list) && list.some((entry) => entry instanceof Map && hasUnknownField(entry, allowed));
 }
 
+// The most a preimage nests, as the wire counts it: deeper is `too-deep`, judged after every
+// other problem of the text and before its shape (protocol/canonical-encoding.md, rule 8).
+const PREIMAGE_DEPTH = 64;
+
 // The core key of the preimage given as JSON text.
 // Returns { core_key } or { refused: reason }.
 function coreKey(text) {
-  const read = strictJson.read(text);
+  const read = strictJson.read(text, { maxDepth: PREIMAGE_DEPTH });
   if (read.refused !== undefined) return { refused: read.refused };
   const preimage = read.value;
   if (!(preimage instanceof Map)) return { refused: 'unknown-field' };

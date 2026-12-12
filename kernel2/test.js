@@ -1175,3 +1175,18 @@ test('ledger-append: a folder that cannot be written is not-writable, and a held
     }
   });
 });
+
+test('depth: the canonical encoding refuses past its limit and writes any depth without recursion (issue 210)', () => {
+  const nested = (levels) => `${'['.repeat(levels)}1${']'.repeat(levels)}`;
+  assert.equal(canonicalize(nested(64), { maxDepth: 64 }).canonical, nested(64));
+  assert.deepEqual(canonicalize(nested(65), { maxDepth: 64 }), { refused: 'too-deep' });
+  assert.deepEqual(canonicalize(nested(100000), { maxDepth: 64 }), { refused: 'too-deep' });
+  // Depth is judged last: a key repeated in a text too deep is still duplicate-key.
+  assert.deepEqual(canonicalize(`{"a":1,"a":2,"b":${nested(64)}}`, { maxDepth: 64 }), { refused: 'duplicate-key' });
+  // A value this kernel builds itself is written at any depth, by a stack of its own.
+  const deep = `{"k":${nested(100000)},"a":[{"z":1,"b":2}]}`;
+  assert.equal(canonicalize(deep).canonical, `{"a":[{"b":2,"z":1}],"k":${nested(100000)}}`);
+  assert.deepEqual(identity.coreKey(`{"inputs":{"x-a":${nested(63)}}}`).refused, 'too-deep');
+  assert.equal(identity.coreKey(`{"inputs":{"x-a":${nested(62)}}}`).refused, undefined);
+  assert.deepEqual(identity.coreKey(nested(100000)), { refused: 'too-deep' });
+});

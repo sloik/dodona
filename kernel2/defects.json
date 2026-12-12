@@ -868,7 +868,7 @@
       "name": "ledger: the lock is not taken",
       "model_case": "(round 3)",
       "file": "ledger-file.js",
-      "find": "  const waitMs = Number(request.wait_ms) || 0;\n  const lockPath = `${path}.lock`;\n  const lock = takeLock(lockPath, waitMs);\n  if (lock === null) return { refused: 'locked' };\n  try {\n    const read = ledger.readLedger(readBytes(path));\n    if (read.refused) return { refused: 'corrupt' };\n    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n    const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n    if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n    try {\n      syncedWrite(path, 'a', entry.line, undefined, io);\n    } catch (failure) {\n      try {\n        syncedWrite(path, 'r+', null, read.keep, io);\n      } catch (undo) {\n        throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });\n      }\n      throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n    }\n    return { appended: entry.identity };\n  } finally {\n    releaseLock(lock, lockPath);\n  }",
+      "find": "  const waitMs = Number(request.wait_ms) || 0;\n  const lockPath = `${path}.lock`;\n  const taken = takeLock(lockPath, waitMs);\n  if (taken.refused !== undefined) return { refused: taken.refused };\n  const lock = taken.descriptor;\n  try {\n    const read = ledger.readLedger(readBytes(path));\n    if (read.refused) return { refused: 'corrupt' };\n    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n    const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n    if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n    try {\n      syncedWrite(path, 'a', entry.line, undefined, io);\n    } catch (failure) {\n      try {\n        syncedWrite(path, 'r+', null, read.keep, io);\n      } catch (undo) {\n        throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });\n      }\n      throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n    }\n    return { appended: entry.identity };\n  } finally {\n    releaseLock(lock, lockPath);\n  }",
       "replace": "  const read = ledger.readLedger(readBytes(path));\n  if (read.refused) return { refused: 'corrupt' };\n  if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n  const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n  if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n  try {\n    syncedWrite(path, 'a', entry.line, undefined, io);\n  } catch (failure) {\n    try {\n      syncedWrite(path, 'r+', null, read.keep, io);\n    } catch (undo) {\n      throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });\n    }\n    throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n  }\n  return { appended: entry.identity };",
       "witness": "run_ledger_cases: a held lock refuses an append"
     },
@@ -1129,7 +1129,7 @@
       "name": "the scenario input is read leniently",
       "model_case": "(round 7)",
       "file": "dodona-kernel2.js",
-      "find": "scenario: (bytes) => runScenario(readInput(bytes)),",
+      "find": "scenario: (bytes) => runScenario(readInput(bytes, SCENARIO_DEPTH)),",
       "replace": "scenario: (bytes) => runScenario(JSON.parse(bytes.toString('utf8'))),"
     },
     {
@@ -3482,6 +3482,38 @@
       "file": "ledger-file.js",
       "find": "    if (Date.now() >= deadline) return { refused: held ? 'locked' : 'not-writable' };\n",
       "replace": "    if (Date.now() >= deadline) return { refused: 'locked' };\n"
+    },
+    {
+      "name": "canonical reads 65 levels",
+      "witness": "run_input_cases: a canonical text nested 65 levels deep is too-deep",
+      "model_case": "(issue 210 kit)",
+      "file": "dodona-kernel2.js",
+      "find": "canonicalize(text, { maxDepth: WIRE_DEPTH })",
+      "replace": "canonicalize(text)"
+    },
+    {
+      "name": "key reads 65 levels",
+      "witness": "run_key_vectors: a preimage nested 65 levels deep",
+      "model_case": "(issue 210 kit)",
+      "file": "identity.js",
+      "find": "  const read = strictJson.read(text, { maxDepth: PREIMAGE_DEPTH });\n",
+      "replace": "  const read = strictJson.read(text);\n"
+    },
+    {
+      "name": "scenario reads 129 levels",
+      "witness": "run_input_cases: a scenario nested 129 levels deep is refused",
+      "model_case": "(issue 210 kit)",
+      "file": "dodona-kernel2.js",
+      "find": "  scenario: (bytes) => runScenario(readInput(bytes, SCENARIO_DEPTH)),\n",
+      "replace": "  scenario: (bytes) => runScenario(readInput(bytes)),\n"
+    },
+    {
+      "name": "check reads 65 levels",
+      "witness": "run_input_cases: a check nested 65 levels deep is bad-input",
+      "model_case": "(issue 210 kit)",
+      "file": "dodona-kernel2.js",
+      "find": "    return readInput(bytes, WIRE_DEPTH);\n",
+      "replace": "    return readInput(bytes);\n"
     }
   ]
 }
