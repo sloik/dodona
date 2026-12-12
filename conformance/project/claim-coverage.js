@@ -153,9 +153,12 @@ function checkClaimDefects(read) {
       cases.set(directory, expected.cases);
     }
     const properties = new Set(modelProperties(claim, row));
-    const planted = cases.get(directory).filter((item) => item && typeof item === 'object'
-      && typeof item.config === 'string' && PLANTED.test(item.config) && properties.has(item.of));
-    if (planted.length === 0) missing.push(`${claim} (${directory}: ${[...properties].join(', ')})`);
+    // Every property the claim names needs its own planted defect: a claim resting on several
+    // properties is not shown able to fail by a defect of only one of them.
+    const planted = new Set(cases.get(directory).filter((item) => item && typeof item === 'object'
+      && typeof item.config === 'string' && PLANTED.test(item.config)).map((item) => item.of));
+    const unplanted = [...properties].filter((property) => !planted.has(property));
+    if (unplanted.length > 0) missing.push(`${claim} (${directory}: ${unplanted.join(', ')})`);
     modeled += 1;
   }
   assert.ok(modeled > 0, 'the claim inventory contains no modelled claims');

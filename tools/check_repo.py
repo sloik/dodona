@@ -4194,7 +4194,7 @@ def gap_combined_trace_requires_claim_coverage() -> None:
         problems.append("intent 0002 criterion 1 must bind both the standalone and combined claim-coverage checks")
     defects = next((item for item in criteria if item["id"] == "2"), {})
     check = "conformance/project/claim-defects.test.js*"
-    models = ["*/mutant_*", "*/assumption_*"]
+    models = ["*/mutant_*", "*/assumption_*", "planner/file_costs_reruns"]
     if (set(defects.get("checks", [])) != {*models, check, f"out/claim-coverage/{check}"}
             or defects.get("scopes") != {"dodona-claim-coverage": [check],
                                          "dodona-trace-claim-coverage": [f"out/claim-coverage/{check}"],
