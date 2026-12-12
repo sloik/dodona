@@ -63,6 +63,10 @@ class Unfinished(Exception):
     """The kernel gave no answer: it could not be started, timed out, was ended by a signal or exited with a status other than 0."""
 
 
+class Exited(Unfinished):
+    """The kernel ran to its end and exited with a status above 0, having answered nothing."""
+
+
 class Stopped:
     """Around a whole run, its cleanup included: ends it at the first thing that did not complete, and keeps why."""
 
@@ -86,7 +90,8 @@ def ask(command: list[str], sub: str, payload: dict, timeout: int = 60):
         raise Unfinished(f"{sub}: {type(err).__name__}: {err}") from err
     if done.returncode != 0:
         said = done.stderr.decode("utf-8", "replace")[-300:]
-        raise Unfinished(f"{sub}: the kernel exited with {done.returncode}: {said}")
+        kind = Exited if done.returncode > 0 else Unfinished
+        raise kind(f"{sub}: the kernel exited with {done.returncode}: {said}")
     try:
         return json.loads(done.stdout.decode("utf-8"))
     except (ValueError, RecursionError) as err:  # the kernel finished and answered something that is not JSON: a wrong answer
@@ -324,7 +329,12 @@ def main() -> int:
             why_not = seal(sealed)
             if why_not is None:
                 target = sealed / "sealed.ledger"
-                answer = ask(command, "ledger-append", {"ledger": str(target), "kind": "evidence", "body": {}, "wait_ms": 300})
+                try:
+                    answer = ask(command, "ledger-append", {"ledger": str(target), "kind": "evidence", "body": {}, "wait_ms": 300})
+                except Exited as err:
+                    # Here alone an exit above 0 is the wrong answer the check looks for: a kernel that takes a folder it
+                    # cannot write for a failure of its own, where the format asks for a refusal.
+                    answer = f"no answer: {err}"
                 check("an append in a folder that cannot be written is not-writable", answer == {"refused": "not-writable"}
                       and not target.exists() and not pathlib.Path(str(target) + ".lock").exists(), f"answered {answer}")
         finally:

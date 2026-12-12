@@ -6649,6 +6649,21 @@ class LedgerJudgeTests(unittest.TestCase):
         self.assertGreater(len(paths), 1)
         self.assertEqual(len(paths), len(set(paths)))
 
+    @unittest.skipUnless(run_ledger_cases.sealing_works(), "this system cannot make a folder unwritable")
+    def test_a_kernel_that_exits_on_an_unwritable_folder_is_a_named_rejection(self):
+        """An older planted defect made a kernel exit 2 there, and the whole run was unfinished, so nothing was caught."""
+        name = "an append in a folder that cannot be written is not-writable"
+        for failure, finished in ((run_ledger_cases.Exited("ledger-append: the kernel exited with 2: "), True),
+                                  (run_ledger_cases.Unfinished("ledger-append: TimeoutExpired"), False)):
+            def simulate(command, subcommand, payload, timeout=60, failure=failure):
+                if pathlib.Path(payload["ledger"]).parent.name == "not-writable":
+                    raise failure
+                return {}
+
+            with self.subTest(failure=failure), patch.object(run_ledger_cases, "ask", side_effect=simulate):
+                code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
+                self.assertEqual((code, report["unfinished"], name in report["rejected"]), (1, 0, True) if finished else (2, 1, False))
+
     def test_two_writers_require_object_bodies(self):
         wrong = {"torn": False, "entries": [{"body": [w, n]} for w in range(2) for n in range(20)]}
         code, summary = self.judge(self.kernel(json.dumps(wrong).encode()), [FakeWriter(0), FakeWriter(0)])
