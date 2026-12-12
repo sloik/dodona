@@ -3546,6 +3546,14 @@
       "file": "project-status.js",
       "find": "\n      && (!Object.hasOwn(criterion, 'not_applicable') || Array.isArray(criterion.not_applicable)));",
       "replace": ");"
+    },
+    {
+      "name": "ledger-append counts depth only in the entry, not the whole request",
+      "witness": "run_ledger_cases: an append request nested 65 levels deep outside its body is a bad request",
+      "model_case": "(issue 210 kit, case added after merge)",
+      "file": "ledger-file.js",
+      "find": "  if (ledger.tooDeep(request)) return { refused: 'bad-request' };\n",
+      "replace": ""
     }
   ]
 }

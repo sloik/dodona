@@ -1200,3 +1200,17 @@ test('baseline: a criterion\'s not_applicable is part of what the owner confirms
   assert.equal(declared, identity.identityOf({ owner: 'o', words: 'w', children: [],
     criteria: { c: { words: 's', gate: 'hard', checked_by: ['o1'], not_applicable: [{ binding: 'b', obligation: 'o1' }] } } }));
 });
+
+test('ledger-append: depth is counted over the whole request, its outermost object at level 1 (issue 210)', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-depth-'));
+  try {
+    // An extra member holding n nested arrays puts the request at depth n + 1; the body is {}.
+    const request = (n, name) => JSON.parse(
+      `{"kind":"k","body":{},"ledger":${JSON.stringify(path.join(folder, name))},"x":${'['.repeat(n)}${']'.repeat(n)}}`);
+    assert.match(ledgerFile.append(request(63, 'at-64')).appended, /^sha256:[0-9a-f]{64}$/, 'depth 64 is appended');
+    assert.deepEqual(ledgerFile.append(request(64, 'at-65')), { refused: 'bad-request' }, 'depth 65 outside the body is a bad request');
+    assert.equal(fs.existsSync(path.join(folder, 'at-65')), false, 'nothing is written');
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});

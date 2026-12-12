@@ -104,6 +104,9 @@ function append(request, { io = fs } = {}) {
     && (typeof request.if_previous !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(request.if_previous))) {
     return { refused: 'bad-request' };
   }
+  // A request nested deeper than 64 levels, counted over the whole request with its outermost
+  // object at level 1, is refused, wherever the depth lies (issue 210).
+  if (ledger.tooDeep(request)) return { refused: 'bad-request' };
   // No entry nested deeper than a reader reads (protocol/ledger.md): it is never written.
   if (ledger.tooDeep({ previous: null, kind: request.kind, body: request.body })) return { refused: 'bad-request' };
   try {
