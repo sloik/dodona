@@ -1919,15 +1919,15 @@
       "name": "check: the executor's processes are not ended when it returns",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  await processes.endTree(child);\n  if (timedOut) return { end: 'timed-out' };",
-      "replace": "  if (timedOut) {\n    await processes.endTree(child);\n    return { end: 'timed-out' };\n  }"
+      "find": "  await processes.endTree(child);\n  if (output.over()) return null;\n  if (how === 'timed-out') return { end: 'timed-out' };",
+      "replace": "  if (output.over() || how === 'timed-out') await processes.endTree(child);\n  if (output.over()) return null;\n  if (how === 'timed-out') return { end: 'timed-out' };"
     },
     {
       "name": "check: the executor's exit status is ignored",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (child.exitCode !== 0 || size > MAX_REPORT_BYTES) return null;",
-      "replace": "  if (size > MAX_REPORT_BYTES) return null;"
+      "find": "  if (child.exitCode !== 0) return null;\n  return readReport(output.first());",
+      "replace": "  return readReport(output.first());"
     },
     {
       "name": "host rule 4: a tool the run does not list may be named",
@@ -1954,8 +1954,8 @@
       "name": "check: the executor is waited for no longer than the host's deadline",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "timer = setTimeout(() => resolve(true), executorWait(asked.run));",
-      "replace": "timer = setTimeout(() => resolve(true), Math.min(executorWait(asked.run), 2000));"
+      "find": "timer = setTimeout(() => resolve('timed-out'), executorWait(asked.run));",
+      "replace": "timer = setTimeout(() => resolve('timed-out'), Math.min(executorWait(asked.run), 2000));"
     },
     {
       "name": "check: a report ended by a carriage return is read",
@@ -3522,6 +3522,14 @@
       "file": "check.js",
       "find": "  if (Object.hasOwn(body, 'declared')) return 'neither-or-both';\n",
       "replace": ""
+    },
+    {
+      "name": "an over-cap executor report is read whole",
+      "witness": "run_check_cases: well-behaved (report-over-size-cap) [9db6d47c0ec71be5]",
+      "model_case": "(issue 211 kit)",
+      "file": "check.js",
+      "find": "    if (size + take > room) {\n",
+      "replace": "    if (false) {\n"
     }
   ]
 }

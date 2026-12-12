@@ -258,6 +258,35 @@ function readReport(bytes) {
   return plain(read.value);
 }
 
+// Reads an executor's standard output up to and including its first line feed, and no
+// further than MAX_REPORT_BYTES of it, the line feed counted (issue 211). What follows the
+// line feed is read and dropped. If no line feed comes within the cap, nothing is kept,
+// `onOver` is called once, and the rest is dropped as it comes: the caller ends the
+// executor. `first()` is what was kept (the first line with its line feed, or what came of
+// it), `over()` whether the cap was passed.
+function firstLineReader(stream, onOver = () => {}) {
+  const kept = [];
+  let size = 0;
+  let state = 'reading'; // then 'line' once the line feed came, or 'over'
+  stream.on('data', (data) => {
+    if (state !== 'reading') return;
+    const at = data.indexOf(0x0a);
+    const take = at < 0 ? data.length : at + 1;
+    // Without a line feed in hand, the cap's last byte must still be free for one.
+    const room = at < 0 ? MAX_REPORT_BYTES - 1 : MAX_REPORT_BYTES;
+    if (size + take > room) {
+      state = 'over';
+      kept.length = 0;
+      onOver();
+      return;
+    }
+    kept.push(take === data.length ? data : data.subarray(0, take));
+    size += take;
+    if (at >= 0) state = 'line';
+  });
+  return { first: () => Buffer.concat(kept), over: () => state === 'over' };
+}
+
 function executorWait(run) {
   const wall = isObject(run.limits) ? run.limits.wall_ms : undefined;
   return Number.isSafeInteger(wall) && wall > 0 ? Math.min(wall + EXECUTOR_MARGIN_MS, EXECUTOR_MOST_MS) : EXECUTOR_MOST_MS;
@@ -267,26 +296,27 @@ function executorWait(run) {
 // executor started is ended once it has answered, or once the host stops waiting.
 async function execute(executor, root, asked) {
   const child = processes.start(executor, root);
-  const chunks = [];
-  let size = 0;
-  child.stdout.on('data', (data) => {
-    if (size <= MAX_REPORT_BYTES) chunks.push(data);
-    size += data.length;
+  let overflowed;
+  const over = new Promise((resolve) => {
+    overflowed = () => resolve('over');
   });
+  const output = firstLineReader(child.stdout, () => overflowed());
   child.stderr.on('data', () => {});
   const ended = new Promise((resolve) => child.stdout.once('close', resolve));
   child.stdin.end(`${JSON.stringify(asked)}\n`);
   let timer;
   const stopped = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(true), executorWait(asked.run));
+    timer = setTimeout(() => resolve('timed-out'), executorWait(asked.run));
   });
-  const timedOut = await Promise.race([child.exited.then(() => false), stopped]);
+  // An output past the cap is not read further: the executor is ended at once.
+  const how = await Promise.race([child.exited.then(() => 'exited'), stopped, over]);
   clearTimeout(timer);
-  if (!timedOut) await Promise.race([ended, processes.pause(1000)]);
+  if (how === 'exited') await Promise.race([ended, over, processes.pause(1000)]);
   await processes.endTree(child);
-  if (timedOut) return { end: 'timed-out' };
-  if (child.exitCode !== 0 || size > MAX_REPORT_BYTES) return null;
-  return readReport(Buffer.concat(chunks));
+  if (output.over()) return null;
+  if (how === 'timed-out') return { end: 'timed-out' };
+  if (child.exitCode !== 0) return null;
+  return readReport(output.first());
 }
 
 async function converse(wire, request, reader) {
@@ -367,4 +397,4 @@ async function runCheck(request) {
   }
 }
 
-module.exports = { runCheck, runKey, reportEnding, openOutputReader, answerProblem, shapeProblem, readReport, isRegularFile, executorWait, fileIdentity, namedFiles };
+module.exports = { runCheck, runKey, reportEnding, openOutputReader, answerProblem, shapeProblem, readReport, firstLineReader, isRegularFile, executorWait, fileIdentity, namedFiles };

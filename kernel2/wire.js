@@ -19,6 +19,14 @@ const strictJson = require('./strict-json');
 const { plain } = require('./plain');
 
 const MAX_DEPTH = 64;
+// How much a provider may have written ahead of what the host has read: complete lines
+// waiting are kept up to this many, or this many bytes, and then its output is paused
+// until the host reads, so a provider that writes while the host waits for an executor
+// (up to a day) cannot fill memory (issue 211). Nothing is dropped: the lines are read
+// in order once the host asks for them, and a provider that sent them unasked is still
+// found out (hasMore).
+const QUEUE_MOST_LINES = 64;
+const QUEUE_MOST_BYTES = 16 * 1048576;
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 
 // What a strict reading refuses, as the reason a host reports.
@@ -71,6 +79,8 @@ class Wire {
     this.partial = [];
     this.partialBytes = 0;
     this.items = []; // complete lines, or { reason } for a line found too long
+    this.itemBytes = 0; // the bytes of the lines in `items`
+    this.paused = false; // the provider's output is paused while `items` is full
     this.stopped = false; // after a line too long nothing more is taken
     this.ended = false;
     this.closed = false;
@@ -118,12 +128,23 @@ class Wire {
         this.partialBytes += piece.length;
         break;
       }
-      this.items.push({ line: Buffer.concat([...this.partial, piece]) });
+      const line = Buffer.concat([...this.partial, piece]);
+      this.items.push({ line });
+      this.itemBytes += line.length;
       this.partial = [];
       this.partialBytes = 0;
       from = end + 1;
     }
+    if (!this.paused && this.full()) {
+      this.paused = true;
+      this.child.stdout.pause();
+    }
     this.wake();
+  }
+
+  // True when as much is waiting to be read as the host keeps.
+  full() {
+    return this.items.length >= QUEUE_MOST_LINES || this.itemBytes >= QUEUE_MOST_BYTES;
   }
 
   wake() {
@@ -148,6 +169,11 @@ class Wire {
     for (;;) {
       if (this.items.length > 0) {
         const item = this.items.shift();
+        if (item.line !== undefined) this.itemBytes -= item.line.length;
+        if (this.paused && !this.full()) {
+          this.paused = false;
+          this.child.stdout.resume();
+        }
         return item.reason !== undefined ? { reason: item.reason } : parseLine(item.line, this.strict);
       }
       if (this.ended) return { reason: 'closed' };
@@ -225,4 +251,4 @@ class Wire {
   }
 }
 
-module.exports = { Wire, parseLine, isObject, MAX_DEPTH };
+module.exports = { Wire, parseLine, isObject, MAX_DEPTH, QUEUE_MOST_LINES };

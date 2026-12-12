@@ -15,7 +15,7 @@ const { identityOf } = require('./identity');
 const rules = require('./host-rules');
 const { validUnsupportedReason } = require('./status');
 const {
-  answerProblem, shapeProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport,
+  answerProblem, shapeProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport, firstLineReader,
 } = require('./check');
 const processes = require('./processes');
 const crypto = require('node:crypto');
@@ -413,12 +413,14 @@ function batchWait(runs, floorMs = 0) {
 
 // What the executor's answer to one batch gives each run of it, in the batch's order:
 // `{report}` to be read as the host checks read one, or `{verdict}` for its check. The
-// executor's outcome is `{timedOut: true}`, `{answer}` (one object read strictly from
-// its first line, the executor having exited with 0), or anything else (it could not
-// start, exited otherwise, or printed nothing that can be read).
+// executor's outcome is `{timedOut: true}`, `{overCap: true}` (its first line, line feed
+// included, longer than 16 MiB: it answered and broke the format, so error, never
+// unavailable; issue 211), `{answer}` (one object read strictly from its first line, the
+// executor having exited with 0), or anything else (it could not start, exited otherwise,
+// or printed nothing that can be read).
 function batchReports(runs, outcome) {
   const all = (verdict) => runs.map(() => ({ verdict }));
-  if (isObject(outcome) && outcome.timedOut === true) return all('error');
+  if (isObject(outcome) && (outcome.timedOut === true || outcome.overCap === true)) return all('error');
   const answer = isObject(outcome) ? outcome.answer : undefined;
   if (!isObject(answer) || answer.ended !== true || !Array.isArray(answer.reports)) return all('unavailable');
   const keys = new Set(runs.map((run) => run.run_key));
@@ -434,9 +436,11 @@ function batchReports(runs, outcome) {
 // The executor command for one batch (step 12), in `root`, in a process group (job) of its
 // own, which is ended on every way out. Its answer is taken only once, within `waitMs`,
 // the batch has been written to it whole, it has exited, and its standard output has
-// come to its end. Only the first line is kept, however long; what follows is read and
-// dropped. An output that fails, or is closed without coming to its end, is no answer.
-// Returns what checkAll expects of `execute`: `{timedOut: true}` when that did not all
+// come to its end. Only the first line is kept, and only up to 16 MiB with its line feed
+// (issue 211); what follows it is read and dropped. An output that fails, or is closed
+// without coming to its end, is no answer. Returns what checkAll expects of `execute`:
+// `{overCap: true}` as soon as the output passes 16 MiB with no line feed (the executor is
+// ended then, not waited for); `{timedOut: true}` when that did not all
 // happen in time; `{answer}` when it exited with 0 and its first line is one object read
 // strictly (ended by a line feed alone, no byte-order mark, no fraction, no key twice);
 // `{}` when it could not start, could not be given the batch, exited otherwise, or
@@ -450,14 +454,11 @@ async function executeBatch(executor, root, batch, waitMs, { start = processes.s
   }
   let timer;
   try {
-    const kept = [];
-    let lineDone = false;
-    child.stdout.on('data', (data) => {
-      if (lineDone) return;
-      const at = data.indexOf(0x0a);
-      kept.push(at < 0 ? data : data.subarray(0, at + 1));
-      if (at >= 0) lineDone = true;
+    let overflowed;
+    const over = new Promise((resolve) => {
+      overflowed = () => resolve('over');
     });
+    const output = firstLineReader(child.stdout, () => overflowed());
     child.stderr.on('data', () => {});
     // 'eof' once the output has come to its end; 'broken' if it fails or closes first.
     const outputClosed = new Promise((resolve) => {
@@ -477,10 +478,11 @@ async function executeBatch(executor, root, batch, waitMs, { start = processes.s
       timer = setTimeout(() => resolve('timed-out'), waitMs);
     });
     const done = Promise.all([written, child.exited, outputClosed]).then(([whole, , output]) => (!whole ? 'not-written' : output !== 'eof' ? 'not-read' : 'done'));
-    const how = await Promise.race([done, deadline]);
+    const how = await Promise.race([done, deadline, over]);
+    if (output.over()) return { overCap: true };
     if (how === 'timed-out') return { timedOut: true };
-    if (how !== 'done' || child.exitCode !== 0 || !lineDone) return {};
-    const answer = readReport(Buffer.concat(kept));
+    if (how !== 'done' || child.exitCode !== 0) return {};
+    const answer = readReport(output.first());
     return answer === null ? {} : { answer };
   } finally {
     clearTimeout(timer);
