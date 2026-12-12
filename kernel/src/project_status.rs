@@ -130,6 +130,17 @@ fn sort_set(mut items: Vec<String>) -> Vec<String> {
     items.dedup();
     items
 }
+/// JSON values as a set: each distinct value, told apart by its canonical text, once,
+/// sorted by that text as the canonical encoding sorts keys.
+fn canonical_set(values: &[Value]) -> Value {
+    let mut members: Vec<(String, Value)> = values
+        .iter()
+        .map(|v| (json::encode(v), v.clone()))
+        .collect();
+    members.sort_by(|a, b| order(&a.0, &b.0));
+    members.dedup_by(|a, b| a.0 == b.0);
+    Value::Array(members.into_iter().map(|(_, v)| v).collect())
+}
 /// Whether a list is already sorted as the canonical encoding sorts keys, each member once.
 fn sorted_once(items: &[String]) -> bool {
     items
@@ -1518,6 +1529,7 @@ fn criterion_shaped(c: &Value) -> bool {
         && c.text("gate").is_some()
         && list(c.opt("links")).is_some_and(|links| varying_links(links).is_some())
         && scoped_links_shaped(c)
+        && matches!(c.opt("not_applicable"), None | Some(Value::Array(_)))
 }
 /// Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
 /// authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns.
@@ -1890,6 +1902,11 @@ fn intents(
                     let varying = varying_links(&kept).expect("validated intent links");
                     if !varying.is_empty() {
                         fields.push(("varying", sorted_object(varying)));
+                    }
+                    // Issue 249: carried into the baseline the owner confirms, each distinct
+                    // member once, sorted by its canonical text. Its doubt stays: no rule honours it.
+                    if let Some(Value::Array(declared)) = c.opt("not_applicable") {
+                        fields.push(("not_applicable", canonical_set(declared)));
                     }
                     if let Some(Value::Object(members)) = scopes {
                         fields.push(("configuration", json::string(project_name.unwrap_or(""))));
@@ -4669,11 +4686,14 @@ mod run_input {
             // A first line up to the cap, its line feed included, is kept whole
             // (issue 211; it was "of any length" before the cap).
             let long = format!("{{\"ended\":true,\"pad\":\"{}\"}}\n", "x".repeat(200_000));
-            assert_eq!(first_line_of(&mut long.as_bytes()), Line(long.clone().into_bytes()));
+            let whole = Line(long.clone().into_bytes());
+            assert_eq!(first_line_of(&mut long.as_bytes()), whole);
             let mut at_cap = vec![b'x'; host::REPORT_CAP - 1];
             at_cap.push(b'\n');
             at_cap.extend_from_slice(b"after");
-            let Line(kept) = first_line_of(&mut &at_cap[..]) else { panic!("not read") };
+            let Line(kept) = first_line_of(&mut &at_cap[..]) else {
+                panic!("not read")
+            };
             assert_eq!(kept.len(), host::REPORT_CAP);
             // One byte more before the line feed is too long, wherever the reads fall.
             let mut over = vec![b'x'; host::REPORT_CAP];

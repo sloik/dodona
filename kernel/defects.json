@@ -3211,6 +3211,22 @@
       "file": "src/host.rs",
       "find": "    if body.opt(\"declared\").is_some() {\n        return None;\n    }\n",
       "replace": ""
+    },
+    {
+      "name": "status: not_applicable left out of the baseline",
+      "model_case": null,
+      "witness": "status/a_not_applicable_declaration_is_part_of_the_baseline",
+      "file": "src/status.rs",
+      "find": "        fields.push((\"not_applicable\", declared.clone()));\n",
+      "replace": ""
+    },
+    {
+      "name": "status step 7: a not_applicable that is not a list is accepted",
+      "model_case": null,
+      "witness": "status-judge: evidence not applicable that is not a list is a bad answer",
+      "file": "src/project_status.rs",
+      "find": "        && matches!(c.opt(\"not_applicable\"), None | Some(Value::Array(_)))\n",
+      "replace": ""
     }
   ]
 }
