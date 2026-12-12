@@ -37,7 +37,7 @@ class VectorEvidence(unittest.TestCase):
             self.ids[suite] = "sha256:" + sha256(raw).hexdigest()
         source = {"commit": SOURCE, "judges": JUDGES, "rust_tree": RUST_TREE, "javascript_tree": JS_TREE}
         self.write(Path("evidence/source.json"), compact(source).encode())
-        for system in ("linux", "macos"):
+        for system in ("linux", "macos", "windows"):
             binary = "sha256:" + sha256(system.encode()).hexdigest()
             build = {"commit": SOURCE, "platform": system, "kernel_tree": RUST_TREE, "binary": binary}
             self.write(Path(f"evidence/vectors/{system}/rust-build.json"), (compact(build) + "\n").encode())
@@ -68,12 +68,12 @@ class VectorEvidence(unittest.TestCase):
     def test_exact_baseline(self):
         result = self.run_checks()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("# pass 2", result.stdout)
+        self.assertIn("# pass 3", result.stdout)
 
     def test_staged_inputs_resolve_from_the_combined_root(self):
         result = self.run_checks(cwd=self.root.parent)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("# pass 2", result.stdout)
+        self.assertIn("# pass 3", result.stdout)
 
     def test_staging_vector_inputs_preserves_the_project(self):
         import vector_status
@@ -98,6 +98,40 @@ class VectorEvidence(unittest.TestCase):
             original = artifacts / f"vector-evidence-{system}" / "rust-path.log"
             self.assertEqual((staged / "evidence" / "vectors" / system / original.name).read_bytes(),
                              original.read_bytes())
+
+    def outcomes(self, result: subprocess.CompletedProcess) -> dict:
+        found = {}
+        for line in result.stdout.splitlines():
+            for verdict in ("ok", "not ok"):
+                prefix = f"{verdict} "
+                if line.startswith(prefix) and " - " in line:
+                    found[line.split(" - ", 1)[1].strip()] = verdict
+        return found
+
+    def test_missing_windows_receipt_fails_only_the_windows_check(self):
+        (self.root / "evidence/vectors/windows/javascript-path.log").unlink()
+        result = self.run_checks()
+        self.assertEqual(result.returncode, 1)
+        outcomes = self.outcomes(result)
+        self.assertEqual(outcomes.get("both kernels match the committed vectors on Windows"), "not ok", result.stdout)
+        self.assertEqual(outcomes.get("both kernels match the committed vectors on Linux and macOS"), "ok", result.stdout)
+
+    def test_linux_receipt_in_the_windows_slot(self):
+        for name in ("rust-build.json", "rust-canonical.log", "javascript-canonical.log"):
+            shutil.copyfile(self.root / "evidence/vectors/linux" / name, self.root / "evidence/vectors/windows" / name)
+        result = self.run_checks()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.outcomes(result).get("both kernels match the committed vectors on Windows"), "not ok")
+        self.assertIn("names a different checkout, platform or Rust source tree", result.stdout)
+
+    def test_windows_log_from_another_rust_build(self):
+        path = self.root / "evidence/vectors/windows/rust-build.json"
+        build = json.loads(path.read_text())
+        path.write_text(compact(build | {"binary": "sha256:" + "f" * 64}) + "\n")
+        result = self.run_checks()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.outcomes(result).get("both kernels match the committed vectors on Windows"), "not ok")
+        self.assertIn("windows/rust-canonical.log names a different checkout, vector file or producer", result.stdout)
 
     def test_empty_vector_family(self):
         path = Path("conformance/vectors/canonical.json")

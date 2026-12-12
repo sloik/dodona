@@ -23,13 +23,14 @@ CHECK = "conformance/project/platform-vectors.test.js"
 CATALOGUES = "conformance/project/vector-catalogues.test.js"
 INVENTORY = "conformance/project/vector-inventory.js"
 SOURCE = "evidence/source.json"
-GATES = {"hard": 2, "soft": 0, "deferred": 1, "deferred_open": 1}
+GATES = {"hard": 3, "soft": 0, "deferred": 0, "deferred_open": 0}
 OBLIGATIONS = {
     "1": CATALOGUES + "::the canonical encoding and path suites have vectors",
     "2": CHECK + "::both kernels match the committed vectors on Linux and macOS",
+    "3": CHECK + "::both kernels match the committed vectors on Windows",
 }
 VECTOR_FILES = tuple(f"conformance/vectors/{suite[0]}" for suite in SUITES.values())
-PLATFORMS = ("linux", "macos")
+PLATFORMS = ("linux", "macos", "windows")
 PRODUCERS = ("rust", "javascript")
 EVIDENCE_PATHS = (CHECK, CATALOGUES, INVENTORY, *VECTOR_FILES, SOURCE,
                   "evidence/vectors/*/*.log", f"evidence/vectors/*/{BUILD_RECORD}")

@@ -163,9 +163,9 @@ class PlatformVectorReceipt(unittest.TestCase):
         report = {"judged": {"obligations": obligations, "intents": {"0004": {"criteria": {
             criterion: {"checked_by": [name]} for criterion, name in checks.items()}}}},
             "report": {"obligations": {name: {"status": "passed"} for name in checks.values()},
-                       "intents": {"0004": {"score": {"met": 2, "of": 3},
-                                            "gates": {"hard": 2, "soft": 0, "deferred": 1, "deferred_open": 1},
-                                            "criterion_levels": {"1": "sampled", "2": "sampled", "3": "none"}}}}}
+                       "intents": {"0004": {"score": {"met": 3, "of": 3},
+                                            "gates": {"hard": 3, "soft": 0, "deferred": 0, "deferred_open": 0},
+                                            "criterion_levels": {"1": "sampled", "2": "sampled", "3": "sampled"}}}}}
         return checks, report
 
     def test_platform_vectors_stage_under_a_disjoint_binding(self):
@@ -198,6 +198,20 @@ class PlatformVectorReceipt(unittest.TestCase):
         checks, reference = self.reports(source)
         _, combined = self.reports(source)
         combined["report"]["obligations"][checks["2"]]["status"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "exact platform vector samples"):
+            trace.require_platform_vectors(reference, combined, source, "current")
+
+    def test_refuses_a_trace_without_the_windows_criterion(self):
+        source = b'{"commit":"current"}'
+        checks, reference = self.reports(source)
+        _, combined = self.reports(source)
+        intent = combined["report"]["intents"]["0004"]
+        intent["score"] = {"met": 2, "of": 3}
+        intent["criterion_levels"]["3"] = "none"
+        with self.assertRaisesRegex(ValueError, "three hard platform vector criteria"):
+            trace.require_platform_vectors(reference, combined, source, "current")
+        _, combined = self.reports(source)
+        combined["report"]["obligations"][checks["3"]]["status"] = "failed"
         with self.assertRaisesRegex(ValueError, "exact platform vector samples"):
             trace.require_platform_vectors(reference, combined, source, "current")
 

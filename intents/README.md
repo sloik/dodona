@@ -68,21 +68,22 @@ delivery.
 [Linux](https://github.com/sloik/dodona/actions/runs/47040792729/job/144028324670) ·
 [Windows kernel](https://github.com/sloik/dodona/actions/runs/47040792729/job/144028324630)
 
-The native platform evidence project runs two sampled checks. It reads both
-committed vector catalogues and verifies the four source-bound receipts from
-each of Linux and macOS. The pull request count is a preview. The protected
-push retains the native run and status, ledger, trace and captured checks.
-The Windows gate remains deferred until a separate observation following
-delivery.
+The native platform evidence project runs three sampled checks. One reads both
+committed vector catalogues. One verifies the four source-bound receipts from
+each of Linux and macOS, and one the four from the Windows kernel job, so
+criterion 3 cannot pass on the Linux and macOS receipts. All three criteria
+are hard: the Windows receipts exist on every run, so nothing about them
+waits for delivery. The pull request count is a preview. The protected push
+retains the native run and status, ledger, trace and captured checks.
 
 The text status report lists self-graded grants first and says which grants count. The text view escapes control characters in ticket and actor labels. It shows whether the required confirmation and matching acts verify independence.
 
 ## Read the protected combined trace
 
-The combined trace counts both hard platform-vector criteria of intent 0004.
-Its separate ledger records checks against the Linux and macOS receipts from
-the same protected run. The two native readers must count both from the same
-obligation preimages. The Windows observation remains open.
+The combined trace counts the three hard platform-vector criteria of intent
+0004. Its separate ledger records checks against the Linux, macOS and Windows
+receipts from the same protected run. The two native readers must count all
+three from the same obligation preimages.
 
 The combined trace includes a fresh claim-coverage sample for intent 0002 criterion 1. Its source manifest identifies the staged copies of the claim inventory, named scenarios and model inputs. Both readers must count the result from the same preimage.
 

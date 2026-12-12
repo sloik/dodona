@@ -24,13 +24,13 @@ function rustBuild(platform, commit, kernelTree) {
   return result.binary;
 }
 
-test('both kernels match the committed vectors on Linux and macOS', () => {
+// Each platform set is its own test, so the criterion for one cannot pass on the receipts of another.
+function matchEveryVector(platforms) {
   const { commit, judges, rust_tree: rustTree, javascript_tree: javascriptTree } = JSON.parse(readVectorInput('evidence/source.json'));
   for (const id of [commit, rustTree, javascriptTree]) {
     assert.match(id, tree);
   }
   assert.deepEqual(Object.keys(judges).sort(), Object.keys(suites).sort());
-  const platforms = ['linux', 'macos'];
   const builds = Object.fromEntries(platforms.map((platform) => [platform, rustBuild(platform, commit, rustTree)]));
   for (const suite of Object.keys(suites)) {
     const { count, digest } = inventory(suite);
@@ -50,4 +50,12 @@ test('both kernels match the committed vectors on Linux and macOS', () => {
       }
     }
   }
+}
+
+test('both kernels match the committed vectors on Linux and macOS', () => {
+  matchEveryVector(['linux', 'macos']);
+});
+
+test('both kernels match the committed vectors on Windows', () => {
+  matchEveryVector(['windows']);
 });
