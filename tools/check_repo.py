@@ -883,17 +883,17 @@ def platform_vector_problems(jobs: dict) -> list[str]:
     count = jobs.get("vector-evidence", {})
     steps = count.get("steps", [])
     gates = "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
-    if (count.get("needs") != "checks" or count.get("if") != gates
+    if (count.get("needs") != ["checks", "windows_kernel"] or count.get("if") != gates
             or count.get("continue-on-error") not in (None, False)):
-        found.append("vector-evidence: require the Linux and macOS matrix and count PR and protected push results")
+        found.append("vector-evidence: require the Linux, macOS and Windows jobs and count PR and protected push results")
     downloads = [step for step in steps if step.get("uses", "").startswith("actions/download-artifact@")]
     expected_downloads = {f"vector-evidence-{platform}":
                           f"${{{{ runner.temp }}}}/vector-inputs/vector-evidence-{platform}"
-                          for platform in ("linux", "macos")}
-    if (len(downloads) != 2 or any(step.get("if") not in unfiltered for step in downloads)
+                          for platform in ("linux", "macos", "windows")}
+    if (len(downloads) != 3 or any(step.get("if") not in unfiltered for step in downloads)
             or {step.get("with", {}).get("name"): step.get("with", {}).get("path") for step in downloads}
             != expected_downloads):
-        found.append("vector-evidence: download the two exact hard-criterion producer archives")
+        found.append("vector-evidence: download the three exact hard-criterion producer archives")
     required_commands = {
         "python3 .github/site/test_vector_evidence.py": ("python3 .github/site/test_vector_evidence.py",),
         ".github/site/vector_status.py": (
@@ -996,7 +996,8 @@ def gap_native_vectors_run_on_every_platform() -> None:
         if not any("windows_kernel: JavaScript encoding vectors" in error for error in platform_vector_problems(changed)):
             problems.append(f"the vector coverage check missed a skippable or optional Windows step: {change}")
     count = jobs["vector-evidence"]
-    for token, expected in (("vector-evidence-linux", "download the two exact"),
+    for token, expected in (("vector-evidence-linux", "download the three exact"),
+                            ("vector-evidence-windows", "download the three exact"),
                             (".github/site/vector_status.py", "require .github/site/vector_status.py"),
                             ("counted-platform-vector-evidence", "distinguish preview from delivery")):
         steps = [step for step in count["steps"] if token not in json.dumps(step)]
@@ -3727,7 +3728,7 @@ def reconciliation_workflow() -> dict | None:
 
 
 def combined_trace_has_vector_inputs(steps: list[dict], count_index: int) -> bool:
-    for platform in ("linux", "macos"):
+    for platform in ("linux", "macos", "windows"):
         name = f"vector-evidence-{platform}"
         matches = [(index, step) for index, step in enumerate(steps)
                    if step.get("with", {}).get("name") == name]
@@ -3774,8 +3775,8 @@ def gap_combined_intent_trace_runs_on_protected_main() -> None:
     count_index = steps.index(qualify[0])
     if (not combined_trace_has_vector_inputs(steps, count_index)
             or '--artifacts "$RUNNER_TEMP/trace-inputs"' not in qualify[0]["run"]):
-        problems.append("trace-reconciliation.yml: the reconciler must require the current Linux and macOS vector "
-                        "artifacts from the discovered Repository run")
+        problems.append("trace-reconciliation.yml: the reconciler must require the current Linux, macOS and Windows "
+                        "vector artifacts from the discovered Repository run")
         return
     vector_index = next(index for index, step in enumerate(steps)
                         if step.get("with", {}).get("name") == "vector-evidence-macos")
@@ -4247,17 +4248,53 @@ def gap_combined_trace_requires_provider_guide() -> None:
             problems.append(f"intent 0003 criterion {row['id']} needs both provider guide selectors")
 
 
+def gap_evidence_files_declare_one_test() -> None:
+    # The Node provider counts an evidence file only when it declares exactly one top-level test;
+    # a second test makes it drop the file, so every criterion naming it would link to nothing.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("dodona_node_test_provider", ROOT / "providers/node-test/provider.py")
+    provider = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(provider)
+    for path in sorted((ROOT / "conformance/project").glob("*.js")):
+        relative = path.relative_to(ROOT).as_posix()
+        if not provider.TEST_FILE.fullmatch(relative):
+            continue
+        names, refused = provider.tests_in(path.read_text(encoding="utf-8"))
+        if refused or len(names) != 1:
+            problems.append(f"{relative}: an evidence file must declare exactly one top-level test the Node "
+                            f"provider can read, not {len(names)}")
+
+
 def gap_combined_trace_requires_platform_vectors() -> None:
     import intents
+    import fnmatch
 
     path = ROOT / "intents/0004-same-answers-on-every-platform.md"
     _, criteria, _ = intents.read(path)
     checks = {"1": "conformance/project/vector-catalogues.test.js*",
-              "2": "conformance/project/platform-vectors.test.js*"}
+              "2": "conformance/project/platform-vectors.test.js*",
+              "3": "conformance/project/platform-vectors-windows.test.js*"}
     criteria = {item["id"]: item for item in criteria}
     if any(set(criteria.get(key, {}).get("checks", [])) != {name, f"out/platform-vectors/{name}"}
-           for key, name in checks.items()):
-        problems.append("intent 0004 must bind both standalone and combined platform vector checks")
+           or criteria.get(key, {}).get("gate") != "hard" for key, name in checks.items()):
+        problems.append("intent 0004 must bind both standalone and combined platform vector checks to its "
+                        "three hard criteria")
+    # Each pattern must select exactly its own test, so the Windows criterion cannot pass on the
+    # Linux and macOS receipts, nor the other way round.
+    titles = [f"{check}::{title}"
+              for check in ("conformance/project/vector-catalogues.test.js", "conformance/project/platform-vectors.test.js",
+                            "conformance/project/platform-vectors-windows.test.js")
+              for title in re.findall(r"^test\('([^']+)'", (ROOT / check).read_text(encoding="utf-8"), re.M)]
+    chosen = {}
+    for key, pattern in checks.items():
+        selected = [name for name in titles if fnmatch.fnmatchcase(name, pattern)]
+        chosen[key] = selected
+        if len(selected) != 1:
+            problems.append(f"intent 0004 criterion {key}: its check pattern selects {len(selected)} tests, "
+                            "not exactly its own")
+    if len({tuple(selected) for selected in chosen.values()}) != len(chosen):
+        problems.append("intent 0004: two criteria select the same platform vector test")
     cases = trace_receipt_tests("PlatformVectorReceipt")
     required = {
         "test_platform_vectors_stage_under_a_disjoint_binding",
@@ -4265,6 +4302,7 @@ def gap_combined_trace_requires_platform_vectors() -> None:
         "test_refuses_platform_vector_samples_from_another_revision",
         "test_refuses_unearned_platform_vector_credit",
         "test_refuses_a_malformed_platform_vector_preimage",
+        "test_refuses_a_trace_without_the_windows_criterion",
     }
     if not required <= cases:
         problems.append("combined intent trace: exercise isolated, current platform vector evidence and refuse a "
@@ -4973,6 +5011,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_requires_current_self_status,
                gap_combined_trace_requires_claim_coverage,
                gap_combined_trace_requires_platform_vectors,
+               gap_evidence_files_declare_one_test,
                gap_combined_trace_requires_mutation_evidence,
                gap_trace_receipt_tests_are_scoped_to_their_class,
               gap_site_executor_keeps_system_root,

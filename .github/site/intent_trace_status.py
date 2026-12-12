@@ -174,9 +174,9 @@ def require_platform_vectors(reference: dict, status: dict, source: bytes, commi
     source_id = raw_identity(source)
     intent = status["report"]["intents"]["0004"]
     judged = status["judged"]["intents"]["0004"]["criteria"]
-    if (intent["score"] != {"met": 2, "of": 3} or intent["gates"] != vector_status.GATES
-            or intent["criterion_levels"] != {"1": "sampled", "2": "sampled", "3": "none"}):
-        raise ValueError("the combined trace did not count both hard platform vector criteria")
+    if (intent["score"] != {"met": 3, "of": 3} or intent["gates"] != vector_status.GATES
+            or intent["criterion_levels"] != {"1": "sampled", "2": "sampled", "3": "sampled"}):
+        raise ValueError("the combined trace did not count the three hard platform vector criteria")
     for criterion, name in VECTOR_CHECKS.items():
         expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
         actual = status["judged"]["obligations"].get(name, {}).get("preimage")
