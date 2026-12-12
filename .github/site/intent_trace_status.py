@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from fnmatch import fnmatchcase
 from io import BytesIO
 import json
 from pathlib import Path
@@ -44,7 +45,10 @@ CLAIM_PROJECT = "trace-claim-coverage.toml"
 CLAIM_LEDGER = "out/claim-coverage.ledger"
 CLAIM_TRANSCRIPT = "out/claim-coverage-trace.json"
 CLAIM_SOURCE = f"{CLAIM_ROOT}/{claim_coverage_status.SOURCE}"
-CLAIM_CHECK = f"{CLAIM_ROOT}/{claim_coverage_status.OBLIGATIONS['1']}"
+CLAIM_CHECKS = {criterion: f"{CLAIM_ROOT}/{name}" for criterion, name in claim_coverage_status.OBLIGATIONS.items()}
+CLAIM_CHECK = CLAIM_CHECKS["1"]
+CLAIM_DEFECTS = CLAIM_CHECKS["2"]
+PLANTED_CASES = ("*/mutant_*", "*/assumption_*", "*/unreach_*", "planner/file_costs_reruns")
 GUIDE_PROJECT = "trace-provider-guide.toml"
 GUIDE_ROOT = "out/provider-guide"
 GUIDE_LEDGER = "out/provider-guide.ledger"
@@ -208,15 +212,26 @@ def require_mutation_evidence(reference: dict, status: dict, source: bytes, comm
 
 
 def require_claim_coverage(reference: dict, status: dict) -> None:
-    expected = reference["judged"]["obligations"].get(CLAIM_CHECK, {})
-    actual = status["judged"]["obligations"].get(CLAIM_CHECK, {})
-    verdict = status["report"]["obligations"].get(CLAIM_CHECK, {})
-    criterion = status["judged"]["intents"]["0002"]["criteria"]["1"]
+    criteria = status["judged"]["intents"]["0002"]["criteria"]
     levels = status["report"]["intents"]["0002"]["criterion_levels"]
-    if (not expected or actual.get("preimage") != expected.get("preimage")
-            or verdict.get("status") != "passed" or criterion["checked_by"] != [CLAIM_CHECK]
-            or levels.get("1") != "sampled"):
-        raise ValueError("the combined trace did not reuse the exact claim-coverage sample")
+    obligations = status["report"]["obligations"]
+    for criterion, name in CLAIM_CHECKS.items():
+        expected = reference["judged"]["obligations"].get(name, {})
+        actual = status["judged"]["obligations"].get(name, {})
+        if (not expected or actual.get("preimage") != expected.get("preimage")
+                or obligations.get(name, {}).get("status") != "passed" or levels.get(criterion) != "sampled"):
+            raise ValueError(f"the combined trace did not reuse the exact claim-coverage sample for criterion {criterion}")
+    if criteria["1"]["checked_by"] != [CLAIM_CHECK]:
+        raise ValueError("the combined trace did not reuse the exact claim-coverage sample for criterion 1")
+    # Criterion 2 also links the planted-defect model cases. They must come from the model
+    # binding, outside the staged claim inputs, and each must have passed.
+    linked = criteria["2"]["checked_by"]
+    models = [name for name in linked if name != CLAIM_DEFECTS]
+    if (linked.count(CLAIM_DEFECTS) != 1 or not models
+            or any(name.startswith(f"{CLAIM_ROOT}/") or not any(fnmatchcase(name, case) for case in PLANTED_CASES)
+                   or obligations.get(name, {}).get("status") != "passed" for name in models)):
+        raise ValueError("the combined trace did not credit criterion 2 with the claim-defects sample "
+                         "and only the disjoint planted-defect model cases")
 
 
 def stage_protected_self_status(root: Path, model: Path, commit: str) -> tuple[dict, bytes]:
@@ -383,7 +398,7 @@ match = ["intents/[0-9]*.md"]
 
         status = request(policy, run=False, self_status=True)
         status.update(root=str(root))
-        new_samples = {*CHECKS.values(), CLAIM_CHECK, *GUIDE_CHECKS.values(), *VECTOR_CHECKS.values(),
+        new_samples = {*CHECKS.values(), *CLAIM_CHECKS.values(), *GUIDE_CHECKS.values(), *VECTOR_CHECKS.values(),
                        *MUTATION_CHECKS.values()}
         combined_checks = new_samples | {self_status.OBLIGATION}
         before = answer([str(kernel.resolve()), "status"], status)
@@ -405,7 +420,7 @@ match = ["intents/[0-9]*.md"]
 
         local.update(project=CLAIM_PROJECT, ledgers=[CLAIM_LEDGER])
         claim_receipt = receipt / "claim-coverage"
-        record_sampled_project(root, local, kernel, claim_receipt, "0002", {"1": CLAIM_CHECK},
+        record_sampled_project(root, local, kernel, claim_receipt, "0002", CLAIM_CHECKS,
                                manifest=CLAIM_SOURCE, ledger=CLAIM_LEDGER, transcript=CLAIM_TRANSCRIPT)
 
         local.update(project=GUIDE_PROJECT, ledgers=[GUIDE_LEDGER])

@@ -143,6 +143,13 @@
       "expect_exit": 12,
       "purpose": "Planted defect: a level that is only declared is counted in full.",
       "of": "DeclaredIsCapped"
+    },
+    {
+      "config": "unreach_delivered_by_amendment_never_applies.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C28: a counted amendment is recorded but never applied, so reach_delivered_by_amendment can find no such delivery and its check fails.",
+      "of": "NeverDeliveredByAmendment"
     }
   ]
 }

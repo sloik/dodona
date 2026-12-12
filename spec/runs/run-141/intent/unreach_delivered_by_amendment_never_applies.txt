@@ -1,0 +1,32 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 53 and seed -6957448519249839107 with 1 worker on 1 cores with 494MB heap and 64MB offheap memory [pid: 2153276] (Linux 7.0.0-1013-oracle aarch64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /work/intent/MC.tla
+Parsing file /work/intent/IntentGates.tla
+Parsing file /tmp/TLC.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /tmp/FiniteSets.tla
+Parsing file /tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module IntentGates
+Semantic processing of module TLC
+Semantic processing of module MC
+Starting... (2026-12-12 12:30:24)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-12 12:30:25.
+Progress(6) at 2026-12-12 12:30:28: 227,335 states generated (227,335 s/min), 25,140 distinct states found (25,140 ds/min), 21,707 states left on queue.
+Progress(9) at 2026-12-12 12:31:28: 13,305,044 states generated (13,077,709 s/min), 1,128,948 distinct states found (1,103,808 ds/min), 610,219 states left on queue.
+Progress(11) at 2026-12-12 12:32:28: 28,650,474 states generated (15,345,430 s/min), 2,187,278 distinct states found (1,058,330 ds/min), 702,538 states left on queue.
+Progress(13) at 2026-12-12 12:33:28: 44,518,873 states generated (15,868,399 s/min), 2,880,060 distinct states found (692,782 ds/min), 227,992 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 7.3E-6
+  based on the actual fingerprints:  val = 8.1E-7
+48518596 states generated, 2959740 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 14.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 31 and the 95th percentile is 5).
+Finished in 03min 20s at (2026-12-12 12:33:44)
