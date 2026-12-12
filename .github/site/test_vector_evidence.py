@@ -12,7 +12,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-CHECKS = ("conformance/project/vector-catalogues.test.js", "conformance/project/platform-vectors.test.js")
+CHECKS = ("conformance/project/vector-catalogues.test.js", "conformance/project/platform-vectors.test.js",
+          "conformance/project/platform-vectors-windows.test.js")
 INVENTORY = "conformance/project/vector-inventory.js"
 SOURCE = "a" * 40
 RUST_TREE = "b" * 40

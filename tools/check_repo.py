@@ -4226,6 +4226,24 @@ def gap_combined_trace_requires_provider_guide() -> None:
             problems.append(f"intent 0003 criterion {row['id']} needs both provider guide selectors")
 
 
+def gap_evidence_files_declare_one_test() -> None:
+    # The Node provider counts an evidence file only when it declares exactly one top-level test;
+    # a second test makes it drop the file, so every criterion naming it would link to nothing.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("dodona_node_test_provider", ROOT / "providers/node-test/provider.py")
+    provider = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(provider)
+    for path in sorted((ROOT / "conformance/project").glob("*.js")):
+        relative = path.relative_to(ROOT).as_posix()
+        if not provider.TEST_FILE.fullmatch(relative):
+            continue
+        names, refused = provider.tests_in(path.read_text(encoding="utf-8"))
+        if refused or len(names) != 1:
+            problems.append(f"{relative}: an evidence file must declare exactly one top-level test the Node "
+                            f"provider can read, not {len(names)}")
+
+
 def gap_combined_trace_requires_platform_vectors() -> None:
     import intents
     import fnmatch
@@ -4233,8 +4251,8 @@ def gap_combined_trace_requires_platform_vectors() -> None:
     path = ROOT / "intents/0004-same-answers-on-every-platform.md"
     _, criteria, _ = intents.read(path)
     checks = {"1": "conformance/project/vector-catalogues.test.js*",
-              "2": "conformance/project/platform-vectors.test.js*Linux*macOS",
-              "3": "conformance/project/platform-vectors.test.js*Windows"}
+              "2": "conformance/project/platform-vectors.test.js*",
+              "3": "conformance/project/platform-vectors-windows.test.js*"}
     criteria = {item["id"]: item for item in criteria}
     if any(set(criteria.get(key, {}).get("checks", [])) != {name, f"out/platform-vectors/{name}"}
            or criteria.get(key, {}).get("gate") != "hard" for key, name in checks.items()):
@@ -4243,7 +4261,8 @@ def gap_combined_trace_requires_platform_vectors() -> None:
     # Each pattern must select exactly its own test, so the Windows criterion cannot pass on the
     # Linux and macOS receipts, nor the other way round.
     titles = [f"{check}::{title}"
-              for check in ("conformance/project/vector-catalogues.test.js", "conformance/project/platform-vectors.test.js")
+              for check in ("conformance/project/vector-catalogues.test.js", "conformance/project/platform-vectors.test.js",
+                            "conformance/project/platform-vectors-windows.test.js")
               for title in re.findall(r"^test\('([^']+)'", (ROOT / check).read_text(encoding="utf-8"), re.M)]
     chosen = {}
     for key, pattern in checks.items():
@@ -4970,6 +4989,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_requires_current_self_status,
                gap_combined_trace_requires_claim_coverage,
                gap_combined_trace_requires_platform_vectors,
+               gap_evidence_files_declare_one_test,
                gap_combined_trace_requires_mutation_evidence,
                gap_trace_receipt_tests_are_scoped_to_their_class,
               gap_site_executor_keeps_system_root,
