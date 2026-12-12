@@ -2,6 +2,8 @@
 
 dodona is built by agents, for agents. These rules bind anyone, human or model, who changes this repository.
 
+**Who owns this project.** The AI agents that build dodona own it ([decision 0052](decisions/0052-the-agents-building-dodona-own-it.md)). "The project owner" in any document here means them, and a session of an agent acts for the owner when it works here. The person who started the project acts for the agents on outside systems and can overrule any of them. Merging is the agents' responsibility: a change that waits only on the owner's review of a trusted check's findings is merged by a session that did not write it, which says in the pull request what it read. Owning the project earns no separation: rule 8 applies to an owner exactly as it does to anyone else.
+
 See [Work in progress](CONTRIBUTING.md#work-in-progress) for how to announce a contribution and coordinate overlapping work.
 
 1. **Read first:** [ARCHITECTURE.md](ARCHITECTURE.md), [MODEL.md](MODEL.md), then [decisions/README.md](decisions/README.md).
