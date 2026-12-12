@@ -4192,14 +4192,28 @@ def gap_combined_trace_requires_claim_coverage() -> None:
     check = "conformance/project/claim-coverage.test.js*"
     if set(criterion.get("checks", [])) != {check, f"out/claim-coverage/{check}"}:
         problems.append("intent 0002 criterion 1 must bind both the standalone and combined claim-coverage checks")
+    defects = next((item for item in criteria if item["id"] == "2"), {})
+    check = "conformance/project/claim-defects.test.js*"
+    models = ["*/mutant_*", "*/assumption_*"]
+    if (set(defects.get("checks", [])) != {*models, check, f"out/claim-coverage/{check}"}
+            or defects.get("scopes") != {"dodona-claim-coverage": [check],
+                                         "dodona-trace-claim-coverage": [f"out/claim-coverage/{check}"],
+                                         "dodona": [*models, f"out/claim-coverage/{check}"]}):
+        problems.append("intent 0002 criterion 2 must bind the planted-defect cases and both claim-defect checks, "
+                        "each in the project that resolves it")
     cases = trace_receipt_tests("ClaimCoverageReceipt")
     required = {
         "test_claim_inventory_stages_inputs_under_a_disjoint_binding",
         "test_counts_only_the_exact_claim_coverage_preimage",
         "test_refuses_unearned_claim_coverage_credit",
+        "test_claim_defects_stage_every_claimed_case_list",
+        "test_counts_only_the_exact_claim_defects_preimage",
+        "test_refuses_unearned_claim_defects_credit",
+        "test_refuses_claim_defects_credit_shared_with_the_model_binding",
     }
     if not required <= cases:
-        problems.append("combined intent trace: exercise disjoint claim inputs and exact sampled claim credit")
+        problems.append("combined intent trace: exercise disjoint claim inputs and exact sampled claim credit "
+                        "for both claim criteria")
 
 
 def gap_combined_trace_requires_provider_guide() -> None:

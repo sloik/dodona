@@ -21,10 +21,13 @@ from policy_input import NotValid
 CLAIMS = "spec/CLAIMS.md"
 SCENARIOS = "conformance/project/claim-scenarios.json"
 TEST = "conformance/project/claim-coverage.test.js"
+DEFECTS_TEST = "conformance/project/claim-defects.test.js"
 READER = "conformance/project/claim-coverage.js"
 SOURCE = "evidence/claim-coverage-source.json"
-OBLIGATIONS = {"1": TEST + "::every architecture claim names a real model property or scenario"}
+OBLIGATIONS = {"1": TEST + "::every architecture claim names a real model property or scenario",
+               "2": DEFECTS_TEST + "::every modelled claim names a planted defect of its property"}
 MODEL_PATH = re.compile(r"spec/[^/]+/[^/]+\.tla", re.ASCII)
+CLAIMED_MODEL = re.compile(r"^## Modelled in `([\w-]+)/[\w-]+\.tla`$", re.ASCII | re.MULTILINE)
 INTENT_PATH = re.compile(r"intents/[0-9][^/]*\.md", re.ASCII)
 SCENARIO_PATH = re.compile(r"(?:conformance|kernel2|spec|tools)/[\w./-]+", re.ASCII)
 
@@ -70,7 +73,10 @@ def stage_inputs(commit: str, root: Path, *, include_project_inputs: bool = Fals
     if SCENARIOS not in tracked:
         raise ValueError("the claim scenario catalogue is missing or is not a regular Git file")
     scenarios = checkout_file(commit, SCENARIOS)
-    coverage = {CLAIMS, SCENARIOS, TEST, READER, *models, *scenario_paths(scenarios)}
+    claims = checkout_file(commit, CLAIMS) if CLAIMS in tracked else b""
+    # The planted-defect check reads the case list of every model the inventory names.
+    cases = {f"spec/{directory}/expected.json" for directory in CLAIMED_MODEL.findall(claims.decode("utf-8"))}
+    coverage = {CLAIMS, SCENARIOS, TEST, DEFECTS_TEST, READER, *models, *cases, *scenario_paths(scenarios)}
     inputs = coverage | intents | {NODE, *INTENT_CODE} if include_project_inputs else coverage
     if not inputs <= tracked:
         raise ValueError("claim coverage inputs are missing or are not regular Git files: "

@@ -108,8 +108,7 @@ function checkClaimCoverage(read) {
     if (model) {
       const file = `spec/${model[1]}`;
       const declarations = stripModelComments(read(file));
-      const properties = [...row.support.matchAll(/`(\w+)`/gu)].map((item) => item[1]);
-      assert.ok(properties.length > 0, `${claim}: no model property is named`);
+      const properties = modelProperties(claim, row);
       for (const property of properties) {
         const definition = new RegExp(`^[ \\t]*${property}[ \\t]*(?:\\([^\\r\\n]*\\)[ \\t]*)?==`, 'mu');
         assert.match(declarations, definition, `${claim}: missing ${property} in ${file}`);
@@ -131,4 +130,37 @@ function checkClaimCoverage(read) {
   return counts;
 }
 
-module.exports = { CLAIMS, SCENARIOS, checkClaimCoverage };
+function modelProperties(claim, row) {
+  const properties = [...row.support.matchAll(/`(\w+)`/gu)].map((item) => item[1]);
+  assert.ok(properties.length > 0, `${claim}: no model property is named`);
+  return properties;
+}
+
+const PLANTED = /^(?:mutant|assumption)_/u;
+
+function checkClaimDefects(read) {
+  const rows = claimRows(read(CLAIMS));
+  const cases = new Map();
+  const missing = [];
+  let modeled = 0;
+  for (const [claim, row] of rows) {
+    const model = MODEL.exec(row.section);
+    if (!model) continue;
+    const directory = model[1].split('/')[0];
+    if (!cases.has(directory)) {
+      const expected = JSON.parse(read(`spec/${directory}/expected.json`));
+      assert.ok(Array.isArray(expected.cases), `spec/${directory}/expected.json: no case list`);
+      cases.set(directory, expected.cases);
+    }
+    const properties = new Set(modelProperties(claim, row));
+    const planted = cases.get(directory).filter((item) => item && typeof item === 'object'
+      && typeof item.config === 'string' && PLANTED.test(item.config) && properties.has(item.of));
+    if (planted.length === 0) missing.push(`${claim} (${directory}: ${[...properties].join(', ')})`);
+    modeled += 1;
+  }
+  assert.ok(modeled > 0, 'the claim inventory contains no modelled claims');
+  assert.deepEqual(missing, [], `modelled claims without a planted defect of their property: ${missing.join('; ')}`);
+  return { modeled };
+}
+
+module.exports = { CLAIMS, SCENARIOS, checkClaimCoverage, checkClaimDefects };
