@@ -2311,14 +2311,15 @@ def gap_site_reference_policy_is_read_from_the_reference_line() -> None:
 
         def git(*args: str) -> str:
             return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgSign=false",
-                                   *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+                                   "-c", "core.autocrlf=false", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
         git("init", "--quiet")
-        (root / "policy.toml").write_text('policy = "0.2"\n[required]\nintents = ["0001"]\n', encoding="utf-8")
+        # Bytes, and no line-ending conversion: the file on disk and the one git stores are the same everywhere.
+        (root / "policy.toml").write_bytes(b'policy = "0.2"\n[required]\nintents = ["0001"]\n')
         git("add", "policy.toml")
         git("commit", "--quiet", "-m", "reference")
         git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"))
         reference = model_request.policy_input.from_bytes((root / "policy.toml").read_bytes(), check_schema=False)
-        (root / "policy.toml").write_text('policy = "0.2"\n[required]\nintents = []\n', encoding="utf-8")
+        (root / "policy.toml").write_bytes(b'policy = "0.2"\n[required]\nintents = []\n')
         git("commit", "--quiet", "-am", "judged")
         named = getattr(model_request, "REFERENCE_COMMIT", "DODONA_REFERENCE_COMMIT")
         with mock.patch.object(model_request, "ROOT", root), mock.patch.dict(os.environ), \
