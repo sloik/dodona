@@ -16,7 +16,7 @@ const {
   preflight, preflightBytes, diskName, planOf, countsOf, planRun, closeSessions, afterClosing, startCheck, exchange, checkAll, batchWait,
   executeBatch, recordVerdicts, runProject,
 } = require('./project-run');
-const { runKey } = require('./check');
+const { runKey, shapeProblem, firstLineReader } = require('./check');
 const crypto = require('node:crypto');
 const { Stop, projectStatus } = require('./project-status');
 const ledgerFile = require('./ledger-file');
@@ -1035,6 +1035,7 @@ test('batches: an answer that is no answer, or that breaks the batch, ends every
   };
   for (const [answer, outcomes, why] of [
     [() => ({ timedOut: true }), ['error', 'error'], 'not answered in time'],
+    [() => ({ overCap: true }), ['error', 'error'], 'a first line longer than 16 MiB (issue 211)'],
     [() => ({}), ['unavailable', 'unavailable'], 'could not start, or exited otherwise'],
     [() => ({ answer: [] }), ['unavailable', 'unavailable'], 'not an object'],
     [(runs) => ({ answer: { ended: false, reports: reportsFor(runs).answer.reports } }), ['unavailable', 'unavailable'], 'did not end'],
@@ -1187,16 +1188,31 @@ test('executor: no start, a broken input, another exit status or an unreadable f
   }
 });
 
-test('executor: a first line of any length is read; an output that fails or closes early is no answer', async () => {
-  // Longer than the 16 MiB limit this adapter once had, written in 1 MiB pieces.
-  const pad = 'x'.repeat(17 * 1048576);
-  const line = `{"ended":true,"reports":[],"pad":"${pad}"}\n`;
+// A first line of `bytes` bytes, its line feed included, in 1 MiB pieces.
+function firstLineOf(bytes) {
+  const shell = '{"ended":true,"reports":[],"pad":""}\n';
+  const line = `{"ended":true,"reports":[],"pad":"${'x'.repeat(bytes - shell.length)}"}\n`;
   const pieces = [];
   for (let at = 0; at < line.length; at += 1048576) pieces.push(line.slice(at, at + 1048576));
-  const long = standInExecutor(answers(...pieces, 'more after it\n', 'eof', 0));
-  const got = await executeBatch(['run-batch'], 'the-root', { runs: [] }, 5000, long);
-  assert.equal(got.answer && got.answer.pad.length, pad.length);
-  assert.equal(long.ended.length, 1);
+  return pieces;
+}
+
+test('executor: a first line of up to 16 MiB is read, a longer one is over the cap; an output that fails or closes early is no answer', async () => {
+  // Exactly 16 MiB, the line feed counted, is read whole (issue 211).
+  const atCap = standInExecutor(answers(...firstLineOf(16 * 1048576), 'more after it\n', 'eof', 0));
+  const got = await executeBatch(['run-batch'], 'the-root', { runs: [] }, 5000, atCap);
+  assert.equal(got.answer && got.answer.pad.length, 16 * 1048576 - '{"ended":true,"reports":[],"pad":""}\n'.length);
+  assert.equal(atCap.ended.length, 1);
+  // One byte more is over the cap: not read further, and the executor is ended without
+  // being waited for (it never exits here, and the wait is far longer than the test).
+  const overCap = standInExecutor(answers(...firstLineOf(16 * 1048576 + 1)));
+  const started = Date.now();
+  assert.deepEqual(await executeBatch(['run-batch'], 'the-root', { runs: [] }, 60000, overCap), { overCap: true });
+  assert.ok(Date.now() - started < 30000, 'not waited for');
+  assert.equal(overCap.ended.length, 1);
+  // Past the cap with no line feed at all is the same.
+  const noLineFeed = standInExecutor(answers('x'.repeat(16 * 1048576), 'eof', 0));
+  assert.deepEqual(await executeBatch(['run-batch'], 'the-root', { runs: [] }, 5000, noLineFeed), { overCap: true });
   for (const [act, why] of [
     // The whole first line is read first, so only the way the output ends tells.
     [(child) => {
@@ -1767,4 +1783,51 @@ test('the run command checks, records and reports as status does, with counts', 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('answers: one of next and final, and never declared (issue 225)', () => {
+  assert.equal(shapeProblem({ next: {} }), null);
+  assert.equal(shapeProblem({ final: {} }), null);
+  assert.equal(shapeProblem({ next: {}, other: 1 }), null, 'another field is ignored');
+  for (const body of [{}, { next: {}, final: {} }, { next: {}, declared: [] }, { final: {}, declared: [] }, { declared: ['a.txt'] }]) {
+    assert.equal(shapeProblem(body), 'neither-or-both', JSON.stringify(body));
+  }
+});
+
+test('an executor\'s output is read up to its first line feed and 16 MiB at most, the line feed counted (issue 211)', () => {
+  const { PassThrough } = require('node:stream');
+  const MiB16 = 16 * 1048576;
+  const feed = (...pieces) => {
+    const stream = new PassThrough();
+    let overs = 0;
+    const reader = firstLineReader(stream, () => { overs += 1; });
+    for (const piece of pieces) stream.emit('data', Buffer.from(piece));
+    return { first: reader.first().toString('latin1'), over: reader.over(), overs };
+  };
+  const exact = feed('a'.repeat(MiB16 - 1), '\nafter\n');
+  assert.deepEqual([exact.first.length, exact.over, exact.overs], [MiB16, false, 0], 'exactly 16 MiB with its line feed is read');
+  assert.deepEqual(feed('a'.repeat(MiB16), '\n'), { first: '', over: true, overs: 1 }, 'one byte more is over the cap, and nothing is kept');
+  assert.deepEqual(feed('a'.repeat(MiB16 - 1)), { first: 'a'.repeat(MiB16 - 1), over: false, overs: 0 }, 'short of the cap, still waiting');
+  const once = feed('a'.repeat(MiB16), 'more', 'and more\n');
+  assert.deepEqual([once.over, once.overs], [true, 1], 'told once, the rest dropped');
+  assert.deepEqual(feed('{"a":1}\nsecond line\n'), { first: '{"a":1}\n', over: false, overs: 0 }, 'what follows the line feed is not kept');
+});
+
+test('wire: lines a provider writes ahead of the host are held to a bound, then read in order (issue 211)', async () => {
+  const { PassThrough } = require('node:stream');
+  const { Wire, QUEUE_MOST_LINES } = require('./wire');
+  const child = { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough() };
+  const wire = new Wire(child, { maxLine: 1024, maxLog: 1024, strict: true });
+  const total = QUEUE_MOST_LINES * 4;
+  for (let n = 0; n < total; n += 1) child.stdout.write(`{"type":"note","n":${n}}\n`);
+  child.stdout.end();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(wire.items.length, QUEUE_MOST_LINES, 'no more than the bound is held');
+  assert.equal(wire.hasMore(), true);
+  for (let n = 0; n < total; n += 1) {
+    const { message } = await wire.next(performance.now() + 1000);
+    assert.equal(message && message.n, n, 'every line, in order');
+    assert.ok(wire.items.length <= QUEUE_MOST_LINES);
+  }
+  assert.deepEqual(await wire.next(performance.now() + 1000), { reason: 'closed' });
 });

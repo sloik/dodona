@@ -29,20 +29,53 @@ function encodeString(text) {
   return `${out}"`;
 }
 
+// The canonical text of a value the strict reader returned. Containers are written with a
+// stack of their own, not by recursion, so a value of any depth is written whole and the
+// command that asked for it decides what to do with the depth (issue 210).
 function encode(value) {
-  if (value === null) return 'null';
-  if (value === true) return 'true';
-  if (value === false) return 'false';
-  if (typeof value === 'bigint') return value.toString();
-  if (typeof value === 'string') return encodeString(value);
-  if (Array.isArray(value)) return `[${value.map(encode).join(',')}]`;
-  const keys = [...value.keys()].sort(compareUnits);
-  return `{${keys.map((key) => `${encodeString(key)}:${encode(value.get(key))}`).join(',')}}`;
+  const out = [];
+  // Each frame: the members still to write, as [key or null, value], and where it is.
+  const stack = [];
+  const open = (member) => {
+    if (Array.isArray(member)) {
+      out.push('[');
+      stack.push({ close: ']', members: member.map((item) => [null, item]), next: 0 });
+      return;
+    }
+    if (member instanceof Map) {
+      out.push('{');
+      const keys = [...member.keys()].sort(compareUnits);
+      stack.push({ close: '}', members: keys.map((key) => [key, member.get(key)]), next: 0 });
+      return;
+    }
+    if (member === null) out.push('null');
+    else if (member === true) out.push('true');
+    else if (member === false) out.push('false');
+    else if (typeof member === 'bigint') out.push(member.toString());
+    else out.push(encodeString(member));
+  };
+  open(value);
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1];
+    if (frame.next === frame.members.length) {
+      out.push(frame.close);
+      stack.pop();
+      continue;
+    }
+    const [key, member] = frame.members[frame.next];
+    if (frame.next > 0) out.push(',');
+    frame.next += 1;
+    if (key !== null) out.push(`${encodeString(key)}:`);
+    open(member);
+  }
+  return out.join('');
 }
 
-// Returns { canonical, sha256 } or { refused }.
-function canonicalize(text) {
-  const read = strictJson.read(text);
+// Returns { canonical, sha256 } or { refused }. `options.maxDepth`, where given, refuses a
+// text nested deeper as `too-deep` (protocol/canonical-encoding.md, rule 8); a command sets
+// it, while a value this kernel builds itself is encoded at any depth.
+function canonicalize(text, options = {}) {
+  const read = strictJson.read(text, options);
   if (read.refused !== undefined) return { refused: read.refused };
   const canonical = encode(read.value);
   const sha256 = crypto.createHash('sha256').update(Buffer.from(canonical, 'utf8')).digest('hex');

@@ -1115,3 +1115,102 @@ test('planted: ledger-append takes one short write for the whole entry', () => {
     });
   });
 });
+
+// Starts the kernel with its standard output on a pipe whose reading end is closed before
+// the request is sent, and resolves to how it ended and what it wrote on standard error.
+function answerNobodyReads(command, request) {
+  const { spawn } = require('node:child_process');
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [KERNEL, command], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (data) => { stderr += data; });
+    child.stdout.destroy();
+    setTimeout(() => child.stdin.end(request), 200);
+    child.on('exit', (code, signal) => resolve({ code, signal, stderr }));
+  });
+}
+
+test('a command whose answer cannot be written exits 1 on purpose, never 0 (issue 207)', async () => {
+  // canonical answers at once; check answers after a promise (a refusal: no provider is asked).
+  for (const [command, request] of [['canonical', '{}'], ['check', '{}']]) {
+    const ended = await answerNobodyReads(command, request);
+    assert.deepEqual(ended, { code: 1, signal: null, stderr: '' }, `${command}: a deliberate exit with no crash report`);
+  }
+});
+
+// A folder the test makes unwritable, given to `body`, its permission given back after;
+// null where this system lets the test write it anyway (a superuser, no POSIX permissions).
+function withUnwritableFolder(body) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-ro-'));
+  try {
+    fs.chmodSync(folder, 0o555);
+    try {
+      fs.writeFileSync(path.join(folder, 'probe'), '');
+      return null;
+    } catch (error) {
+      return body(folder);
+    }
+  } finally {
+    fs.chmodSync(folder, 0o755);
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+test('ledger-append: a folder that cannot be written is not-writable, and a held lock is still locked (issue 209)', (t) => {
+  const done = withUnwritableFolder((folder) => {
+    const file = path.join(folder, 'l.ledger');
+    const request = { ledger: file, kind: 'note', body: 1, wait_ms: 50 };
+    assert.deepEqual(ledgerFile.append(request), { refused: 'not-writable' });
+    assert.deepEqual(ledgerFile.appendAll(file, [{ kind: 'note', body: 1 }], 50), { refused: 'not-writable' });
+    assert.deepEqual(fs.readdirSync(folder), [], 'no ledger and no lock left');
+    return true;
+  });
+  if (done === null) t.skip('this system lets the test write a folder it made unwritable');
+  withLedger((file) => {
+    fs.writeFileSync(`${file}.lock`, '');
+    try {
+      assert.deepEqual(ledgerFile.append({ ledger: file, kind: 'note', body: 1, wait_ms: 50 }), { refused: 'locked' });
+    } finally {
+      fs.rmSync(`${file}.lock`);
+    }
+  });
+});
+
+test('depth: the canonical encoding refuses past its limit and writes any depth without recursion (issue 210)', () => {
+  const nested = (levels) => `${'['.repeat(levels)}1${']'.repeat(levels)}`;
+  assert.equal(canonicalize(nested(64), { maxDepth: 64 }).canonical, nested(64));
+  assert.deepEqual(canonicalize(nested(65), { maxDepth: 64 }), { refused: 'too-deep' });
+  assert.deepEqual(canonicalize(nested(100000), { maxDepth: 64 }), { refused: 'too-deep' });
+  // Depth is judged last: a key repeated in a text too deep is still duplicate-key.
+  assert.deepEqual(canonicalize(`{"a":1,"a":2,"b":${nested(64)}}`, { maxDepth: 64 }), { refused: 'duplicate-key' });
+  // A value this kernel builds itself is written at any depth, by a stack of its own.
+  const deep = `{"k":${nested(100000)},"a":[{"z":1,"b":2}]}`;
+  assert.equal(canonicalize(deep).canonical, `{"a":[{"b":2,"z":1}],"k":${nested(100000)}}`);
+  assert.deepEqual(identity.coreKey(`{"inputs":{"x-a":${nested(63)}}}`).refused, 'too-deep');
+  assert.equal(identity.coreKey(`{"inputs":{"x-a":${nested(62)}}}`).refused, undefined);
+  assert.deepEqual(identity.coreKey(nested(100000)), { refused: 'too-deep' });
+});
+
+test('baseline: a criterion\'s not_applicable is part of what the owner confirms (issue 249)', () => {
+  const intentWith = (extra) => ({ owner: 'o', words: 'w', children: [], criteria: { c: { words: 's', gate: 'hard', checked_by: ['o1'], ...extra } } });
+  const without = status.baselineOf(intentWith({}));
+  const declared = status.baselineOf(intentWith({ not_applicable: [{ binding: 'b', obligation: 'o1' }] }));
+  assert.notEqual(declared, without, 'adding the declaration changes the baseline');
+  assert.notEqual(status.baselineOf(intentWith({ not_applicable: [] })), without, 'an empty declaration is a declaration');
+  assert.equal(declared, identity.identityOf({ owner: 'o', words: 'w', children: [],
+    criteria: { c: { words: 's', gate: 'hard', checked_by: ['o1'], not_applicable: [{ binding: 'b', obligation: 'o1' }] } } }));
+});
+
+test('ledger-append: depth is counted over the whole request, its outermost object at level 1 (issue 210)', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-depth-'));
+  try {
+    // An extra member holding n nested arrays puts the request at depth n + 1; the body is {}.
+    const request = (n, name) => JSON.parse(
+      `{"kind":"k","body":{},"ledger":${JSON.stringify(path.join(folder, name))},"x":${'['.repeat(n)}${']'.repeat(n)}}`);
+    assert.match(ledgerFile.append(request(63, 'at-64')).appended, /^sha256:[0-9a-f]{64}$/, 'depth 64 is appended');
+    assert.deepEqual(ledgerFile.append(request(64, 'at-65')), { refused: 'bad-request' }, 'depth 65 outside the body is a bad request');
+    assert.equal(fs.existsSync(path.join(folder, 'at-65')), false, 'nothing is written');
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});

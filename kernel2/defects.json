@@ -868,7 +868,7 @@
       "name": "ledger: the lock is not taken",
       "model_case": "(round 3)",
       "file": "ledger-file.js",
-      "find": "  const waitMs = Number(request.wait_ms) || 0;\n  const lockPath = `${path}.lock`;\n  const lock = takeLock(lockPath, waitMs);\n  if (lock === null) return { refused: 'locked' };\n  try {\n    const read = ledger.readLedger(readBytes(path));\n    if (read.refused) return { refused: 'corrupt' };\n    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n    const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n    if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n    try {\n      syncedWrite(path, 'a', entry.line, undefined, io);\n    } catch (failure) {\n      try {\n        syncedWrite(path, 'r+', null, read.keep, io);\n      } catch (undo) {\n        throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });\n      }\n      throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n    }\n    return { appended: entry.identity };\n  } finally {\n    releaseLock(lock, lockPath);\n  }",
+      "find": "  const waitMs = Number(request.wait_ms) || 0;\n  const lockPath = `${path}.lock`;\n  const taken = takeLock(lockPath, waitMs);\n  if (taken.refused !== undefined) return { refused: taken.refused };\n  const lock = taken.descriptor;\n  try {\n    const read = ledger.readLedger(readBytes(path));\n    if (read.refused) return { refused: 'corrupt' };\n    if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n    const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n    if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n    try {\n      syncedWrite(path, 'a', entry.line, undefined, io);\n    } catch (failure) {\n      try {\n        syncedWrite(path, 'r+', null, read.keep, io);\n      } catch (undo) {\n        throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });\n      }\n      throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n    }\n    return { appended: entry.identity };\n  } finally {\n    releaseLock(lock, lockPath);\n  }",
       "replace": "  const read = ledger.readLedger(readBytes(path));\n  if (read.refused) return { refused: 'corrupt' };\n  if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };\n  const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });\n  if (read.torn) syncedWrite(path, 'r+', null, read.keep);\n  try {\n    syncedWrite(path, 'a', entry.line, undefined, io);\n  } catch (failure) {\n    try {\n      syncedWrite(path, 'r+', null, read.keep, io);\n    } catch (undo) {\n      throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });\n    }\n    throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });\n  }\n  return { appended: entry.identity };",
       "witness": "run_ledger_cases: a held lock refuses an append"
     },
@@ -1129,7 +1129,7 @@
       "name": "the scenario input is read leniently",
       "model_case": "(round 7)",
       "file": "dodona-kernel2.js",
-      "find": "scenario: (bytes) => runScenario(readInput(bytes)),",
+      "find": "scenario: (bytes) => runScenario(readInput(bytes, SCENARIO_DEPTH)),",
       "replace": "scenario: (bytes) => runScenario(JSON.parse(bytes.toString('utf8'))),"
     },
     {
@@ -1446,8 +1446,8 @@
       "name": "check: an answer need not have exactly one of next and final",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "    if (('next' in body) === ('final' in body)) return refused('neither-or-both');\n",
-      "replace": "    if (!('next' in body) && !('final' in body)) return refused('neither-or-both');\n"
+      "find": "  if (Object.hasOwn(body, 'next') === Object.hasOwn(body, 'final')) return 'neither-or-both';\n",
+      "replace": "  if (!Object.hasOwn(body, 'next') && !Object.hasOwn(body, 'final')) return 'neither-or-both';\n"
     },
     {
       "name": "check: messages are read leniently",
@@ -1919,15 +1919,15 @@
       "name": "check: the executor's processes are not ended when it returns",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  await processes.endTree(child);\n  if (timedOut) return { end: 'timed-out' };",
-      "replace": "  if (timedOut) {\n    await processes.endTree(child);\n    return { end: 'timed-out' };\n  }"
+      "find": "  await processes.endTree(child);\n  if (output.over()) return null;\n  if (how === 'timed-out') return { end: 'timed-out' };",
+      "replace": "  if (output.over() || how === 'timed-out') await processes.endTree(child);\n  if (output.over()) return null;\n  if (how === 'timed-out') return { end: 'timed-out' };"
     },
     {
       "name": "check: the executor's exit status is ignored",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (child.exitCode !== 0 || size > MAX_REPORT_BYTES) return null;",
-      "replace": "  if (size > MAX_REPORT_BYTES) return null;"
+      "find": "  if (child.exitCode !== 0) return null;\n  return readReport(output.first());",
+      "replace": "  return readReport(output.first());"
     },
     {
       "name": "host rule 4: a tool the run does not list may be named",
@@ -1954,8 +1954,8 @@
       "name": "check: the executor is waited for no longer than the host's deadline",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "timer = setTimeout(() => resolve(true), executorWait(asked.run));",
-      "replace": "timer = setTimeout(() => resolve(true), Math.min(executorWait(asked.run), 2000));"
+      "find": "timer = setTimeout(() => resolve('timed-out'), executorWait(asked.run));",
+      "replace": "timer = setTimeout(() => resolve('timed-out'), Math.min(executorWait(asked.run), 2000));"
     },
     {
       "name": "check: a report ended by a carriage return is read",
@@ -3466,6 +3466,94 @@
       "file": "status.js",
       "find": "  if (!intent.complete || intent.open) return 'open';\n  if (intent.overdue) return 'overdue';\n",
       "replace": "  if (intent.overdue) return 'overdue';\n  if (!intent.complete || intent.open) return 'open';\n"
+    },
+    {
+      "name": "a command exits 0 when its answer could not be written",
+      "witness": "run_input_cases: check: an answer that cannot be written does not exit 0",
+      "model_case": "(issue 207 kit)",
+      "file": "dodona-kernel2.js",
+      "find": "  return error ? NOT_WRITTEN : code;\n",
+      "replace": "  return code;\n"
+    },
+    {
+      "name": "ledger: an append in a folder that cannot be written answers locked",
+      "witness": "run_ledger_cases: an append in a folder that cannot be written is not-writable",
+      "model_case": "(issue 209 kit)",
+      "file": "ledger-file.js",
+      "find": "    if (Date.now() >= deadline) return { refused: held ? 'locked' : 'not-writable' };\n",
+      "replace": "    if (Date.now() >= deadline) return { refused: 'locked' };\n"
+    },
+    {
+      "name": "canonical reads 65 levels",
+      "witness": "run_input_cases: a canonical text nested 65 levels deep is too-deep",
+      "model_case": "(issue 210 kit)",
+      "file": "dodona-kernel2.js",
+      "find": "canonicalize(text, { maxDepth: WIRE_DEPTH })",
+      "replace": "canonicalize(text)"
+    },
+    {
+      "name": "key reads 65 levels",
+      "witness": "run_key_vectors: a preimage nested 65 levels deep",
+      "model_case": "(issue 210 kit)",
+      "file": "identity.js",
+      "find": "  const read = strictJson.read(text, { maxDepth: PREIMAGE_DEPTH });\n",
+      "replace": "  const read = strictJson.read(text);\n"
+    },
+    {
+      "name": "scenario reads 129 levels",
+      "witness": "run_input_cases: a scenario nested 129 levels deep is refused",
+      "model_case": "(issue 210 kit)",
+      "file": "dodona-kernel2.js",
+      "find": "  scenario: (bytes) => runScenario(readInput(bytes, SCENARIO_DEPTH)),\n",
+      "replace": "  scenario: (bytes) => runScenario(readInput(bytes)),\n"
+    },
+    {
+      "name": "check reads 65 levels",
+      "witness": "run_input_cases: a check nested 65 levels deep is bad-input",
+      "model_case": "(issue 210 kit)",
+      "file": "dodona-kernel2.js",
+      "find": "    return readInput(bytes, WIRE_DEPTH);\n",
+      "replace": "    return readInput(bytes);\n"
+    },
+    {
+      "name": "check: an answer carrying declared is accepted",
+      "witness": "run_check_cases: declares-inputs (exited) [eff778e510ca7759]",
+      "model_case": "(issue 225 kit)",
+      "file": "check.js",
+      "find": "  if (Object.hasOwn(body, 'declared')) return 'neither-or-both';\n",
+      "replace": ""
+    },
+    {
+      "name": "an over-cap executor report is read whole",
+      "witness": "run_check_cases: well-behaved (report-over-size-cap) [9db6d47c0ec71be5]",
+      "model_case": "(issue 211 kit)",
+      "file": "check.js",
+      "find": "    if (size + take > room) {\n",
+      "replace": "    if (false) {\n"
+    },
+    {
+      "name": "status: not_applicable left out of the baseline",
+      "witness": "run_kit: status/a_not_applicable_declaration_is_part_of_the_baseline",
+      "model_case": "(issue 249 kit)",
+      "file": "status.js",
+      "find": "  if (Object.hasOwn(criterion, 'not_applicable')) fields.not_applicable = criterion.not_applicable;\n",
+      "replace": ""
+    },
+    {
+      "name": "project status: a not_applicable that is not a list is accepted",
+      "witness": "run_status_cases: evidence not applicable that is not a list is a bad answer",
+      "model_case": "(issue 249 kit)",
+      "file": "project-status.js",
+      "find": "\n      && (!Object.hasOwn(criterion, 'not_applicable') || Array.isArray(criterion.not_applicable)));",
+      "replace": ");"
+    },
+    {
+      "name": "ledger-append counts depth only in the entry, not the whole request",
+      "witness": "run_ledger_cases: an append request nested 65 levels deep outside its body is a bad request",
+      "model_case": "(issue 210 kit, case added after merge)",
+      "file": "ledger-file.js",
+      "find": "  if (ledger.tooDeep(request)) return { refused: 'bad-request' };\n",
+      "replace": ""
     }
   ]
 }
