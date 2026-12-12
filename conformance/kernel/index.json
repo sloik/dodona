@@ -36,7 +36,9 @@
     "liveness/design": "About what happens over unbounded time. A scenario is finite and cannot show 'eventually'.",
     "tree/design_floor_two": "A search of the whole state space, not a behaviour.",
     "varying-samples/design": "The model searches a whole bounded sample history. The native scenarios sample finite traces.",
-    "touch-collisions/design": "The model searches all reachable states with two declarations and a complete definition index."
+    "touch-collisions/design": "The model searches all reachable states with two declarations and a complete definition index.",
+    "kernel/unreach_reuse_rerun_after_change": "A planted defect of the reachability case reach_reuse: it shows the check of claim C5 can fail. Like the reach case it breaks, it is about what the model can do; a kernel that never reused a record would be slower, not wrong.",
+    "intent/unreach_delivered_by_amendment_never_applies": "A planted defect of the reachability case reach_delivered_by_amendment: it shows the check of claim C28 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it."
   },
   "project_statuses": {
     "reference-policy/mutant_follow_working": "a lower sampling floor remains visibly different from the reference",

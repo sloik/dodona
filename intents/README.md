@@ -84,7 +84,7 @@ Its separate ledger records checks against the Linux and macOS receipts from
 the same protected run. The two native readers must count both from the same
 obligation preimages. The Windows observation remains open.
 
-The combined trace includes a fresh claim-coverage sample for intent 0002 criterion 1. Its source manifest identifies the staged copies of the claim inventory, named scenarios and model inputs. Both readers must count the result from the same preimage.
+The combined trace includes fresh claim samples for intent 0002 criteria 1 and 2. Criterion 2 checks that each modelled claim names a planted-defect case of its own property. Its source manifest identifies the staged copies of the claim inventory, named scenarios, model inputs and model case lists. Both readers must count each result from the same preimage. Criterion 2 also links the planted-defect model cases from the model ledger. The claim defects check fails today for C5 and C28, so neither project counts the claim samples until those claims have planted defects.
 
 The `intent-trace-evidence-<sha>` artifact reports the protected model evidence,
 the sampled self-status result for criterion 0001/2, and the sampled trace

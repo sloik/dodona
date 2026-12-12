@@ -49,7 +49,8 @@ Sources == {"declared", "attested"}
 Mutants == {"none", "worker_can_amend", "worker_keeps_level", "below_floor_counts", "missing_is_apart",
             "declared_counts_in_full",
             "hide_level", "edit_keeps_confirmation", "draft_delivers",
-            "unguarded_delivers", "delivered_ignores_unknown", "deferred_as_passed"}
+            "unguarded_delivers", "delivered_ignores_unknown", "deferred_as_passed",
+            "amendment_never_applies"}
 
 ASSUME /\ Mutant \in Mutants
        /\ MinSep \in Levels /\ MaxSep \in Levels
@@ -105,7 +106,10 @@ Amend(c, g, by, recorded, src) ==
        IN  /\ amendments' = amendments \cup
                   {[crit |-> c, to |-> g, by |-> by, recorded |-> recorded, source |-> src,
                     level |-> level, shown |-> shown, counted |-> counted]}
-           /\ effGate' = IF counted THEN [effGate EXCEPT ![c] = g] ELSE effGate
+           \* The "amendment_never_applies" mutant records a counted amendment and never
+           \* applies it; reach_delivered_by_amendment then finds no such delivery.
+           /\ effGate' = IF counted /\ Mutant # "amendment_never_applies"
+                         THEN [effGate EXCEPT ![c] = g] ELSE effGate
     /\ UNCHANGED <<chk, base, confirmed>>
 
 Recordable == {l \in Levels : Rank(l) <= Rank(MaxSep)} \cup {"missing"}
