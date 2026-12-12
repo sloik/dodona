@@ -15,7 +15,7 @@ const { identityOf } = require('./identity');
 const rules = require('./host-rules');
 const { validUnsupportedReason } = require('./status');
 const {
-  answerProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport,
+  answerProblem, shapeProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport,
 } = require('./check');
 const processes = require('./processes');
 const crypto = require('node:crypto');
@@ -354,7 +354,8 @@ async function exchange(check, body) {
   const wrong = answerProblem(answer.message, id);
   if (wrong !== null) brokeOff(session, wrong);
   const reply = answer.message.body;
-  if (('next' in reply) === ('final' in reply)) return { outcome: 'refused', reason: 'neither-or-both' };
+  const shape = shapeProblem(reply);
+  if (shape !== null) return { outcome: 'refused', reason: shape };
   if ('final' in reply) {
     const problem = rules.finalProblem(reply.final, check.rules);
     if (problem !== null) return { outcome: 'refused', reason: problem };

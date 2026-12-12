@@ -16,7 +16,7 @@ const {
   preflight, preflightBytes, diskName, planOf, countsOf, planRun, closeSessions, afterClosing, startCheck, exchange, checkAll, batchWait,
   executeBatch, recordVerdicts, runProject,
 } = require('./project-run');
-const { runKey } = require('./check');
+const { runKey, shapeProblem } = require('./check');
 const crypto = require('node:crypto');
 const { Stop, projectStatus } = require('./project-status');
 const ledgerFile = require('./ledger-file');
@@ -1766,5 +1766,14 @@ test('the run command checks, records and reports as status does, with counts', 
     assert.deepEqual(again.counts, { obligations: 2, reused: 2, checked: 0, ...COUNT_ZERO, not_checkable: 1 });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('answers: one of next and final, and never declared (issue 225)', () => {
+  assert.equal(shapeProblem({ next: {} }), null);
+  assert.equal(shapeProblem({ final: {} }), null);
+  assert.equal(shapeProblem({ next: {}, other: 1 }), null, 'another field is ignored');
+  for (const body of [{}, { next: {}, final: {} }, { next: {}, declared: [] }, { final: {}, declared: [] }, { declared: ['a.txt'] }]) {
+    assert.equal(shapeProblem(body), 'neither-or-both', JSON.stringify(body));
   }
 });

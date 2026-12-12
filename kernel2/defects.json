@@ -1446,8 +1446,8 @@
       "name": "check: an answer need not have exactly one of next and final",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "    if (('next' in body) === ('final' in body)) return refused('neither-or-both');\n",
-      "replace": "    if (!('next' in body) && !('final' in body)) return refused('neither-or-both');\n"
+      "find": "  if (Object.hasOwn(body, 'next') === Object.hasOwn(body, 'final')) return 'neither-or-both';\n",
+      "replace": "  if (!Object.hasOwn(body, 'next') && !Object.hasOwn(body, 'final')) return 'neither-or-both';\n"
     },
     {
       "name": "check: messages are read leniently",
@@ -3514,6 +3514,14 @@
       "file": "dodona-kernel2.js",
       "find": "    return readInput(bytes, WIRE_DEPTH);\n",
       "replace": "    return readInput(bytes);\n"
+    },
+    {
+      "name": "check: an answer carrying declared is accepted",
+      "witness": "run_check_cases: declares-inputs (exited) [eff778e510ca7759]",
+      "model_case": "(issue 225 kit)",
+      "file": "check.js",
+      "find": "  if (Object.hasOwn(body, 'declared')) return 'neither-or-both';\n",
+      "replace": ""
     }
   ]
 }

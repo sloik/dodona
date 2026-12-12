@@ -100,6 +100,16 @@ function answerProblem(message, id) {
   return null;
 }
 
+// The reason an answer's body has the wrong shape, or null: it must carry exactly one of
+// `next` and `final`, and never `declared`. A provider cannot declare inputs of its own,
+// since no host builds them into the key, so such an answer is refused rather than read
+// with the field dropped (issue 225). Both are `neither-or-both`.
+function shapeProblem(body) {
+  if (Object.hasOwn(body, 'declared')) return 'neither-or-both';
+  if (Object.hasOwn(body, 'next') === Object.hasOwn(body, 'final')) return 'neither-or-both';
+  return null;
+}
+
 // The key a run is submitted under: its check, its number and its description.
 function runKey(checkKey, number, description) {
   return identityOf({ check: checkKey, run: number, description: identityOf(description) });
@@ -314,7 +324,8 @@ async function converse(wire, request, reader) {
     const wrong = answerProblem(answer.message, String(sent));
     if (wrong !== null) return refused(wrong);
     const body = isObject(answer.message.body) ? answer.message.body : {};
-    if (('next' in body) === ('final' in body)) return refused('neither-or-both');
+    const shape = shapeProblem(body);
+    if (shape !== null) return refused(shape);
     if ('final' in body) {
       const problem = rules.finalProblem(body.final, check);
       return problem === null ? verdict(body.final.verdict) : refused(problem);
@@ -356,4 +367,4 @@ async function runCheck(request) {
   }
 }
 
-module.exports = { runCheck, runKey, reportEnding, openOutputReader, answerProblem, readReport, isRegularFile, executorWait, fileIdentity, namedFiles };
+module.exports = { runCheck, runKey, reportEnding, openOutputReader, answerProblem, shapeProblem, readReport, isRegularFile, executorWait, fileIdentity, namedFiles };
