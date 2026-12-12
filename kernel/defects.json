@@ -2195,8 +2195,8 @@
       "name": "ledger: a line nested deeper than 64 is read",
       "model_case": null,
       "file": "src/ledger.rs",
-      "find": "    if depth > crate::wire::MAX_DEPTH {\n        return None;\n",
-      "replace": "    if depth > usize::MAX - 1 {\n        return None;\n"
+      "find": "    let entry = json::parse_within(payload.as_bytes(), json::DEPTH).ok()?;\n",
+      "replace": "    let entry = json::parse_within(payload.as_bytes(), usize::MAX).ok()?;\n"
     },
     {
       "name": "ledger: an append nested deeper than 64 is written",
