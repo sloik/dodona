@@ -71,8 +71,16 @@ is both owner and worker and confirms its own intent has made a `self`
 confirmation, which does not count under the present policy. Whoever does
 the work still never approves a change to what the work is judged against
 ([decision 0020](0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md)).
-This record does not change how any act is graded, and it does not make
-the confirmations of 2026-12-12 worth more or less than the ledger says.
+This record does not change how any act is graded.
+
+**The confirmations of 2026-12-12 were made under the earlier reading,** in
+which the owner was the person and the worker was the agents. Read under
+this record, their owner and their worker are the same party, and a ledger
+that graded them as someone else's word would overstate who stood behind
+them. Whether they are merged is settled on
+[issue #178](https://github.com/sloik/dodona/issues/178) before this record
+is. Once this record is in force, no confirmation is recorded until a
+record says how a project owned by agents confirms its intents.
 
 **Not decided here.** How a project owned by agents confirms its intents
 so that the confirmation counts, and which session may move a decision
