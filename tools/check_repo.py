@@ -3571,34 +3571,19 @@ def node_fixture_problems(workflow: dict) -> list[str]:
 
 
 def gap_intent_model_evidence_is_bound() -> None:
-    """The intent model criterion names each required design and planted case."""
+    """The intent model criterion names every case of the intent, assurance, touch, sample and tree models."""
     import intents
 
     path = ROOT / "intents/0006-intent-to-delivery-is-traceable.md"
     _, criteria, _ = intents.read(path)
     choices = {criterion["id"]: criterion.get("checks", []) for criterion in criteria}
-    required = [
-        "assurance/design",
-        "assurance/mutant_always_nothing",
-        "assurance/mutant_average",
-        "assurance/mutant_fold_skips_middle",
-        "assurance/mutant_observed_above_sampled",
-        "intent/design_three_criteria",
-        "intent/design_two_criteria",
-        "intent/mutant_deferred_as_passed",
-        "intent/mutant_delivered_ignores_unknown",
-        "intent/mutant_edit_keeps_confirmation",
-        "intent/mutant_worker_can_amend",
-        "touch-collisions/design",
-        "touch-collisions/mutant_count_aliases_twice",
-        "touch-collisions/mutant_raw_paths",
-        "touch-collisions/mutant_start_before_report",
-        "varying-samples/design",
-        "varying-samples/mutant_count_replay",
-        "varying-samples/mutant_count_unavailable",
-        "varying-samples/mutant_first_agreement",
-        "varying-samples/mutant_ignore_threshold",
-    ]
+    # Every case of the models that hold intent status, gates, assurance and
+    # amendments, in the order their case files list them: a case added to one
+    # of these models must be bound here too.
+    required = []
+    for model in ("intent", "assurance", "touch-collisions", "varying-samples", "tree"):
+        cases = json.loads((ROOT / "spec" / model / "expected.json").read_text(encoding="utf-8"))["cases"]
+        required.extend(f"{model}/{pathlib.Path(case['config']).stem}" for case in cases)
     if choices.get("1") != required:
         problems.append("intent 0006 criterion 1 must name the complete design and planted model inventory")
 
