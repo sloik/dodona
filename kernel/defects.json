@@ -3147,6 +3147,86 @@
       "file": "src/status.rs",
       "find": "        } else if !self.complete || self.open {\n            \"open\"\n        } else if self.overdue {\n            \"overdue\"\n",
       "replace": "        } else if self.overdue {\n            \"overdue\"\n        } else if !self.complete || self.open {\n            \"open\"\n"
+    },
+    {
+      "name": "a command exits 0 when its answer could not be written",
+      "model_case": null,
+      "witness": "input-judge: check: an answer that cannot be written does not exit 0",
+      "file": "src/main.rs",
+      "find": "                Err(_) => ExitCode::FAILURE,\n",
+      "replace": "                Err(_) if matches!(command.as_str(), \"check\" | \"status\") => ExitCode::SUCCESS,\n                Err(_) => ExitCode::FAILURE,\n"
+    },
+    {
+      "name": "ledger: an append in a folder that cannot be written answers locked",
+      "model_case": null,
+      "witness": "ledger-judge: an append in a folder that cannot be written is not-writable",
+      "file": "src/ledger.rs",
+      "find": "return Ok(refused(if seen_held { \"locked\" } else { \"not-writable\" }));",
+      "replace": "return Ok(refused(\"locked\"));"
+    },
+    {
+      "name": "canonical reads 65 levels",
+      "model_case": null,
+      "witness": "input-judge: a canonical text nested 65 levels deep is too-deep",
+      "file": "src/canonical.rs",
+      "find": "    match json::parse(input) {\n",
+      "replace": "    match json::parse_within(input, json::DEPTH + 1) {\n"
+    },
+    {
+      "name": "key reads 65 levels",
+      "model_case": null,
+      "witness": "core-key-judge: a preimage nested 65 levels deep",
+      "file": "src/main.rs",
+      "find": "    let limit = match command {\n",
+      "replace": "    let limit = match command {\n        \"key\" => json::DEPTH + 1,\n"
+    },
+    {
+      "name": "scenario reads 129 levels",
+      "model_case": null,
+      "witness": "input-judge: a scenario nested 129 levels deep is refused",
+      "file": "src/main.rs",
+      "find": "    let limit = match command {\n",
+      "replace": "    let limit = match command {\n        \"scenario\" => json::SCENARIO_DEPTH + 1,\n"
+    },
+    {
+      "name": "check reads 65 levels",
+      "model_case": null,
+      "witness": "input-judge: a check nested 65 levels deep is bad-input",
+      "file": "src/main.rs",
+      "find": "    let limit = match command {\n",
+      "replace": "    let limit = match command {\n        \"check\" => json::DEPTH + 1,\n"
+    },
+    {
+      "name": "host: an executor's report over the cap is read whole",
+      "model_case": null,
+      "witness": "host-check-judge: well-behaved (report-over-size-cap) [9db6d47c0ec71be5]",
+      "file": "src/host.rs",
+      "find": "pub const REPORT_CAP: usize = 16 << 20;\n",
+      "replace": "pub const REPORT_CAP: usize = usize::MAX >> 1;\n"
+    },
+    {
+      "name": "host: an answer carrying declared is accepted",
+      "model_case": null,
+      "witness": "host-check-judge: declares-inputs (exited) [eff778e510ca7759]",
+      "file": "src/host.rs",
+      "find": "    if body.opt(\"declared\").is_some() {\n        return None;\n    }\n",
+      "replace": ""
+    },
+    {
+      "name": "status: not_applicable left out of the baseline",
+      "model_case": null,
+      "witness": "status/a_not_applicable_declaration_is_part_of_the_baseline",
+      "file": "src/status.rs",
+      "find": "        fields.push((\"not_applicable\", declared.clone()));\n",
+      "replace": ""
+    },
+    {
+      "name": "status step 7: a not_applicable that is not a list is accepted",
+      "model_case": null,
+      "witness": "status-judge: evidence not applicable that is not a list is a bad answer",
+      "file": "src/project_status.rs",
+      "find": "        && matches!(c.opt(\"not_applicable\"), None | Some(Value::Array(_)))\n",
+      "replace": ""
     }
   ]
 }

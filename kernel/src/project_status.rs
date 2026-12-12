@@ -130,6 +130,17 @@ fn sort_set(mut items: Vec<String>) -> Vec<String> {
     items.dedup();
     items
 }
+/// JSON values as a set: each distinct value, told apart by its canonical text, once,
+/// sorted by that text as the canonical encoding sorts keys.
+fn canonical_set(values: &[Value]) -> Value {
+    let mut members: Vec<(String, Value)> = values
+        .iter()
+        .map(|v| (json::encode(v), v.clone()))
+        .collect();
+    members.sort_by(|a, b| order(&a.0, &b.0));
+    members.dedup_by(|a, b| a.0 == b.0);
+    Value::Array(members.into_iter().map(|(_, v)| v).collect())
+}
 /// Whether a list is already sorted as the canonical encoding sorts keys, each member once.
 fn sorted_once(items: &[String]) -> bool {
     items
@@ -1518,6 +1529,7 @@ fn criterion_shaped(c: &Value) -> bool {
         && c.text("gate").is_some()
         && list(c.opt("links")).is_some_and(|links| varying_links(links).is_some())
         && scoped_links_shaped(c)
+        && matches!(c.opt("not_applicable"), None | Some(Value::Array(_)))
 }
 /// Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
 /// authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns.
@@ -1890,6 +1902,11 @@ fn intents(
                     let varying = varying_links(&kept).expect("validated intent links");
                     if !varying.is_empty() {
                         fields.push(("varying", sorted_object(varying)));
+                    }
+                    // Issue 249: carried into the baseline the owner confirms, each distinct
+                    // member once, sorted by its canonical text. Its doubt stays: no rule honours it.
+                    if let Some(Value::Array(declared)) = c.opt("not_applicable") {
+                        fields.push(("not_applicable", canonical_set(declared)));
                     }
                     if let Some(Value::Object(members)) = scopes {
                         fields.push(("configuration", json::string(project_name.unwrap_or(""))));
@@ -3104,10 +3121,9 @@ mod run_input {
         if !is_object(body) {
             return Err("unexpected");
         }
-        let (next, fin) = (body.and_then(|b| b.opt("next")), body.and_then(|b| b.opt("final")));
-        let run = match (next, fin) {
-            (Some(run), None) => run,
-            (None, Some(f)) => {
+        let run = match body.and_then(host::shape) {
+            Some(host::Shape::Next(run)) => run,
+            Some(host::Shape::Final(f)) => {
                 return Ok(match host::final_verdict(&check.given, check.runs, f, root) {
                     Ok(verdict) => Answer::Verdict {
                         reason: f.text("reason").filter(|reason| {
@@ -3119,7 +3135,7 @@ mod run_input {
                     Err(reason) => Answer::Refused(reason),
                 })
             }
-            _ => return Ok(Answer::Refused("neither-or-both")),
+            None => return Ok(Answer::Refused("neither-or-both")),
         };
         if let Some(fault) = host::run_fault(&check.given, check.runs, run) {
             return Ok(Answer::Refused(fault));
@@ -3162,6 +3178,9 @@ mod run_input {
         TimedOut,
         /// The object it printed as its first line.
         Answered(Value),
+        /// Its first line feed did not come within `host::REPORT_CAP` bytes:
+        /// it answered and broke the format (issue 211).
+        TooLong,
     }
 
     /// The site's executor, given one batch, `{"runs": [...]}`, and how long it
@@ -3192,7 +3211,7 @@ mod run_input {
     pub(super) fn fates(batch: &Batch, keys: &[String]) -> Vec<Fate> {
         let all = |v: &'static str| -> Vec<Fate> { keys.iter().map(|_| Fate::Verdict(v)).collect() };
         let answer = match batch {
-            Batch::TimedOut => return all("error"),
+            Batch::TimedOut | Batch::TooLong => return all("error"),
             Batch::Failed => return all("unavailable"),
             Batch::Answered(a) => a,
         };
@@ -3434,33 +3453,6 @@ mod run_input {
         }
     }
 
-    /// The first line of what a reader gives, without its line feed, read to
-    /// the end: what follows the first line is read and dropped, never parsed
-    /// or kept, so an executor that writes more is not stopped from exiting.
-    /// The first line is kept whole, however long. None when there is no line
-    /// feed at all or reading fails.
-    pub(super) fn first_line_of(mut out: impl IoRead) -> Option<Vec<u8>> {
-        let mut line = Vec::new();
-        let mut found = false;
-        let mut buf = [0u8; 8192];
-        loop {
-            match out.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) if !found => match buf[..n].iter().position(|b| *b == b'\n') {
-                    Some(p) => {
-                        line.extend_from_slice(&buf[..p]);
-                        found = true;
-                    }
-                    None => line.extend_from_slice(&buf[..n]),
-                },
-                Ok(_) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => return None,
-            }
-        }
-        found.then_some(line)
-    }
-
     /// What an executor that exited and closed its output answered: one JSON
     /// object, read strictly, as its first line, ended by a line feed alone,
     /// with no byte-order mark. Anything else, or a status other than 0, is
@@ -3554,7 +3546,7 @@ mod run_input {
         }
         let (otx, orx) = mpsc::channel();
         workers.push(std::thread::spawn(move || {
-            let _ = otx.send(first_line_of(stdout));
+            let _ = otx.send(host::first_line(stdout));
         }));
         let mut written: Option<bool> = None;
         let mut status: Option<bool> = None;
@@ -3573,7 +3565,13 @@ mod run_input {
             }
             if line.is_none() {
                 match orx.try_recv() {
-                    Ok(l) => line = Some(l),
+                    // Read no further: the executor is ended below.
+                    Ok(host::FirstLine::TooLong) => break Batch::TooLong,
+                    Ok(host::FirstLine::Line(mut l)) => {
+                        l.pop(); // its line feed
+                        line = Some(Some(l));
+                    }
+                    Ok(host::FirstLine::Unended) => line = Some(None),
                     Err(mpsc::TryRecvError::Disconnected) => line = Some(None),
                     Err(mpsc::TryRecvError::Empty) => {}
                 }
@@ -4670,20 +4668,43 @@ mod run_input {
                 Batch::Failed => "failed".into(),
                 Batch::TimedOut => "timed-out".into(),
                 Batch::Answered(v) => json::encode(v),
+                Batch::TooLong => "too-long".into(),
             }
         }
 
         #[test]
         fn the_first_line_is_kept_and_the_rest_is_drained_unread() {
+            use host::FirstLine::{Line, TooLong, Unended};
+            let first_line_of = |out: &mut dyn IoRead| host::first_line(out);
             let text = b"{\"ended\":true,\"reports\":[]}\nnot json {{{ \xff\nmore";
-            assert_eq!(first_line_of(&text[..]).as_deref(), Some(&b"{\"ended\":true,\"reports\":[]}"[..]));
-            let trickled = first_line_of(Trickle(std::io::Cursor::new(text.to_vec())));
-            assert_eq!(trickled.as_deref(), Some(&b"{\"ended\":true,\"reports\":[]}"[..]));
+            let want = Line(b"{\"ended\":true,\"reports\":[]}\n".to_vec());
+            assert_eq!(first_line_of(&mut &text[..]), want);
+            let trickled = first_line_of(&mut Trickle(std::io::Cursor::new(text.to_vec())));
+            assert_eq!(trickled, want);
             // No line feed at all: no answer.
-            assert_eq!(first_line_of(&b"{\"ended\":true}"[..]), None);
-            // A first line of any length is kept whole.
+            assert_eq!(first_line_of(&mut &b"{\"ended\":true}"[..]), Unended);
+            // A first line up to the cap, its line feed included, is kept whole
+            // (issue 211; it was "of any length" before the cap).
             let long = format!("{{\"ended\":true,\"pad\":\"{}\"}}\n", "x".repeat(200_000));
-            assert_eq!(first_line_of(long.as_bytes()).map(|l| l.len()), Some(long.len() - 1));
+            let whole = Line(long.clone().into_bytes());
+            assert_eq!(first_line_of(&mut long.as_bytes()), whole);
+            let mut at_cap = vec![b'x'; host::REPORT_CAP - 1];
+            at_cap.push(b'\n');
+            at_cap.extend_from_slice(b"after");
+            let Line(kept) = first_line_of(&mut &at_cap[..]) else {
+                panic!("not read")
+            };
+            assert_eq!(kept.len(), host::REPORT_CAP);
+            // One byte more before the line feed is too long, wherever the reads fall.
+            let mut over = vec![b'x'; host::REPORT_CAP];
+            over.push(b'\n');
+            assert_eq!(first_line_of(&mut &over[..]), TooLong);
+            let mut cut = vec![b'x'; host::REPORT_CAP];
+            cut.truncate(host::REPORT_CAP - 3);
+            let tail = b"xxx\n".to_vec();
+            assert_eq!(first_line_of(&mut (&cut[..]).chain(&tail[..])), TooLong);
+            // And nothing past the cap is read: an output that never ends is not waited out.
+            assert_eq!(first_line_of(&mut std::io::repeat(b'x')), TooLong);
         }
 
         #[test]
@@ -5034,6 +5055,11 @@ mod run_input {
             assert_eq!(refused("{}"), Ok(Answer::Refused("neither-or-both")));
             let both = format!(r#"{{"next":{},"final":{{"verdict":"passed"}}}}"#, good_run());
             assert_eq!(refused(&both), Ok(Answer::Refused("neither-or-both")));
+            // Further inputs declared by the provider are not built (issue 225).
+            let declares = format!(r#"{{"next":{},"declared":["a.txt"]}}"#, good_run());
+            assert_eq!(refused(&declares), Ok(Answer::Refused("neither-or-both")));
+            let declares = r#"{"final":{"verdict":"error"},"declared":[]}"#;
+            assert_eq!(refused(declares), Ok(Answer::Refused("neither-or-both")));
             let fin = r#"{"final":{"verdict":"passed","strength":{"class":"model","rank":"bounded"}}}"#;
             assert_eq!(refused(fin), Ok(Answer::Refused("verdict-without-run")));
             let other_platform = good_run().replace(r#""libc":"musl","#, "");
@@ -5238,6 +5264,8 @@ mod run_input {
             };
             let answer = |s: &str| Batch::Answered(v(s));
             assert_eq!(named(Batch::TimedOut), ["error", "error"]);
+            // An answer past the cap: the executor broke the format (issue 211).
+            assert_eq!(named(Batch::TooLong), ["error", "error"]);
             assert_eq!(named(Batch::Failed), ["unavailable", "unavailable"]);
             assert_eq!(named(answer(r#"{"ended":false,"reports":[]}"#)), ["unavailable", "unavailable"]);
             assert_eq!(named(answer(r#"{"ended":true}"#)), ["unavailable", "unavailable"]);
