@@ -71,6 +71,69 @@ TOOL_FILE = re.compile(r"\$\{tool:([A-Za-z0-9._-]+)\}/([A-Za-z0-9._/-]+)")
 TOOL_NAME = re.compile(r"\$\{tool:([^}]*)\}")  # every mention of a tool in an argument, with or without a file after it
 MAX_LINE = 1 << 20
 MAX_RUNS = 8  # a check may ask for this many runs and no more
+# The most of an executor's output a host reads, counted up to and including the line feed that ends its report
+# (conformance/README.md; issue 211). An executor that writes more before that line feed has given no report.
+REPORT_CAP = 16 << 20
+
+
+class Oversized(Exception):
+    """An executor wrote more than REPORT_CAP bytes before its report's line feed: it was not read further."""
+
+
+def exchange_capped(proc, payload: bytes, timeout: float) -> bytes:
+    """Give an executor its input and read its output as `communicate` would, but keep only the first line, ended
+    by its line feed (or all of it, when there is no line feed), and stop reading once that passes REPORT_CAP:
+    raises Oversized then, and subprocess.TimeoutExpired when the executor does not exit and close its output in
+    time. What follows the first line feed is read and dropped, so that an executor is never blocked on a full pipe."""
+    import time
+    deadline = time.monotonic() + timeout
+    kept = bytearray()
+    state = {"over": False, "line": False}
+
+    def feed():
+        try:
+            proc.stdin.write(payload)
+            proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+
+    def drain_errors():
+        try:
+            while proc.stderr.read(1 << 16):
+                pass
+        except (OSError, ValueError):
+            pass
+
+    def drain():
+        try:
+            while True:
+                chunk = proc.stdout.read1(1 << 16)
+                if not chunk:
+                    return
+                if state["line"]:
+                    continue
+                at = chunk.find(b"\n")
+                kept.extend(chunk if at < 0 else chunk[:at + 1])
+                state["line"] = at >= 0
+                if len(kept) > REPORT_CAP:
+                    state["over"] = True
+                    return
+        except (OSError, ValueError):
+            return
+
+    threads = [threading.Thread(target=work, daemon=True) for work in (feed, drain_errors, drain)]
+    for thread in threads:
+        thread.start()
+    threads[2].join(max(0.0, deadline - time.monotonic()))
+    if state["over"]:
+        raise Oversized()
+    if threads[2].is_alive():
+        raise subprocess.TimeoutExpired(proc.args, timeout)
+    try:
+        proc.wait(max(0.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        raise subprocess.TimeoutExpired(proc.args, timeout) from None
+    return bytes(kept)
 
 
 class Refused(Exception):
@@ -1159,7 +1222,7 @@ def check(args) -> int:
         except OSError:
             return {"end": "executor-failed"}
         try:
-            out, _ = tree.proc.communicate(json.dumps(given).encode("utf-8"), timeout=wait)
+            out = exchange_capped(tree.proc, json.dumps(given).encode("utf-8"), wait)
             # The report is read as a message is: its first line, ended by a line feed alone.
             line = out.split(b"\n", 1)[0]
             if b"\n" not in out or line.endswith(b"\r") or line.startswith(b"\xef\xbb\xbf"):
@@ -1167,8 +1230,8 @@ def check(args) -> int:
             report = strict_load(line)
         except subprocess.TimeoutExpired:
             return {"end": "timed-out"}
-        except (OSError, Refused):
-            return {"end": "executor-failed"}
+        except (OSError, Refused, Oversized):
+            return {"end": "executor-failed"}  # more than REPORT_CAP before the line feed is no report: an error
         finally:
             tree.end()
         return report if tree.proc.returncode == 0 and isinstance(report, dict) else {"end": "executor-failed"}

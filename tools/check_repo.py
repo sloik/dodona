@@ -2139,20 +2139,22 @@ def gap_batch_wait_respects_site_and_run_limits() -> None:
     import project_run
     tree = mock.Mock()
     tree.proc.returncode = 0
-    tree.proc.communicate.return_value = (b'{"ended":true,"reports":[]}\n', b"")
+    # The executor is read through the host's capped exchange (issue 211), which is given the wait.
+    exchange = mock.Mock(return_value=b'{"ended":true,"reports":[]}\n')
     for limits, floor, wanted in (({"wall_ms": 1_800_000}, 3_660_000, 3660),
                                   ({"wall_ms": 1_800_000}, 1, 1860),
                                   ({}, 3_660_000, 86_400)):
         run = {"limits": limits}
         batch = [{"number": 1, "run_key": "one", "run": run}]
-        with mock.patch.object(project_run.host.Session, "_start", return_value=tree):
+        with mock.patch.object(project_run.host.Session, "_start", return_value=tree), \
+                mock.patch.object(project_run.host, "exchange_capped", exchange):
             try:
                 project_run.run_batch(ROOT, ["executor"], batch, floor_ms=floor)
             except TypeError as err:
                 problems.append(f"project run cannot take a site batch wait floor: {err}")
                 return
-        (sent,), kwargs = tree.proc.communicate.call_args
-        if kwargs.get("timeout") != wanted or json.loads(sent)["runs"][0]["run"] != run:
+        (proc, sent, timeout), _ = exchange.call_args
+        if proc is not tree.proc or timeout != wanted or json.loads(sent)["runs"][0]["run"] != run:
             problems.append("a batch wait floor changed a run or failed to preserve the required wait")
 
 
@@ -7794,7 +7796,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 142)
+        self.assertEqual(len(cases), 144)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.

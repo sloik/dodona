@@ -1065,6 +1065,23 @@
     },
     {
       "mode": "well-behaved",
+      "run": "report-at-size-cap",
+      "outcome": "refused",
+      "reason": "too-long",
+      "runs": 1,
+      "why": "A control for the cap on an executor's output: a report of exactly 16 MiB, its line feed included, is read whole, and then, as any report, its run.result frame is over the provider's line limit and is never sent."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "report-over-size-cap",
+      "outcome": "verdict",
+      "verdict": "error",
+      "asked_to_interpret": false,
+      "runs": 1,
+      "why": "A host reads at most 16 MiB of an executor's output (issue 211): a report one byte longer is not read further, and the check ends in error without the provider being asked, never passed and never held in memory whole."
+    },
+    {
+      "mode": "well-behaved",
       "run": "report-after-blank-line",
       "outcome": "verdict",
       "verdict": "error",
