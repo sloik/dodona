@@ -4,6 +4,7 @@
 """
 
 import json
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -12,10 +13,15 @@ from unittest import mock
 
 import model_request
 
+# The environment value the workflows set to name the reference commit.
+NAMED = "DODONA_REFERENCE_COMMIT"
+
 
 class ModelRequest(unittest.TestCase):
-    def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.root, stderr=subprocess.PIPE).decode().strip()
+    def git(self, *args, input_text=None):
+        return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                                       cwd=self.root, stderr=subprocess.PIPE,
+                                       input=None if input_text is None else input_text.encode()).decode().strip()
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -31,6 +37,13 @@ class ModelRequest(unittest.TestCase):
         origin = mock.patch.object(model_request, "ROOT", self.root)
         origin.start()
         self.addCleanup(origin.stop)
+        named = mock.patch.dict(os.environ)  # no reference commit from the environment running the tests
+        named.start()
+        self.addCleanup(named.stop)
+        os.environ.pop(NAMED, None)
+
+    def test_the_named_reference_value_is_the_one_the_workflows_set(self):
+        self.assertEqual(model_request.REFERENCE_COMMIT, NAMED)
 
     def test_artifact_is_verified_against_the_commit_and_not_the_working_copy(self):
         original = model_request.policy_at(self.commit)
@@ -63,7 +76,6 @@ class ModelRequest(unittest.TestCase):
         self.assertIn(self.commit, status["policy_source"])
         self.assertIn(policy["identity"], status["policy_source"])
         self.assertEqual(status["policy"]["authored_identity"], policy["identity"])
-        self.assertEqual(status["reference_policy_identity"], model_request.canonical.identity(status["policy"]))
         self.assertEqual(run["batch_wait_floor_ms"], 3_660_000)
         providers = status["site"]["providers"]
         self.assertEqual(set(providers), {"dodona.tla", "dodona.tla.file-index", "dodona.intent.markdown", "dodona.node-test"})
@@ -72,6 +84,60 @@ class ModelRequest(unittest.TestCase):
         self.assertEqual(index["command"][1:], ["providers/tlc/definition_index.py"])
         self.assertEqual(index["code"],
                          ["providers/tlc/definition_index.py", "providers/tlc/provider.py", "providers/tlc/judge.py"])
+
+    def commit_policy(self, text):
+        self.policy_file.write_text(text, encoding="utf-8")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                 "-c", "commit.gpgSign=false", "commit", "--quiet", "-am", "judged policy")
+        return self.git("rev-parse", "HEAD")
+
+    def status_request(self, commit):
+        with mock.patch.object(model_request, "runner_identity", return_value="sha256:" + "1" * 64):
+            return model_request.request(model_request.policy_at(commit), run=False)
+
+    def test_reference_identity_is_the_judged_one_when_the_reference_line_has_the_same_policy(self):
+        # The judged commit is the reference commit, named by the workflow or as origin/main: two reads of one commit,
+        # so `same` is the true answer.
+        self.git("update-ref", "refs/remotes/origin/main", self.commit)
+        status = self.status_request(self.commit)
+        self.assertEqual(status["reference_policy_identity"], model_request.canonical.identity(status["policy"]))
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        with mock.patch.dict(os.environ, {NAMED: self.commit}):
+            status = self.status_request(self.commit)
+        self.assertEqual(status["reference_policy_identity"], model_request.canonical.identity(status["policy"]))
+
+    def test_reference_identity_differs_when_the_reference_line_has_another_policy(self):
+        # The control (issue 251): the judged commit lowers the bar the reference line holds. The request's two
+        # identities must differ, so a kernel reads `differs`; the reference is the policy on the reference line.
+        self.git("update-ref", "refs/remotes/origin/main", self.commit)
+        reference = model_request.policy_at(self.commit)["policy"]
+        judged = self.commit_policy('policy = "0.2"\n[required]\nintents = []\n')
+        status = self.status_request(judged)
+        self.assertNotEqual(status["reference_policy_identity"], model_request.canonical.identity(status["policy"]))
+        self.assertEqual(status["reference_policy_identity"], model_request.canonical.identity(reference))
+        # The same with the reference commit named by the workflow, and the named commit wins over origin/main.
+        self.git("update-ref", "refs/remotes/origin/main", judged)
+        with mock.patch.dict(os.environ, {NAMED: self.commit}):
+            status = self.status_request(judged)
+        self.assertNotEqual(status["reference_policy_identity"], model_request.canonical.identity(status["policy"]))
+        self.assertEqual(status["reference_policy_identity"], model_request.canonical.identity(reference))
+
+    def test_reference_identity_is_null_when_the_reference_line_cannot_be_read(self):
+        # Never the judged policy's identity: a reference that cannot be resolved, a reference commit with no
+        # policy.toml, and one whose policy cannot be read each give null, which a kernel reports as `unavailable`.
+        judged = self.commit_policy('policy = "0.2"\n[required]\nintents = []\n')
+        self.assertIsNone(self.status_request(judged)["reference_policy_identity"])
+        with mock.patch.dict(os.environ, {NAMED: "0" * 40}):
+            self.assertIsNone(self.status_request(judged)["reference_policy_identity"])
+        empty = self.git("commit-tree", self.git("mktree"), "-m", "no policy")
+        self.git("update-ref", "refs/remotes/origin/main", empty)
+        self.assertIsNone(self.status_request(judged)["reference_policy_identity"])
+        for text in ("policy = [\n", 'policy = "0.2"\nseparation = 3\n', 'policy = "0.1"\n'):
+            with self.subTest(policy=text):
+                blob = self.git("hash-object", "-w", "--stdin", input_text=text)
+                broken = self.git("commit-tree", self.git("mktree", input_text=f"100644 blob {blob}\tpolicy.toml\n"), "-m", "broken")
+                self.git("update-ref", "refs/remotes/origin/main", broken)
+                self.assertIsNone(self.status_request(judged)["reference_policy_identity"])
 
     def test_self_status_reads_model_evidence_but_writes_only_through_the_local_executor(self):
         pin_path = self.root / model_request.LOCAL_EXECUTOR

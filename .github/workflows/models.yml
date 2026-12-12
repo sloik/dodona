@@ -87,6 +87,9 @@ jobs:
         with:
           name: plan
       - name: Have the native kernel run and record the model checks
+        # The pushed commit is on the reference line, so it is its own reference policy (issue 251).
+        env:
+          DODONA_REFERENCE_COMMIT: ${{ github.sha }}
         run: |
           mkdir -p out/seed
           sha256sum -c seed-kernel.sha256
@@ -151,6 +154,9 @@ jobs:
         run: python3 tools/check_states.py --model intent --dump keep/dumps/intent/dump.states.dump --settings spec/intent/dump-settings.json -- node kernel2/dodona-kernel2.js
       - name: Independently read the native model ledger
         if: always()
+        # The pushed commit is on the reference line, so it is its own reference policy (issue 251).
+        env:
+          DODONA_REFERENCE_COMMIT: ${{ github.sha }}
         run: |
           python3 .github/site/model_request.py status "$GITHUB_SHA" policy.json > out/status-request.json
           node kernel2/dodona-kernel2.js status < out/status-request.json > out/native-status.json
@@ -169,6 +175,9 @@ jobs:
           .venv-examples/bin/python tools/check_transcript.py out/model-transcript.json out/runs/transcript-collect.json
           .venv-examples/bin/python tools/check_examples.py --evidence-ledger out/dodona.ledger
       - name: Record and require Dodona's own derived status
+        # The pushed commit is on the reference line, so it is its own reference policy (issue 251).
+        env:
+          DODONA_REFERENCE_COMMIT: ${{ github.sha }}
         run: |
           kernel/target/release/dodona-kernel status < out/status-request.json > out/rust-model-status.json
           .venv-examples/bin/python .github/site/self_status.py stage "$GITHUB_SHA" out/rust-model-status.json out/native-status.json

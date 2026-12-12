@@ -2288,6 +2288,56 @@ def gap_site_model_requests_use_protected_policy() -> None:
         problems.append("site model request conformance failed: " + result.stderr.strip())
 
 
+def gap_site_reference_policy_is_read_from_the_reference_line() -> None:
+    """The site's status request gave `canonical.identity(policy["policy"])`, the identity of the very policy it hands
+    over, as `reference_policy_identity`, so the kernel's comparison read `same` by construction (issue 251). The
+    reference identity must come from the policy on the reference line, read separately, or be null."""
+    site = str(ROOT / ".github" / "site")
+    sys.path.insert(0, site)
+    try:
+        import model_request
+    finally:
+        sys.path.remove(site)
+    tests = (ROOT / ".github" / "site" / "test_model_request.py").read_text(encoding="utf-8")
+    for name in ("test_reference_identity_is_the_judged_one_when_the_reference_line_has_the_same_policy",
+                 "test_reference_identity_differs_when_the_reference_line_has_another_policy",
+                 "test_reference_identity_is_null_when_the_reference_line_cannot_be_read"):
+        if f"def {name}(" not in tests:
+            problems.append(f".github/site/test_model_request.py: no test {name}")
+    with tempfile.TemporaryDirectory(prefix="dodona-reference-policy-") as scratch:
+        root = pathlib.Path(scratch)
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgSign=false",
+                                   *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "--quiet")
+        (root / "policy.toml").write_text('policy = "0.2"\n[required]\nintents = ["0001"]\n', encoding="utf-8")
+        git("add", "policy.toml")
+        git("commit", "--quiet", "-m", "reference")
+        git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"))
+        reference = model_request.policy_input.from_bytes((root / "policy.toml").read_bytes(), check_schema=False)
+        (root / "policy.toml").write_text('policy = "0.2"\n[required]\nintents = []\n', encoding="utf-8")
+        git("commit", "--quiet", "-am", "judged")
+        named = getattr(model_request, "REFERENCE_COMMIT", "DODONA_REFERENCE_COMMIT")
+        with mock.patch.object(model_request, "ROOT", root), mock.patch.dict(os.environ), \
+                mock.patch.object(model_request, "runner_identity", return_value="sha256:" + "1" * 64):
+            os.environ.pop(named, None)
+            judged = model_request.policy_at(git("rev-parse", "HEAD"))
+            asked = [model_request.request(judged, run=False)]
+            reference_commit = git("rev-parse", "refs/remotes/origin/main")
+            git("update-ref", "-d", "refs/remotes/origin/main")
+            unread = model_request.request(judged, run=False)
+            os.environ[named] = reference_commit  # the reference commit named by the workflow instead
+            asked.append(model_request.request(judged, run=False))
+    for way, request in zip(("origin/main", "the named reference commit"), asked, strict=True):
+        if request["reference_policy_identity"] == model_request.canonical.identity(request["policy"]):
+            problems.append(f".github/site/model_request.py: with {way}, the reference policy identity is the judged policy's own")
+        elif request["reference_policy_identity"] != model_request.canonical.identity(reference):
+            problems.append(f".github/site/model_request.py: with {way}, the reference policy identity is not the reference commit's")
+    if unread["reference_policy_identity"] is not None:
+        problems.append(".github/site/model_request.py: a reference line that cannot be read does not give a null identity")
+
+
 def gap_native_model_results_need_raw_evidence() -> None:
     """A native result is accepted only with the exact case inventory and judged outputs."""
     tests = ROOT / ".github" / "site" / "test_model_results.py"
@@ -5472,7 +5522,7 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
 
 def gap_harness_refuses_a_short_key_and_an_unstarted_checker() -> None:
     """The reference harness signed with an empty key (`bytes.fromhex("")` is `b""`), as did `attest.py sign`, and
-    a checker that could not start was read as a refusal of the known-wrong case unless the caller asked for strict."""
+    a checker that could not start was read as a refusal of the known-wrong case (issue 215)."""
     import argparse
     import subprocess
     import tempfile
@@ -5483,14 +5533,14 @@ def gap_harness_refuses_a_short_key_and_an_unstarted_checker() -> None:
                            "empty.key": "", "short.key": "ab" * 31, "full.key": "ab" * 32}.items():
             (room / name).write_text(text, encoding="ascii")
 
-        def made(key: str, checker: list[str], strict: bool = False):
+        def made(key: str, checker: list[str]):
             args = argparse.Namespace(key_file=str(room / key), key_name="k", ticket="t", kind="review", target="x",
                                       intent="0001", criterion=None, worker_id="w", worker_session="s", brief_from="owner",
                                       work=str(room / "work"), criteria=str(room / "criteria"), brief=str(room / "brief"),
                                       known_wrong=str(room / "wrong"), known_right=str(room / "right"), known_from="owner",
                                       checker_make=None, worker_make=None)
             try:
-                return harness.run(args, checker, strict=strict)
+                return harness.run(args, checker)
             except (ValueError, harness.CheckerUnfinished) as err:
                 return err
         for key, signs in (("empty.key", False), ("short.key", False), ("full.key", True)):
@@ -5500,8 +5550,47 @@ def gap_harness_refuses_a_short_key_and_an_unstarted_checker() -> None:
                                    "--key-name", "k", "--covers", "kind"], input=b'{"kind": "review"}', capture_output=True)
             if (said.returncode == 0) is not signs:
                 problems.append(f"tools/attest.py sign: exited {said.returncode} with {key}")
-        if not isinstance(made("full.key", [str(room / "no-such-checker")], strict=True), harness.CheckerUnfinished):
-            problems.append("tools/harness.py: a checker that could not start was read as a verdict in strict mode")
+        if not isinstance(made("full.key", [str(room / "no-such-checker")]), harness.CheckerUnfinished):
+            problems.append("tools/harness.py: a checker that could not start was read as a verdict")
+
+
+def gap_harness_command_refuses_an_unstarted_checker() -> None:
+    """With a valid key, the ordinary `tools/harness.py` command exited 0 and signed `known_bad.rejected_wrong: true`
+    and `fresh_context: true` for a checker that never started; only callers that asked for strict refused it
+    (issue 215). The command now refuses it, and the harness judge has a case for it through the command line."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="dodona-harness-cli-") as scratch:
+        room = pathlib.Path(scratch)
+        for name, text in {"work": "w\n", "criteria": "c\n", "brief": "b\n", "wrong": "x\n", "right": "y\n",
+                           "full.key": "ab" * 32}.items():
+            (room / name).write_text(text, encoding="ascii")
+
+        def command(checker: list[str]) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, str(ROOT / "tools" / "harness.py"), "--key-file", str(room / "full.key"),
+                                   "--key-name", "k", "--ticket", "t", "--kind", "review", "--target", "x", "--intent", "0001",
+                                   "--worker-id", "w", "--worker-session", "s", "--brief-from", "owner",
+                                   "--work", str(room / "work"), "--criteria", str(room / "criteria"), "--brief", str(room / "brief"),
+                                   "--known-wrong", str(room / "wrong"), "--known-right", str(room / "right"), "--", *checker],
+                                  capture_output=True, text=True, timeout=120)
+        # The control: the same command line with a checker that starts and answers signs a record, so the refusal
+        # below is the harness refusing the checker, not the command line refusing its arguments.
+        started = command([sys.executable, "-c", "print('agreed')"])
+        if started.returncode != 0 or '"attestation"' not in started.stdout:
+            problems.append(f"tools/harness.py: the control with a checker that starts did not sign (exit {started.returncode})")
+        unstarted = command([str(room / "no-such-checker")])
+        if unstarted.returncode == 0 or unstarted.stdout.strip() or "did not finish" not in unstarted.stderr:
+            problems.append(f"tools/harness.py: a checker that could not start was signed by the ordinary command "
+                            f"(exit {unstarted.returncode}, {len(unstarted.stdout.strip())} bytes on standard output)")
+    case = getattr(run_harness_check, "command_refuses_unstarted", None)
+    if case is None:
+        problems.append("tools/run_harness_check.py: no case judges a checker that cannot start through the command line")
+        return
+    record = json.dumps({"result": "refused", "fresh_context": True, "known_bad": {"rejected_wrong": True}, "attestation": {}})
+    signed = (0, record + "\n", "")
+    if case(signed, (2, "", "harness: the checker did not finish: FileNotFoundError\n")) is not True:
+        problems.append("tools/run_harness_check.py: the command-line case refuses a refusal of an unstarted checker")
+    if case(signed, signed) is not False:
+        problems.append("tools/run_harness_check.py: the command-line case accepts the lenient record for an unstarted checker")
 
 
 STAGE0_PLATFORM_FILES = ("tools/host.py", "tools/status.py")
@@ -5609,7 +5698,9 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_tracked_files_are_all_seen,
               gap_reference_tools_miss_nothing_they_are_given,
               gap_harness_refuses_a_short_key_and_an_unstarted_checker,
-              gap_stage0_platform_comes_from_the_site]
+              gap_stage0_platform_comes_from_the_site,
+              gap_harness_command_refuses_an_unstarted_checker,
+              gap_site_reference_policy_is_read_from_the_reference_line]
 
 
 class ClaimRunBindingTests(unittest.TestCase):
@@ -7134,7 +7225,8 @@ class AttestJudgeTests(unittest.TestCase):
 
 class HarnessJudgeTests(unittest.TestCase):
     """The harness judge names a completed wrong grade, and reports a kernel that did not finish, or a known-answer control
-    or fixture grade that did not hold, as unfinished. The control is its own line, not one of the seven cases (issue 41)."""
+    or fixture grade that did not hold, as unfinished. The control is its own line, not one of the seven cases (issue 41).
+    So is the harness command given a checker that cannot start, judged on the harness alone (issue 215)."""
 
     right = [{"level": "cross-make", "source": "attested"}, {"level": "tested", "source": "attested"},
              {"level": "apart", "source": "attested"}, {"level": "apart", "source": "attested"}] + [{"level": "helper", "source": "declared"}] * 3
@@ -7145,7 +7237,10 @@ class HarnessJudgeTests(unittest.TestCase):
         made = [record(real_wrong)] + [{"result": "agreed"}] * 2 + [record(nods_wrong)] + [{"result": "agreed"}] * 3
         return {}, [(f"case {n}", r, "agreed", "", "") for n, r in enumerate(made)]
 
-    def judge(self, answer, made=None):
+    signed = (0, json.dumps({"result": "agreed", "attestation": {}}) + "\n", "")
+    refused = (2, "", "harness: the checker did not finish, nothing was signed: FileNotFoundError\n")
+
+    def judge(self, answer, made=None, command=None):
         made = made or self.cases()
         names = [name for name, *_ in made[1]]
         made = (made[0], [(name, r, res, HarnessJudgeTests.right[n]["level"], HarnessJudgeTests.right[n]["source"])
@@ -7153,6 +7248,7 @@ class HarnessJudgeTests(unittest.TestCase):
         argv = ["run_harness_check.py", "--", "kernel", "scenario"]
         with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(run_harness_check.sys, "argv", argv), \
                 patch.object(run_harness_check, "make_cases", return_value=made), \
+                patch.object(run_harness_check, "command_outcomes", side_effect=[command or (self.signed, self.refused)]), \
                 patch.object(run_harness_check.subprocess, "run", side_effect=[answer]):
             code = run_harness_check.main()
         lines = output.getvalue().splitlines()
@@ -7164,53 +7260,63 @@ class HarnessJudgeTests(unittest.TestCase):
 
     def test_right_grades_pass_with_the_control_on_its_own_line(self):
         code, summary, lines, _ = self.judge(self.answered(self.right))
-        self.assertEqual((code, summary), (0, {"cases": 8, "matched": 8, "all_matched": True, "unfinished": 0, "rejected": []}))
+        self.assertEqual((code, summary), (0, {"cases": 9, "matched": 9, "all_matched": True, "unfinished": 0, "rejected": []}))
         self.assertTrue(lines[0].startswith(f"match    {run_harness_check.CONTROL}:"))
+        self.assertTrue(lines[1].startswith(f"match    {run_harness_check.UNSTARTED}:"))
+
+    def test_a_command_that_signs_for_an_unstarted_checker_is_unfinished(self):
+        # The command as it was (issue 215): exit 0 and a signed record for a checker that never started. Also a refusal
+        # with a signed record on standard output, a silent refusal, a command that cannot even sign with a checker that
+        # starts (so its refusal may be of its arguments), and a command that could not be run at all.
+        for command in ((self.signed, self.signed), (self.signed, (2, self.signed[1], self.refused[2])),
+                        (self.signed, (2, "", "")), ((2, "", "usage"), self.refused), OSError(errno.ENOSPC, "No space left")):
+            with self.subTest(command=command):
+                code, summary, lines, _ = self.judge(self.answered(self.right), command=command)
+                self.assertEqual((code, summary["cases"], summary["unfinished"], summary["rejected"], summary["matched"]), (2, 9, 1, [], 8))
+                self.assertTrue(lines[1].startswith(f"UNFINISHED {run_harness_check.UNSTARTED}:"))
 
     def test_a_completed_wrong_grade_is_named(self):
         wrong = list(self.right)
         wrong[3] = {"level": "tested", "source": "attested"}  # trusts the checker that agrees with everything
         code, summary, _, names = self.judge(self.answered(wrong))
-        self.assertEqual((code, summary["rejected"], summary["unfinished"], summary["matched"]), (1, [names[3]], 0, 7))
+        self.assertEqual((code, summary["rejected"], summary["unfinished"], summary["matched"]), (1, [names[3]], 0, 8))
 
     def test_a_kernel_that_did_not_finish_is_unfinished(self):
         for failure in (FileNotFoundError(), OSError(errno.EPIPE, "Broken pipe"), OSError(errno.ENOSPC, "No space left"),
                         subprocess.TimeoutExpired("kernel", 60), self.answered(self.right, -15), self.answered(self.right, 1)):
             with self.subTest(failure=failure):
                 code, summary, lines, _ = self.judge(failure)
-                # the control was judged on the harness alone and held; the seven kernel cases showed nothing
-                self.assertEqual((code, summary["cases"], summary["unfinished"], summary["rejected"], summary["matched"]), (2, 8, 7, [], 1))
+                # the two cases judged on the harness alone held; the seven kernel cases showed nothing
+                self.assertEqual((code, summary["cases"], summary["unfinished"], summary["rejected"], summary["matched"]), (2, 9, 7, [], 2))
                 self.assertFalse(any(line.startswith("MISMATCH") for line in lines))
 
     def test_a_known_control_that_did_not_hold_is_unfinished_not_a_catch(self):
         # A real checker that crashed reads as `refused` on everything; one that agrees with everything but crashed on the
         # known-wrong case looks as if it refused it. Neither is the kernel's doing.
         # A real checker's failed known cases also leave its own record unfinished, so that case is not matched either.
-        for made, unfinished, matched in ((self.cases(real_wrong=False), 2, 6), (self.cases(nods_wrong=True), 1, 7)):
-            # every case is counted once: matched + rejected + unfinished == cases == 8
+        for made, unfinished, matched in ((self.cases(real_wrong=False), 2, 7), (self.cases(nods_wrong=True), 1, 8)):
+            # every case is counted once: matched + rejected + unfinished == cases == 9
             code, summary, lines, _ = self.judge(self.answered(self.right), made)
             self.assertEqual((code, summary["unfinished"], summary["rejected"], summary["matched"]), (2, unfinished, [], matched))
             self.assertTrue(lines[0].startswith("UNFINISHED"))
 
     def test_a_fixture_grade_that_did_not_hold_is_unfinished(self):
         code, summary, lines, _ = self.judge(self.answered(self.right), self.cases(result="refused"))
-        self.assertEqual((code, summary["unfinished"], summary["rejected"], summary["matched"]), (2, 2, [], 6))
+        self.assertEqual((code, summary["unfinished"], summary["rejected"], summary["matched"]), (2, 2, [], 7))
         self.assertFalse(any(line.startswith("MISMATCH") for line in lines))
 
-    def test_strict_harness_never_reads_an_unfinished_checker_as_a_refusal(self):
-        # The ordinary harness CLI keeps reading anything but a final `agreed` as `refused`; the judge's strict records
-        # raise instead, so a timed-out, failed or verdictless checker cannot pass for a known-wrong rejection.
+    def test_harness_never_reads_an_unfinished_checker_as_a_refusal(self):
+        # A timed-out, failed or verdictless checker raises, in the judge's records and the ordinary command alike, so it
+        # cannot pass for a known-wrong rejection (issue 215: the command once read it as `refused`).
         said = lambda code, out: subprocess.CompletedProcess(["checker"], code, out, b"")  # noqa: E731
         for failure in (subprocess.TimeoutExpired("checker", 600), FileNotFoundError(), OSError(errno.EPIPE, "Broken pipe"),
                         said(1, b"refused\n"), said(-9, b""), said(0, b"looks fine\n"), said(0, b"")):
             with self.subTest(failure=failure):
-                with patch.object(harness.subprocess, "run", side_effect=[failure]):
-                    self.assertEqual(harness.ask(["checker"], {"work": b"x"}, []), "refused")
                 with patch.object(harness.subprocess, "run", side_effect=[failure]), self.assertRaises(harness.CheckerUnfinished):
-                    harness.ask(["checker"], {"work": b"x"}, [], strict=True)
+                    harness.ask(["checker"], {"work": b"x"}, [])
         for verdict in ("agreed", "refused"):
             with patch.object(harness.subprocess, "run", side_effect=[said(0, f"note\n{verdict}\n".encode())]):
-                self.assertEqual(harness.ask(["checker"], {"work": b"x"}, [], strict=True), verdict)
+                self.assertEqual(harness.ask(["checker"], {"work": b"x"}, []), verdict)
 
     def test_records_that_could_not_be_made_are_unfinished(self):
         argv = ["run_harness_check.py", "--", "kernel"]
