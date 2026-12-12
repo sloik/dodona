@@ -3474,6 +3474,14 @@
       "file": "dodona-kernel2.js",
       "find": "  return error ? NOT_WRITTEN : code;\n",
       "replace": "  return code;\n"
+    },
+    {
+      "name": "ledger: an append in a folder that cannot be written answers locked",
+      "witness": "run_ledger_cases: an append in a folder that cannot be written is not-writable",
+      "model_case": "(issue 209 kit)",
+      "file": "ledger-file.js",
+      "find": "    if (Date.now() >= deadline) return { refused: held ? 'locked' : 'not-writable' };\n",
+      "replace": "    if (Date.now() >= deadline) return { refused: 'locked' };\n"
     }
   ]
 }

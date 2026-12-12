@@ -1137,3 +1137,41 @@ test('a command whose answer cannot be written exits 1 on purpose, never 0 (issu
     assert.deepEqual(ended, { code: 1, signal: null, stderr: '' }, `${command}: a deliberate exit with no crash report`);
   }
 });
+
+// A folder the test makes unwritable, given to `body`, its permission given back after;
+// null where this system lets the test write it anyway (a superuser, no POSIX permissions).
+function withUnwritableFolder(body) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-ro-'));
+  try {
+    fs.chmodSync(folder, 0o555);
+    try {
+      fs.writeFileSync(path.join(folder, 'probe'), '');
+      return null;
+    } catch (error) {
+      return body(folder);
+    }
+  } finally {
+    fs.chmodSync(folder, 0o755);
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+test('ledger-append: a folder that cannot be written is not-writable, and a held lock is still locked (issue 209)', (t) => {
+  const done = withUnwritableFolder((folder) => {
+    const file = path.join(folder, 'l.ledger');
+    const request = { ledger: file, kind: 'note', body: 1, wait_ms: 50 };
+    assert.deepEqual(ledgerFile.append(request), { refused: 'not-writable' });
+    assert.deepEqual(ledgerFile.appendAll(file, [{ kind: 'note', body: 1 }], 50), { refused: 'not-writable' });
+    assert.deepEqual(fs.readdirSync(folder), [], 'no ledger and no lock left');
+    return true;
+  });
+  if (done === null) t.skip('this system lets the test write a folder it made unwritable');
+  withLedger((file) => {
+    fs.writeFileSync(`${file}.lock`, '');
+    try {
+      assert.deepEqual(ledgerFile.append({ ledger: file, kind: 'note', body: 1, wait_ms: 50 }), { refused: 'locked' });
+    } finally {
+      fs.rmSync(`${file}.lock`);
+    }
+  });
+});
