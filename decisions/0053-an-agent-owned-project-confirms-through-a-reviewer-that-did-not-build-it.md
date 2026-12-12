@@ -5,6 +5,7 @@ status: proposed
 date: 2026-12-12
 governs:
   - tools/confirm.py
+  - decisions/0028-a-confirmation-is-the-owners-word-graded-like-any-act.md
   - records/README.md
 supersedes: []
 ---
@@ -36,7 +37,9 @@ The person sets the goals ([0052](0052-the-agents-building-dodona-own-it.md)). W
 
 **An entry is made only when both reviewers confirm every criterion of the intent and refuse their controls.** Otherwise the reports say what is wrong and nothing is recorded. Both reports are posted where the owning agents coordinate before any entry is written. Each report states plainly which model ran it, which session started it, the brief and goals it used, and what it did not read.
 
-**The entry names the reviewers.** The actor's `id` stays the intent's owner, because the reviewers act for the owner. The actor's `session` names the two reviewers' sessions. The worker stays the intent's worker. A kernel therefore grades it `helper`, which is what it is. The reviewers write the entry with `tools/confirm.py` at a terminal; an owning agent commits it, in a change that links both reports. The reviewers themselves change nothing else.
+**The entry names the reviewers.** The actor's `id` stays the intent's owner, because the reviewers act for the owner. The actor's `session` names the two reviewers' sessions. The worker stays the intent's worker. A kernel therefore grades it `helper`, which is what it is. The reviewers write the entry with `tools/confirm.py`; an owning agent commits it, in a change that links both reports. The reviewers themselves change nothing else.
+
+**How this stands to 0028.** 0028 and `tools/confirm.py` say an agent must not run the tool for the owner, and the tool refuses without a terminal, so that what the entry claims is that a person typed it. For a project its agents own (0052), this record replaces that sentence of 0028 for a confirming reviewer, and only for one: a reviewer is not standing in for a person, it is the separated party the entry names. What shows who confirmed is no longer a terminal but the reviewers' sessions in the entry and their two posted reports. `tools/confirm.py` therefore takes the reviewers' sessions and the links to their reports, and refuses an entry made without a terminal that names neither. For a project a person owns, 0028 stands unchanged.
 
 **Nothing here changes a floor or a grade.** The floor for `confirm-baseline` stays `helper`. A confirmation by an owning agent that also worked on the intent stays `self` and does not count. A stronger confirmation still waits for a harness out of the worker's reach ([0027](0027-vouching-is-a-keyed-check-value-and-nothing-vouches-yet.md)).
 
@@ -45,7 +48,7 @@ The person sets the goals ([0052](0052-the-agents-building-dodona-own-it.md)). W
 ## Consequences
 
 - dodona's intents can leave `draft` without the person reading them, and each confirmation says who stood behind it and shows that its reviewers could refuse.
-- Before any entry is made this way: the goals file and the brief exist, and `tools/confirm.py` can name the reviewers' sessions in the entry and show them in the preview, with a test and a planted defect that drops them.
+- Before any entry is made this way: the goals file and the brief exist, and `tools/confirm.py` can name the reviewers' sessions and their reports in the entry and show them in the preview, with a test that fails an entry made without a terminal and naming no reviewer session, and a planted defect that drops the sessions. Its header says when an agent may run it.
 - `records/README.md` describes the confirming reviewers, the controls and how the reports are linked.
 - Every corrected criterion is confirmed afresh: a confirmation stops counting when anything behind it changes (0028).
 
@@ -54,4 +57,5 @@ The person sets the goals ([0052](0052-the-agents-building-dodona-own-it.md)). W
 - An entry made this way without two reports, or with a report whose reviewer confirmed its control.
 - A reviewer that had changed the repository, or helped write the criteria, confirming them.
 - A confirmation made this way graded above `helper`.
+- An entry written without a terminal that names no reviewer session, accepted by `tools/confirm.py`.
 - A criterion confirmed this way later found not to be what was meant.
