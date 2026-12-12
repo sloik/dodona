@@ -1190,3 +1190,13 @@ test('depth: the canonical encoding refuses past its limit and writes any depth 
   assert.equal(identity.coreKey(`{"inputs":{"x-a":${nested(62)}}}`).refused, undefined);
   assert.deepEqual(identity.coreKey(nested(100000)), { refused: 'too-deep' });
 });
+
+test('baseline: a criterion\'s not_applicable is part of what the owner confirms (issue 249)', () => {
+  const intentWith = (extra) => ({ owner: 'o', words: 'w', children: [], criteria: { c: { words: 's', gate: 'hard', checked_by: ['o1'], ...extra } } });
+  const without = status.baselineOf(intentWith({}));
+  const declared = status.baselineOf(intentWith({ not_applicable: [{ binding: 'b', obligation: 'o1' }] }));
+  assert.notEqual(declared, without, 'adding the declaration changes the baseline');
+  assert.notEqual(status.baselineOf(intentWith({ not_applicable: [] })), without, 'an empty declaration is a declaration');
+  assert.equal(declared, identity.identityOf({ owner: 'o', words: 'w', children: [],
+    criteria: { c: { words: 's', gate: 'hard', checked_by: ['o1'], not_applicable: [{ binding: 'b', obligation: 'o1' }] } } }));
+});

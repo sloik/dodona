@@ -19,7 +19,7 @@ const path = require('node:path');
 const strictJson = require('./strict-json');
 const { plain } = require('./plain');
 const { compareUnits } = require('./canonical');
-const { identityOf } = require('./identity');
+const { identityOf, canonicalText } = require('./identity');
 const ledgerFormat = require('./ledger');
 const processes = require('./processes');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
@@ -81,6 +81,13 @@ function put(object, key, value) {
 // Sorted as the canonical encoding sorts keys, by UTF-16 code units, each member once.
 function sortedSet(items) {
   return [...new Set(items)].sort(compareUnits);
+}
+
+// A list of JSON values as a set: each distinct value, told apart by its canonical text,
+// once, sorted by that text as the canonical encoding sorts keys (issue 249).
+function canonicalSet(values) {
+  const distinct = new Map(Object.values(values).map((value) => [canonicalText(value), value]));
+  return [...distinct.keys()].sort(compareUnits).map((text) => distinct.get(text));
 }
 
 function isSortedSet(list) {
@@ -625,7 +632,8 @@ function intentHasShape(it) {
     && Array.isArray(own(it, 'criteria')) && it.criteria.every((criterion) => isObject(criterion)
       && isString(own(criterion, 'id')) && criterion.id !== '' && isString(own(criterion, 'statement'))
       && isString(own(criterion, 'gate')) && Array.isArray(own(criterion, 'links'))
-      && varyingLinks(criterion.links) !== null && scopedLinksShaped(criterion));
+      && varyingLinks(criterion.links) !== null && scopedLinksShaped(criterion)
+      && (!Object.hasOwn(criterion, 'not_applicable') || Array.isArray(criterion.not_applicable)));
 }
 
 function definitionHasShape(item) {
@@ -743,6 +751,9 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
       for (const key of ['condition', 'limit_days']) {
         if (Object.hasOwn(criterion, key)) item[key] = criterion[key];
       }
+      // Carried into the baseline the owner confirms, so a confirmation covers it and a change
+      // to it voids the confirmation; no status rule honours it, and its doubt stays (issue 249).
+      if (Object.hasOwn(criterion, 'not_applicable')) item.not_applicable = canonicalSet(criterion.not_applicable);
       const varying = varyingLinks(links);
       if (Object.keys(varying).length > 0) item.varying = varying;
       if (scoped) {

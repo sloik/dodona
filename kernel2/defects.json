@@ -3530,6 +3530,22 @@
       "file": "check.js",
       "find": "    if (size + take > room) {\n",
       "replace": "    if (false) {\n"
+    },
+    {
+      "name": "status: not_applicable left out of the baseline",
+      "witness": "run_kit: status/a_not_applicable_declaration_is_part_of_the_baseline",
+      "model_case": "(issue 249 kit)",
+      "file": "status.js",
+      "find": "  if (Object.hasOwn(criterion, 'not_applicable')) fields.not_applicable = criterion.not_applicable;\n",
+      "replace": ""
+    },
+    {
+      "name": "project status: a not_applicable that is not a list is accepted",
+      "witness": "run_status_cases: evidence not applicable that is not a list is a bad answer",
+      "model_case": "(issue 249 kit)",
+      "file": "project-status.js",
+      "find": "\n      && (!Object.hasOwn(criterion, 'not_applicable') || Array.isArray(criterion.not_applicable)));",
+      "replace": ");"
     }
   ]
 }
