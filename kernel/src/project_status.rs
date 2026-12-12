@@ -3117,11 +3117,11 @@ mod run_input {
         if let Some(fault) = crate::session::answer_fault(&a, &check.awaited, "obligation.check") {
             return Err(fault);
         }
-        let body = match a.opt("body") {
-            Some(body @ Value::Object(_)) => body,
-            _ => return Err("unexpected"),
-        };
-        let run = match host::shape(body) {
+        let body = a.opt("body");
+        if !is_object(body) {
+            return Err("unexpected");
+        }
+        let run = match body.and_then(host::shape) {
             Some(host::Shape::Next(run)) => run,
             Some(host::Shape::Final(f)) => {
                 return Ok(match host::final_verdict(&check.given, check.runs, f, root) {

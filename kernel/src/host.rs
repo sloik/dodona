@@ -16,6 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// A check may ask for this many runs; the next is refused.
@@ -744,8 +746,12 @@ fn execute(
 fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
     let stdout = tree.child.stdout.take()?;
     let (tx, rx) = std::sync::mpsc::channel();
+    let too_long = Arc::new(AtomicBool::new(false));
+    let seen = too_long.clone();
     std::thread::spawn(move || {
-        let _ = tx.send(first_line(stdout));
+        let read = first_line(stdout);
+        seen.store(read == FirstLine::TooLong, Ordering::SeqCst);
+        let _ = tx.send(read);
     });
     if let Some(mut stdin) = tree.child.stdin.take() {
         let text = json::encode(asked);
@@ -754,12 +760,8 @@ fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
         });
     }
     let until = Instant::now() + wait;
-    let mut read = None;
     let status = loop {
-        if read.is_none() {
-            read = rx.try_recv().ok();
-        }
-        if read == Some(FirstLine::TooLong) {
+        if too_long.load(Ordering::SeqCst) {
             tree.end();
             return None;
         }
@@ -772,14 +774,11 @@ fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
         std::thread::sleep(Duration::from_millis(5));
     };
     tree.end();
-    let read = match read {
-        Some(read) => read,
-        None => rx.recv_timeout(Duration::from_secs(2)).ok()?,
-    };
+    let out = rx.recv_timeout(Duration::from_secs(2)).ok()?;
     if !status.success() {
         return None;
     }
-    let FirstLine::Line(out) = read else {
+    let FirstLine::Line(out) = out else {
         return None;
     };
     match wire::strict(std::str::from_utf8(report_line(&out)?).ok()?) {
@@ -967,11 +966,11 @@ fn drive(
         if let Some(fault) = answer_fault(&answer, &id.to_string(), "obligation.check") {
             return Err(fault);
         }
-        let body = match answer.opt("body") {
-            Some(body @ Value::Object(_)) => body,
-            _ => return Err("unexpected"),
-        };
-        let run = match shape(body) {
+        let body = answer.opt("body");
+        if !is_object(body) {
+            return Err("unexpected");
+        }
+        let run = match body.and_then(shape) {
             Some(Shape::Next(run)) => run,
             Some(Shape::Final(f)) => {
                 return final_verdict(g, *runs, f, Path::new(&asked.root)).map(Outcome::Verdict)
