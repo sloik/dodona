@@ -713,13 +713,6 @@
         ]
       }
     },
-    "declared": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/file_ref"
-      },
-      "description": "Further inputs the provider declares. Allowed only in the answer that carries the first run of a check; the evidence key is fixed when that run is submitted. Later runs may name only tools and inputs already in the key."
-    },
     "run_result_request": {
       "type": "object",
       "description": "Sent by the kernel after a run described by next has ended. The output files named in the report are in the working directory. Sent only when the run ended as exited. A run that timed out, was cancelled or exceeded a limit ends the check in error and the provider is not asked.",
@@ -863,9 +856,6 @@
           "properties": {
             "next": {
               "$ref": "#/$defs/run_description"
-            },
-            "declared": {
-              "$ref": "#/$defs/declared"
             }
           }
         },
@@ -897,9 +887,6 @@
           "properties": {
             "next": {
               "$ref": "#/$defs/run_description"
-            },
-            "declared": {
-              "$ref": "#/$defs/declared"
             }
           }
         },
@@ -931,9 +918,6 @@
           "properties": {
             "next": {
               "$ref": "#/$defs/run_description"
-            },
-            "declared": {
-              "$ref": "#/$defs/declared"
             }
           }
         },

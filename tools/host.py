@@ -609,7 +609,9 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
     body = session.ask("obligation.check", {"op": "start", "obligation": obligation, "inputs": inputs, "tools": tools, "platform": platform})
     check_id, runs = session.last_request, 0
     while True:
-        if ("next" in body) == ("final" in body):
+        # `declared` (a provider's further inputs) is not built: an answer that carries it is not one of the two
+        # shapes the contract gives, rather than an input dropped without a word (issue 225).
+        if ("next" in body) == ("final" in body) or "declared" in body:
             raise Refused("neither-or-both")
         if "final" in body:
             check_final(body["final"], session.manifest, "obligation.check", runs, root)

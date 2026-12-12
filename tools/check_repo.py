@@ -7794,7 +7794,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 141)
+        self.assertEqual(len(cases), 142)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.

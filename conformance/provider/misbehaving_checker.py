@@ -230,6 +230,9 @@ def main() -> None:
                 answer = {"next": run(body), **passed}
             if MODE == "neither":
                 answer = {}
+            if MODE == "declares-inputs":
+                # A further input named in the first answer, as an old guide said: no host reads it, so it is refused.
+                answer = {"next": run(body), "declared": body["inputs"][:1]}
             if MODE == "failed-without-run":
                 answer = {"final": {"verdict": "failed", "strength": {"class": "test", "rank": RANK}}}
         else:

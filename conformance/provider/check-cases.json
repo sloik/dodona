@@ -118,6 +118,14 @@
       "runs": 0
     },
     {
+      "mode": "declares-inputs",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "neither-or-both",
+      "why": "A provider cannot declare further inputs: no host builds them into the key, so an answer that carries `declared` is refused before any run starts, never dropped without a word (issue 225).",
+      "runs": 0
+    },
+    {
       "mode": "undeclared-tool",
       "run": "exited",
       "outcome": "refused",
