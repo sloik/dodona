@@ -136,7 +136,7 @@ function modelProperties(claim, row) {
   return properties;
 }
 
-const PLANTED = /^(?:mutant|assumption)_/u;
+const PLANTED = /^(?:mutant|assumption|unreach)_/u;
 
 function checkClaimDefects(read) {
   const rows = claimRows(read(CLAIMS));
