@@ -32,6 +32,9 @@ pub const MAX_ATTACHMENT: u64 = 64 << 20;
 pub const MAX_WALL_MS: u64 = 24 * 60 * 60 * 1000;
 /// How much longer than a run's `wall_ms` the host waits for its executor.
 pub const EXECUTOR_GRACE_MS: u64 = 60 * 1000;
+/// The most of an executor's output a host reads, counted from its first byte
+/// up to and including the line feed that ends its report (issue 211).
+pub const REPORT_CAP: usize = 16 << 20;
 
 /// What the check was given, and what the manifest declared.
 pub struct Given {
@@ -713,14 +716,14 @@ fn execute(
     }
 }
 
-/// The report of an executor started as `tree`, or None.
+/// The report of an executor started as `tree`, or None. An executor whose
+/// first line feed does not come within `REPORT_CAP` bytes is read no further
+/// and ended at once: it gave no report.
 fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
-    let mut stdout = tree.child.stdout.take()?;
+    let stdout = tree.child.stdout.take()?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut out = Vec::new();
-        let _ = stdout.read_to_end(&mut out);
-        let _ = tx.send(out);
+        let _ = tx.send(first_line(stdout));
     });
     if let Some(mut stdin) = tree.child.stdin.take() {
         let text = json::encode(asked);
@@ -729,7 +732,15 @@ fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
         });
     }
     let until = Instant::now() + wait;
+    let mut read = None;
     let status = loop {
+        if read.is_none() {
+            read = rx.try_recv().ok();
+        }
+        if read == Some(FirstLine::TooLong) {
+            tree.end();
+            return None;
+        }
         if let Ok(Some(status)) = tree.child.try_wait() {
             break status;
         }
@@ -739,13 +750,65 @@ fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
         std::thread::sleep(Duration::from_millis(5));
     };
     tree.end();
-    let out = rx.recv_timeout(Duration::from_secs(2)).ok()?;
+    let read = match read {
+        Some(read) => read,
+        None => rx.recv_timeout(Duration::from_secs(2)).ok()?,
+    };
     if !status.success() {
         return None;
     }
+    let FirstLine::Line(out) = read else {
+        return None;
+    };
     match wire::strict(std::str::from_utf8(report_line(&out)?).ok()?) {
         Ok(v @ Value::Object(_)) => Some(v),
         _ => None,
+    }
+}
+
+/// What an executor's output gives as its report.
+#[derive(Debug, PartialEq)]
+pub enum FirstLine {
+    /// Its first line, through the line feed that ends it.
+    Line(Vec<u8>),
+    /// The output ended, or could not be read, before any line feed.
+    Unended,
+    /// No line feed within `REPORT_CAP` bytes: nothing more was read.
+    TooLong,
+}
+
+/// The first line of an executor's output, read up to `REPORT_CAP` bytes and
+/// never further while no line feed has come. What follows the first line is
+/// read to the end and dropped, never kept, so an executor that writes more is
+/// not stopped from exiting. A host check and a project run's batches both read
+/// with this.
+pub fn first_line(mut out: impl Read) -> FirstLine {
+    let mut line = Vec::new();
+    let mut found = false;
+    let mut buf = [0u8; 8192];
+    loop {
+        match out.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) if !found => {
+                let end = buf[..n].iter().position(|b| *b == b'\n').map(|p| p + 1);
+                // The bytes up to and including the line feed, or all of them.
+                let take = end.unwrap_or(n);
+                let kept = line.len() + take;
+                if kept > REPORT_CAP || (end.is_none() && kept == REPORT_CAP) {
+                    return FirstLine::TooLong;
+                }
+                line.extend_from_slice(&buf[..take]);
+                found = end.is_some();
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return FirstLine::Unended,
+        }
+    }
+    if found {
+        FirstLine::Line(line)
+    } else {
+        FirstLine::Unended
     }
 }
 

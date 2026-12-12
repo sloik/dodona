@@ -3195,6 +3195,14 @@
       "file": "src/main.rs",
       "find": "    let limit = match command {\n",
       "replace": "    let limit = match command {\n        \"check\" => json::DEPTH + 1,\n"
+    },
+    {
+      "name": "host: an executor's report over the cap is read whole",
+      "model_case": null,
+      "witness": "host-check-judge: well-behaved (report-over-size-cap) [9db6d47c0ec71be5]",
+      "file": "src/host.rs",
+      "find": "pub const REPORT_CAP: usize = 16 << 20;\n",
+      "replace": "pub const REPORT_CAP: usize = usize::MAX >> 1;\n"
     }
   ]
 }
