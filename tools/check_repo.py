@@ -6691,8 +6691,10 @@ class InputJudgeTests(unittest.TestCase):
             answers = [*answers, *tree_answers]
         answers = [self.exited(a) if isinstance(a, int) else a for a in answers]
         argv = ["run_input_cases.py", "--", "kernel"]
+        # The limit cases are judged by their own tests below (MoreInputCaseTests).
         with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(run_input_cases.sys, "argv", argv), \
-                patch.object(run_input_cases.subprocess, "run", side_effect=answers) as run:
+                patch.object(run_input_cases.subprocess, "run", side_effect=answers) as run, \
+                patch.object(run_input_cases, "judge_more", return_value=([], [], 0)):
             code = run_input_cases.main()
         return code, json.loads(output.getvalue().splitlines()[-1]), run.call_args_list
 
@@ -6765,6 +6767,44 @@ class InputJudgeTests(unittest.TestCase):
             sent[5].decode("utf-8")
         self.assertEqual(json.loads(sent[6])["children"]["grand"]["parent"], "middle")
         self.assertEqual(json.loads(sent[10])["children"]["middle"]["parent"], "grand")
+
+
+class MoreInputCaseTests(unittest.TestCase):
+    """The strict-input judge's limit cases (issue 210) can fail: a command that reads past a limit is a named
+    mismatch."""
+
+    def test_limit_cases_need_the_exact_answer(self):
+        cases = run_input_cases.limit_cases("{}", ROOT)
+
+        def right(command, data):
+            want = next(w for _, sub, d, w in cases if d == data and sub == command[-1])
+            if isinstance(want, dict):
+                return 0, json.dumps(want).encode(), ""
+            return (0 if want else 2), b"", ""
+
+        with patch.object(run_input_cases, "ask", side_effect=right), \
+                patch.object(run_input_cases, "limit_cases", return_value=cases):
+            _, rejected, unfinished = run_input_cases.judge_more(["kernel"], "{}")
+        self.assertEqual((rejected, unfinished), ([], 0))
+
+        def past_every_limit(command, data):
+            return 0, b'{"refused": "not-json", "outcome": "refused", "reason": "unknown-file"}', ""
+
+        with patch.object(run_input_cases, "ask", side_effect=past_every_limit):
+            _, rejected, _ = run_input_cases.judge_more(["kernel"], "{}")
+        refused = {name for name, _, _, want in cases if want is False or (isinstance(want, dict) and
+                   want not in ({"outcome": "refused", "reason": "unknown-file"},))}
+        self.assertEqual(set(rejected), refused)
+        self.assertIn("a check nested 65 levels deep is bad-input", rejected)
+        self.assertIn("a scenario nested 129 levels deep is refused", rejected)
+        # The depths on each side of each limit, counted as the wire counts them.
+        depth = {name: run_input_cases.json_depth(data) for name, _, data, _ in cases
+                 if "100,000" not in name and "80,000" not in name}
+        self.assertEqual(depth["a scenario nested 128 levels deep is answered"], 128)
+        self.assertEqual(depth["a scenario nested 129 levels deep is refused"], 129)
+        self.assertEqual(depth["a ledger read nested 65 levels deep is refused"], 65)
+        self.assertEqual(depth["a check nested 64 levels deep is judged on its shape"], 64)
+        self.assertEqual(depth["a check nested 65 levels deep is bad-input"], 65)
 
 
 class KeyVectorJudgeTests(unittest.TestCase):
@@ -9288,6 +9328,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ModelCoverageExceptionsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(LedgerJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(InputJudgeTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MoreInputCaseTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KeyVectorJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CanonicalVectorJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PathVectorJudgeTests))

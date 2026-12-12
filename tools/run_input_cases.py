@@ -23,6 +23,20 @@ with a disk-full diagnostic on standard error leaves the case unfinished. A case
 `MISMATCH`, named in `rejected`. Exit status is 0 if every case matched, 1 if
 the run completed with mismatches, and 2 if any case or the judge itself did
 not finish, after mismatches too, or no case ran.
+
+Then the limits every command keeps on what it reads (issue 210), each case
+sent to the command it names. Nesting is counted as the wire counts it: the
+outermost object or array is level 1, a scalar adds none. Every command's
+input may nest 64 levels and is refused at 65, except `scenario` and `states`,
+which may nest 128 and are refused at 129 (a judged scenario carries a whole
+ledger entry inside it). A refusal is the one the command already gives for
+input it cannot read: a status other than 0 for `scenario`, `ledger-read` and
+`path`; `{"refused": "too-deep"}` with status 0 for `canonical` and `key`;
+`{"outcome": "refused", "reason": "bad-input"}` with status 0 for `check`.
+Depth is judged after every other problem of the text (a repeated key in a
+text too deep is still `duplicate-key`), and before anything about its shape.
+A text 100,000 levels deep is refused the same way, never by a crash. An
+object of 80,000 distinct keys is read like any other.
 """
 from __future__ import annotations
 
@@ -30,8 +44,11 @@ import json
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+WIRE_DEPTH = 64  # the most any command's input may nest
+SCENARIO_DEPTH = 128  # the most `scenario` and `states` input may nest: a judged scenario carries whole ledger entries
 
 
 def faults(text: str) -> list[tuple[str, str]]:
@@ -86,6 +103,122 @@ def run(command: list[str], data: bytes) -> tuple[int | None, str]:
     return code, ""
 
 
+def json_depth(data: bytes) -> int:
+    """How deep a JSON text nests, as the wire counts it, read without recursion: brackets outside strings."""
+    depth = deepest = 0
+    in_string = escaped = False
+    for byte in data:
+        if in_string:
+            escaped, in_string = (False, True) if escaped else (byte == 0x5C, byte != 0x22)
+        elif byte == 0x22:
+            in_string = True
+        elif byte in (0x5B, 0x7B):
+            depth += 1
+            deepest = max(deepest, depth)
+        elif byte in (0x5D, 0x7D):
+            depth -= 1
+    return deepest
+
+
+def nested(levels: int) -> str:
+    """Arrays nested `levels` deep around a number: `levels` levels as the wire counts them."""
+    return "[" * levels + "1" + "]" * levels
+
+
+def in_field(text: str, levels: int) -> str:
+    """`text`, a JSON object, with a field `x` added that makes the whole nest exactly `levels` deep."""
+    return text[:-1] + (", " if text != "{}" else "") + '"x": ' + nested(levels - 1) + "}"
+
+
+def limit_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, str, bytes, object]]:
+    """(name, command, input, what it must give): True to be answered with status 0, False to be refused with
+    another status, or a dict that the answer, given with status 0, must hold."""
+    key = json.loads((ROOT / "conformance" / "vectors" / "core-key.json").read_text(encoding="utf-8"))["accept"][0]["preimage"]
+
+    def key_at(levels: int) -> bytes:
+        # An `x-` name inside the inputs is open (core-key vectors); the preimage and inputs are two levels.
+        text = json.dumps(key)
+        at = text.index('"inputs": {') + len('"inputs": {')
+        return (text[:at] + '"x-deep": ' + nested(levels - 2) + ", " + text[at:]).encode("utf-8")
+
+    def check_at(levels: int) -> bytes:
+        # Shaped as a check's input, naming a file it was not given: unknown-file before any provider starts.
+        asked = {"root": str(folder), "provider": ["none"], "executor": ["none"], "deadline_ms": 1000,
+                 "obligation": {"specified_by": ["a.txt"], "targets": []}, "inputs": [], "tools": [], "platform": {}}
+        text = json.dumps(asked)
+        return text.replace('"platform": {}', '"platform": {"x": ' + nested(levels - 2) + "}").encode("utf-8")
+
+    absent = json.dumps({"ledger": str(folder / "absent.ledger")})
+    states = json.dumps({"obligations": {"o1": {"depends_on": ["d1"]}}, "kind": "evidence",
+                         "states": [{"definitions": {}, "tool": "t", "records": [], "running": []}]})
+    wide = scenario[:-1] + ', "x": {' + ", ".join(f'"k{n}": {n}' for n in range(80_000)) + "}}"
+    deep_and_repeated = '{"a": 1, "a": 2, "b": ' + nested(WIRE_DEPTH) + "}"
+    w, s = WIRE_DEPTH, SCENARIO_DEPTH
+    return [
+        (f"a scenario nested {s} levels deep is answered", "scenario", in_field(scenario, s).encode(), True),
+        (f"a scenario nested {s + 1} levels deep is refused", "scenario", in_field(scenario, s + 1).encode(), False),
+        ("a scenario nested 100,000 levels deep is refused", "scenario", in_field(scenario, 100_000).encode(), False),
+        ("a scenario with an object of 80,000 distinct keys is answered", "scenario", wide.encode(), True),
+        (f"states nested {s} levels deep are answered", "states", in_field(states, s).encode(), True),
+        (f"states nested {s + 1} levels deep are refused", "states", in_field(states, s + 1).encode(), False),
+        (f"a ledger read nested {w} levels deep is answered", "ledger-read", in_field(absent, w).encode(), True),
+        (f"a ledger read nested {w + 1} levels deep is refused", "ledger-read", in_field(absent, w + 1).encode(), False),
+        (f"a path nested {w} levels deep is answered", "path", in_field('{"hex": "61"}', w).encode(), True),
+        (f"a path nested {w + 1} levels deep is refused", "path", in_field('{"hex": "61"}', w + 1).encode(), False),
+        (f"a canonical text nested {w + 1} levels deep is too-deep", "canonical", nested(w + 1).encode(), {"refused": "too-deep"}),
+        ("a canonical text nested 100,000 levels deep is too-deep", "canonical", nested(100_000).encode(), {"refused": "too-deep"}),
+        (f"a canonical text nested {w + 1} levels deep with a key repeated is duplicate-key", "canonical",
+         deep_and_repeated.encode(), {"refused": "duplicate-key"}),
+        ("a preimage nested 100,000 levels deep is too-deep", "key", key_at(100_000), {"refused": "too-deep"}),
+        (f"a check nested {w} levels deep is judged on its shape", "check", check_at(w),
+         {"outcome": "refused", "reason": "unknown-file"}),
+        (f"a check nested {w + 1} levels deep is bad-input", "check", check_at(w + 1),
+         {"outcome": "refused", "reason": "bad-input"}),
+    ]
+
+
+def ask(command: list[str], data: bytes) -> tuple[int | None, bytes, str]:
+    """The kernel's own exit status and its output, or None and why when it gave no status of its own."""
+    try:
+        result = subprocess.run(command, input=data, capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return None, b"", f"{type(err).__name__}: {err}"
+    if result.returncode != 0 and (b"No space left on device" in result.stderr or b"ENOSPC" in result.stderr):
+        return None, b"", "disk full"
+    if ended_by_the_system(result.returncode):
+        return None, b"", f"ended by the system (exit {result.returncode})"
+    return result.returncode, result.stdout, ""
+
+
+def judge_more(command: list[str], scenario: str) -> tuple[list[str], list[str], int]:
+    """The limit cases: the lines to print, the names rejected and how many did not finish."""
+    lines: list[str] = []
+    rejected: list[str] = []
+    unfinished = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = pathlib.Path(tmp)
+        for name, sub, data, want in limit_cases(scenario, folder):
+            code, out, why = ask(command + [sub], data)
+            if code is None:
+                unfinished += 1
+                lines.append(f"UNFINISHED {name}: {why}")
+                continue
+            if isinstance(want, dict):
+                try:
+                    answer = json.loads(out.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError, RecursionError):
+                    answer = None
+                ok = code == 0 and isinstance(answer, dict) and all(answer.get(k) == v for k, v in want.items())
+                said = f"exit {code}, answered {out[:200]!r}"
+            else:
+                ok = (code == 0) == want
+                said = f"exit {code}"
+            lines.append(f"{'match   ' if ok else 'MISMATCH'} {name} ({said})")
+            if not ok:
+                rejected.append(name)
+    return lines, rejected, unfinished
+
+
 def main() -> int:
     if "--" not in sys.argv or sys.argv[-1] == "--":
         print(__doc__)
@@ -116,8 +249,21 @@ def main() -> int:
         else:
             rejected.append(name)
             print(f"MISMATCH {name} (exit {code})")
-    matched = len(cases) - len(rejected) - unfinished if cases else 0
-    print(json.dumps({"cases": len(cases), "matched": matched,
+    total = len(cases)
+    if cases:
+        try:
+            lines, more_rejected, more_unfinished = judge_more(command, text)
+        except Exception as err:  # the judge could not build or clean up its cases: nothing was judged
+            unfinished += 1
+            print(f"UNFINISHED the limit cases: {type(err).__name__}: {err}")
+        else:
+            for line in lines:
+                print(line)
+            total += len(lines)
+            rejected += more_rejected
+            unfinished += more_unfinished
+    matched = total - len(rejected) - unfinished if cases else 0
+    print(json.dumps({"cases": total, "matched": matched,
                       "all_matched": not rejected and not unfinished and bool(cases),
                       "unfinished": unfinished, "rejected": rejected}))
     if unfinished or not cases:
