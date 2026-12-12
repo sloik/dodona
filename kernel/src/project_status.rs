@@ -3012,7 +3012,7 @@ mod run_input {
 
     /// The reasons that say a session itself broke: every check on it is in
     /// doubt, so the whole run is refused with the reason and nothing is recorded.
-    pub(super) const SESSION_BROKE: [&str; 13] = [
+    pub(super) const SESSION_BROKE: [&str; 14] = [
         "deadline",
         "closed",
         "framing",
@@ -3026,6 +3026,10 @@ mod run_input {
         "wrong-capability",
         "unexpected",
         "provider-error",
+        // A session whose teardown cannot be confirmed (decision 0051). This host ends a
+        // session's group or job in one step and never answers it; it is listed so that the
+        // list is the contract's.
+        "teardown",
     ];
 
     /// Whether a check can be asked of its binding's session at all: there is
