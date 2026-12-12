@@ -6461,6 +6461,9 @@ class FakeWriter:
 class LedgerJudgeTests(unittest.TestCase):
     """The ledger judge names a completed wrong answer, and never reports a run that did not finish as one (issue 41)."""
 
+    # 116 checks, and the unwritable-folder check where this system can set it up (issue 209).
+    CHECKS = 116 + run_ledger_cases.sealing_works()
+
     @staticmethod
     def kernel(stdout=b"{}", code=0):
         """A kernel that gives every request the same answer, without starting anything."""
@@ -6531,7 +6534,7 @@ class LedgerJudgeTests(unittest.TestCase):
 
         with patch.object(run_ledger_cases, "ask", side_effect=simulate):
             code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
-        self.assertEqual((code, report["checks"], report["unfinished"]), (1, 116, 0))
+        self.assertEqual((code, report["checks"], report["unfinished"]), (1, self.CHECKS, 0))
         self.assertGreater(len(paths), 1)
         self.assertEqual(len(paths), len(set(paths)))
 
@@ -6587,7 +6590,7 @@ class LedgerJudgeTests(unittest.TestCase):
             code, receipt, log = self.judge_held_lock(wrong)
         name = "a held lock refuses an append"
         self.assertEqual((code, receipt["checks"], receipt["unfinished"], receipt["all_matched"]),
-                         (1, 116, 0, False), "\n".join(log.splitlines()[-3:-1]))
+                         (1, self.CHECKS, 0, False), "\n".join(log.splitlines()[-3:-1]))
         self.assertIn(f"MISMATCH {name}:", log)
         self.assertIn(name, receipt["rejected"])
         for location in ("new ledger", "existing ledger", "corrupt ledger", "held lock"):
