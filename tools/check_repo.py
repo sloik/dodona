@@ -3570,6 +3570,23 @@ def node_fixture_problems(workflow: dict) -> list[str]:
     return errors
 
 
+def gap_every_model_case_is_bound_once_by_intent_0002() -> None:
+    """Every case of every model is matched by exactly one of intent 0002's criteria 2 and 3."""
+    import fnmatch
+    import intents
+
+    _, criteria, _ = intents.read(ROOT / "intents/0002-kernel-design-is-checked.md")
+    patterns = {item["id"]: item.get("checks", []) for item in criteria}
+    for expected in sorted((ROOT / "spec").glob("*/expected.json")):
+        model = expected.parent.name
+        for case in json.loads(expected.read_text(encoding="utf-8"))["cases"]:
+            name = f"{model}/{pathlib.Path(case['config']).stem}"
+            hits = [key for key in ("2", "3") if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns.get(key, []))]
+            if len(hits) != 1:
+                problems.append(f"intent 0002: model case {name} is matched by criteria {hits or 'none'} of 2 and 3; "
+                                "it must be matched by exactly one")
+
+
 def gap_intent_model_evidence_is_bound() -> None:
     """The intent model criterion names every case of the intent, assurance, touch, sample and tree models."""
     import intents
@@ -4919,6 +4936,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
                gap_intent_model_evidence_is_bound,
+               gap_every_model_case_is_bound_once_by_intent_0002,
                gap_self_grant_evidence_is_bound,
                gap_intent_schema_evidence_is_bound,
                gap_intent_trace_sample_sources_do_not_overlap,
