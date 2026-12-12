@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fmt::Write;
 
 #[derive(Clone, Debug)]
@@ -133,16 +134,46 @@ pub fn encode(v: &Value) -> String {
     out
 }
 
+/// How deep a command's input may nest, as the wire counts it: the outermost
+/// object or array is the first level, and a string, number or literal adds
+/// none (protocol/canonical-encoding.md, Depth).
+pub const DEPTH: usize = 64;
+/// How deep the input of `scenario` and `states` may nest: a judged scenario
+/// carries whole ledger entries of up to `DEPTH` levels inside its steps.
+pub const SCENARIO_DEPTH: usize = 128;
+
+/// One JSON text read strictly, as the canonical encoding writes it, nested no
+/// deeper than `DEPTH`.
 pub fn parse(bytes: &[u8]) -> Result<Value, &'static str> {
+    parse_within(bytes, DEPTH)
+}
+
+/// One JSON text read strictly, nested no deeper than `limit`. The text is read
+/// whole and without recursion, and its other refusals come first, in the order
+/// they occur in it; only then is a text deeper than `limit` refused as
+/// `too-deep`. Nothing below `limit` is kept, so a value too deep is never built.
+pub fn parse_within(bytes: &[u8], limit: usize) -> Result<Value, &'static str> {
     let s = std::str::from_utf8(bytes).map_err(|_| "invalid-string")?;
     let mut p = Parser { s, pos: 0 };
-    let v = p.value()?;
-    p.ws();
-    if p.pos != s.len() {
-        return Err("not-json");
+    let (v, deepest) = p.read(limit)?;
+    if deepest > limit {
+        return Err("too-deep");
     }
     Ok(v)
 }
+
+/// An object or array that is open while the text is read.
+enum Open {
+    Array(Vec<Value>),
+    Object {
+        fields: Vec<(String, Value)>,
+        /// Every key of the object so far, so that a repeat is found in one look.
+        keys: HashSet<String>,
+        /// The key of the member being read.
+        key: String,
+    },
+}
+
 struct Parser<'a> {
     s: &'a str,
     pos: usize,
@@ -164,18 +195,100 @@ impl Parser<'_> {
             false
         }
     }
-    fn value(&mut self) -> Result<Value, &'static str> {
-        self.ws();
-        match self.peek() {
-            Some(b'"') => Ok(Value::String(self.string()?)),
-            Some(b'{') => self.object(),
-            Some(b'[') => self.array(),
-            Some(b't') => self.literal("true", Value::Bool(true)),
-            Some(b'f') => self.literal("false", Value::Bool(false)),
-            Some(b'n') => self.literal("null", Value::Null),
-            Some(b'-' | b'0'..=b'9') => self.number(),
-            _ => Err("not-json"),
+    /// The value of the whole text and how deep it nests. Open objects and arrays
+    /// are kept on a list, not on the stack; one deeper than `limit` keeps nothing
+    /// and closes as null.
+    fn read(&mut self, limit: usize) -> Result<(Value, usize), &'static str> {
+        // Each open container, and whether its members are kept.
+        let mut open: Vec<(Open, bool)> = Vec::new();
+        let mut deepest = 0;
+        loop {
+            self.ws();
+            let mut value = match self.peek() {
+                Some(b @ (b'[' | b'{')) => {
+                    self.pos += 1;
+                    let kept = open.len() < limit;
+                    deepest = deepest.max(open.len() + 1);
+                    self.ws();
+                    if b == b'[' {
+                        if !self.take(b']') {
+                            open.push((Open::Array(Vec::new()), kept));
+                            continue;
+                        }
+                        Value::Array(Vec::new())
+                    } else {
+                        if !self.take(b'}') {
+                            let mut keys = HashSet::new();
+                            let key = self.key(&mut keys)?;
+                            let fields = Vec::new();
+                            open.push((Open::Object { fields, keys, key }, kept));
+                            continue;
+                        }
+                        Value::Object(Vec::new())
+                    }
+                }
+                Some(b'"') => Value::String(self.string()?),
+                Some(b't') => self.literal("true", Value::Bool(true))?,
+                Some(b'f') => self.literal("false", Value::Bool(false))?,
+                Some(b'n') => self.literal("null", Value::Null)?,
+                Some(b'-' | b'0'..=b'9') => self.number()?,
+                _ => return Err("not-json"),
+            };
+            // A value is complete: give it to the container it is in, and close
+            // every container that ends after it.
+            loop {
+                let Some((container, kept)) = open.last_mut() else {
+                    self.ws();
+                    if self.pos != self.s.len() {
+                        return Err("not-json");
+                    }
+                    return Ok((value, deepest));
+                };
+                match container {
+                    Open::Array(items) if *kept => items.push(value),
+                    Open::Object { fields, key, .. } if *kept => {
+                        fields.push((std::mem::take(key), value))
+                    }
+                    _ => {}
+                }
+                self.ws();
+                if self.take(b',') {
+                    if let Open::Object { keys, key, .. } = container {
+                        self.ws();
+                        *key = self.key(keys)?;
+                    }
+                    break;
+                }
+                let close = match container {
+                    Open::Array(_) => b']',
+                    Open::Object { .. } => b'}',
+                };
+                if !self.take(close) {
+                    return Err("not-json");
+                }
+                value = match open.pop() {
+                    Some((Open::Array(items), true)) => Value::Array(items),
+                    Some((Open::Object { fields, .. }, true)) => Value::Object(fields),
+                    _ => Value::Null,
+                };
+            }
         }
+    }
+    /// An object's key and the colon after it. A key seen before in the same
+    /// object is refused.
+    fn key(&mut self, keys: &mut HashSet<String>) -> Result<String, &'static str> {
+        if self.peek() != Some(b'"') {
+            return Err("not-json");
+        }
+        let k = self.string()?;
+        if !keys.insert(k.clone()) {
+            return Err("duplicate-key");
+        }
+        self.ws();
+        if !self.take(b':') {
+            return Err("not-json");
+        }
+        Ok(k)
     }
     fn literal(&mut self, s: &str, v: Value) -> Result<Value, &'static str> {
         if self.s[self.pos..].starts_with(s) {
@@ -290,57 +403,6 @@ impl Parser<'_> {
         }
         Ok(Value::Number(n))
     }
-    fn array(&mut self) -> Result<Value, &'static str> {
-        self.pos += 1;
-        let mut a = Vec::new();
-        self.ws();
-        if self.take(b']') {
-            return Ok(Value::Array(a));
-        }
-        loop {
-            a.push(self.value()?);
-            self.ws();
-            if self.take(b']') {
-                break;
-            }
-            if !self.take(b',') {
-                return Err("not-json");
-            }
-        }
-        Ok(Value::Array(a))
-    }
-    fn object(&mut self) -> Result<Value, &'static str> {
-        self.pos += 1;
-        let mut o: Vec<(String, Value)> = Vec::new();
-        self.ws();
-        if self.take(b'}') {
-            return Ok(Value::Object(o));
-        }
-        loop {
-            self.ws();
-            if self.peek() != Some(b'"') {
-                return Err("not-json");
-            }
-            let k = self.string()?;
-            if o.iter().any(|(key, _)| key == &k) {
-                return Err("duplicate-key");
-            }
-            self.ws();
-            if !self.take(b':') {
-                return Err("not-json");
-            }
-            let v = self.value()?;
-            o.push((k, v));
-            self.ws();
-            if self.take(b'}') {
-                break;
-            }
-            if !self.take(b',') {
-                return Err("not-json");
-            }
-        }
-        Ok(Value::Object(o))
-    }
 }
 #[cfg(test)]
 mod tests {
@@ -368,6 +430,58 @@ mod tests {
         *v.opt_mut("a").unwrap().opt_mut("b").unwrap() = Value::Number(2);
         assert_eq!(encode(&v), r#"{"a":{"b":2}}"#);
         assert!(Value::Null.opt_mut("a").is_none());
+    }
+    #[test]
+    fn depth() {
+        let deep = |n: usize| format!("{}1{}", "[".repeat(n), "]".repeat(n));
+        assert!(parse(deep(64).as_bytes()).is_ok());
+        assert_eq!(parse(deep(65).as_bytes()).unwrap_err(), "too-deep");
+        assert!(parse_within(deep(128).as_bytes(), SCENARIO_DEPTH).is_ok());
+        assert_eq!(
+            parse_within(deep(129).as_bytes(), SCENARIO_DEPTH).unwrap_err(),
+            "too-deep"
+        );
+        // Read whole and without recursion: refused, not a stack overflow.
+        assert_eq!(parse(deep(100_000).as_bytes()).unwrap_err(), "too-deep");
+        let objects = format!("{}1{}", r#"{"a":"#.repeat(100_000), "}".repeat(100_000));
+        assert_eq!(parse(objects.as_bytes()).unwrap_err(), "too-deep");
+        // Depth is judged after every other reason, wherever that is in the text.
+        let repeated = format!(r#"{{"a":1,"a":2,"b":{}}}"#, deep(64));
+        assert_eq!(parse(repeated.as_bytes()).unwrap_err(), "duplicate-key");
+        let late = format!(r#"[{},{{"a":1,"a":2}}]"#, deep(100));
+        assert_eq!(parse(late.as_bytes()).unwrap_err(), "duplicate-key");
+        assert_eq!(
+            parse(format!("{},", deep(100)).as_bytes()).unwrap_err(),
+            "not-json"
+        );
+        assert_eq!(
+            parse(format!("[{},1.5]", deep(100)).as_bytes()).unwrap_err(),
+            "not-an-integer"
+        );
+        // Kept to the limit and no deeper, so what is read is whole.
+        let v = parse(deep(64).as_bytes()).unwrap();
+        assert_eq!(encode(&v), deep(64));
+    }
+    #[test]
+    fn a_wide_object_is_read_in_time_that_grows_with_its_size() {
+        // Issue 210: each key was compared with every earlier one, so 80,000
+        // distinct keys took about 6.5 s in a release build and about 27 s in a
+        // test build. Read with a set of the keys seen, they take a small part
+        // of a second; the bound is generous for a slow machine.
+        let text = format!(
+            "{{{}}}",
+            (0..80_000)
+                .map(|n| format!(r#""k{n}":{n}"#))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let start = std::time::Instant::now();
+        let v = parse(text.as_bytes()).unwrap();
+        let took = start.elapsed();
+        assert_eq!(v.object().len(), 80_000);
+        assert!(took < std::time::Duration::from_secs(3), "took {took:?}");
+        let repeated = format!("{},\"k0\":0}}", &text[..text.len() - 1]);
+        assert_eq!(parse(repeated.as_bytes()).unwrap_err(), "duplicate-key");
     }
     #[test]
     fn utf16_order() {

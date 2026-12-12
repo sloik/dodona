@@ -166,14 +166,29 @@ pub fn append(input: &[u8]) -> Result<Value, String> {
     };
     // How deep the entry would nest: the entry itself is the first level, and its
     // body sits where the request's does.
-    let body_depth = under
-        .iter()
-        .filter(|(k, _)| k == "body")
-        .map(|(_, d)| *d)
-        .fold(1, usize::max);
-    append_read(&v, body_depth)
+    let depth_under = |body: bool| {
+        under
+            .iter()
+            .filter(|(k, _)| (k == "body") == body)
+            .map(|(_, d)| *d)
+            .fold(1, usize::max)
+    };
+    append_read(&v, depth_under(true), depth_under(false))
 }
-fn append_read(v: &Value, body_depth: usize) -> Result<Value, String> {
+/// `body_depth` is how deep the entry would nest, `rest_depth` how deep the
+/// request nests under its other members.
+fn append_read(v: &Value, body_depth: usize, rest_depth: usize) -> Result<Value, String> {
+    // Depth is judged before anything about the request's shape (conformance
+    // kit): an entry nested deeper than 64 levels, the entry itself the first,
+    // could never be read back, and a request nested deeper than 64 is read by
+    // no command. Either is refused before anything is touched.
+    let depth = body_depth;
+    if depth > crate::wire::MAX_DEPTH {
+        return Ok(refused("bad-request"));
+    }
+    if rest_depth > crate::wire::MAX_DEPTH {
+        return Ok(refused("bad-request"));
+    }
     // Everything the caller supplies is checked before the lock is taken.
     let path = field(v, "ledger")?;
     let wait = match v.opt("wait_ms") {
@@ -185,12 +200,6 @@ fn append_read(v: &Value, body_depth: usize) -> Result<Value, String> {
     let (Some(kind), Some(body)) = (kind, v.opt("body")) else {
         return Ok(refused("bad-request"));
     };
-    // An entry nested deeper than 64 levels, the entry itself the first, could
-    // never be read back: it is refused before anything is touched.
-    let depth = body_depth;
-    if depth > crate::wire::MAX_DEPTH {
-        return Ok(refused("bad-request"));
-    }
     let expected = match v.opt("if_previous") {
         None => None,
         Some(Value::Null) => Some(None),
@@ -363,7 +372,9 @@ pub fn append_kinds_if<'a>(
     let _lock = match lock(path, wait).map_err(NotWritten::Failed)? {
         Ok(held) => held,
         Err("not-writable") => {
-            return Err(NotWritten::Failed("the ledger's folder cannot be written".into()))
+            return Err(NotWritten::Failed(
+                "the ledger's folder cannot be written".into(),
+            ))
         }
         Err(_) => return Err(NotWritten::Locked),
     };
@@ -685,14 +696,18 @@ mod tests {
         assert!(answer.opt("appended").is_some());
         let back = read(&request(&path, "")).unwrap();
         assert_eq!(back.get("entries").array().len(), 1);
-        // A request deep somewhere other than its body is judged by its body.
+        // A request deep somewhere other than its body is read by no command
+        // either (issue 210): refused, and nothing more is written.
         let other = format!(
             r#"{{"body":{{}},"extra":{}{},"kind":"note","ledger":{},"wait_ms":0}}"#,
             "[".repeat(5_000),
             "]".repeat(5_000),
             json::encode(&json::string(&path))
         );
-        assert!(append(other.as_bytes()).unwrap().opt("appended").is_some());
+        let answer = append(other.as_bytes()).unwrap();
+        assert_eq!(json::encode(&answer), r#"{"refused":"bad-request"}"#);
+        let back = read(&request(&path, "")).unwrap();
+        assert_eq!(back.get("entries").array().len(), 1);
         // Input that is not acceptable JSON is still an error, not a refusal.
         assert!(append(b"{\"body\":1,\"body\":2}").is_err());
         assert!(append(b"\xff").is_err());

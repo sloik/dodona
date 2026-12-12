@@ -3163,6 +3163,38 @@
       "file": "src/ledger.rs",
       "find": "return Ok(Err(if seen_held { \"locked\" } else { \"not-writable\" }));",
       "replace": "return Ok(Err(\"locked\"));"
+    },
+    {
+      "name": "canonical reads 65 levels",
+      "model_case": null,
+      "witness": "input-judge: a canonical text nested 65 levels deep is too-deep",
+      "file": "src/canonical.rs",
+      "find": "    match json::parse(input) {\n",
+      "replace": "    match json::parse_within(input, json::DEPTH + 1) {\n"
+    },
+    {
+      "name": "key reads 65 levels",
+      "model_case": null,
+      "witness": "core-key-judge: a preimage nested 65 levels deep",
+      "file": "src/main.rs",
+      "find": "    let limit = match command {\n",
+      "replace": "    let limit = match command {\n        \"key\" => json::DEPTH + 1,\n"
+    },
+    {
+      "name": "scenario reads 129 levels",
+      "model_case": null,
+      "witness": "input-judge: a scenario nested 129 levels deep is refused",
+      "file": "src/main.rs",
+      "find": "    let limit = match command {\n",
+      "replace": "    let limit = match command {\n        \"scenario\" => json::SCENARIO_DEPTH + 1,\n"
+    },
+    {
+      "name": "check reads 65 levels",
+      "model_case": null,
+      "witness": "input-judge: a check nested 65 levels deep is bad-input",
+      "file": "src/main.rs",
+      "find": "    let limit = match command {\n",
+      "replace": "    let limit = match command {\n        \"check\" => json::DEPTH + 1,\n"
     }
   ]
 }
