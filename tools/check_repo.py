@@ -5222,48 +5222,170 @@ def gap_status_statements_match_the_tree() -> None:
         problems.append("outdated statement control: a planted sentence was not judged by its condition")
 
 
-PUSH_CHECK_WORKFLOWS = ("checks.yml", "lint.yml", "metrics-self-test.yml")
+# Workflows that run on a push to main with one concurrency group for every push, on purpose, each with why. Such a
+# workflow must never cancel a run in progress; GitHub still replaces a run waiting in the group with the next one.
+ONE_GROUP_FOR_EVERY_PUSH = {
+    "models.yml": "two runs must not both extend the ledger of model results, and cancelling one would leave its jobs "
+                  "on the shared queue, so a newer push waits for the run in progress; that a waiting run can be "
+                  "replaced by the next push is issue 236, still open",
+}
+PER_COMMIT_GROUP = "${{ github.event_name == 'push' && github.sha ||"
+
+
+def triggers_of(workflow: dict) -> list[str] | None:
+    """The events a workflow names under `on`, or None when `on` cannot be read as GitHub reads it."""
+    on = workflow.get("on")
+    if isinstance(on, str):
+        return [on]
+    if isinstance(on, list) and all(isinstance(event, str) for event in on):
+        return list(on)
+    if isinstance(on, dict) and all(isinstance(event, str) for event in on):
+        return list(on)
+    return None
+
+
+def runs_on_push_to_main(workflow: dict) -> bool:
+    """Whether a push to main starts the workflow. Anything not read for certain counts as yes, so that a workflow
+    the reading does not understand is judged, not passed over."""
+    import fnmatch
+    events = triggers_of(workflow)
+    if events is None:
+        return True
+    if "push" not in events:
+        return False
+    push = workflow["on"].get("push") if isinstance(workflow["on"], dict) else None
+    if not isinstance(push, dict):
+        return True
+    branches, ignored = push.get("branches"), push.get("branches-ignore")
+    if branches is not None:
+        return not isinstance(branches, list) or any(not isinstance(b, str) or fnmatch.fnmatchcase("main", b) for b in branches)
+    if ignored is not None:
+        return not isinstance(ignored, list) or not any(isinstance(b, str) and fnmatch.fnmatchcase("main", b) for b in ignored)
+    return True
 
 
 def push_run_is_never_cancelled(workflow: dict) -> bool:
-    """A workflow that runs on a push to main must give each pushed commit a group of its own, and cancel only
-    for a pull request: with one group for the branch, the next merge cancels the run for the merge before it."""
+    """A workflow that runs on a push to main must give each pushed commit a group of its own, and cancel at most
+    for another of its own events, such as a pull request: with one group for the branch, the next merge cancels the
+    run for the merge before it, or replaces it while it waits."""
     concurrency = workflow.get("concurrency")
     if concurrency is None:
         return True
     if not isinstance(concurrency, dict):
         return False
     group, cancel = concurrency.get("group"), concurrency.get("cancel-in-progress")
+    if not isinstance(group, str) or PER_COMMIT_GROUP not in group:
+        return False
     if cancel is False:
         return True
-    return (isinstance(group, str) and "github.event_name == 'push' && github.sha" in group
-            and cancel == "${{ github.event_name == 'pull_request' }}")
+    others = [event for event in (triggers_of(workflow) or []) if event != "push"]
+    return any(cancel == f"${{{{ github.event_name == '{event}' }}}}" for event in others)
+
+
+def one_group_never_cancelling(workflow: dict) -> bool:
+    """The shape a named exception keeps: one fixed group for every run, and no run in progress cancelled."""
+    concurrency = workflow.get("concurrency")
+    return (isinstance(concurrency, dict) and isinstance(concurrency.get("group"), str)
+            and "${{" not in concurrency["group"] and concurrency.get("cancel-in-progress") is False)
+
+
+def push_cancellation_problems(workflows: dict[str, dict], exceptions: dict[str, str]) -> list[str]:
+    """Every workflow that runs on a push to main, judged; an exception only for the shape it names."""
+    found = []
+    for name, workflow in sorted(workflows.items()):
+        if not runs_on_push_to_main(workflow):
+            continue
+        if name in exceptions:
+            if not one_group_never_cancelling(workflow):
+                found.append(f".github/workflows/{name}: it is allowed one concurrency group for every push only "
+                             "while that group is fixed and never cancels a run in progress")
+        elif not push_run_is_never_cancelled(workflow):
+            found.append(f".github/workflows/{name}: a push to main can cancel the run for the push before it; "
+                         "give each pushed commit its own concurrency group and cancel only for another event")
+    for name in sorted(exceptions):
+        if name not in workflows or not runs_on_push_to_main(workflows[name]):
+            found.append(f".github/workflows/{name}: named as allowed one group for every push, and no such "
+                         "workflow runs on a push to main; take the exception away")
+        elif not exceptions[name].strip():
+            found.append(f".github/workflows/{name}: an exception for one group for every push gives no reason")
+    return found
 
 
 def gap_push_checks_are_not_cancelled() -> None:
     """Eleven of thirty runs of the checks on main were cancelled by the next merge: every push shared one
-    concurrency group that cancelled a run in progress, so the commit before never got its result."""
+    concurrency group that cancelled a run in progress, so the commit before never got its result. The guard read a
+    list of three workflows, so a fourth with the same shape (oracle-static.yml) went unseen."""
     reader = pinned_workflow_reader()()
-    for name in PUSH_CHECK_WORKFLOWS:
-        workflow = reader.load(ROOT / ".github" / "workflows" / name)
-        if not push_run_is_never_cancelled(workflow):
-            problems.append(f".github/workflows/{name}: a push to main can cancel the run for the push before it; "
-                            "give each pushed commit its own concurrency group and cancel only for a pull request")
+    folder = ROOT / ".github" / "workflows"
+    workflows = {path.name: reader.load(path) for path in sorted(folder.iterdir())
+                 if path.is_file() and path.suffix in (".yml", ".yaml")}
+    if not workflows:
+        problems.append(".github/workflows: no workflow was read, so no push run was judged")
+    problems.extend(push_cancellation_problems(workflows, ONE_GROUP_FOR_EVERY_PUSH))
+
+    on = {"push": {"branches": ["main"]}, "pull_request": None}
     sound = {"group": "checks-${{ github.event_name == 'push' && github.sha || github.ref }}",
              "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"}
     plants = {
         "sound": (sound, True),
-        "never cancels": ({"group": "g", "cancel-in-progress": False}, True),
+        "a group per commit that never cancels": ({**sound, "cancel-in-progress": False}, True),
+        "cancelling for an event the workflow does not have": (
+            {**sound, "cancel-in-progress": "${{ github.event_name == 'pull_request_target' }}"}, False),
         "no concurrency": (None, True),
+        "one fixed group that never cancels": ({"group": "g", "cancel-in-progress": False}, False),
         "one group for the branch, always cancelling": ({"group": "checks-${{ github.ref }}", "cancel-in-progress": True}, False),
         "a group per commit that still cancels": ({**sound, "cancel-in-progress": True}, False),
+        "a group per commit that cancels for a push": ({**sound, "cancel-in-progress": "${{ github.event_name == 'push' }}"}, False),
+        "a group per commit that cancels unless it is a push": (
+            {**sound, "cancel-in-progress": "${{ github.event_name != 'push' }}"}, False),
+        "a group per commit that cancels for a pull request or always": (
+            {**sound, "cancel-in-progress": "${{ github.event_name == 'pull_request' || true }}"}, False),
         "one group for the branch, cancelling for pull requests": ({**sound, "group": "checks-${{ github.ref }}"}, False),
         "concurrency that is not a mapping": ("checks", False),
     }
     for label, (concurrency, expected) in plants.items():
-        workflow = {} if concurrency is None else {"concurrency": concurrency}
+        workflow = {"on": on} if concurrency is None else {"on": on, "concurrency": concurrency}
         if push_run_is_never_cancelled(workflow) is not expected:
             problems.append(f"push cancellation control: {label} was not judged {expected}")
+    with_target = {"on": {"push": None, "pull_request_target": {"branches": ["main"]}},
+                   "concurrency": {**sound, "cancel-in-progress": "${{ github.event_name == 'pull_request_target' }}"}}
+    if not push_run_is_never_cancelled(with_target):
+        problems.append("push cancellation control: cancelling only for a pull_request_target the workflow has was refused")
+    # Which workflows run on a push to main: `on` as a word, a list and a mapping, and each branch filter.
+    triggers = {
+        "on: push": ("push", True), "on: [push, pull_request]": (["push", "pull_request"], True),
+        "on: pull_request": ("pull_request", False), "on: [schedule]": (["schedule"], False),
+        "push with no filter": ({"push": None}, True), "push to main": ({"push": {"branches": ["main"]}}, True),
+        "push to every branch by a pattern": ({"push": {"branches": ["**"]}}, True),
+        "push to another branch": ({"push": {"branches": ["release"]}}, False),
+        "push to any branch but main": ({"push": {"branches-ignore": ["main"]}}, False),
+        "push to any branch but another": ({"push": {"branches-ignore": ["release"]}}, True),
+        "push with branches that are not a list": ({"push": {"branches": "main"}}, True),
+        "on that cannot be read": (7, True), "no on at all": (None, True),
+        "only a schedule and a dispatch": ({"schedule": [{"cron": "1 * * * *"}], "workflow_dispatch": None}, False),
+    }
+    for label, (value, expected) in triggers.items():
+        if runs_on_push_to_main({} if value is None else {"on": value}) is not expected:
+            problems.append(f"push trigger control: {label} was not judged {expected}")
+    one_group = {"on": {"push": {"branches": ["main"]}}, "concurrency": {"group": "models-main", "cancel-in-progress": False}}
+    exception_plants = {
+        "a sound workflow": ({"a.yml": {"on": on, "concurrency": sound}}, {}, 0),
+        "a workflow that runs only on a schedule, with one group": (
+            {"a.yml": {"on": {"schedule": []}, "concurrency": {"group": "g", "cancel-in-progress": True}}}, {}, 0),
+        "one fixed group with no exception": ({"a.yml": one_group}, {}, 1),
+        "one fixed group named as an exception": ({"a.yml": one_group}, {"a.yml": "why"}, 0),
+        "an exception that cancels": ({"a.yml": {**one_group, "concurrency": {"group": "g", "cancel-in-progress": True}}},
+                                      {"a.yml": "why"}, 1),
+        "an exception with no reason": ({"a.yml": one_group}, {"a.yml": " "}, 1),
+        "an exception for a workflow that is gone": ({}, {"a.yml": "why"}, 1),
+        "the one-group shape of oracle-static.yml before issue 220": (
+            {"a.yml": {"on": {"push": {"branches": ["main"]}, "workflow_dispatch": None},
+                       "concurrency": {"group": "${{ inputs.observe && 'observation-main' || 'static-main' }}",
+                                       "cancel-in-progress": "${{ !inputs.observe }}"}}}, {}, 1),
+    }
+    for label, (planted, exceptions, expected) in exception_plants.items():
+        if len(push_cancellation_problems(planted, exceptions)) != expected:
+            problems.append(f"push cancellation control: {label} did not give {expected} finding(s)")
 
 
 def gap_model_judge_refuses_an_empty_run() -> None:
