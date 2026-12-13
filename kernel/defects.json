@@ -1650,8 +1650,8 @@
       "name": "host executor: its process tree is not ended",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "    tree.end();\n    let out = rx",
-      "replace": "    std::mem::forget(tree);\n    let out = rx"
+      "find": "    tree.end();\n    let ended = tree.ending();\n    let out = rx",
+      "replace": "    std::mem::forget(tree);\n    let ended: Result<(), Teardown> = Ok(());\n    let out = rx"
     },
     {
       "name": "host executor: its exit status ignored",
