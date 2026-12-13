@@ -79,8 +79,9 @@ const commands = {
     const text = decodeText(bytes);
     return text === null ? { refused: 'not-json' } : coreKey(text);
   },
-  // No limit here: an entry nested deeper than a reader reads is answered `bad-request`
-  // by the append itself (ledger.tooDeep), as the contract asks of this command.
+  // No limit here: the append itself measures the depth of the whole request
+  // (ledger.tooDeep), its outermost object at level 1, and answers a request nested deeper
+  // than a reader reads `bad-request`, as the contract asks of this command.
   'ledger-append': (bytes) => ledgerFile.append(readInput(bytes)),
   'ledger-read': (bytes) => ledgerFile.read(readInput(bytes, WIRE_DEPTH)),
   'path-set': (bytes) => ({ collisions: findCollisions(readInput(bytes, WIRE_DEPTH).paths) }),

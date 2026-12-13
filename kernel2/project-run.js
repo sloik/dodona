@@ -426,12 +426,14 @@ function batchWait(runs, floorMs = 0) {
 // executor's outcome is `{timedOut: true}`, `{overCap: true}` (its first line, line feed
 // included, longer than 16 MiB: it answered and broke the format, so error, never
 // unavailable; issue 211), `{teardown: true}` (its processes could not be confirmed gone,
-// whatever it answered: error, never passed; decision 0051), `{answer}` (one object read strictly from its first line, the
+// whatever it answered: error with the reason `teardown`, never passed, and never retried;
+// decision 0051), `{answer}` (one object read strictly from its first line, the
 // executor having exited with 0), or anything else (it could not start, exited otherwise,
 // or printed nothing that can be read).
 function batchReports(runs, outcome) {
   const all = (verdict) => runs.map(() => ({ verdict }));
-  if (isObject(outcome) && (outcome.timedOut === true || outcome.overCap === true || outcome.teardown === true)) return all('error');
+  if (isObject(outcome) && outcome.teardown === true) return runs.map(() => ({ verdict: 'error', reason: 'teardown' }));
+  if (isObject(outcome) && (outcome.timedOut === true || outcome.overCap === true)) return all('error');
   const answer = isObject(outcome) ? outcome.answer : undefined;
   if (!isObject(answer) || answer.ended !== true || !Array.isArray(answer.reports)) return all('unavailable');
   const keys = new Set(runs.map((run) => run.run_key));
@@ -545,9 +547,11 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
     const given = batchReports(runs, await execute({ runs }, batchWait(runs, floorMs)));
     for (let at = 0; at < waiting.length; at += 1) {
       const record = waiting[at];
-      const ending = given[at].verdict !== undefined ? { verdict: given[at].verdict } : await reportEnding(given[at].report, record.step.run, reader, root);
+      const ending = given[at].verdict !== undefined ? given[at] : await reportEnding(given[at].report, record.step.run, reader, root);
       if (ending !== null) {
         record.end = { outcome: ending.verdict };
+        // Only the host gives a reason here: a provider's final is not read on this path.
+        if (ending.reason === 'teardown') record.end.reason = 'teardown';
         continue;
       }
       const report = given[at].report;
@@ -563,6 +567,14 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
     ends[index] = { binding: planned.binding, name: planned.name, ...end };
   }
   return ends;
+}
+
+// A check that ended because its batch executor could not be confirmed gone (decision
+// 0051, step 12): a result of its own, which no automatic retry takes, since the processes
+// of that attempt may still be running against the same inputs. Only the host sets it: a
+// provider's `error` final carries no reason.
+function endedByTeardown(end) {
+  return end !== null && end.outcome === 'error' && end.reason === 'teardown';
 }
 
 // Step 13: recording.
@@ -788,7 +800,7 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
       for (let round = 0; round < (asked.check_retries ?? 0); round += 1) {
         const retry = eligible.filter((index) => {
           const end = ends[index];
-          return ['error', 'unavailable'].includes(end.outcome);
+          return ['error', 'unavailable'].includes(end.outcome) && !endedByTeardown(end);
         });
         if (retry.length === 0) break;
         const checkedAgain = await checkRound(retry.map((index) => plan.check[index]), true);
@@ -808,6 +820,13 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
         if (!processes.confirmed(ended)) throw teardownStop('the output reader', ended);
       }
       outcomes = await recordVerdicts(asked, held, snapshot, ends, { waitMs, io, release, assignments });
+      // A check ended by a batch executor not confirmed gone leaves the run unfinished: what
+      // else it reached is recorded above, and the run then refuses, naming that check.
+      const torn = ends.filter(endedByTeardown);
+      if (torn.length > 0) {
+        const named = torn.map((end) => `${end.binding}/${end.name}`).join(', ');
+        throw new Stop('teardown', `${named}: its batch executor could not be confirmed gone; not retried, nothing recorded for it`);
+      }
     } catch (failure) {
       const refusal = await afterClosing(failure, sessions);
       throw refusal;
