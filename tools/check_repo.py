@@ -6042,9 +6042,15 @@ def gap_project_doubts_agree_everywhere() -> None:
             listed.append(item.group(1))
     import project_status as reference  # noqa: PLC0415 - read only by this check
     out = {"policy_not_applied": ["x"], "not_checkable": ["o"],
-           "judged": {"policy": {"required": ["a"]}, "intents": {"a": {"children": ["b"]}}}}
-    python = reference.doubts(out, True, True, [reference.UNKNOWN_SCOPE_DOUBT, reference.UNRESOLVED_SCOPE_DOUBT]) \
+           "judged": {"policy": {"required": ["a"], "min_hard_gates": 1}, "intents": {"a": {"children": ["b"]}}}}
+    out["project_doubts"] = reference.doubts(out, True, True, [reference.UNKNOWN_SCOPE_DOUBT, reference.UNRESOLVED_SCOPE_DOUBT],
+                                             [reference.DEFERRED_UNJUDGED, reference.VARYING_UNJUDGED]) \
         + reference.ledger_doubts({"torn": True}, ["l"])
+    # The clock and the runs doubts are read from the status report (decision 0055, rule 5): one that raises both.
+    reference.reconcile_report(out, {"intents": {"a": {"gates": {"hard": 1}, "deferred_schedule": {"1": {"state": "unrecorded"}}}},
+                                     "project": {"status": "passed", "deferred_unresolved": True, "varying_unresolved": True,
+                                                 "amendments_pending": 1}})
+    python = out["project_doubts"]
     rust_source = (ROOT / "kernel" / "src" / "project_status.rs").read_text(encoding="utf-8")
     block = re.search(r"let doubts: Vec<&str> = \[(.*?)\]\s*\.into_iter\(\)", rust_source, re.S)
     # The doubts are the literals with a space in them; the others name report fields.
@@ -6060,6 +6066,39 @@ def gap_project_doubts_agree_everywhere() -> None:
                         ("kernel2/project-status.js", javascript)):
         if found != listed:
             problems.append(f"project doubts: {name} holds {found}, the contract lists {listed}")
+
+
+def gap_deferred_clock_doubt_follows_the_schedule_state() -> None:
+    """One doubt covered a deferred gate in any state, its wording said no status rule reads a deferred limit, and a
+    pending gate kept the project from passing (decision 0055, rule 5). The native cases must hold a pending gate under
+    a passed project with no doubt, the clock doubt for each state in which the clock has not started or cannot run,
+    and an overdue gate that leaves the project unknown with no doubt; each kernel must plant both a pending gate
+    raised as a doubt and an unrecorded one dropped, each naming the case that catches it."""
+    clock = "a deferred gate's clock has not started or cannot run"
+    cases = {case["name"]: case.get("expect", {}) for case in
+             json.loads((ROOT / "conformance" / "project" / "cases.json").read_text(encoding="utf-8"))["cases"]}
+    pending = "a deferred gate within its limit raises no doubt"
+    unrecorded = "a deferred gate with no recorded delivery keeps the project from passing"
+    wanted = {
+        pending: ("passed", "passed", []),
+        unrecorded: ("passed", "unknown", [clock]),
+        "a deferred gate with no clock is a doubt": ("passed", "unknown", [clock]),
+        "a deferred limit above the policy's maximum is a doubt": ("passed", "unknown", [clock]),
+        "a deferred limit given as null is a clock that cannot run": ("passed", "unknown", [clock]),
+        "a current owner delivery makes an open deferred gate overdue": ("unknown", "unknown", []),
+    }
+    for name, (status, stated, doubts) in wanted.items():
+        expect = cases.get(name)
+        if expect is None or (expect.get("status", {}).get("project"), expect.get("project_status"),
+                              expect.get("project_doubts")) != (status, stated, doubts):
+            problems.append(f"conformance/project/cases.json: the deferred clock case {name!r} must expect "
+                            f"project {status}, project_status {stated} and doubts {doubts}")
+    for directory, prefix in (("kernel", "status-judge: "), ("kernel2", "run_status_cases: ")):
+        plants = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))["defects"]
+        witnesses = {plant.get("witness") for plant in plants if "deferred gate" in plant["name"]}
+        for case in (pending, unrecorded):
+            if prefix + case not in witnesses:
+                problems.append(f"{directory}/defects.json: no planted defect of the deferred clock doubt names {case!r}")
 
 
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
@@ -6154,6 +6193,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_site_reference_policy_is_read_from_the_reference_line,
               gap_trusted_base_names_processes_beyond_the_host,
               gap_project_doubts_agree_everywhere,
+              gap_deferred_clock_doubt_follows_the_schedule_state,
               gap_judges_wait_out_the_confirm_bound]
 
 
