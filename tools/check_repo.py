@@ -8478,6 +8478,8 @@ class PlantJsTests(unittest.TestCase):
 
 
 class StatusJudgeTests(unittest.TestCase):
+    """A project status mismatch requires three completed processes and a sound reference premise."""
+
     def test_a_fixture_folder_a_stopping_provider_still_holds_is_removed_when_it_lets_go(self):
         """A provider the judge has told to stop says so a moment before its process is gone, and on Windows a
         folder a process stands in cannot be removed: the judge's own control (a status command that never ends
@@ -8499,8 +8501,6 @@ class StatusJudgeTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             run_status_cases.remove_fixture(never, wait=0.2, pause=0.01)
         self.assertGreater(never.calls, 1)
-
-    """A project status mismatch requires three completed processes and a sound reference premise."""
 
     case = {"name": "an empty ledger has a report", "files": {}, "providers": {}, "ledgers": [], "policy": {}, "expect": {}}
     reference = {"judged": {"kind": "status", "name": "this-project", "self": {}, "policy": {"min_hard_gates": 1},
