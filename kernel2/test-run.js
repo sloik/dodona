@@ -1876,3 +1876,201 @@ test('wire: lines a provider writes ahead of the host are held to a bound, then 
   }
   assert.deepEqual(await wire.next(performance.now() + 1000), { reason: 'closed' });
 });
+
+// Decision 0051 at the status command and the run: each place either maps a teardown
+// that cannot be confirmed to its answer, witnessed alone (review of #232: these places
+// were witnessed by nothing). On Unix every teardown is confirmed, so the system that
+// processes.js confirms against is replaced (`useSystem`, for tests only) by one that ends
+// real processes as Unix does and reads a table that shows none of them, except for the
+// processes `fails(pid)` names, whose table cannot be read.
+function tableFailingFor(fails) {
+  const processes = require('./processes');
+  let current = null;
+  const ending = (pid) => {
+    current = pid;
+    for (const target of [-pid, pid]) {
+      try {
+        process.kill(target, 'SIGKILL');
+      } catch (error) {
+        // already gone
+      }
+    }
+  };
+  return {
+    endTree: ending,
+    kill: ending,
+    readTable: () => (fails(current) ? { failure: 'not-read', detail: `the scripted table is not read for ${current}` }
+      : { table: [{ pid: 1, parent: 0, created: 0n }] }),
+    now: () => performance.now(),
+    pause: async () => {},
+    fileTimeNow: () => processes.fileTimeNow(),
+  };
+}
+
+async function underSystem(system, act) {
+  const restore = require('./processes').useSystem(system);
+  try {
+    return await act();
+  } finally {
+    restore();
+  }
+}
+
+// What a call refused with: the Stop's reason, or null when it answered.
+async function stopOf(act) {
+  try {
+    await act();
+    return null;
+  } catch (error) {
+    if (error instanceof Stop) return error;
+    throw error;
+  }
+}
+
+// A copy of `file` with one change, as `planted` makes one of project-run.js.
+function plantedIn(file, needle, replacement) {
+  const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
+  assert.equal(source.split(needle).length, 2, `the needle ${needle} is in ${file} once`);
+  const damaged = source.replace(needle, replacement)
+    .replace(/require\('\.\/([^']+)'\)/g, (whole, name) => `require(${JSON.stringify(path.join(__dirname, name))})`);
+  const where = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-planted-'));
+  try {
+    fs.writeFileSync(path.join(where, file), damaged);
+    return require(path.join(where, file));
+  } finally {
+    fs.rmSync(where, { recursive: true, force: true });
+  }
+}
+
+const NO_STATUS_AFTER_TEARDOWN = 'the status command does not answer after a provider could not be confirmed gone';
+const WRITER_TEARDOWN_IS_TEARDOWN = 'a ledger writer not confirmed gone after its append refuses the run with teardown';
+const NO_RECORD_AFTER_READER_TEARDOWN = 'a run records nothing after its output reader could not be confirmed gone';
+
+async function witnessStatusTeardown(module) {
+  const root = project();
+  try {
+    const { asked } = runFixture(root);
+    const bytes = Buffer.from(JSON.stringify(asked));
+    const control = await module.projectStatus(bytes);
+    assert.equal(control.refused, undefined, `the control: ${control.detail}`);
+    const answer = await underSystem(tableFailingFor(() => true), () => module.projectStatus(bytes));
+    assert.equal(answer.refused, 'teardown', `${NO_STATUS_AFTER_TEARDOWN}: ${JSON.stringify(answer.refused ?? Object.keys(answer))}`);
+    assert.match(answer.detail, /binding zeta: .*not-read/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('teardown: the status command refuses with teardown when a provider cannot be confirmed gone after its answer', async () => {
+  await witnessStatusTeardown(require('./project-status'));
+});
+
+// A ledger writer that holds the lock of an empty ledger and confirms the commit.
+const COMMITTING_WRITER = `
+const crypto = require('node:crypto');
+let buffered = '';
+let opened = false;
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+process.stdin.on('data', (data) => {
+  buffered += data;
+  if (!opened && buffered.includes('\\n')) {
+    opened = true;
+    send({ type: 'held', snapshot: 'sha256:' + crypto.createHash('sha256').update('').digest('hex') });
+  }
+});
+process.stdin.on('end', () => send({ type: 'committed' }));`;
+
+async function witnessWriterTeardown(module) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-writer-'));
+  try {
+    fs.mkdirSync(path.join(root, 'm'));
+    fs.mkdirSync(path.join(root, 'l'));
+    fs.mkdirSync(path.join(root, 'records'));
+    fs.writeFileSync(path.join(root, 'm', 'a.txt'), 'a\n');
+    fs.writeFileSync(path.join(root, 'm', 'b.txt'), 'b\n');
+    const session = keptSession('alpha', [], {
+      request: { binding: 'alpha', definitions: [], files: [{ path: 'm/a.txt', identity: sha('a\n') }, { path: 'm/b.txt', identity: sha('b\n') }] },
+    });
+    const asked = {
+      root, ledger: 'l/run.ledger', owner_ledger: 'records/owner.ledger', ledger_writer: [process.execPath, '-e', COMMITTING_WRITER],
+      site: { writer: 'w', platform: PLATFORM, deadline_ms: 5000 },
+    };
+    const snapshot = { judged: { obligations: { a1: { preimage: PRE_A1 }, a2: { preimage: PRE_A2 } } } };
+    assert.deepEqual(await module.recordVerdicts(asked, [session], snapshot, ENDS.slice(0, 1)), ['passed'], 'the control: confirmed, recorded');
+    const stop = await underSystem(tableFailingFor(() => true), () => stopOf(() => module.recordVerdicts(asked, [session], snapshot, ENDS.slice(0, 1))));
+    assert.equal(stop && stop.reason, 'teardown', `${WRITER_TEARDOWN_IS_TEARDOWN}: ${stop && `${stop.reason}: ${stop.detail}`}`);
+    assert.match(stop.detail, /^l\/run\.ledger: its entries were appended; the ledger writer could not be confirmed gone/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('teardown: a ledger writer not confirmed gone after a confirmed append refuses the run with teardown, not ledger-not-written', async () => {
+  await witnessWriterTeardown(require('./project-run'));
+});
+
+// An output reader that is ready and asked nothing, and says its process id first.
+const PID_READER = "require('node:fs').writeFileSync(process.argv[1], String(process.pid)); process.stdout.write('{\"type\":\"ready\"}\\n'); "
+  + "process.stdin.resume(); process.stdin.on('end', () => process.exit(0));";
+
+async function witnessReaderRunTeardown(module) {
+  const ran = async (fails) => {
+    const root = project();
+    try {
+      const { asked } = runFixture(root);
+      const pidFile = path.join(root, 'reader.pid');
+      asked.output_reader = [process.execPath, '-e', PID_READER, pidFile];
+      const readerPid = () => (fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8')) : null);
+      let out = null;
+      const stop = await underSystem(tableFailingFor((pid) => fails && pid === readerPid()),
+        () => stopOf(async () => {
+          out = await module.runProject(asked, { execute: scripted((runs) => reportsFor(runs)).execute });
+        }));
+      const ledger = path.join(root, 'l', 'run.ledger');
+      return { stop, out, entries: fs.existsSync(ledger) ? ledgerFile.read({ ledger }).entries.length : 0 };
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const control = await ran(false);
+  assert.ok(control.stop === null && control.entries === 2, `the control: ${control.stop && control.stop.detail}`);
+  const torn = await ran(true);
+  assert.ok(torn.stop !== null && torn.stop.reason === 'teardown' && torn.entries === 0,
+    `${NO_RECORD_AFTER_READER_TEARDOWN}: ${torn.stop ? `${torn.stop.reason}: ${torn.stop.detail}` : 'reported'}, ${torn.entries} entries`);
+  assert.match(torn.stop.detail, /^the output reader: /);
+}
+
+test('teardown: a run whose output reader cannot be confirmed gone refuses with teardown and records nothing', async () => {
+  await witnessReaderRunTeardown(require('./project-run'));
+});
+
+
+// The planted defects of teardown at the status command and the run, one for each place
+// above, planted as test.js plants TEARDOWN_DEFECTS and for the same reason not in
+// defects.json: no kit case can make a teardown fail without a fault input in a request
+// (decision 0051), and the planter counts only a kit judge's rejection. Each must be
+// rejected by its own witness, with that witness's message, and the unchanged module must
+// pass the same witness.
+const RUN_TEARDOWN_DEFECTS = [
+  { name: 'teardown: the status command answers after a provider could not be confirmed gone', file: 'project-status.js',
+    find: '  if (!processes.confirmed(ended)) throw teardownStop(`binding ${binding.name}`, ended);\n', replace: '',
+    message: NO_STATUS_AFTER_TEARDOWN, witness: witnessStatusTeardown },
+  { name: 'teardown: a ledger writer not confirmed gone is taken for a ledger not written', file: 'project-run.js',
+    find: "  if (written.refused === 'teardown') {\n", replace: '  if (false) {\n',
+    message: WRITER_TEARDOWN_IS_TEARDOWN, witness: witnessWriterTeardown },
+  { name: 'teardown: a run records after its output reader could not be confirmed gone', file: 'project-run.js',
+    find: "        if (!processes.confirmed(ended)) throw teardownStop('the output reader', ended);\n", replace: '',
+    message: NO_RECORD_AFTER_READER_TEARDOWN, witness: witnessReaderRunTeardown },
+];
+
+for (const defect of RUN_TEARDOWN_DEFECTS) {
+  test(`planted: ${defect.name}`, async () => {
+    await defect.witness(require(`./${defect.file}`));
+    const damaged = plantedIn(defect.file, defect.find, defect.replace);
+    await assert.rejects(defect.witness(damaged), (error) => {
+      assert.ok(error instanceof assert.AssertionError && error.message.startsWith(defect.message),
+        `rejected by its own witness (${defect.message}), not by ${error && error.message}`);
+      return true;
+    });
+  });
+}

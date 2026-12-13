@@ -1162,7 +1162,120 @@ test('teardown: a ledger writer\'s refusal stands; teardown replaces only an app
   }
 });
 
-// The three planted defects decision 0051 names. They are planted here, in the unit
+// Each place a check maps a teardown to its answer, alone (review of #232: the
+// executor's and the provider's mappings covered for each other while every teardown of
+// a check failed at once). The system below ends real processes as unreadableTable does,
+// and confirms every teardown from a table that shows none of them, except the teardowns
+// numbered in `failing` (counted from 1, in the order they happen), whose table cannot
+// be read. A check's teardowns happen in this order: its executor's after each run, the
+// provider's, then the output reader's.
+function tableFailingAt(failing) {
+  let reads = 0;
+  const system = {
+    ...unreadableTable(),
+    readTable: () => {
+      reads += 1;
+      return failing.includes(reads) ? { failure: 'not-read', detail: `teardown ${reads} is scripted unreadable` }
+        : { table: [{ pid: 1, parent: 0, created: 0n }] };
+    },
+  };
+  return { system, count: () => reads };
+}
+
+// An output reader that is ready and asked nothing: the check's reports name no directory.
+const IDLE_READER = "process.stdout.write('{\"type\":\"ready\"}\\n'); process.stdin.resume(); process.stdin.on('end', () => process.exit(0));";
+
+const NO_PASS_AFTER_EXECUTOR = 'a check is not passed after its executor could not be confirmed gone';
+const NO_PASS_AFTER_PROVIDER = 'a check is not passed after its provider could not be confirmed gone';
+const NO_PASS_AFTER_READER = 'a check is not passed after its output reader could not be confirmed gone';
+const NO_ANSWER_AFTER_SESSION_EXECUTOR = 'a session executor\'s batch is not answered after it could not be confirmed gone';
+
+// One check with one run, its output reader idle, under `failing`: passed when every
+// teardown is confirmed (the control), the answer `teardown` when one of the three is not.
+async function witnessCheckTeardown(runCheck, message, failing) {
+  const processes = require('./processes');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-teardown-'));
+  try {
+    fs.writeFileSync(path.join(root, 'a.txt'), 'a\n');
+    const asked = {
+      root, provider: [process.execPath, '-e', PROVIDER, 'well'], executor: [process.execPath, '-e', EXECUTOR, '0'],
+      output_reader: [process.execPath, '-e', IDLE_READER],
+      obligation: { binding: 'b', name: 'o', kind: 'check', specified_by: ['a.txt'], targets: ['a.txt'], expect: 'holds', config: {} },
+      inputs: [A], tools: [{ name: 'checker', version: '1', digest: `sha256:${'c'.repeat(64)}` }], platform: PLATFORM, deadline_ms: 5000,
+    };
+    const under = async (scripted) => {
+      const restore = processes.useSystem(scripted.system);
+      try {
+        return await runCheck(asked);
+      } finally {
+        restore();
+      }
+    };
+    const control = tableFailingAt([]);
+    assert.deepEqual(await under(control), { outcome: 'verdict', verdict: 'passed' }, 'the control: every teardown confirmed, passed');
+    assert.equal(control.count(), 3, 'the executor, the provider and the reader are each ended once');
+    const scripted = tableFailingAt(failing);
+    const answer = await under(scripted);
+    assert.deepEqual(answer, { outcome: 'verdict', verdict: 'error', reason: 'teardown' }, `${message}: ${JSON.stringify(answer)}`);
+    assert.equal(scripted.count(), 3, 'every process is still ended');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const witnessExecutorTeardown = (module) => witnessCheckTeardown(module.runCheck, NO_PASS_AFTER_EXECUTOR, [1]);
+const witnessProviderTeardown = (module) => witnessCheckTeardown(module.runCheck, NO_PASS_AFTER_PROVIDER, [2]);
+const witnessReaderTeardown = (module) => witnessCheckTeardown(module.runCheck, NO_PASS_AFTER_READER, [3]);
+
+test('teardown: a check whose executor alone cannot be confirmed gone is not passed', async () => {
+  await witnessExecutorTeardown(require('./check'));
+});
+
+test('teardown: a check whose provider alone cannot be confirmed gone is not passed', async () => {
+  await witnessProviderTeardown(require('./check'));
+});
+
+test('teardown: a check whose output reader alone cannot be confirmed gone is not passed', async () => {
+  await witnessReaderTeardown(require('./check'));
+});
+
+// An executor on the session transport that opens and is asked nothing (a batch of no runs).
+const SESSION_EXECUTOR = `
+const rl = require('node:readline').createInterface({ input: process.stdin });
+rl.on('line', (text) => {
+  const m = JSON.parse(text);
+  if (m.type === 'hello') {
+    process.stdout.write(JSON.stringify({ type: 'manifest', echo: m.echo, manifest: { protocol: '0.2', name: 'e', version: '1',
+      capabilities: [{ capability: 'run.submit' }], tools: [], 'x-run-submit-store': process.argv[1] } }) + '\\n');
+  } else if (m.type === 'shutdown') process.exit(0);
+});`;
+
+async function witnessSessionExecutorTeardown(module) {
+  const processes = require('./processes');
+  const store = `sha256:${'e'.repeat(64)}`;
+  const asked = { root: os.tmpdir(), executor: [process.execPath, '-e', SESSION_EXECUTOR, store], submission_executor: store, site: { deadline_ms: 5000 } };
+  const journal = { read: () => [], append: async () => {} };
+  const ended = { answer: { ended: true, reports: [] } };
+  assert.deepEqual(await module.executeResumable(asked, { runs: [] }, journal, null), ended, 'the control: confirmed, answered');
+  const restore = processes.useSystem(unreadableTable());
+  let answer;
+  try {
+    answer = await module.executeResumable(asked, { runs: [] }, journal, null);
+  } finally {
+    restore();
+  }
+  assert.deepEqual(answer, { teardown: true }, `${NO_ANSWER_AFTER_SESSION_EXECUTOR}: ${JSON.stringify(answer)}`);
+}
+
+test('teardown: an executor on the session transport not confirmed gone gives its batch teardown, whatever it answered', async () => {
+  await witnessSessionExecutorTeardown(require('./resumable-executor'));
+});
+
+// The planted defects of teardown. The first three are the ones decision 0051 names; the
+// others, one for each place a check or an executor maps its teardown to an answer, were
+// added after the review of #232 found those places witnessed by nothing. The run's and
+// the status command's places are planted the same way in test-run.js (RUN_TEARDOWN_DEFECTS),
+// next to the projects they need. They are planted here, in the unit
 // tests, and are not in defects.json: no kit case can make a teardown fail without a fault
 // input in a request, which the decision forbids, and the planter counts only a kit
 // judge's rejection (kernel2/README.md). Each must be rejected by its own witness, with
@@ -1174,11 +1287,23 @@ const TEARDOWN_DEFECTS = [
     find: '  endNow();\n  const endedAt', replace: '  on.readTable(ENDING_LIMIT_MS);\n  endNow();\n  const endedAt' },
   { name: 'teardown: confirming runs on past its bound', file: 'processes.js',
     find: 'const left = () => CONFIRM_BOUND_MS - (on.now() - started);', replace: 'const left = () => CONFIRM_BOUND_MS;' },
+  { name: 'teardown: a check goes on to its verdict after its executor could not be confirmed gone', file: 'check.js',
+    find: '    if (!processes.confirmed(ended)) return teardown();\n', replace: '' },
+  { name: 'teardown: a check keeps its verdict after its provider could not be confirmed gone', file: 'check.js',
+    find: '!(processes.confirmed(providerEnded) && processes.confirmed(readerEnded))', replace: '!processes.confirmed(readerEnded)' },
+  { name: 'teardown: a check keeps its verdict after its output reader could not be confirmed gone', file: 'check.js',
+    find: '!(processes.confirmed(providerEnded) && processes.confirmed(readerEnded))', replace: '!processes.confirmed(providerEnded)' },
+  { name: 'teardown: a session executor\'s batch is answered after it could not be confirmed gone', file: 'resumable-executor.js',
+    find: '  if (!processes.confirmed(ended)) return { teardown: true };\n', replace: '' },
 ];
 const TEARDOWN_WITNESSES = [
   [NO_OK_AFTER_FAILED_TEARDOWN, (module) => witnessNoOkAfterFailedTeardown(module.runSession), () => require('./session')],
   [ENDS_FIRST, witnessEndsFirst, () => require('./processes')],
   [STAYS_IN_BOUND, witnessStaysInBound, () => require('./processes')],
+  [NO_PASS_AFTER_EXECUTOR, witnessExecutorTeardown, () => require('./check')],
+  [NO_PASS_AFTER_PROVIDER, witnessProviderTeardown, () => require('./check')],
+  [NO_PASS_AFTER_READER, witnessReaderTeardown, () => require('./check')],
+  [NO_ANSWER_AFTER_SESSION_EXECUTOR, witnessSessionExecutorTeardown, () => require('./resumable-executor')],
 ];
 
 for (const [index, defect] of TEARDOWN_DEFECTS.entries()) {
