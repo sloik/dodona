@@ -2,7 +2,7 @@
 
 A small first kernel, written from [the conformance kit](../conformance/README.md) and [the ledger format](../protocol/ledger.md). It is not a usable dodona: it hosts one provider session or one check at a time ([decision 0033](../decisions/0033-a-kernel-hosts-providers.md)), and runs one project's checks through a site's executor (decision 0034), but has no agent interface. Passing the kit is sampled evidence, not a proof.
 
-It uses the standard library only. Unsafe operating-system calls in `proc.rs` end a process group on Unix or a job object on Windows. On Windows, `project_status.rs` queries the volume and file number of an open file.
+It uses the standard library only. Unsafe operating-system calls in `proc.rs` end a process group on Unix or a job object on Windows, and ask whether any process of it is left. On Windows, `project_status.rs` queries the volume and file number of an open file.
 
 Native evidence records the submitted key and canonical digest of each accepted run report in order. It includes the measured capture digest when a report names one. Retained ledgers without these receipts remain readable.
 
