@@ -5155,6 +5155,17 @@ def _document_gates_are_on_main() -> bool:
                                                     ".github/workflows/docs.yml", ".github/workflows/metrics.yml"))
 
 
+def front_matter_says_accepted(text: str) -> bool:
+    """Whether a decision record's front matter, not its prose, says `status: accepted`."""
+    front = text.split("\n---", 1)[0] if text.startswith("---\n") else ""
+    return re.search(r"^status: accepted\s*$", front, flags=re.M) is not None
+
+
+def _a_decision_is_accepted() -> bool:
+    return any(front_matter_says_accepted(path.read_text(encoding="utf-8"))
+               for path in sorted((ROOT / "decisions").glob("[0-9]*.md")))
+
+
 # A sentence that was true when it was written, the document it stood in, and what in the tree makes it false.
 OUTDATED_STATEMENTS = (
     ("ARCHITECTURE.md", "Almost nothing in this document is implemented", _kernels_exist, "two kernels exist"),
@@ -5167,6 +5178,9 @@ OUTDATED_STATEMENTS = (
     ("intents/README.md", "No intent declares a scope yet", _an_intent_declares_scopes, "an intent declares scopes"),
     ("README.md", "In review, on their own branches", _document_gates_are_on_main,
      "the documentation and metrics checks are in the repository"),
+    ("ARCHITECTURE.md", "No numbered decision is accepted yet", _a_decision_is_accepted,
+     "a record under decisions/ has status: accepted"),
+    ("ARCHITECTURE.md", "all are proposals", _a_decision_is_accepted, "a record under decisions/ has status: accepted"),
 )
 
 
@@ -5220,6 +5234,22 @@ def gap_status_statements_match_the_tree() -> None:
     absent = outdated_statement_problems(lambda name: "Two kernels are built.", sample)
     if len(wrapped) != 1 or absent:
         problems.append("outdated statement control: a planted sentence was not judged by its condition")
+    # The sentence about accepted decisions, as it stood and as it reads once one is accepted.
+    accepted = tuple((name, sentence, lambda: True, why) for name, sentence, now_false, why in OUTDATED_STATEMENTS
+                     if now_false is _a_decision_is_accepted)
+    before = ("The decisions behind this document are recorded in [`decisions/`](decisions/README.md). No numbered "
+              "decision is accepted yet: all are proposals, and those marked `direction: owner` follow a direction "
+              "the project owner gave.")
+    after = ("The decisions behind this document are recorded in [`decisions/`](decisions/README.md). One numbered "
+             "decision is accepted, [0052](decisions/0052-the-agents-building-dodona-own-it.md); every other is a "
+             "proposal, and those marked `direction: owner` follow a direction the project owner gave.")
+    if (not outdated_statement_problems(lambda name: before, accepted)
+            or outdated_statement_problems(lambda name: after, accepted)):
+        problems.append("outdated statement control: the sentence that no decision is accepted was not told from its correction")
+    records = {"---\nid: \"1\"\nstatus: accepted\n---\n# A\n": True,
+               "---\nid: \"1\"\nstatus: proposed\n---\n# A\n\nstatus: accepted\n": False, "# A\nstatus: accepted\n": False}
+    if any(front_matter_says_accepted(text) is not expected for text, expected in records.items()):
+        problems.append("outdated statement control: an accepted record was not read from its front matter alone")
 
 
 # Workflows that run on a push to main with one concurrency group for every push, on purpose, each with why. Such a
