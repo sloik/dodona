@@ -7134,36 +7134,62 @@ class MoreInputCaseTests(unittest.TestCase):
         self.assertEqual(len(closed_names), 11)
         no_limits = patch.object(run_input_cases, "limit_cases", return_value=[])
         # Answered with a reader; then the stand-in exits 0 with its answer unwritten: every one a named mismatch.
-        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")):
+        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "", b"")):
             _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(0), "{}")
         self.assertEqual((rejected, unfinished), (closed_names, 0))
-        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")):
+        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "", b"")):
             _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(1), "{}")
         self.assertEqual((rejected, unfinished), ([], 0))
         # Not answered even with a reader: a non-zero exit with the pipe closed proves nothing, so unfinished.
-        for unanswered in ((2, b"", ""), (0, b"", ""), (None, b"", "ran out of time")):
+        for unanswered in ((2, b"", "", b""), (0, b"", "", b""), (None, b"", "ran out of time", b"")):
             with self.subTest(unanswered=unanswered), no_limits, \
                     patch.object(run_input_cases, "ask", return_value=unanswered):
                 _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(1), "{}")
             self.assertEqual((rejected, unfinished), ([], 11))
 
     def test_a_signal_is_unfinished_not_a_refusal(self):
-        with patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")), \
+        with patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "", b"")), \
                 patch.object(run_input_cases, "limit_cases", return_value=[]), \
                 patch.object(run_input_cases, "closed", return_value=(None, "ended by the system (exit -13)")):
             _, rejected, unfinished = run_input_cases.judge_more(["kernel"], "{}")
         self.assertEqual((rejected, unfinished), ([], 11))
+
+    # A stand-in for a kernel on too-deep input: it reads its request, writes ERROR to standard error and exits STATUS.
+    CRASHING = ("import sys\nsys.stdin.buffer.read()\nsys.stderr.write(sys.argv[1])\nsys.stderr.flush()\n"
+                "raise SystemExit(int(sys.argv[2]))\n")
+
+    def test_a_crash_on_too_deep_input_is_not_a_refusal(self):
+        """A Node stack overflow (exit 1) or a Rust panic (exit 101) on too-deep input was counted as the refusal the
+        contract asks for; only the status 2 of input the command could not read, with no crash on standard error, is."""
+        cases = [case for case in run_input_cases.limit_cases("{}", ROOT) if case[3] is False]
+        names = [name for name, _, _, _ in cases]
+        self.assertIn("a scenario nested 100,000 levels deep is refused", names)
+        stand_ins = {
+            "a Node stack overflow": ("RangeError: Maximum call stack size exceeded\n    at read (/k/json.js:10:5)\n", 1, names),
+            "a Rust panic": ("thread 'main' panicked at src/json.rs:10:5:\nindex out of bounds\n", 101, names),
+            "a stack overflow caught and reported with status 2": ("error: Maximum call stack size exceeded\n", 2, names),
+            "a Python traceback with status 2": ("Traceback (most recent call last):\n  File \"k.py\"\nRecursionError\n", 2, names),
+            "another status with a plain message": ("error: input refused: too-deep\n", 3, names),
+            "the stated refusal of the second kernel": ("error: input refused: too-deep\n", 2, []),
+            "the stated refusal of the first kernel": ("dodona-kernel: the input is not acceptable JSON: too-deep\n", 2, []),
+        }
+        for label, (error, status, rejected_names) in stand_ins.items():
+            with self.subTest(stand_in=label), patch.object(run_input_cases, "limit_cases", return_value=cases), \
+                    patch.object(run_input_cases, "closed_cases", return_value=[]):
+                lines, rejected, unfinished = run_input_cases.judge_more(
+                    [sys.executable, "-c", self.CRASHING, error, str(status)], "{}")
+                self.assertEqual((rejected, unfinished), (rejected_names, 0), lines)
 
     def test_limit_cases_need_the_exact_answer(self):
         cases = run_input_cases.limit_cases("{}", ROOT)
 
         def right(command, data):
             if not any(sub == command[-1] and d == data for _, sub, d, _ in cases):
-                return 0, b"{}\n", ""  # a closed-output request, answered with a reader
+                return 0, b"{}\n", "", b""  # a closed-output request, answered with a reader
             want = next(w for _, sub, d, w in cases if d == data and sub == command[-1])
             if isinstance(want, dict):
-                return 0, json.dumps(want).encode(), ""
-            return (0 if want else 2), b"", ""
+                return 0, json.dumps(want).encode(), "", b""
+            return (0 if want else 2), b"", "", b""
 
         with patch.object(run_input_cases, "ask", side_effect=right), \
                 patch.object(run_input_cases, "limit_cases", return_value=cases), \
@@ -7172,7 +7198,7 @@ class MoreInputCaseTests(unittest.TestCase):
         self.assertEqual((rejected, unfinished), ([], 0))
 
         def past_every_limit(command, data):
-            return 0, b'{"refused": "not-json", "outcome": "refused", "reason": "unknown-file"}', ""
+            return 0, b'{"refused": "not-json", "outcome": "refused", "reason": "unknown-file"}', "", b""
 
         with patch.object(run_input_cases, "ask", side_effect=past_every_limit), \
                 patch.object(run_input_cases, "closed", return_value=(2, "")):

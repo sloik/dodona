@@ -30,9 +30,14 @@ outermost object or array is level 1, a scalar adds none. Every command's
 input may nest 64 levels and is refused at 65, except `scenario` and `states`,
 which may nest 128 and are refused at 129 (a judged scenario carries a whole
 ledger entry inside it). A refusal is the one the command already gives for
-input it cannot read: a status other than 0 for `scenario`, `ledger-read` and
+input it cannot read: status 2 for `scenario`, `states`, `ledger-read` and
 `path`; `{"refused": "too-deep"}` with status 0 for `canonical` and `key`;
 `{"outcome": "refused", "reason": "bad-input"}` with status 0 for `check`.
+Status 2 keeps its meaning of input a command could not read, and with it
+nothing on standard error may be what a crash writes (a panic, a stack overflow, a JavaScript `RangeError` or stack
+frame, a Python traceback): a crash that exits 1 or 101, or a crash caught and
+reported with status 2, is a `MISMATCH`. The strict-input faults above still
+count any status of the kernel's own as a refusal.
 Depth is judged after every other problem of the text (a repeated key in a
 text too deep is still `duplicate-key`), and before anything about its shape.
 A text 100,000 levels deep is refused the same way, never by a crash. An
@@ -47,6 +52,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -54,6 +60,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WIRE_DEPTH = 64  # the most any command's input may nest
 SCENARIO_DEPTH = 128  # the most `scenario` and `states` input may nest: a judged scenario carries whole ledger entries
+INPUT_REFUSED = 2  # the status of input a command could not read (conformance/README.md)
 
 
 def faults(text: str) -> list[tuple[str, str]]:
@@ -195,17 +202,32 @@ def closed_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, list[st
         (session, b""))]
 
 
-def ask(command: list[str], data: bytes) -> tuple[int | None, bytes, str]:
-    """The kernel's own exit status and its output, or None and why when it gave no status of its own."""
+def ask(command: list[str], data: bytes) -> tuple[int | None, bytes, str, bytes]:
+    """The kernel's own exit status, its output, and its standard error, or None and why when it gave no status of
+    its own."""
     try:
         result = subprocess.run(command, input=data, capture_output=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as err:
-        return None, b"", f"{type(err).__name__}: {err}"
+        return None, b"", f"{type(err).__name__}: {err}", b""
     if result.returncode != 0 and (b"No space left on device" in result.stderr or b"ENOSPC" in result.stderr):
-        return None, b"", "disk full"
+        return None, b"", "disk full", result.stderr
     if ended_by_the_system(result.returncode):
-        return None, b"", f"ended by the system (exit {result.returncode})"
-    return result.returncode, result.stdout, ""
+        return None, b"", f"ended by the system (exit {result.returncode})", result.stderr
+    return result.returncode, result.stdout, "", result.stderr
+
+
+# What a crash writes on standard error and a stated refusal never does: a Rust panic or stack overflow, a JavaScript
+# error that is not caught or a stack frame of one, a Python traceback.
+CRASH_SIGNS = re.compile(rb"panicked at|overflowed its stack|stack overflow|fatal runtime error|RangeError|"
+                         rb"Maximum call stack|^\s+at .+:\d+:\d+\)?$|Traceback \(most recent call last\)|RecursionError",
+                         re.MULTILINE | re.IGNORECASE)
+
+
+def stated_refusal(code: int, err: bytes) -> bool:
+    """A command that answers too-deep input with a status refuses it as input it could not read: status 2, with
+    nothing on standard error that a crash writes. Any other status, or a crash reported with status 2, is not the
+    refusal the contract asks for."""
+    return code == INPUT_REFUSED and not CRASH_SIGNS.search(err)
 
 
 def closed(command: list[str], data: bytes) -> tuple[int | None, str]:
@@ -240,7 +262,7 @@ def judge_more(command: list[str], scenario: str) -> tuple[list[str], list[str],
     with tempfile.TemporaryDirectory() as tmp:
         folder = pathlib.Path(tmp)
         for name, sub, data, want in limit_cases(scenario, folder):
-            code, out, why = ask(command + [sub], data)
+            code, out, why, err = ask(command + [sub], data)
             if code is None:
                 unfinished += 1
                 lines.append(f"UNFINISHED {name}: {why}")
@@ -252,15 +274,18 @@ def judge_more(command: list[str], scenario: str) -> tuple[list[str], list[str],
                     answer = None
                 ok = code == 0 and isinstance(answer, dict) and all(answer.get(k) == v for k, v in want.items())
                 said = f"exit {code}, answered {out[:200]!r}"
-            else:
-                ok = (code == 0) == want
+            elif want:
+                ok = code == 0
                 said = f"exit {code}"
+            else:
+                ok = stated_refusal(code, err)
+                said = f"exit {code}" + (f", standard error {err[:200]!r}" if code != 0 and not ok else "")
             lines.append(f"{'match   ' if ok else 'MISMATCH'} {name} ({said})")
             if not ok:
                 rejected.append(name)
         for name, argv, data in closed_cases(scenario, folder):
             # The same request with a reader attached must be answered, or a non-zero exit below proves nothing.
-            code, out, why = ask(command + argv, data)
+            code, out, why, _ = ask(command + argv, data)
             if code != 0 or not out.strip():
                 unfinished += 1
                 lines.append(f"UNFINISHED {name}: the request is not answered even with a reader "
