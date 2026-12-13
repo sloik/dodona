@@ -45,7 +45,9 @@ const DOUBTS = {
   unchecked: 'obligations the provider could not make into checks',
   unknownScope: 'a scoped criterion declares no scope for this project',
   unresolvedScope: 'a scoped check pattern matches no obligation in this project',
-  unread: "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable",
+  clock: "a deferred gate's clock has not started or cannot run",
+  runs: 'runs that must agree are not complete',
+  unread: 'a criterion declares what no status rule reads',
   amendments: 'an authored amendment has no native status judgement',
   torn: 'a ledger ends in an entry cut short',
   absent: 'a ledger the site names does not exist',
@@ -1056,6 +1058,16 @@ function requiredTreeHasUndefinedChild(required, intents) {
   return false;
 }
 
+// The schedule states in which a deferred gate can neither close nor become overdue (decision 0055, rule 5).
+// A `pending` gate, with a recorded delivery and time left, is not among them; an `overdue` one is judged by the
+// status rules.
+const CLOCK_STATES = new Set(['unrecorded', 'clock_missing', 'policy_blocked', 'invalid_schedule']);
+
+function clockUnresolved(report) {
+  return Object.values(report.intents ?? {}).some((intent) => Object.values(intent?.deferred_schedule ?? {})
+    .some((schedule) => CLOCK_STATES.has(schedule?.state)));
+}
+
 // The output, from a snapshot: doubts, coverage (step 11) and the status as stated.
 function reportOf(asked, {
   judged, report, policy, obligations, intents, parent, unread, unknownScope, unresolvedScope, read, notServed, touchCollisions,
@@ -1066,7 +1078,9 @@ function reportOf(asked, {
   if (obligations.unchecked.length > 0) doubts.push(DOUBTS.unchecked);
   if (unknownScope) doubts.push(DOUBTS.unknownScope);
   if (unresolvedScope) doubts.push(DOUBTS.unresolvedScope);
-  if (unread || report.project.varying_unresolved === true || report.project.deferred_unresolved === true) doubts.push(DOUBTS.unread);
+  if (clockUnresolved(report)) doubts.push(DOUBTS.clock);
+  if (report.project.varying_unresolved === true) doubts.push(DOUBTS.runs);
+  if (unread) doubts.push(DOUBTS.unread);
   if (report.project.amendments_pending > 0) doubts.push(DOUBTS.amendments);
   if (read.note.torn) doubts.push(DOUBTS.torn);
   if (read.absent.length > 0) doubts.push(DOUBTS.absent);

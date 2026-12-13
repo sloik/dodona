@@ -2305,8 +2305,24 @@
       "name": "status step 7: runs that must agree are not a doubt",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (unread || report.project.varying_unresolved === true || report.project.deferred_unresolved === true)",
-      "replace": "if (unread || report.project.deferred_unresolved === true)"
+      "find": "if (report.project.varying_unresolved === true) doubts.push(DOUBTS.runs);",
+      "replace": "if (false) doubts.push(DOUBTS.runs);"
+    },
+    {
+      "name": "status step 10: a deferred gate within its limit is a doubt",
+      "witness": "run_status_cases: a deferred gate within its limit raises no doubt",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "const CLOCK_STATES = new Set(['unrecorded', 'clock_missing', 'policy_blocked', 'invalid_schedule']);",
+      "replace": "const CLOCK_STATES = new Set(['unrecorded', 'clock_missing', 'policy_blocked', 'invalid_schedule', 'pending']);"
+    },
+    {
+      "name": "status step 10: a deferred gate with no recorded delivery is not a doubt",
+      "witness": "run_status_cases: a deferred gate with no recorded delivery keeps the project from passing",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "const CLOCK_STATES = new Set(['unrecorded', 'clock_missing', 'policy_blocked', 'invalid_schedule']);",
+      "replace": "const CLOCK_STATES = new Set(['clock_missing', 'policy_blocked', 'invalid_schedule']);"
     },
     {
       "name": "status step 7: intents in a cycle are accepted",
