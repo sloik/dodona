@@ -30,8 +30,8 @@ outermost object or array is level 1, a scalar adds none. Every command's
 input may nest 64 levels and is refused at 65, except `scenario` and `states`,
 which may nest 128 and are refused at 129 (a judged scenario carries a whole
 ledger entry inside it). A refusal is the one the command already gives for
-input it cannot read: status 2 for `scenario`, `states`, `ledger-read` and
-`path`; `{"refused": "too-deep"}` with status 0 for `canonical` and `key`;
+input it cannot read: status 2 for `scenario`, `states`, `ledger-read`, `path`
+and `path-set`; `{"refused": "too-deep"}` with status 0 for `canonical` and `key`;
 `{"outcome": "refused", "reason": "bad-input"}` with status 0 for `check`.
 Status 2 keeps its meaning of input a command could not read, and with it
 nothing on standard error may be what a crash writes (a panic, a stack overflow, a JavaScript `RangeError` or stack
@@ -177,6 +177,8 @@ def limit_cases(scenario: str, folder: pathlib.Path) -> list[tuple[str, str, byt
         (f"a ledger read nested {w + 1} levels deep is refused", "ledger-read", in_field(absent, w + 1).encode(), False),
         (f"a path nested {w} levels deep is answered", "path", in_field('{"hex": "61"}', w).encode(), True),
         (f"a path nested {w + 1} levels deep is refused", "path", in_field('{"hex": "61"}', w + 1).encode(), False),
+        (f"a path set nested {w} levels deep is answered", "path-set", in_field('{"paths": ["a", "b"]}', w).encode(), True),
+        (f"a path set nested {w + 1} levels deep is refused", "path-set", in_field('{"paths": ["a", "b"]}', w + 1).encode(), False),
         (f"a canonical text nested {w + 1} levels deep is too-deep", "canonical", nested(w + 1).encode(), {"refused": "too-deep"}),
         ("a canonical text nested 100,000 levels deep is too-deep", "canonical", nested(100_000).encode(), {"refused": "too-deep"}),
         (f"a canonical text nested {w + 1} levels deep with a key repeated is duplicate-key", "canonical",
@@ -219,7 +221,7 @@ def ask(command: list[str], data: bytes) -> tuple[int | None, bytes, str, bytes]
 # What a crash writes on standard error and a stated refusal never does: a Rust panic or stack overflow, a JavaScript
 # error that is not caught or a stack frame of one, a Python traceback.
 CRASH_SIGNS = re.compile(rb"panicked at|overflowed its stack|stack overflow|fatal runtime error|RangeError|"
-                         rb"Maximum call stack|^\s+at .+:\d+:\d+\)?$|Traceback \(most recent call last\)|RecursionError",
+                         rb"Maximum call stack|^\s+at .+:\d+:\d+\)?\r?$|Traceback \(most recent call last\)|RecursionError",
                          re.MULTILINE | re.IGNORECASE)
 
 

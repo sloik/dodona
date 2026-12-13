@@ -7207,10 +7207,12 @@ class MoreInputCaseTests(unittest.TestCase):
         cases = [case for case in run_input_cases.limit_cases("{}", ROOT) if case[3] is False]
         names = [name for name, _, _, _ in cases]
         self.assertIn("a scenario nested 100,000 levels deep is refused", names)
+        self.assertIn("a path set nested 65 levels deep is refused", names)
         stand_ins = {
             "a Node stack overflow": ("RangeError: Maximum call stack size exceeded\n    at read (/k/json.js:10:5)\n", 1, names),
             "a Rust panic": ("thread 'main' panicked at src/json.rs:10:5:\nindex out of bounds\n", 101, names),
             "a stack overflow caught and reported with status 2": ("error: Maximum call stack size exceeded\n", 2, names),
+            "a stack frame alone with status 2": ("error: input refused\r\n    at read (C:\\k\\json.js:10:5)\r\n", 2, names),
             "a Python traceback with status 2": ("Traceback (most recent call last):\n  File \"k.py\"\nRecursionError\n", 2, names),
             "another status with a plain message": ("error: input refused: too-deep\n", 3, names),
             "the stated refusal of the second kernel": ("error: input refused: too-deep\n", 2, []),
