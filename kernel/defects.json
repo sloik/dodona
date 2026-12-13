@@ -3227,6 +3227,14 @@
       "file": "src/project_status.rs",
       "find": "        && matches!(c.opt(\"not_applicable\"), None | Some(Value::Array(_)))\n",
       "replace": ""
+    },
+    {
+      "name": "a lone failure counts as a pass",
+      "witness": "evidence/failure_is_reported",
+      "model_case": null,
+      "file": "src/evidence.rs",
+      "find": "(false, true) => \"failed\",",
+      "replace": "(false, true) => \"passed\","
     }
   ]
 }

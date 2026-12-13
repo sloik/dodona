@@ -1,0 +1,15 @@
+{
+  "about": "Planted defects that the every-state comparison of claim C37 must reject for this dump model: `python tools/check_states.py --model kernel --dump FILE --settings dump-settings.json --planted KERNEL:NAME`. Each names a defect in KERNEL/defects.json whose code the kernel's `states` command runs and whose effect a state this dump (dump.cfg) reaches can show. `why` names such a state; that is reasoned from the model, not yet seen on a real dump. `pass outranks fail` is on the `states` path of both kernels and is left out: with Flaky = FALSE no state of this dump holds both verdicts under one key, so it could only be missed. The first kernel's `key leaves out the tool` changes only its scenario path, not `states`. tools/check_repo.py requires every entry to name exactly one defect whose text to replace is in its kernel's source exactly once.",
+  "defects": [
+    {
+      "kernel": "kernel",
+      "name": "a lone failure counts as a pass",
+      "why": "An obligation whose only record under the current key failed (an odd hash among its inputs) is passed in the defective kernel; the model says failed."
+    },
+    {
+      "kernel": "kernel2",
+      "name": "key leaves out the tool",
+      "why": "After the tool is repinned, a record made under the old tool still counts in the defective kernel; the model says the obligation's status is unknown."
+    }
+  ]
+}
