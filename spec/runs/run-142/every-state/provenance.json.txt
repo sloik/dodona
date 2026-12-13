@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-13",
+  "source": {
+    "repository": "sloik/dodona",
+    "run": "49077509117",
+    "commit": "2074b8a6b0f8dba28d03cb24308a907845cbf860",
+    "artifact": "dodona-kept",
+    "workflow": "success",
+    "members": {
+      "dumps/kernel/dump.states.dump": "23a548fe34db4e473a2fa80c1c66100776dde903d18cf3151d20e21cfdaad4b4",
+      "dumps/intent/dump.states.dump": "cf49fa62d922cf1f889cc116dba16bccd4a76768b3c9adc62efed7b55325bd9d"
+    },
+    "artifact_id": 16663635306,
+    "archive_digest": "sha256:284548bff5141cac5d015bf0359b9ca6985bba084734220cff8bbd77e7ae5d56"
+  },
+  "staging": {
+    "candidate_source": "4c91ded3e391b61bdb2aab07bb4bed98be052c33",
+    "kernel_source_hashes": "input-files.sha256.txt",
+    "settings": {
+      "kernel": "spec/kernel/dump-settings.json",
+      "intent": "spec/intent/dump-settings.json"
+    },
+    "planted_defects": {
+      "kernel": "spec/kernel/dump-defects.json",
+      "intent": "spec/intent/dump-defects.json"
+    },
+    "command": "python3 tools/check_states.py --model MODEL --dump DUMP --settings spec/MODEL/dump-settings.json (-- KERNEL | --planted KERNEL:NAME)"
+  },
+  "unchanged_since_source": [
+    "spec/kernel/MCDump.tla",
+    "spec/intent/MCDump.tla",
+    "spec/kernel/dump-settings.json",
+    "spec/intent/dump-settings.json"
+  ],
+  "changed_since_source": {
+    "tools/check_states.py": "#259 added --planted; the plain comparison is the same code moved into compare()",
+    "kernels": "#232 changed both kernels; input-files.sha256.txt records them at the candidate source"
+  },
+  "separation": "self"
+}

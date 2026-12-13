@@ -149,7 +149,7 @@ Bounds: one obligation, which can or cannot be checked, fixed from the start; at
 
 | # | Claim | Decision | Check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Each of five defects planted in the first kernel made between 1,515 and 34,020 states disagree (an earlier run, [review](../docs/reviews/2026-11-17-kit-and-seed.md)). That run is not recorded, and no planted defect was run with run 140 or any later comparison, so the check has no recorded planted defects. `tools/check_states.py --planted` can now plant one listed defect ([kernel/dump-defects.json](kernel/dump-defects.json), [intent/dump-defects.json](intent/dump-defects.json)); no such run is recorded yet. Run 140 records only the comparison of both unchanged kernels, and run 141 has since changed the model files it rests on, so the comparison is to be run again | modelled, unchecked |
+| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Run 142 planted ten listed defects one at a time, two in the evidence model and eight in the intent model, four of each kernel's ([kernel/dump-defects.json](kernel/dump-defects.json), [intent/dump-defects.json](intent/dump-defects.json)); each made between 404 and 34,064 states disagree, after the unchanged copy agreed on every state. The earlier five-defect run in the [review](../docs/reviews/2026-11-17-kit-and-seed.md) was never recorded and is not relied on | **checked**, run 142 |
 
 Earlier comparisons keep their original input bundles. The comparison ties the code to the models for all states within the bounds of the dump models, which are smaller than the main ones: for evidence, two obligations, one run in flight and at most three records; for intents, two criteria and one exception. It says nothing about what the models do not cover.
 
@@ -1151,3 +1151,14 @@ Both kernels agreed on all 71,744 evidence states and 78,894 intent states in fo
 | `mutant_deferred_as_passed` | violation | violation of FulfilledSound | 15 / 13 |
 | `mutant_declared_counts_in_full` | violation | violation of DeclaredIsCapped | 55 / 35 |
 | `unreach_delivered_by_amendment_never_applies` | no-violation | no-violation | 48,518,596 / 2,959,740 |
+
+### Run 142 — every retained state, with the planted defects of C37
+
+2026-12-13. `tools/check_states.py` at `main` `4c91ded3`, run on a development machine by Argo (`self`). The states come from the `dodona-kept` artifact of Model checks run 49077509117 (main at `2074b8a6`), the model checker's own dumps: the same 71,744 evidence and 78,894 intent states as runs 139 and 140, with the same digests. The dump models and their settings are unchanged between those commits. Only the kernels ran here, built from the recorded sources.
+
+Both unchanged kernels agreed with the model on every state of both models. Then each defect listed for a model was planted, one at a time, in a fresh copy of its kernel. The unchanged copy was required to agree first, and the defective copy had to disagree on at least one state. All ten did:
+- **evidence:** first kernel 15,104 states; second kernel 34,064;
+- **intent, in both kernels alike:** 11,349 (draft is delivered), 404 (deferred gate ignored), 34,020 (floor ignored) and 4,860 (a declared claim counted in full).
+
+Like run 140, this binds every kernel source file by its hash, so any later change to a kernel takes C37's support away until the comparison is run again (issue 235's open question). [Comparison record](runs/run-142/every-state/).
+
