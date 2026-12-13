@@ -8636,6 +8636,28 @@ class PlantJsTests(unittest.TestCase):
 class StatusJudgeTests(unittest.TestCase):
     """A project status mismatch requires three completed processes and a sound reference premise."""
 
+    def test_a_fixture_folder_a_stopping_provider_still_holds_is_removed_when_it_lets_go(self):
+        """A provider the judge has told to stop says so a moment before its process is gone, and on Windows a
+        folder a process stands in cannot be removed: the judge's own control (a status command that never ends
+        its provider) failed there with the removal's error. Removal is tried again; one that never succeeds is
+        still an error."""
+        class Held:
+            def __init__(self, refusals):
+                self.refusals, self.calls = refusals, 0
+
+            def cleanup(self):
+                self.calls += 1
+                if self.calls <= self.refusals:
+                    raise PermissionError(13, "the process cannot access the file because it is being used by another process")
+
+        held = Held(2)
+        run_status_cases.remove_fixture(held, wait=5, pause=0.01)
+        self.assertEqual(held.calls, 3)
+        never = Held(10 ** 9)
+        with self.assertRaises(PermissionError):
+            run_status_cases.remove_fixture(never, wait=0.2, pause=0.01)
+        self.assertGreater(never.calls, 1)
+
     case = {"name": "an empty ledger has a report", "files": {}, "providers": {}, "ledgers": [], "policy": {}, "expect": {}}
     reference = {"judged": {"kind": "status", "name": "this-project", "self": {}, "policy": {"min_hard_gates": 1},
                             "obligations": {}, "intents": {}, "steps": [{}]},
