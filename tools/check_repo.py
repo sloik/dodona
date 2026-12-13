@@ -5155,6 +5155,17 @@ def _document_gates_are_on_main() -> bool:
                                                     ".github/workflows/docs.yml", ".github/workflows/metrics.yml"))
 
 
+def front_matter_says_accepted(text: str) -> bool:
+    """Whether a decision record's front matter, not its prose, says `status: accepted`."""
+    front = text.split("\n---", 1)[0] if text.startswith("---\n") else ""
+    return re.search(r"^status: accepted\s*$", front, flags=re.M) is not None
+
+
+def _a_decision_is_accepted() -> bool:
+    return any(front_matter_says_accepted(path.read_text(encoding="utf-8"))
+               for path in sorted((ROOT / "decisions").glob("[0-9]*.md")))
+
+
 # A sentence that was true when it was written, the document it stood in, and what in the tree makes it false.
 OUTDATED_STATEMENTS = (
     ("ARCHITECTURE.md", "Almost nothing in this document is implemented", _kernels_exist, "two kernels exist"),
@@ -5167,6 +5178,9 @@ OUTDATED_STATEMENTS = (
     ("intents/README.md", "No intent declares a scope yet", _an_intent_declares_scopes, "an intent declares scopes"),
     ("README.md", "In review, on their own branches", _document_gates_are_on_main,
      "the documentation and metrics checks are in the repository"),
+    ("ARCHITECTURE.md", "No numbered decision is accepted yet", _a_decision_is_accepted,
+     "a record under decisions/ has status: accepted"),
+    ("ARCHITECTURE.md", "all are proposals", _a_decision_is_accepted, "a record under decisions/ has status: accepted"),
 )
 
 
@@ -5220,50 +5234,188 @@ def gap_status_statements_match_the_tree() -> None:
     absent = outdated_statement_problems(lambda name: "Two kernels are built.", sample)
     if len(wrapped) != 1 or absent:
         problems.append("outdated statement control: a planted sentence was not judged by its condition")
+    # The sentence about accepted decisions, as it stood and as it reads once one is accepted.
+    accepted = tuple((name, sentence, lambda: True, why) for name, sentence, now_false, why in OUTDATED_STATEMENTS
+                     if now_false is _a_decision_is_accepted)
+    before = ("The decisions behind this document are recorded in [`decisions/`](decisions/README.md). No numbered "
+              "decision is accepted yet: all are proposals, and those marked `direction: owner` follow a direction "
+              "the project owner gave.")
+    after = ("The decisions behind this document are recorded in [`decisions/`](decisions/README.md). One numbered "
+             "decision is accepted, [0052](decisions/0052-the-agents-building-dodona-own-it.md); every other is a "
+             "proposal, and those marked `direction: owner` follow a direction the project owner gave.")
+    if (not outdated_statement_problems(lambda name: before, accepted)
+            or outdated_statement_problems(lambda name: after, accepted)):
+        problems.append("outdated statement control: the sentence that no decision is accepted was not told from its correction")
+    records = {"---\nid: \"1\"\nstatus: accepted\n---\n# A\n": True,
+               "---\nid: \"1\"\nstatus: proposed\n---\n# A\n\nstatus: accepted\n": False, "# A\nstatus: accepted\n": False}
+    if any(front_matter_says_accepted(text) is not expected for text, expected in records.items()):
+        problems.append("outdated statement control: an accepted record was not read from its front matter alone")
 
 
-PUSH_CHECK_WORKFLOWS = ("checks.yml", "lint.yml", "metrics-self-test.yml")
+# Workflows that run on a push to main with one concurrency group for every push, on purpose, each with why. Such a
+# workflow must never cancel a run in progress; GitHub still replaces a run waiting in the group with the next one.
+ONE_GROUP_FOR_EVERY_PUSH = {
+    "models.yml": "two runs must not both extend the ledger of model results, and cancelling one would leave its jobs "
+                  "on the shared queue, so a newer push waits for the run in progress; that a waiting run can be "
+                  "replaced by the next push is issue 236, still open",
+}
+PER_COMMIT_GROUP = "${{ github.event_name == 'push' && github.sha ||"
+
+
+def triggers_of(workflow: dict) -> list[str] | None:
+    """The events a workflow names under `on`, or None when `on` cannot be read as GitHub reads it."""
+    on = workflow.get("on")
+    if isinstance(on, str):
+        return [on]
+    if isinstance(on, list) and all(isinstance(event, str) for event in on):
+        return list(on)
+    if isinstance(on, dict) and all(isinstance(event, str) for event in on):
+        return list(on)
+    return None
+
+
+def runs_on_push_to_main(workflow: dict) -> bool:
+    """Whether a push to main starts the workflow. Anything not read for certain counts as yes, so that a workflow
+    the reading does not understand is judged, not passed over."""
+    import fnmatch
+    events = triggers_of(workflow)
+    if events is None:
+        return True
+    if "push" not in events:
+        return False
+    push = workflow["on"].get("push") if isinstance(workflow["on"], dict) else None
+    if not isinstance(push, dict):
+        return True
+    branches, ignored = push.get("branches"), push.get("branches-ignore")
+    if branches is not None:
+        return not isinstance(branches, list) or any(not isinstance(b, str) or fnmatch.fnmatchcase("main", b) for b in branches)
+    if ignored is not None:
+        return not isinstance(ignored, list) or not any(isinstance(b, str) and fnmatch.fnmatchcase("main", b) for b in ignored)
+    return True
 
 
 def push_run_is_never_cancelled(workflow: dict) -> bool:
-    """A workflow that runs on a push to main must give each pushed commit a group of its own, and cancel only
-    for a pull request: with one group for the branch, the next merge cancels the run for the merge before it."""
+    """A workflow that runs on a push to main must give each pushed commit a group of its own, and cancel at most
+    for another of its own events, such as a pull request: with one group for the branch, the next merge cancels the
+    run for the merge before it, or replaces it while it waits."""
     concurrency = workflow.get("concurrency")
     if concurrency is None:
         return True
     if not isinstance(concurrency, dict):
         return False
     group, cancel = concurrency.get("group"), concurrency.get("cancel-in-progress")
+    if not isinstance(group, str) or PER_COMMIT_GROUP not in group:
+        return False
     if cancel is False:
         return True
-    return (isinstance(group, str) and "github.event_name == 'push' && github.sha" in group
-            and cancel == "${{ github.event_name == 'pull_request' }}")
+    others = [event for event in (triggers_of(workflow) or []) if event != "push"]
+    return any(cancel == f"${{{{ github.event_name == '{event}' }}}}" for event in others)
+
+
+def one_group_never_cancelling(workflow: dict) -> bool:
+    """The shape a named exception keeps: one fixed group for every run, and no run in progress cancelled."""
+    concurrency = workflow.get("concurrency")
+    return (isinstance(concurrency, dict) and isinstance(concurrency.get("group"), str)
+            and "${{" not in concurrency["group"] and concurrency.get("cancel-in-progress") is False)
+
+
+def push_cancellation_problems(workflows: dict[str, dict], exceptions: dict[str, str]) -> list[str]:
+    """Every workflow that runs on a push to main, judged; an exception only for the shape it names."""
+    found = []
+    for name, workflow in sorted(workflows.items()):
+        if not runs_on_push_to_main(workflow):
+            continue
+        if name in exceptions:
+            if not one_group_never_cancelling(workflow):
+                found.append(f".github/workflows/{name}: it is allowed one concurrency group for every push only "
+                             "while that group is fixed and never cancels a run in progress")
+        elif not push_run_is_never_cancelled(workflow):
+            found.append(f".github/workflows/{name}: a push to main can cancel the run for the push before it; "
+                         "give each pushed commit its own concurrency group and cancel only for another event")
+    for name in sorted(exceptions):
+        if name not in workflows or not runs_on_push_to_main(workflows[name]):
+            found.append(f".github/workflows/{name}: named as allowed one group for every push, and no such "
+                         "workflow runs on a push to main; take the exception away")
+        elif not exceptions[name].strip():
+            found.append(f".github/workflows/{name}: an exception for one group for every push gives no reason")
+    return found
 
 
 def gap_push_checks_are_not_cancelled() -> None:
     """Eleven of thirty runs of the checks on main were cancelled by the next merge: every push shared one
-    concurrency group that cancelled a run in progress, so the commit before never got its result."""
+    concurrency group that cancelled a run in progress, so the commit before never got its result. The guard read a
+    list of three workflows, so a fourth with the same shape (oracle-static.yml) went unseen."""
     reader = pinned_workflow_reader()()
-    for name in PUSH_CHECK_WORKFLOWS:
-        workflow = reader.load(ROOT / ".github" / "workflows" / name)
-        if not push_run_is_never_cancelled(workflow):
-            problems.append(f".github/workflows/{name}: a push to main can cancel the run for the push before it; "
-                            "give each pushed commit its own concurrency group and cancel only for a pull request")
+    folder = ROOT / ".github" / "workflows"
+    workflows = {path.name: reader.load(path) for path in sorted(folder.iterdir())
+                 if path.is_file() and path.suffix in (".yml", ".yaml")}
+    if not workflows:
+        problems.append(".github/workflows: no workflow was read, so no push run was judged")
+    problems.extend(push_cancellation_problems(workflows, ONE_GROUP_FOR_EVERY_PUSH))
+
+    on = {"push": {"branches": ["main"]}, "pull_request": None}
     sound = {"group": "checks-${{ github.event_name == 'push' && github.sha || github.ref }}",
              "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"}
     plants = {
         "sound": (sound, True),
-        "never cancels": ({"group": "g", "cancel-in-progress": False}, True),
+        "a group per commit that never cancels": ({**sound, "cancel-in-progress": False}, True),
+        "cancelling for an event the workflow does not have": (
+            {**sound, "cancel-in-progress": "${{ github.event_name == 'pull_request_target' }}"}, False),
         "no concurrency": (None, True),
+        "one fixed group that never cancels": ({"group": "g", "cancel-in-progress": False}, False),
         "one group for the branch, always cancelling": ({"group": "checks-${{ github.ref }}", "cancel-in-progress": True}, False),
         "a group per commit that still cancels": ({**sound, "cancel-in-progress": True}, False),
+        "a group per commit that cancels for a push": ({**sound, "cancel-in-progress": "${{ github.event_name == 'push' }}"}, False),
+        "a group per commit that cancels unless it is a push": (
+            {**sound, "cancel-in-progress": "${{ github.event_name != 'push' }}"}, False),
+        "a group per commit that cancels for a pull request or always": (
+            {**sound, "cancel-in-progress": "${{ github.event_name == 'pull_request' || true }}"}, False),
         "one group for the branch, cancelling for pull requests": ({**sound, "group": "checks-${{ github.ref }}"}, False),
         "concurrency that is not a mapping": ("checks", False),
     }
     for label, (concurrency, expected) in plants.items():
-        workflow = {} if concurrency is None else {"concurrency": concurrency}
+        workflow = {"on": on} if concurrency is None else {"on": on, "concurrency": concurrency}
         if push_run_is_never_cancelled(workflow) is not expected:
             problems.append(f"push cancellation control: {label} was not judged {expected}")
+    with_target = {"on": {"push": None, "pull_request_target": {"branches": ["main"]}},
+                   "concurrency": {**sound, "cancel-in-progress": "${{ github.event_name == 'pull_request_target' }}"}}
+    if not push_run_is_never_cancelled(with_target):
+        problems.append("push cancellation control: cancelling only for a pull_request_target the workflow has was refused")
+    # Which workflows run on a push to main: `on` as a word, a list and a mapping, and each branch filter.
+    triggers = {
+        "on: push": ("push", True), "on: [push, pull_request]": (["push", "pull_request"], True),
+        "on: pull_request": ("pull_request", False), "on: [schedule]": (["schedule"], False),
+        "push with no filter": ({"push": None}, True), "push to main": ({"push": {"branches": ["main"]}}, True),
+        "push to every branch by a pattern": ({"push": {"branches": ["**"]}}, True),
+        "push to another branch": ({"push": {"branches": ["release"]}}, False),
+        "push to any branch but main": ({"push": {"branches-ignore": ["main"]}}, False),
+        "push to any branch but another": ({"push": {"branches-ignore": ["release"]}}, True),
+        "push with branches that are not a list": ({"push": {"branches": "main"}}, True),
+        "on that cannot be read": (7, True), "no on at all": (None, True),
+        "only a schedule and a dispatch": ({"schedule": [{"cron": "1 * * * *"}], "workflow_dispatch": None}, False),
+    }
+    for label, (value, expected) in triggers.items():
+        if runs_on_push_to_main({} if value is None else {"on": value}) is not expected:
+            problems.append(f"push trigger control: {label} was not judged {expected}")
+    one_group = {"on": {"push": {"branches": ["main"]}}, "concurrency": {"group": "models-main", "cancel-in-progress": False}}
+    exception_plants = {
+        "a sound workflow": ({"a.yml": {"on": on, "concurrency": sound}}, {}, 0),
+        "a workflow that runs only on a schedule, with one group": (
+            {"a.yml": {"on": {"schedule": []}, "concurrency": {"group": "g", "cancel-in-progress": True}}}, {}, 0),
+        "one fixed group with no exception": ({"a.yml": one_group}, {}, 1),
+        "one fixed group named as an exception": ({"a.yml": one_group}, {"a.yml": "why"}, 0),
+        "an exception that cancels": ({"a.yml": {**one_group, "concurrency": {"group": "g", "cancel-in-progress": True}}},
+                                      {"a.yml": "why"}, 1),
+        "an exception with no reason": ({"a.yml": one_group}, {"a.yml": " "}, 1),
+        "an exception for a workflow that is gone": ({}, {"a.yml": "why"}, 1),
+        "the one-group shape of oracle-static.yml before issue 220": (
+            {"a.yml": {"on": {"push": {"branches": ["main"]}, "workflow_dispatch": None},
+                       "concurrency": {"group": "${{ inputs.observe && 'observation-main' || 'static-main' }}",
+                                       "cancel-in-progress": "${{ !inputs.observe }}"}}}, {}, 1),
+    }
+    for label, (planted, exceptions, expected) in exception_plants.items():
+        if len(push_cancellation_problems(planted, exceptions)) != expected:
+            problems.append(f"push cancellation control: {label} did not give {expected} finding(s)")
 
 
 def gap_model_judge_refuses_an_empty_run() -> None:
@@ -6761,6 +6913,19 @@ class LedgerJudgeTests(unittest.TestCase):
                 code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
                 self.assertEqual((code, report["unfinished"], name in report["rejected"]), (1, 0, True) if finished else (2, 1, False))
 
+    def test_a_skipped_check_is_named_in_the_summary(self):
+        """Where a folder cannot be made unwritable (as on Windows) the summary said all_matched with one check fewer
+        and no word of the skip; a skip is reported as a skip (AGENTS.md rule 4)."""
+        name = "an append in a folder that cannot be written is not-writable"
+        with patch.object(run_ledger_cases, "seal", return_value="this system cannot take write permission away"):
+            code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
+        self.assertEqual((report["checks"], report["unfinished"], report.get("skipped")), (118, 0, [name]))
+        self.assertNotIn(name, report["rejected"])
+        self.assertEqual(code, 1)
+        with patch.object(run_ledger_cases, "seal", return_value=None):
+            _, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
+        self.assertEqual((report["checks"], report.get("skipped")), (119, []))
+
     def test_two_writers_require_object_bodies(self):
         wrong = {"torn": False, "entries": [{"body": [w, n]} for w in range(2) for n in range(20)]}
         code, summary = self.judge(self.kernel(json.dumps(wrong).encode()), [FakeWriter(0), FakeWriter(0)])
@@ -7012,36 +7177,64 @@ class MoreInputCaseTests(unittest.TestCase):
         self.assertEqual(len(closed_names), 11)
         no_limits = patch.object(run_input_cases, "limit_cases", return_value=[])
         # Answered with a reader; then the stand-in exits 0 with its answer unwritten: every one a named mismatch.
-        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")):
+        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "", b"")):
             _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(0), "{}")
         self.assertEqual((rejected, unfinished), (closed_names, 0))
-        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")):
+        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "", b"")):
             _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(1), "{}")
         self.assertEqual((rejected, unfinished), ([], 0))
         # Not answered even with a reader: a non-zero exit with the pipe closed proves nothing, so unfinished.
-        for unanswered in ((2, b"", ""), (0, b"", ""), (None, b"", "ran out of time")):
+        for unanswered in ((2, b"", "", b""), (0, b"", "", b""), (None, b"", "ran out of time", b"")):
             with self.subTest(unanswered=unanswered), no_limits, \
                     patch.object(run_input_cases, "ask", return_value=unanswered):
                 _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(1), "{}")
             self.assertEqual((rejected, unfinished), ([], 11))
 
     def test_a_signal_is_unfinished_not_a_refusal(self):
-        with patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "")), \
+        with patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "", b"")), \
                 patch.object(run_input_cases, "limit_cases", return_value=[]), \
                 patch.object(run_input_cases, "closed", return_value=(None, "ended by the system (exit -13)")):
             _, rejected, unfinished = run_input_cases.judge_more(["kernel"], "{}")
         self.assertEqual((rejected, unfinished), ([], 11))
+
+    # A stand-in for a kernel on too-deep input: it reads its request, writes ERROR to standard error and exits STATUS.
+    CRASHING = ("import sys\nsys.stdin.buffer.read()\nsys.stderr.write(sys.argv[1])\nsys.stderr.flush()\n"
+                "raise SystemExit(int(sys.argv[2]))\n")
+
+    def test_a_crash_on_too_deep_input_is_not_a_refusal(self):
+        """A Node stack overflow (exit 1) or a Rust panic (exit 101) on too-deep input was counted as the refusal the
+        contract asks for; only the status 2 of input the command could not read, with no crash on standard error, is."""
+        cases = [case for case in run_input_cases.limit_cases("{}", ROOT) if case[3] is False]
+        names = [name for name, _, _, _ in cases]
+        self.assertIn("a scenario nested 100,000 levels deep is refused", names)
+        self.assertIn("a path set nested 65 levels deep is refused", names)
+        stand_ins = {
+            "a Node stack overflow": ("RangeError: Maximum call stack size exceeded\n    at read (/k/json.js:10:5)\n", 1, names),
+            "a Rust panic": ("thread 'main' panicked at src/json.rs:10:5:\nindex out of bounds\n", 101, names),
+            "a stack overflow caught and reported with status 2": ("error: Maximum call stack size exceeded\n", 2, names),
+            "a stack frame alone with status 2": ("error: input refused\r\n    at read (C:\\k\\json.js:10:5)\r\n", 2, names),
+            "a Python traceback with status 2": ("Traceback (most recent call last):\n  File \"k.py\"\nRecursionError\n", 2, names),
+            "another status with a plain message": ("error: input refused: too-deep\n", 3, names),
+            "the stated refusal of the second kernel": ("error: input refused: too-deep\n", 2, []),
+            "the stated refusal of the first kernel": ("dodona-kernel: the input is not acceptable JSON: too-deep\n", 2, []),
+        }
+        for label, (error, status, rejected_names) in stand_ins.items():
+            with self.subTest(stand_in=label), patch.object(run_input_cases, "limit_cases", return_value=cases), \
+                    patch.object(run_input_cases, "closed_cases", return_value=[]):
+                lines, rejected, unfinished = run_input_cases.judge_more(
+                    [sys.executable, "-c", self.CRASHING, error, str(status)], "{}")
+                self.assertEqual((rejected, unfinished), (rejected_names, 0), lines)
 
     def test_limit_cases_need_the_exact_answer(self):
         cases = run_input_cases.limit_cases("{}", ROOT)
 
         def right(command, data):
             if not any(sub == command[-1] and d == data for _, sub, d, _ in cases):
-                return 0, b"{}\n", ""  # a closed-output request, answered with a reader
+                return 0, b"{}\n", "", b""  # a closed-output request, answered with a reader
             want = next(w for _, sub, d, w in cases if d == data and sub == command[-1])
             if isinstance(want, dict):
-                return 0, json.dumps(want).encode(), ""
-            return (0 if want else 2), b"", ""
+                return 0, json.dumps(want).encode(), "", b""
+            return (0 if want else 2), b"", "", b""
 
         with patch.object(run_input_cases, "ask", side_effect=right), \
                 patch.object(run_input_cases, "limit_cases", return_value=cases), \
@@ -7050,7 +7243,7 @@ class MoreInputCaseTests(unittest.TestCase):
         self.assertEqual((rejected, unfinished), ([], 0))
 
         def past_every_limit(command, data):
-            return 0, b'{"refused": "not-json", "outcome": "refused", "reason": "unknown-file"}', ""
+            return 0, b'{"refused": "not-json", "outcome": "refused", "reason": "unknown-file"}', "", b""
 
         with patch.object(run_input_cases, "ask", side_effect=past_every_limit), \
                 patch.object(run_input_cases, "closed", return_value=(2, "")):

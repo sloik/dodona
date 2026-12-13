@@ -14,8 +14,11 @@ run as `UNFINISHED`. Exit status is 0 if every check matched, 1 if the run
 completed with mismatches, and 2 if it did not complete or no check ran.
 Output that is not JSON from a kernel that exited with 0 is a wrong answer.
 A check this system cannot set up (a folder that cannot be written, where the
-judge itself can write it) is printed as SKIPPED with the reason and is not
-counted among the checks.
+judge itself can write it) is printed as SKIPPED with the reason, is not
+counted among the checks, and is named in the summary's `skipped`. A skip does
+not change the exit status: a run with every other check matched exits 0, and
+`all_matched` speaks only of the checks counted, so a reader that needs every
+check reads `skipped` too.
 
 A writer exits 0 when every append was taken, 3 when the kernel answered
 something else, and 2 when it could not finish. The parent treats other codes
@@ -116,7 +119,7 @@ def main() -> int:
         return 2
     command = sys.argv[sys.argv.index("--") + 1:]
     results: list[tuple[str, bool, str]] = []
-    skipped: list[str] = []  # checks this system cannot set up, each with why; never counted as matched
+    skipped: list[tuple[str, str]] = []  # checks this system cannot set up, each with why; never counted as matched
 
     def check(name: str, ok: bool, detail: str = "") -> None:
         results.append((name, ok, detail))
@@ -340,7 +343,7 @@ def main() -> int:
         finally:
             sealed.chmod(0o755)  # restored, so that the temporary folder can be removed
         if why_not is not None:
-            skipped.append(f"an append in a folder that cannot be written is not-writable: {why_not}")
+            skipped.append(("an append in a folder that cannot be written is not-writable", why_not))
 
         # Two writers at once.
         shared = folder / "shared.ledger"
@@ -380,14 +383,14 @@ def main() -> int:
         else:
             rejected.append(name)
             print(f"MISMATCH {name}: {detail}")
-    for why in skipped:
-        print(f"SKIPPED  {why}")
+    for name, why in skipped:
+        print(f"SKIPPED  {name}: {why}")
     unfinished = 1 if stopped.reason else 0
     if unfinished:
         print(f"UNFINISHED after {len(results)} checks: {stopped.reason}")
     print(json.dumps({"checks": len(results), "matched": len(results) - len(rejected),
                       "all_matched": not rejected and not unfinished and bool(results),
-                      "unfinished": unfinished, "rejected": rejected}))
+                      "unfinished": unfinished, "rejected": rejected, "skipped": [name for name, _ in skipped]}))
     if unfinished or not results:
         return 2
     return 1 if rejected else 0

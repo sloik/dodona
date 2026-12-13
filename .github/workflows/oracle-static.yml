@@ -16,8 +16,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ inputs.observe_historical_queue_job && 'oracle-observation-main' || 'oracle-static-main' }}
-  cancel-in-progress: ${{ !inputs.observe_historical_queue_job }}
+  # Each push is judged on its own and never cancelled, so the next merge cannot take away
+  # the result for the merge before it. A dispatch waits for the dispatch in progress.
+  group: oracle-${{ github.event_name == 'push' && github.sha || inputs.observe_historical_queue_job && 'observation-main' || 'static-main' }}
+  cancel-in-progress: false
 jobs:
   static:
     if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main' && vars.MODEL_RUNNER == 'ready' && !inputs.observe_historical_queue_job
