@@ -89,7 +89,8 @@ an `error` with the reason `teardown`, the run records its other checks,
 and it then refuses with `teardown`, naming the check. (Added on
 2026-12-13 in pull request 232, from this record's author's review of
 that change; the second kernel's code and tests are there. The first
-kernel does not confirm a teardown at all: issue 252.)
+kernel confirms its teardowns and maps them in the same way since issue
+252, witnessed by its own unit tests.)
 
 **No fault input in any request.** The contract in `conformance/README.md`
 states the rules above for every kernel. Its witnesses differ by kernel,
@@ -97,8 +98,9 @@ because the mechanism does: the second kernel makes its table reader
 injectable inside `processes.js` and tests the reporting there, with
 planted defects for reporting `ok` after a failed teardown, reading the
 table before ending the tree, and letting teardown run past its bound;
-the first kernel's witness is its job object and the existing survivor
-cases. Nothing a host is sent can make it pretend its teardown failed.
+the first kernel's witnesses are the survivor cases and its unit tests,
+which make an ending unconfirmed through a seam compiled into its tests
+alone (issue 252). Nothing a host is sent can make it pretend its teardown failed.
 
 The work is sliced session first, then check, project status and ledger.
 

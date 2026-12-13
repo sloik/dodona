@@ -236,7 +236,7 @@ async function endWindowsTree(child, on) {
 // Ends the child and every process it started, and reports whether that is confirmed:
 // { confirmed: true }, or { confirmed: false, why, detail } (see the head of this file).
 // It never throws for a teardown it cannot confirm. On Unix the group is ended at once,
-// by one signal, and nothing is read: that is the whole teardown, as in the first kernel.
+// by one signal, and nothing is read: that is the whole teardown (the first kernel also confirms the group is empty).
 async function endTree(child) {
   const pid = child.pid;
   if (pid === undefined) return { confirmed: true };

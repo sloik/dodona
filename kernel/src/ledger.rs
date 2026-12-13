@@ -262,6 +262,9 @@ pub enum NotWritten {
     /// The write failed, and cutting the ledger back to the length it had
     /// before failed too: what the ledger now holds is not known.
     Unconfirmed(String),
+    /// The writer confirmed the append, and then its processes could not be
+    /// confirmed gone (proc.rs; decision 0051). What it appended stays.
+    Teardown(String),
 }
 
 fn failed(what: &str, e: impl std::fmt::Display) -> NotWritten {
@@ -461,7 +464,46 @@ pub(crate) fn append_recoverable_if<'a>(
             .stderr(Stdio::null()),
     )
     .map_err(|error| failed("cannot start ledger writer", error))?;
-    let mut peer = Peer::new(tree, 4096, true);
+    appended_by(
+        Peer::new(tree, 4096, true),
+        &writer,
+        absolute,
+        entries,
+        wait,
+        permitted,
+    )
+}
+
+/// The append through the writer on `peer`, then the writer ended with
+/// everything it started. An append the writer confirmed becomes `Teardown`
+/// when the writer cannot be confirmed gone: what it appended stays, and the
+/// run is refused. A refusal the writer reached stands whatever the teardown.
+fn appended_by<'a>(
+    mut peer: Peer,
+    writer: &RecoverableWriter<'_>,
+    absolute: &str,
+    entries: impl ExactSizeIterator<Item = (&'a str, &'a Value)>,
+    wait: Duration,
+    permitted: &dyn Fn() -> bool,
+) -> Result<Vec<String>, NotWritten> {
+    let written = talk_to_writer(&mut peer, writer, absolute, entries, wait, permitted);
+    peer.end();
+    match (written, peer.ending()) {
+        (Ok(_), Err(teardown)) => Err(NotWritten::Teardown(format!(
+            "the ledger writer: {teardown}"
+        ))),
+        (written, _) => written,
+    }
+}
+
+fn talk_to_writer<'a>(
+    peer: &mut Peer,
+    writer: &RecoverableWriter<'_>,
+    absolute: &str,
+    entries: impl ExactSizeIterator<Item = (&'a str, &'a Value)>,
+    wait: Duration,
+    permitted: &dyn Fn() -> bool,
+) -> Result<Vec<String>, NotWritten> {
     let open_until = Instant::now() + wait + writer.deadline;
     peer.send(
         &json::object(vec![
@@ -532,6 +574,54 @@ pub(crate) fn append_recoverable_if<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The writer is a stand-in process whose replies are scripted
+    /// (`Peer::scripted`); `proc::testing::unconfirm` makes its ending unconfirmed.
+    #[test]
+    fn a_confirmed_append_is_teardown_when_the_writer_is_not_confirmed_gone() {
+        let dir = std::env::temp_dir().join(format!("dodona-writer-torn-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("run.ledger"), b"").unwrap();
+        let absolute = dir.join("run.ledger").to_str().unwrap().to_owned();
+        let held = format!(
+            "{{\"type\":\"held\",\"snapshot\":\"sha256:{}\"}}\n",
+            canonical::sha256(b"")
+        );
+        let committed = format!("{held}{{\"type\":\"committed\"}}\n");
+        let body = json::object(vec![("x", json::string("y"))]);
+        let writer = RecoverableWriter {
+            root: &dir,
+            ledger: "run.ledger",
+            command: &[],
+            deadline: Duration::from_secs(5),
+        };
+        let append = |role: &str, script: &[u8]| {
+            let tree = crate::proc::testing::tree(role);
+            let peer = Peer::scripted(tree, script, Default::default(), 4096, true);
+            let entries = [("evidence", &body)].into_iter();
+            appended_by(
+                peer,
+                &writer,
+                &absolute,
+                entries,
+                Duration::from_secs(1),
+                &|| true,
+            )
+        };
+        assert!(matches!(append("writer-good", committed.as_bytes()), Ok(ids) if ids.len() == 1));
+        let _planted = crate::proc::testing::unconfirm("stand-in-writer-torn");
+        assert!(matches!(
+            append("writer-torn", committed.as_bytes()),
+            Err(NotWritten::Teardown(_))
+        ));
+        // A refusal the writer reached stands, whatever the teardown.
+        assert_eq!(
+            append("writer-torn", b"{\"type\":\"busy\"}\n"),
+            Err(NotWritten::Locked)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
     fn entries(bodies: &[&str]) -> (Vec<Value>, String) {
         let mut previous = Value::Null;
         let mut out = Vec::new();

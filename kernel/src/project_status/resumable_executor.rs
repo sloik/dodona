@@ -1,7 +1,7 @@
 //! A batch-shaped interface to a provider with durable submit and poll operations.
 
 use super::run_input::{submission_ledger, write_submissions, Batch, Executor, RunInput};
-use super::{canonical, json, stop, Session, Step, Stop, Value};
+use super::{canonical, json, stop, Ending, Session, Step, Stop, Value};
 use std::time::Duration;
 
 const CAPABILITY: &str = "run.submit";
@@ -206,11 +206,34 @@ impl Resumable<'_> {
 
 impl Executor for Resumable<'_> {
     fn batch(&mut self, batch: &Value, _wait: Duration) -> Step<Batch> {
-        let mut session = match Session::open_command(&self.run.status, &self.run.executor, CAPABILITY, None) {
+        let session = match Session::start(&self.run.status, &self.run.executor, CAPABILITY) {
             Ok(session) => Some(session),
-            Err(error) if matches!(error.reason, "closed" | "deadline" | "provider-not-started") => None,
+            Err(error) if error.reason == "provider-not-started" => None,
             Err(error) => return Err(error),
         };
+        self.batch_on(session, batch)
+    }
+}
+
+impl Resumable<'_> {
+    /// The batch on the executor's session, started and not yet greeted
+    /// (None: it could not start). However the batch goes, the session is
+    /// ended; one not confirmed gone gives every check of the batch `error`
+    /// with the reason `teardown`, whatever it answered (decision 0051). A
+    /// refusal reached stands, whatever the teardown.
+    pub(super) fn batch_on(&mut self, mut session: Option<Session>, batch: &Value) -> Step<Batch> {
+        let mut ended: Ending = Ok(());
+        if let Some(mut s) = session.take() {
+            match s.greet(None) {
+                Ok(()) => session = Some(s),
+                // An executor that cannot be reached answers `unavailable` for every run.
+                Err("closed" | "deadline") => ended = s.close(),
+                Err(reason) => {
+                    let _ = s.close();
+                    return stop(reason, CAPABILITY);
+                }
+            }
+        }
         if let Some(session) = &session {
             if !session.manifest.get("capabilities").array().iter()
                 .any(|item| item.text("capability") == Some(CAPABILITY))
@@ -227,7 +250,9 @@ impl Executor for Resumable<'_> {
                 match self.dispatch(peer, request) {
                     Ok(report) => report,
                     Err(error) if matches!(error.reason, "closed" | "deadline") => {
-                        session = None;
+                        if let Some(mut broken) = session.take() {
+                            ended = broken.close();
+                        }
                         outcome("unavailable")
                     }
                     Err(error) => return Err(error),
@@ -236,6 +261,12 @@ impl Executor for Resumable<'_> {
                 outcome("unavailable")
             };
             reports.push(json::object(vec![("run_key", request.get("run_key").clone()), ("report", report)]));
+        }
+        if let Some(mut s) = session.take() {
+            ended = s.close();
+        }
+        if ended.is_err() {
+            return Ok(Batch::Teardown);
         }
         Ok(Batch::Answered(json::object(vec![("ended", Value::Bool(true)), ("reports", Value::Array(reports))])))
     }

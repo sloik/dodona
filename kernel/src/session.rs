@@ -110,6 +110,18 @@ fn hold(peer: &mut Peer, limits: &Limits, until: Instant) -> Result<(), &'static
     peer.shutdown(until)
 }
 
+/// The session on `peer`, then every process the provider started ended and
+/// confirmed gone (proc.rs). A session that was ok whose teardown cannot be
+/// confirmed is `teardown`; any other reason it ended with stands.
+fn held(mut peer: Peer, limits: &Limits, until: Instant) -> Result<(), &'static str> {
+    let result = hold(&mut peer, limits, until);
+    peer.end();
+    match (result, peer.ending()) {
+        (Ok(()), Err(_)) => Err("teardown"),
+        (result, _) => result,
+    }
+}
+
 pub fn run(args: &[String]) -> Result<Value, String> {
     let (limits, provider) = arguments(args)?;
     let until = Instant::now() + Duration::from_millis(limits.deadline_ms);
@@ -126,9 +138,7 @@ pub fn run(args: &[String]) -> Result<Value, String> {
         Err(_) => return Ok(outcome(Err("closed"), 0, false)),
     };
     let log = Log::drain(tree.child.stderr.take().expect("piped"), limits.max_log);
-    let mut peer = Peer::new(tree, limits.max_line, false);
-    let result = hold(&mut peer, &limits, until);
-    peer.end();
+    let result = held(Peer::new(tree, limits.max_line, false), &limits, until);
     log.settle();
     let bytes = log.total();
     Ok(outcome(result, bytes, bytes > limits.max_log as u64))
@@ -182,6 +192,36 @@ mod tests {
         ]))
         .is_err());
         assert!(arguments(&strings(&["--other", "1", "--", "p"])).is_err());
+    }
+    /// What a provider that holds a good session writes: its manifest, and
+    /// the answer to `decision.index`.
+    fn good_script() -> Vec<u8> {
+        let echo = json::encode(&json::string(wire::ECHO));
+        format!(
+            "{{\"type\":\"manifest\",\"echo\":{echo},\"manifest\":{{}}}}\n\
+             {{\"type\":\"result\",\"id\":\"1\",\"capability\":\"decision.index\",\"body\":{{}}}}\n"
+        )
+        .into_bytes()
+    }
+    /// A session held on a stand-in process whose messages are `script`.
+    fn session_on(role: &str, script: &[u8]) -> Result<(), &'static str> {
+        let tree = proc::testing::tree(role);
+        let peer = Peer::scripted(tree, script, Default::default(), 1 << 20, false);
+        let limits = Limits {
+            deadline_ms: 5000,
+            max_line: 1 << 20,
+            max_log: 0,
+        };
+        held(peer, &limits, Instant::now() + Duration::from_secs(5))
+    }
+    #[test]
+    fn a_session_that_was_ok_answers_teardown_when_its_ending_cannot_be_confirmed() {
+        assert_eq!(session_on("session-good", &good_script()), Ok(()));
+        let _planted = proc::testing::unconfirm("stand-in-session-torn");
+        assert_eq!(session_on("session-torn", &good_script()), Err("teardown"));
+        // Another reason the session ended with stands.
+        let bad = b"{\"type\":\"manifest\",\"echo\":\"x\",\"manifest\":{}}\n";
+        assert_eq!(session_on("session-torn", bad), Err("bad-manifest"));
     }
     #[test]
     fn judges_answers() {

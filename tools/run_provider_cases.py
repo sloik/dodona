@@ -6,7 +6,8 @@ The host command is given the limits and the provider to start, in the form
 tools/provider_host.py takes them. For each case in
 conformance/provider/cases.json the judge checks that the host reported the
 expected outcome and reason, returned within the deadline plus the grace
-period, sent what the session text requires (as the provider recorded it), and
+period (a `teardown` answer within the deadline, the grace and the confirm
+bound of "Ending what a host started" in conformance/README.md, decision 0051), sent what the session text requires (as the provider recorded it), and
 that no process the provider started is still running.
 
 The host's contract (conformance/README.md, "The command") is one JSON object
@@ -79,6 +80,13 @@ PROVIDER = ROOT / "conformance" / "provider" / "misbehaving_provider.py"
 WINDOWS = sys.platform == "win32"
 # One budget, on the monotonic clock, for every look and wait after the host returned: settling, the probe, the stop.
 OBSERVE_SECONDS = 6.0
+# How long a host may take, after ending what it started, to confirm that it is gone and answer `teardown` if it
+# cannot: the contract's one bound ("Ending what a host started" in conformance/README.md, decision 0051). The
+# judge waits for a host the deadline, the grace, this bound and 20 s, so a host that waits out the bound is
+# judged, not unfinished; only a `teardown` answer is in time past the deadline and the grace (`answer_problems`).
+# A host that has not returned by then is unfinished. One that returns after the deadline and the grace but
+# within that wait, with any answer but `teardown`, is rejected for time: the judge has its answer, so it judges it.
+CONFIRM_BOUND_SECONDS = 60
 PROBE_SECONDS = 1.5  # within OBSERVE_SECONDS: how long waiting fixture processes have to answer the probe
 POLL = 0.1
 # The largest process id the platform can name: pid_t is a signed 32-bit integer on POSIX, a DWORD on Windows.
@@ -312,7 +320,14 @@ def answer_problems(case: dict, answer: dict, took: float, limits: dict) -> list
         problems.append(f"log_truncated {answer.get('log_truncated')!r}, expected {case['log_truncated']!r}")
     if answer.get("log_bytes", 0) and not isinstance(answer.get("log_bytes"), int):
         problems.append("log_bytes is not a number")
-    if took > limits["deadline_ms"] + limits["grace_ms"]:
+    # A `teardown` answer may come after the host waited out the confirm bound ("Ending what a host started",
+    # decision 0051), so it is in time within the deadline, the grace and that bound. Any other answer is in time
+    # only within the deadline and the grace: one that came later, though the judge still waited for it, is read
+    # and rejected for time, not left unfinished.
+    in_time = limits["deadline_ms"] + limits["grace_ms"]
+    if answer["outcome"] == "error" and answer.get("reason") == "teardown":
+        in_time += CONFIRM_BOUND_SECONDS * 1000
+    if took > in_time:
         problems.append(f"took {took:.0f} ms, over the deadline plus grace")
     return problems
 
@@ -391,7 +406,7 @@ def judge_case(host: list[str], case: dict, limits: dict, tmp: pathlib.Path) -> 
     env = dict(os.environ, DODONA_TEST_PIDFILE=str(pidfile), DODONA_TEST_SEEN=str(seen), **fixture_env(tmp, nonce))
     command = host + ["--deadline-ms", str(limits["deadline_ms"]), "--max-line", str(limits["max_line_bytes"]),
                       "--max-log", str(limits["max_log_bytes"]), "--", sys.executable, str(PROVIDER), case["mode"]]
-    allowed = (limits["deadline_ms"] + limits["grace_ms"]) / 1000 + 20
+    allowed = (limits["deadline_ms"] + limits["grace_ms"]) / 1000 + CONFIRM_BOUND_SECONDS + 20
 
     def work():
         nonlocal wrong
