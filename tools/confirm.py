@@ -2,6 +2,8 @@
 
     python tools/confirm.py --intent ID --native-request REQUEST [--as-of SECOND] --kernel CMD...
     python tools/confirm.py --intent ID --trace DIR [--check-only] --kernel CMD...
+    python tools/confirm.py --intent ID --trace DIR --reviewer-session S --reviewer-session S \
+        --reviewer-report URL --reviewer-report URL --kernel CMD...
     python tools/confirm.py --intent ID [--policy-ref REF] [--ledger FILE] --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --delivered-at SECOND --as-of SECOND --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...
@@ -25,6 +27,14 @@ who typed it, so a kernel grades it `helper`, and it counts only while the
 project's policy sets the floor for confirmations no higher than that. An
 agent must not run this for the owner; it refuses to run without a terminal,
 which stops accidents and nothing more.
+
+One exception, for a project its agents own (decision 0053): two confirming
+reviewers who did not build the intent confirm through this tool from the
+published trace, naming their sessions and the links to their posted reports.
+The entry's actor session names both reviewers, the preview shows the reports,
+and no terminal is needed, because what shows who confirmed is the named
+sessions and reports, not a terminal. Anything less -- one reviewer, the same
+session twice, a missing or unlinked report -- is refused, terminal or not.
 """
 from __future__ import annotations
 
@@ -53,6 +63,26 @@ OWNER_LEDGER = status.OWNER_LEDGER
 
 def confirmation_identity() -> tuple[str, str]:
     return "owner-" + secrets.token_hex(8), "terminal-" + secrets.token_hex(4)
+
+
+def reviewer_identity(sessions: list[str], reports: list[str]) -> tuple[str, str]:
+    """Decision 0053: the entry names the two confirming reviewers, or it is not made.
+
+    Exactly two distinct sessions, each with the link to its posted report. The
+    actor session carries both names, so a kernel grades the act `helper` for
+    the reason it is one: the reviewers are not the worker.
+    """
+    if len(sessions) != 2 or len(reports) != 2:
+        raise DeliveryRefused("a reviewer confirmation names exactly two reviewer sessions and two report links")
+    if any(not session.strip() or any(c.isspace() for c in session) for session in sessions):
+        raise DeliveryRefused("a reviewer session is one name without spaces")
+    if sessions[0] == sessions[1]:
+        raise DeliveryRefused("the two confirming reviewers are two sessions, not one named twice")
+    if any(not report.startswith("https://") or any(c.isspace() for c in report) for report in reports):
+        raise DeliveryRefused("each reviewer report is linked by an https URL")
+    if reports[0] == reports[1]:
+        raise DeliveryRefused("the two reviewer reports are two links, not one named twice")
+    return "reviewers-" + secrets.token_hex(8), "reviewers:" + "+".join(sessions)
 
 
 def record(intent_id: str, intent: dict, baseline: str, identity: tuple[str, str] | None = None) -> dict:
@@ -383,7 +413,9 @@ def local_interpreter(request: dict) -> tuple[dict, str | None]:
 
 def record_trace_confirmation_at_terminal(args) -> int:
     """Confirm from the published combined trace. The entry goes to this checkout's records/owner.ledger."""
-    identity = confirmation_identity()
+    reviewers = bool(args.reviewer_session or args.reviewer_report)
+    identity = (reviewer_identity(args.reviewer_session, args.reviewer_report) if reviewers
+                else confirmation_identity())
     trace = args.trace.resolve(strict=True)
     before = trace_snapshot(trace)
     ledger = ROOT / "records" / "owner.ledger"
@@ -408,13 +440,18 @@ def record_trace_confirmation_at_terminal(args) -> int:
             mirror.unlink()
         entry, details = preview_confirmation(args.intent, args.kernel, request, identity)
     replaced = {"as_traced": interpreter, "here": sys.executable} if interpreter else None
-    print(json.dumps({"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace),
-                                                              "provider_interpreter": replaced},
-                      "scope": details, "pending_entry": entry}, indent=2, ensure_ascii=True))
+    shown = {"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace),
+                                                    "provider_interpreter": replaced},
+             "scope": details, "pending_entry": entry}
+    if reviewers:
+        shown["confirming_reviewers"] = [{"session": session, "report": report}
+                                         for session, report in zip(args.reviewer_session, args.reviewer_report)]
+    print(json.dumps(shown, indent=2, ensure_ascii=True))
     if args.check_only:
         print("check only: the trace reproduces and the preview is complete; nothing was recorded")
         return 0
-    if input(f"Type {args.intent} to record this confirmation, anything else to leave it: ").strip() != args.intent:
+    if not reviewers and input(
+            f"Type {args.intent} to record this confirmation, anything else to leave it: ").strip() != args.intent:
         print("nothing was recorded")
         return 1
     if trace_snapshot(trace) != before:
@@ -494,6 +531,10 @@ def main() -> int:
                     help="the downloaded combined trace (decision 0048): confirm from its exact staged project")
     ap.add_argument("--check-only", action="store_true",
                     help="with --trace: rebuild, reproduce and preview, then stop; nothing is recorded")
+    ap.add_argument("--reviewer-session", action="append", default=[],
+                    help="with --trace: a confirming reviewer's session (decision 0053); give twice")
+    ap.add_argument("--reviewer-report", action="append", default=[],
+                    help="with --trace: the https link to that reviewer's posted report; give twice")
     ap.add_argument("--as-of", type=int)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--delivered-at", type=int)
@@ -502,12 +543,15 @@ def main() -> int:
     args = ap.parse_args()
     if args.check_only and args.trace is None:
         ap.error("--check-only needs --trace")
+    if (args.reviewer_session or args.reviewer_report) and args.trace is None:
+        ap.error("confirming reviewers confirm from the published trace (--trace)")
     if args.trace is not None:
         if (args.native_request is not None or args.delivered_at is not None or args.observation is not None
                 or args.policy_ref is not None or args.as_of is not None or args.ledger != OWNER_LEDGER):
             ap.error("--trace confirms from the published trace alone")
-        if not args.check_only and not (sys.stdin.isatty() and sys.stdout.isatty()):
-            print("refused: an owner record is reviewed at a terminal")
+        if (not args.check_only and not (args.reviewer_session or args.reviewer_report)
+                and not (sys.stdin.isatty() and sys.stdout.isatty())):
+            print("refused: an owner record is reviewed at a terminal, or names its confirming reviewers (0053)")
             return 2
         try:
             return record_trace_confirmation_at_terminal(args)

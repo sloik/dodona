@@ -8284,10 +8284,10 @@ class TraceConfirmationTests(unittest.TestCase):
             return responses.pop(0)
 
         argv = ["confirm.py", "--intent", "0001", "--trace", str(self.trace), *getattr(self, "check_only", []),
-                "--kernel", "kernel"]
+                *getattr(self, "reviewer_args", []), "--kernel", "kernel"]
         selection = (self.authored, "protected policy", {"reference": {"commit": "4" * 40, "identity": self.policy_digest}})
         output = io.StringIO()
-        tty = not getattr(self, "check_only", [])
+        tty = not getattr(self, "check_only", []) and not getattr(self, "reviewer_args", [])
         with patch.object(self.confirm, "ROOT", self.root), patch.object(sys, "argv", argv), \
                 patch.object(sys.stdin, "isatty", return_value=tty), patch.object(output, "isatty", return_value=tty), \
                 patch.object(self.confirm.status, "policy_selection", return_value=selection), \
@@ -8358,6 +8358,37 @@ class TraceConfirmationTests(unittest.TestCase):
         self.inputs["files"]["dodona.toml"] = "sha256:" + hashlib.sha256(data).hexdigest()
         self.write_inputs()
         self.assert_refused("the staged dodona.toml must extend the commit's own configuration")
+
+    def test_two_confirming_reviewers_record_without_a_terminal_and_are_named(self):
+        # Decision 0053: the entry names both reviewers; the preview shows their reports.
+        self.reviewer_args = ["--reviewer-session", "session-a", "--reviewer-session", "session-b",
+                              "--reviewer-report", "https://example.invalid/report-a",
+                              "--reviewer-report", "https://example.invalid/report-b"]
+        code, output, calls = self.run_trace([], [self.view, self.view, {"appended": self.baseline}])
+        self.assertEqual(code, 0, output)
+        appended = calls[-1].args[2]
+        self.assertEqual(appended["body"]["actor"]["session"], "reviewers:session-a+session-b")
+        self.assertIn("https://example.invalid/report-a", output)
+        self.assertIn("https://example.invalid/report-b", output)
+
+    def test_a_reviewer_confirmation_short_of_two_reviewers_is_refused(self):
+        for args in (["--reviewer-session", "session-a", "--reviewer-report", "https://example.invalid/a"],
+                     ["--reviewer-session", "session-a", "--reviewer-session", "session-a",
+                      "--reviewer-report", "https://example.invalid/a",
+                      "--reviewer-report", "https://example.invalid/b"],
+                     ["--reviewer-session", "session-a", "--reviewer-session", "session-b",
+                      "--reviewer-report", "https://example.invalid/a"],
+                     ["--reviewer-session", "session-a", "--reviewer-session", "session-b",
+                      "--reviewer-report", "http://example.invalid/a",
+                      "--reviewer-report", "https://example.invalid/b"]):
+            with self.subTest(args=args):
+                self.setUp()
+                self.reviewer_args = args
+                code, output, calls = self.run_trace([], [])
+                self.assertEqual(code, 1, output)
+                self.assertIn("refused:", output)
+                self.assertEqual(calls, [])
+                self.assertFalse(self.ledger.exists())
 
     def test_trace_check_only_reproduces_and_previews_without_a_terminal_or_a_write(self):
         argv_extra = ["--check-only"]
