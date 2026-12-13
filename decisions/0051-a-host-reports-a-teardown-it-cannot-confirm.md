@@ -89,7 +89,8 @@ an `error` with the reason `teardown`, the run records its other checks,
 and it then refuses with `teardown`, naming the check. (Added on
 2026-12-13 in pull request 232, from this record's author's review of
 that change; the second kernel's code and tests are there. The first
-kernel does not confirm a teardown at all: issue 252.)
+kernel confirms its teardowns and maps them in the same way since issue
+252, witnessed by its own unit tests.)
 
 **No fault input in any request.** The contract in `conformance/README.md`
 states the rules above for every kernel. Its witnesses differ by kernel,
