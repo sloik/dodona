@@ -12,7 +12,7 @@ Stage-0 helpers ([decision 0023](../decisions/0023-stage-0-checks-run-in-ci-with
 | [check_intents_provider.py](check_intents_provider.py) | Checks how the Markdown intents provider reports criteria and the obligations that check them |
 | [check_models.py](check_models.py) | Judges every model-check case listed in `spec/*/expected.json` |
 | [check_repo.py](check_repo.py) | The repository checks that need no model checker; must pass before a push ([gap checks](../docs/gap-checks.md)) |
-| [check_states.py](check_states.py) | Requires a kernel to give the model's own answer on every state a model reached |
+| [check_states.py](check_states.py) | Requires a kernel to give the model's own answer on every state a model reached; with `--planted KERNEL:NAME`, requires a copy with one planted defect to differ on at least one |
 | [check_transcript.py](check_transcript.py) | Validates every message of a recorded provider session against the protocol schemas |
 | [confirm.py](confirm.py) | The owner confirms an intent's criteria and gates, at a terminal, into `records/owner.ledger` |
 | [gen_kit_vectors.py](gen_kit_vectors.py) | Writes the kit files whose expected values need hashing or keyed check values, and checks them |

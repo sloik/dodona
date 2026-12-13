@@ -23,6 +23,8 @@ On 17 November 2026, the evidence model's [Run 2](https://github.com/sloik/dodon
 
 `kernel/MCDump.tla` and `intent/MCDump.tla` are the same models with one more variable holding the model's own answer in each state. The model checker writes out every state it reaches, and `tools/check_states.py` requires the kernel to give that answer for every one. That ties the code to the model for all states within the model's bounds, not a sample.
 
+To show that this comparison can fail, `tools/check_states.py --planted KERNEL:NAME` plants one defect from that kernel's `defects.json` in a copy of the kernel. It requires the unchanged copy to agree on every state and the defective copy to differ on at least one. Exit 0 means caught and 1 means missed. Exit 2 means nothing was shown: the defect could not be planted, the copy did not build, or the comparison did not finish. `kernel/dump-defects.json` and `intent/dump-defects.json` list the defects each dump should catch, with the reachable state that should show each one. A defect that lets a pass outrank a fail is left out: the evidence dump never holds both verdicts under one key, so it could only be missed.
+
 ## Indexing the model files
 
 The model definition binding uses [a file-level provider](../providers/tlc/definition_index.py). Each claimed file gives one definition named by its path with the content identity already measured by the kernel. This provider works on the references in the request and omits semantic dependencies. The checker that produces evidence is bound separately. [Provider guide](../docs/writing-a-provider.md#example-definitionindex).

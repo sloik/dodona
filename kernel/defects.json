@@ -3091,6 +3091,14 @@
       "file": "src/project_status.rs",
       "find": "let varying = varying_links(&kept).expect",
       "replace": "let varying = varying_links(all_links).expect"
+    },
+    {
+      "name": "a lone failure counts as a pass",
+      "witness": "evidence/failure_is_reported",
+      "model_case": null,
+      "file": "src/evidence.rs",
+      "find": "(false, true) => \"failed\",",
+      "replace": "(false, true) => \"passed\","
     }
   ]
 }
