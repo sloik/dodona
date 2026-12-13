@@ -1,0 +1,45 @@
+{
+  "about": "Planted defects that the every-state comparison of claim C37 must reject for this dump model: `python tools/check_states.py --model intent --dump FILE --settings dump-settings.json --planted KERNEL:NAME`. Each names a defect in KERNEL/defects.json whose code the kernel's `states` command runs and whose effect a state this dump (dump.cfg) reaches can show. `why` names such a state; that is reasoned from the model, not yet seen on a real dump. tools/check_repo.py requires every entry to name exactly one defect whose text to replace is in its kernel's source exactly once.",
+  "defects": [
+    {
+      "kernel": "kernel",
+      "name": "draft is delivered",
+      "why": "An unconfirmed intent whose hard criterion passed is delivered by the defective kernel; the model says not delivered."
+    },
+    {
+      "kernel": "kernel",
+      "name": "deferred gate ignored",
+      "why": "A confirmed intent with its hard criterion passed and its deferred one unknown is fulfilled by the defective kernel; the model says delivered, not fulfilled."
+    },
+    {
+      "kernel": "kernel",
+      "name": "floor ignored",
+      "why": "The owner's exception graded below the policy floor `apart` takes effect in the defective kernel; the model says it does not."
+    },
+    {
+      "kernel": "kernel",
+      "name": "declared counts in full",
+      "why": "The owner's exception with a declared level `apart` is graded `apart` and takes effect in the defective kernel; the model caps it at `helper`, below the floor."
+    },
+    {
+      "kernel": "kernel2",
+      "name": "draft is delivered",
+      "why": "An unconfirmed intent whose hard criterion passed is delivered by the defective kernel; the model says not delivered."
+    },
+    {
+      "kernel": "kernel2",
+      "name": "deferred gate ignored",
+      "why": "A confirmed intent with its hard criterion passed and its deferred one unknown is fulfilled by the defective kernel; the model says delivered, not fulfilled."
+    },
+    {
+      "kernel": "kernel2",
+      "name": "floor ignored",
+      "why": "The owner's exception graded below the policy floor `apart` takes effect in the defective kernel; the model says it does not."
+    },
+    {
+      "kernel": "kernel2",
+      "name": "a declared claim counted in full",
+      "why": "The owner's exception with a declared level `apart` is graded `apart` and takes effect in the defective kernel; the model caps it at `helper`, below the floor."
+    }
+  ]
+}

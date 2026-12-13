@@ -32,6 +32,7 @@ from unittest.mock import patch
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import check_models  # noqa: E402
+import check_states  # noqa: E402
 import kit_adequacy  # noqa: E402
 import pathcheck  # noqa: E402
 import run_attest_check  # noqa: E402
@@ -2238,6 +2239,73 @@ def gap_js_provider_cleanup_plant_targets_shutdown() -> None:
 def gap_rust_planted_defect_anchors_exist() -> None:
     """Every listed Rust defect needs source text its runner can replace."""
     check_planted_defect_anchors("kernel")
+
+
+def state_dump_defect_problems(where: str, listed, read_defects, read_source) -> list[str]:
+    """What is wrong with a dump model's list of defects the every-state comparison must reject."""
+    found: list[str] = []
+    if not isinstance(listed, dict) or not isinstance(listed.get("defects"), list) or not listed["defects"]:
+        return [f"{where} must hold a non-empty list `defects`"]
+    seen = set()
+    for entry in listed["defects"]:
+        if not isinstance(entry, dict):
+            found.append(f"{where}: {entry!r} is not an object")
+            continue
+        kernel, name = entry.get("kernel"), entry.get("name")
+        label = f"{where}: {kernel}: {name!r}"
+        if kernel not in ("kernel", "kernel2") or not isinstance(name, str) or not isinstance(entry.get("why"), str) \
+                or not entry["why"].strip():
+            found.append(f"{label}: kernel must be kernel or kernel2, and name and a non-empty why strings")
+            continue
+        if (kernel, name) in seen:
+            found.append(f"{label}: listed twice")
+        seen.add((kernel, name))
+        named = [defect for defect in read_defects(kernel) if defect.get("name") == name]
+        if len(named) != 1:
+            found.append(f"{label}: {kernel}/defects.json has {len(named)} defects of that name, not one")
+            continue
+        source = read_source(kernel, named[0]["file"])
+        count = 0 if source is None else source.count(named[0]["find"])
+        if count != 1:
+            found.append(f"{label}: its text to replace is in {kernel}/{named[0]['file']} {count} times, not once")
+    return found
+
+
+def gap_state_dump_defects_are_plantable() -> None:
+    """C37 lost its support because the defects it was shown to reject were never recorded (issue 235). Each dump
+    model's list of defects the every-state comparison must reject has to name defects tools/check_states.py can plant."""
+    def read_defects(kernel):
+        return json.loads((ROOT / kernel / "defects.json").read_text(encoding="utf-8"))["defects"]
+
+    def read_source(kernel, file):
+        try:
+            return (ROOT / kernel / file).read_bytes().decode("utf-8")
+        except (OSError, UnicodeError):
+            return None
+
+    for model in ("kernel", "intent"):
+        where = f"spec/{model}/dump-defects.json"
+        listed = json.loads((ROOT / where).read_text(encoding="utf-8"))
+        problems.extend(state_dump_defect_problems(where, listed, read_defects, read_source))
+    # The controls: each planted entry must be refused.
+    fake = {"kernel": [{"name": "real", "file": "a", "find": "once"}, {"name": "twice", "file": "a", "find": "x"},
+                       {"name": "gone", "file": "a", "find": "absent"}],
+            "kernel2": [{"name": "real", "file": "b", "find": "once"}]}
+    sources = {("kernel", "a"): "once x x", ("kernel2", "b"): "once"}
+
+    def judged(*entries):
+        return state_dump_defect_problems("control", {"defects": list(entries)}, fake.get, lambda k, f: sources.get((k, f)))
+
+    good = {"kernel": "kernel", "name": "real", "why": "a state shows it"}
+    controls = {"no such defect": dict(good, name="not there"), "an unknown kernel": dict(good, kernel="kernel3"),
+                "an entry without a reason": {"kernel": "kernel2", "name": "real"},
+                "an entry with an empty reason": dict(good, kernel="kernel2", why="  "), "text found twice": dict(good, name="twice"),
+                "text not found": dict(good, name="gone"), "an entry listed twice": good}
+    if judged(good):
+        problems.append("state-dump defects: the check refused a well-formed entry")
+    for label, bad in controls.items():
+        if not judged(good, bad):
+            problems.append(f"state-dump defects: the check accepted {label}")
 
 
 def gap_js_status_exercises_retained_ledger_work() -> None:
@@ -5976,7 +6044,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
-              gap_rust_planted_defect_anchors_exist, gap_js_status_exercises_retained_ledger_work,
+              gap_rust_planted_defect_anchors_exist, gap_state_dump_defects_are_plantable,
+              gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses,
               gap_site_driver_applies_case_timeouts,
               gap_site_start_observation_counts_attempts,
@@ -9657,6 +9726,155 @@ class TraceConfirmationTests(unittest.TestCase):
         self.assertFalse(self.ledger.exists())
 
 
+class CheckStatesPlantedTests(unittest.TestCase):
+    """The every-state comparison counts a planted defect as caught only when the defective copy
+    disagrees with the model; a missed, stale or unfinished plant is never a catch (issue 235)."""
+
+    # Two states of the evidence model: a record under the current tool, then the tool repinned.
+    DUMP = ("State 1:\n"
+            "/\\ defHash = (\"d1\" :> 0)\n/\\ toolHash = 0\n"
+            "/\\ ledger = {[ob |-> \"o1\", key |-> [deps |-> (\"d1\" :> 0), tool |-> 0], verdict |-> \"passed\"]}\n"
+            "/\\ running = {}\n/\\ report = (\"o1\" :> \"passed\")\n\n"
+            "State 2:\n"
+            "/\\ defHash = (\"d1\" :> 0)\n/\\ toolHash = 1\n"
+            "/\\ ledger = {[ob |-> \"o1\", key |-> [deps |-> (\"d1\" :> 0), tool |-> 0], verdict |-> \"passed\"]}\n"
+            "/\\ running = {}\n/\\ report = (\"o1\" :> \"unknown\")\n")
+    # A stand-in kernel that answers the `states` command for evidence the way the model does.
+    KERNEL = (
+        "import json\nimport sys\n\n"
+        "TOOL_MATTERS = True\n"
+        "# a remark that changes nothing\n"
+        "if sys.argv[1:] != ['states']:\n    sys.exit(4)\n"
+        "request = json.load(sys.stdin)\n"
+        "results = []\n"
+        "for state in request['states']:\n"
+        "    out = {}\n"
+        "    for name, obligation in request['obligations'].items():\n"
+        "        deps = obligation['depends_on']\n"
+        "        def counts(entry):\n"
+        "            return (entry['obligation'] == name and (entry['tool'] == state['tool'] or not TOOL_MATTERS)\n"
+        "                    and entry['inputs'] == {d: state['definitions'][d] for d in deps})\n"
+        "        verdicts = {r['verdict'] for r in state['records'] if counts(r)}\n"
+        "        status = 'conflict' if len(verdicts) > 1 else (verdicts.pop() if verdicts else 'unknown')\n"
+        "        out[name] = {'status': status, 'pending': status == 'unknown' and any(counts(r) for r in state['running'])}\n"
+        "    results.append(out)\n"
+        "print(json.dumps({'results': results}))\n")
+    BUILD = "import pathlib\nimport sys\nsys.exit(1 if 'BREAK' in pathlib.Path(sys.argv[1], 'kernel.py').read_text() else 0)\n"
+    DEFECTS = [
+        {"name": "a record under another tool counts", "file": "kernel.py",
+         "find": "TOOL_MATTERS = True", "replace": "TOOL_MATTERS = False"},
+        {"name": "a remark is reworded", "file": "kernel.py",
+         "find": "# a remark that changes nothing", "replace": "# a remark that still changes nothing"},
+        {"name": "the text to replace is gone", "file": "kernel.py", "find": "NOT_IN_THE_KERNEL", "replace": "x"},
+        {"name": "the text to replace is there twice", "file": "kernel.py", "find": "counts(", "replace": "tally("},
+        {"name": "the kernel stops answering", "file": "kernel.py",
+         "find": "request = json.load(sys.stdin)", "replace": "sys.exit(3)"},
+        {"name": "the kernel no longer builds", "file": "kernel.py",
+         "find": "# a remark that changes nothing", "replace": "# BREAK"},
+    ]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = pathlib.Path(self.tmp.name)
+        self.kernel = base / "stand-in"
+        self.kernel.mkdir()
+        (self.kernel / "kernel.py").write_text(self.KERNEL, encoding="utf-8")
+        (self.kernel / "build.py").write_text(self.BUILD, encoding="utf-8")
+        (self.kernel / "defects.json").write_text(json.dumps({"defects": self.DEFECTS}), encoding="utf-8")
+        self.dump = base / "states.txt"
+        self.dump.write_text(self.DUMP, encoding="utf-8")
+        self.settings = base / "settings.json"
+        self.settings.write_text(json.dumps({"obligations": {"o1": {"depends_on": ["d1"]}}}), encoding="utf-8")
+        self.before = {p.name: p.read_bytes() for p in self.kernel.iterdir()}
+        stand_in = {"directory": self.kernel,
+                    "build": lambda copy: [sys.executable, str(copy / "build.py"), str(copy)],
+                    "command": lambda copy: [sys.executable, str(copy / "kernel.py")]}
+        self.kernels = patch.dict(check_states.KERNELS, {"stand-in": stand_in})
+        self.kernels.start()
+
+    def tearDown(self):
+        self.kernels.stop()
+        self.tmp.cleanup()
+
+    def run_tool(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = check_states.main(list(argv))
+        return code, out.getvalue()
+
+    def planted(self, name):
+        code, output = self.run_tool("--model", "kernel", "--dump", str(self.dump), "--settings", str(self.settings),
+                                     "--planted", f"stand-in:{name}")
+        self.assertEqual({p.name: p.read_bytes() for p in self.kernel.iterdir()}, self.before,
+                         "planting must change only the copy")
+        return code, output, json.loads(output.strip().splitlines()[-1])
+
+    def test_the_unchanged_stand_in_agrees(self):
+        code, output = self.run_tool("--model", "kernel", "--dump", str(self.dump), "--settings", str(self.settings),
+                                     "--", sys.executable, str(self.kernel / "kernel.py"))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(json.loads(output.strip().splitlines()[-1]),
+                         {"model": "kernel", "states": 2, "differences": 0, "all_agree": True})
+
+    def test_a_defect_that_changes_an_answer_is_caught(self):
+        code, output, summary = self.planted("a record under another tool counts")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(summary["outcome"], "caught")
+        self.assertIs(summary["caught"], True)
+        self.assertEqual(summary["differences"], 1)
+        self.assertEqual(summary["defect"], "a record under another tool counts")
+        self.assertEqual(summary["kernel"], "stand-in")
+
+    def test_a_defect_every_state_agrees_with_is_missed(self):
+        code, output, summary = self.planted("a remark is reworded")
+        self.assertEqual(code, 1, output)
+        self.assertEqual(summary["outcome"], "missed")
+        self.assertIs(summary["caught"], False)
+        self.assertIn("MISSED", output)
+
+    def test_absent_or_repeated_text_to_replace_is_stale(self):
+        for name in ("the text to replace is gone", "the text to replace is there twice"):
+            code, output, summary = self.planted(name)
+            self.assertEqual(code, 2, output)
+            self.assertEqual(summary["outcome"], "stale")
+            self.assertIs(summary["caught"], False)
+            self.assertIn("STALE", output)
+
+    def test_a_kernel_that_stops_answering_is_unfinished_not_caught(self):
+        code, output, summary = self.planted("the kernel stops answering")
+        self.assertEqual(code, 2, output)
+        self.assertEqual(summary["outcome"], "unfinished")
+        self.assertIs(summary["caught"], False)
+
+    def test_a_copy_that_does_not_build_is_broken_not_caught(self):
+        code, output, summary = self.planted("the kernel no longer builds")
+        self.assertEqual(code, 2, output)
+        self.assertEqual(summary["outcome"], "broken")
+        self.assertIs(summary["caught"], False)
+
+    def test_an_unknown_defect_or_kernel_is_refused(self):
+        code, output, summary = self.planted("no such defect")
+        self.assertEqual(code, 2, output)
+        self.assertIs(summary["caught"], False)
+        with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stderr(io.StringIO()):
+            check_states.main(["--model", "kernel", "--dump", str(self.dump), "--planted", "nowhere:x"])
+        self.assertEqual(stopped.exception.code, 2)
+
+    def test_a_disagreeing_unchanged_kernel_proves_nothing(self):
+        # A dump whose model answer no kernel gives: every defect would "differ", so nothing is shown.
+        self.dump.write_text(self.DUMP.replace('("o1" :> "unknown")', '("o1" :> "failed")'), encoding="utf-8")
+        code, output, summary = self.planted("a record under another tool counts")
+        self.assertEqual(code, 2, output)
+        self.assertEqual(summary["outcome"], "unfinished")
+        self.assertIs(summary["caught"], False)
+
+    def test_an_empty_dump_proves_nothing(self):
+        self.dump.write_text("", encoding="utf-8")
+        code, output, summary = self.planted("a record under another tool counts")
+        self.assertEqual(code, 2, output)
+        self.assertIs(summary["caught"], False)
+
+
 class NativeConfirmationTests(unittest.TestCase):
     def setUp(self):
         import confirm
@@ -9891,6 +10109,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckStatesPlantedTests))
     result = unittest.TextTestRunner(verbosity=1).run(suite)
     for line in problems:
         print("PROBLEM", line)
