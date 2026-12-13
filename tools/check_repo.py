@@ -8333,11 +8333,23 @@ class TraceConfirmationTests(unittest.TestCase):
         body = calls[-1].args[2]["body"]
         self.assertEqual(body["actor"]["session"], "reviewers:local-PurposeReviewer+local-ChecksReviewer")
         self.assertEqual(body["actor"]["started_by"], body["worker"]["id"])
-        self.assertEqual(body["x-reviews"], [
-            {"role": "purpose", "session": self.REVIEWERS[0], "report": self.REPORTS[0]},
-            {"role": "checks", "session": self.REVIEWERS[1], "report": self.REPORTS[1]}])
+        # Both kernels close the act record: an undefined field would make it malformed and graded self.
+        self.assertEqual(set(body) - {"ticket", "kind", "target", "lineage", "result", "actor", "worker"}, set())
         for report in self.REPORTS:
             self.assertIn(report, output, "the preview shows both reports")
+
+    def test_the_reviewer_entry_is_well_formed_and_graded_helper_by_kernel2(self):
+        code, output, calls = self.run_reviewed()
+        self.assertEqual(code, 0, output)
+        body = calls[-1].args[2]["body"]
+        script = ("const a=require(process.argv[1]);const r=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+                  "process.stdout.write(JSON.stringify({malformed:a.isMalformed(r),grade:a.gradeAct(r,{})}))")
+        done = subprocess.run(["node", "-e", script, str(ROOT / "kernel2" / "acts.js")], input=json.dumps(body).encode(),
+                              capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        judged = json.loads(done.stdout)
+        self.assertFalse(judged["malformed"], body)
+        self.assertEqual(judged["grade"]["level"], "helper")
 
     def test_without_a_terminal_and_without_reviewers_nothing_is_recorded(self):
         code, output, calls = self.run_reviewed(extra=[])

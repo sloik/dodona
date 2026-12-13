@@ -37,7 +37,9 @@ Then no terminal is needed, because what shows who confirmed is the two
 sessions in the entry and the two reports it links, not a person at a
 keyboard. The entry's actor stays the intent's owner; its session names both
 reviewers, `started_by` names the intent's worker, so a kernel grades it at
-most `helper`, and `x-reviews` links each report. Without a terminal and
+most `helper`. The reports are shown in the preview and linked from the
+committing change, not written into the entry: an undefined field would make
+it malformed. Without a terminal and
 without both reviewers, nothing is recorded.
 """
 from __future__ import annotations
@@ -96,11 +98,17 @@ def reviewer_identity(sessions: list[str]) -> tuple[str, str]:
 
 
 def with_reviewers(body: dict, sessions: list[str], reports: list[str]) -> dict:
-    """The act record as two confirming reviewers make it: started by the worker, so at most `helper`."""
-    actor = dict(body["actor"], started_by=body["worker"]["id"])
-    reviews = [{"role": role, "session": session, "report": report}
-               for role, session, report in zip(REVIEWER_ROLES, sessions, reports)]
-    return dict(body, actor=actor, **{"x-reviews": reviews})
+    """The act record as two confirming reviewers make it: started by the worker, so at most `helper`.
+
+    The record's fields are closed in both kernels: an undefined field makes it malformed and graded
+    `self`. So the reports are not written into it; they are shown in the preview and linked from the
+    change that commits the entry (decision 0053)."""
+    return dict(body, actor=dict(body["actor"], started_by=body["worker"]["id"]))
+
+
+def reviews_shown(sessions: list[str], reports: list[str]) -> list[dict]:
+    return [{"role": role, "session": session, "report": report}
+            for role, session, report in zip(REVIEWER_ROLES, sessions, reports)]
 
 
 def reviewed_entry_problem(body: dict, sessions: list[str], reports: list[str]) -> str | None:
@@ -468,9 +476,12 @@ def record_trace_confirmation_at_terminal(args) -> int:
     if reviewers:
         entry = dict(entry, body=with_reviewers(entry["body"], reviewers, reports))
     replaced = {"as_traced": interpreter, "here": sys.executable} if interpreter else None
-    print(json.dumps({"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace),
-                                                              "provider_interpreter": replaced},
-                      "scope": details, "pending_entry": entry}, indent=2, ensure_ascii=True))
+    shown = {"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace),
+                                                    "provider_interpreter": replaced},
+             "scope": details, "pending_entry": entry}
+    if reviewers:
+        shown["reviews"] = reviews_shown(reviewers, reports)
+    print(json.dumps(shown, indent=2, ensure_ascii=True))
     if args.check_only:
         print("check only: the trace reproduces and the preview is complete; nothing was recorded")
         return 0
