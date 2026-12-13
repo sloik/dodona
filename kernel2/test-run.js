@@ -1945,6 +1945,8 @@ function plantedIn(file, needle, replacement) {
 const NO_STATUS_AFTER_TEARDOWN = 'the status command does not answer after a provider could not be confirmed gone';
 const WRITER_TEARDOWN_IS_TEARDOWN = 'a ledger writer not confirmed gone after its append refuses the run with teardown';
 const NO_RECORD_AFTER_READER_TEARDOWN = 'a run records nothing after its output reader could not be confirmed gone';
+const NO_RETRY_AFTER_TEARDOWN = 'a check whose batch executor could not be confirmed gone is not retried, and nothing is recorded as passed for it';
+const RUN_SAYS_TEARDOWN = 'a run with a check ended by teardown refuses with teardown, naming it, after recording the rest';
 
 async function witnessStatusTeardown(module) {
   const root = project();
@@ -2044,6 +2046,46 @@ test('teardown: a run whose output reader cannot be confirmed gone refuses with 
   await witnessReaderRunTeardown(require('./project-run'));
 });
 
+// The ruling on decision 0051 (review of #232): a check whose batch executor could not be
+// confirmed gone ends `error` with the reason `teardown`, which automatic retries do not
+// take. a1 is passed in the first batch; a2 asks for a second run, whose batch is
+// `second`, and has more answers ready for a retry. With `{}` (no answer) a2 is retried
+// and passes: the control, showing the retry is there to be taken.
+function retryFixture(root) {
+  const more = [{ next: RUN_M }, { next: RUN_M }, { next: RUN_M }, { final: FINAL }];
+  const { asked } = sessionProject(root, [['zeta', ['obligation.enumerate', 'obligation.check'], 'm']],
+    { zeta: { obligations: [obligation('a1', 'm/a.txt'), obligation('a2', 'm/a.txt')], rejected: [] } },
+    { a1: [{ next: RUN_M }, { final: FINAL }], a2: more });
+  return { ...asked, check_retries: 1 };
+}
+
+async function witnessNoRetryAfterTeardown(module) {
+  const ran = async (second) => {
+    const root = project();
+    try {
+      const asked = retryFixture(root);
+      const executor = scripted((runs, n) => (n === 2 ? second : reportsFor(runs)));
+      const stop = await stopOf(() => module.runProject(asked, { execute: executor.execute }));
+      const ledger = path.join(root, 'l', 'run.ledger');
+      const entries = fs.existsSync(ledger) ? ledgerFile.read({ ledger }).entries : [];
+      return { stop, batches: executor.batches.length, recorded: entries.map((entry) => `${entry.body.obligation}:${entry.body.verdict}`) };
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const control = await ran({});
+  assert.deepEqual(control, { stop: null, batches: 3, recorded: ['a1:passed', 'a2:passed'] }, 'the control: an unavailable batch is retried');
+  const torn = await ran({ teardown: true });
+  assert.ok(torn.batches === 2 && !torn.recorded.some((entry) => entry.startsWith('a2:')),
+    `${NO_RETRY_AFTER_TEARDOWN}: ${torn.batches} batches, recorded ${JSON.stringify(torn.recorded)}`);
+  assert.deepEqual(torn.recorded, ['a1:passed'], 'what else the run reached is recorded');
+  assert.ok(torn.stop !== null && torn.stop.reason === 'teardown' && /zeta\/a2/.test(torn.stop.detail),
+    `${RUN_SAYS_TEARDOWN}: ${torn.stop ? `${torn.stop.reason}: ${torn.stop.detail}` : 'reported'}`);
+}
+
+test('teardown: a check whose batch executor cannot be confirmed gone is not retried; the run records the rest and refuses with teardown', async () => {
+  await witnessNoRetryAfterTeardown(require('./project-run'));
+});
 
 // The planted defects of teardown at the status command and the run, one for each place
 // above, planted as test.js plants TEARDOWN_DEFECTS and for the same reason not in
@@ -2061,6 +2103,16 @@ const RUN_TEARDOWN_DEFECTS = [
   { name: 'teardown: a run records after its output reader could not be confirmed gone', file: 'project-run.js',
     find: "        if (!processes.confirmed(ended)) throw teardownStop('the output reader', ended);\n", replace: '',
     message: NO_RECORD_AFTER_READER_TEARDOWN, witness: witnessReaderRunTeardown },
+  { name: 'teardown: a batch executor not confirmed gone gives an error that is not marked teardown', file: 'project-run.js',
+    find: "  if (isObject(outcome) && outcome.teardown === true) return runs.map(() => ({ verdict: 'error', reason: 'teardown' }));\n",
+    replace: "  if (isObject(outcome) && outcome.teardown === true) return all('error');\n",
+    message: NO_RETRY_AFTER_TEARDOWN, witness: witnessNoRetryAfterTeardown },
+  { name: 'teardown: a retry takes a check whose batch executor could not be confirmed gone', file: 'project-run.js',
+    find: " && !endedByTeardown(end);\n", replace: ';\n',
+    message: NO_RETRY_AFTER_TEARDOWN, witness: witnessNoRetryAfterTeardown },
+  { name: 'teardown: a run with a check ended by teardown reports as if it had finished', file: 'project-run.js',
+    find: '      if (torn.length > 0) {\n', replace: '      if (false) {\n',
+    message: RUN_SAYS_TEARDOWN, witness: witnessNoRetryAfterTeardown },
 ];
 
 for (const defect of RUN_TEARDOWN_DEFECTS) {
