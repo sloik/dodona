@@ -474,7 +474,10 @@ def record_trace_confirmation_at_terminal(args) -> int:
     if args.check_only:
         print("check only: the trace reproduces and the preview is complete; nothing was recorded")
         return 0
-    if input(f"Type {args.intent} to record this confirmation, anything else to leave it: ").strip() != args.intent:
+    if reviewers:
+        # Decision 0053: the reviewers' agreement is their two posted reports, not a typed answer.
+        print("recording for the confirming reviewers named above; their reports are their agreement")
+    elif input(f"Type {args.intent} to record this confirmation, anything else to leave it: ").strip() != args.intent:
         print("nothing was recorded")
         return 1
     if trace_snapshot(trace) != before:

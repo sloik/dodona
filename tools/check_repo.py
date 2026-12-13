@@ -8325,7 +8325,7 @@ class TraceConfirmationTests(unittest.TestCase):
     def run_reviewed(self, *, tty=False, extra=None):
         self.tty = tty
         self.extra_argv = extra if extra is not None else ["--reviewers", *self.REVIEWERS, "--reports", *self.REPORTS]
-        return self.run_trace(["0001"], [self.view, self.view, {"appended": self.baseline}])
+        return self.run_trace(EOFError("no terminal"), [self.view, self.view, {"appended": self.baseline}])
 
     def test_reviewer_confirmation_names_both_sessions_and_reports(self):
         code, output, calls = self.run_reviewed()
