@@ -2,7 +2,7 @@
 
 Status: **draft 0.5**. This document is the design, and it is wider than what is built. Two seed kernels derive statuses, host providers, run a project's checks and keep a ledger ([kernel/](kernel/README.md), [kernel2/](kernel2/README.md)); a resolver in a kernel (a stage-0 helper drafts a lock from staged releases), the agent commands other than `run` and `status`, and the build, conformance, toolchain, store and decision provider kinds are not built. Draft 0.1 was reviewed by five independent reviewers; what they found and what changed is in [docs/reviews/](docs/reviews/2026-11-17-draft-0.1.md). Where a claim has a formal model, the [claims table](spec/CLAIMS.md) says whether a model checker has actually run on it.
 
-The decisions behind this document are recorded in [`decisions/`](decisions/README.md). No numbered decision is accepted yet: all are proposals, and those marked `direction: owner` follow a direction the project owner gave. Once a decision is accepted it overrides this file. Terms are defined in [the data model](MODEL.md).
+The decisions behind this document are recorded in [`decisions/`](decisions/README.md). One numbered decision is accepted, [0052](decisions/0052-the-agents-building-dodona-own-it.md); every other is a proposal, and those marked `direction: owner` follow a direction the project owner gave. Once a decision is accepted it overrides this file. Terms are defined in [the data model](MODEL.md).
 
 ## 1. What dodona is
 
@@ -40,7 +40,7 @@ When anything changes, dodona works out which evidence is no longer valid, rerun
                          (each a provider)
 ```
 
-The **kernel** is small and has no knowledge of any language or tool. One deviation is recorded: when a kernel lists a project's files it skips any path segment `.git`, the directory of one version-control tool, until the names to skip come from configuration. Ending a process tree with an operating-system facility is platform code, not a tool a project is checked with ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md)). It owns:
+The **kernel** is small and has no knowledge of any language or tool. One deviation is recorded: when a kernel lists a project's files it skips any path segment `.git`, the directory of one version-control tool, until the names to skip come from configuration. One question is open: on Windows the second kernel ends a process tree by starting `powershell.exe` and `taskkill`. [Decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md), row 9, proposes that an operating-system facility used this way is platform code and not a tool a project is checked with. That ruling is proposed and not in force, so this use is not yet settled as allowed. It owns:
 
 | Part | Responsibility |
 |---|---|

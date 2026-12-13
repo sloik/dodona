@@ -51,7 +51,7 @@ The check stops a merge only once `main`'s ruleset requires it. Until then it re
 
 The planted-defect lists are read for their names only. A kernel is judged by planting the defects (`tools/kit_adequacy.py`, `kernel2/plant.js`), not by this list.
 
-`kit.vectors` counts the same 119 vectors as the README. `kit.ledger_listed_cases` is the 50 cases the two files list. It is not the README's 116 ledger checks, which are what `tools/run_ledger_cases.py` makes of those cases when it runs, including a cut at every byte.
+`kit.vectors` counts the same 129 vectors as the README. `kit.ledger_listed_cases` is the 50 cases the two files list. It is not the README's 119 ledger checks, which are what `tools/run_ledger_cases.py` makes of those cases when it runs, including a cut at every byte.
 
 Open GitHub issues are not measured, because they are not a file in the repository.
 

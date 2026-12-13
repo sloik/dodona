@@ -5,6 +5,8 @@ status: proposed
 date: 2026-12-11
 governs:
   - MODEL.md
+  - protocol/messages.schema.json
+  - decisions/0006-evidence-key-and-trusted-base.md
   - ARCHITECTURE.md
   - README.md
   - conformance/README.md
@@ -28,7 +30,7 @@ An audit of `main` found eleven places where two texts state one rule differentl
 - **P1.** Where the conformance kit and both kernels agree and a prose text (MODEL.md, README.md, ARCHITECTURE.md) says otherwise, the kit is the rule and the prose is corrected to it. The exception: where the kit lets something count as passed, met, fulfilled or delivered that the prose would have refused, the row is not ruled for the kit. It stays open until a scenario decides it.
 - **P2.** Where two decision records disagree, the later owner direction governs. The older record is not edited.
 - **P3.** Where a schema and the kit disagree, this record says which one a kernel follows today. The schema change is follow-up work, done with vectors.
-- **P4.** AGENTS.md rule 5 is about the tools, languages and formats a project is checked with. An operating-system facility a kernel uses to end a process tree is platform code.
+- **P4.** AGENTS.md rule 5 is about the tools, languages and formats a project is checked with. An operating-system facility a kernel uses to end a process tree is platform code. (This principle decides only row 9's process-tree half, which is proposed and not in force; see that row.)
 
 Line numbers below are those of the tree this record was written on. Every reading below, of the texts, the kit and the kernels' sources, was done by the agent that drafted this record. Its grade is `self`. Nothing here was run. Where a ruling says what a kernel does, it rests on reading its source and on the kit scenario named. It does not rest on a run.
 
@@ -148,16 +150,18 @@ The reasons:
 
 **Consequence.** No text is changed now. Follow-up: policy.schema.json either sets `"minimum": 1` or says that a lower value is read as 1, with vectors.
 
-### 9. Names of tools in a kernel: ruled, as a recorded deviation
+### 9. Names of tools in a kernel: the `.git` skip is a recorded deviation; the process-tree reading is proposed, not in force
 
 - AGENTS.md:11, rule 5: "**Name no tool in the kernel.** Tools, languages and formats live in providers and in configuration." ARCHITECTURE.md:43: "The **kernel** is small and has no knowledge of any language or tool."
 - conformance/README.md:463: the files a binding claims are those "with no path segment `.git`".
 
 **The kit and the kernels.** Both kernels skip a `.git` segment (kernel/src/project_status.rs:727; kernel2/project-status.js:340). kernel2 ends a process tree on Windows with `powershell.exe` and `taskkill` (kernel2/processes.js:64, 131).
 
-**Ruling.** Rule 5 is about the tools, languages and formats a project is checked with. An operating-system facility a kernel uses to end a process tree is platform code. It is allowed in a kernel's platform layer, and `powershell.exe` and `taskkill` are not a breach of rule 5. Skipping `.git` is different: it names the directory of one version-control tool in the kit and in both kernels. This is a deviation from rule 5, recorded here. It is not compliance. The skip stays required until the names to ignore come from configuration.
+**Ruling, the `.git` skip.** Skipping `.git` names the directory of one version-control tool in the kit and in both kernels. This is a deviation from rule 5, recorded here. It is not compliance. The kit requires the skip (conformance/README.md:463), so it stays required until the names to ignore come from configuration. This half restates what the kit already judges.
 
-**Consequence.** ARCHITECTURE.md §2 names the deviation next to its statement that the kernel knows no tool. Follow-up: the names a kernel ignores when it lists a project's files come from configuration. The kit then drops the fixed `.git`.
+**Proposed, not in force: the process tree.** The reading proposed is that rule 5 is about the tools, languages and formats a project is checked with, and that an operating-system facility a kernel uses to end a process tree is platform code, allowed in a kernel's platform layer, so that `powershell.exe` and `taskkill` would not be a breach of rule 5. No kit case judges this, and the session that drafted this record also wrote and changed the code it would allow (kernel2/processes.js). Under AGENTS.md rule 8 that session does not decide a rule in favour of its own code. Until this record is accepted by a session apart from that code, or by the person, the use of `powershell.exe` and `taskkill` in the second kernel is an open question under rule 5, not a settled exemption, and no document states it as allowed.
+
+**Consequence.** ARCHITECTURE.md §2 names the `.git` deviation next to its statement that the kernel knows no tool, and lists the process-tree question as open. Follow-up: the names a kernel ignores when it lists a project's files come from configuration. The kit then drops the fixed `.git`.
 
 ### 10. A deferred criterion with no condition and no limit: ruled against the kit, not yet in force
 
@@ -188,6 +192,23 @@ The reasons, the runs among them made on 2026-12-11 with both kernels' `scenario
 **Ruling.** Under P2, the later owner direction governs: 0024:79. A second kernel helps as far as its authors worked in a fresh context, without sight of each other's work. A different make of model is not required; a project may ask for one. Decision 0011 is not edited. Its words "and different model families where agents write them" are governed by 0024:79.
 
 **Consequence.** ARCHITECTURE.md:184 is corrected to the fresh-context rule.
+
+### 12. Declared inputs from a provider: refused until a host builds them into the key
+
+Added on 2026-12-13, after a review of the change that carries this record. It is not one of the eleven rows of issue #226.
+
+- decisions/0006-evidence-key-and-trusted-base.md:26: "Providers never do, and may only add declared inputs before submission."
+- protocol/messages.schema.json offered a field `declared` in an `obligation.check` answer.
+
+**The kit and the kernels.** No host built declared inputs into the key. Both kernels and the reference host read an answer that carried `declared` and dropped the field without saying so ([issue #225](https://github.com/sloik/dodona/issues/225)), so a provider that declared a further input was recorded under a key that left it out.
+
+**Ruling.** Until a host builds declared inputs into the key, an answer that carries `declared` is refused as `neither-or-both`, and the messages schema does not offer the field. This is the stricter reading: a refusal in place of an input silently dropped. Decision 0006's sentence stays as the design and is not edited; what is built is narrower than it, and the contract says so (conformance/README.md, "The check"). The kit judges the refusal in the host-check cases and in the project `run` case "an answer that declares further inputs is refused", and both kernels carry a planted defect for it. It is in force because the kit judges it.
+
+**Consequence.** protocol/messages.schema.json, conformance/README.md, docs/writing-a-provider.md and protocol/README.md say that `declared` is not built yet and is refused. Follow-up: build declared inputs into the key as decision 0006 describes, with vectors, and then take the refusal away.
+
+## Which edits rest on what
+
+A proposed record does not change what a kernel is judged against. Each text this change edits under a row above restates something the kit already judges or an earlier record already says: row 2 (the shown level) and row 4 (the order of statuses) restate kit scenarios both kernels pass, named in those rows; row 6's two sentences on a missing `close-deferred` floor restate what both kernels and a kit scenario do; row 7 says what the native record carries today; row 11 repeats the later owner direction in decision 0024; row 12 is judged by the kit. The rulings marked not in force (rows 1, 6 for the other floors, and 10) change no text, scenario or kernel. Row 9's process-tree half is the one reading here that no kit case judges; it is proposed, not in force, and stated as an open question wherever it is mentioned.
 
 ## Consequences
 
