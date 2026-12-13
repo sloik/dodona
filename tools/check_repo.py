@@ -5956,6 +5956,73 @@ def gap_trusted_base_names_processes_beyond_the_host():
                         "Change both together")
 
 
+def session_judge_allowance(limits: dict) -> float:
+    """The seconds the session judge waits for a host on a case with `limits`, read from its own expression."""
+    tree = ast.parse((ROOT / "tools" / "run_provider_cases.py").read_text(encoding="utf-8"))
+    judge = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "judge_case")
+    value = next(node.value for node in ast.walk(judge) if isinstance(node, ast.Assign)
+                 and any(isinstance(t, ast.Name) and t.id == "allowed" for t in node.targets))
+    return eval(compile(ast.Expression(value), "run_provider_cases.py", "eval"),  # noqa: S307  the repository's own judge
+                dict(vars(run_provider_cases), limits=limits))
+
+
+def confirm_bound_timing_problems(bound: int) -> list[str]:
+    """How the session judge times stand-in answers: a `teardown` answer inside the deadline, the grace and the
+    confirm bound is in time; any other answer later than the deadline and the grace is not (decision 0051)."""
+    limits = json.loads((ROOT / "conformance" / "provider" / "cases.json").read_text(encoding="utf-8"))["limits"]
+    late = limits["deadline_ms"] + limits["grace_ms"]
+    teardown = {"outcome": "error", "reason": "teardown"}
+    found = []
+    timed = lambda case, answer, took: any(p.startswith("took ") for p in run_provider_cases.answer_problems(case, answer, took, limits))  # noqa: E731
+    if timed(teardown, teardown, late + bound * 1000):
+        found.append("tools/run_provider_cases.py: a teardown answer inside the deadline, the grace and the "
+                     f"{bound} s confirm bound is rejected for time")
+    if not timed(teardown, teardown, late + bound * 1000 + 1):
+        found.append("tools/run_provider_cases.py: a teardown answer past the confirm bound is not rejected for time")
+    for answer in ({"outcome": "ok"}, {"outcome": "error", "reason": "deadline"}):
+        if not timed(answer, answer, late + 1):
+            found.append(f"tools/run_provider_cases.py: an answer {answer} later than the deadline and the grace "
+                         "is not rejected for time")
+    return found
+
+
+def gap_judges_wait_out_the_confirm_bound() -> None:
+    """A host may take the contract's whole bound to confirm that what it started is gone, and then answers
+    `teardown` ("Ending what a host started"). The session judge gave a host the deadline, the grace and 20 s,
+    less than that bound, so a first kernel that ended only its provider was unfinished instead of rejected."""
+    readme = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    found = re.search(r"have one total bound of (\d+) seconds", readme)
+    if not found:
+        problems.append("conformance/README.md: 'Ending what a host started' no longer states the confirm bound "
+                        "as 'one total bound of N seconds'")
+        return
+    bound = int(found.group(1))
+    problems.extend(confirm_bound_timing_problems(bound))
+    if getattr(run_provider_cases, "CONFIRM_BOUND_SECONDS", None) != bound:
+        problems.append(f"tools/run_provider_cases.py: CONFIRM_BOUND_SECONDS must be the contract's confirm bound, {bound} s")
+    # After `shutdown` a host gives its provider up to one second (conformance/README.md, "Reading").
+    grace = 1
+    limits = json.loads((ROOT / "conformance" / "provider" / "cases.json").read_text(encoding="utf-8"))["limits"]
+    allowed = session_judge_allowance(limits)
+    needed = (limits["deadline_ms"] + limits["grace_ms"]) / 1000 + bound
+    if allowed < needed:
+        problems.append(f"tools/run_provider_cases.py: the session judge allows a host {allowed:g} s, less than the "
+                        f"deadline, the grace and the {bound} s confirm bound ({needed:g} s)")
+    check_default = re.search(r'case\.get\("deadline_ms", (\d+)\)', (ROOT / "tools" / "run_check_cases.py").read_text(encoding="utf-8"))
+    check_cases = (ROOT / "conformance" / "provider" / "check-cases.json").read_text(encoding="utf-8")
+    check_deadline = max([int(check_default.group(1)) if check_default else 0]
+                         + [int(n) for n in re.findall(r'"deadline_ms": *(\d+)', check_cases)]) / 1000
+    project = "".join((ROOT / "conformance" / "project" / name).read_text(encoding="utf-8")
+                      for name in ("cases.json", "run-cases.json"))
+    project_deadline = max(int(n) for n in re.findall(r'"deadline_ms": *(\d+)', project)) / 1000
+    for judge, allowed, deadline in (("run_check_cases.py HOST_SECONDS", run_check_cases.HOST_SECONDS, check_deadline),
+                                     ("run_status_cases.py COMMAND_TIMEOUT", run_status_cases.COMMAND_TIMEOUT, project_deadline),
+                                     ("run_run_cases.py TIMEOUT", run_run_cases.TIMEOUT, project_deadline)):
+        if allowed < deadline + grace + bound:
+            problems.append(f"tools/{judge}: a host is allowed {allowed:g} s, less than the deadline {deadline:g} s, "
+                            f"the grace and the {bound} s confirm bound")
+
+
 def gap_project_doubts_agree_everywhere() -> None:
     """The contract's list of project doubts lost one doubt and gave another the wrong condition, while both kernels and
     the reference agreed with each other (issue 248). The contract, the reference and both kernels must hold the same
@@ -6086,7 +6153,27 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_harness_command_refuses_an_unstarted_checker,
               gap_site_reference_policy_is_read_from_the_reference_line,
               gap_trusted_base_names_processes_beyond_the_host,
-              gap_project_doubts_agree_everywhere]
+              gap_project_doubts_agree_everywhere,
+              gap_judges_wait_out_the_confirm_bound]
+
+
+class SessionJudgeTimingTests(unittest.TestCase):
+    """The session judge's timing of an answer (decision 0051, "Ending what a host started")."""
+    LIMITS = {"deadline_ms": 3000, "grace_ms": 5000}
+    TEARDOWN = {"outcome": "error", "reason": "teardown"}
+
+    def timed(self, answer, took):
+        return [p for p in run_provider_cases.answer_problems(answer, answer, took, self.LIMITS) if p.startswith("took ")]
+
+    def test_a_teardown_answer_inside_the_confirm_bound_is_in_time(self):
+        bound = run_provider_cases.CONFIRM_BOUND_SECONDS * 1000
+        self.assertEqual(self.timed(self.TEARDOWN, 8000 + bound), [])
+        self.assertNotEqual(self.timed(self.TEARDOWN, 8000 + bound + 1), [])
+
+    def test_any_other_answer_after_the_deadline_and_the_grace_is_late(self):
+        for answer in ({"outcome": "ok"}, {"outcome": "error", "reason": "deadline"}):
+            self.assertEqual(self.timed(answer, 8000), [])
+            self.assertNotEqual(self.timed(answer, 8001), [], answer)
 
 
 class ClaimRunBindingTests(unittest.TestCase):
@@ -8549,6 +8636,28 @@ class PlantJsTests(unittest.TestCase):
 class StatusJudgeTests(unittest.TestCase):
     """A project status mismatch requires three completed processes and a sound reference premise."""
 
+    def test_a_fixture_folder_a_stopping_provider_still_holds_is_removed_when_it_lets_go(self):
+        """A provider the judge has told to stop says so a moment before its process is gone, and on Windows a
+        folder a process stands in cannot be removed: the judge's own control (a status command that never ends
+        its provider) failed there with the removal's error. Removal is tried again; one that never succeeds is
+        still an error."""
+        class Held:
+            def __init__(self, refusals):
+                self.refusals, self.calls = refusals, 0
+
+            def cleanup(self):
+                self.calls += 1
+                if self.calls <= self.refusals:
+                    raise PermissionError(13, "the process cannot access the file because it is being used by another process")
+
+        held = Held(2)
+        run_status_cases.remove_fixture(held, wait=5, pause=0.01)
+        self.assertEqual(held.calls, 3)
+        never = Held(10 ** 9)
+        with self.assertRaises(PermissionError):
+            run_status_cases.remove_fixture(never, wait=0.2, pause=0.01)
+        self.assertGreater(never.calls, 1)
+
     case = {"name": "an empty ledger has a report", "files": {}, "providers": {}, "ledgers": [], "policy": {}, "expect": {}}
     reference = {"judged": {"kind": "status", "name": "this-project", "self": {}, "policy": {"min_hard_gates": 1},
                             "obligations": {}, "intents": {}, "steps": [{}]},
@@ -10087,6 +10196,7 @@ def main() -> int:
         check()
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(JudgeTests)
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ClaimRunBindingTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SessionJudgeTimingTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ToolPinTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StagedLockTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitSupervisorTests))
