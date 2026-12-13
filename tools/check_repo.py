@@ -3741,14 +3741,17 @@ def gap_intent_model_evidence_is_bound() -> None:
     _, criteria, _ = intents.read(path)
     choices = {criterion["id"]: criterion.get("checks", []) for criterion in criteria}
     # Every case of the models that hold intent status, gates, assurance and
-    # amendments, in the order their case files list them: a case added to one
-    # of these models must be bound here too.
+    # amendments: a case added to one of these models must be bound here too.
+    # The list is kept in the order the kernel returns a criterion's links,
+    # sorted, because the protected model run (.github/site/model_results.py)
+    # requires the kernel's links to equal this list exactly.
     required = []
     for model in ("intent", "assurance", "touch-collisions", "varying-samples", "tree"):
         cases = json.loads((ROOT / "spec" / model / "expected.json").read_text(encoding="utf-8"))["cases"]
         required.extend(f"{model}/{pathlib.Path(case['config']).stem}" for case in cases)
-    if choices.get("1") != required:
-        problems.append("intent 0006 criterion 1 must name the complete design and planted model inventory")
+    if choices.get("1") != sorted(required):
+        problems.append("intent 0006 criterion 1 must name the complete design and planted model inventory, "
+                        "sorted as the kernel returns its links")
 
 
 def gap_self_grant_evidence_is_bound() -> None:
