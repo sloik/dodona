@@ -341,5 +341,6 @@ def main(argv: list[str] | None = None) -> int:
                       "all_agree": differences == 0 and bool(cases)}))
     return 0 if differences == 0 and cases else 1
 
+
 if __name__ == "__main__":
     sys.exit(main())

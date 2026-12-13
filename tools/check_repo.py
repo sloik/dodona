@@ -2253,8 +2253,9 @@ def state_dump_defect_problems(where: str, listed, read_defects, read_source) ->
             continue
         kernel, name = entry.get("kernel"), entry.get("name")
         label = f"{where}: {kernel}: {name!r}"
-        if kernel not in ("kernel", "kernel2") or not isinstance(name, str) or not isinstance(entry.get("why"), str):
-            found.append(f"{label}: kernel must be kernel or kernel2, and name and why strings")
+        if kernel not in ("kernel", "kernel2") or not isinstance(name, str) or not isinstance(entry.get("why"), str) \
+                or not entry["why"].strip():
+            found.append(f"{label}: kernel must be kernel or kernel2, and name and a non-empty why strings")
             continue
         if (kernel, name) in seen:
             found.append(f"{label}: listed twice")
@@ -2297,7 +2298,8 @@ def gap_state_dump_defects_are_plantable() -> None:
 
     good = {"kernel": "kernel", "name": "real", "why": "a state shows it"}
     controls = {"no such defect": dict(good, name="not there"), "an unknown kernel": dict(good, kernel="kernel3"),
-                "an entry without a reason": {"kernel": "kernel2", "name": "real"}, "text found twice": dict(good, name="twice"),
+                "an entry without a reason": {"kernel": "kernel2", "name": "real"},
+                "an entry with an empty reason": dict(good, kernel="kernel2", why="  "), "text found twice": dict(good, name="twice"),
                 "text not found": dict(good, name="gone"), "an entry listed twice": good}
     if judged(good):
         problems.append("state-dump defects: the check refused a well-formed entry")
