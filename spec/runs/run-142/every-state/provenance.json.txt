@@ -14,7 +14,7 @@
     "archive_digest": "sha256:284548bff5141cac5d015bf0359b9ca6985bba084734220cff8bbd77e7ae5d56"
   },
   "staging": {
-    "candidate_source": "4c91ded3e391b61bdb2aab07bb4bed98be052c33",
+    "candidate_source": "33c556dedf99b472ef920db17f2ef2a3d995713b",
     "kernel_source_hashes": "input-files.sha256.txt",
     "settings": {
       "kernel": "spec/kernel/dump-settings.json",
@@ -34,7 +34,7 @@
   ],
   "changed_since_source": {
     "tools/check_states.py": "#259 added --planted; the plain comparison is the same code moved into compare()",
-    "kernels": "#232 changed both kernels; input-files.sha256.txt records them at the candidate source"
+    "kernels": "#232 and #262 changed both kernels; input-files.sha256.txt records them at the candidate source"
   },
   "separation": "self"
 }
