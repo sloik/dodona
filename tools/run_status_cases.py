@@ -290,12 +290,31 @@ def left_running(case: dict, aux: pathlib.Path) -> list[str]:
     return found
 
 
+REMOVAL_WAIT = 15.0  # seconds the judge keeps trying to remove a case's folder
+
+
+def remove_fixture(fixture, wait: float = REMOVAL_WAIT, pause: float = 0.1) -> None:
+    """Remove a case's temporary folder. A provider the judge has just told to stop (`left_running`) says it stopped a
+    moment before its process is gone, and on Windows a folder a process still stands in cannot be removed: removal is
+    tried again for `wait` seconds. A folder that still cannot be removed then is an error, never passed over."""
+    until = time.monotonic() + wait
+    while True:
+        try:
+            fixture.cleanup()
+            return
+        except OSError:
+            if time.monotonic() >= until:
+                raise
+            time.sleep(pause)
+
+
 def run(command: list[str], case: dict, site: dict, preimages: dict, role: str,
         survivors: list | None = None) -> tuple[dict, dict]:
     """The command's answer to the case and what it asked each provider; with `survivors`, the providers it left
     running are added to that list."""
-    with tempfile.TemporaryDirectory() as tmp:
-        where = pathlib.Path(tmp)
+    fixture = tempfile.TemporaryDirectory()
+    try:
+        where = pathlib.Path(fixture.name)
         root, aux = where / "root", where / "aux"
         try:
             stdin, root, aux = set_up(case, site, where, preimages)
@@ -321,6 +340,8 @@ def run(command: list[str], case: dict, site: dict, preimages: dict, role: str,
                     os.chmod(path, 0o755)  # so the fixture can be removed, including after partial setup
                 except FileNotFoundError:
                     pass
+    finally:
+        remove_fixture(fixture)
 
 
 def refusal(answer: dict) -> bool:
