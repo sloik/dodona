@@ -221,7 +221,7 @@ def ask(command: list[str], data: bytes) -> tuple[int | None, bytes, str, bytes]
 # What a crash writes on standard error and a stated refusal never does: a Rust panic or stack overflow, a JavaScript
 # error that is not caught or a stack frame of one, a Python traceback.
 CRASH_SIGNS = re.compile(rb"panicked at|overflowed its stack|stack overflow|fatal runtime error|RangeError|"
-                         rb"Maximum call stack|^\s+at .+:\d+:\d+\)?\r?$|Traceback \(most recent call last\)|RecursionError",
+                         rb"Maximum call stack|^\s+at .+:\d+:\d+\)?[ \t\r]*$|Traceback \(most recent call last\)|RecursionError",
                          re.MULTILINE | re.IGNORECASE)
 
 

@@ -7216,6 +7216,8 @@ class MoreInputCaseTests(unittest.TestCase):
             "a Rust panic": ("thread 'main' panicked at src/json.rs:10:5:\nindex out of bounds\n", 101, names),
             "a stack overflow caught and reported with status 2": ("error: Maximum call stack size exceeded\n", 2, names),
             "a stack frame alone with status 2": ("error: input refused\r\n    at read (C:\\k\\json.js:10:5)\r\n", 2, names),
+            # What a Windows text stream makes of the line ends above: one more carriage return each.
+            "a stack frame with doubled carriage returns": ("error: input refused\r\r\n    at read (C:\\k\\json.js:10:5)\r\r\n", 2, names),
             "a Python traceback with status 2": ("Traceback (most recent call last):\n  File \"k.py\"\nRecursionError\n", 2, names),
             "another status with a plain message": ("error: input refused: too-deep\n", 3, names),
             "the stated refusal of the second kernel": ("error: input refused: too-deep\n", 2, []),
