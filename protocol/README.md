@@ -50,7 +50,7 @@ A directory result uses the held-root contract from [decision 0040](../decisions
 
 A complete run-result request must fit the byte limit announced in `hello`, excluding its terminating line feed. Hosts encode the frame as compact UTF-8 JSON. The host refuses an oversized frame as `too-long` before writing it.
 
-Every run in the loop is recorded in the evidence. A provider may add declared inputs only before the first run is submitted, because the evidence key is fixed at that point. Every later run in the same check may name only tools and inputs already in the key; anything else ends the check in `error`.
+Every run in the loop is recorded in the evidence. The evidence key is fixed by what the host was given before the first run. Every run in a check may name only tools and inputs already in the key; anything else ends the check in `error`. A provider cannot declare further inputs yet. [Decision 0006](../decisions/0006-evidence-key-and-trusted-base.md) allows it before the first run is submitted; no host builds a declared input into a key, so until one does a host refuses an answer that carries `declared` as `neither-or-both`.
 
 A **run description** (see [messages.schema.json](messages.schema.json)) names: the program as an exact file inside a pinned tool tree, the argument list, the input files, the declared outputs, limits, the target platform, and the tool digests expected. The executor's final report names the platform and tool digests it actually ran; any difference is an `error`.
 
@@ -89,7 +89,7 @@ Written beside the schemas: the [canonical encoding](canonical-encoding.md), the
 
 Validating a message against its schema is a first filter. The kernel also holds to these, and a breach ends the check or the session in `error`:
 
-- **Wire parsing is as strict as the canonical encoding.** A message with a repeated key, a number that is not an integer, a lone surrogate, or nesting deeper than the limit in `hello` is refused.
+- **Wire parsing is as strict as the canonical encoding.** A message with a repeated key, a number that is not an integer, a lone surrogate, or nesting deeper than 64 levels is refused.
 - **Every path passes the [path check](path-check.md)**, not only the pattern in the schema. A program path must lie inside the tool tree it names. The same holds for the starting directory of a run and for the path part of a `${tool:NAME}/PATH` argument.
 - **A tool is one the provider declared.** A run description that names a tool missing from the provider's manifest, in its program or in an argument, is refused.
 - **A run reads what its check is about, and nothing outside.** A run description must list as inputs every file its obligation names, and must target the platform the check was asked for. An argument that contains a character that can start or join a path (`/`, `\`, `~`, `@`, `$`, `%`, or `..`) must be, exactly and as a whole, one of the run's input files or one file of a declared tool. A word that is not a file may hold printable ASCII characters only, so a look-alike of `/` or `..` is refused too. The stage-0 host allows no environment variables, and no output may have the name of an input. So a path hidden inside an option, such as `-config=/etc/passwd` or `-I..`, is refused because of its characters, whatever the option is. A plain word that happens to be the name of some other file cannot be told apart from an option, and whether a run actually reads the files it was given cannot be seen from its description at all; confining the run to its own files is the executor's job.

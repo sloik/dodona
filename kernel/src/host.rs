@@ -16,6 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// A check may ask for this many runs; the next is refused.
@@ -32,6 +34,9 @@ pub const MAX_ATTACHMENT: u64 = 64 << 20;
 pub const MAX_WALL_MS: u64 = 24 * 60 * 60 * 1000;
 /// How much longer than a run's `wall_ms` the host waits for its executor.
 pub const EXECUTOR_GRACE_MS: u64 = 60 * 1000;
+/// The most of an executor's output a host reads, counted from its first byte
+/// up to and including the line feed that ends its report (issue 211).
+pub const REPORT_CAP: usize = 16 << 20;
 
 /// What the check was given, and what the manifest declared.
 pub struct Given {
@@ -594,6 +599,28 @@ pub fn attachment(root: &Path, path: &str) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= MAX_ATTACHMENT).then_some(bytes)
 }
 
+/// What one answer of a check asks for.
+pub enum Shape<'a> {
+    Next(&'a Value),
+    Final(&'a Value),
+}
+
+/// The answer's body as one of the two shapes the contract gives it: exactly one
+/// of `next` and `final`. None is `neither-or-both`, and so is a body that
+/// carries `declared`, whatever else it carries: no host builds a provider's
+/// further inputs into the key, so such an answer is refused rather than read
+/// with the field dropped (issue 225). A check and a run read answers with this.
+pub fn shape(body: &Value) -> Option<Shape<'_>> {
+    if body.opt("declared").is_some() {
+        return None;
+    }
+    match (body.opt("next"), body.opt("final")) {
+        (Some(run), None) => Some(Shape::Next(run)),
+        (None, Some(f)) => Some(Shape::Final(f)),
+        _ => None,
+    }
+}
+
 /// The verdict a `final` gives, or why it is refused. `runs` is how many runs exited.
 pub fn final_verdict(
     g: &Given,
@@ -713,14 +740,18 @@ fn execute(
     }
 }
 
-/// The report of an executor started as `tree`, or None.
+/// The report of an executor started as `tree`, or None. An executor whose
+/// first line feed does not come within `REPORT_CAP` bytes is read no further
+/// and ended at once: it gave no report.
 fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
-    let mut stdout = tree.child.stdout.take()?;
+    let stdout = tree.child.stdout.take()?;
     let (tx, rx) = std::sync::mpsc::channel();
+    let too_long = Arc::new(AtomicBool::new(false));
+    let seen = too_long.clone();
     std::thread::spawn(move || {
-        let mut out = Vec::new();
-        let _ = stdout.read_to_end(&mut out);
-        let _ = tx.send(out);
+        let read = first_line(stdout);
+        seen.store(read == FirstLine::TooLong, Ordering::SeqCst);
+        let _ = tx.send(read);
     });
     if let Some(mut stdin) = tree.child.stdin.take() {
         let text = json::encode(asked);
@@ -730,6 +761,10 @@ fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
     }
     let until = Instant::now() + wait;
     let status = loop {
+        if too_long.load(Ordering::SeqCst) {
+            tree.end();
+            return None;
+        }
         if let Ok(Some(status)) = tree.child.try_wait() {
             break status;
         }
@@ -743,9 +778,58 @@ fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
     if !status.success() {
         return None;
     }
+    let FirstLine::Line(out) = out else {
+        return None;
+    };
     match wire::strict(std::str::from_utf8(report_line(&out)?).ok()?) {
         Ok(v @ Value::Object(_)) => Some(v),
         _ => None,
+    }
+}
+
+/// What an executor's output gives as its report.
+#[derive(Debug, PartialEq)]
+pub enum FirstLine {
+    /// Its first line, through the line feed that ends it.
+    Line(Vec<u8>),
+    /// The output ended, or could not be read, before any line feed.
+    Unended,
+    /// No line feed within `REPORT_CAP` bytes: nothing more was read.
+    TooLong,
+}
+
+/// The first line of an executor's output, read up to `REPORT_CAP` bytes and
+/// never further while no line feed has come. What follows the first line is
+/// read to the end and dropped, never kept, so an executor that writes more is
+/// not stopped from exiting. A host check and a project run's batches both read
+/// with this.
+pub fn first_line(mut out: impl Read) -> FirstLine {
+    let mut line = Vec::new();
+    let mut found = false;
+    let mut buf = [0u8; 8192];
+    loop {
+        match out.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) if !found => {
+                let end = buf[..n].iter().position(|b| *b == b'\n').map(|p| p + 1);
+                // The bytes up to and including the line feed, or all of them.
+                let take = end.unwrap_or(n);
+                let kept = line.len() + take;
+                if kept > REPORT_CAP || (end.is_none() && kept == REPORT_CAP) {
+                    return FirstLine::TooLong;
+                }
+                line.extend_from_slice(&buf[..take]);
+                found = end.is_some();
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return FirstLine::Unended,
+        }
+    }
+    if found {
+        FirstLine::Line(line)
+    } else {
+        FirstLine::Unended
     }
 }
 
@@ -886,14 +970,12 @@ fn drive(
         if !is_object(body) {
             return Err("unexpected");
         }
-        let next = body.and_then(|b| b.opt("next"));
-        let fin = body.and_then(|b| b.opt("final"));
-        let run = match (next, fin) {
-            (Some(run), None) => run,
-            (None, Some(f)) => {
+        let run = match body.and_then(shape) {
+            Some(Shape::Next(run)) => run,
+            Some(Shape::Final(f)) => {
                 return final_verdict(g, *runs, f, Path::new(&asked.root)).map(Outcome::Verdict)
             }
-            _ => return Err("neither-or-both"),
+            None => return Err("neither-or-both"),
         };
         if let Some(fault) = run_fault(g, *runs, run) {
             return Err(fault);

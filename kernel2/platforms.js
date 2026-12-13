@@ -4,6 +4,7 @@
 // there (one verdict, or both if the platform has conflicting records).
 
 const vocabulary = require('./vocabulary');
+const { put } = require('./plain');
 
 function platformMap(recorded, key) {
   return recorded.get(key) || new Map();
@@ -51,6 +52,8 @@ function compareText(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+// Keys and platforms are named by the input: the report is built with `put`, so a key or a
+// platform named `__proto__` or `constructor` is reported like any other.
 function judge(scenario, recorded) {
   const providerClaims = scenario.provider_claims !== false;
   const status = {};
@@ -58,18 +61,19 @@ function judge(scenario, recorded) {
   const stoodIn = [];
   for (const key of scenario.keys) {
     const mayStandIn = scenario.stand_in_allowed && providerClaims && claimVerified(recorded, key);
-    status[key] = {};
-    reproduced[key] = reproducibility(recorded, key);
+    const byPlatform = {};
+    put(status, key, byPlatform);
+    put(reproduced, key, reproducibility(recorded, key));
     for (const platform of scenario.platforms) {
       const own = platformMap(recorded, key).get(platform);
       const others = [...platformMap(recorded, key).entries()].filter(([other]) => other !== platform);
       if (own !== undefined) {
-        status[key][platform] = own.size > 1 ? 'conflict' : [...own][0];
+        put(byPlatform, platform, own.size > 1 ? 'conflict' : [...own][0]);
       } else if (mayStandIn && others.length > 0) {
-        status[key][platform] = [...others[0][1]][0];
+        put(byPlatform, platform, [...others[0][1]][0]);
         stoodIn.push([key, platform]);
       } else {
-        status[key][platform] = 'unknown';
+        put(byPlatform, platform, 'unknown');
       }
     }
   }

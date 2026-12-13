@@ -4,14 +4,14 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 
 | File | Holds |
 |---|---|
-| [executor.json](executor.json) | The command that sends one job of model-checker cases to the shared queue, its time limit, and where the checker's files are on the executor |
+| [executor.json](executor.json) | The command that sends one job of model-checker cases to the shared queue, its time limit, the platform the queue runs them on, and where the checker's files are on the executor. `tools/host.py` takes its `PLATFORM` from this file's `platform`, and writes it into the evidence it records and the status request it sends, so no tool outside `.github/` names this site's platform |
 | [pins.json](pins.json) | The digest the executor must measure for each of those files before a result from it is accepted, and where each digest came from |
 | [batch_driver.py](batch_driver.py) | Runs the cases of one job one after another inside the executor, writing each case's output and exit status. It refuses to run outside a job of the queue |
 | [kernel_executor.py](kernel_executor.py) | Sends batches from the kernel's `run` command to the site's executor and returns reports from their recorded outcomes |
 | [queue_session.py](queue_session.py) | An opt-in executor session that recovers a single queue job by submission key or handle |
 | [queue_observation.py](queue_observation.py) | A manually dispatched feasibility check for reading manager start records on the protected runner |
 | [claim_coverage_status.py](claim_coverage_status.py) | Stages claim support from the exact checkout and records the intent 0002 sampled coverage check |
-| [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. |
+| [model_request.py](model_request.py) | Prepares the policy at the workflow's push commit and builds native `run` and `status` requests. It registers the file-level model index separately from the evidence-producing checker. The request's `reference_policy_identity` is read with its own `git show`, apart from the judged policy, from `policy.toml` at the reference commit, reduced as the judged one is. The workflow names that commit in `DODONA_REFERENCE_COMMIT`: the models workflow the pushed commit and the trace workflow the protected commit it traces, since a commit pushed to the reference line is the reference at that point; without it, `origin/main`. The judged policy never names it. When the commit or its policy cannot be read the identity is `null`, which a kernel reports as `unavailable`, never the judged policy's own identity. |
 | [model_results.py](model_results.py) | Checks the protected policy identity, the complete intent and model inventories, and the raw outcome of every newly run case |
 | [self_status.py](self_status.py) | Seals the protected model ledger and checks that the derived self-status result counts for its linked criterion |
 | [intent_trace_status.py](intent_trace_status.py) | Reconstructs the protected self-status inputs and joins the model, self-status, trace sample, claim-coverage, provider-guide, platform-vector and mutation-evidence ledgers |

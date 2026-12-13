@@ -116,6 +116,7 @@ async function executeResumable(asked, batch, journal, record) {
   const reports = [];
   let nextId = 0;
   const ask = (body) => exchange(wire, deadline, String(++nextId), body);
+  let ended;
   try {
     const manifest = await openHello(wire, deadline, CAPABILITY);
     if (!manifest.capabilities.some((item) => item.capability === CAPABILITY)) throw new Stop('bad-manifest', CAPABILITY);
@@ -155,8 +156,10 @@ async function executeResumable(asked, batch, journal, record) {
       reports.push({ run_key: request.run_key, report: { end: 'unavailable' } });
     }
   } finally {
-    await endSession(wire, child);
+    ended = await endSession(wire, child);
   }
+  // An executor not confirmed gone gives every check of the batch `error` (decision 0051).
+  if (!processes.confirmed(ended)) return { teardown: true };
   return { answer: { ended: true, reports } };
 }
 

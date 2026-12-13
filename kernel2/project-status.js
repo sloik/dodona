@@ -19,7 +19,7 @@ const path = require('node:path');
 const strictJson = require('./strict-json');
 const { plain } = require('./plain');
 const { compareUnits } = require('./canonical');
-const { identityOf } = require('./identity');
+const { identityOf, canonicalText } = require('./identity');
 const ledgerFormat = require('./ledger');
 const processes = require('./processes');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
@@ -81,6 +81,13 @@ function put(object, key, value) {
 // Sorted as the canonical encoding sorts keys, by UTF-16 code units, each member once.
 function sortedSet(items) {
   return [...new Set(items)].sort(compareUnits);
+}
+
+// A list of JSON values as a set: each distinct value, told apart by its canonical text,
+// once, sorted by that text as the canonical encoding sorts keys (issue 249).
+function canonicalSet(values) {
+  const distinct = new Map(Object.values(values).map((value) => [canonicalText(value), value]));
+  return [...distinct.keys()].sort(compareUnits).map((text) => distinct.get(text));
 }
 
 function isSortedSet(list) {
@@ -439,11 +446,19 @@ async function converse(wire, binding, deadline, capability, body) {
 }
 
 // shutdown at the end of every session, a moment to exit, and every process ended.
+// Answers how the teardown went (processes.endTree): it never throws for one that cannot
+// be confirmed, and its caller says what that makes of its answer.
 async function endSession(wire, child) {
   wire.post({ type: 'shutdown' });
   wire.close();
   await Promise.race([child.exited, processes.pause(1000)]);
-  await processes.endTree(child);
+  return processes.endTree(child);
+}
+
+// The refusal for a process not confirmed gone after an answer was read (decision 0051):
+// a fault on the host's side, which a later status or run can try again.
+function teardownStop(subject, ended) {
+  return new Stop('teardown', `${subject}: its processes could not be confirmed gone (${ended && ended.why}: ${ended && ended.detail})`);
 }
 
 // One session, one request. The session ends here, after its answer or on any rule
@@ -483,13 +498,16 @@ async function ask(root, site, binding, capability, body, keep = null, record = 
   const wire = new Wire(child, { maxLine: MAX_LINE_BYTES, maxLog: MAX_LOG_BYTES, strict: true });
   if (record !== null) recordOn(wire, record);
   let answer = null;
+  let ended = { confirmed: true };
   try {
     answer = await converse(wire, binding, site.deadline_ms, capability, body);
-    return answer;
   } finally {
-    if (keep === null || answer === null) await endSession(wire, child);
+    if (keep === null || answer === null) ended = await endSession(wire, child);
     else keep({ binding, wire, child, manifest: answer.manifest, next_id: 2 });
   }
+  // Reached only with an answer: a reason the session broke with is thrown above, and stands.
+  if (!processes.confirmed(ended)) throw teardownStop(`binding ${binding.name}`, ended);
+  return answer;
 }
 
 function byName(a, b) {
@@ -625,7 +643,8 @@ function intentHasShape(it) {
     && Array.isArray(own(it, 'criteria')) && it.criteria.every((criterion) => isObject(criterion)
       && isString(own(criterion, 'id')) && criterion.id !== '' && isString(own(criterion, 'statement'))
       && isString(own(criterion, 'gate')) && Array.isArray(own(criterion, 'links'))
-      && varyingLinks(criterion.links) !== null && scopedLinksShaped(criterion));
+      && varyingLinks(criterion.links) !== null && scopedLinksShaped(criterion)
+      && (!Object.hasOwn(criterion, 'not_applicable') || Array.isArray(criterion.not_applicable)));
 }
 
 function definitionHasShape(item) {
@@ -743,6 +762,9 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
       for (const key of ['condition', 'limit_days']) {
         if (Object.hasOwn(criterion, key)) item[key] = criterion[key];
       }
+      // Carried into the baseline the owner confirms, so a confirmation covers it and a change
+      // to it voids the confirmation; no status rule honours it, and its doubt stays (issue 249).
+      if (Object.hasOwn(criterion, 'not_applicable')) item.not_applicable = canonicalSet(criterion.not_applicable);
       const varying = varyingLinks(links);
       if (Object.keys(varying).length > 0) item.varying = varying;
       if (scoped) {
@@ -1096,5 +1118,5 @@ module.exports = {
   // Reused by the run command's checks of its own input (project-run.js).
   checkInput, isDirectory, fileId, stepsOf,
   // Reused by its plan: the same steps 2 to 10 and the same output.
-  snapshotOf, reportOf, endSession, rereadOf, openHello, recordOn, MAX_LINE_BYTES, MAX_LOG_BYTES,
+  snapshotOf, reportOf, endSession, teardownStop, rereadOf, openHello, recordOn, MAX_LINE_BYTES, MAX_LOG_BYTES,
 };

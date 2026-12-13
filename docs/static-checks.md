@@ -1,6 +1,6 @@
 # Static checks
 
-Linters that read the code without running it, one for each language and format the repository holds. They run on every pull request and every push to `main` in [lint.yml](../.github/workflows/lint.yml). [Decision 0037](../decisions/0037-static-analysis-runs-in-ci-for-each-language.md) says why, and which rules are left for later. Checks that are this project's own, such as files that parse, links that resolve and workflows that are safe, are in [gap-checks.md](gap-checks.md).
+Linters that read the code without running it, one for each language and format the repository holds. They run on every pull request and every push to `main` in [lint.yml](../.github/workflows/lint.yml). Each push to `main` has a run of its own that the next push does not cancel; a pull request's run is replaced by its next one. [Decision 0037](../decisions/0037-static-analysis-runs-in-ci-for-each-language.md) says why, and which rules are left for later. Checks that are this project's own, such as files that parse, links that resolve and workflows that are safe, are in [gap-checks.md](gap-checks.md).
 
 | Job | Tool and version | Rules | What it reads |
 |---|---|---|---|

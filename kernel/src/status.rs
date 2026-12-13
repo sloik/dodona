@@ -37,6 +37,11 @@ fn criterion_view(criterion: &Value, gate: Option<&str>) -> Value {
         }
     }
     fields.extend(SCHEDULE_FIELDS.into_iter().filter_map(|key| criterion.opt(key).map(|value| (key, value.clone()))));
+    // Issue 249: the links the owner declares not applicable are part of what the owner
+    // confirms, exactly as given. No rule honours the declaration yet.
+    if let Some(declared) = criterion.opt("not_applicable") {
+        fields.push(("not_applicable", declared.clone()));
+    }
     json::object(fields)
 }
 

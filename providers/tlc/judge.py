@@ -20,7 +20,9 @@ def judge(case: dict, exit_code: int | None, output: str) -> dict:
         outcome = "temporal violation" if ok else ("no-violation" if NO_ERROR in output else "did-not-complete")
         return {**result, "outcome": outcome, "match": ok}
     if want == "no-violation":
-        complete = NO_ERROR in output and ", 0 states left on queue." in output
+        # A run that reached no state (an Init that is false) checked nothing, however cleanly it ended.
+        explored = re.search(r"\b([0-9][0-9,]*) distinct states found, 0 states left on queue\.", output)
+        complete = NO_ERROR in output and explored is not None and int(explored.group(1).replace(",", "")) > 0
         ok = exit_code == case["expect_exit"] and complete
         outcome = "no-violation" if ok else "did-not-complete"
         if "is violated" in output or "were violated" in output:

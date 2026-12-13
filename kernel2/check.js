@@ -2,7 +2,9 @@
 // One check taken from a provider to a verdict (conformance/README.md, "Host checks").
 //
 // In:  {"root", "provider": [argv], "obligation", "inputs", "tools", "platform", "executor": [argv], "deadline_ms"}
-// Out: {"outcome": "verdict", "verdict": V} or {"outcome": "refused", "reason": R}
+// Out: {"outcome": "verdict", "verdict": V} or {"outcome": "refused", "reason": R}; a
+// verdict reached before a teardown that could not be confirmed (processes.js) is given as
+// {"outcome": "verdict", "verdict": "error", "reason": "teardown"}, never as itself.
 //
 // The provider and the executor are commands the kernel is given; it names neither.
 
@@ -37,6 +39,12 @@ function refused(reason) {
 
 function verdict(value) {
   return { outcome: 'verdict', verdict: value };
+}
+
+// What a check answers in place of its verdict when a process it started could not be
+// confirmed gone (decision 0051): a fault on the host's side, never a pass.
+function teardown() {
+  return { outcome: 'verdict', verdict: 'error', reason: 'teardown' };
 }
 
 // The files the obligation names.
@@ -100,6 +108,16 @@ function answerProblem(message, id) {
   return null;
 }
 
+// The reason an answer's body has the wrong shape, or null: it must carry exactly one of
+// `next` and `final`, and never `declared`. A provider cannot declare inputs of its own,
+// since no host builds them into the key, so such an answer is refused rather than read
+// with the field dropped (issue 225). Both are `neither-or-both`.
+function shapeProblem(body) {
+  if (Object.hasOwn(body, 'declared')) return 'neither-or-both';
+  if (Object.hasOwn(body, 'next') === Object.hasOwn(body, 'final')) return 'neither-or-both';
+  return null;
+}
+
 // The key a run is submitted under: its check, its number and its description.
 function runKey(checkKey, number, description) {
   return identityOf({ check: checkKey, run: number, description: identityOf(description) });
@@ -120,13 +138,17 @@ async function openOutputReader(command, root) {
     return null;
   }
   const wire = new Wire(child, { maxLine: 8 * 1048576, maxLog: 4096, strict: true });
-  let closed = false;
+  let closed = null;
+  // Ends the reader once, and answers how its teardown went (processes.endTree), the
+  // same answer every time it is asked again.
   const close = async () => {
-    if (closed) return;
-    closed = true;
-    wire.close();
-    await Promise.race([child.exited, processes.pause(1000)]);
-    await processes.endTree(child);
+    if (closed !== null) return closed;
+    closed = (async () => {
+      wire.close();
+      await Promise.race([child.exited, processes.pause(1000)]);
+      return processes.endTree(child);
+    })();
+    return closed;
   };
   const ready = await wire.next(performance.now() + 30000);
   if (!isDeepStrictEqual(ready.message, { type: 'ready' })) {
@@ -135,7 +157,7 @@ async function openOutputReader(command, root) {
   }
   let nextId = 0;
   const measure = async (stored) => {
-    if (closed || typeof stored !== 'string' || !checkPath(Buffer.from(stored)).accepted) return null;
+    if (closed !== null || typeof stored !== 'string' || !checkPath(Buffer.from(stored)).accepted) return null;
     const until = performance.now() + 30000;
     nextId += 1;
     if (await wire.send({ type: 'measure', id: nextId, path: stored }, until) !== null) {
@@ -248,35 +270,69 @@ function readReport(bytes) {
   return plain(read.value);
 }
 
+// Reads an executor's standard output up to and including its first line feed, and no
+// further than MAX_REPORT_BYTES of it, the line feed counted (issue 211). What follows the
+// line feed is read and dropped. If no line feed comes within the cap, nothing is kept,
+// `onOver` is called once, and the rest is dropped as it comes: the caller ends the
+// executor. `first()` is what was kept (the first line with its line feed, or what came of
+// it), `over()` whether the cap was passed.
+function firstLineReader(stream, onOver = () => {}) {
+  const kept = [];
+  let size = 0;
+  let state = 'reading'; // then 'line' once the line feed came, or 'over'
+  stream.on('data', (data) => {
+    if (state !== 'reading') return;
+    const at = data.indexOf(0x0a);
+    const take = at < 0 ? data.length : at + 1;
+    // Without a line feed in hand, the cap's last byte must still be free for one.
+    const room = at < 0 ? MAX_REPORT_BYTES - 1 : MAX_REPORT_BYTES;
+    if (size + take > room) {
+      state = 'over';
+      kept.length = 0;
+      onOver();
+      return;
+    }
+    kept.push(take === data.length ? data : data.subarray(0, take));
+    size += take;
+    if (at >= 0) state = 'line';
+  });
+  return { first: () => Buffer.concat(kept), over: () => state === 'over' };
+}
+
 function executorWait(run) {
   const wall = isObject(run.limits) ? run.limits.wall_ms : undefined;
   return Number.isSafeInteger(wall) && wall > 0 ? Math.min(wall + EXECUTOR_MARGIN_MS, EXECUTOR_MOST_MS) : EXECUTOR_MOST_MS;
 }
 
-// Gives one run to the executor and returns its report, or null. Every process the
-// executor started is ended once it has answered, or once the host stops waiting.
+// Gives one run to the executor and returns { report, ended }: its report, or null, and
+// how its teardown went (processes.endTree). Every process the executor started is ended
+// once it has answered, or once the host stops waiting.
 async function execute(executor, root, asked) {
   const child = processes.start(executor, root);
-  const chunks = [];
-  let size = 0;
-  child.stdout.on('data', (data) => {
-    if (size <= MAX_REPORT_BYTES) chunks.push(data);
-    size += data.length;
+  let overflowed;
+  const over = new Promise((resolve) => {
+    overflowed = () => resolve('over');
   });
+  const output = firstLineReader(child.stdout, () => overflowed());
   child.stderr.on('data', () => {});
   const ended = new Promise((resolve) => child.stdout.once('close', resolve));
   child.stdin.end(`${JSON.stringify(asked)}\n`);
   let timer;
   const stopped = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(true), executorWait(asked.run));
+    timer = setTimeout(() => resolve('timed-out'), executorWait(asked.run));
   });
-  const timedOut = await Promise.race([child.exited.then(() => false), stopped]);
+  // An output past the cap is not read further: the executor is ended at once.
+  const how = await Promise.race([child.exited.then(() => 'exited'), stopped, over]);
   clearTimeout(timer);
-  if (!timedOut) await Promise.race([ended, processes.pause(1000)]);
-  await processes.endTree(child);
-  if (timedOut) return { end: 'timed-out' };
-  if (child.exitCode !== 0 || size > MAX_REPORT_BYTES) return null;
-  return readReport(Buffer.concat(chunks));
+  if (how === 'exited') await Promise.race([ended, over, processes.pause(1000)]);
+  const torn = await processes.endTree(child);
+  const reportOf = () => {
+    if (output.over()) return null;
+    if (how === 'timed-out') return { end: 'timed-out' };
+    if (child.exitCode !== 0) return null;
+    return readReport(output.first());
+  };
+  return { report: reportOf(), ended: torn };
 }
 
 async function converse(wire, request, reader) {
@@ -314,7 +370,8 @@ async function converse(wire, request, reader) {
     const wrong = answerProblem(answer.message, String(sent));
     if (wrong !== null) return refused(wrong);
     const body = isObject(answer.message.body) ? answer.message.body : {};
-    if (('next' in body) === ('final' in body)) return refused('neither-or-both');
+    const shape = shapeProblem(body);
+    if (shape !== null) return refused(shape);
     if ('final' in body) {
       const problem = rules.finalProblem(body.final, check);
       return problem === null ? verdict(body.final.verdict) : refused(problem);
@@ -323,7 +380,9 @@ async function converse(wire, request, reader) {
     if (problem !== null) return refused(problem);
     check.runs += 1;
     const number = check.runs;
-    const report = await execute(request.executor, request.root, { number, run_key: runKey(checkKey, number, body.next), run: body.next });
+    const { report, ended } = await execute(request.executor, request.root, { number, run_key: runKey(checkKey, number, body.next), run: body.next });
+    // An executor not confirmed gone ends the check here, the provider not asked.
+    if (!processes.confirmed(ended)) return teardown();
     const ending = await reportEnding(report, body.next, reader, request.root);
     if (ending !== null) return ending;
     sent += 1;
@@ -340,20 +399,27 @@ async function runCheck(request) {
   if (!namedFiles(request.obligation).every((file) => given.has(file))) return refused('unknown-file');
   const reader = request.output_reader === undefined ? null : await openOutputReader(request.output_reader, request.root);
   if (request.output_reader !== undefined && reader === null) return refused('output-reader-not-ready');
+  let answer;
+  let providerEnded;
+  let readerEnded = { confirmed: true };
   try {
     const child = processes.start(request.provider, request.root);
     const wire = new Wire(child, { maxLine: MAX_LINE_BYTES, maxLog: MAX_LOG_BYTES, strict: true });
     try {
-      return await converse(wire, request, reader);
+      answer = await converse(wire, request, reader);
     } finally {
       wire.post({ type: 'shutdown' });
       wire.close();
       await Promise.race([child.exited, processes.pause(1000)]);
-      await processes.endTree(child);
+      providerEnded = await processes.endTree(child);
     }
   } finally {
-    if (reader !== null) await reader.close();
+    if (reader !== null) readerEnded = await reader.close();
   }
+  // A verdict stands only if every process the check started is confirmed gone; a
+  // refusal already reached stands whatever the teardown.
+  if (answer.outcome === 'verdict' && !(processes.confirmed(providerEnded) && processes.confirmed(readerEnded))) return teardown();
+  return answer;
 }
 
-module.exports = { runCheck, runKey, reportEnding, openOutputReader, answerProblem, readReport, isRegularFile, executorWait, fileIdentity, namedFiles };
+module.exports = { runCheck, runKey, reportEnding, openOutputReader, answerProblem, shapeProblem, readReport, firstLineReader, isRegularFile, executorWait, fileIdentity, namedFiles };
