@@ -6883,6 +6883,19 @@ class LedgerJudgeTests(unittest.TestCase):
                 code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
                 self.assertEqual((code, report["unfinished"], name in report["rejected"]), (1, 0, True) if finished else (2, 1, False))
 
+    def test_a_skipped_check_is_named_in_the_summary(self):
+        """Where a folder cannot be made unwritable (as on Windows) the summary said all_matched with one check fewer
+        and no word of the skip; a skip is reported as a skip (AGENTS.md rule 4)."""
+        name = "an append in a folder that cannot be written is not-writable"
+        with patch.object(run_ledger_cases, "seal", return_value="this system cannot take write permission away"):
+            code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
+        self.assertEqual((report["checks"], report["unfinished"], report.get("skipped")), (118, 0, [name]))
+        self.assertNotIn(name, report["rejected"])
+        self.assertEqual(code, 1)
+        with patch.object(run_ledger_cases, "seal", return_value=None):
+            _, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
+        self.assertEqual((report["checks"], report.get("skipped")), (119, []))
+
     def test_two_writers_require_object_bodies(self):
         wrong = {"torn": False, "entries": [{"body": [w, n]} for w in range(2) for n in range(20)]}
         code, summary = self.judge(self.kernel(json.dumps(wrong).encode()), [FakeWriter(0), FakeWriter(0)])
