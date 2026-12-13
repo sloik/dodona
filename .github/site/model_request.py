@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import platform
 import re
@@ -31,6 +32,13 @@ SELF_STATUS = "out/self-status"
 SELF_LEDGER = "out/self-status.ledger"
 LOCAL_EXECUTOR = ".github/site/local-executor.json"
 RUNNER_FILES = (EXECUTOR, ".github/site/batch_driver.py", ".github/site/kernel_executor.py", "tools/host.py")
+# The commit whose policy is the reference (decision 0014: "by default the one on the project's main line"). The
+# workflow names it in REFERENCE_COMMIT: a commit pushed to the reference line is the reference at that point, so the
+# models workflow names the pushed commit and the trace workflow the protected commit it traces. Without that value the
+# reference line as fetched, REFERENCE. The site names it, never the judged policy: the commit being judged does not
+# choose what it is compared with.
+REFERENCE_COMMIT = "DODONA_REFERENCE_COMMIT"
+REFERENCE = "origin/main"
 
 
 def git(*args: str, root: pathlib.Path | None = None) -> bytes:
@@ -54,6 +62,19 @@ def policy_from_artifact(commit: str, path: pathlib.Path) -> dict:
     if canonical.identity(supplied) != canonical.identity(expected):
         raise ValueError("the policy artifact differs from the protected checkout")
     return expected
+
+
+def reference_identity() -> str | None:
+    """The identity of the reference policy, read with its own `git show` from the reference commit, apart from the
+    judged policy, in the same reduced form the judged policy is handed over in; None when the commit cannot be
+    resolved or its policy cannot be read, which a kernel reports as `unavailable`. Never the judged policy's identity
+    in its place. When the reference commit is the judged commit, both reads are of one commit and `same` is true."""
+    named = os.environ.get(REFERENCE_COMMIT) or REFERENCE
+    try:
+        commit = git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{named}^{{commit}}").decode("ascii").strip()
+        return canonical.identity(policy_input.from_bytes(git("show", f"{commit}:policy.toml"), check_schema=False))
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, subprocess.CalledProcessError, policy_input.NotValid):
+        return None  # a reference policy the status rules cannot read is no reference
 
 
 def site_settings() -> dict:
@@ -103,7 +124,7 @@ def request(policy: dict, *, run: bool, self_status: bool = False) -> dict:
         },
         "policy": policy["policy"],
         "policy_source": policy_source(policy),
-        "reference_policy_identity": canonical.identity(policy["policy"]),
+        "reference_policy_identity": reference_identity(),
         "owner_ledger": "records/owner.ledger",
         "ledgers": [LEDGER],
     }

@@ -118,6 +118,14 @@
       "runs": 0
     },
     {
+      "mode": "declares-inputs",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "neither-or-both",
+      "why": "A provider cannot declare further inputs: no host builds them into the key, so an answer that carries `declared` is refused before any run starts, never dropped without a word (issue 225).",
+      "runs": 0
+    },
+    {
       "mode": "undeclared-tool",
       "run": "exited",
       "outcome": "refused",
@@ -1054,6 +1062,23 @@
       "verdict": "error",
       "runs": 1,
       "why": "An executor's report is read as messages are: a carriage return before its line feed means there is no report."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "report-at-size-cap",
+      "outcome": "refused",
+      "reason": "too-long",
+      "runs": 1,
+      "why": "A control for the cap on an executor's output: a report of exactly 16 MiB, its line feed included, is read whole, and then, as any report, its run.result frame is over the provider's line limit and is never sent."
+    },
+    {
+      "mode": "well-behaved",
+      "run": "report-over-size-cap",
+      "outcome": "verdict",
+      "verdict": "error",
+      "asked_to_interpret": false,
+      "runs": 1,
+      "why": "A host reads at most 16 MiB of an executor's output (issue 211): a report one byte longer is not read further, and the check ends in error without the provider being asked, never passed and never held in memory whole."
     },
     {
       "mode": "well-behaved",

@@ -12,22 +12,37 @@ const { identityOf } = require('./identity');
 
 // Errors that mean "the lock is held (or Windows is busy with it)", so try again.
 const BUSY = ['EEXIST', 'EPERM', 'EACCES', 'EBUSY'];
+// Of those, the permission failures: on some systems a lock being removed by another
+// kernel gives one, and so does a folder that cannot be written.
+const DENIED = ['EPERM', 'EACCES'];
 
 function pause(milliseconds) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 }
 
+// True if one failed attempt saw the lock held: it already existed, or, after a
+// permission failure, a lock file is there.
+function seenHeld(error, lockPath) {
+  if (!DENIED.includes(error.code)) return true;
+  return fs.existsSync(lockPath);
+}
+
 // Creates the lock file exclusively, retrying until `waitMs` has passed.
-// Returns an open descriptor, or null if the lock stayed held.
+// Returns { descriptor }, or, once the wait is spent, { refused: 'locked' } if the lock was
+// seen held at any attempt and { refused: 'not-writable' } if every attempt failed with a
+// permission error and no lock was ever seen: the folder cannot be written, which no
+// waiting clears (protocol/ledger.md, step 1; issue 209).
 function takeLock(lockPath, waitMs) {
   const deadline = Date.now() + waitMs;
+  let held = false;
   for (;;) {
     try {
-      return fs.openSync(lockPath, 'wx');
+      return { descriptor: fs.openSync(lockPath, 'wx') };
     } catch (error) {
       if (!BUSY.includes(error.code)) throw error;
+      if (seenHeld(error, lockPath)) held = true;
     }
-    if (Date.now() >= deadline) return null;
+    if (Date.now() >= deadline) return { refused: held ? 'locked' : 'not-writable' };
     pause(5);
   }
 }
@@ -55,19 +70,31 @@ function readBytes(path) {
   }
 }
 
-function syncedWrite(path, flag, bytes, truncateTo) {
-  const descriptor = fs.openSync(path, flag);
+// Opens `path`, cuts it to `truncateTo` when given, writes all of `bytes` (at `truncateTo`, or
+// where the file's flag puts them) and flushes it to disk. A write can come back short (a full
+// disk, a quota, a file size limit): the rest is written by further writes, and a write that makes
+// no progress throws, so nothing is taken as written that is not. `io` is node:fs unless a test gives another.
+function syncedWrite(path, flag, bytes, truncateTo, io = fs) {
+  const descriptor = io.openSync(path, flag);
   try {
-    if (truncateTo !== undefined) fs.ftruncateSync(descriptor, truncateTo);
-    if (bytes) fs.writeSync(descriptor, bytes, 0, bytes.length, truncateTo === undefined ? null : truncateTo);
-    fs.fsyncSync(descriptor);
+    if (truncateTo !== undefined) io.ftruncateSync(descriptor, truncateTo);
+    let written = 0;
+    while (bytes && written < bytes.length) {
+      const count = io.writeSync(descriptor, bytes, written, bytes.length - written, truncateTo === undefined ? null : truncateTo + written);
+      if (!Number.isSafeInteger(count) || count <= 0) throw new Error(`a write made no progress (${count})`);
+      written += count;
+    }
+    io.fsyncSync(descriptor);
   } finally {
-    fs.closeSync(descriptor);
+    io.closeSync(descriptor);
   }
 }
 
-// { ledger, kind, body, wait_ms } to { appended } or { refused: locked, corrupt or bad-request }.
-function append(request) {
+// { ledger, kind, body, wait_ms } to { appended } or { refused: locked, not-writable, corrupt or bad-request }.
+// A result is reported only after the entry behind it has been written (protocol/ledger.md,
+// "Appending"): a write that fails, or comes back short and cannot be finished, cuts the file back
+// to the whole entries it held and throws, so the command answers nothing and exits other than 0.
+function append(request, { io = fs } = {}) {
   // A request with no string kind, no body, or no ledger name is refused and writes nothing.
   if (typeof request.kind !== 'string' || request.kind === '' || request.body === undefined || typeof request.ledger !== 'string') {
     return { refused: 'bad-request' };
@@ -77,8 +104,11 @@ function append(request) {
     && (typeof request.if_previous !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(request.if_previous))) {
     return { refused: 'bad-request' };
   }
-  // No entry nested deeper than a reader reads (protocol/ledger.md): it is never written.
-  if (ledger.tooDeep({ previous: null, kind: request.kind, body: request.body })) return { refused: 'bad-request' };
+  // A request nested deeper than 64 levels, counted over the whole request with its outermost
+  // object at level 1, is refused, wherever the depth lies (issue 210). The entry is the
+  // request's kind and body one level down, as they are in the request, so this also keeps
+  // out an entry nested deeper than a reader reads (protocol/ledger.md).
+  if (ledger.tooDeep(request)) return { refused: 'bad-request' };
   try {
     ledger.encodeEntry({ previous: null, kind: request.kind, body: request.body });
   } catch (error) {
@@ -87,15 +117,25 @@ function append(request) {
   const path = request.ledger;
   const waitMs = Number(request.wait_ms) || 0;
   const lockPath = `${path}.lock`;
-  const lock = takeLock(lockPath, waitMs);
-  if (lock === null) return { refused: 'locked' };
+  const taken = takeLock(lockPath, waitMs);
+  if (taken.refused !== undefined) return { refused: taken.refused };
+  const lock = taken.descriptor;
   try {
     const read = ledger.readLedger(readBytes(path));
     if (read.refused) return { refused: 'corrupt' };
     if (guarded && (read.torn || read.last !== request.if_previous)) return { refused: 'changed' };
     const entry = ledger.encodeEntry({ previous: read.last, kind: request.kind, body: request.body });
     if (read.torn) syncedWrite(path, 'r+', null, read.keep);
-    syncedWrite(path, 'a', entry.line);
+    try {
+      syncedWrite(path, 'a', entry.line, undefined, io);
+    } catch (failure) {
+      try {
+        syncedWrite(path, 'r+', null, read.keep, io);
+      } catch (undo) {
+        throw new Error(`the entry was not written (${failure.message}), and the ledger could not be cut back: ${undo.message}`, { cause: undo });
+      }
+      throw new Error(`the entry was not written: ${failure.message}`, { cause: failure });
+    }
     return { appended: entry.identity };
   } finally {
     releaseLock(lock, lockPath);
@@ -120,7 +160,7 @@ function writeWhole(io, descriptor, bytes, at) {
 // place and the file flushed to disk, the lock released. If cutting, writing or flushing
 // fails, the file is cut back to the whole entries it held and flushed again under the
 // same lock, so a refused append leaves none of its entries; `rolled_back` says whether
-// that was done. { appended: [identities] }, or { refused: 'locked', 'corrupt', 'unsafe'
+// that was done. { appended: [identities] }, or { refused: 'locked', 'not-writable', 'corrupt', 'unsafe'
 // or 'not-written', detail, rolled_back }. An entry that cannot be encoded throws before
 // anything is written. `io` is node:fs unless a test gives another.
 //
@@ -131,8 +171,9 @@ function writeWhole(io, descriptor, bytes, at) {
 function appendAll(path, entries, waitMs, { check = () => null, io = fs, release = releaseLock } = {}) {
   fs.mkdirSync(require('node:path').dirname(path), { recursive: true });
   const lockPath = `${path}.lock`;
-  const held = takeLock(lockPath, waitMs);
-  if (held === null) return { refused: 'locked' };
+  const taken = takeLock(lockPath, waitMs);
+  if (taken.refused !== undefined) return { refused: taken.refused };
+  const held = taken.descriptor;
   let done;
   try {
     done = appendHeld(path, entries, check, io);
@@ -204,9 +245,28 @@ function pack(before, entries) {
 }
 
 // The configured worker owns the lock and disk write. The host checks and packs
-// against the same snapshot before sending a commit and ending its input.
+// against the same snapshot before sending a commit and ending its input. The writer
+// and everything it started are then ended, always. A writer whose teardown cannot be
+// confirmed (decision 0051) turns a confirmed append into { refused: 'teardown', detail,
+// written }, `written` the append, since what it confirmed appended stays; a refusal the
+// writer had reached already stands as it is.
 async function appendRecoverable(root, relative, command, deadline, entries, waitMs, check) {
   const child = processes.start(command, root);
+  let written;
+  let ended;
+  try {
+    written = await talkToWriter(child, root, relative, deadline, entries, waitMs, check);
+  } finally {
+    await Promise.race([child.exited, processes.pause(100)]);
+    ended = await processes.endTree(child);
+  }
+  if (written.refused === undefined && !processes.confirmed(ended)) {
+    return { refused: 'teardown', detail: `the ledger writer could not be confirmed gone (${ended && ended.why}: ${ended && ended.detail})`, written };
+  }
+  return written;
+}
+
+async function talkToWriter(child, root, relative, deadline, entries, waitMs, check) {
   const wire = new Wire(child, { maxLine: 4096, maxLog: 0, strict: true });
   const unconfirmed = { refused: 'unconfirmed', detail: 'the ledger writer did not confirm the append' };
   try {
@@ -238,8 +298,6 @@ async function appendRecoverable(root, relative, command, deadline, entries, wai
     return unconfirmed;
   } finally {
     wire.close();
-    await Promise.race([child.exited, processes.pause(100)]);
-    if (!child.hasExited) await processes.endTree(child);
   }
 }
 

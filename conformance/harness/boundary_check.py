@@ -244,7 +244,7 @@ def run_harness_cases(material_text: dict) -> tuple[list[tuple[str, bool]], str]
             logs: list = []
             calls = [0]
 
-            def capturing_ask(checker_cmd, material, log, strict=False):
+            def capturing_ask(checker_cmd, material, log):
                 calls[0] += 1
                 # The command of every call, in call order: the pin is
                 # judged against all three, not only the first, which
@@ -253,13 +253,13 @@ def run_harness_cases(material_text: dict) -> tuple[list[tuple[str, bool]], str]
                 commands.append(cmd)
                 if not logs:
                     logs.append(log)
-                verdict = original_ask(cmd, material, log, strict)
+                verdict = original_ask(cmd, material, log)
                 verdicts.append(verdict)
                 return verdict
 
             harness.ask = capturing_ask
             try:
-                record = harness.run(args, checker, strict=True)
+                record = harness.run(args, checker)
             finally:
                 harness.ask = original_ask
             retained = b"".join(logs[0])

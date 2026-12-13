@@ -1,6 +1,6 @@
 # Decisions
 
-dodona's own decisions, written in the default decision format. This directory is dodona used on itself, before dodona exists: the records are real, and the links are checked by hand until a kernel can check them.
+dodona's own decisions, written in the default decision format. This directory is dodona used on itself while dodona is still being built: the records are real. The repository checks read their headers, index and links; no kernel reads decisions yet, because no decision provider exists.
 
 ## Format
 
@@ -81,6 +81,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0047](0047-serialise-recoverable-ledger-writes.md) | Serialise recoverable ledger writes for the lifetime of a writer | proposed |
 | [0048](0048-confirmations-bind-to-the-project-that-resolves-checks.md) | Confirmations bind to the project that resolves the checks | proposed, owner direction |
 | [0049](0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md) | A scheduled reconciler joins the protected combined trace | proposed |
+| [0050](0050-which-text-governs-where-the-normative-texts-disagree.md) | Which text governs where the normative texts disagree | proposed |
 | [0051](0051-a-host-reports-a-teardown-it-cannot-confirm.md) | A host reports a teardown it cannot confirm | proposed |
 | [0052](0052-the-agents-building-dodona-own-it.md) | The agents building dodona own it, and merging is theirs | accepted, owner direction |
 | [0053](0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md) | An agent-owned project confirms through reviewers that did not build it | proposed |

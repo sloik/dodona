@@ -43,7 +43,7 @@ class VectorEvidence(unittest.TestCase):
             build = {"commit": SOURCE, "platform": system, "kernel_tree": RUST_TREE, "binary": binary}
             self.write(Path(f"evidence/vectors/{system}/rust-build.json"), (compact(build) + "\n").encode())
             for kernel in ("rust", "javascript"):
-                for suite, count in (("canonical", 25), ("path", 71)):
+                for suite, count in (("canonical", 28), ("path", 71)):
                     header = {"commit": SOURCE, "platform": system, "kernel": kernel,
                               "suite": suite, "vectors": self.ids[suite], "judge": JUDGES[suite],
                               "runtime": binary if kernel == "rust" else JS_TREE}

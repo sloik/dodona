@@ -12,8 +12,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: lint-${{ github.ref }}
-  cancel-in-progress: true
+  # Each push is judged on its own and never cancelled, so the next merge cannot take away
+  # the result for the merge before it; a pull request's run is replaced by its next one.
+  group: lint-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   python-and-workflows:
     name: lint (Python and workflows)

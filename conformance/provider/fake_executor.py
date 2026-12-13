@@ -23,6 +23,9 @@ and reads one report from standard output. How the run ends is taken from DODONA
   run's tools, or is null;
 - `report-near-line-limit`, `report-at-line-limit`, `report-over-line-limit`: exited reports
   whose enclosing provider frames are just below, exactly at, or one byte over the line limit;
+- `report-at-size-cap`, `report-over-size-cap`: an exited report whose line, its line feed included, is exactly
+  16 MiB (16,777,216 bytes) long, or one byte longer: the most of an executor's output a host reads (the padding is
+  made here, never committed);
 - `report-crlf`, `report-after-blank-line`: an exited report ended by a carriage return and line feed, or
   after an empty line, which strict reading refuses;
 - anything else: a complete report with that `end`, which the host must treat as a run that did not finish.
@@ -105,6 +108,13 @@ if END in ("report-near-line-limit", "report-at-line-limit", "report-over-line-l
     padding = (1 << 20) + adjustment[END] - len(json.dumps(frame, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     report["handle"] = "é" * (padding // 2) + "h" * (padding % 2)
     text = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+elif END in ("report-at-size-cap", "report-over-size-cap"):
+    report["end"] = "exited"
+    report["handle"] = ""
+    # The line feed counts: the line is 16,777,216 bytes in all, or one more.
+    padding = (16 << 20) + (END == "report-over-size-cap") - 1 - len(json.dumps(report).encode("utf-8"))
+    report["handle"] = "h" * padding
+    text = json.dumps(report)
 else:
     text = json.dumps(report)
 if END == "report-with-a-fraction":

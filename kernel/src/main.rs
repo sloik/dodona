@@ -44,7 +44,13 @@ fn answer(command: &str, input: &[u8]) -> Result<Value, String> {
     if command == "ledger-append" {
         return ledger::append(input);
     }
-    let v = match json::parse(input) {
+    // How deep each command's input may nest (protocol/canonical-encoding.md,
+    // Depth): a judged scenario carries whole ledger entries inside its steps.
+    let limit = match command {
+        "scenario" | "states" => json::SCENARIO_DEPTH,
+        _ => json::DEPTH,
+    };
+    let v = match json::parse_within(input, limit) {
         Ok(v) => v,
         Err(reason) if command == "key" => {
             return Ok(json::object(vec![("refused", json::string(reason))]))

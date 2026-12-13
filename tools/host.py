@@ -61,7 +61,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RANKS = ["documented", "sampled", "bounded", "exhaustive"]
 # A provider states how strong its check is by rank; the status report speaks in levels of the assurance scale.
 LEVEL_OF_RANK = {"documented": "asserted", "sampled": "sampled", "bounded": "bounded", "exhaustive": "proven"}
-PLATFORM = {"os": "linux", "arch": "aarch64", "libc": "gnu"}
+# The platform the site's executor runs checks on, as the site's own file states it (AGENTS.md rule 9): what this
+# host asks for and what it writes into evidence. The executor's report must name the same platform.
+PLATFORM = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8"))["platform"]
 # Characters that can start or join a path, or make a program read one: a separator, the parent
 # directory, a home directory, an argument file, a variable.
 PATHLIKE = re.compile(r"[/\\~@$%]|\.\.|[^\x20-\x7e]")  # look-alikes of / and .. are outside printable ASCII
@@ -69,6 +71,69 @@ TOOL_FILE = re.compile(r"\$\{tool:([A-Za-z0-9._-]+)\}/([A-Za-z0-9._/-]+)")
 TOOL_NAME = re.compile(r"\$\{tool:([^}]*)\}")  # every mention of a tool in an argument, with or without a file after it
 MAX_LINE = 1 << 20
 MAX_RUNS = 8  # a check may ask for this many runs and no more
+# The most of an executor's output a host reads, counted up to and including the line feed that ends its report
+# (conformance/README.md; issue 211). An executor that writes more before that line feed has given no report.
+REPORT_CAP = 16 << 20
+
+
+class Oversized(Exception):
+    """An executor wrote more than REPORT_CAP bytes before its report's line feed: it was not read further."""
+
+
+def exchange_capped(proc, payload: bytes, timeout: float) -> bytes:
+    """Give an executor its input and read its output as `communicate` would, but keep only the first line, ended
+    by its line feed (or all of it, when there is no line feed), and stop reading once that passes REPORT_CAP:
+    raises Oversized then, and subprocess.TimeoutExpired when the executor does not exit and close its output in
+    time. What follows the first line feed is read and dropped, so that an executor is never blocked on a full pipe."""
+    import time
+    deadline = time.monotonic() + timeout
+    kept = bytearray()
+    state = {"over": False, "line": False}
+
+    def feed():
+        try:
+            proc.stdin.write(payload)
+            proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+
+    def drain_errors():
+        try:
+            while proc.stderr.read(1 << 16):
+                pass
+        except (OSError, ValueError):
+            pass
+
+    def drain():
+        try:
+            while True:
+                chunk = proc.stdout.read1(1 << 16)
+                if not chunk:
+                    return
+                if state["line"]:
+                    continue
+                at = chunk.find(b"\n")
+                kept.extend(chunk if at < 0 else chunk[:at + 1])
+                state["line"] = at >= 0
+                if len(kept) > REPORT_CAP:
+                    state["over"] = True
+                    return
+        except (OSError, ValueError):
+            return
+
+    threads = [threading.Thread(target=work, daemon=True) for work in (feed, drain_errors, drain)]
+    for thread in threads:
+        thread.start()
+    threads[2].join(max(0.0, deadline - time.monotonic()))
+    if state["over"]:
+        raise Oversized()
+    if threads[2].is_alive():
+        raise subprocess.TimeoutExpired(proc.args, timeout)
+    try:
+        proc.wait(max(0.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        raise subprocess.TimeoutExpired(proc.args, timeout) from None
+    return bytes(kept)
 
 
 class Refused(Exception):
@@ -607,7 +672,9 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
     body = session.ask("obligation.check", {"op": "start", "obligation": obligation, "inputs": inputs, "tools": tools, "platform": platform})
     check_id, runs = session.last_request, 0
     while True:
-        if ("next" in body) == ("final" in body):
+        # `declared` (a provider's further inputs) is not built: an answer that carries it is not one of the two
+        # shapes the contract gives, rather than an input dropped without a word (issue 225).
+        if ("next" in body) == ("final" in body) or "declared" in body:
             raise Refused("neither-or-both")
         if "final" in body:
             check_final(body["final"], session.manifest, "obligation.check", runs, root)
@@ -686,15 +753,44 @@ def pattern_ok(pattern) -> bool:
 
 def segment_matches(pattern: str, name: str) -> bool:
     """One path segment against one pattern segment: `*` is any run of characters, `[a-b]` one character from a
-    to b, anything else itself. There is no `?`, no `**`, and no escape. The pattern is one pattern_ok accepts."""
-    if not pattern:
-        return not name
-    if pattern[0] == "*":
-        return any(segment_matches(pattern[1:], name[i:]) for i in range(len(name) + 1))
-    if pattern[0] == "[":
-        low, high = pattern[1], pattern[3]
-        return bool(name) and low <= name[0] <= high and segment_matches(pattern[5:], name[1:])
-    return bool(name) and name[0] == pattern[0] and segment_matches(pattern[1:], name[1:])
+    to b, anything else itself. There is no `?`, no `**`, and no escape. The pattern is one pattern_ok accepts.
+    The cost is the length of the pattern times the length of the name, whatever the number of stars: the matcher
+    keeps the set of positions in the pattern that the name read so far can have reached, and never tries a split twice."""
+    tokens: list[tuple[str, str, str]] = []
+    at = 0
+    while at < len(pattern):
+        if pattern[at] == "*":
+            tokens.append(("*", "", ""))
+            at += 1
+        elif pattern[at] == "[":
+            tokens.append(("[", pattern[at + 1], pattern[at + 3]))
+            at += 5
+        else:
+            tokens.append(("c", pattern[at], pattern[at]))
+            at += 1
+
+    def settle(position: int, into: set[int]) -> None:
+        into.add(position)
+        while position < len(tokens) and tokens[position][0] == "*":  # a star may match nothing
+            position += 1
+            into.add(position)
+
+    reached: set[int] = set()
+    settle(0, reached)
+    for char in name:
+        following: set[int] = set()
+        for position in reached:
+            if position == len(tokens):
+                continue
+            kind, low, high = tokens[position]
+            if kind == "*":
+                settle(position, following)  # one more character for the star, and whatever follows it
+            elif low <= char <= high:
+                settle(position + 1, following)
+        reached = following
+        if not reached:
+            return False
+    return len(tokens) in reached
 
 
 def is_junction(path) -> bool:
@@ -821,6 +917,11 @@ def preimage(obligation: dict, inputs: list[dict], tools: list[dict], manifest: 
                        "tools": [{"name": t["name"], "digest": t["digest"]} for t in tools], "config": canonical.identity(obligation["config"]), "expect": obligation["expect"]},
             # The version a provider states is its word; its code is what ran. Both are in the key.
             "provider": {"name": manifest["name"], "version": f"{manifest['version']}+{provider_code()}+{runner_code()}", "protocol": manifest["protocol"]}}
+
+
+def platform_name() -> str:
+    """The platform as evidence names it: the operating system and the architecture."""
+    return f"{PLATFORM['os']}/{PLATFORM['arch']}"
 
 
 def runner_code() -> str:
@@ -1075,7 +1176,7 @@ def conclude(args) -> int:
             counts[verdict] += 1
             if verdict in ("passed", "failed"):
                 key = kernel(args.kernel, "key", made_with)["core_key"]
-                body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": "linux/aarch64", "verdict": verdict,
+                body = {"obligation": name, "preimage": made_with, "core_key": key, "platform": platform_name(), "verdict": verdict,
                         "writer": args.writer, "level": LEVEL_OF_RANK.get(final["strength"]["rank"], "asserted"), "strength": final["strength"], "summary": final.get("summary", {}),
                         "executor": runs["executor"], "unpinned_tools": unpinned,
                         # What the job found, outside the key: a tool pinned by a floor keeps its results across builds.
@@ -1121,7 +1222,7 @@ def check(args) -> int:
         except OSError:
             return {"end": "executor-failed"}
         try:
-            out, _ = tree.proc.communicate(json.dumps(given).encode("utf-8"), timeout=wait)
+            out = exchange_capped(tree.proc, json.dumps(given).encode("utf-8"), wait)
             # The report is read as a message is: its first line, ended by a line feed alone.
             line = out.split(b"\n", 1)[0]
             if b"\n" not in out or line.endswith(b"\r") or line.startswith(b"\xef\xbb\xbf"):
@@ -1129,8 +1230,8 @@ def check(args) -> int:
             report = strict_load(line)
         except subprocess.TimeoutExpired:
             return {"end": "timed-out"}
-        except (OSError, Refused):
-            return {"end": "executor-failed"}
+        except (OSError, Refused, Oversized):
+            return {"end": "executor-failed"}  # more than REPORT_CAP before the line feed is no report: an error
         finally:
             tree.end()
         return report if tree.proc.returncode == 0 and isinstance(report, dict) else {"end": "executor-failed"}

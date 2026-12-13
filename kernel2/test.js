@@ -853,6 +853,475 @@ test('the processes below a command are found through parents that have gone, ne
   assert.deepEqual(pids(below([e(10, 5, 200), e(11, 10, 110), e(15, 10, 210), e(16, 15, 220)], 10, 100n, true)), [11]);
 });
 
+// Decision 0051, issue 200: ending first, one bound for confirming, and `teardown` in
+// place of a crash. On Windows the second kernel ends a tree from the process table; no
+// kit case can make that teardown fail without a fault input, which the decision forbids,
+// so these tests replace the system processes.js confirms against (`useSystem`) with a
+// world they script. Nothing here reaches a real process but the providers and executors
+// the session and check tests start themselves, which their fake system ends for real.
+
+// A scripted Windows: `procs` maps an id to { parent, created (in milliseconds of the fake
+// clock) }; `calls` logs what the teardown did, in order. Ending a tree takes the process
+// and everything below it as the world is at that moment, as `taskkill /T` is documented
+// to (an assumption about the real command, not observed here). Each read of the table
+// costs `readMs` of the fake clock, runs `beforeRead` (the world changing while the read
+// stalls) and gives `failure` instead of a table when one is set. A process in `stays`
+// cannot be ended. A teardown that runs on past `boundMs` plus three reads is stopped
+// with an error, so that a teardown without a bound fails a test instead of hanging it.
+function scriptedWindows({ procs, readMs = 1000, failure = null, stays = [], beforeRead = () => {}, boundMs = 60000 }) {
+  const world = new Map(Object.entries(procs).map(([pid, entry]) => [Number(pid), entry]));
+  const calls = [];
+  const reads = [];
+  let clock = 0;
+  const step = (ms) => {
+    clock += ms;
+    if (clock > boundMs + 3 * readMs) throw new Error(`the teardown ran on to ${clock} ms of a ${boundMs} ms bound`);
+  };
+  const end = (pid) => {
+    if (!stays.includes(pid)) world.delete(pid);
+  };
+  const system = {
+    endTree(pid, limitMs) {
+      calls.push(`end-tree ${pid}`);
+      const doomed = new Set([pid]);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const [id, entry] of world) {
+          if (!doomed.has(id) && doomed.has(entry.parent)) {
+            doomed.add(id);
+            grew = true;
+          }
+        }
+      }
+      assert.ok(limitMs > 0, 'ending has a limit of its own');
+      for (const id of doomed) end(id);
+    },
+    kill(pid) {
+      calls.push(`kill ${pid}`);
+      end(pid);
+    },
+    readTable(limitMs) {
+      calls.push('read');
+      reads.push({ at: clock, limitMs });
+      beforeRead(world, reads.length);
+      if (failure !== null) {
+        step(Math.min(readMs, limitMs));
+        return failure;
+      }
+      if (readMs > limitMs) {
+        step(limitMs);
+        return { failure: 'not-read', detail: 'timed out' };
+      }
+      step(readMs);
+      return { table: [...world].map(([pid, entry]) => ({ pid, parent: entry.parent, created: BigInt(entry.created) })) };
+    },
+    now: () => clock,
+    pause: async (ms) => step(ms),
+    // Creation times are in the same fake milliseconds, the world being older than 1000.
+    fileTimeNow: () => BigInt(1000 + clock),
+  };
+  return { system, world, calls, reads, clock: () => clock };
+}
+
+// A child of the scripted world: 10, started at 100 and still running.
+const scriptedChild = (pid = 10, startedAt = 100n) => ({ pid, startedAt, hasExited: false, exited: Promise.resolve() });
+
+async function teardownIn(processes, scripted, child = scriptedChild()) {
+  const restore = processes.useSystem(scripted.system);
+  try {
+    return await processes.endTree(child);
+  } finally {
+    restore();
+  }
+}
+
+// The witnesses the planted copies below are put to. Each fails with its own message.
+const ENDS_FIRST = 'the tree is ended before the table is first read';
+const STAYS_IN_BOUND = 'confirming stays within its one bound';
+const NO_OK_AFTER_FAILED_TEARDOWN = 'a session that was ok is not ok after a teardown that cannot be confirmed';
+
+async function witnessEndsFirst(processes) {
+  // The table cannot be read in time: the tree was still ended, first, and that is reported.
+  const scripted = scriptedWindows({ procs: { 10: { parent: 1, created: 100 }, 11: { parent: 10, created: 110 } }, readMs: 90000 });
+  const report = await teardownIn(processes, scripted);
+  const firstRead = scripted.calls.indexOf('read');
+  assert.ok(firstRead > 0 && scripted.calls.slice(0, firstRead).includes('end-tree 10') && scripted.calls.slice(0, firstRead).includes('kill 10'),
+    `${ENDS_FIRST}: ${scripted.calls.join(', ')}`);
+  assert.deepEqual([report.confirmed, report.why], [false, 'not-read']);
+  assert.equal(scripted.world.has(11), false, 'what the child started is ended, though the table was never read');
+}
+
+async function witnessStaysInBound(processes) {
+  // 11 cannot be ended: every read is given no more than what is left of one 60 s bound,
+  // the reads stop when it is spent, and the survivor is reported.
+  const scripted = scriptedWindows({ procs: { 10: { parent: 1, created: 100 }, 11: { parent: 10, created: 110 } }, readMs: 7000, stays: [11] });
+  let report;
+  try {
+    report = await teardownIn(processes, scripted);
+  } catch (error) {
+    assert.fail(`${STAYS_IN_BOUND}: ${error.message}`);
+  }
+  const bound = processes.CONFIRM_BOUND_MS;
+  assert.ok(scripted.reads.every((read) => read.limitMs <= bound - read.at) && scripted.clock() <= bound,
+    `${STAYS_IN_BOUND}: reads ${JSON.stringify(scripted.reads)}, ended at ${scripted.clock()} ms`);
+  assert.ok(scripted.reads.length >= 2, 'the table was read again after the survivor was ended');
+  assert.deepEqual([report.confirmed, report.why], [false, 'survived']);
+}
+
+test('teardown: the tree is ended before the table is read, and a reader that times out is reported, not thrown', async () => {
+  await witnessEndsFirst(require('./processes'));
+});
+
+test('teardown: each way the table cannot be read is reported as itself', async () => {
+  const processes = require('./processes');
+  for (const why of ['not-read', 'exit-status', 'empty']) {
+    const scripted = scriptedWindows({ procs: { 10: { parent: 1, created: 100 } }, failure: { failure: why, detail: why } });
+    const report = await teardownIn(processes, scripted);
+    assert.deepEqual(report, { confirmed: false, why, detail: why });
+    assert.deepEqual(scripted.calls.slice(0, 3), ['end-tree 10', 'kill 10', 'read'], why);
+  }
+  // The real reader tells the three apart from what its command did.
+  const { windowsTable } = processes;
+  const timedOut = Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), { code: 'ETIMEDOUT' });
+  assert.equal(windowsTable(5, () => ({ error: timedOut, status: null, stdout: '' })).failure, 'not-read');
+  assert.equal(windowsTable(5, () => ({ error: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }), status: null })).failure, 'not-read');
+  assert.equal(windowsTable(5, () => ({ status: 1, stdout: '4 0 0\n' })).failure, 'exit-status');
+  assert.equal(windowsTable(5, () => ({ status: 0, stdout: 'not a table\n' })).failure, 'empty');
+  assert.deepEqual(windowsTable(5, () => ({ status: 0, stdout: '4 0 0\r\n10 4 133000000000000000\n' })).table,
+    [{ pid: 4, parent: 0, created: 0n }, { pid: 10, parent: 4, created: 133000000000000000n }]);
+  let given;
+  windowsTable(1234.7, (command, args, options) => {
+    given = options.timeout;
+    return { status: 0, stdout: '4 0 0\n' };
+  });
+  assert.equal(given, 1234, 'a read is given what is left of the bound');
+});
+
+test('teardown: a survivor after the table is read again is teardown, within the one bound', async () => {
+  await witnessStaysInBound(require('./processes'));
+});
+
+test('teardown: a tree that ends is confirmed, and what was started below it in the meantime is ended too', async () => {
+  const processes = require('./processes');
+  // 12, and 13 below it, are started from 10 while the first read stalls, after the tree
+  // was ended; 99's process 20 is no one's here.
+  const procs = { 10: { parent: 1, created: 100 }, 20: { parent: 99, created: 50 } };
+  const scripted = scriptedWindows({
+    procs,
+    beforeRead: (world, n) => {
+      if (n === 1) {
+        world.set(12, { parent: 10, created: 120 });
+        world.set(13, { parent: 12, created: 130 });
+      }
+    },
+  });
+  const report = await teardownIn(processes, scripted);
+  assert.deepEqual(report, { confirmed: true });
+  assert.deepEqual([...scripted.world.keys()], [20], 'only what was not started from the child is left');
+});
+
+test('teardown: a chain whose middle process has gone before the table is read', async () => {
+  const processes = require('./processes');
+  const { below } = processes;
+  // 10 started 11, which started 12. Once 11 has gone, the table cannot link 12 to 10:
+  // nothing a read shows is below 10.
+  assert.deepEqual(below([{ pid: 10, parent: 1, created: 100n }, { pid: 12, parent: 11, created: 120n }], 10, 100n, false), []);
+  // The middle process exits while the first read stalls. Ending first, `taskkill /T` on
+  // 10 reached 12 through 11 before that; the read finds nothing left.
+  const chain = () => ({ 10: { parent: 1, created: 100 }, 11: { parent: 10, created: 110 }, 12: { parent: 11, created: 120 } });
+  const middleGoes = (world, n) => {
+    if (n === 1) world.delete(11);
+  };
+  const scripted = scriptedWindows({ procs: chain(), beforeRead: middleGoes });
+  assert.deepEqual(await teardownIn(processes, scripted), { confirmed: true });
+  assert.equal(scripted.world.has(12), false, 'the grandchild is ended');
+  // The order this rests on: read first, and the same world leaves 12 running, unseen.
+  let damaged = null;
+  plantedCopy('processes.js', TEARDOWN_DEFECTS[1].find, TEARDOWN_DEFECTS[1].replace, (copy) => {
+    damaged = require(copy);
+  });
+  const late = scriptedWindows({ procs: chain(), beforeRead: middleGoes });
+  await teardownIn(damaged, late);
+  assert.equal(late.world.has(12), true, 'reading first loses the grandchild');
+});
+
+// A system that ends real processes as Unix does, and whose table can never be read: the
+// session and check below start real providers and executors, and none is left running.
+function unreadableTable(why = 'not-read') {
+  const ending = (pid) => {
+    for (const target of [-pid, pid]) {
+      try {
+        process.kill(target, 'SIGKILL');
+      } catch (error) {
+        // already gone
+      }
+    }
+  };
+  return {
+    endTree: ending,
+    kill: ending,
+    readTable: () => ({ failure: why, detail: `the scripted table is ${why}` }),
+    now: () => performance.now(),
+    pause: async () => {},
+    fileTimeNow: () => require('./processes').fileTimeNow(),
+  };
+}
+
+async function sessionWith(runSession, providerArgs, deadline = '5000') {
+  return runSession(['--deadline-ms', deadline, '--max-line', '65536', '--max-log', '100', '--', process.execPath, '-e', ...providerArgs]);
+}
+
+async function witnessNoOkAfterFailedTeardown(runSession) {
+  const processes = require('./processes');
+  const restore = processes.useSystem(unreadableTable());
+  let answer;
+  try {
+    answer = await sessionWith(runSession, [PROVIDER, 'well']);
+  } finally {
+    restore();
+  }
+  assert.ok(answer.outcome === 'error' && answer.reason === 'teardown', `${NO_OK_AFTER_FAILED_TEARDOWN}: ${JSON.stringify(answer)}`);
+}
+
+test('teardown: a session that was ok answers teardown when its table cannot be read; another reason stands', async () => {
+  const { runSession } = require('./session');
+  await witnessNoOkAfterFailedTeardown(runSession);
+  const processes = require('./processes');
+  const restore = processes.useSystem(unreadableTable('empty'));
+  try {
+    assert.equal((await sessionWith(runSession, [PROVIDER, 'cr'])).reason, 'framing');
+    assert.equal((await sessionWith(runSession, ["process.stdin.on('data', () => process.stdout.write('[1]\\n'))"])).reason, 'malformed');
+    assert.equal((await sessionWith(runSession, ['process.stdin.resume()'], '300')).reason, 'deadline');
+  } finally {
+    restore();
+  }
+  // With a table that can be read, the same session is ok.
+  assert.equal((await sessionWith(runSession, [PROVIDER, 'well'])).outcome, 'ok');
+});
+
+test('teardown: a check whose verdict was reached is not passed after a teardown that cannot be confirmed', async () => {
+  const { runCheck } = require('./check');
+  const processes = require('./processes');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-teardown-'));
+  try {
+    fs.writeFileSync(path.join(root, 'a.txt'), 'a\n');
+    const asked = (provider = 'well') => ({
+      root, provider: [process.execPath, '-e', PROVIDER, provider], executor: [process.execPath, '-e', EXECUTOR, '0'],
+      obligation: { binding: 'b', name: 'o', kind: 'check', specified_by: ['a.txt'], targets: ['a.txt'], expect: 'holds', config: {} },
+      inputs: [A], tools: [{ name: 'checker', version: '1', digest: `sha256:${'c'.repeat(64)}` }], platform: PLATFORM, deadline_ms: 5000,
+    });
+    assert.deepEqual(await runCheck(asked()), { outcome: 'verdict', verdict: 'passed' }, 'the control: with a table, passed');
+    const restore = processes.useSystem(unreadableTable('exit-status'));
+    try {
+      assert.deepEqual(await runCheck(asked()), { outcome: 'verdict', verdict: 'error', reason: 'teardown' });
+      // A refusal reached before the teardown stands.
+      assert.deepEqual(await runCheck(asked('cr')), { outcome: 'refused', reason: 'framing' });
+    } finally {
+      restore();
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// A ledger writer that answers `open` with busy, or holds the lock and confirms the commit.
+const LEDGER_WRITER = `
+const crypto = require('node:crypto');
+const mode = process.argv[1];
+let buffered = '';
+let opened = false;
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+process.stdin.on('data', (data) => {
+  buffered += data;
+  if (!opened && buffered.includes('\\n')) {
+    opened = true;
+    if (mode === 'busy') send({ type: 'busy' });
+    else send({ type: 'held', snapshot: 'sha256:' + crypto.createHash('sha256').update('').digest('hex') });
+  }
+});
+process.stdin.on('end', () => {
+  if (mode !== 'busy') send({ type: 'committed' });
+});`;
+
+test('teardown: a ledger writer\'s refusal stands; teardown replaces only an append it confirmed', async () => {
+  const processes = require('./processes');
+  const { appendRecoverable } = require('./ledger-file');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-writer-'));
+  const restore = processes.useSystem(unreadableTable());
+  try {
+    const append = (mode) => appendRecoverable(root, 'run.ledger', [process.execPath, '-e', LEDGER_WRITER, mode], 5000,
+      [{ kind: 'note', body: {} }], 100, () => null);
+    assert.deepEqual(await append('busy'), { refused: 'locked' }, 'a refusal reached first stands');
+    const confirmedAppend = await append('commit');
+    assert.equal(confirmedAppend.refused, 'teardown');
+    assert.equal(confirmedAppend.written.appended.length, 1, 'what the writer confirmed is kept');
+  } finally {
+    restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Each place a check maps a teardown to its answer, alone (review of #232: the
+// executor's and the provider's mappings covered for each other while every teardown of
+// a check failed at once). The system below ends real processes as unreadableTable does,
+// and confirms every teardown from a table that shows none of them, except the teardowns
+// numbered in `failing` (counted from 1, in the order they happen), whose table cannot
+// be read. A check's teardowns happen in this order: its executor's after each run, the
+// provider's, then the output reader's.
+function tableFailingAt(failing) {
+  let reads = 0;
+  const system = {
+    ...unreadableTable(),
+    readTable: () => {
+      reads += 1;
+      return failing.includes(reads) ? { failure: 'not-read', detail: `teardown ${reads} is scripted unreadable` }
+        : { table: [{ pid: 1, parent: 0, created: 0n }] };
+    },
+  };
+  return { system, count: () => reads };
+}
+
+// An output reader that is ready and asked nothing: the check's reports name no directory.
+const IDLE_READER = "process.stdout.write('{\"type\":\"ready\"}\\n'); process.stdin.resume(); process.stdin.on('end', () => process.exit(0));";
+
+const NO_PASS_AFTER_EXECUTOR = 'a check is not passed after its executor could not be confirmed gone';
+const NO_PASS_AFTER_PROVIDER = 'a check is not passed after its provider could not be confirmed gone';
+const NO_PASS_AFTER_READER = 'a check is not passed after its output reader could not be confirmed gone';
+const NO_ANSWER_AFTER_SESSION_EXECUTOR = 'a session executor\'s batch is not answered after it could not be confirmed gone';
+
+// One check with one run, its output reader idle, under `failing`: passed when every
+// teardown is confirmed (the control), the answer `teardown` when one of the three is not.
+async function witnessCheckTeardown(runCheck, message, failing) {
+  const processes = require('./processes');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-teardown-'));
+  try {
+    fs.writeFileSync(path.join(root, 'a.txt'), 'a\n');
+    const asked = {
+      root, provider: [process.execPath, '-e', PROVIDER, 'well'], executor: [process.execPath, '-e', EXECUTOR, '0'],
+      output_reader: [process.execPath, '-e', IDLE_READER],
+      obligation: { binding: 'b', name: 'o', kind: 'check', specified_by: ['a.txt'], targets: ['a.txt'], expect: 'holds', config: {} },
+      inputs: [A], tools: [{ name: 'checker', version: '1', digest: `sha256:${'c'.repeat(64)}` }], platform: PLATFORM, deadline_ms: 5000,
+    };
+    const under = async (scripted) => {
+      const restore = processes.useSystem(scripted.system);
+      try {
+        return await runCheck(asked);
+      } finally {
+        restore();
+      }
+    };
+    const control = tableFailingAt([]);
+    assert.deepEqual(await under(control), { outcome: 'verdict', verdict: 'passed' }, 'the control: every teardown confirmed, passed');
+    assert.equal(control.count(), 3, 'the executor, the provider and the reader are each ended once');
+    const scripted = tableFailingAt(failing);
+    const answer = await under(scripted);
+    assert.deepEqual(answer, { outcome: 'verdict', verdict: 'error', reason: 'teardown' }, `${message}: ${JSON.stringify(answer)}`);
+    assert.equal(scripted.count(), 3, 'every process is still ended');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const witnessExecutorTeardown = (module) => witnessCheckTeardown(module.runCheck, NO_PASS_AFTER_EXECUTOR, [1]);
+const witnessProviderTeardown = (module) => witnessCheckTeardown(module.runCheck, NO_PASS_AFTER_PROVIDER, [2]);
+const witnessReaderTeardown = (module) => witnessCheckTeardown(module.runCheck, NO_PASS_AFTER_READER, [3]);
+
+test('teardown: a check whose executor alone cannot be confirmed gone is not passed', async () => {
+  await witnessExecutorTeardown(require('./check'));
+});
+
+test('teardown: a check whose provider alone cannot be confirmed gone is not passed', async () => {
+  await witnessProviderTeardown(require('./check'));
+});
+
+test('teardown: a check whose output reader alone cannot be confirmed gone is not passed', async () => {
+  await witnessReaderTeardown(require('./check'));
+});
+
+// An executor on the session transport that opens and is asked nothing (a batch of no runs).
+const SESSION_EXECUTOR = `
+const rl = require('node:readline').createInterface({ input: process.stdin });
+rl.on('line', (text) => {
+  const m = JSON.parse(text);
+  if (m.type === 'hello') {
+    process.stdout.write(JSON.stringify({ type: 'manifest', echo: m.echo, manifest: { protocol: '0.2', name: 'e', version: '1',
+      capabilities: [{ capability: 'run.submit' }], tools: [], 'x-run-submit-store': process.argv[1] } }) + '\\n');
+  } else if (m.type === 'shutdown') process.exit(0);
+});`;
+
+async function witnessSessionExecutorTeardown(module) {
+  const processes = require('./processes');
+  const store = `sha256:${'e'.repeat(64)}`;
+  const asked = { root: os.tmpdir(), executor: [process.execPath, '-e', SESSION_EXECUTOR, store], submission_executor: store, site: { deadline_ms: 5000 } };
+  const journal = { read: () => [], append: async () => {} };
+  const ended = { answer: { ended: true, reports: [] } };
+  assert.deepEqual(await module.executeResumable(asked, { runs: [] }, journal, null), ended, 'the control: confirmed, answered');
+  const restore = processes.useSystem(unreadableTable());
+  let answer;
+  try {
+    answer = await module.executeResumable(asked, { runs: [] }, journal, null);
+  } finally {
+    restore();
+  }
+  assert.deepEqual(answer, { teardown: true }, `${NO_ANSWER_AFTER_SESSION_EXECUTOR}: ${JSON.stringify(answer)}`);
+}
+
+test('teardown: an executor on the session transport not confirmed gone gives its batch teardown, whatever it answered', async () => {
+  await witnessSessionExecutorTeardown(require('./resumable-executor'));
+});
+
+// The planted defects of teardown. The first three are the ones decision 0051 names; the
+// others, one for each place a check or an executor maps its teardown to an answer, were
+// added after the review of #232 found those places witnessed by nothing. The run's and
+// the status command's places are planted the same way in test-run.js (RUN_TEARDOWN_DEFECTS),
+// next to the projects they need. They are planted here, in the unit
+// tests, and are not in defects.json: no kit case can make a teardown fail without a fault
+// input in a request, which the decision forbids, and the planter counts only a kit
+// judge's rejection (kernel2/README.md). Each must be rejected by its own witness, with
+// that witness's message, and the unchanged module must pass the same witness.
+const TEARDOWN_DEFECTS = [
+  { name: 'teardown: a session reports ok after a teardown that could not be confirmed', file: 'session.js',
+    find: "  if (reason === null && !processes.confirmed(ended)) reason = 'teardown';\n", replace: '' },
+  { name: 'teardown: the process table is read before the tree is ended', file: 'processes.js',
+    find: '  endNow();\n  const endedAt', replace: '  on.readTable(ENDING_LIMIT_MS);\n  endNow();\n  const endedAt' },
+  { name: 'teardown: confirming runs on past its bound', file: 'processes.js',
+    find: 'const left = () => CONFIRM_BOUND_MS - (on.now() - started);', replace: 'const left = () => CONFIRM_BOUND_MS;' },
+  { name: 'teardown: a check goes on to its verdict after its executor could not be confirmed gone', file: 'check.js',
+    find: '    if (!processes.confirmed(ended)) return teardown();\n', replace: '' },
+  { name: 'teardown: a check keeps its verdict after its provider could not be confirmed gone', file: 'check.js',
+    find: '!(processes.confirmed(providerEnded) && processes.confirmed(readerEnded))', replace: '!processes.confirmed(readerEnded)' },
+  { name: 'teardown: a check keeps its verdict after its output reader could not be confirmed gone', file: 'check.js',
+    find: '!(processes.confirmed(providerEnded) && processes.confirmed(readerEnded))', replace: '!processes.confirmed(providerEnded)' },
+  { name: 'teardown: a session executor\'s batch is answered after it could not be confirmed gone', file: 'resumable-executor.js',
+    find: '  if (!processes.confirmed(ended)) return { teardown: true };\n', replace: '' },
+];
+const TEARDOWN_WITNESSES = [
+  [NO_OK_AFTER_FAILED_TEARDOWN, (module) => witnessNoOkAfterFailedTeardown(module.runSession), () => require('./session')],
+  [ENDS_FIRST, witnessEndsFirst, () => require('./processes')],
+  [STAYS_IN_BOUND, witnessStaysInBound, () => require('./processes')],
+  [NO_PASS_AFTER_EXECUTOR, witnessExecutorTeardown, () => require('./check')],
+  [NO_PASS_AFTER_PROVIDER, witnessProviderTeardown, () => require('./check')],
+  [NO_PASS_AFTER_READER, witnessReaderTeardown, () => require('./check')],
+  [NO_ANSWER_AFTER_SESSION_EXECUTOR, witnessSessionExecutorTeardown, () => require('./resumable-executor')],
+];
+
+for (const [index, defect] of TEARDOWN_DEFECTS.entries()) {
+  const [message, witness, original] = TEARDOWN_WITNESSES[index];
+  test(`planted: ${defect.name}`, async () => {
+    await witness(original());
+    let damaged = null;
+    plantedCopy(defect.file, defect.find, defect.replace, (copy) => {
+      damaged = require(copy);
+    });
+    await assert.rejects(witness(damaged), (error) => {
+      assert.ok(error instanceof assert.AssertionError && error.message.startsWith(message),
+        `rejected by its own witness (${message}), not by ${error && error.message}`);
+      return true;
+    });
+  });
+}
+
 test('the status command reads its input as one JSON object, with at most one line feed after it', () => {
   const { readInput } = require('./project-status');
   assert.deepEqual(readInput(bytes('{"a":1}')), { a: 1 });
@@ -916,4 +1385,301 @@ test('coverage: where each intent tree\'s hard gates sit', () => {
   assert.deepEqual(coverage.intents.r, { own_hard: 1, subtree_hard: 2, root: 'r', tree_hard: 2, floor: 2, floor_met_only_over_tree: false });
   assert.deepEqual(coverage.intents.a, { own_hard: 1, subtree_hard: 1, root: 'r', tree_hard: 2, floor: 2, floor_met_only_over_tree: true });
   assert.deepEqual(coverage.thinnest, { r: 'b' });
+});
+
+// A copy of one kernel module with one text replaced, loaded beside the real modules: the
+// planted-defect form for a fault no kit case judges yet. The needle must be found exactly
+// once, so a plant that changes nothing cannot pass.
+function plantedCopy(file, needle, replacement, body) {
+  const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
+  assert.equal(source.split(needle).length, 2, `the needle ${needle} is in ${file} once`);
+  const damaged = source.replace(needle, replacement)
+    .replace(/require\('\.\/([^']+)'\)/g, (whole, name) => `require(${JSON.stringify(path.join(__dirname, name))})`);
+  const where = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-planted-'));
+  try {
+    fs.writeFileSync(path.join(where, file), damaged);
+    return body(path.join(where, file));
+  } finally {
+    fs.rmSync(where, { recursive: true, force: true });
+  }
+}
+
+// Issue 204: a name from the input never reaches an object's prototype.
+const MEMBER_NAMES = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf'];
+
+// An intent whose only hard criterion is named `name`; confirmed and passed, it is fulfilled.
+function intentNamed(name) {
+  const criteria = {};
+  Object.defineProperty(criteria, name, { value: { gate: 'hard' }, enumerable: true });
+  return {
+    policy: { exception_separation: 'helper', min_hard_gates: 1 }, criteria,
+    steps: [{ do: { confirm: true } }, { do: { check: { criterion: name, status: 'passed' } } }],
+  };
+}
+
+test('intent: a criterion named like an object member is an ordinary criterion', () => {
+  for (const name of MEMBER_NAMES) {
+    assert.deepEqual(intent.runScenario(intentNamed(name)), [{ status: 'open' }, { status: 'fulfilled' }], name);
+  }
+});
+
+test('planted: an intent criteria map written by assignment loses a criterion named __proto__', () => {
+  plantedCopy('intent.js', "put(criteria, name, { gate: details.gate, check: 'unknown' })", "criteria[name] = { gate: details.gate, check: 'unknown' }", (file) => {
+    assert.deepEqual(require(file).runScenario(intentNamed('__proto__')), [{ status: 'unguarded' }, { status: 'unguarded' }]);
+  });
+});
+
+test('evidence and platforms: names like object members are reported under their names', () => {
+  for (const name of MEMBER_NAMES) {
+    const obligations = {};
+    Object.defineProperty(obligations, name, { value: { depends_on: [name] }, enumerable: true });
+    const definitions = {};
+    Object.defineProperty(definitions, name, { value: 'a', enumerable: true });
+    const results = evidence.runScenario({
+      obligations, start: { definitions, tool: 't', backend: 'up' },
+      steps: [{ do: { submit: { obligation: name, as: 'j' } } }, { do: { complete: { run: 'j', verdict: 'passed' } } },
+        { do: { edit: { definition: name, to: 'b' } } }],
+    });
+    assert.deepEqual(results.map((result) => Object.hasOwn(result, name) && result[name].status), ['unknown', 'passed', 'unknown'], name);
+    const states = judgeStates({ kind: 'evidence', obligations, states: [{ definitions, tool: 't', records: [], running: [] }] }).results;
+    assert.deepEqual(Object.entries(states[0]), [[name, { status: 'unknown', pending: false }]], name);
+    const judged = platforms.runScenario({ keys: [name], platforms: [name], steps: [{ do: { record: { key: name, platform: name, verdict: 'failed' } } }] });
+    assert.equal(JSON.stringify(judged[0].status), JSON.stringify({ [name]: { [name]: 'failed' } }), name);
+  }
+});
+
+test('scenario: a kind named like an object member is an unknown kind', () => {
+  const { runScenario } = require('./scenario');
+  for (const kind of MEMBER_NAMES) assert.throws(() => runScenario({ kind, steps: [] }), /unknown scenario kind/, kind);
+});
+
+test('planted: a scenario kind looked up by inheritance answers a kind named constructor', () => {
+  plantedCopy('scenario.js', 'Object.hasOwn(runners, scenario.kind) ? runners[scenario.kind] : undefined', 'runners[scenario.kind]', (file) => {
+    assert.deepEqual(require(file).runScenario({ kind: 'constructor', steps: [] }), { results: [] });
+  });
+});
+
+// The command line names a command; a name an object inherits is no command.
+function kernelCommand(script, name) {
+  return spawnSync(process.execPath, [script, name], { input: '{}', encoding: 'utf8' });
+}
+
+test('command: a command named like an object member is no command', () => {
+  for (const name of ['constructor', 'toString', '__proto__']) {
+    const run = kernelCommand(path.join(__dirname, 'dodona-kernel2.js'), name);
+    assert.equal(run.status, 2, `${name}: ${run.stdout}${run.stderr}`);
+    assert.equal(run.stdout, '', name);
+    assert.match(run.stderr, /^usage:/, name);
+  }
+});
+
+test('planted: a command looked up by inheritance runs a command named constructor', () => {
+  plantedCopy('dodona-kernel2.js', 'if (Object.hasOwn(noInput, name)) {', 'if (noInput[name] !== undefined) {', (file) => {
+    const run = kernelCommand(file, 'constructor');
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, '[]\n');
+  });
+});
+
+// A plan whose obligation is the artifact of one the scenario does not define.
+function planWithArtifactOf(source) {
+  return {
+    definitions: { d: { depends_on: [] } }, obligations: { o: { targets: ['d'], artifact_of: source } },
+    start: { content: { d: 'a' }, tools: {} }, steps: [{ do: { run: { obligation: 'o' } } }],
+  };
+}
+
+test('plan: an undefined obligation named like an object member is as undefined as any other', () => {
+  assert.throws(() => plan.runScenario(planWithArtifactOf('zz')));
+  for (const name of MEMBER_NAMES) assert.throws(() => plan.runScenario(planWithArtifactOf(name)), name);
+});
+
+test('planted: a plan read through inheritance takes constructor for a defined obligation', () => {
+  plantedCopy('plan.js', 'own(scenario.obligations, obligation)', 'scenario.obligations[obligation]', (file) => {
+    assert.deepEqual(require(file).runScenario(planWithArtifactOf('constructor')), [{ plan: ['o'], ran: false }]);
+  });
+});
+
+// Issue 227: a core-key preimage is closed at every level except `inputs`, which the record
+// schema opens to names that start `x-` (conformance/README.md, "Core keys").
+function preimageWith(change) {
+  const kit = path.join(process.env.DODONA_ROOT || path.join(__dirname, '..'), 'conformance');
+  const vectors = JSON.parse(fs.readFileSync(path.join(kit, 'vectors', 'core-key.json'), 'utf8'));
+  const preimage = structuredClone(vectors.accept[0].preimage);
+  change(preimage);
+  return JSON.stringify(preimage);
+}
+
+test('core key: an x- name is open inside the inputs only', () => {
+  assert.ok(identity.coreKey(preimageWith(() => {})).core_key);
+  assert.ok(identity.coreKey(preimageWith((preimage) => { preimage.inputs['x-note'] = 'n'; })).core_key);
+  assert.deepEqual(identity.coreKey(preimageWith((preimage) => { preimage.provider['x-note'] = 'n'; })), { refused: 'unknown-field' });
+  assert.deepEqual(identity.coreKey(preimageWith((preimage) => { preimage['x-note'] = 'n'; })), { refused: 'unknown-field' });
+});
+
+test('planted: the inputs closed to x- names refuses a preimage the record schema allows', () => {
+  plantedCopy('identity.js', 'hasUnknownField(inputs, INPUT_FIELDS, true)', 'hasUnknownField(inputs, INPUT_FIELDS)', (copy) => {
+    assert.deepEqual(require(copy).coreKey(preimageWith((preimage) => { preimage.inputs['x-note'] = 'n'; })), { refused: 'unknown-field' });
+  });
+});
+
+test('planted: the provider open to x- names keys a preimage the definition closes', () => {
+  plantedCopy('identity.js', '!(extensions && key.startsWith(\'x-\'))', '!key.startsWith(\'x-\')', (copy) => {
+    assert.ok(require(copy).coreKey(preimageWith((preimage) => { preimage.provider['x-note'] = 'n'; })).core_key);
+  });
+});
+
+// Issue 206. protocol/ledger.md, "Appending": "A kernel reports a result to anyone only after the
+// entry behind it has been written." A write that comes back short is not the whole entry.
+const ledgerFile = require('./ledger-file');
+const ledgerIo = (writeSync) => ({
+  openSync: fs.openSync, ftruncateSync: fs.ftruncateSync, fsyncSync: fs.fsyncSync, closeSync: fs.closeSync, writeSync,
+});
+// Writes at most `most` bytes a call; after `calls` calls, writes nothing more.
+const writesShort = (most, calls = Infinity) => {
+  let made = 0;
+  return (descriptor, bytes, offset, length, position) => {
+    made += 1;
+    return made > calls ? 0 : fs.writeSync(descriptor, bytes, offset, Math.min(length, most), position);
+  };
+};
+
+function withLedger(body) {
+  const where = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-ledger-'));
+  try {
+    const file = path.join(where, 'l.ledger');
+    assert.ok(ledgerFile.append({ ledger: file, kind: 'note', body: { n: 0 }, wait_ms: 1000 }).appended);
+    return body(file, fs.readFileSync(file));
+  } finally {
+    fs.rmSync(where, { recursive: true, force: true });
+  }
+}
+
+test('ledger-append: a write that comes back short is carried on until the entry is whole', () => {
+  withLedger((file) => {
+    const answer = ledgerFile.append({ ledger: file, kind: 'note', body: { text: 'a'.repeat(300) }, wait_ms: 1000 }, { io: ledgerIo(writesShort(7)) });
+    assert.ok(answer.appended);
+    const read = ledgerFile.read({ ledger: file });
+    assert.equal(read.torn, false);
+    assert.deepEqual(read.entries.map((entry) => entry.body), [{ n: 0 }, { text: 'a'.repeat(300) }]);
+  });
+});
+
+test('ledger-append: a write that stops short reports nothing and leaves the ledger as it was', () => {
+  withLedger((file, whole) => {
+    const request = { ledger: file, kind: 'note', body: { text: 'a'.repeat(300) }, wait_ms: 1000 };
+    assert.throws(() => ledgerFile.append(request, { io: ledgerIo(writesShort(30, 1)) }), /the entry was not written/);
+    assert.deepEqual(fs.readFileSync(file), whole);
+    assert.equal(fs.existsSync(`${file}.lock`), false);
+  });
+});
+
+test('planted: ledger-append takes one short write for the whole entry', () => {
+  plantedCopy('ledger-file.js', '    while (bytes && written < bytes.length) {\n', '    if (bytes && written < bytes.length) {\n', (copy) => {
+    withLedger((file) => {
+      const request = { ledger: file, kind: 'note', body: { text: 'a'.repeat(300) }, wait_ms: 1000 };
+      assert.ok(require(copy).append(request, { io: ledgerIo(writesShort(30, 1)) }).appended, 'the damaged copy says it appended');
+      const read = ledgerFile.read({ ledger: file });
+      assert.deepEqual([read.entries.length, read.torn], [1, true], 'but the ledger holds only a torn ending after the first entry');
+    });
+  });
+});
+
+// Starts the kernel with its standard output on a pipe whose reading end is closed before
+// the request is sent, and resolves to how it ended and what it wrote on standard error.
+function answerNobodyReads(command, request) {
+  const { spawn } = require('node:child_process');
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [KERNEL, command], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (data) => { stderr += data; });
+    child.stdout.destroy();
+    setTimeout(() => child.stdin.end(request), 200);
+    child.on('exit', (code, signal) => resolve({ code, signal, stderr }));
+  });
+}
+
+test('a command whose answer cannot be written exits 1 on purpose, never 0 (issue 207)', async () => {
+  // canonical answers at once; check answers after a promise (a refusal: no provider is asked).
+  for (const [command, request] of [['canonical', '{}'], ['check', '{}']]) {
+    const ended = await answerNobodyReads(command, request);
+    assert.deepEqual(ended, { code: 1, signal: null, stderr: '' }, `${command}: a deliberate exit with no crash report`);
+  }
+});
+
+// A folder the test makes unwritable, given to `body`, its permission given back after;
+// null where this system lets the test write it anyway (a superuser, no POSIX permissions).
+function withUnwritableFolder(body) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-ro-'));
+  try {
+    fs.chmodSync(folder, 0o555);
+    try {
+      fs.writeFileSync(path.join(folder, 'probe'), '');
+      return null;
+    } catch (error) {
+      return body(folder);
+    }
+  } finally {
+    fs.chmodSync(folder, 0o755);
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+test('ledger-append: a folder that cannot be written is not-writable, and a held lock is still locked (issue 209)', (t) => {
+  const done = withUnwritableFolder((folder) => {
+    const file = path.join(folder, 'l.ledger');
+    const request = { ledger: file, kind: 'note', body: 1, wait_ms: 50 };
+    assert.deepEqual(ledgerFile.append(request), { refused: 'not-writable' });
+    assert.deepEqual(ledgerFile.appendAll(file, [{ kind: 'note', body: 1 }], 50), { refused: 'not-writable' });
+    assert.deepEqual(fs.readdirSync(folder), [], 'no ledger and no lock left');
+    return true;
+  });
+  if (done === null) t.skip('this system lets the test write a folder it made unwritable');
+  withLedger((file) => {
+    fs.writeFileSync(`${file}.lock`, '');
+    try {
+      assert.deepEqual(ledgerFile.append({ ledger: file, kind: 'note', body: 1, wait_ms: 50 }), { refused: 'locked' });
+    } finally {
+      fs.rmSync(`${file}.lock`);
+    }
+  });
+});
+
+test('depth: the canonical encoding refuses past its limit and writes any depth without recursion (issue 210)', () => {
+  const nested = (levels) => `${'['.repeat(levels)}1${']'.repeat(levels)}`;
+  assert.equal(canonicalize(nested(64), { maxDepth: 64 }).canonical, nested(64));
+  assert.deepEqual(canonicalize(nested(65), { maxDepth: 64 }), { refused: 'too-deep' });
+  assert.deepEqual(canonicalize(nested(100000), { maxDepth: 64 }), { refused: 'too-deep' });
+  // Depth is judged last: a key repeated in a text too deep is still duplicate-key.
+  assert.deepEqual(canonicalize(`{"a":1,"a":2,"b":${nested(64)}}`, { maxDepth: 64 }), { refused: 'duplicate-key' });
+  // A value this kernel builds itself is written at any depth, by a stack of its own.
+  const deep = `{"k":${nested(100000)},"a":[{"z":1,"b":2}]}`;
+  assert.equal(canonicalize(deep).canonical, `{"a":[{"b":2,"z":1}],"k":${nested(100000)}}`);
+  assert.deepEqual(identity.coreKey(`{"inputs":{"x-a":${nested(63)}}}`).refused, 'too-deep');
+  assert.equal(identity.coreKey(`{"inputs":{"x-a":${nested(62)}}}`).refused, undefined);
+  assert.deepEqual(identity.coreKey(nested(100000)), { refused: 'too-deep' });
+});
+
+test('baseline: a criterion\'s not_applicable is part of what the owner confirms (issue 249)', () => {
+  const intentWith = (extra) => ({ owner: 'o', words: 'w', children: [], criteria: { c: { words: 's', gate: 'hard', checked_by: ['o1'], ...extra } } });
+  const without = status.baselineOf(intentWith({}));
+  const declared = status.baselineOf(intentWith({ not_applicable: [{ binding: 'b', obligation: 'o1' }] }));
+  assert.notEqual(declared, without, 'adding the declaration changes the baseline');
+  assert.notEqual(status.baselineOf(intentWith({ not_applicable: [] })), without, 'an empty declaration is a declaration');
+  assert.equal(declared, identity.identityOf({ owner: 'o', words: 'w', children: [],
+    criteria: { c: { words: 's', gate: 'hard', checked_by: ['o1'], not_applicable: [{ binding: 'b', obligation: 'o1' }] } } }));
+});
+
+test('ledger-append: depth is counted over the whole request, its outermost object at level 1 (issue 210)', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-depth-'));
+  try {
+    // An extra member holding n nested arrays puts the request at depth n + 1; the body is {}.
+    const request = (n, name) => JSON.parse(
+      `{"kind":"k","body":{},"ledger":${JSON.stringify(path.join(folder, name))},"x":${'['.repeat(n)}${']'.repeat(n)}}`);
+    assert.match(ledgerFile.append(request(63, 'at-64')).appended, /^sha256:[0-9a-f]{64}$/, 'depth 64 is appended');
+    assert.deepEqual(ledgerFile.append(request(64, 'at-65')), { refused: 'bad-request' }, 'depth 65 outside the body is a bad request');
+    assert.equal(fs.existsSync(path.join(folder, 'at-65')), false, 'nothing is written');
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 });

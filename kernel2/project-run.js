@@ -15,7 +15,7 @@ const { identityOf } = require('./identity');
 const rules = require('./host-rules');
 const { validUnsupportedReason } = require('./status');
 const {
-  answerProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport,
+  answerProblem, shapeProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport, firstLineReader,
 } = require('./check');
 const processes = require('./processes');
 const crypto = require('node:crypto');
@@ -27,15 +27,19 @@ const { executeResumable, preparationOf } = require('./resumable-executor');
 const EXECUTOR_MARGIN_MS = 60000;
 const EXECUTOR_MOST_MS = 24 * 60 * 60 * 1000;
 const {
-  readInput, isRelative, checkInput, isDirectory, fileId, stepsOf, snapshotOf, endSession, reportOf, rereadOf, Stop,
+  readInput, isRelative, checkInput, isDirectory, fileId, stepsOf, snapshotOf, endSession, teardownStop, reportOf, rereadOf, Stop,
 } = require('./project-status');
 
 // The statuses that are a current result: reused, nothing sent for them.
 const CURRENT = ['passed', 'failed', 'conflict'];
 // A reason that says the session itself broke: every check on it is in doubt, and the
 // whole run is refused with it (step 11). Any other reason refuses one check.
+// `teardown` is listed deliberately, with another meaning (decision 0051): the host could
+// not confirm a kept session's processes gone when it ended them, a fault on the host's
+// side that can be tried again, not a fault of the provider. It refuses the run all the
+// same, before anything is recorded (step 13).
 const SESSION_BROKE = ['deadline', 'closed', 'framing', 'too-long', 'encoding', 'malformed', 'not-an-integer', 'duplicate-key',
-  'too-deep', 'wrong-id', 'wrong-capability', 'unexpected', 'provider-error'];
+  'too-deep', 'wrong-id', 'wrong-capability', 'unexpected', 'provider-error', 'teardown'];
 // What a checked obligation can end as, in the order `counts` gives them.
 const OUTCOMES = ['passed', 'failed', 'error', 'unavailable', 'unsupported', 'refused'];
 
@@ -271,17 +275,23 @@ async function planRun(asked, record = null) {
 
 // Ends every kept session: shutdown, a moment to exit, every process ended. The list is
 // emptied first, so no session is ended twice, and each is then ended in turn, in the
-// order the bindings were asked, whether or not one before it could be: ending one can
-// fail (on Windows, reading the process table). Failures are thrown together afterwards,
-// as one AggregateError naming each binding and process.
+// order the bindings were asked, whether or not one before it could be. Anything that
+// throws while ending one is thrown afterwards, together, as one AggregateError naming
+// each binding and process. Otherwise a session whose teardown cannot be confirmed
+// (decision 0051; on Windows, the process table) refuses with `teardown`, naming the first.
 async function closeSessions(sessions) {
   const failures = [];
+  const unconfirmed = [];
   for (const session of sessions.splice(0)) {
     try {
-      await endSession(session.wire, session.child);
+      const ended = await endSession(session.wire, session.child);
+      if (!processes.confirmed(ended)) unconfirmed.push({ binding: session.binding.name, ended });
     } catch (error) {
       failures.push({ binding: session.binding.name, pid: session.child.pid, error });
     }
+  }
+  if (failures.length === 0 && unconfirmed.length > 0) {
+    throw teardownStop(`binding ${unconfirmed[0].binding}`, unconfirmed[0].ended);
   }
   if (failures.length > 0) {
     const said = failures.map((failure) => `${failure.binding} (process ${failure.pid}): ${failure.error && failure.error.message}`);
@@ -354,7 +364,8 @@ async function exchange(check, body) {
   const wrong = answerProblem(answer.message, id);
   if (wrong !== null) brokeOff(session, wrong);
   const reply = answer.message.body;
-  if (('next' in reply) === ('final' in reply)) return { outcome: 'refused', reason: 'neither-or-both' };
+  const shape = shapeProblem(reply);
+  if (shape !== null) return { outcome: 'refused', reason: shape };
   if ('final' in reply) {
     const problem = rules.finalProblem(reply.final, check.rules);
     if (problem !== null) return { outcome: 'refused', reason: problem };
@@ -412,12 +423,17 @@ function batchWait(runs, floorMs = 0) {
 
 // What the executor's answer to one batch gives each run of it, in the batch's order:
 // `{report}` to be read as the host checks read one, or `{verdict}` for its check. The
-// executor's outcome is `{timedOut: true}`, `{answer}` (one object read strictly from
-// its first line, the executor having exited with 0), or anything else (it could not
-// start, exited otherwise, or printed nothing that can be read).
+// executor's outcome is `{timedOut: true}`, `{overCap: true}` (its first line, line feed
+// included, longer than 16 MiB: it answered and broke the format, so error, never
+// unavailable; issue 211), `{teardown: true}` (its processes could not be confirmed gone,
+// whatever it answered: error with the reason `teardown`, never passed, and never retried;
+// decision 0051), `{answer}` (one object read strictly from its first line, the
+// executor having exited with 0), or anything else (it could not start, exited otherwise,
+// or printed nothing that can be read).
 function batchReports(runs, outcome) {
   const all = (verdict) => runs.map(() => ({ verdict }));
-  if (isObject(outcome) && outcome.timedOut === true) return all('error');
+  if (isObject(outcome) && outcome.teardown === true) return runs.map(() => ({ verdict: 'error', reason: 'teardown' }));
+  if (isObject(outcome) && (outcome.timedOut === true || outcome.overCap === true)) return all('error');
   const answer = isObject(outcome) ? outcome.answer : undefined;
   if (!isObject(answer) || answer.ended !== true || !Array.isArray(answer.reports)) return all('unavailable');
   const keys = new Set(runs.map((run) => run.run_key));
@@ -433,14 +449,17 @@ function batchReports(runs, outcome) {
 // The executor command for one batch (step 12), in `root`, in a process group (job) of its
 // own, which is ended on every way out. Its answer is taken only once, within `waitMs`,
 // the batch has been written to it whole, it has exited, and its standard output has
-// come to its end. Only the first line is kept, however long; what follows is read and
-// dropped. An output that fails, or is closed without coming to its end, is no answer.
-// Returns what checkAll expects of `execute`: `{timedOut: true}` when that did not all
+// come to its end. Only the first line is kept, and only up to 16 MiB with its line feed
+// (issue 211); what follows it is read and dropped. An output that fails, or is closed
+// without coming to its end, is no answer. Returns what checkAll expects of `execute`:
+// `{overCap: true}` as soon as the output passes 16 MiB with no line feed (the executor is
+// ended then, not waited for); `{timedOut: true}` when that did not all
 // happen in time; `{answer}` when it exited with 0 and its first line is one object read
 // strictly (ended by a line feed alone, no byte-order mark, no fraction, no key twice);
 // `{}` when it could not start, could not be given the batch, exited otherwise, or
-// printed nothing that can be read. `start` and `end` are processes.start and
-// processes.endTree unless a test gives others.
+// printed nothing that can be read; and `{teardown: true}`, whatever else, when its
+// processes could not be confirmed gone (`end` reports so). `start` and `end` are
+// processes.start and processes.endTree unless a test gives others.
 async function executeBatch(executor, root, batch, waitMs, { start = processes.start, end = processes.endTree } = {}) {
   const child = start(executor, root);
   if (child.pid === undefined) {
@@ -448,15 +467,14 @@ async function executeBatch(executor, root, batch, waitMs, { start = processes.s
     return {};
   }
   let timer;
+  let outcome;
+  let ended;
   try {
-    const kept = [];
-    let lineDone = false;
-    child.stdout.on('data', (data) => {
-      if (lineDone) return;
-      const at = data.indexOf(0x0a);
-      kept.push(at < 0 ? data : data.subarray(0, at + 1));
-      if (at >= 0) lineDone = true;
+    let overflowed;
+    const over = new Promise((resolve) => {
+      overflowed = () => resolve('over');
     });
+    const output = firstLineReader(child.stdout, () => overflowed());
     child.stderr.on('data', () => {});
     // 'eof' once the output has come to its end; 'broken' if it fails or closes first.
     const outputClosed = new Promise((resolve) => {
@@ -476,15 +494,21 @@ async function executeBatch(executor, root, batch, waitMs, { start = processes.s
       timer = setTimeout(() => resolve('timed-out'), waitMs);
     });
     const done = Promise.all([written, child.exited, outputClosed]).then(([whole, , output]) => (!whole ? 'not-written' : output !== 'eof' ? 'not-read' : 'done'));
-    const how = await Promise.race([done, deadline]);
-    if (how === 'timed-out') return { timedOut: true };
-    if (how !== 'done' || child.exitCode !== 0 || !lineDone) return {};
-    const answer = readReport(Buffer.concat(kept));
-    return answer === null ? {} : { answer };
+    const how = await Promise.race([done, deadline, over]);
+    if (output.over()) outcome = { overCap: true };
+    else if (how === 'timed-out') outcome = { timedOut: true };
+    else if (how !== 'done' || child.exitCode !== 0) outcome = {};
+    else {
+      const answer = readReport(output.first());
+      outcome = answer === null ? {} : { answer };
+    }
   } finally {
     clearTimeout(timer);
-    await end(child);
+    ended = await end(child);
   }
+  // Whatever the executor answered, a batch whose processes are not confirmed gone gives
+  // every check in it `error` (decision 0051).
+  return processes.confirmed(ended) ? outcome : { teardown: true };
 }
 
 // Every planned check, from its start to its end, on the sessions kept at step 5: the
@@ -523,9 +547,11 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
     const given = batchReports(runs, await execute({ runs }, batchWait(runs, floorMs)));
     for (let at = 0; at < waiting.length; at += 1) {
       const record = waiting[at];
-      const ending = given[at].verdict !== undefined ? { verdict: given[at].verdict } : await reportEnding(given[at].report, record.step.run, reader, root);
+      const ending = given[at].verdict !== undefined ? given[at] : await reportEnding(given[at].report, record.step.run, reader, root);
       if (ending !== null) {
         record.end = { outcome: ending.verdict };
+        // Only the host gives a reason here: a provider's final is not read on this path.
+        if (ending.reason === 'teardown') record.end.reason = 'teardown';
         continue;
       }
       const report = given[at].report;
@@ -541,6 +567,14 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
     ends[index] = { binding: planned.binding, name: planned.name, ...end };
   }
   return ends;
+}
+
+// A check that ended because its batch executor could not be confirmed gone (decision
+// 0051, step 12): a result of its own, which no automatic retry takes, since the processes
+// of that attempt may still be running against the same inputs. Only the host sets it: a
+// provider's `error` final carries no reason.
+function endedByTeardown(end) {
+  return end !== null && end.outcome === 'error' && end.reason === 'teardown';
 }
 
 // Step 13: recording.
@@ -652,6 +686,12 @@ async function bookSamples(asked, sessions, plan, options) {
 }
 
 function requireAppend(relative, written) {
+  if (written.refused === 'teardown') {
+    // The writer not confirmed gone (decision 0051): the run is refused, and what the writer
+    // confirmed appended stays, as after a refusal at step 14.
+    // Only a confirmed append is turned into teardown (ledger-file.js); a writer's refusal stands.
+    throw new Stop('teardown', `${relative}: its entries were appended; ${written.detail}`);
+  }
   if (written.refused === 'not-unlocked') {
     // Only what was seen is said: the append under the lock, then a lock not released.
     const held = written.held;
@@ -712,7 +752,8 @@ function ledgerProblem(root, ledgerRel, ownerRel) {
 // Steps 1 to 14, composed: the plan on the sessions kept at step 5, the checks with their
 // batches given to the site's executor (`execute`, executeBatch with the input's
 // `executor` unless a test gives another), the verdicts recorded, the kept sessions
-// ended, then the ledgers read again and the output made as the status command makes it,
+// ended (before the verdicts are recorded, so that none is recorded after a teardown that
+// could not be confirmed, decision 0051), then the ledgers read again and the output made as the status command makes it,
 // with `counts`. A refusal up to the recording ends every kept session before it is
 // given; a refusal at step 14 comes after the recording, which stays. The providers are
 // not asked again for the report. With `transcript`, every message sent to a provider and
@@ -759,7 +800,7 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
       for (let round = 0; round < (asked.check_retries ?? 0); round += 1) {
         const retry = eligible.filter((index) => {
           const end = ends[index];
-          return ['error', 'unavailable'].includes(end.outcome);
+          return ['error', 'unavailable'].includes(end.outcome) && !endedByTeardown(end);
         });
         if (retry.length === 0) break;
         const checkedAgain = await checkRound(retry.map((index) => plan.check[index]), true);
@@ -770,12 +811,26 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
           return true;
         });
       }
-      outcomes = await recordVerdicts(asked, sessions, snapshot, ends, { waitMs, io, release, assignments });
+      // Step 13 begins by ending every kept session and the output reader: a teardown that
+      // cannot be confirmed refuses the run before anything is recorded (decision 0051).
+      const held = [...sessions];
+      await closeSessions(sessions);
+      if (reader !== null) {
+        const ended = await reader.close();
+        if (!processes.confirmed(ended)) throw teardownStop('the output reader', ended);
+      }
+      outcomes = await recordVerdicts(asked, held, snapshot, ends, { waitMs, io, release, assignments });
+      // A check ended by a batch executor not confirmed gone leaves the run unfinished: what
+      // else it reached is recorded above, and the run then refuses, naming that check.
+      const torn = ends.filter(endedByTeardown);
+      if (torn.length > 0) {
+        const named = torn.map((end) => `${end.binding}/${end.name}`).join(', ');
+        throw new Stop('teardown', `${named}: its batch executor could not be confirmed gone; not retried, nothing recorded for it`);
+      }
     } catch (failure) {
       const refusal = await afterClosing(failure, sessions);
       throw refusal;
     }
-    await closeSessions(sessions);
     const counts = countsOf(plan, outcomes);
     const output = { ...reportOf(asked, rereadOf(asked, snapshot)), counts };
     if (transcript !== null) writeTranscript(asked.root, asked.transcript, transcript);

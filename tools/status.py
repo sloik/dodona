@@ -163,7 +163,7 @@ def scenario(ledger_entries: list[dict], writer: str, policy: dict) -> dict:
     close = rules.get("close-deferred", {})
     gates = policy.get("gates", {})
     return {"kind": "status", "name": "this-project",
-            "self": {"writer": writer, "platform": "linux/aarch64"},
+            "self": {"writer": writer, "platform": host.platform_name()},
             "policy": {"min_hard_gates": gates.get("min_hard", 1), "required": policy.get("required", {}).get("intents", []),
                        "trusted_writers": policy.get("trusted_writers", []), "floors": floors,
                        "attestors": policy.get("attestors", {}), "makes": policy.get("makes", []),

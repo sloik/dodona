@@ -1,0 +1,33 @@
+{
+  "kind": "tree",
+  "name": "a_policy_without_a_floor_has_a_floor_of_one",
+  "claim": "C34",
+  "covers": [],
+  "why": "A policy that gives no `min_hard_gates` has a floor of one: a confirmed tree with a soft root and no children has no hard gate and is unguarded, and a passing check does not deliver it (issue 205).",
+  "policy": {},
+  "root": {
+    "gate": "soft"
+  },
+  "children": {},
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "unguarded"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "node": "root",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "unguarded"
+      }
+    }
+  ]
+}

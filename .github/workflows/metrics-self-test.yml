@@ -10,8 +10,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: metrics-self-test-${{ github.ref }}
-  cancel-in-progress: true
+  # Each push is judged on its own and never cancelled; a pull request's run is replaced by its next one.
+  group: metrics-self-test-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   self-test:
     strategy:
@@ -25,7 +26,9 @@ jobs:
           - os: windows-2025
             python: python
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # The Windows job took 36 to 59 minutes on six runs and was cancelled at
+    # a 60-minute limit on two others, on changes that touched no code.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

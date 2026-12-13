@@ -9,7 +9,7 @@
 //! value, and half a pair becomes U+FFFD. Either way the depth is measured, and
 //! nothing deeper than `KEPT` is kept: a container below that reads as null.
 use crate::json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// How deep values are kept.
 pub const KEPT: usize = 64;
@@ -20,7 +20,12 @@ enum Frame {
         kept: bool,
     },
     Object {
-        fields: Vec<(String, Value)>,
+        /// The members kept, in order; a member a later repeat of its key replaced
+        /// is `None` until the object closes.
+        fields: Vec<Option<(String, Value)>>,
+        /// Where each kept key's member is in `fields`, so that a repeat is found
+        /// in one look and the time to read an object grows with its size.
+        at: HashMap<String, usize>,
         keys: HashSet<String>,
         key: String,
         kept: bool,
@@ -78,6 +83,7 @@ pub fn members(text: &str, strict: bool) -> Result<ParsedMembers, &'static str> 
                     let key = p.key(&mut keys)?;
                     stack.push(Frame::Object {
                         fields: Vec::new(),
+                        at: HashMap::new(),
                         keys,
                         key,
                         kept,
@@ -112,12 +118,19 @@ pub fn members(text: &str, strict: bool) -> Result<ParsedMembers, &'static str> 
                     }
                 }
                 Frame::Object {
-                    fields, key, kept, ..
+                    fields,
+                    at,
+                    key,
+                    kept,
+                    ..
                 } => {
                     if *kept {
+                        // A repeated key keeps its last value, in the last place.
                         let key = std::mem::take(key);
-                        fields.retain(|(k, _)| *k != key);
-                        fields.push((key, value));
+                        if let Some(earlier) = at.insert(key.clone(), fields.len()) {
+                            fields[earlier] = None;
+                        }
+                        fields.push(Some((key, value)));
                     }
                 }
             }
@@ -140,7 +153,7 @@ pub fn members(text: &str, strict: bool) -> Result<ParsedMembers, &'static str> 
                 Some(Frame::Array { items, kept: true }) => Value::Array(items),
                 Some(Frame::Object {
                     fields, kept: true, ..
-                }) => Value::Object(fields),
+                }) => Value::Object(fields.into_iter().flatten().collect()),
                 _ => Value::Null,
             };
         }
@@ -413,6 +426,32 @@ mod tests {
             "}".repeat(65)
         );
         assert_eq!(parse(&text, true).unwrap_err(), "duplicate-key");
+    }
+    #[test]
+    fn a_wide_object_is_read_in_time_that_grows_with_its_size() {
+        // Issue 210: each member was put in place by removing any earlier one of
+        // the same key from all earlier members, so 80,000 distinct keys took
+        // about 6.4 s in a release build and about 34 s in a test build. The
+        // bound is generous for a slow machine.
+        let text = format!(
+            "{{{}}}",
+            (0..80_000)
+                .map(|n| format!(r#""k{n}":{n}"#))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        for strict in [true, false] {
+            let start = std::time::Instant::now();
+            let (v, _) = parse(&text, strict).unwrap();
+            let took = start.elapsed();
+            assert_eq!(v.object().len(), 80_000);
+            assert!(took < std::time::Duration::from_secs(3), "took {took:?}");
+        }
+        // Read loosely, a repeated key keeps its last value in its last place.
+        let (v, _) = parse(r#"{"a":1,"b":2,"a":3}"#, false).unwrap();
+        let order: Vec<&str> = v.object().iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(order, ["b", "a"]);
+        assert_eq!(json::encode(&v), r#"{"a":3,"b":2}"#);
     }
     #[test]
     fn depth_under_each_member() {

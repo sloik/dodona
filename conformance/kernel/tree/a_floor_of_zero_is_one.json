@@ -1,0 +1,35 @@
+{
+  "kind": "tree",
+  "name": "a_floor_of_zero_is_one",
+  "claim": "C34",
+  "covers": [],
+  "why": "A `min_hard_gates` below 1 is treated as 1 in a tree as everywhere else: a tree with no hard gate is unguarded.",
+  "policy": {
+    "min_hard_gates": 0
+  },
+  "root": {
+    "gate": "soft"
+  },
+  "children": {},
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "unguarded"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "node": "root",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "unguarded"
+      }
+    }
+  ]
+}

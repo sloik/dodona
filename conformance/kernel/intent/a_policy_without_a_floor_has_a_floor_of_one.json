@@ -1,0 +1,36 @@
+{
+  "kind": "intent",
+  "name": "a_policy_without_a_floor_has_a_floor_of_one",
+  "claim": "C30",
+  "covers": [],
+  "why": "A policy that gives no `min_hard_gates` has a floor of one, as a floor below one does: an intent whose only criterion is soft has no hard gate, is unguarded once confirmed, and a passing check does not deliver it (issue 205).",
+  "policy": {
+    "exception_separation": "helper"
+  },
+  "criteria": {
+    "c1": {
+      "gate": "soft"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "unguarded"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "criterion": "c1",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "unguarded"
+      }
+    }
+  ]
+}

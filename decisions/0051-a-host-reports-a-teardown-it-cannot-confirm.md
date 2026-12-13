@@ -79,6 +79,18 @@ a check, project status or ledger write to an `error` with reason
 run can break with (such as `SESSION_BROKE` in the second kernel's
 project run) lists `teardown` deliberately, with that meaning.
 
+**Retryable by the one who asked, not inside the run.** "Retryable" above
+means that whoever asked may ask again. Within one project run, the
+automatic retries (`check_retries`) do not take a check whose batch
+executor could not be confirmed gone: the first attempt's processes may
+still be running against the same inputs, so a second attempt that
+passed would be a pass recorded after a failed teardown. Such a check is
+an `error` with the reason `teardown`, the run records its other checks,
+and it then refuses with `teardown`, naming the check. (Added on
+2026-12-13 in pull request 232, from this record's author's review of
+that change; the second kernel's code and tests are there. The first
+kernel does not confirm a teardown at all: issue 252.)
+
 **No fault input in any request.** The contract in `conformance/README.md`
 states the rules above for every kernel. Its witnesses differ by kernel,
 because the mechanism does: the second kernel makes its table reader

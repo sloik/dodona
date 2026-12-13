@@ -56,7 +56,8 @@ def literal(raw: str) -> str | None:
 def tests_in(text: str) -> tuple[list[str], list[dict]]:
     """The names of the top-level tests in a file, and what was refused, with a reason each."""
     names, rejected = [], []
-    for number, line in enumerate(text.splitlines(), 1):
+    # Lines as JavaScript ends them: str.splitlines also breaks at a form feed, a vertical tab and other controls.
+    for number, line in enumerate(re.split("\r\n|[\n\r\u2028\u2029]", text), 1):
         if not line.startswith("test("):
             continue
         m = CALL.match(line)

@@ -55,6 +55,13 @@ def canonical_sorted(items) -> list[str]:
     return sorted(set(items), key=sort_key)
 
 
+def canonical_set(values: list) -> list:
+    """A list of JSON values as a set: each distinct value (by its canonical text) once, sorted by that text as the
+    canonical encoding sorts keys. How a criterion's `not_applicable` is carried into what is judged (issue 249)."""
+    distinct = {canonical.encode(value): value for value in values}
+    return [distinct[text] for text in sorted(distinct, key=sort_key)]
+
+
 def relpath_ok(rel) -> bool:
     """Relative, and the same on every system: no drive (no `:`), no backslash, no NUL (no file's name holds one), no
     empty, `.` or `..` segment."""
@@ -444,6 +451,7 @@ def intent_shape(it) -> bool:
             isinstance(c, dict) and isinstance(c.get("id"), str) and c["id"] != "" and isinstance(c.get("statement"), str)
             and isinstance(c.get("gate"), str) and isinstance(c.get("links"), list)
             and varying_links(c["links"]) is not None and scoped_links_shaped(c)
+            and ("not_applicable" not in c or isinstance(c["not_applicable"], list))
             for c in it["criteria"])
 
 
@@ -505,6 +513,10 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
                 item["configuration"] = project_name if project_name is not None else ""
                 item["scopes"] = {name: canonical_sorted(patterns) for name, patterns in scopes.items()}
             item.update({key: criterion[key] for key in ("condition", "limit_days") if key in criterion})
+            if "not_applicable" in criterion:
+                # Carried into the baseline the owner confirms, so a confirmation covers it and a change to it voids
+                # the confirmation. No status rule honours it yet: its doubt stays (issue 249).
+                item["not_applicable"] = canonical_set(criterion["not_applicable"])
             varying = varying_links(links)
             if varying:
                 item["varying"] = varying
