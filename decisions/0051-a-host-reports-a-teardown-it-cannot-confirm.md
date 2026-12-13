@@ -98,8 +98,9 @@ because the mechanism does: the second kernel makes its table reader
 injectable inside `processes.js` and tests the reporting there, with
 planted defects for reporting `ok` after a failed teardown, reading the
 table before ending the tree, and letting teardown run past its bound;
-the first kernel's witness is its job object and the existing survivor
-cases. Nothing a host is sent can make it pretend its teardown failed.
+the first kernel's witnesses are the survivor cases and its unit tests,
+which make an ending unconfirmed through a seam compiled into its tests
+alone (issue 252). Nothing a host is sent can make it pretend its teardown failed.
 
 The work is sliced session first, then check, project status and ledger.
 
