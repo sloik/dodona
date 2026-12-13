@@ -8284,10 +8284,10 @@ class TraceConfirmationTests(unittest.TestCase):
             return responses.pop(0)
 
         argv = ["confirm.py", "--intent", "0001", "--trace", str(self.trace), *getattr(self, "check_only", []),
-                "--kernel", "kernel"]
+                *getattr(self, "extra_argv", []), "--kernel", "kernel"]
         selection = (self.authored, "protected policy", {"reference": {"commit": "4" * 40, "identity": self.policy_digest}})
         output = io.StringIO()
-        tty = not getattr(self, "check_only", [])
+        tty = getattr(self, "tty", not getattr(self, "check_only", []))
         with patch.object(self.confirm, "ROOT", self.root), patch.object(sys, "argv", argv), \
                 patch.object(sys.stdin, "isatty", return_value=tty), patch.object(output, "isatty", return_value=tty), \
                 patch.object(self.confirm.status, "policy_selection", return_value=selection), \
@@ -8316,6 +8316,55 @@ class TraceConfirmationTests(unittest.TestCase):
         self.assertIsNone(appended["if_previous"])
         self.assertEqual(appended["body"]["target"], self.baseline)
         self.assertIn(self.commit, output)
+
+    # Decision 0053: two confirming reviewers record the entry; the terminal is no longer what shows who confirmed.
+    REVIEWERS = ["local-PurposeReviewer", "local-ChecksReviewer"]
+    REPORTS = ["https://github.com/sloik/dodona/issues/178#issuecomment-1",
+               "https://github.com/sloik/dodona/issues/178#issuecomment-2"]
+
+    def run_reviewed(self, *, tty=False, extra=None):
+        self.tty = tty
+        self.extra_argv = extra if extra is not None else ["--reviewers", *self.REVIEWERS, "--reports", *self.REPORTS]
+        return self.run_trace(["0001"], [self.view, self.view, {"appended": self.baseline}])
+
+    def test_reviewer_confirmation_names_both_sessions_and_reports(self):
+        code, output, calls = self.run_reviewed()
+        self.assertEqual(code, 0, output)
+        body = calls[-1].args[2]["body"]
+        self.assertEqual(body["actor"]["session"], "reviewers:local-PurposeReviewer+local-ChecksReviewer")
+        self.assertEqual(body["actor"]["started_by"], body["worker"]["id"])
+        self.assertEqual(body["x-reviews"], [
+            {"role": "purpose", "session": self.REVIEWERS[0], "report": self.REPORTS[0]},
+            {"role": "checks", "session": self.REVIEWERS[1], "report": self.REPORTS[1]}])
+        for report in self.REPORTS:
+            self.assertIn(report, output, "the preview shows both reports")
+
+    def test_without_a_terminal_and_without_reviewers_nothing_is_recorded(self):
+        code, output, calls = self.run_reviewed(extra=[])
+        self.assertEqual(code, 2, output)
+        self.assertIn("refused", output)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.ledger.exists())
+
+    def test_reviewer_arguments_must_be_two_distinct_sessions_and_two_reports(self):
+        for extra in (["--reviewers", "local-A", "local-A", "--reports", *self.REPORTS],
+                      ["--reviewers", *self.REVIEWERS],
+                      ["--reviewers", "local-A", "has space", "--reports", *self.REPORTS],
+                      ["--reviewers", *self.REVIEWERS, "--reports", "not-a-link", self.REPORTS[1]]):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.run_reviewed(extra=extra)
+            self.assertFalse(self.ledger.exists())
+
+    def test_planted_defect_a_record_that_drops_the_reviewer_sessions_is_refused(self):
+        dropped = lambda intent_id, intent, baseline, identity=None: self.original_record(intent_id, intent, baseline, None)
+        self.original_record = self.confirm.record
+        with patch.object(self.confirm, "record", side_effect=dropped):
+            code, output, calls = self.run_reviewed()
+        self.assertEqual(code, 1, output)
+        self.assertIn("does not name the reviewers", output)
+        self.assertNotIn("ledger-append", [call.args[1] for call in calls])
+        self.assertFalse(self.ledger.exists())
 
     def assert_refused(self, reason, responses=()):
         code, output, calls = self.run_trace([], list(responses))
