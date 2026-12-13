@@ -109,7 +109,7 @@ python3 tools/run_run_cases.py --jobs 2 --kernel node kernel2/dodona-kernel2.js 
 python3 tools/kit_adequacy.py
 ```
 
-`defects.json` lists defects to plant in this kernel, one text replacement each. `tools/kit_adequacy.py` plants them one at a time in a copy and reports whether the kit rejects each.
+`defects.json` lists defects to plant in this kernel, one text replacement each. `tools/kit_adequacy.py` plants them one at a time in a copy and reports whether the kit rejects each. `tools/check_states.py --planted kernel:NAME` plants one of them and requires the every-state comparison with a dump model to reject it; `spec/kernel/dump-defects.json` and `spec/intent/dump-defects.json` say which. "a lone failure counts as a pass" was added for the evidence dump, which holds no state where the other defects on the `states` path could show.
 
 A defect with a `witness` names the exact judge and case that must reject the planted kernel on both runs. The repository checker also requires every planted defect to match source text. The validation witnesses cover run description shape, attachment shape and type, and refusal of invalid project status input. The output-list witness requires a completed mismatch when the list-shape guard is removed. Later directory checks enumerate output entries without assuming the value is a list.
 
