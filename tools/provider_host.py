@@ -133,7 +133,8 @@ def drain(stream, cap: int, state: dict) -> None:
 
 def probe(deadline_ms: int) -> dict:
     """The one request a session sends (conformance/README.md, "The session")."""
-    return {"type": "request", "id": "1", "deadline_ms": deadline_ms, "capability": "decision.index", "body": {"files": []}}
+    return {"type": "request", "id": "1", "deadline_ms": deadline_ms, "capability": "decision.index",
+            "body": {"binding": "decisions", "files": []}}
 
 
 def session(argv: list[str], deadline_ms: int, max_line: int, max_log: int) -> dict:

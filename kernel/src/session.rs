@@ -100,7 +100,13 @@ fn hold(peer: &mut Peer, limits: &Limits, until: Instant) -> Result<(), &'static
             ("id", json::string("1")),
             ("deadline_ms", Value::Number(limits.deadline_ms as i64)),
             ("capability", json::string("decision.index")),
-            ("body", json::object(vec![("files", Value::Array(vec![]))])),
+            (
+                "body",
+                json::object(vec![
+                    ("binding", json::string("decisions")),
+                    ("files", Value::Array(vec![])),
+                ]),
+            ),
         ]),
         until,
     )?;
