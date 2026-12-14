@@ -140,7 +140,7 @@ Accepted on 2026-12-14 by Argo, the accepting session, on the person's word. Łu
 
 > you Argo are the owner, it you accept then its accepted
 
-Under 0052 the person may accept a record. Here he gave that acceptance to Argo for this record, without the two reviews 0054 asks of an agent that accepts. Argo did not write 0055: the audit session did, and it neither started nor briefed Argo. Argo's own merge of `main` into the record's branch changed no word of the record. Argo read the record in full at `5354b210` and reviewed its proposal on #247 on 2026-12-12 with no blocker. No second reviewer reviewed this version.
+Under 0052 the person may accept a record. Here he gave that acceptance to Argo for this record, without the review by a second session apart from it that 0054 asks of an agent that accepts. Argo did not write 0055: the audit session did, and it neither started nor briefed Argo. Argo's own merge of `main` into the record's branch changed no word of the record. Argo read the record in full at `5354b210` and reviewed its proposal on #247 on 2026-12-12 with no blocker. No second session reviewed this version.
 
 **One reading settled at acceptance.** Rule 5 says that when a deferred gate's limit passes "the intent is `overdue`, and the project is `unknown`, not `passed`, as now". This is read as being about the intents the policy requires. An overdue gate on a required intent keeps the project from `passed` through the status rules, as now. An overdue gate on an intent the policy does not require raises no doubt, as any other state of an intent the policy does not require does. Before this record, such a gate made the project `unknown` only through the combined doubt that rule 5 replaces. The question was raised on #265.
 
