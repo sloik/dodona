@@ -275,6 +275,11 @@ def read_pids(pidfile: pathlib.Path) -> list[int]:
     return list(dict.fromkeys(pids))  # an id written twice is one process: it is asked about once
 
 
+def session_request(deadline_ms: int) -> dict:
+    """The one request the session text gives (conformance/README.md, "The session")."""
+    return {"type": "request", "id": "1", "deadline_ms": deadline_ms, "capability": "decision.index", "body": {"files": []}}
+
+
 def sent_problems(case: dict, got: list, limits: dict) -> list[str]:
     """What the host sent, as the provider recorded it, against what the session text requires."""
     problems = []
@@ -287,7 +292,7 @@ def sent_problems(case: dict, got: list, limits: dict) -> list[str]:
               and isinstance(echo, str) and any(ord(c) > 127 for c in echo) and any(ord(c) < 32 for c in echo)):
         problems.append("hello was not the message the session text gives")
     requests = [m for m in got if isinstance(m, dict) and m.get("type") == "request"]
-    want = {"type": "request", "id": "1", "deadline_ms": limits["deadline_ms"], "capability": "decision.index", "body": {"files": []}}
+    want = session_request(limits["deadline_ms"])
     if any(not same(m, want) for m in requests) or len(requests) > 1:
         problems.append("the request was not the one the session text gives")
     if case["outcome"] == "ok":
