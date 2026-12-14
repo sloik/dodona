@@ -8070,7 +8070,8 @@ class ProviderJudgeTests(unittest.TestCase):
         echo = "h" + chr(0xE9) + "llo " + chr(0x2603) + " " + chr(1) + chr(0x1F) + " end"
         hello = {"type": "hello", "protocol": ["0.2"], "echo": echo,
                  "limits": {"max_line_bytes": limits["max_line_bytes"], "deadline_ms": limits["deadline_ms"]}}
-        request = run_provider_cases.session_request(limits["deadline_ms"])
+        request = {"type": "request", "id": "1", "deadline_ms": limits["deadline_ms"], "capability": "decision.index",
+                   "body": {"binding": "decisions", "files": []}}
         return "".join(json.dumps(m) + "\n" for m in (hello, request, {"type": "shutdown"}))
 
     def host(self, override, clock):
