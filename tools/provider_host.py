@@ -131,6 +131,12 @@ def drain(stream, cap: int, state: dict) -> None:
             state["truncated"] = True
 
 
+def probe(deadline_ms: int) -> dict:
+    """The one request a session sends (conformance/README.md, "The session")."""
+    return {"type": "request", "id": "1", "deadline_ms": deadline_ms, "capability": "decision.index",
+            "body": {"binding": "decisions", "files": []}}
+
+
 def session(argv: list[str], deadline_ms: int, max_line: int, max_log: int) -> dict:
     log = {"bytes": 0, "kept": b"", "truncated": False}
     try:
@@ -188,7 +194,7 @@ def session(argv: list[str], deadline_ms: int, max_line: int, max_log: int) -> d
             return manifest
         if manifest.get("type") != "manifest" or manifest.get("echo") != ECHO or not isinstance(manifest.get("manifest"), dict):
             return fail("bad-manifest")
-        if not send({"type": "request", "id": "1", "deadline_ms": deadline_ms, "capability": "decision.index", "body": {"files": []}}):
+        if not send(probe(deadline_ms)):
             return fail("closed")
         answer = receive()
         if answer.get("outcome") == "error":
