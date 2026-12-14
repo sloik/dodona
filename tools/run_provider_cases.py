@@ -277,7 +277,8 @@ def read_pids(pidfile: pathlib.Path) -> list[int]:
 
 def session_request(deadline_ms: int) -> dict:
     """The one request the session text gives (conformance/README.md, "The session")."""
-    return {"type": "request", "id": "1", "deadline_ms": deadline_ms, "capability": "decision.index", "body": {"files": []}}
+    return {"type": "request", "id": "1", "deadline_ms": deadline_ms, "capability": "decision.index",
+            "body": {"binding": "decisions", "files": []}}
 
 
 def sent_problems(case: dict, got: list, limits: dict) -> list[str]:
