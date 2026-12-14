@@ -20,6 +20,9 @@ concurrency:
   # the result for the merge before it. A dispatch waits for the dispatch in progress.
   group: oracle-${{ github.event_name == 'push' && github.sha || inputs.observe_historical_queue_job && 'observation-main' || 'static-main' }}
   cancel-in-progress: false
+env:
+  # One Node for every workflow; tools/check_repo.py fails if a workflow sets it differently.
+  DODONA_NODE_FIXTURE_VERSION: '24.23.0'
 jobs:
   static:
     if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main' && vars.MODEL_RUNNER == 'ready' && !inputs.observe_historical_queue_job
@@ -33,7 +36,7 @@ jobs:
       - name: Set up Node for the checks that run the second kernel
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.23.0'
+          node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
           package-manager-cache: false
       - name: Run every static and gap check
         run: python3 tools/check_repo.py
