@@ -63,7 +63,22 @@ RANKS = ["documented", "sampled", "bounded", "exhaustive"]
 LEVEL_OF_RANK = {"documented": "asserted", "sampled": "sampled", "bounded": "bounded", "exhaustive": "proven"}
 # The platform the site's executor runs checks on, as the site's own file states it (AGENTS.md rule 9): what this
 # host asks for and what it writes into evidence. The executor's report must name the same platform.
-PLATFORM = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8"))["platform"]
+_PLATFORM = None
+
+
+def platform() -> dict:
+    """The site executor's platform, read on first use: importing this host must not need the site binding
+    (issue 256), so a checkout without `.github/site/executor.json` can still import it."""
+    global _PLATFORM
+    if _PLATFORM is None:
+        _PLATFORM = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8"))["platform"]
+    return _PLATFORM
+
+
+def __getattr__(name):
+    if name == "PLATFORM":
+        return platform()
+    raise AttributeError(name)
 # Characters that can start or join a path, or make a program read one: a separator, the parent
 # directory, a home directory, an argument file, a variable.
 PATHLIKE = re.compile(r"[/\\~@$%]|\.\.|[^\x20-\x7e]")  # look-alikes of / and .. are outside printable ASCII
@@ -714,7 +729,7 @@ def drive_check(session: Session, obligation: dict, inputs: list[dict], tools: l
                 root: pathlib.Path = ROOT, *, reader: DirectoryReader | None = None) -> dict:
     """Take one obligation through start, runs and final. `report_for(run_number, description)` returns
     the executor's report for a run, or None if there is none yet, in which case the description is returned."""
-    steps = check_steps(session, obligation, inputs, tools, PLATFORM, root, reader=reader)
+    steps = check_steps(session, obligation, inputs, tools, platform(), root, reader=reader)
     try:
         number, description, key = next(steps)
         while True:
@@ -921,7 +936,7 @@ def preimage(obligation: dict, inputs: list[dict], tools: list[dict], manifest: 
 
 def platform_name() -> str:
     """The platform as evidence names it: the operating system and the architecture."""
-    return f"{PLATFORM['os']}/{PLATFORM['arch']}"
+    return f"{platform()['os']}/{platform()['arch']}"
 
 
 def runner_code() -> str:
@@ -1160,7 +1175,7 @@ def conclude(args) -> int:
                 status = args.runs / "outputs" / f"{name}.exit"
                 if not captured.exists() or not status.exists() or status.read_text().strip() == "did-not-start":
                     return {"end": "no-output"}
-                return {"handle": name, "end": "exited", "exit_status": int(status.read_text().strip()), "platform": PLATFORM,
+                return {"handle": name, "end": "exited", "exit_status": int(status.read_text().strip()), "platform": platform(),
                         "tools_ran": ran, "isolation": "best-effort", "outputs": [],
                         "captured_output": {"path": captured.resolve().relative_to(ROOT).as_posix(),
                                             "identity": "sha256:" + hashlib.sha256(captured.read_bytes()).hexdigest()}}
@@ -1201,7 +1216,7 @@ def check(args) -> int:
     standard input and prints {"outcome": "verdict", "verdict": V} or {"outcome": "refused", "reason": R}
     (conformance/README.md, "Host checks"). The reference for tools/run_check_cases.py.
     """
-    global PLATFORM
+    global _PLATFORM
     try:
         asked = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     except ValueError:
@@ -1252,7 +1267,7 @@ def check(args) -> int:
         print(json.dumps({"outcome": "refused", "reason": "bad-input"}))  # before the provider is started
         return 0
     root = pathlib.Path(asked["root"]).resolve()
-    PLATFORM = asked["platform"]
+    _PLATFORM = asked["platform"]
     check_key = canonical.identity({"obligation": asked["obligation"], "inputs": asked["inputs"]})
     named = set(asked["obligation"].get("specified_by", []) + asked["obligation"].get("targets", []))
     if not named <= {f["path"] for f in asked["inputs"]}:

@@ -52,7 +52,7 @@ A complete run-result request must fit the byte limit announced in `hello`, excl
 
 Every run in the loop is recorded in the evidence. The evidence key is fixed by what the host was given before the first run. Every run in a check may name only tools and inputs already in the key; anything else ends the check in `error`. A provider cannot declare further inputs yet. [Decision 0006](../decisions/0006-evidence-key-and-trusted-base.md) allows it before the first run is submitted; no host builds a declared input into a key, so until one does a host refuses an answer that carries `declared` as `neither-or-both`.
 
-A **run description** (see [messages.schema.json](messages.schema.json)) names: the program as an exact file inside a pinned tool tree, the argument list, the input files, the declared outputs, limits, the target platform, and the tool digests expected. The executor's final report names the platform and tool digests it actually ran; any difference is an `error`.
+A **run description** (see [messages.schema.json](messages.schema.json)) names: the program as an exact file inside a pinned tool tree, the argument list, the input files, the declared outputs, limits, the target platform, and the tool digests expected. The executor's final report names the platform and tool digests it actually ran; any difference is an `error`. The reference host reads the site executor's platform only when a run needs it, so importing the host does not need the site binding.
 
 ## Schemas
 
