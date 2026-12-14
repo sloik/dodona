@@ -1,0 +1,74 @@
+---
+id: "0056"
+title: A Node test names its planted defects in a sidecar the provider reads
+status: proposed
+date: 2026-12-14
+governs:
+  - providers/node-test/provider.py
+  - providers/tlc/provider.py
+  - docs/writing-a-provider.md
+supersedes: []
+---
+
+# 0056. A Node test names its planted defects in a sidecar the provider reads
+
+## Context
+
+Decision 0055, rule 4, counts a check toward a hard criterion only when it is passed and shown able to fail: it has planted defects (`defect_of`) and every one of them was caught. The model provider (`providers/tlc/provider.py`) already names planted defects: a `mutant_` or `unreach_` configuration becomes an obligation that expects `violated`, with `defect_of` naming a design. The Node test provider (`providers/node-test/provider.py`, decision 0035) names none. In the combined trace of `2074b8a6`, none of the 200 obligations has a `defect_of`, so once rule 4 is in force every hard criterion backed by Node tests is held back as having no planted defect.
+
+0055 says how a Node test's planted defect becomes visible to a kernel is decided before its non-vacuity slice, not inside it. This record decides it. It was proposed on [#247](https://github.com/sloik/dodona/issues/247) and Muse agreed there, with three conditions this record takes in (1, 2 and 3 below).
+
+Two facts about the provider shape the answer. Each evidence file declares exactly one top-level test, and a run may read only the inputs the request names. Also, the result key does not include `kind` or `defect_of` (`conformance/README.md`, trust boundaries), so whatever makes a planted defect different from another one has to be in its `config` or its inputs.
+
+## Decision
+
+**A test file `X.test.js` may have a sidecar, `X.test.defects.json`, beside it.** It is a JSON array. Each entry has exactly these fields:
+
+- `name`: a short name for the defect, unique in the sidecar, a non-empty string without `#` or `\`;
+- `test`: the literal name of the file's top-level test, which the defect must break;
+- `file`: a path, relative to the root, of a file among the binding's files;
+- `find`: a non-empty string that occurs exactly once in `file`;
+- `replace`: the string that takes its place.
+
+**Enumerating.** For each well-formed entry, the provider lists one obligation beside the test's own:
+
+- its name is `X.test.js::TEST::defect:NAME`;
+- `expect` is `violated`, and `defect_of` names the test's own obligation, `X.test.js::TEST`;
+- `config` holds the whole entry, with the test file, so a changed defect is a changed obligation and a new key;
+- **its inputs are the test's inputs with the sidecar among them (condition 1).** A sidecar is never a test file, and is otherwise read by no check. Editing or deleting it changes what is enumerated, and that shows as a changed input, not as a silent change.
+
+An entry that is not well-formed is `rejected` with its reason (`defect-malformed`, `defect-test-unknown`, `defect-file-outside`), never dropped silently. An entry whose `find` does not occur exactly once is still listed; its check is `error` with `stale-defect` (below). A test with no sidecar, or with no entry for it, has no planted defect. That is not an exemption by name: 0055 reports it as having none.
+
+**Checking a planted defect.** The run copies the binding's files into a fresh folder, **keeping every relative path among them (condition 3)**, applies the one replacement to the copy of `file`, and runs `node --test --test-reporter=tap -- X.test.js` in that folder. The source files are never changed. The copy and the replacement are done by a short runner the provider passes to `node --eval`. Its text is part of the provider, fixed by its version, and is carried in the run's `args`, so it is in the run's identity. The run needs no file outside the request's inputs.
+
+**When a planted defect counts as caught (condition 2).** The check is `passed`, meaning the defect was caught, only when all of these hold:
+
+- the runner completes and the test runner's exit status is 1;
+- the TAP output has exactly one top-level result, and it is `not ok` naming the test;
+- its failure is the test's own, not a load error: its `failureType` is `testCodeFailure`, and the error is not a `SyntaxError` or a module that could not be found or loaded.
+
+The check is `failed`, meaning the defect survived, when the one top-level result is `ok` naming the test and the exit status is 0. Every other outcome is `error`, never `passed`:
+
+- `stale-defect`: `find` does not occur exactly once in the copy;
+- `not-this-test`: no result names the test, another test's result is reported, or the result carries a directive such as `# SKIP`;
+- `defect-broke-loading`: the replacement made the test fail to load or parse;
+- `result-and-exit-disagree`: the result and the exit status do not match.
+
+What other tests do in the copy does not decide it: each file holds one top-level test.
+
+**The model provider's order is part of its contract.** When several designs check the property a `mutant_` configuration breaks, its `defect_of` names the first of them in the order of the model's `expected.json`, as the code does now. Reordering `expected.json` therefore changes which design carries the defect, visibly, in the enumeration.
+
+## Consequences
+
+- No kernel changes for this record. A kernel already reads `defect_of` and `expect`; 0055's non-vacuity slice is what makes them count.
+- The provider guide gains a section on writing planted defects for Node tests.
+- Planted defects are written one by one, roughly one for each test a hard criterion requires. Until a test has one, the criteria it backs stay held back. That is 0055 working as meant.
+- A planted defect is a run of its own, so it adds to CI time in proportion to the number of defects.
+
+## What would show this wrong
+
+- A planted defect counted as caught when the named test was missing, skipped, failed to load, or was never run.
+- A changed or deleted sidecar that leaves the enumeration's inputs unchanged.
+- A defect whose replacement no longer applies, counted as anything but `error`.
+- A run that reads a file outside the request's inputs, or writes to the source files.
+- A test with no sidecar entry counted as shown able to fail.
