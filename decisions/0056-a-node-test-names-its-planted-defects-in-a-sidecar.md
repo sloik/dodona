@@ -18,13 +18,13 @@ Decision 0055, rule 4, counts a check toward a hard criterion only when it is pa
 
 0055 says how a Node test's planted defect becomes visible to a kernel is decided before its non-vacuity slice, not inside it. This record decides it. It was proposed on [#247](https://github.com/sloik/dodona/issues/247) and Muse agreed there, with three conditions this record takes in (1, 2 and 3 below).
 
-Two facts about the provider shape the answer. Each evidence file declares exactly one top-level test, and a run may read only the inputs the request names. Also, the result key does not include `kind` or `defect_of` (`conformance/README.md`, trust boundaries), so whatever makes a planted defect different from another one has to be in its `config` or its inputs.
+Two facts about the provider shape the answer. An evidence file declares at most one top-level test (a file with more is rejected, and a file with none gives no obligation), and a run may read only the inputs the request names. Also, the result key does not include `kind` or `defect_of` (`conformance/README.md`, trust boundaries), so whatever makes a planted defect different from another one has to be in its `config` or its inputs.
 
 ## Decision
 
-**A test file `X.test.js` may have a sidecar, `X.test.defects.json`, beside it.** It is a JSON array. Each entry has exactly these fields:
+**A test file `X.test.js` may have a sidecar, `X.test.defects.json`, beside it.** A plain `test.js` has no sidecar form. The sidecar counts only if it is among the binding's files: the provider sees no other file, so a sidecar the binding does not match is never read, and its test stays with no planted defect. The guide says so where it shows the binding. The sidecar is a JSON array. Each entry has exactly these fields:
 
-- `name`: a short name for the defect, unique in the sidecar, a non-empty string without `#` or `\`;
+- `name`: a short name for the defect, unique in the sidecar, a non-empty string without `#`, `\` or `:`;
 - `test`: the literal name of the file's top-level test, which the defect must break;
 - `file`: a path, relative to the root, of a file among the binding's files;
 - `find`: a non-empty string that occurs exactly once in `file`;
@@ -37,7 +37,7 @@ Two facts about the provider shape the answer. Each evidence file declares exact
 - `config` holds the whole entry, with the test file, so a changed defect is a changed obligation and a new key;
 - **its inputs are the test's inputs with the sidecar among them (condition 1).** A sidecar is never a test file, and is otherwise read by no check. Editing or deleting it changes what is enumerated, and that shows as a changed input, not as a silent change.
 
-An entry that is not well-formed is `rejected` with its reason (`defect-malformed`, `defect-test-unknown`, `defect-file-outside`), never dropped silently. An entry whose `find` does not occur exactly once is still listed; its check is `error` with `stale-defect` (below). A test with no sidecar, or with no entry for it, has no planted defect. That is not an exemption by name: 0055 reports it as having none.
+A sidecar that is not one JSON array, or that repeats a defect `name`, is `rejected` as a whole, under its own path, with `defects-malformed`; none of its entries is listed. An entry that is not well-formed is `rejected` with its reason (`defect-malformed`, `defect-test-unknown`, `defect-file-outside`), never dropped silently. An entry whose `find` does not occur exactly once is still listed; its check is `error` with `stale-defect` (below). A test with no sidecar, or with no entry for it, has no planted defect. That is not an exemption by name: 0055 reports it as having none.
 
 **Checking a planted defect.** The run copies the binding's files into a fresh folder, **keeping every relative path among them (condition 3)**, applies the one replacement to the copy of `file`, and runs `node --test --test-reporter=tap -- X.test.js` in that folder. The source files are never changed. The copy and the replacement are done by a short runner the provider passes to `node --eval`. Its text is part of the provider, fixed by its version, and is carried in the run's `args`, so it is in the run's identity. The run needs no file outside the request's inputs.
 
@@ -45,7 +45,9 @@ An entry that is not well-formed is `rejected` with its reason (`defect-malforme
 
 - the runner completes and the test runner's exit status is 1;
 - the TAP output has exactly one top-level result, and it is `not ok` naming the test;
-- its failure is the test's own, not a load error: its `failureType` is `testCodeFailure`, and the error is not a `SyntaxError` or a module that could not be found or loaded.
+- its failure is the test's own, not a load error: its `failureType` is `testCodeFailure`, the error's `name` is not `SyntaxError`, and its `code` is not one of a module that could not be found or loaded (`MODULE_NOT_FOUND`, `ERR_MODULE_NOT_FOUND`).
+
+The rule that the one result names the test is the one that does most of the work. When a file fails to load or parse, Node reports one `not ok` result naming the file, not the test, also with `failureType` `testCodeFailure` (Muse's test on #277, Node 24). So `failureType` alone does not tell a load failure from the test's own, and an implementation must not rely on it. The `name` and `code` tests catch the remaining case, a module that fails to load from inside the test.
 
 The check is `failed`, meaning the defect survived, when the one top-level result is `ok` naming the test and the exit status is 0. Every other outcome is `error`, never `passed`:
 
