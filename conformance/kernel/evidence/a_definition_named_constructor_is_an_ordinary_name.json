@@ -1,0 +1,77 @@
+{
+  "kind": "evidence",
+  "name": "a_definition_named_constructor_is_an_ordinary_name",
+  "claim": "C5",
+  "covers": [],
+  "why": "A definition literally named `constructor` is an ordinary name: a result recorded for it stops counting when its content is edited, as for any other name. A name that is also a member of every object must not be dropped from the recorded inputs (issue 204).",
+  "obligations": {
+    "o1": {
+      "depends_on": [
+        "constructor"
+      ]
+    }
+  },
+  "start": {
+    "definitions": {
+      "constructor": "a"
+    },
+    "tool": "t1",
+    "backend": "up"
+  },
+  "steps": [
+    {
+      "do": {
+        "submit": {
+          "obligation": "o1",
+          "as": "j1"
+        }
+      },
+      "expect": {
+        "o1": {
+          "status": "unknown",
+          "reason": "pending"
+        }
+      }
+    },
+    {
+      "do": {
+        "complete": {
+          "run": "j1",
+          "verdict": "passed"
+        }
+      },
+      "expect": {
+        "o1": {
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "definition": "constructor",
+          "to": "CHANGED"
+        }
+      },
+      "expect": {
+        "o1": {
+          "status": "unknown",
+          "reason": "never-run"
+        }
+      }
+    },
+    {
+      "do": {
+        "edit": {
+          "definition": "constructor",
+          "to": "a"
+        }
+      },
+      "expect": {
+        "o1": {
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

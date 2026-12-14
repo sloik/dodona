@@ -1,0 +1,81 @@
+{
+  "kind": "platforms",
+  "name": "a_key_named_proto_is_an_ordinary_key",
+  "claim": "C15",
+  "covers": [],
+  "why": "A key literally named `__proto__` has a status and a reproducibility like any other key, and when two platforms agree on it a stand-in for the third is listed and shown under that name (issue 204).",
+  "stand_in_allowed": true,
+  "provider_claims": true,
+  "keys": [
+    "k1",
+    "__proto__"
+  ],
+  "platforms": [
+    "p1",
+    "p2",
+    "p3"
+  ],
+  "steps": [
+    {
+      "do": {
+        "record": {
+          "key": "__proto__",
+          "platform": "p1",
+          "verdict": "passed"
+        }
+      },
+      "expect": {
+        "status": {
+          "k1": {
+            "p1": "unknown",
+            "p2": "unknown",
+            "p3": "unknown"
+          },
+          "__proto__": {
+            "p1": "passed",
+            "p2": "unknown",
+            "p3": "unknown"
+          }
+        },
+        "stood_in": [],
+        "reproducibility": {
+          "k1": "unknown",
+          "__proto__": "unknown"
+        }
+      }
+    },
+    {
+      "do": {
+        "record": {
+          "key": "__proto__",
+          "platform": "p2",
+          "verdict": "passed"
+        }
+      },
+      "expect": {
+        "status": {
+          "k1": {
+            "p1": "unknown",
+            "p2": "unknown",
+            "p3": "unknown"
+          },
+          "__proto__": {
+            "p1": "passed",
+            "p2": "passed",
+            "p3": "passed"
+          }
+        },
+        "stood_in": [
+          [
+            "__proto__",
+            "p3"
+          ]
+        ],
+        "reproducibility": {
+          "k1": "unknown",
+          "__proto__": "agrees"
+        }
+      }
+    }
+  ]
+}

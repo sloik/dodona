@@ -3,6 +3,7 @@
 
 // The floor applies at the root. Every child needs a hard gate in its subtree.
 const vocabulary = require('./vocabulary');
+const { hardGateFloor } = require('./intent');
 
 // The gate a string in an `edit` or an `add` counts as: `soft` only if it is exactly
 // `soft`; any other text (`Hard`, `deferred`, ...) counts as `hard`, so a mistake in
@@ -67,7 +68,7 @@ function validate(scenario) {
 
 function treeStatus(policy, confirmed, root, children) {
   if (!confirmed) return 'draft';
-  const floor = Math.max(1, policy.min_hard_gates);
+  const floor = hardGateFloor(policy);
   const hard = [root, ...children.values()].filter((node) => node.gate === 'hard');
   const counts = new Map([['root', Number(root.gate === 'hard')]]);
   for (const [name, child] of children) counts.set(name, Number(child.gate === 'hard'));

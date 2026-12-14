@@ -8,7 +8,7 @@ exited on the run's platform with the run's tools. SCRIPT.json's `mode` breaks t
 `exit-1`, `missing-report`, `extra-report`, `repeated-report`, `unavailable`, `crlf`, `wrong-platform`, `exit-status-1`
 (every run exited with status 1), `exit-by-input` (a run reading m/c.txt exited with 1), `timed-out-end`,
 `slow` (answers after six seconds), `wrong-arch` (the run's OS on another architecture), `fraction` (a report holding
-1.5), `ended-one` (`ended` is 1, not true), `repeated-key` (`ended` given twice), `no-line-feed`, `tools-ran-empty`, `tools-ran-null-name`, `tools-ran-other-digest`, `non-object-report`, `bom`, `trailing` (a second line after the answer). An `outputs_by_input` mapping supplies the report's output list by the first matching input path. It runs nothing.
+1.5), `ended-one` (`ended` is 1, not true), `repeated-key` (`ended` given twice), `no-line-feed`, `tools-ran-empty`, `tools-ran-null-name`, `tools-ran-other-digest`, `non-object-report`, `bom`, `trailing` (a second line after the answer), `at-size-cap` and `over-size-cap` (an answer whose first line, its line feed included, is exactly 16 MiB, 16,777,216 bytes, or one byte more, padded with a field `pad` made here, never committed). An `outputs_by_input` mapping supplies the report's output list by the first matching input path. It runs nothing.
 """
 from __future__ import annotations
 
@@ -107,6 +107,11 @@ def main() -> int:
     if mode == "slow":
         time.sleep(6)  # longer than a host that ignores wall_ms might wait
     line = json.dumps(answer).encode("utf-8")
+    if mode in ("at-size-cap", "over-size-cap"):
+        # The line feed counts: the line is 16,777,216 bytes in all, or one more (issue 211).
+        answer["pad"] = ""
+        answer["pad"] = "p" * ((16 << 20) + (mode == "over-size-cap") - 1 - len(json.dumps(answer).encode("utf-8")))
+        line = json.dumps(answer).encode("utf-8")
     if mode == "repeated-key":
         line = b'{"ended": false, ' + line[1:]  # "ended" twice: a strict reader refuses the answer
     if mode == "bom":

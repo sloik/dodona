@@ -4,14 +4,18 @@
 // A ledger entry (a record, a running check or an outcome) is filed under the
 // inputs it was given: the content of the definitions its obligation depends on,
 // and the tool. It counts for an obligation only when those match the current ones.
+//
+// Definitions and obligations are named by the input, so every map keyed by them is
+// written with `put` and read with `own`: `__proto__` or `constructor` is a name like any other.
 
 const vocabulary = require('./vocabulary');
+const { put, own } = require('./plain');
 
 const { isString } = vocabulary;
 
 function inputsOf(definitions, dependsOn) {
   const inputs = {};
-  for (const definition of dependsOn) inputs[definition] = definitions[definition];
+  for (const definition of dependsOn) put(inputs, definition, own(definitions, definition));
   return inputs;
 }
 
@@ -65,7 +69,7 @@ function runScenario(scenario) {
 
   for (const { do: step } of scenario.steps) {
     if (step.edit && isString(step.edit.definition) && isString(step.edit.to) && Object.hasOwn(state.definitions, step.edit.definition)) {
-      state.definitions[step.edit.definition] = step.edit.to;
+      put(state.definitions, step.edit.definition, step.edit.to);
     } else if (step.repin && isString(step.repin.to)) {
       state.tool = step.repin.to;
     } else if (step.backend && vocabulary.BACKENDS.includes(step.backend.to)) {
@@ -97,7 +101,7 @@ function runScenario(scenario) {
     const result = {};
     for (const obligation of Object.keys(scenario.obligations)) {
       const judged = judgeObligation(obligation, dependsOn(obligation), state, ledger);
-      result[obligation] = judged.status === 'unknown' ? { status: 'unknown', reason: judged.reason } : { status: judged.status };
+      put(result, obligation, judged.status === 'unknown' ? { status: 'unknown', reason: judged.reason } : { status: judged.status });
     }
     results.push(result);
   }
@@ -112,7 +116,7 @@ function judgeStates(request) {
     const result = {};
     for (const [obligation, details] of Object.entries(request.obligations)) {
       const judged = judgeObligation(obligation, Array.isArray(details) ? details : details.depends_on, current, ledger);
-      result[obligation] = { status: judged.status, pending: judged.pending };
+      put(result, obligation, { status: judged.status, pending: judged.pending });
     }
     return result;
   });

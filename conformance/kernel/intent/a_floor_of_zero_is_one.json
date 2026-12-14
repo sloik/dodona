@@ -1,0 +1,37 @@
+{
+  "kind": "intent",
+  "name": "a_floor_of_zero_is_one",
+  "claim": "C30",
+  "covers": [],
+  "why": "A `min_hard_gates` below 1 is treated as 1: an intent with no hard gate is unguarded whatever the policy asks.",
+  "policy": {
+    "exception_separation": "helper",
+    "min_hard_gates": 0
+  },
+  "criteria": {
+    "c1": {
+      "gate": "soft"
+    }
+  },
+  "steps": [
+    {
+      "do": {
+        "confirm": {}
+      },
+      "expect": {
+        "status": "unguarded"
+      }
+    },
+    {
+      "do": {
+        "check": {
+          "criterion": "c1",
+          "status": "passed"
+        }
+      },
+      "expect": {
+        "status": "unguarded"
+      }
+    }
+  ]
+}

@@ -32,6 +32,7 @@ from unittest.mock import patch
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import check_models  # noqa: E402
+import check_states  # noqa: E402
 import kit_adequacy  # noqa: E402
 import pathcheck  # noqa: E402
 import run_attest_check  # noqa: E402
@@ -59,6 +60,22 @@ def repo_files(pattern: str = "**/*"):
             if p.is_file() and not SKIPPED_PARTS & set(p.relative_to(ROOT).parts)]
 
 
+def tracked_files() -> list[str] | None:
+    """The files git tracks, or None where there is no git or no repository. A git that fails is a problem,
+    never an empty listing: a tree that could not be listed was not seen to be clean."""
+    import shutil
+    import subprocess
+    if not shutil.which("git") or not (ROOT / ".git").exists():
+        return None
+    listing = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True)
+    if listing.returncode != 0:
+        said = listing.stderr.decode("utf-8", "replace").strip().splitlines()
+        problems.append(f"git ls-files exited with {listing.returncode} ({said[-1] if said else 'nothing said'}), "
+                        "so the tracked files were not checked")
+        return None
+    return [name for name in listing.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
+
+
 
 def check_json_and_toml() -> None:
     for path in repo_files("**/*.json"):
@@ -73,13 +90,29 @@ def check_json_and_toml() -> None:
             problems.append(f"{path.name}: not valid TOML: {err}")
 
 
+def exists_as_written(path: pathlib.Path) -> bool:
+    """Whether the path exists with every name in it spelt as written, letter case included, as on Linux and
+    in git; macOS and Windows would otherwise find `B.md` for a link to `b.md`."""
+    if not path.exists():
+        return False
+    here = ROOT
+    for part in pathlib.Path(os.path.relpath(os.path.normpath(path), ROOT)).parts:
+        if part == "..":
+            return True  # outside the repository: no listing of ours to compare with
+        if part not in os.listdir(here):
+            return False
+        here = here / part
+    return True
+
+
 def check_links() -> None:
-    link = re.compile(r"\]\(([^)#\s]+)(#[^)]*)?\)")
+    link = re.compile(r"\]\(([^)#\s]+)(#[^)]*)?\)|^ {0,3}\[[^\]]+\]:[ \t]+<?([^>\s#]+)", re.M)
     for path in repo_files("**/*.md"):
-        for target, _ in link.findall(path.read_text(encoding="utf-8")):
+        for inline, _, defined in link.findall(path.read_text(encoding="utf-8")):
+            target = inline or defined
             if re.match(r"[a-z]+://", target):
                 continue
-            if not (path.parent / target).exists():
+            if not exists_as_written(path.parent / target):
                 problems.append(f"{path.relative_to(ROOT).as_posix()}: broken link to {target}")
 
 
@@ -902,7 +935,7 @@ def platform_vector_problems(jobs: dict) -> list[str]:
         ".github/site/vector_status.py": (
             'V="$RUNNER_TEMP/venv-vectors"',
             'python3 -m venv "$V"',
-            '"$V/bin/python" -m pip install --quiet jsonschema==4.26.0',
+            '"$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt',
             '"$V/bin/python" .github/site/vector_status.py --artifacts "$RUNNER_TEMP/vector-inputs" '
             '--kernel kernel/target/release/dodona-kernel --output out/vector-status',
         ),
@@ -937,7 +970,7 @@ def provider_guide_workflow_problems(jobs: dict) -> list[str]:
         "count the two guide criteria": (
             'V="$RUNNER_TEMP/venv-provider-guide"',
             'python3 -m venv "$V"',
-            '"$V/bin/python" -m pip install --quiet jsonschema==4.26.0',
+            '"$V/bin/python" -m pip install --quiet --require-hashes -r .github/schema-validator.txt',
             '"$V/bin/python" .github/site/guide_status.py --kernel kernel/target/release/dodona-kernel '
             '--output out/provider-guide-status',
         ),
@@ -1106,6 +1139,25 @@ def gap_claims_name_real_properties() -> None:
                     problems.append(f"spec/CLAIMS.md {cells[0]}: property {prop} is not defined in {m.group(2)}.tla")
 
 
+CFG_KEYWORDS = {"CONSTANT", "CONSTANTS", "INIT", "NEXT", "SPECIFICATION", "INVARIANT", "INVARIANTS", "PROPERTY",
+                "PROPERTIES", "SYMMETRY", "VIEW", "CONSTRAINT", "CONSTRAINTS", "ACTION_CONSTRAINT", "ACTION_CONSTRAINTS",
+                "CHECK_DEADLOCK", "POSTCONDITION", "ALIAS"}
+
+
+def checked_properties(cfg: str) -> list[str]:
+    """The invariants and properties a model checker configuration checks, read as the checker reads it: by words,
+    not lines, so a name on the line after its keyword, or after an indented keyword, is still one it checks."""
+    text = re.sub(r"\(\*.*?\*\)", " ", cfg, flags=re.S)
+    text = re.sub(r"\\\*[^\n]*", " ", text)
+    found, section = [], None
+    for word in text.split():
+        if word in CFG_KEYWORDS:
+            section = word
+        elif section in ("INVARIANT", "INVARIANTS", "PROPERTY", "PROPERTIES"):
+            found.append(word)
+    return found
+
+
 def gap_every_property_has_a_defect() -> None:
     """Design properties and planted defects must have matching cases."""
     for expected in sorted(ROOT.glob("spec/*/expected.json")):
@@ -1124,12 +1176,10 @@ def gap_every_property_has_a_defect() -> None:
             if case["expect"] != "no-violation":
                 continue
             cfg = (expected.parent / case["config"]).read_text(encoding="utf-8")
-            for line in cfg.splitlines():
-                if line.startswith(("INVARIANT", "PROPERTY")):
-                    for prop in line.split()[1:]:
-                        design_properties.add(prop)
-                        if prop not in guarded and prop != "TypeOK" and not prop.startswith("Never"):
-                            problems.append(f"{expected.parent.name}: {prop} is checked in {case['config']} but no case shows it can fail")
+            for prop in checked_properties(cfg):
+                design_properties.add(prop)
+                if prop not in guarded and prop != "TypeOK" and not prop.startswith("Never"):
+                    problems.append(f"{expected.parent.name}: {prop} is checked in {case['config']} but no case shows it can fail")
         for case in spec["cases"]:
             if case["config"].startswith("mutant_") and case.get("of") not in design_properties:
                 problems.append(f"{expected.parent.name}: no clean design configuration checks {case.get('of')!r} for {case['config']}")
@@ -1171,18 +1221,40 @@ def gap_vocabulary_is_the_same_everywhere() -> None:
                 problems.append(f"{key} value {value} is in the schema but not explained in the documents")
 
 
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "pwsh", "powershell"}
+
+
+def is_shell_script(path: pathlib.Path, head: bytes) -> bool:
+    """A shell script by its suffix, or by a first line that starts a shell, with or without `env`."""
+    if path.suffix in {".sh", ".bat", ".cmd", ".ps1"}:
+        return True
+    if not head.startswith(b"#!"):
+        return False
+    words = head[2:].split(b"\n", 1)[0].decode("utf-8", "replace").split()
+    if words and words[0].rsplit("/", 1)[-1] == "env":
+        words = [w for w in words[1:] if not w.startswith("-")]
+    return bool(words) and words[0].rsplit("/", 1)[-1] in SHELLS
+
+
 def gap_nothing_private_or_unportable() -> None:
-    """The repository is public and must run on three platforms."""
-    private = re.compile(r"/Users/|/home/[a-z]|\bC:\\\\Users")
-    for path in repo_files():
-        rel = path.relative_to(ROOT).as_posix()
+    """The repository is public and must run on three platforms. Every tracked file is read, whatever its suffix,
+    and a Windows home path is found with one backslash or two (as JSON writes it)."""
+    private = re.compile(r"/Users/|/home/[a-z]|\bC:(?:\\{1,2}|/)Users")
+    listed = tracked_files()
+    # Untracked files (build output, a local environment) are read as before, by suffix; every tracked file is read.
+    paths = {p.relative_to(ROOT).as_posix(): p for p in repo_files()
+             if p.suffix in {".md", ".json", ".toml", ".py", ".yml", ".tla", ".cfg", ".rs"}}
+    paths.update({rel: ROOT / rel for rel in (listed or []) if (ROOT / rel).is_file()})
+    for rel, path in sorted(paths.items()):
         if rel.startswith("spec/runs/"):
             continue
-        if path.suffix in {".sh", ".bat", ".cmd", ".ps1"}:
+        data = path.read_bytes()
+        if is_shell_script(path, data[:256]):
             problems.append(f"{rel}: shell scripts are not allowed (decision 0009)")
-        if path.suffix in {".md", ".json", ".toml", ".py", ".yml", ".tla", ".cfg", ".rs"} and rel != "tools/check_repo.py":
-            if private.search(path.read_text(encoding="utf-8", errors="replace")):
-                problems.append(f"{rel}: contains a private or absolute path")
+        if b"\0" in data or rel == "tools/check_repo.py":
+            continue  # not text, or the checks' own planted paths
+        if private.search(data.decode("utf-8", errors="replace")):
+            problems.append(f"{rel}: contains a private or absolute path")
 
 
 def gap_owner_rule_review_is_exact() -> None:
@@ -2080,20 +2152,22 @@ def gap_batch_wait_respects_site_and_run_limits() -> None:
     import project_run
     tree = mock.Mock()
     tree.proc.returncode = 0
-    tree.proc.communicate.return_value = (b'{"ended":true,"reports":[]}\n', b"")
+    # The executor is read through the host's capped exchange (issue 211), which is given the wait.
+    exchange = mock.Mock(return_value=b'{"ended":true,"reports":[]}\n')
     for limits, floor, wanted in (({"wall_ms": 1_800_000}, 3_660_000, 3660),
                                   ({"wall_ms": 1_800_000}, 1, 1860),
                                   ({}, 3_660_000, 86_400)):
         run = {"limits": limits}
         batch = [{"number": 1, "run_key": "one", "run": run}]
-        with mock.patch.object(project_run.host.Session, "_start", return_value=tree):
+        with mock.patch.object(project_run.host.Session, "_start", return_value=tree), \
+                mock.patch.object(project_run.host, "exchange_capped", exchange):
             try:
                 project_run.run_batch(ROOT, ["executor"], batch, floor_ms=floor)
             except TypeError as err:
                 problems.append(f"project run cannot take a site batch wait floor: {err}")
                 return
-        (sent,), kwargs = tree.proc.communicate.call_args
-        if kwargs.get("timeout") != wanted or json.loads(sent)["runs"][0]["run"] != run:
+        (proc, sent, timeout), _ = exchange.call_args
+        if proc is not tree.proc or timeout != wanted or json.loads(sent)["runs"][0]["run"] != run:
             problems.append("a batch wait floor changed a run or failed to preserve the required wait")
 
 
@@ -2167,6 +2241,73 @@ def gap_rust_planted_defect_anchors_exist() -> None:
     check_planted_defect_anchors("kernel")
 
 
+def state_dump_defect_problems(where: str, listed, read_defects, read_source) -> list[str]:
+    """What is wrong with a dump model's list of defects the every-state comparison must reject."""
+    found: list[str] = []
+    if not isinstance(listed, dict) or not isinstance(listed.get("defects"), list) or not listed["defects"]:
+        return [f"{where} must hold a non-empty list `defects`"]
+    seen = set()
+    for entry in listed["defects"]:
+        if not isinstance(entry, dict):
+            found.append(f"{where}: {entry!r} is not an object")
+            continue
+        kernel, name = entry.get("kernel"), entry.get("name")
+        label = f"{where}: {kernel}: {name!r}"
+        if kernel not in ("kernel", "kernel2") or not isinstance(name, str) or not isinstance(entry.get("why"), str) \
+                or not entry["why"].strip():
+            found.append(f"{label}: kernel must be kernel or kernel2, and name and a non-empty why strings")
+            continue
+        if (kernel, name) in seen:
+            found.append(f"{label}: listed twice")
+        seen.add((kernel, name))
+        named = [defect for defect in read_defects(kernel) if defect.get("name") == name]
+        if len(named) != 1:
+            found.append(f"{label}: {kernel}/defects.json has {len(named)} defects of that name, not one")
+            continue
+        source = read_source(kernel, named[0]["file"])
+        count = 0 if source is None else source.count(named[0]["find"])
+        if count != 1:
+            found.append(f"{label}: its text to replace is in {kernel}/{named[0]['file']} {count} times, not once")
+    return found
+
+
+def gap_state_dump_defects_are_plantable() -> None:
+    """C37 lost its support because the defects it was shown to reject were never recorded (issue 235). Each dump
+    model's list of defects the every-state comparison must reject has to name defects tools/check_states.py can plant."""
+    def read_defects(kernel):
+        return json.loads((ROOT / kernel / "defects.json").read_text(encoding="utf-8"))["defects"]
+
+    def read_source(kernel, file):
+        try:
+            return (ROOT / kernel / file).read_bytes().decode("utf-8")
+        except (OSError, UnicodeError):
+            return None
+
+    for model in ("kernel", "intent"):
+        where = f"spec/{model}/dump-defects.json"
+        listed = json.loads((ROOT / where).read_text(encoding="utf-8"))
+        problems.extend(state_dump_defect_problems(where, listed, read_defects, read_source))
+    # The controls: each planted entry must be refused.
+    fake = {"kernel": [{"name": "real", "file": "a", "find": "once"}, {"name": "twice", "file": "a", "find": "x"},
+                       {"name": "gone", "file": "a", "find": "absent"}],
+            "kernel2": [{"name": "real", "file": "b", "find": "once"}]}
+    sources = {("kernel", "a"): "once x x", ("kernel2", "b"): "once"}
+
+    def judged(*entries):
+        return state_dump_defect_problems("control", {"defects": list(entries)}, fake.get, lambda k, f: sources.get((k, f)))
+
+    good = {"kernel": "kernel", "name": "real", "why": "a state shows it"}
+    controls = {"no such defect": dict(good, name="not there"), "an unknown kernel": dict(good, kernel="kernel3"),
+                "an entry without a reason": {"kernel": "kernel2", "name": "real"},
+                "an entry with an empty reason": dict(good, kernel="kernel2", why="  "), "text found twice": dict(good, name="twice"),
+                "text not found": dict(good, name="gone"), "an entry listed twice": good}
+    if judged(good):
+        problems.append("state-dump defects: the check refused a well-formed entry")
+    for label, bad in controls.items():
+        if not judged(good, bad):
+            problems.append(f"state-dump defects: the check accepted {label}")
+
+
 def gap_js_status_exercises_retained_ledger_work() -> None:
     """Keep the status work test in the unit suite used by every platform job."""
     tests = (ROOT / "kernel2" / "test.js").read_text(encoding="utf-8")
@@ -2227,6 +2368,57 @@ def gap_site_model_requests_use_protected_policy() -> None:
     result = subprocess.run([sys.executable, str(tests)], cwd=ROOT, capture_output=True, text=True)
     if result.returncode:
         problems.append("site model request conformance failed: " + result.stderr.strip())
+
+
+def gap_site_reference_policy_is_read_from_the_reference_line() -> None:
+    """The site's status request gave `canonical.identity(policy["policy"])`, the identity of the very policy it hands
+    over, as `reference_policy_identity`, so the kernel's comparison read `same` by construction (issue 251). The
+    reference identity must come from the policy on the reference line, read separately, or be null."""
+    site = str(ROOT / ".github" / "site")
+    sys.path.insert(0, site)
+    try:
+        import model_request
+    finally:
+        sys.path.remove(site)
+    tests = (ROOT / ".github" / "site" / "test_model_request.py").read_text(encoding="utf-8")
+    for name in ("test_reference_identity_is_the_judged_one_when_the_reference_line_has_the_same_policy",
+                 "test_reference_identity_differs_when_the_reference_line_has_another_policy",
+                 "test_reference_identity_is_null_when_the_reference_line_cannot_be_read"):
+        if f"def {name}(" not in tests:
+            problems.append(f".github/site/test_model_request.py: no test {name}")
+    with tempfile.TemporaryDirectory(prefix="dodona-reference-policy-") as scratch:
+        root = pathlib.Path(scratch)
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgSign=false",
+                                   "-c", "core.autocrlf=false", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "--quiet")
+        # Bytes, and no line-ending conversion: the file on disk and the one git stores are the same everywhere.
+        (root / "policy.toml").write_bytes(b'policy = "0.2"\n[required]\nintents = ["0001"]\n')
+        git("add", "policy.toml")
+        git("commit", "--quiet", "-m", "reference")
+        git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"))
+        reference = model_request.policy_input.from_bytes((root / "policy.toml").read_bytes(), check_schema=False)
+        (root / "policy.toml").write_bytes(b'policy = "0.2"\n[required]\nintents = []\n')
+        git("commit", "--quiet", "-am", "judged")
+        named = getattr(model_request, "REFERENCE_COMMIT", "DODONA_REFERENCE_COMMIT")
+        with mock.patch.object(model_request, "ROOT", root), mock.patch.dict(os.environ), \
+                mock.patch.object(model_request, "runner_identity", return_value="sha256:" + "1" * 64):
+            os.environ.pop(named, None)
+            judged = model_request.policy_at(git("rev-parse", "HEAD"))
+            asked = [model_request.request(judged, run=False)]
+            reference_commit = git("rev-parse", "refs/remotes/origin/main")
+            git("update-ref", "-d", "refs/remotes/origin/main")
+            unread = model_request.request(judged, run=False)
+            os.environ[named] = reference_commit  # the reference commit named by the workflow instead
+            asked.append(model_request.request(judged, run=False))
+    for way, request in zip(("origin/main", "the named reference commit"), asked, strict=True):
+        if request["reference_policy_identity"] == model_request.canonical.identity(request["policy"]):
+            problems.append(f".github/site/model_request.py: with {way}, the reference policy identity is the judged policy's own")
+        elif request["reference_policy_identity"] != model_request.canonical.identity(reference):
+            problems.append(f".github/site/model_request.py: with {way}, the reference policy identity is not the reference commit's")
+    if unread["reference_policy_identity"] is not None:
+        problems.append(".github/site/model_request.py: a reference line that cannot be read does not give a null identity")
 
 
 def gap_native_model_results_need_raw_evidence() -> None:
@@ -2958,10 +3150,23 @@ def gap_kit_judge_is_strict() -> None:
              ('{"results": [{"o1": {"status": "failed"}}]}', False),
              ('{"results": [{"o1": {}}]}', False),
              ('{"results": [{"o1": {"status": "passed"}}, {}]}', False),
-             ('{"results": [{"o1": {"status": "passed", "extra": 1}}]}', True)]
+             ('{"results": [{"o1": {"status": "passed", "extra": 1}}]}', True),
+             ('{"results": [{"o1": {"status": "passed"}, "o1": {"status": "passed"}}]}', False),
+             ('{"results": [{"o1": {"status": "passed", "extra": NaN}}]}', False)]
     for output, should_match in cases:
         if (run_kit.judge(scenario, output) == []) != should_match:
             problems.append(f"kit judge: wrong answer for kernel output {output!r}")
+    # In Python True == 1 and 1.0 == 1, so a kernel answering `true` where the kit expects 1 once matched.
+    typed = {"steps": [{"do": {}, "expect": {"count": 1, "flag": False, "list": [1, True]}}]}
+    typed_cases = [('{"results": [{"count": 1, "flag": false, "list": [1, true]}]}', True),
+                   ('{"results": [{"count": true, "flag": false, "list": [1, true]}]}', False),
+                   ('{"results": [{"count": 1.0, "flag": false, "list": [1, true]}]}', False),
+                   ('{"results": [{"count": 1, "flag": 0, "list": [1, true]}]}', False),
+                   ('{"results": [{"count": 1, "flag": false, "list": [true, 1]}]}', False),
+                   ('{"results": [{"count": 1, "flag": false, "list": [1, 1]}]}', False)]
+    for output, should_match in typed_cases:
+        if (run_kit.judge(typed, output) == []) != should_match:
+            problems.append(f"kit judge: wrong answer for typed kernel output {output!r}")
 
 
 def gap_kit_judge_reads_the_selected_artifact() -> None:
@@ -3423,13 +3628,10 @@ def gap_evidence_strength_follows_kind() -> None:
 
 def gap_no_generated_files_are_tracked() -> None:
     """Compiled caches and installed dependency trees are generated files."""
-    import shutil
-    import subprocess
-    if not shutil.which("git") or not (ROOT / ".git").exists():
-        return
-    listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
-    for path in listed:
-        if "__pycache__" in path or path.endswith(".pyc") or path.startswith("kernel/target/") or "node_modules" in path.split("/"):
+    listed = tracked_files()
+    for path in listed or []:
+        # Every check reads files through repo_files(), which skips these parts: a file tracked under one is seen by none.
+        if path.endswith(".pyc") or SKIPPED_PARTS & set(path.split("/")):
             problems.append(f"{path}: a generated file is under version control")
 
 
@@ -4984,6 +5186,882 @@ def gap_documents_follow_the_code() -> None:
     problems.extend("documents: " + p for p in check_docs.self_test(repo, with_git=False))  # CI runs it whole
 
 
+LAYOUT_HEADING = "## 9. Repository layout"
+
+
+def layout_problems(text: str, top_level: set[str], holds_files) -> list[str]:
+    """What ARCHITECTURE.md's repository layout says, against the directories the repository holds.
+    `holds_files(name)` says whether a listed path exists and, for a directory, holds a file."""
+    after = text.split(LAYOUT_HEADING, 1)
+    block = re.search(r"```\n(.*?)```", after[1], re.S) if len(after) == 2 else None
+    if not block:
+        return ["ARCHITECTURE.md: the repository layout block is missing"]
+    found, listed = [], set()
+    for line in block.group(1).splitlines():
+        if not line.strip():
+            continue
+        name = line.split()[0]
+        listed.add(name.split("/")[0])
+        if not holds_files(name.rstrip("/")):
+            found.append(f"ARCHITECTURE.md: the repository layout lists {name}, which the repository does not hold")
+        elif re.search(r"\bempty\b", line):
+            found.append(f"ARCHITECTURE.md: the repository layout calls {name} empty, and it holds files")
+    for name in sorted(top_level - listed):
+        found.append(f"ARCHITECTURE.md: the repository layout does not list {name}/")
+    return found
+
+
+def _kernels_exist() -> bool:
+    return (ROOT / "kernel" / "src" / "main.rs").is_file() and (ROOT / "kernel2" / "dodona-kernel2.js").is_file()
+
+
+def _most_claims_are_checked() -> bool:
+    rows = _claims_rows()
+    return 2 * sum("**checked**" in row for _, row in rows) > len(rows)
+
+
+def _an_intent_declares_scopes() -> bool:
+    return any('"scopes"' in path.read_text(encoding="utf-8") for path in sorted((ROOT / "intents").glob("[0-9]*.md")))
+
+
+def _document_gates_are_on_main() -> bool:
+    return all((ROOT / part).is_file() for part in ("tools/check_docs.py", "tools/metrics.py",
+                                                    ".github/workflows/docs.yml", ".github/workflows/metrics.yml"))
+
+
+def front_matter_says_accepted(text: str) -> bool:
+    """Whether a decision record's front matter, not its prose, says `status: accepted`."""
+    front = text.split("\n---", 1)[0] if text.startswith("---\n") else ""
+    return re.search(r"^status: accepted\s*$", front, flags=re.M) is not None
+
+
+def _a_decision_is_accepted() -> bool:
+    return any(front_matter_says_accepted(path.read_text(encoding="utf-8"))
+               for path in sorted((ROOT / "decisions").glob("[0-9]*.md")))
+
+
+# A sentence that was true when it was written, the document it stood in, and what in the tree makes it false.
+OUTDATED_STATEMENTS = (
+    ("ARCHITECTURE.md", "Almost nothing in this document is implemented", _kernels_exist, "two kernels exist"),
+    ("ARCHITECTURE.md", "not yet executable", _kernels_exist, "both kernels read the project configuration"),
+    ("docs/configuration.md", "No kernel reads this file yet", _kernels_exist, "both kernels read the project configuration"),
+    ("intents/README.md", "until a kernel can derive their status it is worked out by hand", _kernels_exist,
+     "a kernel derives the status"),
+    ("decisions/README.md", "the links are checked by hand", _kernels_exist, "the repository checks read the records"),
+    ("CONTRIBUTING.md", "Most of it has not", _most_claims_are_checked, "most claims are marked checked"),
+    ("intents/README.md", "No intent declares a scope yet", _an_intent_declares_scopes, "an intent declares scopes"),
+    ("README.md", "In review, on their own branches", _document_gates_are_on_main,
+     "the documentation and metrics checks are in the repository"),
+    ("ARCHITECTURE.md", "No numbered decision is accepted yet", _a_decision_is_accepted,
+     "a record under decisions/ has status: accepted"),
+    ("ARCHITECTURE.md", "all are proposals", _a_decision_is_accepted, "a record under decisions/ has status: accepted"),
+)
+
+
+def outdated_statement_problems(read, statements=OUTDATED_STATEMENTS) -> list[str]:
+    found = []
+    for name, sentence, now_false, why in statements:
+        if sentence in " ".join(read(name).split()) and now_false():
+            found.append(f"{name}: still says \"{sentence}\", and {why}")
+    return found
+
+
+def gap_status_statements_match_the_tree() -> None:
+    """Documents went on saying that nothing was implemented, that no kernel read the configuration and that
+    the providers directory was empty, long after two kernels and four providers were in the repository."""
+    import shutil
+    import subprocess
+    top_level: set[str] = set()
+    if shutil.which("git") and (ROOT / ".git").exists():
+        listing = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True)
+        if listing.returncode != 0:
+            problems.append("repository layout: git could not list the files, so the layout was not compared")
+            return
+        top_level = {line.split("/")[0] for line in listing.stdout.splitlines() if "/" in line}
+    else:
+        top_level = {path.relative_to(ROOT).parts[0] for path in repo_files() if len(path.relative_to(ROOT).parts) > 1}
+
+    def holds_files(name: str) -> bool:
+        path = ROOT / name
+        return path.is_file() or (path.is_dir() and any(item.is_file() for item in path.rglob("*")))
+
+    text = (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    problems.extend(layout_problems(text, top_level, holds_files))
+    problems.extend(outdated_statement_problems(lambda name: (ROOT / name).read_text(encoding="utf-8")))
+
+    # Controls: each planted fault must be refused, and the clean form accepted.
+    clean = LAYOUT_HEADING + "\n\n```\nREADME.md    the front page\nkernel/      a kernel\ndocs/reviews/  reviews\n```\n"
+    here = {"README.md", "kernel", "docs/reviews"}
+    plants = {
+        "clean": (clean, {"kernel", "docs"}, 0),
+        "an unlisted directory": (clean, {"kernel", "docs", "kernel2"}, 1),
+        "a listed path that is absent": (clean.replace("kernel/ ", "gone/   "), {"docs"}, 1),
+        "a directory called empty": (clean.replace("a kernel", "empty until later"), {"kernel", "docs"}, 1),
+        "no layout block": ("## 9. Something else\n", {"kernel"}, 1),
+    }
+    for label, (planted, dirs, expected) in plants.items():
+        if len(layout_problems(planted, dirs, lambda name: name in here)) != expected:
+            problems.append(f"repository layout control: {label} did not give {expected} finding(s)")
+    sample = (("a.md", "nothing is built", lambda: True, "something is built"),
+              ("a.md", "nothing is built", lambda: False, "something is built"))
+    wrapped = outdated_statement_problems(lambda name: "As of today nothing\nis built.", sample)
+    absent = outdated_statement_problems(lambda name: "Two kernels are built.", sample)
+    if len(wrapped) != 1 or absent:
+        problems.append("outdated statement control: a planted sentence was not judged by its condition")
+    # The sentence about accepted decisions, as it stood and as it reads once one is accepted.
+    accepted = tuple((name, sentence, lambda: True, why) for name, sentence, now_false, why in OUTDATED_STATEMENTS
+                     if now_false is _a_decision_is_accepted)
+    before = ("The decisions behind this document are recorded in [`decisions/`](decisions/README.md). No numbered "
+              "decision is accepted yet: all are proposals, and those marked `direction: owner` follow a direction "
+              "the project owner gave.")
+    after = ("The decisions behind this document are recorded in [`decisions/`](decisions/README.md). One numbered "
+             "decision is accepted, [0052](decisions/0052-the-agents-building-dodona-own-it.md); every other is a "
+             "proposal, and those marked `direction: owner` follow a direction the project owner gave.")
+    if (not outdated_statement_problems(lambda name: before, accepted)
+            or outdated_statement_problems(lambda name: after, accepted)):
+        problems.append("outdated statement control: the sentence that no decision is accepted was not told from its correction")
+    records = {"---\nid: \"1\"\nstatus: accepted\n---\n# A\n": True,
+               "---\nid: \"1\"\nstatus: proposed\n---\n# A\n\nstatus: accepted\n": False, "# A\nstatus: accepted\n": False}
+    if any(front_matter_says_accepted(text) is not expected for text, expected in records.items()):
+        problems.append("outdated statement control: an accepted record was not read from its front matter alone")
+
+
+# Workflows that run on a push to main with one concurrency group for every push, on purpose, each with why. Such a
+# workflow must never cancel a run in progress; GitHub still replaces a run waiting in the group with the next one.
+ONE_GROUP_FOR_EVERY_PUSH = {
+    "models.yml": "two runs must not both extend the ledger of model results, and cancelling one would leave its jobs "
+                  "on the shared queue, so a newer push waits for the run in progress; that a waiting run can be "
+                  "replaced by the next push is issue 236, still open",
+}
+PER_COMMIT_GROUP = "${{ github.event_name == 'push' && github.sha ||"
+
+
+def triggers_of(workflow: dict) -> list[str] | None:
+    """The events a workflow names under `on`, or None when `on` cannot be read as GitHub reads it."""
+    on = workflow.get("on")
+    if isinstance(on, str):
+        return [on]
+    if isinstance(on, list) and all(isinstance(event, str) for event in on):
+        return list(on)
+    if isinstance(on, dict) and all(isinstance(event, str) for event in on):
+        return list(on)
+    return None
+
+
+def runs_on_push_to_main(workflow: dict) -> bool:
+    """Whether a push to main starts the workflow. Anything not read for certain counts as yes, so that a workflow
+    the reading does not understand is judged, not passed over."""
+    import fnmatch
+    events = triggers_of(workflow)
+    if events is None:
+        return True
+    if "push" not in events:
+        return False
+    push = workflow["on"].get("push") if isinstance(workflow["on"], dict) else None
+    if not isinstance(push, dict):
+        return True
+    branches, ignored = push.get("branches"), push.get("branches-ignore")
+    if branches is not None:
+        return not isinstance(branches, list) or any(not isinstance(b, str) or fnmatch.fnmatchcase("main", b) for b in branches)
+    if ignored is not None:
+        return not isinstance(ignored, list) or not any(isinstance(b, str) and fnmatch.fnmatchcase("main", b) for b in ignored)
+    return True
+
+
+def push_run_is_never_cancelled(workflow: dict) -> bool:
+    """A workflow that runs on a push to main must give each pushed commit a group of its own, and cancel at most
+    for another of its own events, such as a pull request: with one group for the branch, the next merge cancels the
+    run for the merge before it, or replaces it while it waits."""
+    concurrency = workflow.get("concurrency")
+    if concurrency is None:
+        return True
+    if not isinstance(concurrency, dict):
+        return False
+    group, cancel = concurrency.get("group"), concurrency.get("cancel-in-progress")
+    if not isinstance(group, str) or PER_COMMIT_GROUP not in group:
+        return False
+    if cancel is False:
+        return True
+    others = [event for event in (triggers_of(workflow) or []) if event != "push"]
+    return any(cancel == f"${{{{ github.event_name == '{event}' }}}}" for event in others)
+
+
+def one_group_never_cancelling(workflow: dict) -> bool:
+    """The shape a named exception keeps: one fixed group for every run, and no run in progress cancelled."""
+    concurrency = workflow.get("concurrency")
+    return (isinstance(concurrency, dict) and isinstance(concurrency.get("group"), str)
+            and "${{" not in concurrency["group"] and concurrency.get("cancel-in-progress") is False)
+
+
+def push_cancellation_problems(workflows: dict[str, dict], exceptions: dict[str, str]) -> list[str]:
+    """Every workflow that runs on a push to main, judged; an exception only for the shape it names."""
+    found = []
+    for name, workflow in sorted(workflows.items()):
+        if not runs_on_push_to_main(workflow):
+            continue
+        if name in exceptions:
+            if not one_group_never_cancelling(workflow):
+                found.append(f".github/workflows/{name}: it is allowed one concurrency group for every push only "
+                             "while that group is fixed and never cancels a run in progress")
+        elif not push_run_is_never_cancelled(workflow):
+            found.append(f".github/workflows/{name}: a push to main can cancel the run for the push before it; "
+                         "give each pushed commit its own concurrency group and cancel only for another event")
+    for name in sorted(exceptions):
+        if name not in workflows or not runs_on_push_to_main(workflows[name]):
+            found.append(f".github/workflows/{name}: named as allowed one group for every push, and no such "
+                         "workflow runs on a push to main; take the exception away")
+        elif not exceptions[name].strip():
+            found.append(f".github/workflows/{name}: an exception for one group for every push gives no reason")
+    return found
+
+
+def gap_push_checks_are_not_cancelled() -> None:
+    """Eleven of thirty runs of the checks on main were cancelled by the next merge: every push shared one
+    concurrency group that cancelled a run in progress, so the commit before never got its result. The guard read a
+    list of three workflows, so a fourth with the same shape (oracle-static.yml) went unseen."""
+    reader = pinned_workflow_reader()()
+    folder = ROOT / ".github" / "workflows"
+    workflows = {path.name: reader.load(path) for path in sorted(folder.iterdir())
+                 if path.is_file() and path.suffix in (".yml", ".yaml")}
+    if not workflows:
+        problems.append(".github/workflows: no workflow was read, so no push run was judged")
+    problems.extend(push_cancellation_problems(workflows, ONE_GROUP_FOR_EVERY_PUSH))
+
+    on = {"push": {"branches": ["main"]}, "pull_request": None}
+    sound = {"group": "checks-${{ github.event_name == 'push' && github.sha || github.ref }}",
+             "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"}
+    plants = {
+        "sound": (sound, True),
+        "a group per commit that never cancels": ({**sound, "cancel-in-progress": False}, True),
+        "cancelling for an event the workflow does not have": (
+            {**sound, "cancel-in-progress": "${{ github.event_name == 'pull_request_target' }}"}, False),
+        "no concurrency": (None, True),
+        "one fixed group that never cancels": ({"group": "g", "cancel-in-progress": False}, False),
+        "one group for the branch, always cancelling": ({"group": "checks-${{ github.ref }}", "cancel-in-progress": True}, False),
+        "a group per commit that still cancels": ({**sound, "cancel-in-progress": True}, False),
+        "a group per commit that cancels for a push": ({**sound, "cancel-in-progress": "${{ github.event_name == 'push' }}"}, False),
+        "a group per commit that cancels unless it is a push": (
+            {**sound, "cancel-in-progress": "${{ github.event_name != 'push' }}"}, False),
+        "a group per commit that cancels for a pull request or always": (
+            {**sound, "cancel-in-progress": "${{ github.event_name == 'pull_request' || true }}"}, False),
+        "one group for the branch, cancelling for pull requests": ({**sound, "group": "checks-${{ github.ref }}"}, False),
+        "concurrency that is not a mapping": ("checks", False),
+    }
+    for label, (concurrency, expected) in plants.items():
+        workflow = {"on": on} if concurrency is None else {"on": on, "concurrency": concurrency}
+        if push_run_is_never_cancelled(workflow) is not expected:
+            problems.append(f"push cancellation control: {label} was not judged {expected}")
+    with_target = {"on": {"push": None, "pull_request_target": {"branches": ["main"]}},
+                   "concurrency": {**sound, "cancel-in-progress": "${{ github.event_name == 'pull_request_target' }}"}}
+    if not push_run_is_never_cancelled(with_target):
+        problems.append("push cancellation control: cancelling only for a pull_request_target the workflow has was refused")
+    # Which workflows run on a push to main: `on` as a word, a list and a mapping, and each branch filter.
+    triggers = {
+        "on: push": ("push", True), "on: [push, pull_request]": (["push", "pull_request"], True),
+        "on: pull_request": ("pull_request", False), "on: [schedule]": (["schedule"], False),
+        "push with no filter": ({"push": None}, True), "push to main": ({"push": {"branches": ["main"]}}, True),
+        "push to every branch by a pattern": ({"push": {"branches": ["**"]}}, True),
+        "push to another branch": ({"push": {"branches": ["release"]}}, False),
+        "push to any branch but main": ({"push": {"branches-ignore": ["main"]}}, False),
+        "push to any branch but another": ({"push": {"branches-ignore": ["release"]}}, True),
+        "push with branches that are not a list": ({"push": {"branches": "main"}}, True),
+        "on that cannot be read": (7, True), "no on at all": (None, True),
+        "only a schedule and a dispatch": ({"schedule": [{"cron": "1 * * * *"}], "workflow_dispatch": None}, False),
+    }
+    for label, (value, expected) in triggers.items():
+        if runs_on_push_to_main({} if value is None else {"on": value}) is not expected:
+            problems.append(f"push trigger control: {label} was not judged {expected}")
+    one_group = {"on": {"push": {"branches": ["main"]}}, "concurrency": {"group": "models-main", "cancel-in-progress": False}}
+    exception_plants = {
+        "a sound workflow": ({"a.yml": {"on": on, "concurrency": sound}}, {}, 0),
+        "a workflow that runs only on a schedule, with one group": (
+            {"a.yml": {"on": {"schedule": []}, "concurrency": {"group": "g", "cancel-in-progress": True}}}, {}, 0),
+        "one fixed group with no exception": ({"a.yml": one_group}, {}, 1),
+        "one fixed group named as an exception": ({"a.yml": one_group}, {"a.yml": "why"}, 0),
+        "an exception that cancels": ({"a.yml": {**one_group, "concurrency": {"group": "g", "cancel-in-progress": True}}},
+                                      {"a.yml": "why"}, 1),
+        "an exception with no reason": ({"a.yml": one_group}, {"a.yml": " "}, 1),
+        "an exception for a workflow that is gone": ({}, {"a.yml": "why"}, 1),
+        "the one-group shape of oracle-static.yml before issue 220": (
+            {"a.yml": {"on": {"push": {"branches": ["main"]}, "workflow_dispatch": None},
+                       "concurrency": {"group": "${{ inputs.observe && 'observation-main' || 'static-main' }}",
+                                       "cancel-in-progress": "${{ !inputs.observe }}"}}}, {}, 1),
+    }
+    for label, (planted, exceptions, expected) in exception_plants.items():
+        if len(push_cancellation_problems(planted, exceptions)) != expected:
+            problems.append(f"push cancellation control: {label} did not give {expected} finding(s)")
+
+
+def gap_model_judge_refuses_an_empty_run() -> None:
+    """The judge of collected model runs answered `all_matched: true` for a runs file that held `{}`: with no
+    check sent it reported a change that reused every result, whether or not a collection had written the file."""
+    answer = getattr(check_models, "nothing_sent", None)
+    if answer is None:
+        problems.append("tools/check_models.py: no judgment for a run that sent nothing")
+        return
+    # The shape .github/site/model_request.py writes when it plans state dumps and no model check.
+    dumps_only = {"run": [], "reuse": [], "dumps_run": ["intent"], "dumps_reuse": [], "dump_keys": {"intent": "k"}}
+    cases = {
+        "an empty record": ({}, False, 0),
+        "a record with no plan": ({"pending": []}, False, 0),
+        "a plan that is not a mapping": ({"plan": [], "pending": []}, False, 0),
+        "a plan with no list of what it reuses": ({"plan": {"run": []}, "pending": []}, False, 0),
+        "a reuse entry that is not a list": ({"plan": {"run": [], "reuse": 3}, "pending": []}, False, 0),
+        "a plan with no list of what was sent": ({"plan": {"run": [], "reuse": []}}, False, 0),
+        "a plan that reuses two results": ({"plan": {"run": [], "reuse": ["a", "b"]}, "pending": []}, True, 2),
+        "the plan for state dumps alone": ({"plan": dumps_only, "pending": []}, True, 0),
+    }
+    for label, (collected, expected, reused) in cases.items():
+        code, summary = answer(collected)
+        if (summary.get("all_matched") is not expected or (code == 0) is not expected
+                or summary.get("cases") != 0 or summary.get("reused") != reused):
+            problems.append(f"model judge: {label} was not judged all_matched={expected}")
+
+
+def gap_other_judges_compare_by_type() -> None:
+    """The key-vector judge and the differential between the two kernels compared answers with Python's ==
+    and read them with a reader that takes a repeated key: `true` beside 1 counted as agreement."""
+    import kernel_differential
+    import run_key_vectors
+    matches = getattr(run_key_vectors, "matches", None)
+    agree = getattr(kernel_differential, "agree", None)
+    read = getattr(kernel_differential, "read", None)
+    if matches is None or agree is None or read is None:
+        problems.append("tools/run_key_vectors.py and tools/kernel_differential.py: no typed comparison of answers")
+        return
+    key_cases = [(b'{"key": "sha256:aa"}', {"key": "sha256:aa"}, True),
+                 (b'{"key": "sha256:aa", "key": "sha256:aa"}', {"key": "sha256:aa"}, False),
+                 (b'{"refused": 1}', {"refused": True}, False),
+                 (b'{"key": "sha256:aa", "more": 1}', {"key": "sha256:aa"}, False),
+                 (b'not json', {"key": "sha256:aa"}, False),
+                 (b'\xff', {"key": "sha256:aa"}, False)]
+    for output, want, expected in key_cases:
+        if matches(output, want) is not expected:
+            problems.append(f"key-vector judge: wrong answer for {output!r}")
+    pairs = [({"results": [{"n": 1}]}, {"results": [{"n": 1}]}, True),
+             ({"results": [{"n": 1}]}, {"results": [{"n": True}]}, False),
+             ({"results": [{"n": 1}]}, {"results": [{"n": 1.0}]}, False),
+             ({"results": [{"n": 0}]}, {"results": [{"n": False}]}, False)]
+    for one, two, expected in pairs:
+        if agree(one, two) is not expected:
+            problems.append(f"kernel differential: {one} and {two} were not judged agree={expected}")
+    if read(b'{"results": [], "results": []}') != {"did-not-answer": "not-json"}:
+        problems.append("kernel differential: an answer that names a key twice was read as an answer")
+
+
+def unlocked_installs(text: str) -> list[str]:
+    """The lines of a workflow that install a package without requiring the hash of every file installed."""
+    return [line.strip() for line in text.splitlines()
+            if re.search(r"\bpip3?\s+install\b", line) and not line.lstrip().startswith("#")
+            and "--require-hashes" not in line]
+
+
+def gap_workflow_installs_are_hash_locked() -> None:
+    """Seven jobs, the one that publishes the protected combined trace among them, installed the schema
+    validator by version alone: the version pin does not cover the four packages it depends on."""
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for line in unlocked_installs(path.read_text(encoding="utf-8")):
+            problems.append(f".github/workflows/{path.name}: installs without --require-hashes: {line}")
+    plants = {
+        "by version alone": ("          python -m pip install --quiet jsonschema==4.26.0\n", 1),
+        "pip3, no pin": ("          pip3 install requests\n", 1),
+        "hash-locked": ("          python -m pip install --quiet --require-hashes -r .github/schema-validator.txt\n", 0),
+        "a comment": ("          # pip install jsonschema\n", 0),
+        "not an install": ("          python -m pip --version\n", 0),
+    }
+    for label, (text, expected) in plants.items():
+        if len(unlocked_installs(text)) != expected:
+            problems.append(f"hash-locked install control: {label} was not judged as {expected} unlocked installs")
+    locked = ROOT / ".github" / "schema-validator.txt"
+    if not locked.is_file():
+        problems.append(".github/schema-validator.txt: the hash-locked list for the schema validator is missing")
+        return
+    block = ""
+    for line in locked.read_text(encoding="utf-8").splitlines():
+        if line.startswith("#") or not line.strip():
+            continue
+        if not line.startswith(" "):
+            if block and "--hash=sha256:" not in block:
+                problems.append(f".github/schema-validator.txt: {block.split()[0]} has no hash")
+            block = line
+            if not re.match(r"[A-Za-z0-9_.-]+==[0-9][A-Za-z0-9.]*( ;.*)? \\$", line):
+                problems.append(f".github/schema-validator.txt: not one exact version: {line}")
+        else:
+            block += line
+    if block and "--hash=sha256:" not in block:
+        problems.append(f".github/schema-validator.txt: {block.split()[0]} has no hash")
+
+
+def malformed_revision_fails(run: str) -> bool:
+    """Whether the branch that meets a requested revision that is not a full commit SHA ends the step in failure."""
+    start = run.find("grep -Eq '^[0-9a-f]{40}$'")
+    if start < 0:
+        return False
+    end = run.find("\nfi", start) if run.find("\n            fi", start) < 0 else run.find("\n            fi", start)
+    branch = run[start:end if end > 0 else len(run)]
+    exits = re.findall(r"^\s*exit\s+(\d+)\s*$", branch, re.M)
+    return exits == ["1"]
+
+
+def gap_reconciler_refuses_a_malformed_revision() -> None:
+    """A dispatch of the reconciler with a revision that was not a full commit SHA ended green: it wrote
+    `ready=false` and exited 0, so a run that traced nothing looked like one that worked."""
+    text = (ROOT / ".github/workflows/trace-reconciliation.yml").read_text(encoding="utf-8")
+    if not malformed_revision_fails(text):
+        problems.append(".github/workflows/trace-reconciliation.yml: a requested revision that is not a full commit "
+                        "SHA must fail the run, not end it green")
+    sound = ("if ! printf '%s' \"$REQUESTED_SHA\" | grep -Eq '^[0-9a-f]{40}$'; then\n"
+             "              note \"not a full commit SHA\"\n              exit 1\n            fi\n")
+    plants = {"sound": (sound, True),
+              "ends green": (sound.replace("exit 1", "exit 0"), False),
+              "does not end the step": (sound.replace("              exit 1\n", ""), False),
+              "no test of the revision": ("candidates=\"$REQUESTED_SHA\"\n", False)}
+    for label, (run, expected) in plants.items():
+        if malformed_revision_fails(run) is not expected:
+            problems.append(f"malformed revision control: {label} was not judged {expected}")
+def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
+    """A `match` pattern with many stars made the reference matcher try every split of every star, so a file name of
+    45 letters against thirteen stars and no match never finished (issue 208). The reference matcher must answer that
+    shape at once and agree with the plain recursive definition of the pattern language on small names."""
+    import itertools
+    import host
+
+    def plain(pattern: str, name: str) -> bool:
+        """The definition, written as the recursion it is, for names too short for its cost to matter."""
+        if not pattern:
+            return not name
+        if pattern[0] == "*":
+            return any(plain(pattern[1:], name[i:]) for i in range(len(name) + 1))
+        if pattern[0] == "[":
+            return bool(name) and pattern[1] <= name[0] <= pattern[3] and plain(pattern[5:], name[1:])
+        return bool(name) and name[0] == pattern[0] and plain(pattern[1:], name[1:])
+
+    stars = "*a" * 13 + "*b"
+    # A child process, so that a matcher that does not finish is ended and reported instead of stalling the check.
+    probe = ("import sys; sys.path.insert(0, sys.argv[1]); import host; "
+             "print(host.segment_matches(sys.argv[2], 'a' * 45), host.segment_matches(sys.argv[2][:-1], 'a' * 45))")
+    try:
+        done = subprocess.run([sys.executable, "-c", probe, str(ROOT / "tools"), stars], capture_output=True, text=True, timeout=30)
+        if done.returncode != 0 or done.stdout.split() != ["False", "True"]:
+            problems.append(f"pattern matching: thirteen stars against 45 letters answered {done.stdout.split()} (exit {done.returncode}), not False and True")
+    except subprocess.TimeoutExpired:
+        problems.append("pattern matching: thirteen stars against 45 letters did not answer within 30 seconds")
+    tokens = ["*", "a", "b", "[a-b]", "[b-b]"]
+    names = ["".join(item) for size in range(0, 6) for item in itertools.product("ab", repeat=size)]
+    for size in range(0, 5):
+        for parts in itertools.product(tokens, repeat=size):
+            pattern = "".join(parts)
+            for name in names:
+                if host.segment_matches(pattern, name) != plain(pattern, name):
+                    problems.append(f"pattern matching: {pattern!r} against {name!r} differs from the recursive definition")
+                    return
+    # The control that the comparison can fail: a matcher that reads `*` as one character is refused by the same loop.
+    wrong = lambda pattern, name: plain(pattern.replace("*", "[a-b]"), name)  # noqa: E731
+    if all(wrong(pattern, name) == plain(pattern, name) for pattern, name in (("*", ""), ("*", "ab"), ("a*", "a"))):
+        problems.append("pattern matching control: a planted matcher was not told apart from the definition")
+
+
+def gap_status_judge_ends_a_command_that_does_not_answer() -> None:
+    """The status judge's unit tests replace the process call, so none noticed that the call carried no time limit:
+    a status command that never answers (issue 208) would have held the judge for ever. A real command that sleeps is
+    given a short limit and must leave the case unfinished soon after it, for each of the three roles."""
+    import time
+    sleeper = [sys.executable, "-c", "import time; time.sleep(40)"]
+    case = {"name": "a command that does not answer", "files": {}, "providers": {}, "ledgers": [], "policy": {}, "expect": {}}
+    for role, call in (("status command", lambda: run_status_cases.run(sleeper, case, {}, {}, "status command")),
+                       ("independent scenario", lambda: run_status_cases.scenario_report(sleeper, {"steps": [{}]}))):
+        started = time.monotonic()
+        try:
+            with patch.object(run_status_cases, "COMMAND_TIMEOUT", 1):
+                call()
+            problems.append(f"status judge control: a {role} that never answers was not left unfinished")
+        except run_status_cases.Unfinished as err:
+            if "timed out" not in str(err):
+                problems.append(f"status judge control: a {role} that never answers was left unfinished for another reason: {err}")
+        if time.monotonic() - started > 20:
+            problems.append(f"status judge: a {role} that never answers held the judge for {time.monotonic() - started:.0f} seconds with a limit of 1")
+def gap_status_judge_sees_a_provider_left_running() -> None:
+    """The case "a provider slower than the deadline" read the providers' records as soon as the command returned, and
+    nothing else looked at its sleeping provider: a status command that never ended it matched (issue 200, decision
+    0051). The reference status command, with its one way of ending a provider made to do nothing, is put to that case
+    through the judge's own `judge`, and must be rejected for the provider it left running; the reference as it is
+    must match."""
+    import time
+    spec = json.loads(run_status_cases.CASES.read_text(encoding="utf-8"))
+    case = next((each for each in spec["cases"] if each["name"] == "a provider slower than the deadline"), None)
+    if case is None:
+        problems.append("status judge control: the case 'a provider slower than the deadline' is gone")
+        return
+    tools = str(ROOT / "tools")
+    never_ends = [sys.executable, "-c",
+                  "import runpy, sys; sys.path.insert(0, sys.argv[1]); import provider_host; "
+                  "provider_host.Tree.end = lambda self: None; sys.argv = sys.argv[1:]; "
+                  "runpy.run_path(sys.argv[0] + '/project_status.py', run_name='__main__')", tools]
+    started = time.monotonic()
+    try:
+        left = run_status_cases.judge(case, spec["site"], never_ends, ["no-kernel-is-asked-for-a-refusal"])
+        if not any("still running" in problem for problem in left):
+            problems.append(f"status judge control: a status command that never ends its provider matched the slow-provider case ({left})")
+        kept = run_status_cases.judge(case, spec["site"], run_status_cases.REFERENCE, ["no-kernel-is-asked-for-a-refusal"])
+        if kept:
+            problems.append(f"status judge control: the reference was rejected on the slow-provider case: {kept}")
+    except (run_status_cases.Unfinished, run_status_cases.Skip) as err:
+        problems.append(f"status judge control: the slow-provider case did not finish: {err}")
+    if time.monotonic() - started > 90:
+        problems.append(f"status judge control: the slow-provider controls took {time.monotonic() - started:.0f} seconds")
+
+
+def gap_tracked_files_are_all_seen() -> None:
+    """The private-path guard read eight suffixes and missed every `.js` file, a Windows home path written with
+    one backslash and a shell script with no suffix; a file tracked under any `target/` but the first kernel's
+    was skipped by every check and refused by none; and a `git ls-files` that failed read as a clean tree."""
+    import shutil
+    import subprocess
+    import tempfile
+    if not shutil.which("git"):
+        problems.append("tracked-file controls: git is not available, so the controls could not run")
+        return
+    global ROOT
+    planted = {
+        "kernel2/lib.js": "const home = '/Users/someone/work';\n",
+        "notes.md": "Kept in C:\\Users\\someone\\work.\n",
+        "tools/launch": "#!/bin/sh\necho hi\n",
+        "kernel2/target/debug/a.o": "built\n",
+    }
+    expected = {
+        "kernel2/lib.js": "contains a private or absolute path",
+        "notes.md": "contains a private or absolute path",
+        "tools/launch": "shell scripts are not allowed",
+        "kernel2/target/debug/a.o": "a generated file is under version control",
+    }
+    sound = {"run.js": "#!/usr/bin/env node\nconsole.log(1);\n", "docs/a.md": "See C:Users and /home/ alone.\n"}
+    saved_root, saved_problems, saved_git_dir = ROOT, list(problems), os.environ.get("GIT_DIR")
+    with tempfile.TemporaryDirectory(prefix="dodona-tracked-") as scratch:
+        tree = pathlib.Path(scratch)
+        for rel, text in {**planted, **sound}.items():
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tree / rel).write_text(text, encoding="utf-8")
+        quiet = {"cwd": tree, "capture_output": True,  # never the real repository's index, whatever git is told outside
+                 "env": {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}}
+        subprocess.run(["git", "init", "-q"], **quiet)
+        subprocess.run(["git", "add", "-f", "."], **quiet)
+        try:
+            ROOT = tree
+            problems.clear()
+            gap_nothing_private_or_unportable()
+            gap_no_generated_files_are_tracked()
+            seen = list(problems)
+            problems.clear()
+            os.environ["GIT_DIR"] = str(tree / "no-such-git-directory")
+            gap_no_generated_files_are_tracked()
+            unlisted = list(problems)
+        finally:
+            ROOT = saved_root
+            problems[:] = saved_problems
+            if saved_git_dir is None:
+                os.environ.pop("GIT_DIR", None)
+            else:
+                os.environ["GIT_DIR"] = saved_git_dir
+    for rel, reason in expected.items():
+        if not any(line.startswith(f"{rel}: ") and reason in line for line in seen):
+            problems.append(f"tracked-file control: {rel} was not refused ({reason})")
+    for rel in sound:
+        if any(line.startswith(f"{rel}: ") for line in seen):
+            problems.append(f"tracked-file control: {rel} was refused, and it is sound")
+    if not unlisted:
+        problems.append("tracked-file control: a git that could not list the files was read as a clean tree")
+
+
+def gap_reference_tools_miss_nothing_they_are_given() -> None:
+    """A review found five small tools that took less than they were given for all of it: a tool-tree listing
+    naming one path twice got a digest; a property on a `.cfg` continuation line needed no planted defect; a model
+    run that explored no state was judged passed; a form feed started a Node test line; an empty intents folder read
+    as every intent readable. And a link to a file differing only in letter case passed on macOS and Windows."""
+    global ROOT
+    import tempfile
+    import tooltree
+    from importlib import util as import_util
+    sys.path.insert(0, str(ROOT / "providers" / "tlc"))
+    import judge as tlc_judge
+    item = {"path": "a", "kind": "file", "identity": "sha256:" + "0" * 64}
+    try:
+        tooltree.digest([item, dict(item)])
+        problems.append("tools/tooltree.py: a listing naming one path twice got a digest")
+    except tooltree.Unusable as err:
+        if str(err) != "colliding-paths":
+            problems.append(f"tools/tooltree.py: a listing naming one path twice was refused as {err}, not colliding-paths")
+    case = {"config": "c.cfg", "expect": "no-violation", "expect_exit": 0}
+    finished = "Model checking completed. No error has been found.\n9 states generated, {} distinct states found, 0 states left on queue.\n"
+    for states, expected in (("5", True), ("0", False)):
+        if tlc_judge.judge(case, 0, finished.format(states))["match"] is not expected:
+            problems.append(f"providers/tlc/judge.py: a run with {states} distinct states was not judged match={expected}")
+    spec = import_util.spec_from_file_location("node_test_provider", ROOT / "providers" / "node-test" / "provider.py")
+    node_test = import_util.module_from_spec(spec)
+    spec.loader.exec_module(node_test)
+    for text, names in (("test('a', () => {});\n", ["a"]), ("const x = 1;\ftest('a', () => {});\n", []),
+                        ("const x = 1;\vtest('a', () => {});\n", [])):
+        if node_test.tests_in(text)[0] != names:
+            problems.append(f"providers/node-test/provider.py: {text!r} was read as declaring {node_test.tests_in(text)[0]}")
+    import intents  # noqa: F401  puts the intents provider's reader on the path
+    import intents_md
+    saved_root, saved_intents_root, saved_problems = ROOT, intents_md.ROOT, list(problems)
+    with tempfile.TemporaryDirectory(prefix="dodona-small-tools-") as scratch:
+        tree = pathlib.Path(scratch)
+        (tree / "intents").mkdir()
+        (tree / "spec" / "m").mkdir(parents=True)
+        (tree / "spec" / "m" / "expected.json").write_text(json.dumps({"cases": [
+            {"config": "design.cfg", "expect": "no-violation"},
+            {"config": "mutant_good.cfg", "expect": "violation", "of": "Good"}]}), encoding="utf-8")
+        (tree / "spec" / "m" / "design.cfg").write_text(
+            "INIT Init\nNEXT Next\nINVARIANT Good\n    OnTheNextLine\n  INVARIANTS Indented \\* a comment\n"
+            "(* INVARIANT Commented *)\n", encoding="utf-8")
+        (tree / "a.md").write_text("[b](B.md) and [c][c]\n\n[c]: missing.md\n", encoding="utf-8")
+        (tree / "b.md").write_text("b\n", encoding="utf-8")
+        try:
+            intents_md.ROOT = tree
+            with contextlib.redirect_stdout(io.StringIO()):
+                empty = intents_md.main(False)
+            ROOT = tree
+            problems.clear()
+            gap_every_property_has_a_defect()
+            check_links()
+            seen = list(problems)
+        finally:
+            ROOT, intents_md.ROOT = saved_root, saved_intents_root
+            problems[:] = saved_problems
+    if empty == 0:
+        problems.append("tools/intents.py: an intents folder holding no intent was read as every intent readable")
+    for prop in ("OnTheNextLine", "Indented"):
+        if not any(f"{prop} is checked in design.cfg" in line for line in seen):
+            problems.append(f"gap_every_property_has_a_defect: {prop} in a .cfg needed no planted defect")
+    for prop in ("Good", "Commented", "Init", "Next"):
+        if any(f" {prop} is checked" in line for line in seen):
+            problems.append(f"gap_every_property_has_a_defect: {prop} was taken for an unwitnessed property")
+    for target in ("B.md", "missing.md"):
+        if not any(line == f"a.md: broken link to {target}" for line in seen):
+            problems.append(f"check_links: a link to {target} was not refused")
+
+
+def gap_harness_refuses_a_short_key_and_an_unstarted_checker() -> None:
+    """The reference harness signed with an empty key (`bytes.fromhex("")` is `b""`), as did `attest.py sign`, and
+    a checker that could not start was read as a refusal of the known-wrong case (issue 215)."""
+    import argparse
+    import subprocess
+    import tempfile
+    nods = [sys.executable, "-c", "print('agreed')"]
+    with tempfile.TemporaryDirectory(prefix="dodona-harness-key-") as scratch:
+        room = pathlib.Path(scratch)
+        for name, text in {"work": "w\n", "criteria": "c\n", "brief": "b\n", "wrong": "x\n", "right": "y\n",
+                           "empty.key": "", "short.key": "ab" * 31, "full.key": "ab" * 32}.items():
+            (room / name).write_text(text, encoding="ascii")
+
+        def made(key: str, checker: list[str]):
+            args = argparse.Namespace(key_file=str(room / key), key_name="k", ticket="t", kind="review", target="x",
+                                      intent="0001", criterion=None, worker_id="w", worker_session="s", brief_from="owner",
+                                      work=str(room / "work"), criteria=str(room / "criteria"), brief=str(room / "brief"),
+                                      known_wrong=str(room / "wrong"), known_right=str(room / "right"), known_from="owner",
+                                      checker_make=None, worker_make=None)
+            try:
+                return harness.run(args, checker)
+            except (ValueError, harness.CheckerUnfinished) as err:
+                return err
+        for key, signs in (("empty.key", False), ("short.key", False), ("full.key", True)):
+            if isinstance(made(key, nods), dict) is not signs:
+                problems.append(f"tools/harness.py: a record was {'not ' if signs else ''}signed with {key}")
+            said = subprocess.run([sys.executable, str(ROOT / "tools" / "attest.py"), "sign", "--key-file", str(room / key),
+                                   "--key-name", "k", "--covers", "kind"], input=b'{"kind": "review"}', capture_output=True)
+            if (said.returncode == 0) is not signs:
+                problems.append(f"tools/attest.py sign: exited {said.returncode} with {key}")
+        if not isinstance(made("full.key", [str(room / "no-such-checker")]), harness.CheckerUnfinished):
+            problems.append("tools/harness.py: a checker that could not start was read as a verdict")
+
+
+def gap_harness_command_refuses_an_unstarted_checker() -> None:
+    """With a valid key, the ordinary `tools/harness.py` command exited 0 and signed `known_bad.rejected_wrong: true`
+    and `fresh_context: true` for a checker that never started; only callers that asked for strict refused it
+    (issue 215). The command now refuses it, and the harness judge has a case for it through the command line."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="dodona-harness-cli-") as scratch:
+        room = pathlib.Path(scratch)
+        for name, text in {"work": "w\n", "criteria": "c\n", "brief": "b\n", "wrong": "x\n", "right": "y\n",
+                           "full.key": "ab" * 32}.items():
+            (room / name).write_text(text, encoding="ascii")
+
+        def command(checker: list[str]) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, str(ROOT / "tools" / "harness.py"), "--key-file", str(room / "full.key"),
+                                   "--key-name", "k", "--ticket", "t", "--kind", "review", "--target", "x", "--intent", "0001",
+                                   "--worker-id", "w", "--worker-session", "s", "--brief-from", "owner",
+                                   "--work", str(room / "work"), "--criteria", str(room / "criteria"), "--brief", str(room / "brief"),
+                                   "--known-wrong", str(room / "wrong"), "--known-right", str(room / "right"), "--", *checker],
+                                  capture_output=True, text=True, timeout=120)
+        # The control: the same command line with a checker that starts and answers signs a record, so the refusal
+        # below is the harness refusing the checker, not the command line refusing its arguments.
+        started = command([sys.executable, "-c", "print('agreed')"])
+        if started.returncode != 0 or '"attestation"' not in started.stdout:
+            problems.append(f"tools/harness.py: the control with a checker that starts did not sign (exit {started.returncode})")
+        unstarted = command([str(room / "no-such-checker")])
+        if unstarted.returncode == 0 or unstarted.stdout.strip() or "did not finish" not in unstarted.stderr:
+            problems.append(f"tools/harness.py: a checker that could not start was signed by the ordinary command "
+                            f"(exit {unstarted.returncode}, {len(unstarted.stdout.strip())} bytes on standard output)")
+    case = getattr(run_harness_check, "command_refuses_unstarted", None)
+    if case is None:
+        problems.append("tools/run_harness_check.py: no case judges a checker that cannot start through the command line")
+        return
+    record = json.dumps({"result": "refused", "fresh_context": True, "known_bad": {"rejected_wrong": True}, "attestation": {}})
+    signed = (0, record + "\n", "")
+    if case(signed, (2, "", "harness: the checker did not finish: FileNotFoundError\n")) is not True:
+        problems.append("tools/run_harness_check.py: the command-line case refuses a refusal of an unstarted checker")
+    if case(signed, signed) is not False:
+        problems.append("tools/run_harness_check.py: the command-line case accepts the lenient record for an unstarted checker")
+
+
+STAGE0_PLATFORM_FILES = ("tools/host.py", "tools/status.py")
+ARCH_NAMES = re.compile(r"aarch64|x86_64|arm64|amd64")
+
+
+def gap_stage0_platform_comes_from_the_site() -> None:
+    """The stage-0 host wrote the platform of this repository's own runner into evidence as a constant, in a
+    tool outside `.github/`, where ARCHITECTURE.md says it is the platform the executor ran on (rule 9)."""
+    import host
+    if not ARCH_NAMES.search('body = {"platform": "linux/aarch64"}') or ARCH_NAMES.search('body = {"platform": platform_name()}'):
+        problems.append("stage-0 platform control: the architecture names are not told from code that names none")
+    for rel in STAGE0_PLATFORM_FILES:
+        for number, line in enumerate((ROOT / rel).read_text(encoding="utf-8").splitlines(), 1):
+            if ARCH_NAMES.search(line):
+                problems.append(f"{rel}:{number}: names a platform; take it from the site's executor file")
+    site = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8")).get("platform")
+    if not isinstance(site, dict) or host.PLATFORM != site:
+        problems.append("tools/host.py: PLATFORM is not the platform in .github/site/executor.json")
+    name = getattr(host, "platform_name", None)
+    if name is None or not isinstance(site, dict) or name() != f"{site.get('os')}/{site.get('arch')}":
+        problems.append("tools/host.py: the evidence's platform is not made from the site's platform")
+
+
+def gap_trusted_base_names_processes_beyond_the_host():
+    """The kit said a process that leaves its provider's or executor's group or job is beyond what a host can end,
+    and every host left one running, but the trusted base that every status rests on did not name it."""
+    readme = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    limit = "A process that deliberately leaves a provider's or an executor's process group or job; no host is judged on ending it."
+    stated = limit in readme
+    model = (ROOT / "MODEL.md").read_text(encoding="utf-8")
+    section = re.search(r"^## 6\. Trusted base\n(.*?)^## 7\.", model, re.S | re.M)
+    items = re.findall(r"^\d+\. (.*)$", section.group(1), re.M) if section else []
+    assumed = any("process group" in item and "job" in item for item in items)
+    if stated and not assumed:
+        problems.append("MODEL.md section 6: the trusted base must name the assumption that a provider or executor "
+                        "leaves no process outside its process group or job, while conformance/README.md says no host ends one")
+    if assumed and not stated:
+        problems.append("conformance/README.md: the known limits no longer say, word for word, that a process leaving a "
+                        "provider's or executor's process group or job is not judged; MODEL.md's trusted base still assumes it. "
+                        "Change both together")
+
+
+def session_judge_allowance(limits: dict) -> float:
+    """The seconds the session judge waits for a host on a case with `limits`, read from its own expression."""
+    tree = ast.parse((ROOT / "tools" / "run_provider_cases.py").read_text(encoding="utf-8"))
+    judge = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "judge_case")
+    value = next(node.value for node in ast.walk(judge) if isinstance(node, ast.Assign)
+                 and any(isinstance(t, ast.Name) and t.id == "allowed" for t in node.targets))
+    return eval(compile(ast.Expression(value), "run_provider_cases.py", "eval"),  # noqa: S307  the repository's own judge
+                dict(vars(run_provider_cases), limits=limits))
+
+
+def confirm_bound_timing_problems(bound: int) -> list[str]:
+    """How the session judge times stand-in answers: a `teardown` answer inside the deadline, the grace and the
+    confirm bound is in time; any other answer later than the deadline and the grace is not (decision 0051)."""
+    limits = json.loads((ROOT / "conformance" / "provider" / "cases.json").read_text(encoding="utf-8"))["limits"]
+    late = limits["deadline_ms"] + limits["grace_ms"]
+    teardown = {"outcome": "error", "reason": "teardown"}
+    found = []
+    timed = lambda case, answer, took: any(p.startswith("took ") for p in run_provider_cases.answer_problems(case, answer, took, limits))  # noqa: E731
+    if timed(teardown, teardown, late + bound * 1000):
+        found.append("tools/run_provider_cases.py: a teardown answer inside the deadline, the grace and the "
+                     f"{bound} s confirm bound is rejected for time")
+    if not timed(teardown, teardown, late + bound * 1000 + 1):
+        found.append("tools/run_provider_cases.py: a teardown answer past the confirm bound is not rejected for time")
+    for answer in ({"outcome": "ok"}, {"outcome": "error", "reason": "deadline"}):
+        if not timed(answer, answer, late + 1):
+            found.append(f"tools/run_provider_cases.py: an answer {answer} later than the deadline and the grace "
+                         "is not rejected for time")
+    return found
+
+
+def gap_judges_wait_out_the_confirm_bound() -> None:
+    """A host may take the contract's whole bound to confirm that what it started is gone, and then answers
+    `teardown` ("Ending what a host started"). The session judge gave a host the deadline, the grace and 20 s,
+    less than that bound, so a first kernel that ended only its provider was unfinished instead of rejected."""
+    readme = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    found = re.search(r"have one total bound of (\d+) seconds", readme)
+    if not found:
+        problems.append("conformance/README.md: 'Ending what a host started' no longer states the confirm bound "
+                        "as 'one total bound of N seconds'")
+        return
+    bound = int(found.group(1))
+    problems.extend(confirm_bound_timing_problems(bound))
+    if getattr(run_provider_cases, "CONFIRM_BOUND_SECONDS", None) != bound:
+        problems.append(f"tools/run_provider_cases.py: CONFIRM_BOUND_SECONDS must be the contract's confirm bound, {bound} s")
+    # After `shutdown` a host gives its provider up to one second (conformance/README.md, "Reading").
+    grace = 1
+    limits = json.loads((ROOT / "conformance" / "provider" / "cases.json").read_text(encoding="utf-8"))["limits"]
+    allowed = session_judge_allowance(limits)
+    needed = (limits["deadline_ms"] + limits["grace_ms"]) / 1000 + bound
+    if allowed < needed:
+        problems.append(f"tools/run_provider_cases.py: the session judge allows a host {allowed:g} s, less than the "
+                        f"deadline, the grace and the {bound} s confirm bound ({needed:g} s)")
+    check_default = re.search(r'case\.get\("deadline_ms", (\d+)\)', (ROOT / "tools" / "run_check_cases.py").read_text(encoding="utf-8"))
+    check_cases = (ROOT / "conformance" / "provider" / "check-cases.json").read_text(encoding="utf-8")
+    check_deadline = max([int(check_default.group(1)) if check_default else 0]
+                         + [int(n) for n in re.findall(r'"deadline_ms": *(\d+)', check_cases)]) / 1000
+    project = "".join((ROOT / "conformance" / "project" / name).read_text(encoding="utf-8")
+                      for name in ("cases.json", "run-cases.json"))
+    project_deadline = max(int(n) for n in re.findall(r'"deadline_ms": *(\d+)', project)) / 1000
+    for judge, allowed, deadline in (("run_check_cases.py HOST_SECONDS", run_check_cases.HOST_SECONDS, check_deadline),
+                                     ("run_status_cases.py COMMAND_TIMEOUT", run_status_cases.COMMAND_TIMEOUT, project_deadline),
+                                     ("run_run_cases.py TIMEOUT", run_run_cases.TIMEOUT, project_deadline)):
+        if allowed < deadline + grace + bound:
+            problems.append(f"tools/{judge}: a host is allowed {allowed:g} s, less than the deadline {deadline:g} s, "
+                            f"the grace and the {bound} s confirm bound")
+
+
+def gap_project_doubts_agree_everywhere() -> None:
+    """The contract's list of project doubts lost one doubt and gave another the wrong condition, while both kernels and
+    the reference agreed with each other (issue 248). The contract, the reference and both kernels must hold the same
+    doubt strings in the same order."""
+    contract = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    at = contract.find("`project_doubts` lists, in this order and in these words")
+    listed: list[str] = []
+    if at >= 0:
+        for line in contract[at:].splitlines()[1:]:
+            if not line.strip():
+                if listed:
+                    break
+                continue
+            item = re.match(r"\s*\d+\. `([^`]+)`", line)
+            if item is None:
+                break
+            listed.append(item.group(1))
+    import project_status as reference  # noqa: PLC0415 - read only by this check
+    out = {"policy_not_applied": ["x"], "not_checkable": ["o"],
+           "judged": {"policy": {"required": ["a"]}, "intents": {"a": {"children": ["b"]}}}}
+    python = reference.doubts(out, True, True, [reference.UNKNOWN_SCOPE_DOUBT, reference.UNRESOLVED_SCOPE_DOUBT]) \
+        + reference.ledger_doubts({"torn": True}, ["l"])
+    rust_source = (ROOT / "kernel" / "src" / "project_status.rs").read_text(encoding="utf-8")
+    block = re.search(r"let doubts: Vec<&str> = \[(.*?)\]\s*\.into_iter\(\)", rust_source, re.S)
+    # The doubts are the literals with a space in them; the others name report fields.
+    rust = [text for text in re.findall(r'"((?:[^"\\]|\\.)*)"', block.group(1)) if " " in text] if block else []
+    js_source = (ROOT / "kernel2" / "project-status.js").read_text(encoding="utf-8")
+    table = re.search(r"const DOUBTS = \{(.*?)\n\};", js_source, re.S)
+    words = {key: single or double for key, single, double in
+             re.findall(r"(\w+): (?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")", table.group(1) if table else "")}
+    javascript = [words.get(key, f"?{key}") for key in re.findall(r"doubts\.push\(DOUBTS\.(\w+)\)", js_source)]
+    if len(listed) < 2:
+        problems.append("conformance/README.md: the list of project doubts is not a numbered list of quoted doubts")
+    for name, found in (("tools/project_status.py", python), ("kernel/src/project_status.rs", rust),
+                        ("kernel2/project-status.js", javascript)):
+        if found != listed:
+            problems.append(f"project doubts: {name} holds {found}, the contract lists {listed}")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -5033,7 +6111,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
-              gap_rust_planted_defect_anchors_exist, gap_js_status_exercises_retained_ledger_work,
+              gap_rust_planted_defect_anchors_exist, gap_state_dump_defects_are_plantable,
+              gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses,
               gap_site_driver_applies_case_timeouts,
               gap_site_start_observation_counts_attempts,
@@ -5057,7 +6136,44 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_capture_identity_is_checked_before_passback,
               gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
               gap_js_project_status_renders_only_final_report,
-              gap_reference_provider_writer_finishes_at_shutdown]
+              gap_reference_provider_writer_finishes_at_shutdown,
+              gap_status_statements_match_the_tree,
+              gap_push_checks_are_not_cancelled,
+              gap_model_judge_refuses_an_empty_run,
+              gap_other_judges_compare_by_type,
+              gap_workflow_installs_are_hash_locked,
+              gap_reconciler_refuses_a_malformed_revision,
+              gap_pattern_matching_does_not_backtrack_without_bound,
+              gap_status_judge_ends_a_command_that_does_not_answer,
+              gap_status_judge_sees_a_provider_left_running,
+              gap_tracked_files_are_all_seen,
+              gap_reference_tools_miss_nothing_they_are_given,
+              gap_harness_refuses_a_short_key_and_an_unstarted_checker,
+              gap_stage0_platform_comes_from_the_site,
+              gap_harness_command_refuses_an_unstarted_checker,
+              gap_site_reference_policy_is_read_from_the_reference_line,
+              gap_trusted_base_names_processes_beyond_the_host,
+              gap_project_doubts_agree_everywhere,
+              gap_judges_wait_out_the_confirm_bound]
+
+
+class SessionJudgeTimingTests(unittest.TestCase):
+    """The session judge's timing of an answer (decision 0051, "Ending what a host started")."""
+    LIMITS = {"deadline_ms": 3000, "grace_ms": 5000}
+    TEARDOWN = {"outcome": "error", "reason": "teardown"}
+
+    def timed(self, answer, took):
+        return [p for p in run_provider_cases.answer_problems(answer, answer, took, self.LIMITS) if p.startswith("took ")]
+
+    def test_a_teardown_answer_inside_the_confirm_bound_is_in_time(self):
+        bound = run_provider_cases.CONFIRM_BOUND_SECONDS * 1000
+        self.assertEqual(self.timed(self.TEARDOWN, 8000 + bound), [])
+        self.assertNotEqual(self.timed(self.TEARDOWN, 8000 + bound + 1), [])
+
+    def test_any_other_answer_after_the_deadline_and_the_grace_is_late(self):
+        for answer in ({"outcome": "ok"}, {"outcome": "error", "reason": "deadline"}):
+            self.assertEqual(self.timed(answer, 8000), [])
+            self.assertNotEqual(self.timed(answer, 8001), [], answer)
 
 
 class ClaimRunBindingTests(unittest.TestCase):
@@ -5867,6 +6983,9 @@ class FakeWriter:
 class LedgerJudgeTests(unittest.TestCase):
     """The ledger judge names a completed wrong answer, and never reports a run that did not finish as one (issue 41)."""
 
+    # 118 checks, and the unwritable-folder check where this system can set it up (issue 209).
+    CHECKS = 118 + run_ledger_cases.sealing_works()
+
     @staticmethod
     def kernel(stdout=b"{}", code=0):
         """A kernel that gives every request the same answer, without starting anything."""
@@ -5937,9 +7056,37 @@ class LedgerJudgeTests(unittest.TestCase):
 
         with patch.object(run_ledger_cases, "ask", side_effect=simulate):
             code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
-        self.assertEqual((code, report["checks"], report["unfinished"]), (1, 116, 0))
+        self.assertEqual((code, report["checks"], report["unfinished"]), (1, self.CHECKS, 0))
         self.assertGreater(len(paths), 1)
         self.assertEqual(len(paths), len(set(paths)))
+
+    @unittest.skipUnless(run_ledger_cases.sealing_works(), "this system cannot make a folder unwritable")
+    def test_a_kernel_that_exits_on_an_unwritable_folder_is_a_named_rejection(self):
+        """An older planted defect made a kernel exit 2 there, and the whole run was unfinished, so nothing was caught."""
+        name = "an append in a folder that cannot be written is not-writable"
+        for failure, finished in ((run_ledger_cases.Exited("ledger-append: the kernel exited with 2: "), True),
+                                  (run_ledger_cases.Unfinished("ledger-append: TimeoutExpired"), False)):
+            def simulate(command, subcommand, payload, timeout=60, failure=failure):
+                if pathlib.Path(payload["ledger"]).parent.name == "not-writable":
+                    raise failure
+                return {}
+
+            with self.subTest(failure=failure), patch.object(run_ledger_cases, "ask", side_effect=simulate):
+                code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
+                self.assertEqual((code, report["unfinished"], name in report["rejected"]), (1, 0, True) if finished else (2, 1, False))
+
+    def test_a_skipped_check_is_named_in_the_summary(self):
+        """Where a folder cannot be made unwritable (as on Windows) the summary said all_matched with one check fewer
+        and no word of the skip; a skip is reported as a skip (AGENTS.md rule 4)."""
+        name = "an append in a folder that cannot be written is not-writable"
+        with patch.object(run_ledger_cases, "seal", return_value="this system cannot take write permission away"):
+            code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
+        self.assertEqual((report["checks"], report["unfinished"], report.get("skipped")), (118, 0, [name]))
+        self.assertNotIn(name, report["rejected"])
+        self.assertEqual(code, 1)
+        with patch.object(run_ledger_cases, "seal", return_value=None):
+            _, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
+        self.assertEqual((report["checks"], report.get("skipped")), (119, []))
 
     def test_two_writers_require_object_bodies(self):
         wrong = {"torn": False, "entries": [{"body": [w, n]} for w in range(2) for n in range(20)]}
@@ -5993,7 +7140,7 @@ class LedgerJudgeTests(unittest.TestCase):
             code, receipt, log = self.judge_held_lock(wrong)
         name = "a held lock refuses an append"
         self.assertEqual((code, receipt["checks"], receipt["unfinished"], receipt["all_matched"]),
-                         (1, 116, 0, False), "\n".join(log.splitlines()[-3:-1]))
+                         (1, self.CHECKS, 0, False), "\n".join(log.splitlines()[-3:-1]))
         self.assertIn(f"MISMATCH {name}:", log)
         self.assertIn(name, receipt["rejected"])
         for location in ("new ledger", "existing ledger", "corrupt ledger", "held lock"):
@@ -6094,8 +7241,10 @@ class InputJudgeTests(unittest.TestCase):
             answers = [*answers, *tree_answers]
         answers = [self.exited(a) if isinstance(a, int) else a for a in answers]
         argv = ["run_input_cases.py", "--", "kernel"]
+        # The limit and closed-output cases are judged by their own tests below (MoreInputCaseTests).
         with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(run_input_cases.sys, "argv", argv), \
-                patch.object(run_input_cases.subprocess, "run", side_effect=answers) as run:
+                patch.object(run_input_cases.subprocess, "run", side_effect=answers) as run, \
+                patch.object(run_input_cases, "judge_more", return_value=([], [], 0)):
             code = run_input_cases.main()
         return code, json.loads(output.getvalue().splitlines()[-1]), run.call_args_list
 
@@ -6168,6 +7317,114 @@ class InputJudgeTests(unittest.TestCase):
             sent[5].decode("utf-8")
         self.assertEqual(json.loads(sent[6])["children"]["grand"]["parent"], "middle")
         self.assertEqual(json.loads(sent[10])["children"]["middle"]["parent"], "grand")
+
+
+class MoreInputCaseTests(unittest.TestCase):
+    """The strict-input judge's limit cases (issue 210) and closed-output cases (issue 207) can fail: a command that
+    exits 0 when its answer could not be written, or reads past a limit, is a named mismatch; one ended by the
+    operating system is unfinished."""
+
+    # A stand-in for a kernel: it reads its request, tries to write an answer, and then exits as STATUS says, whether
+    # or not the answer was written.
+    STAND_IN = ("import os, sys\nsys.stdin.buffer.read()\ntry:\n    os.write(1, b'{}\\n')\nexcept OSError:\n"
+                "    os._exit(int(sys.argv[1]))\nos._exit(0)\n")
+
+    def stand_in(self, status: int) -> list[str]:
+        return [sys.executable, "-c", self.STAND_IN, str(status)]
+
+    def test_a_command_that_exits_0_with_its_answer_unwritten_is_refused(self):
+        self.assertEqual(run_input_cases.closed(self.stand_in(0), b"{}"), (0, ""))
+        self.assertEqual(run_input_cases.closed(self.stand_in(2), b"{}"), (2, ""))
+        closed_names = [name for name, _, _ in run_input_cases.closed_cases("{}", ROOT)]
+        self.assertEqual(len(closed_names), 11)
+        no_limits = patch.object(run_input_cases, "limit_cases", return_value=[])
+        # Answered with a reader; then the stand-in exits 0 with its answer unwritten: every one a named mismatch.
+        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "", b"")):
+            _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(0), "{}")
+        self.assertEqual((rejected, unfinished), (closed_names, 0))
+        with no_limits, patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "", b"")):
+            _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(1), "{}")
+        self.assertEqual((rejected, unfinished), ([], 0))
+        # Not answered even with a reader: a non-zero exit with the pipe closed proves nothing, so unfinished.
+        for unanswered in ((2, b"", "", b""), (0, b"", "", b""), (None, b"", "ran out of time", b"")):
+            with self.subTest(unanswered=unanswered), no_limits, \
+                    patch.object(run_input_cases, "ask", return_value=unanswered):
+                _, rejected, unfinished = run_input_cases.judge_more(self.stand_in(1), "{}")
+            self.assertEqual((rejected, unfinished), ([], 11))
+
+    def test_a_signal_is_unfinished_not_a_refusal(self):
+        with patch.object(run_input_cases, "ask", return_value=(0, b"{}\n", "", b"")), \
+                patch.object(run_input_cases, "limit_cases", return_value=[]), \
+                patch.object(run_input_cases, "closed", return_value=(None, "ended by the system (exit -13)")):
+            _, rejected, unfinished = run_input_cases.judge_more(["kernel"], "{}")
+        self.assertEqual((rejected, unfinished), ([], 11))
+
+    # A stand-in for a kernel on too-deep input: it reads its request, writes ERROR to standard error and exits STATUS.
+    CRASHING = ("import sys\nsys.stdin.buffer.read()\nsys.stderr.write(sys.argv[1])\nsys.stderr.flush()\n"
+                "raise SystemExit(int(sys.argv[2]))\n")
+
+    def test_a_crash_on_too_deep_input_is_not_a_refusal(self):
+        """A Node stack overflow (exit 1) or a Rust panic (exit 101) on too-deep input was counted as the refusal the
+        contract asks for; only the status 2 of input the command could not read, with no crash on standard error, is."""
+        cases = [case for case in run_input_cases.limit_cases("{}", ROOT) if case[3] is False]
+        names = [name for name, _, _, _ in cases]
+        self.assertIn("a scenario nested 100,000 levels deep is refused", names)
+        self.assertIn("a path set nested 65 levels deep is refused", names)
+        stand_ins = {
+            "a Node stack overflow": ("RangeError: Maximum call stack size exceeded\n    at read (/k/json.js:10:5)\n", 1, names),
+            "a Rust panic": ("thread 'main' panicked at src/json.rs:10:5:\nindex out of bounds\n", 101, names),
+            "a stack overflow caught and reported with status 2": ("error: Maximum call stack size exceeded\n", 2, names),
+            "a stack frame alone with status 2": ("error: input refused\r\n    at read (C:\\k\\json.js:10:5)\r\n", 2, names),
+            # What a Windows text stream makes of the line ends above: one more carriage return each.
+            "a stack frame with doubled carriage returns": ("error: input refused\r\r\n    at read (C:\\k\\json.js:10:5)\r\r\n", 2, names),
+            "a Python traceback with status 2": ("Traceback (most recent call last):\n  File \"k.py\"\nRecursionError\n", 2, names),
+            "another status with a plain message": ("error: input refused: too-deep\n", 3, names),
+            "the stated refusal of the second kernel": ("error: input refused: too-deep\n", 2, []),
+            "the stated refusal of the first kernel": ("dodona-kernel: the input is not acceptable JSON: too-deep\n", 2, []),
+        }
+        for label, (error, status, rejected_names) in stand_ins.items():
+            with self.subTest(stand_in=label), patch.object(run_input_cases, "limit_cases", return_value=cases), \
+                    patch.object(run_input_cases, "closed_cases", return_value=[]):
+                lines, rejected, unfinished = run_input_cases.judge_more(
+                    [sys.executable, "-c", self.CRASHING, error, str(status)], "{}")
+                self.assertEqual((rejected, unfinished), (rejected_names, 0), lines)
+
+    def test_limit_cases_need_the_exact_answer(self):
+        cases = run_input_cases.limit_cases("{}", ROOT)
+
+        def right(command, data):
+            if not any(sub == command[-1] and d == data for _, sub, d, _ in cases):
+                return 0, b"{}\n", "", b""  # a closed-output request, answered with a reader
+            want = next(w for _, sub, d, w in cases if d == data and sub == command[-1])
+            if isinstance(want, dict):
+                return 0, json.dumps(want).encode(), "", b""
+            return (0 if want else 2), b"", "", b""
+
+        with patch.object(run_input_cases, "ask", side_effect=right), \
+                patch.object(run_input_cases, "limit_cases", return_value=cases), \
+                patch.object(run_input_cases, "closed", return_value=(2, "")):
+            _, rejected, unfinished = run_input_cases.judge_more(["kernel"], "{}")
+        self.assertEqual((rejected, unfinished), ([], 0))
+
+        def past_every_limit(command, data):
+            return 0, b'{"refused": "not-json", "outcome": "refused", "reason": "unknown-file"}', "", b""
+
+        with patch.object(run_input_cases, "ask", side_effect=past_every_limit), \
+                patch.object(run_input_cases, "closed", return_value=(2, "")):
+            _, rejected, _ = run_input_cases.judge_more(["kernel"], "{}")
+        refused = {name for name, _, _, want in cases if want is False or (isinstance(want, dict) and
+                   want not in ({"outcome": "refused", "reason": "unknown-file"},))}
+        self.assertEqual(set(rejected), refused)
+        self.assertIn("a check nested 65 levels deep is bad-input", rejected)
+        self.assertIn("a scenario nested 129 levels deep is refused", rejected)
+        # The depths on each side of each limit, counted as the wire counts them.
+        depth = {name: run_input_cases.json_depth(data) for name, _, data, _ in cases
+                 if "100,000" not in name and "80,000" not in name}
+        self.assertEqual(depth["a scenario nested 128 levels deep is answered"], 128)
+        self.assertEqual(depth["a scenario nested 129 levels deep is refused"], 129)
+        self.assertEqual(depth["a ledger read nested 65 levels deep is refused"], 65)
+        self.assertEqual(depth["a check nested 64 levels deep is judged on its shape"], 64)
+        self.assertEqual(depth["a check nested 65 levels deep is bad-input"], 65)
 
 
 class KeyVectorJudgeTests(unittest.TestCase):
@@ -6582,7 +7839,8 @@ class AttestJudgeTests(unittest.TestCase):
 
 class HarnessJudgeTests(unittest.TestCase):
     """The harness judge names a completed wrong grade, and reports a kernel that did not finish, or a known-answer control
-    or fixture grade that did not hold, as unfinished. The control is its own line, not one of the seven cases (issue 41)."""
+    or fixture grade that did not hold, as unfinished. The control is its own line, not one of the seven cases (issue 41).
+    So is the harness command given a checker that cannot start, judged on the harness alone (issue 215)."""
 
     right = [{"level": "cross-make", "source": "attested"}, {"level": "tested", "source": "attested"},
              {"level": "apart", "source": "attested"}, {"level": "apart", "source": "attested"}] + [{"level": "helper", "source": "declared"}] * 3
@@ -6593,7 +7851,10 @@ class HarnessJudgeTests(unittest.TestCase):
         made = [record(real_wrong)] + [{"result": "agreed"}] * 2 + [record(nods_wrong)] + [{"result": "agreed"}] * 3
         return {}, [(f"case {n}", r, "agreed", "", "") for n, r in enumerate(made)]
 
-    def judge(self, answer, made=None):
+    signed = (0, json.dumps({"result": "agreed", "attestation": {}}) + "\n", "")
+    refused = (2, "", "harness: the checker did not finish, nothing was signed: FileNotFoundError\n")
+
+    def judge(self, answer, made=None, command=None):
         made = made or self.cases()
         names = [name for name, *_ in made[1]]
         made = (made[0], [(name, r, res, HarnessJudgeTests.right[n]["level"], HarnessJudgeTests.right[n]["source"])
@@ -6601,6 +7862,7 @@ class HarnessJudgeTests(unittest.TestCase):
         argv = ["run_harness_check.py", "--", "kernel", "scenario"]
         with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(run_harness_check.sys, "argv", argv), \
                 patch.object(run_harness_check, "make_cases", return_value=made), \
+                patch.object(run_harness_check, "command_outcomes", side_effect=[command or (self.signed, self.refused)]), \
                 patch.object(run_harness_check.subprocess, "run", side_effect=[answer]):
             code = run_harness_check.main()
         lines = output.getvalue().splitlines()
@@ -6612,53 +7874,63 @@ class HarnessJudgeTests(unittest.TestCase):
 
     def test_right_grades_pass_with_the_control_on_its_own_line(self):
         code, summary, lines, _ = self.judge(self.answered(self.right))
-        self.assertEqual((code, summary), (0, {"cases": 8, "matched": 8, "all_matched": True, "unfinished": 0, "rejected": []}))
+        self.assertEqual((code, summary), (0, {"cases": 9, "matched": 9, "all_matched": True, "unfinished": 0, "rejected": []}))
         self.assertTrue(lines[0].startswith(f"match    {run_harness_check.CONTROL}:"))
+        self.assertTrue(lines[1].startswith(f"match    {run_harness_check.UNSTARTED}:"))
+
+    def test_a_command_that_signs_for_an_unstarted_checker_is_unfinished(self):
+        # The command as it was (issue 215): exit 0 and a signed record for a checker that never started. Also a refusal
+        # with a signed record on standard output, a silent refusal, a command that cannot even sign with a checker that
+        # starts (so its refusal may be of its arguments), and a command that could not be run at all.
+        for command in ((self.signed, self.signed), (self.signed, (2, self.signed[1], self.refused[2])),
+                        (self.signed, (2, "", "")), ((2, "", "usage"), self.refused), OSError(errno.ENOSPC, "No space left")):
+            with self.subTest(command=command):
+                code, summary, lines, _ = self.judge(self.answered(self.right), command=command)
+                self.assertEqual((code, summary["cases"], summary["unfinished"], summary["rejected"], summary["matched"]), (2, 9, 1, [], 8))
+                self.assertTrue(lines[1].startswith(f"UNFINISHED {run_harness_check.UNSTARTED}:"))
 
     def test_a_completed_wrong_grade_is_named(self):
         wrong = list(self.right)
         wrong[3] = {"level": "tested", "source": "attested"}  # trusts the checker that agrees with everything
         code, summary, _, names = self.judge(self.answered(wrong))
-        self.assertEqual((code, summary["rejected"], summary["unfinished"], summary["matched"]), (1, [names[3]], 0, 7))
+        self.assertEqual((code, summary["rejected"], summary["unfinished"], summary["matched"]), (1, [names[3]], 0, 8))
 
     def test_a_kernel_that_did_not_finish_is_unfinished(self):
         for failure in (FileNotFoundError(), OSError(errno.EPIPE, "Broken pipe"), OSError(errno.ENOSPC, "No space left"),
                         subprocess.TimeoutExpired("kernel", 60), self.answered(self.right, -15), self.answered(self.right, 1)):
             with self.subTest(failure=failure):
                 code, summary, lines, _ = self.judge(failure)
-                # the control was judged on the harness alone and held; the seven kernel cases showed nothing
-                self.assertEqual((code, summary["cases"], summary["unfinished"], summary["rejected"], summary["matched"]), (2, 8, 7, [], 1))
+                # the two cases judged on the harness alone held; the seven kernel cases showed nothing
+                self.assertEqual((code, summary["cases"], summary["unfinished"], summary["rejected"], summary["matched"]), (2, 9, 7, [], 2))
                 self.assertFalse(any(line.startswith("MISMATCH") for line in lines))
 
     def test_a_known_control_that_did_not_hold_is_unfinished_not_a_catch(self):
         # A real checker that crashed reads as `refused` on everything; one that agrees with everything but crashed on the
         # known-wrong case looks as if it refused it. Neither is the kernel's doing.
         # A real checker's failed known cases also leave its own record unfinished, so that case is not matched either.
-        for made, unfinished, matched in ((self.cases(real_wrong=False), 2, 6), (self.cases(nods_wrong=True), 1, 7)):
-            # every case is counted once: matched + rejected + unfinished == cases == 8
+        for made, unfinished, matched in ((self.cases(real_wrong=False), 2, 7), (self.cases(nods_wrong=True), 1, 8)):
+            # every case is counted once: matched + rejected + unfinished == cases == 9
             code, summary, lines, _ = self.judge(self.answered(self.right), made)
             self.assertEqual((code, summary["unfinished"], summary["rejected"], summary["matched"]), (2, unfinished, [], matched))
             self.assertTrue(lines[0].startswith("UNFINISHED"))
 
     def test_a_fixture_grade_that_did_not_hold_is_unfinished(self):
         code, summary, lines, _ = self.judge(self.answered(self.right), self.cases(result="refused"))
-        self.assertEqual((code, summary["unfinished"], summary["rejected"], summary["matched"]), (2, 2, [], 6))
+        self.assertEqual((code, summary["unfinished"], summary["rejected"], summary["matched"]), (2, 2, [], 7))
         self.assertFalse(any(line.startswith("MISMATCH") for line in lines))
 
-    def test_strict_harness_never_reads_an_unfinished_checker_as_a_refusal(self):
-        # The ordinary harness CLI keeps reading anything but a final `agreed` as `refused`; the judge's strict records
-        # raise instead, so a timed-out, failed or verdictless checker cannot pass for a known-wrong rejection.
+    def test_harness_never_reads_an_unfinished_checker_as_a_refusal(self):
+        # A timed-out, failed or verdictless checker raises, in the judge's records and the ordinary command alike, so it
+        # cannot pass for a known-wrong rejection (issue 215: the command once read it as `refused`).
         said = lambda code, out: subprocess.CompletedProcess(["checker"], code, out, b"")  # noqa: E731
         for failure in (subprocess.TimeoutExpired("checker", 600), FileNotFoundError(), OSError(errno.EPIPE, "Broken pipe"),
                         said(1, b"refused\n"), said(-9, b""), said(0, b"looks fine\n"), said(0, b"")):
             with self.subTest(failure=failure):
-                with patch.object(harness.subprocess, "run", side_effect=[failure]):
-                    self.assertEqual(harness.ask(["checker"], {"work": b"x"}, []), "refused")
                 with patch.object(harness.subprocess, "run", side_effect=[failure]), self.assertRaises(harness.CheckerUnfinished):
-                    harness.ask(["checker"], {"work": b"x"}, [], strict=True)
+                    harness.ask(["checker"], {"work": b"x"}, [])
         for verdict in ("agreed", "refused"):
             with patch.object(harness.subprocess, "run", side_effect=[said(0, f"note\n{verdict}\n".encode())]):
-                self.assertEqual(harness.ask(["checker"], {"work": b"x"}, [], strict=True), verdict)
+                self.assertEqual(harness.ask(["checker"], {"work": b"x"}, []), verdict)
 
     def test_records_that_could_not_be_made_are_unfinished(self):
         argv = ["run_harness_check.py", "--", "kernel"]
@@ -7202,7 +8474,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 141)
+        self.assertEqual(len(cases), 144)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
@@ -7364,6 +8636,28 @@ class PlantJsTests(unittest.TestCase):
 class StatusJudgeTests(unittest.TestCase):
     """A project status mismatch requires three completed processes and a sound reference premise."""
 
+    def test_a_fixture_folder_a_stopping_provider_still_holds_is_removed_when_it_lets_go(self):
+        """A provider the judge has told to stop says so a moment before its process is gone, and on Windows a
+        folder a process stands in cannot be removed: the judge's own control (a status command that never ends
+        its provider) failed there with the removal's error. Removal is tried again; one that never succeeds is
+        still an error."""
+        class Held:
+            def __init__(self, refusals):
+                self.refusals, self.calls = refusals, 0
+
+            def cleanup(self):
+                self.calls += 1
+                if self.calls <= self.refusals:
+                    raise PermissionError(13, "the process cannot access the file because it is being used by another process")
+
+        held = Held(2)
+        run_status_cases.remove_fixture(held, wait=5, pause=0.01)
+        self.assertEqual(held.calls, 3)
+        never = Held(10 ** 9)
+        with self.assertRaises(PermissionError):
+            run_status_cases.remove_fixture(never, wait=0.2, pause=0.01)
+        self.assertGreater(never.calls, 1)
+
     case = {"name": "an empty ledger has a report", "files": {}, "providers": {}, "ledgers": [], "policy": {}, "expect": {}}
     reference = {"judged": {"kind": "status", "name": "this-project", "self": {}, "policy": {"min_hard_gates": 1},
                             "obligations": {}, "intents": {}, "steps": [{}]},
@@ -7416,6 +8710,22 @@ class StatusJudgeTests(unittest.TestCase):
                     self.assertEqual(code, 2)
                     self.assertEqual((summary["matched"], summary["unfinished"], summary["rejected"]), (0, 1, []))
                     self.assertIn(role, lines[0])
+
+    def test_refused_case_prints_both_request_lists_when_they_differ(self):
+        refused = {"refused": "deadline", "detail": "d"}
+        case = dict(self.case, name="a refusal", expect={"refused": "deadline"})
+        command_asked = {"t.check.record.jsonl": [{"type": "hello"}, {"type": "request"}, {"type": "shutdown"}]}
+        reference_asked = {"t.check.record.jsonl": [{"type": "hello"}, {"type": "request"}]}
+        with patch.object(run_status_cases, "requests", side_effect=[command_asked, reference_asked]):
+            code, summary, lines = self.exercise([self.answered(refused), self.answered(refused)], cases=[case])
+        self.assertEqual((code, summary["rejected"]), (1, ["a refusal"]))
+        self.assertIn(json.dumps(command_asked, sort_keys=True, ensure_ascii=False), lines[0])
+        self.assertIn(json.dumps(reference_asked, sort_keys=True, ensure_ascii=False), lines[0])
+        # The control: the same records on both sides match, and print no list.
+        with patch.object(run_status_cases, "requests", side_effect=[reference_asked, reference_asked]):
+            code, summary, lines = self.exercise([self.answered(refused), self.answered(refused)], cases=[case])
+        self.assertEqual((code, summary["matched"]), (0, 1))
+        self.assertNotIn("shutdown", "\n".join(lines))
 
     def test_final_report_adds_a_new_amendment_doubt_before_ledger_doubts(self):
         reason = "an authored amendment has no native status judgement"
@@ -8586,6 +9896,155 @@ class TraceConfirmationTests(unittest.TestCase):
         self.assertFalse(self.ledger.exists())
 
 
+class CheckStatesPlantedTests(unittest.TestCase):
+    """The every-state comparison counts a planted defect as caught only when the defective copy
+    disagrees with the model; a missed, stale or unfinished plant is never a catch (issue 235)."""
+
+    # Two states of the evidence model: a record under the current tool, then the tool repinned.
+    DUMP = ("State 1:\n"
+            "/\\ defHash = (\"d1\" :> 0)\n/\\ toolHash = 0\n"
+            "/\\ ledger = {[ob |-> \"o1\", key |-> [deps |-> (\"d1\" :> 0), tool |-> 0], verdict |-> \"passed\"]}\n"
+            "/\\ running = {}\n/\\ report = (\"o1\" :> \"passed\")\n\n"
+            "State 2:\n"
+            "/\\ defHash = (\"d1\" :> 0)\n/\\ toolHash = 1\n"
+            "/\\ ledger = {[ob |-> \"o1\", key |-> [deps |-> (\"d1\" :> 0), tool |-> 0], verdict |-> \"passed\"]}\n"
+            "/\\ running = {}\n/\\ report = (\"o1\" :> \"unknown\")\n")
+    # A stand-in kernel that answers the `states` command for evidence the way the model does.
+    KERNEL = (
+        "import json\nimport sys\n\n"
+        "TOOL_MATTERS = True\n"
+        "# a remark that changes nothing\n"
+        "if sys.argv[1:] != ['states']:\n    sys.exit(4)\n"
+        "request = json.load(sys.stdin)\n"
+        "results = []\n"
+        "for state in request['states']:\n"
+        "    out = {}\n"
+        "    for name, obligation in request['obligations'].items():\n"
+        "        deps = obligation['depends_on']\n"
+        "        def counts(entry):\n"
+        "            return (entry['obligation'] == name and (entry['tool'] == state['tool'] or not TOOL_MATTERS)\n"
+        "                    and entry['inputs'] == {d: state['definitions'][d] for d in deps})\n"
+        "        verdicts = {r['verdict'] for r in state['records'] if counts(r)}\n"
+        "        status = 'conflict' if len(verdicts) > 1 else (verdicts.pop() if verdicts else 'unknown')\n"
+        "        out[name] = {'status': status, 'pending': status == 'unknown' and any(counts(r) for r in state['running'])}\n"
+        "    results.append(out)\n"
+        "print(json.dumps({'results': results}))\n")
+    BUILD = "import pathlib\nimport sys\nsys.exit(1 if 'BREAK' in pathlib.Path(sys.argv[1], 'kernel.py').read_text() else 0)\n"
+    DEFECTS = [
+        {"name": "a record under another tool counts", "file": "kernel.py",
+         "find": "TOOL_MATTERS = True", "replace": "TOOL_MATTERS = False"},
+        {"name": "a remark is reworded", "file": "kernel.py",
+         "find": "# a remark that changes nothing", "replace": "# a remark that still changes nothing"},
+        {"name": "the text to replace is gone", "file": "kernel.py", "find": "NOT_IN_THE_KERNEL", "replace": "x"},
+        {"name": "the text to replace is there twice", "file": "kernel.py", "find": "counts(", "replace": "tally("},
+        {"name": "the kernel stops answering", "file": "kernel.py",
+         "find": "request = json.load(sys.stdin)", "replace": "sys.exit(3)"},
+        {"name": "the kernel no longer builds", "file": "kernel.py",
+         "find": "# a remark that changes nothing", "replace": "# BREAK"},
+    ]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = pathlib.Path(self.tmp.name)
+        self.kernel = base / "stand-in"
+        self.kernel.mkdir()
+        (self.kernel / "kernel.py").write_text(self.KERNEL, encoding="utf-8")
+        (self.kernel / "build.py").write_text(self.BUILD, encoding="utf-8")
+        (self.kernel / "defects.json").write_text(json.dumps({"defects": self.DEFECTS}), encoding="utf-8")
+        self.dump = base / "states.txt"
+        self.dump.write_text(self.DUMP, encoding="utf-8")
+        self.settings = base / "settings.json"
+        self.settings.write_text(json.dumps({"obligations": {"o1": {"depends_on": ["d1"]}}}), encoding="utf-8")
+        self.before = {p.name: p.read_bytes() for p in self.kernel.iterdir()}
+        stand_in = {"directory": self.kernel,
+                    "build": lambda copy: [sys.executable, str(copy / "build.py"), str(copy)],
+                    "command": lambda copy: [sys.executable, str(copy / "kernel.py")]}
+        self.kernels = patch.dict(check_states.KERNELS, {"stand-in": stand_in})
+        self.kernels.start()
+
+    def tearDown(self):
+        self.kernels.stop()
+        self.tmp.cleanup()
+
+    def run_tool(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = check_states.main(list(argv))
+        return code, out.getvalue()
+
+    def planted(self, name):
+        code, output = self.run_tool("--model", "kernel", "--dump", str(self.dump), "--settings", str(self.settings),
+                                     "--planted", f"stand-in:{name}")
+        self.assertEqual({p.name: p.read_bytes() for p in self.kernel.iterdir()}, self.before,
+                         "planting must change only the copy")
+        return code, output, json.loads(output.strip().splitlines()[-1])
+
+    def test_the_unchanged_stand_in_agrees(self):
+        code, output = self.run_tool("--model", "kernel", "--dump", str(self.dump), "--settings", str(self.settings),
+                                     "--", sys.executable, str(self.kernel / "kernel.py"))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(json.loads(output.strip().splitlines()[-1]),
+                         {"model": "kernel", "states": 2, "differences": 0, "all_agree": True})
+
+    def test_a_defect_that_changes_an_answer_is_caught(self):
+        code, output, summary = self.planted("a record under another tool counts")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(summary["outcome"], "caught")
+        self.assertIs(summary["caught"], True)
+        self.assertEqual(summary["differences"], 1)
+        self.assertEqual(summary["defect"], "a record under another tool counts")
+        self.assertEqual(summary["kernel"], "stand-in")
+
+    def test_a_defect_every_state_agrees_with_is_missed(self):
+        code, output, summary = self.planted("a remark is reworded")
+        self.assertEqual(code, 1, output)
+        self.assertEqual(summary["outcome"], "missed")
+        self.assertIs(summary["caught"], False)
+        self.assertIn("MISSED", output)
+
+    def test_absent_or_repeated_text_to_replace_is_stale(self):
+        for name in ("the text to replace is gone", "the text to replace is there twice"):
+            code, output, summary = self.planted(name)
+            self.assertEqual(code, 2, output)
+            self.assertEqual(summary["outcome"], "stale")
+            self.assertIs(summary["caught"], False)
+            self.assertIn("STALE", output)
+
+    def test_a_kernel_that_stops_answering_is_unfinished_not_caught(self):
+        code, output, summary = self.planted("the kernel stops answering")
+        self.assertEqual(code, 2, output)
+        self.assertEqual(summary["outcome"], "unfinished")
+        self.assertIs(summary["caught"], False)
+
+    def test_a_copy_that_does_not_build_is_broken_not_caught(self):
+        code, output, summary = self.planted("the kernel no longer builds")
+        self.assertEqual(code, 2, output)
+        self.assertEqual(summary["outcome"], "broken")
+        self.assertIs(summary["caught"], False)
+
+    def test_an_unknown_defect_or_kernel_is_refused(self):
+        code, output, summary = self.planted("no such defect")
+        self.assertEqual(code, 2, output)
+        self.assertIs(summary["caught"], False)
+        with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stderr(io.StringIO()):
+            check_states.main(["--model", "kernel", "--dump", str(self.dump), "--planted", "nowhere:x"])
+        self.assertEqual(stopped.exception.code, 2)
+
+    def test_a_disagreeing_unchanged_kernel_proves_nothing(self):
+        # A dump whose model answer no kernel gives: every defect would "differ", so nothing is shown.
+        self.dump.write_text(self.DUMP.replace('("o1" :> "unknown")', '("o1" :> "failed")'), encoding="utf-8")
+        code, output, summary = self.planted("a record under another tool counts")
+        self.assertEqual(code, 2, output)
+        self.assertEqual(summary["outcome"], "unfinished")
+        self.assertIs(summary["caught"], False)
+
+    def test_an_empty_dump_proves_nothing(self):
+        self.dump.write_text("", encoding="utf-8")
+        code, output, summary = self.planted("a record under another tool counts")
+        self.assertEqual(code, 2, output)
+        self.assertIs(summary["caught"], False)
+
+
 class NativeConfirmationTests(unittest.TestCase):
     def setUp(self):
         import confirm
@@ -8798,6 +10257,7 @@ def main() -> int:
         check()
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(JudgeTests)
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ClaimRunBindingTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SessionJudgeTimingTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ToolPinTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StagedLockTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KitSupervisorTests))
@@ -8806,6 +10266,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ModelCoverageExceptionsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(LedgerJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(InputJudgeTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MoreInputCaseTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(KeyVectorJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CanonicalVectorJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PathVectorJudgeTests))
@@ -8819,6 +10280,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckStatesPlantedTests))
     result = unittest.TextTestRunner(verbosity=1).run(suite)
     for line in problems:
         print("PROBLEM", line)

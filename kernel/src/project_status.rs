@@ -17,7 +17,7 @@ use crate::canonical;
 use crate::host;
 use crate::json::{self, key_order, Value};
 use crate::ledger;
-use crate::proc::{self, Tree};
+use crate::proc::{self, Ending, Tree};
 use crate::session::{hello, manifest_ok};
 use crate::status;
 use crate::varying;
@@ -129,6 +129,17 @@ fn sort_set(mut items: Vec<String>) -> Vec<String> {
     items.sort_by(|a, b| order(a, b));
     items.dedup();
     items
+}
+/// JSON values as a set: each distinct value, told apart by its canonical text, once,
+/// sorted by that text as the canonical encoding sorts keys.
+fn canonical_set(values: &[Value]) -> Value {
+    let mut members: Vec<(String, Value)> = values
+        .iter()
+        .map(|v| (json::encode(v), v.clone()))
+        .collect();
+    members.sort_by(|a, b| order(&a.0, &b.0));
+    members.dedup_by(|a, b| a.0 == b.0);
+    Value::Array(members.into_iter().map(|(_, v)| v).collect())
 }
 /// Whether a list is already sorted as the canonical encoding sorts keys, each member once.
 fn sorted_once(items: &[String]) -> bool {
@@ -756,18 +767,37 @@ fn regular_files(root: &Path) -> Step<Vec<Found>> {
 
 /// One segment of a path against one segment of a pattern: `*` is any run of
 /// characters, `[a-b]` one character from `a` to `b`, anything else itself.
+/// `[` opens a range only when the five characters of one are left.
+///
+/// It takes time in proportion to the pattern's length times the name's,
+/// however many stars there are (issue 208): `reach[j]` says whether the
+/// pattern read so far matches the first `j` characters of the name.
 fn segment_matches(pattern: &[char], name: &[char]) -> bool {
-    match pattern.first() {
-        None => name.is_empty(),
-        Some('*') => (0..=name.len()).any(|i| segment_matches(&pattern[1..], &name[i..])),
-        Some('[') if pattern.len() >= 5 => {
-            !name.is_empty()
-                && pattern[1] <= name[0]
-                && name[0] <= pattern[3]
-                && segment_matches(&pattern[5..], &name[1..])
+    let mut reach = vec![false; name.len() + 1];
+    reach[0] = true;
+    let mut rest = pattern;
+    while let Some(&first) = rest.first() {
+        if first == '*' {
+            // A run of any length, the empty run included.
+            let mut seen = false;
+            for r in reach.iter_mut() {
+                seen |= *r;
+                *r = seen;
+            }
+            rest = &rest[1..];
+            continue;
         }
-        Some(c) => name.first() == Some(c) && segment_matches(&pattern[1..], &name[1..]),
+        let (low, high, width) = match rest {
+            ['[', low, _, high, _, ..] => (*low, *high, 5),
+            _ => (first, first, 1),
+        };
+        for j in (1..reach.len()).rev() {
+            reach[j] = reach[j - 1] && low <= name[j - 1] && name[j - 1] <= high;
+        }
+        reach[0] = false;
+        rest = &rest[width..];
     }
+    reach[name.len()]
 }
 /// A pattern and a path have the same number of segments, and each segment matches.
 fn matches(pattern: &str, rel: &str) -> bool {
@@ -779,6 +809,77 @@ fn matches(pattern: &str, rel: &str) -> bool {
                 &b.chars().collect::<Vec<_>>(),
             )
         })
+}
+
+#[cfg(test)]
+mod pattern_tests {
+    use super::*;
+
+    /// The pattern language as a plain recursion, the way it is defined.
+    fn defined(pattern: &[char], name: &[char]) -> bool {
+        match pattern.first() {
+            None => name.is_empty(),
+            Some('*') => (0..=name.len()).any(|i| defined(&pattern[1..], &name[i..])),
+            Some('[') if pattern.len() >= 5 => {
+                !name.is_empty()
+                    && pattern[1] <= name[0]
+                    && name[0] <= pattern[3]
+                    && defined(&pattern[5..], &name[1..])
+            }
+            Some(c) => name.first() == Some(c) && defined(&pattern[1..], &name[1..]),
+        }
+    }
+    fn chars(s: &str) -> Vec<char> {
+        s.chars().collect()
+    }
+    #[test]
+    fn agrees_with_the_definition() {
+        let tokens = ["*", "a", "b", "[a-b]", "[b-b]", "[", "[a-"];
+        let mut names = vec![String::new()];
+        for _ in 0..5 {
+            let longer: Vec<String> = names
+                .iter()
+                .flat_map(|n| ["a", "b", "["].map(|c| format!("{n}{c}")))
+                .collect();
+            names.extend(longer.into_iter().filter(|n| n.len() <= 5));
+            names.sort();
+            names.dedup();
+        }
+        let mut patterns = vec![String::new()];
+        for _ in 0..4 {
+            let next: Vec<String> = patterns
+                .iter()
+                .flat_map(|p| tokens.map(|t| format!("{p}{t}")))
+                .collect();
+            patterns.extend(next);
+            patterns.sort();
+            patterns.dedup();
+        }
+        for p in &patterns {
+            for n in &names {
+                assert_eq!(
+                    segment_matches(&chars(p), &chars(n)),
+                    defined(&chars(p), &chars(n)),
+                    "{p:?} against {n:?}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn many_stars_answer_at_once() {
+        // Issue 208: thirteen stars against 45 letters never finished.
+        let (stars, name) = ("*a".repeat(13), format!("m/{}", "a".repeat(45)));
+        let started = std::time::Instant::now();
+        assert!(!matches(&format!("m/{stars}*b"), &name));
+        assert!(matches(&format!("m/{stars}*"), &name));
+        let long = format!("{}b", "a".repeat(400));
+        assert!(segment_matches(&chars(&"*".repeat(500)), &chars(&long)));
+        assert!(!segment_matches(
+            &chars(&format!("{}c", "*a".repeat(200))),
+            &chars(&"a".repeat(400))
+        ));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
 }
 
 /// The files a binding claims, each `{"path", "identity"}`, sorted by path.
@@ -826,6 +927,8 @@ type Recorder = std::rc::Rc<std::cell::RefCell<Vec<Value>>>;
 /// A session owns its connection: the ids of its requests count from 1 on it
 /// alone, and however it is left, by `close` or by being dropped on a refusal,
 /// `shutdown` is sent once and every process the provider started is ended.
+/// Only `close` says whether that ending was confirmed (proc.rs): a caller
+/// that reports it closes the session itself.
 struct Session {
     peer: Peer,
     log: Log,
@@ -833,7 +936,8 @@ struct Session {
     wait: Duration,
     deadline_ms: u64,
     ids: RequestIds,
-    closed: bool,
+    /// How the session's ending went, once it was closed.
+    ended: Option<Ending>,
     /// The run's recorder, if it keeps a transcript. Noting a message never
     /// changes what is sent or how an answer is judged.
     recorder: Option<Recorder>,
@@ -854,7 +958,9 @@ impl RequestIds {
 }
 impl Drop for Session {
     fn drop(&mut self) {
-        self.close();
+        // Dropped on a refusal, which stands whatever the teardown; a caller
+        // that reports the ending has closed the session already.
+        let _ = self.close();
     }
 }
 impl Session {
@@ -869,6 +975,19 @@ impl Session {
     }
 
     fn open_command(input: &Input, command: &[String], subject: &str, expected_name: Option<&str>) -> Step<Self> {
+        let mut s = Self::start(input, command, subject)?;
+        match s.greet(expected_name) {
+            Ok(()) => Ok(s),
+            Err(reason) => {
+                // The reason the session broke with stands, whatever the teardown.
+                let _ = s.close();
+                stop(reason, subject.to_owned())
+            }
+        }
+    }
+
+    /// Start `command` in `root` as a session's provider, before `hello`.
+    fn start(input: &Input, command: &[String], subject: &str) -> Step<Self> {
         let tree = Tree::spawn(
             Command::new(&command[0])
                 .args(&command[1..])
@@ -896,27 +1015,25 @@ impl Session {
             Some(stderr) => Log::drain(stderr, MAX_LOG),
             None => return stop("provider-not-started", subject.to_owned()),
         };
-        let mut s = Session {
-            peer: Peer::new(tree, host::MAX_LINE, true),
+        Ok(Self::on(input, Peer::new(tree, host::MAX_LINE, true), log))
+    }
+
+    /// A session on `peer`, before `hello`.
+    fn on(input: &Input, mut peer: Peer, log: Log) -> Self {
+        // A provider closed by a project is given its whole moment to exit on
+        // its own after `shutdown`, even if it first writes a late answer: a
+        // session refused at its deadline is closed while that answer may
+        // still be on its way. The late answer is never read as one.
+        peer.wait_out_grace();
+        Session {
+            peer,
             log,
             manifest: Value::Null,
             wait: Duration::from_millis(input.deadline_ms),
             deadline_ms: input.deadline_ms,
             ids: RequestIds::new(),
-            closed: false,
+            ended: None,
             recorder: input.recorder.clone(),
-        };
-        // A provider closed by a project is given its whole moment to exit on
-        // its own after `shutdown`, even if it first writes a late answer: a
-        // session refused at its deadline is closed while that answer may
-        // still be on its way. The late answer is never read as one.
-        s.peer.wait_out_grace();
-        match s.greet(expected_name) {
-            Ok(()) => Ok(s),
-            Err(reason) => {
-                s.close();
-                stop(reason, subject.to_owned())
-            }
         }
     }
     fn greet(&mut self, expected_name: Option<&str>) -> Result<(), &'static str> {
@@ -980,19 +1097,22 @@ impl Session {
         Ok(a.get("body").clone())
     }
     /// `shutdown`, a second to exit, and every process the provider started
-    /// ended. What it writes after its answer is not read.
-    /// Once only: a second call, or the drop after a `close`, does nothing.
-    fn close(&mut self) {
-        if self.closed {
-            return;
+    /// ended, and whether that is confirmed (proc.rs). What it writes after
+    /// its answer is not read. Once only: a second call, or the drop after a
+    /// `close`, does nothing more, and answers as the first did.
+    fn close(&mut self) -> Ending {
+        if let Some(ended) = &self.ended {
+            return ended.clone();
         }
-        self.closed = true;
         let _ = self.peer.shutdown(Instant::now() + wire::SHUTDOWN_GRACE);
         // `shutdown` is the one message the wire layer sends itself: noted
         // only if it was written whole, and after it was.
         note_shutdown(self.recorder.as_ref(), self.peer.said_shutdown());
         self.peer.end();
         self.log.settle();
+        let ended = self.peer.ending();
+        self.ended = Some(ended.clone());
+        ended
     }
     fn send_and_note(&mut self, message: &Value) -> Result<(), &'static str> {
         self.peer.send(message, Instant::now() + self.wait)?;
@@ -1034,12 +1154,27 @@ fn consult(
     capability: &str,
     body: Value,
 ) -> Step<(Value, Value)> {
-    let mut s = Session::open(input, binding)?;
+    let s = Session::open(input, binding)?;
+    asked_once(s, &binding.provider, capability, body)
+}
+
+/// One request on an open session, then the session closed. An answer read
+/// stands only if the provider is confirmed gone (proc.rs); otherwise the
+/// command is refused with `teardown`. A reason the session broke with stands.
+fn asked_once(
+    mut s: Session,
+    provider: &str,
+    capability: &str,
+    body: Value,
+) -> Step<(Value, Value)> {
     let answer = s.ask(capability, body);
-    s.close();
+    let ended = s.close();
     match answer {
-        Ok(body) => Ok((body, std::mem::replace(&mut s.manifest, Value::Null))),
-        Err(reason) => stop(reason, format!("{}: {capability}", binding.provider)),
+        Ok(body) => match ended {
+            Ok(()) => Ok((body, std::mem::replace(&mut s.manifest, Value::Null))),
+            Err(teardown) => stop("teardown", format!("{provider}: {capability}: {teardown}")),
+        },
+        Err(reason) => stop(reason, format!("{provider}: {capability}")),
     }
 }
 
@@ -1057,7 +1192,8 @@ fn consult_and_keep(
     match s.ask(capability, body) {
         Ok(body) => Ok((body, s)),
         Err(reason) => {
-            s.close();
+            // The reason the session broke with stands, whatever the teardown.
+            let _ = s.close();
             stop(reason, format!("{}: {capability}", binding.provider))
         }
     }
@@ -1428,6 +1564,7 @@ fn criterion_shaped(c: &Value) -> bool {
         && c.text("gate").is_some()
         && list(c.opt("links")).is_some_and(|links| varying_links(links).is_some())
         && scoped_links_shaped(c)
+        && matches!(c.opt("not_applicable"), None | Some(Value::Array(_)))
 }
 /// Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
 /// authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns.
@@ -1800,6 +1937,11 @@ fn intents(
                     let varying = varying_links(&kept).expect("validated intent links");
                     if !varying.is_empty() {
                         fields.push(("varying", sorted_object(varying)));
+                    }
+                    // Issue 249: carried into the baseline the owner confirms, each distinct
+                    // member once, sorted by its canonical text. Its doubt stays: no rule honours it.
+                    if let Some(Value::Array(declared)) = c.opt("not_applicable") {
+                        fields.push(("not_applicable", canonical_set(declared)));
                     }
                     if let Some(Value::Object(members)) = scopes {
                         fields.push(("configuration", json::string(project_name.unwrap_or(""))));
@@ -2588,6 +2730,39 @@ mod run_cli_tests {
     fn answer_of(input: &[u8]) -> Value {
         answer(input)
     }
+
+    /// The status command's sessions (`consult`): the provider is a stand-in
+    /// process whose answers are scripted, and `proc::testing::unconfirm`
+    /// makes its ending unconfirmed.
+    #[test]
+    fn a_status_answer_is_teardown_when_its_provider_is_not_confirmed_gone() {
+        let root = scratch("consult-torn");
+        let input = match read_input(&bytes(&status_input(&root, &probe()))) {
+            Ok(input) => input,
+            Err(s) => panic!("refused: {} {}", s.reason, s.detail),
+        };
+        let reply =
+            b"{\"type\":\"result\",\"id\":\"1\",\"capability\":\"intent.index\",\"body\":{}}\n";
+        let ask = |role: &str, script: &[u8]| {
+            let tree = proc::testing::tree(role);
+            let peer = Peer::scripted(tree, script, Default::default(), host::MAX_LINE, true);
+            let session = Session::on(&input, peer, Log::drain(std::io::empty(), 0));
+            asked_once(session, "p", "intent.index", json::object(vec![]))
+        };
+        assert!(ask("consult-good", reply).is_ok());
+        let _planted = proc::testing::unconfirm("stand-in-consult-torn");
+        let refused = ask("consult-torn", reply).err().unwrap();
+        assert_eq!(refused.reason, "teardown");
+        assert!(
+            refused.detail.starts_with("p: intent.index: "),
+            "{}",
+            refused.detail
+        );
+        // A reason the session broke with stands, whatever the teardown.
+        let broke = ask("consult-torn", b"{\"type\":\"error\",\"id\":\"1\"}\n");
+        assert_eq!(broke.err().unwrap().reason, "provider-error");
+        let _ = fs::remove_dir_all(&root);
+    }
 }
 
 mod resumable_executor;
@@ -2857,8 +3032,9 @@ mod run_input {
     /// and the plan. Every kept session, that of a binding with nothing to
     /// check included, stays open in the snapshot for the whole run (step 11):
     /// when each is shut down is part of what a transcript records. They are
-    /// closed when the snapshot is dropped, at the end of the run or on a
-    /// refusal. Not served: nothing after step 10 is done.
+    /// closed by `finish` before anything is recorded (step 13), or, on a
+    /// refusal before then, as the snapshot is dropped. Not served: nothing
+    /// after step 10 is done.
     pub(super) fn prepare(raw: &[u8]) -> Step<(RunInput, Snapshot, Plan, Option<host::DirectoryReader>)> {
         let mut input = read(raw)?;
         let reader = input.output_reader.as_deref()
@@ -2887,6 +3063,9 @@ mod run_input {
         fn send_check(&mut self, body: Value) -> Result<String, &'static str>;
         /// The next message, read strictly.
         fn read(&mut self) -> Result<Value, &'static str>;
+        /// End the connection and everything its provider started, and say
+        /// whether that is confirmed (proc.rs). Once: asked again, the same.
+        fn close(&mut self) -> Ending;
     }
 
     impl Channel for Session {
@@ -2901,11 +3080,14 @@ mod run_input {
             self.note("kernel", &m);
             Ok(m)
         }
+        fn close(&mut self) -> Ending {
+            Session::close(self)
+        }
     }
 
     /// The reasons that say a session itself broke: every check on it is in
     /// doubt, so the whole run is refused with the reason and nothing is recorded.
-    pub(super) const SESSION_BROKE: [&str; 13] = [
+    pub(super) const SESSION_BROKE: [&str; 14] = [
         "deadline",
         "closed",
         "framing",
@@ -2919,6 +3101,11 @@ mod run_input {
         "wrong-capability",
         "unexpected",
         "provider-error",
+        // A session whose teardown cannot be confirmed (decision 0051, proc.rs). This
+        // host learns it only as it closes the kept sessions, at the start of step 13
+        // (`finish`), which refuses the run with it; it is listed so that the list is
+        // the contract's.
+        "teardown",
     ];
 
     /// Whether a check can be asked of its binding's session at all: there is
@@ -3014,10 +3201,9 @@ mod run_input {
         if !is_object(body) {
             return Err("unexpected");
         }
-        let (next, fin) = (body.and_then(|b| b.opt("next")), body.and_then(|b| b.opt("final")));
-        let run = match (next, fin) {
-            (Some(run), None) => run,
-            (None, Some(f)) => {
+        let run = match body.and_then(host::shape) {
+            Some(host::Shape::Next(run)) => run,
+            Some(host::Shape::Final(f)) => {
                 return Ok(match host::final_verdict(&check.given, check.runs, f, root) {
                     Ok(verdict) => Answer::Verdict {
                         reason: f.text("reason").filter(|reason| {
@@ -3029,7 +3215,7 @@ mod run_input {
                     Err(reason) => Answer::Refused(reason),
                 })
             }
-            _ => return Ok(Answer::Refused("neither-or-both")),
+            None => return Ok(Answer::Refused("neither-or-both")),
         };
         if let Some(fault) = host::run_fault(&check.given, check.runs, run) {
             return Ok(Answer::Refused(fault));
@@ -3072,6 +3258,12 @@ mod run_input {
         TimedOut,
         /// The object it printed as its first line.
         Answered(Value),
+        /// Its first line feed did not come within `host::REPORT_CAP` bytes:
+        /// it answered and broke the format (issue 211).
+        TooLong,
+        /// Its processes could not be confirmed gone (proc.rs; decision
+        /// 0051), whatever it answered.
+        Teardown,
     }
 
     /// The site's executor, given one batch, `{"runs": [...]}`, and how long it
@@ -3090,10 +3282,14 @@ mod run_input {
     pub(super) enum Fate {
         Verdict(&'static str),
         Report(Value),
+        /// The verdict `error` with the reason `teardown`: a result of its
+        /// own, which no automatic retry takes (`ended_by_teardown`).
+        Teardown,
     }
 
     /// Step 12, for each run of a batch, given by its key in the batch's order.
-    /// The batch as a whole first: not answered in time, `error` for every run;
+    /// The batch as a whole first: an executor not confirmed gone, `error`
+    /// with the reason `teardown` for every run; not answered in time, `error` for every run;
     /// failed, or an answer that is not an object with `ended` true and a list
     /// `reports`, `unavailable` for every run; an item that is not an object
     /// with a string `run_key` of the batch and a `report`, or a key given
@@ -3102,7 +3298,8 @@ mod run_input {
     pub(super) fn fates(batch: &Batch, keys: &[String]) -> Vec<Fate> {
         let all = |v: &'static str| -> Vec<Fate> { keys.iter().map(|_| Fate::Verdict(v)).collect() };
         let answer = match batch {
-            Batch::TimedOut => return all("error"),
+            Batch::Teardown => return keys.iter().map(|_| Fate::Teardown).collect(),
+            Batch::TimedOut | Batch::TooLong => return all("error"),
             Batch::Failed => return all("unavailable"),
             Batch::Answered(a) => a,
         };
@@ -3268,6 +3465,15 @@ mod run_input {
                         ended[o.plan] = Some((e, o.check.runs));
                         continue;
                     }
+                    Fate::Teardown => {
+                        let e = Ended::Verdict {
+                            verdict: "error".to_owned(),
+                            strength: Value::Null,
+                            reason: Some("teardown".to_owned()),
+                        };
+                        ended[o.plan] = Some((e, o.check.runs));
+                        continue;
+                    }
                     Fate::Report(r) => r,
                 };
                 // Read as the host checks read a report, before the provider sees it.
@@ -3326,10 +3532,11 @@ mod run_input {
     use std::sync::mpsc;
 
     /// A started executor as a batch waits for it: whether it has exited, and
-    /// if so whether with status 0; and ending it with all it started.
+    /// if so whether with status 0; and ending it with all it started, and
+    /// whether that is confirmed.
     pub(super) trait Started {
         fn exit_status(&mut self) -> Option<bool>;
-        fn end_tree(&mut self);
+        fn end_tree(&mut self) -> Ending;
     }
     impl Started for Tree {
         fn exit_status(&mut self) -> Option<bool> {
@@ -3339,36 +3546,10 @@ mod run_input {
                 Err(_) => Some(false),
             }
         }
-        fn end_tree(&mut self) {
+        fn end_tree(&mut self) -> Ending {
             self.end();
+            self.ending()
         }
-    }
-
-    /// The first line of what a reader gives, without its line feed, read to
-    /// the end: what follows the first line is read and dropped, never parsed
-    /// or kept, so an executor that writes more is not stopped from exiting.
-    /// The first line is kept whole, however long. None when there is no line
-    /// feed at all or reading fails.
-    pub(super) fn first_line_of(mut out: impl IoRead) -> Option<Vec<u8>> {
-        let mut line = Vec::new();
-        let mut found = false;
-        let mut buf = [0u8; 8192];
-        loop {
-            match out.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) if !found => match buf[..n].iter().position(|b| *b == b'\n') {
-                    Some(p) => {
-                        line.extend_from_slice(&buf[..p]);
-                        found = true;
-                    }
-                    None => line.extend_from_slice(&buf[..n]),
-                },
-                Ok(_) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => return None,
-            }
-        }
-        found.then_some(line)
     }
 
     /// What an executor that exited and closed its output answered: one JSON
@@ -3395,7 +3576,7 @@ mod run_input {
     /// it past `until`: an executor that does not read, or a process it
     /// started that keeps its output open, ends the batch as `TimedOut`. On
     /// every way out the executor is ended with everything it started, and
-    /// nothing else.
+    /// nothing else; one not confirmed gone is `Teardown`, whatever it answered.
     pub(super) fn await_batch(
         started: &mut dyn Started,
         stdin: Option<Box<dyn IoWrite + Send>>,
@@ -3464,7 +3645,7 @@ mod run_input {
         }
         let (otx, orx) = mpsc::channel();
         workers.push(std::thread::spawn(move || {
-            let _ = otx.send(first_line_of(stdout));
+            let _ = otx.send(host::first_line(stdout));
         }));
         let mut written: Option<bool> = None;
         let mut status: Option<bool> = None;
@@ -3483,7 +3664,13 @@ mod run_input {
             }
             if line.is_none() {
                 match orx.try_recv() {
-                    Ok(l) => line = Some(l),
+                    // Read no further: the executor is ended below.
+                    Ok(host::FirstLine::TooLong) => break Batch::TooLong,
+                    Ok(host::FirstLine::Line(mut l)) => {
+                        l.pop(); // its line feed
+                        line = Some(Some(l));
+                    }
+                    Ok(host::FirstLine::Unended) => line = Some(None),
                     Err(mpsc::TryRecvError::Disconnected) => line = Some(None),
                     Err(mpsc::TryRecvError::Empty) => {}
                 }
@@ -3501,7 +3688,12 @@ mod run_input {
             }
             std::thread::sleep(Duration::from_millis(5).min(until - seen_at));
         };
-        started.end_tree();
+        // An executor not confirmed gone gives every check of the batch `error`
+        // with the reason `teardown`, whatever it answered (decision 0051).
+        let outcome = match started.end_tree() {
+            Ok(()) => outcome,
+            Err(_) => Batch::Teardown,
+        };
         (outcome, reap(workers, limit))
     }
 
@@ -3546,9 +3738,10 @@ mod run_input {
                 .stdin
                 .take()
                 .map(|w| Box::new(w) as Box<dyn IoWrite + Send>);
-            let stdout = match tree.child.stdout.take() {
-                Some(r) => r,
-                None => return Ok(Batch::Failed), // `tree` is ended as it is dropped
+            // No output to read is no answer, and the executor is still ended there.
+            let stdout: Box<dyn IoRead + Send> = match tree.child.stdout.take() {
+                Some(r) => Box::new(r),
+                None => Box::new(std::io::empty()),
             };
             let input = json::encode(runs).into_bytes();
             Ok(await_batch(&mut tree, stdin, Box::new(stdout), input, until))
@@ -3689,14 +3882,39 @@ mod run_input {
             None => crate::ledger::append_kinds_if(text, entries, wait, &permitted),
         };
         result.or_else(|e| {
-            let why = match e {
-                crate::ledger::NotWritten::Unconfirmed(d) => {
-                    format!("{d}; the ledger may hold part of this run's entries")
-                }
-                other => format!("{other:?}"),
-            };
-            stop("ledger-not-written", format!("{ledger}: {why}"))
+            let refusal = not_written(ledger, e);
+            stop(refusal.reason, refusal.detail)
         })
+    }
+
+    /// The refusal for an append to `ledger` that did not complete. A writer
+    /// that confirmed the append and then could not be confirmed gone refuses
+    /// the run with `teardown`, what it appended staying (decision 0051);
+    /// anything else is `ledger-not-written`.
+    pub(super) fn not_written(ledger: &str, e: crate::ledger::NotWritten) -> Stop {
+        let (reason, why) = match e {
+            crate::ledger::NotWritten::Teardown(d) => {
+                ("teardown", format!("its entries were appended; {d}"))
+            }
+            crate::ledger::NotWritten::Unconfirmed(d) => (
+                "ledger-not-written",
+                format!("{d}; the ledger may hold part of this run's entries"),
+            ),
+            other => ("ledger-not-written", format!("{other:?}")),
+        };
+        Stop {
+            reason,
+            detail: format!("{ledger}: {why}"),
+        }
+    }
+
+    /// A check that ended because its batch executor could not be confirmed
+    /// gone (step 12): a result of its own, which no automatic retry takes,
+    /// since the processes of that attempt may still be running against the
+    /// same inputs. Only the host gives that reason: a provider's `error`
+    /// final carries none.
+    pub(super) fn ended_by_teardown(e: &Ended) -> bool {
+        matches!(e, Ended::Verdict { verdict, reason: Some(reason), .. } if verdict == "error" && reason == "teardown")
     }
 
     fn writer_for(run: &RunInput) -> Option<crate::ledger::RecoverableWriter<'_>> {
@@ -3856,7 +4074,8 @@ mod run_input {
         for _ in 0..run.check_retries {
             let (positions, names): (Vec<_>, Vec<_>) = eligible.into_iter().filter_map(|index| {
                 let item = &finished[index];
-                let retryable = matches!(&item.ended, Ended::Verdict { verdict, .. } if verdict == "error" || verdict == "unavailable");
+                let retryable = matches!(&item.ended, Ended::Verdict { verdict, .. } if verdict == "error" || verdict == "unavailable")
+                    && !ended_by_teardown(&item.ended);
                 retryable.then(|| (index, (item.binding.clone(), item.name.clone())))
             }).unzip();
             if names.is_empty() {
@@ -3867,6 +4086,23 @@ mod run_input {
                     finished[index] = replacement?;
                     Some(index)
                 }).collect();
+        }
+        // Step 13 begins by ending every kept session and the output reader,
+        // each in turn whatever came before it: one not confirmed gone refuses
+        // the run, naming the first, before anything is recorded (decision 0051).
+        let mut unconfirmed = None;
+        for lane in lanes.iter_mut() {
+            if let Err(teardown) = lane.channel.close() {
+                unconfirmed.get_or_insert(format!("binding {}: {teardown}", lane.binding));
+            }
+        }
+        if let Some(reader) = reader {
+            if let Err(teardown) = reader.close() {
+                unconfirmed.get_or_insert(format!("the output reader: {teardown}"));
+            }
+        }
+        if let Some(detail) = unconfirmed {
+            return stop("teardown", detail);
         }
         let mut bodies = Vec::new();
         for (kind, body) in records(&mut finished, checks, &input.platform, &input.writer, identity_of) {
@@ -3883,6 +4119,23 @@ mod run_input {
             );
         }
         record(root, &run.ledger, &input.owner_ledger, &bodies, LEDGER_WAIT, writer_for(run))?;
+        // A check ended by a batch executor not confirmed gone leaves the run
+        // unfinished: what else it reached is recorded above, and the run then
+        // refuses, naming that check.
+        let torn: Vec<String> = finished
+            .iter()
+            .filter(|f| ended_by_teardown(&f.ended))
+            .map(|f| format!("{}/{}", f.binding, f.name))
+            .collect();
+        if !torn.is_empty() {
+            return stop(
+                "teardown",
+                format!(
+                    "{}: its batch executor could not be confirmed gone; not retried, nothing recorded for it",
+                    torn.join(", ")
+                ),
+            );
+        }
         Ok(finished)
     }
 
@@ -3929,8 +4182,9 @@ mod run_input {
     }
 
     /// Steps 11 to 14 on what `prepare` gave. The sessions kept in the
-    /// snapshot stay open until the report is made, and are closed as it is
-    /// dropped, on every way out.
+    /// snapshot stay open until the checks are done, and are closed by
+    /// `finish` before anything is recorded, or as the snapshot is dropped on
+    /// a refusal before then.
     pub(super) fn complete(
         run: &RunInput,
         mut snapshot: Snapshot,
@@ -3957,8 +4211,8 @@ mod run_input {
         };
         let counts = counts(plan, &finished);
         let snapshot = rejudge(&run.status, snapshot)?;
-        // The snapshot goes with the report: every kept session is closed, its
-        // `shutdown` noted, before the transcript is written.
+        // Every kept session was closed in `finish`, its `shutdown` noted,
+        // before the transcript is written.
         let mut answer = output(&run.status, snapshot);
         if let Value::Object(fields) = &mut answer {
             fields.push(("counts".to_owned(), counts));
@@ -4466,14 +4720,17 @@ mod run_input {
             exits: Option<(Instant, bool)>,
             ended: Arc<AtomicBool>,
             gate: Gate,
+            /// How its ending goes.
+            ending: Ending,
         }
         impl Started for Fake {
             fn exit_status(&mut self) -> Option<bool> {
                 self.exits.filter(|(at, _)| Instant::now() >= *at).map(|(_, ok)| ok)
             }
-            fn end_tree(&mut self) {
+            fn end_tree(&mut self) -> Ending {
                 self.ended.store(true, AtomicOrdering::SeqCst);
                 self.gate.open();
+                self.ending.clone()
             }
         }
         fn fake(exits: Option<(Duration, bool)>) -> (Fake, Arc<AtomicBool>, Gate) {
@@ -4483,6 +4740,7 @@ mod run_input {
                 exits: exits.map(|(after, ok)| (Instant::now() + after, ok)),
                 ended: ended.clone(),
                 gate: gate.clone(),
+                ending: Ok(()),
             };
             (f, ended, gate)
         }
@@ -4580,20 +4838,44 @@ mod run_input {
                 Batch::Failed => "failed".into(),
                 Batch::TimedOut => "timed-out".into(),
                 Batch::Answered(v) => json::encode(v),
+                Batch::TooLong => "too-long".into(),
+                Batch::Teardown => "teardown".into(),
             }
         }
 
         #[test]
         fn the_first_line_is_kept_and_the_rest_is_drained_unread() {
+            use host::FirstLine::{Line, TooLong, Unended};
+            let first_line_of = |out: &mut dyn IoRead| host::first_line(out);
             let text = b"{\"ended\":true,\"reports\":[]}\nnot json {{{ \xff\nmore";
-            assert_eq!(first_line_of(&text[..]).as_deref(), Some(&b"{\"ended\":true,\"reports\":[]}"[..]));
-            let trickled = first_line_of(Trickle(std::io::Cursor::new(text.to_vec())));
-            assert_eq!(trickled.as_deref(), Some(&b"{\"ended\":true,\"reports\":[]}"[..]));
+            let want = Line(b"{\"ended\":true,\"reports\":[]}\n".to_vec());
+            assert_eq!(first_line_of(&mut &text[..]), want);
+            let trickled = first_line_of(&mut Trickle(std::io::Cursor::new(text.to_vec())));
+            assert_eq!(trickled, want);
             // No line feed at all: no answer.
-            assert_eq!(first_line_of(&b"{\"ended\":true}"[..]), None);
-            // A first line of any length is kept whole.
+            assert_eq!(first_line_of(&mut &b"{\"ended\":true}"[..]), Unended);
+            // A first line up to the cap, its line feed included, is kept whole
+            // (issue 211; it was "of any length" before the cap).
             let long = format!("{{\"ended\":true,\"pad\":\"{}\"}}\n", "x".repeat(200_000));
-            assert_eq!(first_line_of(long.as_bytes()).map(|l| l.len()), Some(long.len() - 1));
+            let whole = Line(long.clone().into_bytes());
+            assert_eq!(first_line_of(&mut long.as_bytes()), whole);
+            let mut at_cap = vec![b'x'; host::REPORT_CAP - 1];
+            at_cap.push(b'\n');
+            at_cap.extend_from_slice(b"after");
+            let Line(kept) = first_line_of(&mut &at_cap[..]) else {
+                panic!("not read")
+            };
+            assert_eq!(kept.len(), host::REPORT_CAP);
+            // One byte more before the line feed is too long, wherever the reads fall.
+            let mut over = vec![b'x'; host::REPORT_CAP];
+            over.push(b'\n');
+            assert_eq!(first_line_of(&mut &over[..]), TooLong);
+            let mut cut = vec![b'x'; host::REPORT_CAP];
+            cut.truncate(host::REPORT_CAP - 3);
+            let tail = b"xxx\n".to_vec();
+            assert_eq!(first_line_of(&mut (&cut[..]).chain(&tail[..])), TooLong);
+            // And nothing past the cap is read: an output that never ends is not waited out.
+            assert_eq!(first_line_of(&mut std::io::repeat(b'x')), TooLong);
         }
 
         #[test]
@@ -4634,6 +4916,16 @@ mod run_input {
             assert_eq!(given.lock().unwrap().as_slice(), b"{\"runs\":[]}");
             assert!(ended.load(AtomicOrdering::SeqCst));
             assert!(joined);
+        }
+
+        #[test]
+        fn an_executor_not_confirmed_gone_is_teardown_whatever_it_answered() {
+            let (mut f, ended, _) = fake(Some((Duration::ZERO, true)));
+            f.ending = Err(crate::proc::Teardown("planted".into()));
+            let (stdin, _) = kept();
+            let (b, _) = awaited(&mut f, stdin, out(ANSWER), b"{\"runs\":[]}", soon());
+            assert_eq!(b, "teardown");
+            assert!(ended.load(AtomicOrdering::SeqCst));
         }
 
         #[test]
@@ -4763,13 +5055,22 @@ mod run_input {
             ids: RequestIds,
             sent: Vec<Value>,
             replies: Vec<Result<Value, &'static str>>,
+            /// How its ending goes, and how many times it was closed.
+            ending: Ending,
+            closed: usize,
         }
         impl Scripted {
             /// A session on which `obligation.enumerate` has already used id "1".
             fn after_enumerate(replies: Vec<Result<Value, &'static str>>) -> Scripted {
                 let mut ids = RequestIds::new();
                 ids.take();
-                Scripted { ids, sent: vec![], replies: replies.into_iter().rev().collect() }
+                Scripted {
+                    ids,
+                    sent: vec![],
+                    replies: replies.into_iter().rev().collect(),
+                    ending: Ok(()),
+                    closed: 0,
+                }
             }
         }
         impl Channel for Scripted {
@@ -4780,6 +5081,10 @@ mod run_input {
             }
             fn read(&mut self) -> Result<Value, &'static str> {
                 self.replies.pop().unwrap_or(Err("closed"))
+            }
+            fn close(&mut self) -> Ending {
+                self.closed += 1;
+                self.ending.clone()
             }
         }
 
@@ -4944,6 +5249,11 @@ mod run_input {
             assert_eq!(refused("{}"), Ok(Answer::Refused("neither-or-both")));
             let both = format!(r#"{{"next":{},"final":{{"verdict":"passed"}}}}"#, good_run());
             assert_eq!(refused(&both), Ok(Answer::Refused("neither-or-both")));
+            // Further inputs declared by the provider are not built (issue 225).
+            let declares = format!(r#"{{"next":{},"declared":["a.txt"]}}"#, good_run());
+            assert_eq!(refused(&declares), Ok(Answer::Refused("neither-or-both")));
+            let declares = r#"{"final":{"verdict":"error"},"declared":[]}"#;
+            assert_eq!(refused(declares), Ok(Answer::Refused("neither-or-both")));
             let fin = r#"{"final":{"verdict":"passed","strength":{"class":"model","rank":"bounded"}}}"#;
             assert_eq!(refused(fin), Ok(Answer::Refused("verdict-without-run")));
             let other_platform = good_run().replace(r#""libc":"musl","#, "");
@@ -5143,11 +5453,16 @@ mod run_input {
                     .map(|f| match f {
                         Fate::Verdict(v) => v.to_owned(),
                         Fate::Report(_) => "report".to_owned(),
+                        Fate::Teardown => "teardown".to_owned(),
                     })
                     .collect()
             };
             let answer = |s: &str| Batch::Answered(v(s));
+            // An executor not confirmed gone, whatever it answered (decision 0051).
+            assert_eq!(named(Batch::Teardown), ["teardown", "teardown"]);
             assert_eq!(named(Batch::TimedOut), ["error", "error"]);
+            // An answer past the cap: the executor broke the format (issue 211).
+            assert_eq!(named(Batch::TooLong), ["error", "error"]);
             assert_eq!(named(Batch::Failed), ["unavailable", "unavailable"]);
             assert_eq!(named(answer(r#"{"ended":false,"reports":[]}"#)), ["unavailable", "unavailable"]);
             assert_eq!(named(answer(r#"{"ended":true}"#)), ["unavailable", "unavailable"]);
@@ -5328,6 +5643,289 @@ mod run_input {
             assert_eq!(n("reused") + n("known_unsupported") + n("checked"), n("obligations"));
             let ended = ["passed", "failed", "error", "unavailable", "unsupported", "refused"];
             assert_eq!(ended.iter().map(|k| n(k)).sum::<i64>(), n("checked"));
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        // Teardown at the start of step 13 and at step 12 (decision 0051).
+
+        #[test]
+        fn a_kept_session_not_confirmed_gone_refuses_the_run_before_anything_is_recorded() {
+            let root = scratch_root("kept-torn");
+            let run = run_input_at(&root, &["l/run.ledger"], "l/run.ledger");
+            let (plan, checks) = two_checks();
+            let (mut a, mut b) = two_sessions();
+            a.ending = Err(crate::proc::Teardown("planted".into()));
+            let mut ex = FakeExecutor::new(vec![]);
+            let mut lanes = vec![lane("a", &mut a), lane("b", &mut b)];
+            let done = finish(
+                &run,
+                &plan,
+                &checks,
+                &mut lanes,
+                &mut ex,
+                &mut unchanged,
+                None,
+            );
+            drop(lanes);
+            let refused = done.err().unwrap();
+            assert_eq!(
+                (refused.reason, refused.detail.starts_with("binding a: ")),
+                ("teardown", true)
+            );
+            // Each session is ended, whatever came before it, and nothing is recorded.
+            assert_eq!((a.closed, b.closed), (1, 1));
+            assert!(!root.join("l").exists());
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        #[test]
+        fn an_output_reader_not_confirmed_gone_refuses_the_run_before_anything_is_recorded() {
+            let root = scratch_root("reader-torn");
+            let run = run_input_at(&root, &["l/run.ledger"], "l/run.ledger");
+            let finished = |role: &str| {
+                let tree = crate::proc::testing::tree(role);
+                let peer = Peer::scripted(tree, b"", Default::default(), 8 << 20, true);
+                let mut reader = host::DirectoryReader::over(peer, Log::drain(std::io::empty(), 0));
+                let (plan, checks) = two_checks();
+                let (mut a, mut b) = two_sessions();
+                let mut ex = FakeExecutor::new(vec![]);
+                let mut lanes = vec![lane("a", &mut a), lane("b", &mut b)];
+                finish(
+                    &run,
+                    &plan,
+                    &checks,
+                    &mut lanes,
+                    &mut ex,
+                    &mut unchanged,
+                    Some(&mut reader),
+                )
+            };
+            let _planted = crate::proc::testing::unconfirm("stand-in-run-reader-torn");
+            let refused = finished("run-reader-torn").err().unwrap();
+            assert_eq!(
+                (
+                    refused.reason,
+                    refused.detail.starts_with("the output reader: ")
+                ),
+                ("teardown", true)
+            );
+            assert!(!root.join("l").exists());
+            // Control: a reader confirmed gone, and the verdicts are recorded.
+            assert!(finished("run-reader-good").is_ok());
+            assert_eq!(entries_in(&root, "l/run.ledger").len(), 2);
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        /// The first batch answers every run; the second is not confirmed
+        /// gone; any after that answers every run again.
+        struct TornSecond {
+            batches: usize,
+        }
+        impl Executor for TornSecond {
+            fn batch(&mut self, runs: &Value, _wait: Duration) -> Step<Batch> {
+                self.batches += 1;
+                Ok(match self.batches {
+                    2 => Batch::Teardown,
+                    _ => answered(runs, |_| true),
+                })
+            }
+        }
+
+        #[test]
+        fn a_check_whose_batch_executor_is_not_confirmed_gone_is_not_retried_and_the_run_refuses_naming_it(
+        ) {
+            let root = scratch_root("batch-torn");
+            let mut run = run_input_at(&root, &["l/run.ledger"], "l/run.ledger");
+            run.check_retries = 1;
+            let (plan, checks) = two_checks();
+            // o1 asks for a second run, which goes alone in the second batch;
+            // were it retried, it would pass on its next start.
+            let mut a = Scripted::after_enumerate(vec![
+                reply("2", &next()),
+                reply("3", &next()),
+                reply("4", &next()),
+                reply("5", PASS),
+            ]);
+            let mut b = Scripted::after_enumerate(vec![reply("2", &next()), reply("3", FAIL)]);
+            let mut ex = TornSecond { batches: 0 };
+            let mut lanes = vec![lane("a", &mut a), lane("b", &mut b)];
+            let done = finish(
+                &run,
+                &plan,
+                &checks,
+                &mut lanes,
+                &mut ex,
+                &mut unchanged,
+                None,
+            );
+            drop(lanes);
+            let refused = done.err().unwrap();
+            assert_eq!(refused.reason, "teardown");
+            assert!(
+                refused.detail.starts_with("a/o1: its batch executor"),
+                "{}",
+                refused.detail
+            );
+            // Not retried: no third batch.
+            assert_eq!(ex.batches, 2);
+            // What else the run reached is recorded; nothing for o1.
+            let recorded: Vec<(String, String)> = entries_in(&root, "l/run.ledger")
+                .iter()
+                .map(|e| {
+                    let body = e.get("body");
+                    (
+                        body.text("obligation").unwrap().to_owned(),
+                        body.text("verdict").unwrap().to_owned(),
+                    )
+                })
+                .collect();
+            assert_eq!(recorded, [("o2".to_owned(), "failed".to_owned())]);
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        #[test]
+        fn a_batch_executor_not_confirmed_gone_gives_its_checks_error_with_the_reason_teardown() {
+            let root = scratch_root("native-torn");
+            let runs = v(r#"{"runs":[]}"#);
+            let batch = |role: &str| {
+                let command = crate::proc::testing::stand_in(role);
+                let mut native = Native {
+                    command: &command,
+                    root: &root,
+                    journal: None,
+                };
+                native.batch(&runs, Duration::from_secs(30)).ok().unwrap()
+            };
+            // Control: the stand-in prints nothing that is an answer.
+            assert!(matches!(batch("native-good"), Batch::Failed));
+            let _planted = crate::proc::testing::unconfirm("stand-in-native-torn");
+            assert!(matches!(batch("native-torn"), Batch::Teardown));
+            // In the schedule, every check of that batch ends `error` with the reason `teardown`.
+            let (mut a, mut b) = two_sessions();
+            let mut lanes = vec![lane("a", &mut a), lane("b", &mut b)];
+            let (plan, checks) = two_checks();
+            let mut ex = FakeExecutor::new(vec![Batch::Teardown]);
+            let done = schedule(
+                &mut lanes,
+                &plan.to_check,
+                &checks,
+                &mut ex,
+                &root,
+                Duration::ZERO,
+                None,
+            );
+            let done = done.ok().unwrap();
+            for f in &done {
+                assert!(ended_by_teardown(&f.ended), "{}", f.name);
+            }
+            assert_eq!(done.len(), 2);
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        #[test]
+        fn a_ledger_writer_not_confirmed_gone_refuses_the_run_with_teardown() {
+            use crate::ledger::NotWritten;
+            let refused = not_written("l/run.ledger", NotWritten::Teardown("planted".into()));
+            assert_eq!(refused.reason, "teardown");
+            assert!(refused
+                .detail
+                .starts_with("l/run.ledger: its entries were appended"));
+            assert_eq!(
+                not_written("l", NotWritten::Unconfirmed("x".into())).reason,
+                "ledger-not-written"
+            );
+            assert_eq!(
+                not_written("l", NotWritten::Locked).reason,
+                "ledger-not-written"
+            );
+        }
+
+        /// A session executor (`executor_transport: "session"`): a stand-in
+        /// process whose answers are scripted.
+        fn resumable_batch(run: &RunInput, role: &str, script: &[u8], runs: &Value) -> Step<Batch> {
+            let tree = crate::proc::testing::tree(role);
+            let peer = Peer::scripted(tree, script, Default::default(), host::MAX_LINE, true);
+            let session = Session::on(&run.status, peer, Log::drain(std::io::empty(), 0));
+            let mut executor = resumable_executor::Resumable {
+                run,
+                identity: "store-1",
+            };
+            executor.batch_on(Some(session), runs)
+        }
+        fn executor_manifest() -> String {
+            let echo = json::encode(&json::string(crate::wire::ECHO));
+            format!(
+                r#"{{"type":"manifest","echo":{echo},"manifest":{{"name":"x","version":"1","protocol":"0.2","capabilities":[{{"capability":"run.submit"}}],"tools":[],"x-run-submit-store":"store-1"}}}}"#
+            ) + "\n"
+        }
+
+        #[test]
+        fn a_session_executor_not_confirmed_gone_is_teardown_whatever_it_answered() {
+            let root = scratch_root("resumable-torn");
+            let run = run_input_at(&root, &["l/run.ledger"], "l/run.ledger");
+            let manifest = executor_manifest();
+            let none = v(r#"{"runs":[]}"#);
+            let kind = |b: Step<Batch>| match b {
+                Ok(Batch::Answered(_)) => "answered".to_owned(),
+                Ok(Batch::Teardown) => "teardown".to_owned(),
+                Ok(_) => "other".to_owned(),
+                Err(s) => format!("refused {}", s.reason),
+            };
+            assert_eq!(
+                kind(resumable_batch(
+                    &run,
+                    "session-ex-good",
+                    manifest.as_bytes(),
+                    &none
+                )),
+                "answered"
+            );
+            let _planted = crate::proc::testing::unconfirm("stand-in-session-ex-torn");
+            assert_eq!(
+                kind(resumable_batch(
+                    &run,
+                    "session-ex-torn",
+                    manifest.as_bytes(),
+                    &none
+                )),
+                "teardown"
+            );
+            // An executor that breaks off mid-batch: its runs are unavailable,
+            // and it is still not confirmed gone.
+            let one = v(r#"{"runs":[{"number":1,"run_key":"k1","run":{}}]}"#);
+            assert_eq!(
+                kind(resumable_batch(
+                    &run,
+                    "session-ex-good",
+                    manifest.as_bytes(),
+                    &one
+                )),
+                "answered"
+            );
+            assert_eq!(
+                kind(resumable_batch(
+                    &run,
+                    "session-ex-torn",
+                    manifest.as_bytes(),
+                    &one
+                )),
+                "teardown"
+            );
+            // An executor that cannot be greeted: every run unavailable, and
+            // still not confirmed gone.
+            assert_eq!(kind(resumable_batch(&run, "session-ex-good", b"", &one)), "answered");
+            assert_eq!(kind(resumable_batch(&run, "session-ex-torn", b"", &one)), "teardown");
+            // A refusal reached stands, whatever the teardown.
+            let other = manifest.replace("store-1", "store-2");
+            assert_eq!(
+                kind(resumable_batch(
+                    &run,
+                    "session-ex-torn",
+                    other.as_bytes(),
+                    &none
+                )),
+                "refused executor-mismatch"
+            );
             let _ = fs::remove_dir_all(&root);
         }
 

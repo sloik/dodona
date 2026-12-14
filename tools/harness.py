@@ -16,6 +16,12 @@ What it does, and so what its check value means:
 3. It keeps everything the checker printed as the transcript.
 4. It writes the act record from what it did and saw, and signs it.
 
+A checker that could not start, ran out of time, exited other than 0 or did
+not end with `agreed` or `refused` gave no verdict. The harness then signs
+nothing: it prints nothing on standard output, says why on standard error and
+exits 2. It never reads such a checker as a refusal, so no record says a
+checker rejected the known-wrong work when it never ran.
+
 What it does not do: confine the checker. The directory is new and holds
 only the named material, and the environment is nearly empty, but the
 checker runs as the same user and can read any file that user can read. A
@@ -58,36 +64,34 @@ def identity(data: bytes) -> str:
 
 
 class CheckerUnfinished(Exception):
-    """In strict mode: the checker did not finish with exit 0 and a last line of `agreed` or `refused`."""
+    """The checker did not finish with exit 0 and a last line of `agreed` or `refused`."""
 
 
-def ask(checker: list[str], material: dict[str, bytes], log: list[bytes], strict: bool = False) -> str:
-    """Start the checker in a new directory holding only `material`; return its last line.
-    Ordinarily anything but a final `agreed` is `refused`. With `strict`, a checker that could not start, timed out,
-    exited other than 0 or gave no verdict raises CheckerUnfinished instead, so it is never read as a refusal."""
+def ask(checker: list[str], material: dict[str, bytes], log: list[bytes]) -> str:
+    """Start the checker in a new directory holding only `material`; return its last line, `agreed` or `refused`.
+    A checker that could not start, timed out, exited other than 0 or gave no verdict raises CheckerUnfinished,
+    so it is never read as a refusal."""
     with tempfile.TemporaryDirectory(prefix="dodona-harness-") as room:
         for name, data in material.items():
             pathlib.Path(room, name).write_bytes(data)
         env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if k in os.environ}
-        code = None
         try:
             done = subprocess.run(checker, cwd=room, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
-            said, code = done.stdout + done.stderr, done.returncode
         except (OSError, subprocess.TimeoutExpired) as err:
-            said = f"the checker did not finish: {type(err).__name__}\n".encode("utf-8")
-            if strict:
-                raise CheckerUnfinished(f"{type(err).__name__}: {err}") from err
+            raise CheckerUnfinished(f"{type(err).__name__}: {err}") from err
+        said, code = done.stdout + done.stderr, done.returncode
         log.append(b"--- " + ", ".join(sorted(material)).encode("utf-8") + b"\n" + said)
         lines = [line.strip() for line in said.decode("utf-8", "replace").splitlines() if line.strip()]
         verdict = lines[-1] if lines and lines[-1] in ("agreed", "refused") else None
-        if strict and (code != 0 or verdict is None):
+        if code != 0 or verdict is None:
             raise CheckerUnfinished(f"the checker exited with {code} and its last line was {lines[-1] if lines else None!r}")
-        return verdict or "refused"
+        return verdict
 
 
-def run(args, checker: list[str], strict: bool = False) -> dict:
+def run(args, checker: list[str]) -> dict:
+    """The signed act record; raises CheckerUnfinished, and signs nothing, if any run of the checker gave no verdict."""
     read = lambda path: pathlib.Path(path).read_bytes()  # noqa: E731
-    ask_ = lambda checker, material, log: ask(checker, material, log, strict)  # noqa: E731
+    key = attest.read_key(args.key_file)  # refused before any checker is started: an empty or short key signs nothing
     work, criteria, brief = read(args.work), read(args.criteria), read(args.brief)
     log: list[bytes] = []
     given = [{"role": "brief", "content": identity(brief)}, {"role": "criteria", "content": identity(criteria)}]
@@ -95,12 +99,12 @@ def run(args, checker: list[str], strict: bool = False) -> dict:
     if args.known_wrong and args.known_right:
         wrong, right = read(args.known_wrong), read(args.known_right)
         known = {"wrong": identity(wrong), "right": identity(right), "supplied_by": args.known_from,
-                 "rejected_wrong": ask_(checker, {"work": wrong, "criteria": criteria, "brief": brief}, log) == "refused",
-                 "accepted_right": ask_(checker, {"work": right, "criteria": criteria, "brief": brief}, log) == "agreed"}
+                 "rejected_wrong": ask(checker, {"work": wrong, "criteria": criteria, "brief": brief}, log) == "refused",
+                 "accepted_right": ask(checker, {"work": right, "criteria": criteria, "brief": brief}, log) == "agreed"}
         if args.criterion:
             known["criterion"] = args.criterion
         given += [{"role": "known-right", "content": identity(right)}, {"role": "known-wrong", "content": identity(wrong)}]
-    result = ask_(checker, {"work": work, "criteria": criteria, "brief": brief}, log)
+    result = ask(checker, {"work": work, "criteria": criteria, "brief": brief}, log)
     given.append({"role": "work", "content": identity(work)})
     lineage = {"intent": args.intent, "kind": args.kind}
     if args.criterion:
@@ -118,7 +122,6 @@ def run(args, checker: list[str], strict: bool = False) -> dict:
               "transcript": identity(b"".join(log))}
     if known:
         record["known_bad"] = known
-    key = bytes.fromhex(pathlib.Path(args.key_file).read_text(encoding="ascii").strip())
     return attest.sign(record, COVERS, key, args.key_name)
 
 
@@ -135,7 +138,15 @@ def main() -> int:
         ap.add_argument("--" + name)
     ap.add_argument("--known-from", choices=["kernel", "owner"], default="owner")
     args = ap.parse_args(sys.argv[1:at])
-    print(json.dumps(run(args, sys.argv[at + 1:])))
+    try:
+        record = run(args, sys.argv[at + 1:])
+    except ValueError as err:
+        print(f"harness: {err}", file=sys.stderr)
+        return 2
+    except CheckerUnfinished as err:  # no verdict was observed, so nothing is signed: never a refusal of the known-wrong
+        print(f"harness: the checker did not finish, nothing was signed: {err}", file=sys.stderr)
+        return 2
+    print(json.dumps(record))
     return 0
 
 

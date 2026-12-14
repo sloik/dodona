@@ -7,9 +7,8 @@
 //! monotonic clock and never on the pipe itself.
 use crate::json::{self, Value};
 use crate::jsonread;
-use crate::proc::Tree;
+use crate::proc::{Ending, Tree};
 use std::io::{Read, Write};
-use std::process::ChildStdin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -165,7 +164,7 @@ struct Writer {
     behind: usize,
 }
 impl Writer {
-    fn new(mut stdin: ChildStdin) -> Writer {
+    fn new(mut stdin: impl Write + Send + 'static) -> Writer {
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         let (done, written) = mpsc::channel();
         std::thread::spawn(move || {
@@ -304,10 +303,49 @@ impl Peer {
             _ => Ok(()),
         }
     }
-    /// End the provider and everything it started.
+    /// End the provider and everything it started, and confirm it
+    /// (`proc::Tree::end`). Once: what `ending` answers stays.
     pub fn end(&mut self) {
         self.writer = None;
         self.tree.end();
+    }
+    /// How ending the provider went (`proc::Tree::ending`).
+    pub fn ending(&self) -> Ending {
+        self.tree.ending()
+    }
+    /// For tests: a peer whose provider's messages are `script` rather than
+    /// what the process `tree` writes, and whose messages to it are kept in
+    /// `sent`. The process is still ended as any other is.
+    #[cfg(test)]
+    pub fn scripted(
+        mut tree: Tree,
+        script: &[u8],
+        sent: Arc<Mutex<Vec<u8>>>,
+        max_line: usize,
+        strict: bool,
+    ) -> Peer {
+        drop(tree.child.stdin.take());
+        drop(tree.child.stdout.take());
+        struct Kept(Arc<Mutex<Vec<u8>>>);
+        impl Write for Kept {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        Peer {
+            tree,
+            writer: Some(Writer::new(Kept(sent))),
+            rx: lines(std::io::Cursor::new(script.to_vec()), max_line),
+            max_line,
+            closed: false,
+            strict,
+            said_shutdown: false,
+            patient: false,
+        }
     }
 }
 

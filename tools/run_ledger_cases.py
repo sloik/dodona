@@ -13,6 +13,12 @@ signal or exited with a status other than 0, and a judge that could not go on
 run as `UNFINISHED`. Exit status is 0 if every check matched, 1 if the run
 completed with mismatches, and 2 if it did not complete or no check ran.
 Output that is not JSON from a kernel that exited with 0 is a wrong answer.
+A check this system cannot set up (a folder that cannot be written, where the
+judge itself can write it) is printed as SKIPPED with the reason, is not
+counted among the checks, and is named in the summary's `skipped`. A skip does
+not change the exit status: a run with every other check matched exits 0, and
+`all_matched` speaks only of the checks counted, so a reader that needs every
+check reads `skipped` too.
 
 A writer exits 0 when every append was taken, 3 when the kernel answered
 something else, and 2 when it could not finish. The parent treats other codes
@@ -48,8 +54,20 @@ class Deep(dict):
         return '{"body": ' + '{"x": ' * (self.levels - 1) + "{}" + "}" * (self.levels - 1) + (", " + rest if rest != "}" else "}")
 
 
+class DeepOutside(Deep):
+    """A request nested `levels` deep in a member beside its body: the request itself is the first level."""
+
+    def text(self) -> str:
+        rest = json.dumps(dict(self))[1:]
+        return '{"beside": ' + "[" * (self.levels - 1) + "]" * (self.levels - 1) + (", " + rest if rest != "}" else "}")
+
+
 class Unfinished(Exception):
     """The kernel gave no answer: it could not be started, timed out, was ended by a signal or exited with a status other than 0."""
+
+
+class Exited(Unfinished):
+    """The kernel ran to its end and exited with a status above 0, having answered nothing."""
 
 
 class Stopped:
@@ -75,7 +93,8 @@ def ask(command: list[str], sub: str, payload: dict, timeout: int = 60):
         raise Unfinished(f"{sub}: {type(err).__name__}: {err}") from err
     if done.returncode != 0:
         said = done.stderr.decode("utf-8", "replace")[-300:]
-        raise Unfinished(f"{sub}: the kernel exited with {done.returncode}: {said}")
+        kind = Exited if done.returncode > 0 else Unfinished
+        raise kind(f"{sub}: the kernel exited with {done.returncode}: {said}")
     try:
         return json.loads(done.stdout.decode("utf-8"))
     except (ValueError, RecursionError) as err:  # the kernel finished and answered something that is not JSON: a wrong answer
@@ -100,6 +119,7 @@ def main() -> int:
         return 2
     command = sys.argv[sys.argv.index("--") + 1:]
     results: list[tuple[str, bool, str]] = []
+    skipped: list[tuple[str, str]] = []  # checks this system cannot set up, each with why; never counted as matched
 
     def check(name: str, ok: bool, detail: str = "") -> None:
         results.append((name, ok, detail))
@@ -244,6 +264,18 @@ def main() -> int:
         check("an append after an entry nested 64 levels deep works", isinstance(answer, dict) and "appended" in answer
               and path.read_bytes() == deepest["then"]["file"].encode("utf-8"), str(answer)[:200])
 
+        # The depth limit is on the whole request, not on its body alone (issue 210).
+        path = fresh("deep-beside.ledger", good)
+        request = {"ledger": str(path), "kind": "note", "body": {}, "wait_ms": 2000}
+        before = path.read_bytes()
+        answer = ask(command, "ledger-append", DeepOutside(request, 64))
+        check("an append request nested 64 levels deep outside its body is appended",
+              isinstance(answer, dict) and "appended" in answer and path.read_bytes() != before, str(answer)[:200])
+        before = path.read_bytes()
+        answer = ask(command, "ledger-append", DeepOutside(request, 65))
+        check("an append request nested 65 levels deep outside its body is a bad request",
+              answer == {"refused": "bad-request"} and path.read_bytes() == before, str(answer)[:200])
+
         # Requests that are not requests: refused, and nothing written.
         def req(case: dict, **more_fields):
             asked = dict(case["request"], **more_fields)
@@ -293,6 +325,26 @@ def main() -> int:
         # A wrong answer may already have removed the fixture's marker.
         lock.unlink(missing_ok=observed_marker is None)
 
+        # A folder the kernel cannot write: no lock is ever seen held, so the wait ends in not-writable (issue 209).
+        sealed = folder / "not-writable"
+        sealed.mkdir()
+        try:
+            why_not = seal(sealed)
+            if why_not is None:
+                target = sealed / "sealed.ledger"
+                try:
+                    answer = ask(command, "ledger-append", {"ledger": str(target), "kind": "evidence", "body": {}, "wait_ms": 300})
+                except Exited as err:
+                    # Here alone an exit above 0 is the wrong answer the check looks for: a kernel that takes a folder it
+                    # cannot write for a failure of its own, where the format asks for a refusal.
+                    answer = f"no answer: {err}"
+                check("an append in a folder that cannot be written is not-writable", answer == {"refused": "not-writable"}
+                      and not target.exists() and not pathlib.Path(str(target) + ".lock").exists(), f"answered {answer}")
+        finally:
+            sealed.chmod(0o755)  # restored, so that the temporary folder can be removed
+        if why_not is not None:
+            skipped.append(("an append in a folder that cannot be written is not-writable", why_not))
+
         # Two writers at once.
         shared = folder / "shared.ledger"
         each = 20
@@ -331,15 +383,40 @@ def main() -> int:
         else:
             rejected.append(name)
             print(f"MISMATCH {name}: {detail}")
+    for name, why in skipped:
+        print(f"SKIPPED  {name}: {why}")
     unfinished = 1 if stopped.reason else 0
     if unfinished:
         print(f"UNFINISHED after {len(results)} checks: {stopped.reason}")
     print(json.dumps({"checks": len(results), "matched": len(results) - len(rejected),
                       "all_matched": not rejected and not unfinished and bool(results),
-                      "unfinished": unfinished, "rejected": rejected}))
+                      "unfinished": unfinished, "rejected": rejected, "skipped": [name for name, _ in skipped]}))
     if unfinished or not results:
         return 2
     return 1 if rejected else 0
+
+
+def seal(folder: pathlib.Path) -> str | None:
+    """Take write permission from `folder`; None when it then refuses this judge too, otherwise why the check of an
+    unwritable folder cannot be set up here. The caller gives the permission back."""
+    folder.chmod(0o555)
+    try:
+        (folder / "probe").write_bytes(b"")  # the folder must refuse this judge too, or nothing is shown
+    except PermissionError:
+        return None
+    (folder / "probe").unlink()
+    return "this system lets this user write a folder without write permission (a superuser, or no POSIX permissions)"
+
+
+def sealing_works() -> bool:
+    """Whether the unwritable-folder check can be set up on this system, so that it counts among the checks."""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = pathlib.Path(tmp) / "sealed"
+        folder.mkdir()
+        try:
+            return seal(folder) is None
+        finally:
+            folder.chmod(0o755)
 
 
 def not_canonical(entry: dict) -> bytes:

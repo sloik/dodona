@@ -17,8 +17,10 @@ Rules it keeps:
   byte-order mark is an error
 - a line longer than the limit is an error, and is never buffered whole
 - standard error is drained all the time and kept only up to a cap
-- one deadline, on a clock that cannot be set back, covers the whole session
-- whatever happens, every process the provider started is gone at the end
+- one deadline, on a clock that cannot be set back, covers the whole conversation
+- whatever happens, every process the provider started is gone at the end: ending
+  comes first and is the whole teardown (Tree.end), so this host never answers
+  `teardown` (conformance/README.md, "Ending what a host started")
 """
 from __future__ import annotations
 
@@ -67,6 +69,11 @@ class Tree:
                                          stderr=subprocess.PIPE, cwd=cwd, start_new_session=True)
 
     def end(self) -> None:
+        """Ends the process and, started with a group of its own (the default), everything in its group (Unix) or job
+        (Windows), in one step, at once, whatever deadline
+        has passed. Nothing is read to confirm it: there is no process table to read, so a teardown this host could not
+        confirm cannot arise, and it never answers `teardown` (decision 0051). Its witness is this step and the
+        judges' survivor cases."""
         if not self.new_group:
             if self.proc.poll() is None:
                 try:

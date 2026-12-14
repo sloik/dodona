@@ -98,6 +98,9 @@ function criterionView(criterion, gate = criterion.gate) {
   for (const key of SCHEDULE_FIELDS) {
     if (Object.hasOwn(criterion, key)) fields[key] = criterion[key];
   }
+  // Issue 249: the evidence links the owner declares not applicable are part of what the
+  // owner confirms, exactly as the scenario gives them. No status rule honours them yet.
+  if (Object.hasOwn(criterion, 'not_applicable')) fields.not_applicable = criterion.not_applicable;
   return fields;
 }
 

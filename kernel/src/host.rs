@@ -9,13 +9,15 @@
 use crate::canonical;
 use crate::json::{self, Value};
 use crate::path;
-use crate::proc::{self, Tree};
+use crate::proc::{self, Ending, Teardown, Tree};
 use crate::session::{answer_fault, hello};
 use crate::wire::{self, Log, Peer};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// A check may ask for this many runs; the next is refused.
@@ -32,6 +34,9 @@ pub const MAX_ATTACHMENT: u64 = 64 << 20;
 pub const MAX_WALL_MS: u64 = 24 * 60 * 60 * 1000;
 /// How much longer than a run's `wall_ms` the host waits for its executor.
 pub const EXECUTOR_GRACE_MS: u64 = 60 * 1000;
+/// The most of an executor's output a host reads, counted from its first byte
+/// up to and including the line feed that ends its report (issue 211).
+pub const REPORT_CAP: usize = 16 << 20;
 
 /// What the check was given, and what the manifest declared.
 pub struct Given {
@@ -424,10 +429,31 @@ impl DirectoryReader {
     }
 }
 
-impl Drop for DirectoryReader {
-    fn drop(&mut self) {
+impl DirectoryReader {
+    /// End the reader and everything it started, and say whether that is
+    /// confirmed (proc.rs). Once: a reader already ended mid-run, after a
+    /// reply it could not use, answers how that ending went.
+    pub fn close(&mut self) -> Ending {
         self.peer.end();
         self.log.settle();
+        self.peer.ending()
+    }
+    /// For tests: a reader on a peer given whole, with no `ready` asked for.
+    #[cfg(test)]
+    pub(crate) fn over(peer: Peer, log: Log) -> Self {
+        Self {
+            peer,
+            log,
+            next_id: 0,
+        }
+    }
+}
+
+impl Drop for DirectoryReader {
+    fn drop(&mut self) {
+        // A caller that reports how the reader ended has closed it already;
+        // this ends it on every other way out.
+        let _ = self.close();
     }
 }
 
@@ -594,6 +620,28 @@ pub fn attachment(root: &Path, path: &str) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= MAX_ATTACHMENT).then_some(bytes)
 }
 
+/// What one answer of a check asks for.
+pub enum Shape<'a> {
+    Next(&'a Value),
+    Final(&'a Value),
+}
+
+/// The answer's body as one of the two shapes the contract gives it: exactly one
+/// of `next` and `final`. None is `neither-or-both`, and so is a body that
+/// carries `declared`, whatever else it carries: no host builds a provider's
+/// further inputs into the key, so such an answer is refused rather than read
+/// with the field dropped (issue 225). A check and a run read answers with this.
+pub fn shape(body: &Value) -> Option<Shape<'_>> {
+    if body.opt("declared").is_some() {
+        return None;
+    }
+    match (body.opt("next"), body.opt("final")) {
+        (Some(run), None) => Some(Shape::Next(run)),
+        (None, Some(f)) => Some(Shape::Final(f)),
+        _ => None,
+    }
+}
+
 /// The verdict a `final` gives, or why it is refused. `runs` is how many runs exited.
 pub fn final_verdict(
     g: &Given,
@@ -689,7 +737,8 @@ pub fn manifest(m: &Value) -> Option<(Vec<String>, Ceiling)> {
 }
 
 /// Give one run to the executor command and read its report, strictly. None when
-/// the executor fails, prints no object that can be read, or is not done by `wait`.
+/// the executor fails, prints no object that can be read, or is not done by `wait`;
+/// `Teardown` when its processes could not be confirmed gone, whatever it printed.
 /// An executor that could not be confined to a tree of its own is not run at
 /// all: that is `Err`, and ends the command.
 fn execute(
@@ -697,7 +746,7 @@ fn execute(
     root: &Path,
     asked: &Value,
     wait: Duration,
-) -> Result<Option<Value>, String> {
+) -> Result<Result<Option<Value>, Teardown>, String> {
     let tree = Tree::spawn(
         Command::new(&executor[0])
             .args(&executor[1..])
@@ -709,18 +758,28 @@ fn execute(
     match tree {
         Ok(tree) => Ok(report_of(tree, asked, wait)),
         Err(e) if proc::unconfined(&e) => Err(e.to_string()),
-        Err(_) => Ok(None),
+        Err(_) => Ok(Ok(None)),
     }
 }
 
-/// The report of an executor started as `tree`, or None.
-fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
-    let mut stdout = tree.child.stdout.take()?;
+/// The report of an executor started as `tree`, or None. An executor whose
+/// first line feed does not come within `REPORT_CAP` bytes is read no further
+/// and ended at once: it gave no report. On every way out the executor is
+/// ended with everything it started, and one not confirmed gone is
+/// `Teardown`, whatever it printed.
+fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Result<Option<Value>, Teardown> {
+    // No output to read is no report; the executor is still ended below.
+    let stdout: Box<dyn Read + Send> = match tree.child.stdout.take() {
+        Some(stdout) => Box::new(stdout),
+        None => Box::new(std::io::empty()),
+    };
     let (tx, rx) = std::sync::mpsc::channel();
+    let too_long = Arc::new(AtomicBool::new(false));
+    let seen = too_long.clone();
     std::thread::spawn(move || {
-        let mut out = Vec::new();
-        let _ = stdout.read_to_end(&mut out);
-        let _ = tx.send(out);
+        let read = first_line(stdout);
+        seen.store(read == FirstLine::TooLong, Ordering::SeqCst);
+        let _ = tx.send(read);
     });
     if let Some(mut stdin) = tree.child.stdin.take() {
         let text = json::encode(asked);
@@ -729,23 +788,86 @@ fn report_of(mut tree: Tree, asked: &Value, wait: Duration) -> Option<Value> {
         });
     }
     let until = Instant::now() + wait;
+    // How the executor exited; None when it gave no report before it was ended.
     let status = loop {
+        if too_long.load(Ordering::SeqCst) {
+            tree.end();
+            break None;
+        }
         if let Ok(Some(status)) = tree.child.try_wait() {
-            break status;
+            break Some(status);
         }
         if Instant::now() >= until {
-            return None; // stopped waiting: the run timed out
+            break None; // stopped waiting: the run timed out
         }
         std::thread::sleep(Duration::from_millis(5));
     };
     tree.end();
-    let out = rx.recv_timeout(Duration::from_secs(2)).ok()?;
+    let ended = tree.ending();
+    let out = rx.recv_timeout(Duration::from_secs(2)).ok();
+    // An executor not confirmed gone gave no report, whatever it printed.
+    ended?;
+    Ok(status.and_then(|status| first_report(&status, out)))
+}
+
+/// What an executor that exited with `status` and printed `out` reported.
+fn first_report(status: &std::process::ExitStatus, out: Option<FirstLine>) -> Option<Value> {
+    let out = out?;
     if !status.success() {
         return None;
     }
+    let FirstLine::Line(out) = out else {
+        return None;
+    };
     match wire::strict(std::str::from_utf8(report_line(&out)?).ok()?) {
         Ok(v @ Value::Object(_)) => Some(v),
         _ => None,
+    }
+}
+
+/// What an executor's output gives as its report.
+#[derive(Debug, PartialEq)]
+pub enum FirstLine {
+    /// Its first line, through the line feed that ends it.
+    Line(Vec<u8>),
+    /// The output ended, or could not be read, before any line feed.
+    Unended,
+    /// No line feed within `REPORT_CAP` bytes: nothing more was read.
+    TooLong,
+}
+
+/// The first line of an executor's output, read up to `REPORT_CAP` bytes and
+/// never further while no line feed has come. What follows the first line is
+/// read to the end and dropped, never kept, so an executor that writes more is
+/// not stopped from exiting. A host check and a project run's batches both read
+/// with this.
+pub fn first_line(mut out: impl Read) -> FirstLine {
+    let mut line = Vec::new();
+    let mut found = false;
+    let mut buf = [0u8; 8192];
+    loop {
+        match out.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) if !found => {
+                let end = buf[..n].iter().position(|b| *b == b'\n').map(|p| p + 1);
+                // The bytes up to and including the line feed, or all of them.
+                let take = end.unwrap_or(n);
+                let kept = line.len() + take;
+                if kept > REPORT_CAP || (end.is_none() && kept == REPORT_CAP) {
+                    return FirstLine::TooLong;
+                }
+                line.extend_from_slice(&buf[..take]);
+                found = end.is_some();
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return FirstLine::Unended,
+        }
+    }
+    if found {
+        FirstLine::Line(line)
+    } else {
+        FirstLine::Unended
     }
 }
 
@@ -770,6 +892,9 @@ pub fn executor_wait(run: &Value) -> Duration {
 
 enum Outcome {
     Verdict(String),
+    /// The verdict `error` with the reason `teardown`: a process the check
+    /// started could not be confirmed gone (proc.rs), whatever it had reached.
+    Teardown,
     Refused(&'static str),
     /// The command cannot go on: a process could not be confined.
     Fatal(String),
@@ -886,14 +1011,12 @@ fn drive(
         if !is_object(body) {
             return Err("unexpected");
         }
-        let next = body.and_then(|b| b.opt("next"));
-        let fin = body.and_then(|b| b.opt("final"));
-        let run = match (next, fin) {
-            (Some(run), None) => run,
-            (None, Some(f)) => {
+        let run = match body.and_then(shape) {
+            Some(Shape::Next(run)) => run,
+            Some(Shape::Final(f)) => {
                 return final_verdict(g, *runs, f, Path::new(&asked.root)).map(Outcome::Verdict)
             }
-            _ => return Err("neither-or-both"),
+            None => return Err("neither-or-both"),
         };
         if let Some(fault) = run_fault(g, *runs, run) {
             return Err(fault);
@@ -914,7 +1037,10 @@ fn drive(
             executor_wait(run),
         );
         let report = match report {
-            Ok(report) => report,
+            Ok(Ok(report)) => report,
+            // An executor not confirmed gone ends the check at once, the
+            // provider not asked to interpret what it reported.
+            Ok(Err(_)) => return Ok(Outcome::Teardown),
             Err(why) => return Ok(Outcome::Fatal(why)),
         };
         if let Some(verdict) = report_fault(Path::new(&asked.root), run, report.as_ref(), reader.as_deref_mut()) {
@@ -949,11 +1075,22 @@ pub fn check(v: &Value) -> Result<Value, String> {
             }
         }
     };
+    answer_of(outcome, runs)
+}
+
+/// The command's answer for how the check ended.
+fn answer_of(outcome: Outcome, runs: usize) -> Result<Value, String> {
     let runs = ("runs", Value::Number(runs as i64));
     Ok(match outcome {
         Outcome::Verdict(v) => json::object(vec![
             ("outcome", json::string("verdict")),
             ("verdict", json::string(&v)),
+            runs,
+        ]),
+        Outcome::Teardown => json::object(vec![
+            ("outcome", json::string("verdict")),
+            ("verdict", json::string("error")),
+            ("reason", json::string("teardown")),
             runs,
         ]),
         Outcome::Refused(r) => json::object(vec![
@@ -967,8 +1104,11 @@ pub fn check(v: &Value) -> Result<Value, String> {
 
 /// Start the provider, take the check through it, and end every process it started.
 fn host(asked: &Asked, g: &mut Given, runs: &mut usize) -> Outcome {
-    let mut reader = match asked.output_reader.as_deref()
-        .map(|c| DirectoryReader::start(c, Path::new(&asked.root))).transpose()
+    let reader = match asked
+        .output_reader
+        .as_deref()
+        .map(|c| DirectoryReader::start(c, Path::new(&asked.root)))
+        .transpose()
     {
         Ok(r) => r,
         Err(reason) => return Outcome::Refused(reason),
@@ -987,12 +1127,31 @@ fn host(asked: &Asked, g: &mut Given, runs: &mut usize) -> Outcome {
         Err(_) => return Outcome::Refused("closed"),
     };
     let log = Log::drain(tree.child.stderr.take().expect("piped"), 65536);
-    let mut peer = Peer::new(tree, MAX_LINE, true);
+    hosted(Peer::new(tree, MAX_LINE, true), log, reader, asked, g, runs)
+}
+
+/// The check on `peer`, then the provider and the output reader ended with
+/// everything they started. A verdict reached stands only if both are
+/// confirmed gone (proc.rs), and is `teardown` otherwise; a refusal reached
+/// stands whatever the teardown.
+fn hosted(
+    mut peer: Peer,
+    log: Log,
+    mut reader: Option<DirectoryReader>,
+    asked: &Asked,
+    g: &mut Given,
+    runs: &mut usize,
+) -> Outcome {
     let outcome = drive(&mut peer, asked, g, runs, reader.as_mut()).unwrap_or_else(Outcome::Refused);
     let _ = peer.shutdown(Instant::now() + Duration::from_secs(1));
     peer.end();
     log.settle();
-    outcome
+    let provider = peer.ending();
+    let reader = reader.as_mut().map_or(Ok(()), DirectoryReader::close);
+    match outcome {
+        Outcome::Verdict(_) if provider.is_err() || reader.is_err() => Outcome::Teardown,
+        outcome => outcome,
+    }
 }
 
 #[cfg(test)]
@@ -1434,5 +1593,158 @@ mod tests {
                 "{to}"
             );
         }
+    }
+
+    // Teardown (conformance/README.md, "Ending what a host started"). The
+    // provider and the output reader are stand-in processes whose messages are
+    // scripted (`Peer::scripted`); the executor is a stand-in that exits at
+    // once. `proc::testing::unconfirm` makes one of their endings unconfirmed.
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("dodona-host-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+    /// A check's input, its provider and executor the stand-ins named `name`.
+    fn asked(name: &str) -> (Asked, Given) {
+        let strings = |c: Vec<String>| Value::Array(c.iter().map(|a| json::string(a)).collect());
+        let root = scratch(name);
+        let input = json::object(vec![
+            ("root", json::string(root.to_str().unwrap())),
+            (
+                "provider",
+                strings(proc::testing::stand_in(&format!("{name}-provider"))),
+            ),
+            (
+                "executor",
+                strings(proc::testing::stand_in(&format!("{name}-executor"))),
+            ),
+            (
+                "obligation",
+                v(r#"{"specified_by":["a.txt"],"targets":["a.txt"]}"#),
+            ),
+            (
+                "inputs",
+                v(&format!(r#"[{{"path":"a.txt","identity":"{A}"}}]"#)),
+            ),
+            (
+                "tools",
+                v(&format!(
+                    r#"[{{"name":"checker","version":"1","digest":"{C}"}}]"#
+                )),
+            ),
+            ("platform", v(r#"{"os":"linux","arch":"aarch64"}"#)),
+            ("deadline_ms", Value::Number(5000)),
+        ]);
+        read_input(&input).unwrap()
+    }
+    /// The manifest of a provider that offers the check, then each answer.
+    fn script(answers: &[&str]) -> Vec<u8> {
+        let echo = json::encode(&json::string(wire::ECHO));
+        let mut text = format!(
+            r#"{{"type":"manifest","echo":{echo},"manifest":{{"capabilities":[{{"capability":"obligation.check","strength":{{"class":"test","rank":"bounded"}}}}],"tools":[{{"name":"checker"}}]}}}}"#
+        );
+        text.push('\n');
+        for (i, body) in answers.iter().enumerate() {
+            text.push_str(&format!(
+                r#"{{"type":"result","id":"{}","capability":"obligation.check","body":{body}}}"#,
+                i + 1
+            ));
+            text.push('\n');
+        }
+        text.into_bytes()
+    }
+    fn quiet() -> Log {
+        Log::drain(std::io::empty(), 0)
+    }
+    /// A check hosted on the scripted provider `name`, with a scripted reader if asked.
+    fn host_on(name: &str, answers: &[&str], with_reader: bool) -> (Outcome, String) {
+        let (asked, mut g) = asked(name);
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let tree = proc::testing::tree(&format!("{name}-provider"));
+        let peer = Peer::scripted(tree, &script(answers), sent.clone(), MAX_LINE, true);
+        let reader = with_reader.then(|| {
+            let tree = proc::testing::tree(&format!("{name}-reader"));
+            DirectoryReader::over(
+                Peer::scripted(tree, b"", Default::default(), 8 << 20, true),
+                quiet(),
+            )
+        });
+        let mut runs = 0;
+        let outcome = hosted(peer, quiet(), reader, &asked, &mut g, &mut runs);
+        let sent = String::from_utf8(sent.lock().unwrap().clone()).unwrap();
+        (outcome, sent)
+    }
+    fn named(o: &Outcome) -> String {
+        match o {
+            Outcome::Verdict(v) => format!("verdict {v}"),
+            Outcome::Teardown => "teardown".into(),
+            Outcome::Refused(r) => format!("refused {r}"),
+            Outcome::Fatal(f) => format!("fatal {f}"),
+        }
+    }
+    const FINAL: &str = r#"{"final":{"verdict":"unsupported"}}"#;
+
+    #[test]
+    fn an_executor_not_confirmed_gone_gives_no_report() {
+        let asked = v(r#"{"number":1}"#);
+        let tree = proc::testing::tree("executor-reported");
+        assert!(matches!(
+            report_of(tree, &asked, Duration::from_secs(30)),
+            Ok(None)
+        ));
+        let _planted = proc::testing::unconfirm("stand-in-executor-torn");
+        let tree = proc::testing::tree("executor-torn");
+        assert!(report_of(tree, &asked, Duration::from_secs(30)).is_err());
+        // One that is not waited for any longer is ended, and the same holds.
+        let slow = proc::testing::spawned(&proc::testing::sleeper("executor-slow"));
+        assert!(matches!(report_of(slow, &asked, Duration::ZERO), Ok(None)));
+        let slow = proc::testing::spawned(&proc::testing::sleeper("executor-torn-slow"));
+        assert!(report_of(slow, &asked, Duration::ZERO).is_err());
+    }
+    #[test]
+    fn a_check_ends_at_once_when_its_executor_is_not_confirmed_gone() {
+        let next = format!(r#"{{"next":{}}}"#, json::encode(&good()));
+        // Control: the stand-in executor reports nothing an object can be read
+        // from, which is the verdict error, the provider not asked.
+        let (outcome, sent) = host_on("ex-good", &[&next], false);
+        assert_eq!(named(&outcome), "verdict error");
+        assert!(!sent.contains("run.result"));
+        let _planted = proc::testing::unconfirm("stand-in-ex-torn-executor");
+        let (outcome, sent) = host_on("ex-torn", &[&next], false);
+        assert_eq!(named(&outcome), "teardown");
+        assert!(!sent.contains("run.result"));
+        let answer = answer_of(Outcome::Teardown, 1).unwrap();
+        assert_eq!(
+            json::encode(&answer),
+            r#"{"outcome":"verdict","reason":"teardown","runs":1,"verdict":"error"}"#
+        );
+    }
+    #[test]
+    fn a_verdict_is_teardown_when_the_provider_is_not_confirmed_gone() {
+        assert_eq!(
+            named(&host_on("pr-good", &[FINAL], false).0),
+            "verdict unsupported"
+        );
+        let _planted = proc::testing::unconfirm("stand-in-pr-torn-provider");
+        assert_eq!(named(&host_on("pr-torn", &[FINAL], false).0), "teardown");
+        // A refusal reached stands, whatever the teardown.
+        let (outcome, sent) = host_on("pr-torn", &[r#"{"neither":true}"#], false);
+        assert_eq!(named(&outcome), "refused neither-or-both");
+        assert!(sent.contains("shutdown"));
+    }
+    #[test]
+    fn a_verdict_is_teardown_when_the_output_reader_is_not_confirmed_gone() {
+        assert_eq!(
+            named(&host_on("rd-good", &[FINAL], true).0),
+            "verdict unsupported"
+        );
+        let _planted = proc::testing::unconfirm("stand-in-rd-torn-reader");
+        assert_eq!(named(&host_on("rd-torn", &[FINAL], true).0), "teardown");
+        assert_eq!(
+            named(&host_on("rd-torn", &[r#"{"neither":true}"#], true).0),
+            "refused neither-or-both"
+        );
     }
 }
