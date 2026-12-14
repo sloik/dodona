@@ -6062,6 +6062,121 @@ def gap_project_doubts_agree_everywhere() -> None:
             problems.append(f"project doubts: {name} holds {found}, the contract lists {listed}")
 
 
+def schema_errors(value, shape: dict, schemas: dict, here: str) -> list[str]:
+    """Where `value` breaks `shape`, for the keywords the message schemas use (the jsonschema package is not needed
+    here). A keyword this reader does not know is itself an error, so a schema that grows one is not passed unread."""
+    known = {"$ref", "type", "const", "enum", "required", "properties", "patternProperties", "additionalProperties",
+             "items", "minItems", "uniqueItems", "minProperties", "minLength", "maxLength", "minimum", "pattern",
+             "allOf", "oneOf", "anyOf", "not", "if", "then", "else", "description", "title", "default", "$schema",
+             "$id", "$defs", "$comment", "examples"}
+    errors = [f"the schema keyword {key} is not read by this check" for key in shape if key not in known]
+    if "$ref" in shape:
+        file, _, pointer = shape["$ref"].partition("#")
+        file = file or here
+        target = schemas[file]
+        for part in [part for part in pointer.split("/") if part]:
+            target = target[part]
+        errors += schema_errors(value, target, schemas, file)
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    kinds = {"object": isinstance(value, dict), "array": isinstance(value, list), "string": isinstance(value, str),
+             "boolean": isinstance(value, bool), "null": value is None, "number": number,
+             "integer": number and float(value).is_integer()}
+    if "type" in shape:
+        wanted = shape["type"] if isinstance(shape["type"], list) else [shape["type"]]
+        if not any(kinds[kind] for kind in wanted):
+            return errors + [f"{value!r} is not of type {shape['type']}"]
+    if "const" in shape and value != shape["const"]:
+        errors.append(f"{value!r} is not {shape['const']!r}")
+    if "enum" in shape and value not in shape["enum"]:
+        errors.append(f"{value!r} is not one of the listed values")
+    if isinstance(value, str):
+        if len(value) < shape.get("minLength", 0) or len(value) > shape.get("maxLength", len(value)):
+            errors.append(f"{value!r} has a length outside the schema's bounds")
+        if "pattern" in shape and not re.search(shape["pattern"], value):
+            errors.append(f"{value!r} does not match the schema's pattern")
+    if number and "minimum" in shape and value < shape["minimum"]:
+        errors.append(f"{value!r} is below the minimum")
+    if isinstance(value, dict):
+        errors += [f"'{key}' is a required property" for key in shape.get("required", []) if key not in value]
+        if len(value) < shape.get("minProperties", 0):
+            errors.append("the object has too few properties")
+        properties, patterned = shape.get("properties", {}), shape.get("patternProperties", {})
+        for key, item in value.items():
+            matched = [pattern for pattern in patterned if re.search(pattern, key)]
+            for pattern in matched:
+                errors += [f"{key}: {e}" for e in schema_errors(item, patterned[pattern], schemas, here)]
+            if key in properties:
+                errors += [f"{key}: {e}" for e in schema_errors(item, properties[key], schemas, here)]
+            elif not matched and shape.get("additionalProperties") is False:
+                errors.append(f"'{key}' is not allowed")
+            elif not matched and isinstance(shape.get("additionalProperties"), dict):
+                errors += [f"{key}: {e}" for e in schema_errors(item, shape["additionalProperties"], schemas, here)]
+    if isinstance(value, list):
+        if len(value) < shape.get("minItems", 0):
+            errors.append("the list has too few items")
+        if shape.get("uniqueItems") and len({json.dumps(item, sort_keys=True) for item in value}) != len(value):
+            errors.append("the list repeats an item")
+        if "items" in shape:
+            for place, item in enumerate(value):
+                errors += [f"{place}: {e}" for e in schema_errors(item, shape["items"], schemas, here)]
+    if "if" in shape:
+        chosen = "then" if not schema_errors(value, shape["if"], schemas, here) else "else"
+        errors += schema_errors(value, shape.get(chosen, {}), schemas, here)
+    if "not" in shape and not schema_errors(value, shape["not"], schemas, here):
+        errors.append("it matches a shape the schema forbids")
+    for branch in shape.get("allOf", []):
+        errors += schema_errors(value, branch, schemas, here)
+    if "oneOf" in shape:
+        found = [schema_errors(value, branch, schemas, here) for branch in shape["oneOf"]]
+        if sum(not e for e in found) != 1:
+            errors.append("it matches no single branch: " + "; ".join(min(found, key=len)))
+    if "anyOf" in shape and all(schema_errors(value, branch, schemas, here) for branch in shape["anyOf"]):
+        errors.append("it matches no branch")
+    return errors
+
+
+def gap_session_probe_fits_the_message_schema() -> None:
+    """The one request a session sends was a `decision.index` request without `binding`, a message the schema forbids,
+    in the contract, the judge, the reference host and both kernels alike (issue 275). The request the session text
+    gives, the one the judge requires of every host (which is how both kernels are held to it) and the one the
+    reference sends must be one message, and that message must fit protocol/messages.schema.json."""
+    import provider_host  # noqa: PLC0415 - read only by this check
+    schemas = {path.name: json.loads(path.read_text(encoding="utf-8"))
+               for path in sorted((ROOT / "protocol").glob("*.schema.json"))}
+    deadline = 30000
+    contract = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    given = re.search(r"The host then sends one request, `(\{.*?\})`", contract)
+    stated = None
+    if given is None:
+        problems.append("conformance/README.md: the session text no longer gives its request as one JSON object")
+    else:
+        try:
+            stated = json.loads(given.group(1).replace('"deadline_ms": D', f'"deadline_ms": {deadline}'))
+        except ValueError as err:
+            problems.append(f"conformance/README.md: the session's request is not JSON with D for the deadline: {err}")
+    judge = "the session judge (tools/run_provider_cases.py)"
+    sources = {"the session text in conformance/README.md": stated,
+               judge: run_provider_cases.session_request(deadline),
+               "the reference host (tools/provider_host.py)": provider_host.probe(deadline)}
+    for where, message in sources.items():
+        if message is None:
+            continue
+        if message != sources[judge]:
+            problems.append(f"session probe: {where} sends {json.dumps(message)}, the judge requires "
+                            f"{json.dumps(sources[judge])}")
+        found = schema_errors(message, schemas["messages.schema.json"], schemas, "messages.schema.json")
+        if found:
+            problems.append(f"session probe: {where} gives a message protocol/messages.schema.json forbids: "
+                            + "; ".join(found))
+    # The reading must be able to refuse: a body without its files, or with a key the schema does not allow.
+    planted = run_provider_cases.session_request(deadline)
+    for change, body in (("no files", {k: v for k, v in planted["body"].items() if k != "files"}),
+                         ("an unknown key", {**planted["body"], "extra": 1})):
+        if not schema_errors({**planted, "body": body}, schemas["messages.schema.json"], schemas,
+                             "messages.schema.json"):
+            problems.append(f"session probe check: a request body with {change} was not refused")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -6075,7 +6190,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
+              gap_provider_cases_match_the_provider, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
@@ -7956,7 +8071,7 @@ class ProviderJudgeTests(unittest.TestCase):
         hello = {"type": "hello", "protocol": ["0.2"], "echo": echo,
                  "limits": {"max_line_bytes": limits["max_line_bytes"], "deadline_ms": limits["deadline_ms"]}}
         request = {"type": "request", "id": "1", "deadline_ms": limits["deadline_ms"], "capability": "decision.index",
-                   "body": {"files": []}}
+                   "body": {"binding": "decisions", "files": []}}
         return "".join(json.dumps(m) + "\n" for m in (hello, request, {"type": "shutdown"}))
 
     def host(self, override, clock):

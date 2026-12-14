@@ -77,7 +77,7 @@ async function converse(child, wire, options, until) {
   if (opening.reason !== undefined) return opening.reason;
   const badManifest = manifestProblem(opening.message);
   if (badManifest !== null) return badManifest;
-  const requestSent = await wire.send({ type: 'request', id: '1', deadline_ms: options.deadlineMs, capability: 'decision.index', body: { files: [] } }, until);
+  const requestSent = await wire.send({ type: 'request', id: '1', deadline_ms: options.deadlineMs, capability: 'decision.index', body: { binding: 'decisions', files: [] } }, until);
   if (requestSent !== null) return requestSent;
   const answer = await wire.next(until);
   if (answer.reason !== undefined) return answer.reason;

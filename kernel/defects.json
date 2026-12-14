@@ -3235,6 +3235,13 @@
       "file": "src/evidence.rs",
       "find": "(false, true) => \"failed\",",
       "replace": "(false, true) => \"passed\","
+    },
+    {
+      "name": "session: the probe omits its binding",
+      "model_case": null,
+      "file": "src/session.rs",
+      "find": "                    (\"binding\", json::string(\"decisions\")),\n",
+      "replace": ""
     }
   ]
 }
