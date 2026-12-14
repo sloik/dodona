@@ -4088,6 +4088,46 @@ def gap_reconciler_downloads_name_the_repository_run() -> None:
                                 f"without {key}")
 
 
+def self_hosted_check_jobs_without_node(workflows: dict[str, dict]) -> list[str]:
+    """Jobs on a self-hosted runner that run the repository checks before setting up Node.
+    Some checks run the second kernel, and a project runner has no Node of its own."""
+    missing = []
+    for name, workflow in sorted(workflows.items()):
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            runs_on = job.get("runs-on")
+            if not (isinstance(runs_on, list) and "self-hosted" in runs_on):
+                continue
+            node = False
+            for step in job.get("steps") or []:
+                if str(step.get("uses", "")).startswith("actions/setup-node@"):
+                    node = True
+                if "tools/check_repo.py" in str(step.get("run", "")) and not node:
+                    missing.append(f"{name}: {job_name}")
+                    break
+    return missing
+
+
+def gap_repository_checks_have_node_on_the_project_runner() -> None:
+    """A test that runs the second kernel reached main through hosted CI, then failed on the
+    project runner, which has no Node (#258, main 5192239e)."""
+    reader = pinned_workflow_reader()()
+    workflows = {path.name: reader.load(path.read_text(encoding="utf-8"))
+                 for path in sorted((ROOT / ".github/workflows").glob("*.yml"))}
+    for job in self_hosted_check_jobs_without_node(workflows):
+        problems.append(f"{job}: runs tools/check_repo.py on a self-hosted runner without setting up Node first")
+    for name, workflow in workflows.items():
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            steps = job.get("steps") or []
+            if not (isinstance(job.get("runs-on"), list) and "self-hosted" in job["runs-on"]):
+                continue
+            if not any("tools/check_repo.py" in str(s.get("run", "")) for s in steps):
+                continue
+            planted = {name: {"jobs": {job_name: job | {"steps": [s for s in steps
+                       if not str(s.get("uses", "")).startswith("actions/setup-node@")]}}}}
+            if not self_hosted_check_jobs_without_node(planted):
+                problems.append(f"{name}: {job_name}: the Node guard did not refuse the job without its setup step")
+
+
 def reconcile_trace_tests(name: str) -> set[str]:
     path = ROOT / ".github/site/test_reconcile_trace.py"
     if not path.is_file():
@@ -6273,7 +6313,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_site_reference_policy_is_read_from_the_reference_line,
               gap_trusted_base_names_processes_beyond_the_host,
               gap_project_doubts_agree_everywhere,
-              gap_judges_wait_out_the_confirm_bound]
+              gap_judges_wait_out_the_confirm_bound,
+              gap_repository_checks_have_node_on_the_project_runner]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
