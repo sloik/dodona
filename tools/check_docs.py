@@ -1064,19 +1064,26 @@ def git(root: pathlib.Path, *args: str, ok_codes=(0,), env: dict | None = None) 
 USES_LINE = re.compile(r"(\s*(?:-\s+)?uses:\s*)([\w.-]+/[\w./-]+)@([\w.-]+)(\s+#\s*[\w. -]+)?\s*")
 RUNNER_LINE = re.compile(r"(\s*(?:-\s+)?(?:runs-on|os):\s*|\s*if:\s*matrix\.os\s*==\s*')"
                          r"(ubuntu|windows|macos)-([0-9][0-9.]*)('?)\s*")
+# A toolchain a setup step installs at a pinned version: the same key, the same quoting, only the
+# version number moved. An expression or an unquoted value is not a pin this can vouch for.
+TOOLCHAIN_LINE = re.compile(r"(\s*(?:-\s+)?[a-z][a-z0-9-]*-version:\s*)(['\"])([0-9]+(?:\.[0-9]+)*)\2\s*")
 
 
 def _same_pin(old: str, new: str) -> bool:
     """Whether two lines pin the same thing at another version: the same action from the same owner
-    and repository with only its ref and version comment changed, or the same kind of runner of the same
-    system with only its version changed."""
+    and repository with only its ref and version comment changed, the same kind of runner of the same
+    system with only its version changed, or the same toolchain key with only its pinned version
+    number changed."""
     a, b = USES_LINE.fullmatch(old), USES_LINE.fullmatch(new)
     if a and b:
         # The new version is a full commit, never a branch or tag that can move after review.
         return a.group(1) == b.group(1) and a.group(2) == b.group(2) and not a.group(2).startswith(".") \
             and re.fullmatch(r"[0-9a-f]{40}", b.group(3)) is not None
     a, b = RUNNER_LINE.fullmatch(old), RUNNER_LINE.fullmatch(new)
-    return bool(a and b) and (a.group(1), a.group(2), a.group(4)) == (b.group(1), b.group(2), b.group(4))
+    if a and b:
+        return (a.group(1), a.group(2), a.group(4)) == (b.group(1), b.group(2), b.group(4))
+    a, b = TOOLCHAIN_LINE.fullmatch(old), TOOLCHAIN_LINE.fullmatch(new)
+    return bool(a and b) and (a.group(1), a.group(2)) == (b.group(1), b.group(2))
 
 
 def pin_lines_only(paths: list[str], patch: str, judging_allowed: bool = False) -> bool:
@@ -1765,6 +1772,14 @@ def self_test(repo: Repo | None = None, with_git: bool = True) -> list[str]:
             ("a self-hosted runner", wf, h("@@ -2 +2 @@\n-    runs-on: ubuntu-24.04\n+    runs-on: self-hosted\n"), False),
             ("a local action", wf, h("@@ -1 +1 @@\n-      - uses: ./act@1\n+      - uses: ./act@2\n"), False),
             ("a runner from an expression", wf, h("@@ -2 +2 @@\n-    runs-on: ubuntu-24.04\n+    runs-on: ${{ inputs.os }}\n"), False),
+            ("a toolchain version", wf, h("@@ -1 +1 @@\n-          node-version: '24.23.0'\n+          node-version: '24.24.0'\n"), True),
+            ("a toolchain version beside an action bump", wf,
+             h("@@ -1 +1 @@\n-          go-version: '1.27.4'\n+          go-version: '1.27.5'\n") + h(bump), True),
+            ("another toolchain's version", wf, h("@@ -1 +1 @@\n-          node-version: '24.23.0'\n+          go-version: '1.27.5'\n"), False),
+            ("a toolchain version from an expression", wf,
+             h("@@ -1 +1 @@\n-          node-version: '24.23.0'\n+          node-version: ${{ env.NODE }}\n"), False),
+            ("an unquoted toolchain version", wf, h("@@ -1 +1 @@\n-          node-version: '24.23.0'\n+          node-version: 24.24.0\n"), False),
+            ("a toolchain version that is a range", wf, h("@@ -1 +1 @@\n-          node-version: '24.23.0'\n+          node-version: '>=24'\n"), False),
             ("a command", wf, h("@@ -7 +7 @@\n-        run: python3 tools/check_repo.py\n+        run: true\n"), False),
             ("a changed indentation", wf, h("@@ -1 +1 @@\n-      - uses: a/b@1111 # v1\n+        - uses: a/b@2222 # v2\n"), False),
             ("a mode change beside a pin bump", wf, h(bump, extra="old mode 100644\nnew mode 100755\n"), False),
