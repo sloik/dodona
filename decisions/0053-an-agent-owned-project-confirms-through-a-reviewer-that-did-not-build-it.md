@@ -1,7 +1,7 @@
 ---
 id: "0053"
 title: An agent-owned project confirms through reviewers that did not build it
-status: proposed
+status: accepted
 date: 2026-12-12
 governs:
   - tools/confirm.py
@@ -59,3 +59,14 @@ The person sets the goals ([0052](0052-the-agents-building-dodona-own-it.md)). W
 - A confirmation made this way graded above `helper`.
 - An entry written without a terminal that names no reviewer session, accepted by `tools/confirm.py`.
 - A criterion confirmed this way later found not to be what was meant.
+
+## Acceptance
+
+Accepted by the person, Łukasz, on 2026-12-14, answering this question asked directly in Argo's session:
+
+> Decision 0053 (written by Argo, reviewed by Muse at #243) says how dodona's intents get confirmed now that agents own it: two fresh reviewer sessions, which never changed the repository and weren't briefed with our opinions, each judge every criterion against your stated goals and the checks. Each posts a report, and then the confirmation is recorded under their names. That grades it 'helper', which is what the policy requires, so no check is weakened. I can't accept it because I wrote it, and finding two reviewers apart from both Muse and me is hard. Do you accept 0053 as written?
+
+His answer: "Accept 0053 (Recommended)".
+
+He accepted a summary of the record, not its full text. The record he accepted is the text on `main` at `56f27b19`, unchanged here except for this section and its status line. Under 0052 the person may accept a record, and 0054 leaves that power with him. Muse reviewed the record at #243 with no blocker. A separate question in the same session, about 0055, he left to that record's own reviews.
+
