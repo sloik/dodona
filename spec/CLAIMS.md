@@ -149,7 +149,7 @@ Bounds: one obligation, which can or cannot be checked, fixed from the start; at
 
 | # | Claim | Decision | Check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Run 142 planted ten listed defects one at a time, two in the evidence model and eight in the intent model, four of each kernel's ([kernel/dump-defects.json](kernel/dump-defects.json), [intent/dump-defects.json](intent/dump-defects.json)); each made between 404 and 34,064 states disagree, after the unchanged copy agreed on every state. The earlier five-defect run in the [review](../docs/reviews/2026-11-17-kit-and-seed.md) was never recorded and is not relied on | **checked**, run 142 |
+| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main | Runs 142 and 143 planted ten listed defects one at a time, two in the evidence model and eight in the intent model, four of each kernel's ([kernel/dump-defects.json](kernel/dump-defects.json), [intent/dump-defects.json](intent/dump-defects.json)); each made between 404 and 34,064 states disagree, after the unchanged copy agreed on every state. The earlier five-defect run in the [review](../docs/reviews/2026-11-17-kit-and-seed.md) was never recorded and is not relied on | **checked**, run 143 |
 
 Earlier comparisons keep their original input bundles. The comparison ties the code to the models for all states within the bounds of the dump models, which are smaller than the main ones: for evidence, two obligations, one run in flight and at most three records; for intents, two criteria and one exception. It says nothing about what the models do not cover.
 
@@ -1161,4 +1161,8 @@ Both unchanged kernels agreed with the model on every state of both models. Then
 - **intent, in both kernels alike:** 11,349 (draft is delivered), 404 (deferred gate ignored), 34,020 (floor ignored) and 4,860 (a declared claim counted in full).
 
 Like run 140, this binds every kernel source file by its hash, so any later change to a kernel takes C37's support away until the comparison is run again (issue 235's open question). [Comparison record](runs/run-142/every-state/).
+
+### Run 143 — every retained state again, after the session probe gained its binding
+
+2026-12-14. The same comparison as run 142, the same retained dumps (Model checks run 49077509117), rerun by Argo (`self`) on a development machine after #275 changed the session probe in both kernels. Both unchanged kernels agreed with the model on every state of both models, and each of the ten listed defects was caught by the same number of states as in run 142. The kernel source hashes record the kernels with #275's change. [Comparison record](runs/run-143/every-state/).
 
