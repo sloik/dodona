@@ -3555,6 +3555,14 @@
       "file": "project-status.js",
       "find": "  await Promise.race([child.exited, processes.pause(1000)]);\n  return processes.endTree(child);\n}",
       "replace": "  await Promise.race([child.exited, processes.pause(1000)]);\n  return { confirmed: true };\n}"
+    },
+    {
+      "name": "session: the probe omits its binding",
+      "model_case": "(session)",
+      "file": "session.js",
+      "find": "body: { binding: 'decisions', files: [] }",
+      "replace": "body: { files: [] }",
+      "witness": "run_provider_cases: well-behaved"
     }
   ]
 }
