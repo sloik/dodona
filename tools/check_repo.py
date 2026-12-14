@@ -5819,8 +5819,10 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
         (tree / "b.md").write_text("b\n", encoding="utf-8")
         try:
             intents_md.ROOT = tree
-            with contextlib.redirect_stdout(io.StringIO()):
+            shown = io.StringIO()
+            with contextlib.redirect_stdout(shown):
                 empty = intents_md.main(False)
+            empty_shown = shown.getvalue()
             ROOT = tree
             problems.clear()
             gap_every_property_has_a_defect()
@@ -5831,6 +5833,8 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
             problems[:] = saved_problems
     if empty == 0:
         problems.append("tools/intents.py: an intents folder holding no intent was read as every intent readable")
+    if '"readable": 0' not in empty_shown:
+        problems.append(f"providers/intents/intents_md.py: no intents printed {empty_shown.strip()!r}, not a readable count of 0")
     for prop in ("OnTheNextLine", "Indented"):
         if not any(f"{prop} is checked in design.cfg" in line for line in seen):
             problems.append(f"gap_every_property_has_a_defect: {prop} in a .cfg needed no planted defect")
