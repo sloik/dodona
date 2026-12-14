@@ -4088,6 +4088,46 @@ def gap_reconciler_downloads_name_the_repository_run() -> None:
                                 f"without {key}")
 
 
+def self_hosted_check_jobs_without_node(workflows: dict[str, dict]) -> list[str]:
+    """Jobs on a self-hosted runner that run the repository checks before setting up Node.
+    Some checks run the second kernel, and a project runner has no Node of its own."""
+    missing = []
+    for name, workflow in sorted(workflows.items()):
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            runs_on = job.get("runs-on")
+            if not (isinstance(runs_on, list) and "self-hosted" in runs_on):
+                continue
+            node = False
+            for step in job.get("steps") or []:
+                if str(step.get("uses", "")).startswith("actions/setup-node@"):
+                    node = True
+                if "tools/check_repo.py" in str(step.get("run", "")) and not node:
+                    missing.append(f"{name}: {job_name}")
+                    break
+    return missing
+
+
+def gap_repository_checks_have_node_on_the_project_runner() -> None:
+    """A test that runs the second kernel reached main through hosted CI, then failed on the
+    project runner, which has no Node (#258, main 5192239e)."""
+    reader = pinned_workflow_reader()()
+    workflows = {path.name: reader.load(path.read_text(encoding="utf-8"))
+                 for path in sorted((ROOT / ".github/workflows").glob("*.yml"))}
+    for job in self_hosted_check_jobs_without_node(workflows):
+        problems.append(f"{job}: runs tools/check_repo.py on a self-hosted runner without setting up Node first")
+    for name, workflow in workflows.items():
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            steps = job.get("steps") or []
+            if not (isinstance(job.get("runs-on"), list) and "self-hosted" in job["runs-on"]):
+                continue
+            if not any("tools/check_repo.py" in str(s.get("run", "")) for s in steps):
+                continue
+            planted = {name: {"jobs": {job_name: job | {"steps": [s for s in steps
+                       if not str(s.get("uses", "")).startswith("actions/setup-node@")]}}}}
+            if not self_hosted_check_jobs_without_node(planted):
+                problems.append(f"{name}: {job_name}: the Node guard did not refuse the job without its setup step")
+
+
 def reconcile_trace_tests(name: str) -> set[str]:
     path = ROOT / ".github/site/test_reconcile_trace.py"
     if not path.is_file():
@@ -5819,8 +5859,10 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
         (tree / "b.md").write_text("b\n", encoding="utf-8")
         try:
             intents_md.ROOT = tree
-            with contextlib.redirect_stdout(io.StringIO()):
+            shown = io.StringIO()
+            with contextlib.redirect_stdout(shown):
                 empty = intents_md.main(False)
+            empty_shown = shown.getvalue()
             ROOT = tree
             problems.clear()
             gap_every_property_has_a_defect()
@@ -5831,6 +5873,8 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
             problems[:] = saved_problems
     if empty == 0:
         problems.append("tools/intents.py: an intents folder holding no intent was read as every intent readable")
+    if '"readable": 0' not in empty_shown:
+        problems.append(f"providers/intents/intents_md.py: no intents printed {empty_shown.strip()!r}, not a readable count of 0")
     for prop in ("OnTheNextLine", "Indented"):
         if not any(f"{prop} is checked in design.cfg" in line for line in seen):
             problems.append(f"gap_every_property_has_a_defect: {prop} in a .cfg needed no planted defect")
@@ -6101,6 +6145,121 @@ def gap_deferred_clock_doubt_follows_the_schedule_state() -> None:
                 problems.append(f"{directory}/defects.json: no planted defect of the deferred clock doubt names {case!r}")
 
 
+def schema_errors(value, shape: dict, schemas: dict, here: str) -> list[str]:
+    """Where `value` breaks `shape`, for the keywords the message schemas use (the jsonschema package is not needed
+    here). A keyword this reader does not know is itself an error, so a schema that grows one is not passed unread."""
+    known = {"$ref", "type", "const", "enum", "required", "properties", "patternProperties", "additionalProperties",
+             "items", "minItems", "uniqueItems", "minProperties", "minLength", "maxLength", "minimum", "pattern",
+             "allOf", "oneOf", "anyOf", "not", "if", "then", "else", "description", "title", "default", "$schema",
+             "$id", "$defs", "$comment", "examples"}
+    errors = [f"the schema keyword {key} is not read by this check" for key in shape if key not in known]
+    if "$ref" in shape:
+        file, _, pointer = shape["$ref"].partition("#")
+        file = file or here
+        target = schemas[file]
+        for part in [part for part in pointer.split("/") if part]:
+            target = target[part]
+        errors += schema_errors(value, target, schemas, file)
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    kinds = {"object": isinstance(value, dict), "array": isinstance(value, list), "string": isinstance(value, str),
+             "boolean": isinstance(value, bool), "null": value is None, "number": number,
+             "integer": number and float(value).is_integer()}
+    if "type" in shape:
+        wanted = shape["type"] if isinstance(shape["type"], list) else [shape["type"]]
+        if not any(kinds[kind] for kind in wanted):
+            return errors + [f"{value!r} is not of type {shape['type']}"]
+    if "const" in shape and value != shape["const"]:
+        errors.append(f"{value!r} is not {shape['const']!r}")
+    if "enum" in shape and value not in shape["enum"]:
+        errors.append(f"{value!r} is not one of the listed values")
+    if isinstance(value, str):
+        if len(value) < shape.get("minLength", 0) or len(value) > shape.get("maxLength", len(value)):
+            errors.append(f"{value!r} has a length outside the schema's bounds")
+        if "pattern" in shape and not re.search(shape["pattern"], value):
+            errors.append(f"{value!r} does not match the schema's pattern")
+    if number and "minimum" in shape and value < shape["minimum"]:
+        errors.append(f"{value!r} is below the minimum")
+    if isinstance(value, dict):
+        errors += [f"'{key}' is a required property" for key in shape.get("required", []) if key not in value]
+        if len(value) < shape.get("minProperties", 0):
+            errors.append("the object has too few properties")
+        properties, patterned = shape.get("properties", {}), shape.get("patternProperties", {})
+        for key, item in value.items():
+            matched = [pattern for pattern in patterned if re.search(pattern, key)]
+            for pattern in matched:
+                errors += [f"{key}: {e}" for e in schema_errors(item, patterned[pattern], schemas, here)]
+            if key in properties:
+                errors += [f"{key}: {e}" for e in schema_errors(item, properties[key], schemas, here)]
+            elif not matched and shape.get("additionalProperties") is False:
+                errors.append(f"'{key}' is not allowed")
+            elif not matched and isinstance(shape.get("additionalProperties"), dict):
+                errors += [f"{key}: {e}" for e in schema_errors(item, shape["additionalProperties"], schemas, here)]
+    if isinstance(value, list):
+        if len(value) < shape.get("minItems", 0):
+            errors.append("the list has too few items")
+        if shape.get("uniqueItems") and len({json.dumps(item, sort_keys=True) for item in value}) != len(value):
+            errors.append("the list repeats an item")
+        if "items" in shape:
+            for place, item in enumerate(value):
+                errors += [f"{place}: {e}" for e in schema_errors(item, shape["items"], schemas, here)]
+    if "if" in shape:
+        chosen = "then" if not schema_errors(value, shape["if"], schemas, here) else "else"
+        errors += schema_errors(value, shape.get(chosen, {}), schemas, here)
+    if "not" in shape and not schema_errors(value, shape["not"], schemas, here):
+        errors.append("it matches a shape the schema forbids")
+    for branch in shape.get("allOf", []):
+        errors += schema_errors(value, branch, schemas, here)
+    if "oneOf" in shape:
+        found = [schema_errors(value, branch, schemas, here) for branch in shape["oneOf"]]
+        if sum(not e for e in found) != 1:
+            errors.append("it matches no single branch: " + "; ".join(min(found, key=len)))
+    if "anyOf" in shape and all(schema_errors(value, branch, schemas, here) for branch in shape["anyOf"]):
+        errors.append("it matches no branch")
+    return errors
+
+
+def gap_session_probe_fits_the_message_schema() -> None:
+    """The one request a session sends was a `decision.index` request without `binding`, a message the schema forbids,
+    in the contract, the judge, the reference host and both kernels alike (issue 275). The request the session text
+    gives, the one the judge requires of every host (which is how both kernels are held to it) and the one the
+    reference sends must be one message, and that message must fit protocol/messages.schema.json."""
+    import provider_host  # noqa: PLC0415 - read only by this check
+    schemas = {path.name: json.loads(path.read_text(encoding="utf-8"))
+               for path in sorted((ROOT / "protocol").glob("*.schema.json"))}
+    deadline = 30000
+    contract = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    given = re.search(r"The host then sends one request, `(\{.*?\})`", contract)
+    stated = None
+    if given is None:
+        problems.append("conformance/README.md: the session text no longer gives its request as one JSON object")
+    else:
+        try:
+            stated = json.loads(given.group(1).replace('"deadline_ms": D', f'"deadline_ms": {deadline}'))
+        except ValueError as err:
+            problems.append(f"conformance/README.md: the session's request is not JSON with D for the deadline: {err}")
+    judge = "the session judge (tools/run_provider_cases.py)"
+    sources = {"the session text in conformance/README.md": stated,
+               judge: run_provider_cases.session_request(deadline),
+               "the reference host (tools/provider_host.py)": provider_host.probe(deadline)}
+    for where, message in sources.items():
+        if message is None:
+            continue
+        if message != sources[judge]:
+            problems.append(f"session probe: {where} sends {json.dumps(message)}, the judge requires "
+                            f"{json.dumps(sources[judge])}")
+        found = schema_errors(message, schemas["messages.schema.json"], schemas, "messages.schema.json")
+        if found:
+            problems.append(f"session probe: {where} gives a message protocol/messages.schema.json forbids: "
+                            + "; ".join(found))
+    # The reading must be able to refuse: a body without its files, or with a key the schema does not allow.
+    planted = run_provider_cases.session_request(deadline)
+    for change, body in (("no files", {k: v for k, v in planted["body"].items() if k != "files"}),
+                         ("an unknown key", {**planted["body"], "extra": 1})):
+        if not schema_errors({**planted, "body": body}, schemas["messages.schema.json"], schemas,
+                             "messages.schema.json"):
+            problems.append(f"session probe check: a request body with {change} was not refused")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -6114,7 +6273,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
+              gap_provider_cases_match_the_provider, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
@@ -6194,7 +6353,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_trusted_base_names_processes_beyond_the_host,
               gap_project_doubts_agree_everywhere,
               gap_deferred_clock_doubt_follows_the_schedule_state,
-              gap_judges_wait_out_the_confirm_bound]
+              gap_judges_wait_out_the_confirm_bound,
+              gap_repository_checks_have_node_on_the_project_runner]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -7996,7 +8156,7 @@ class ProviderJudgeTests(unittest.TestCase):
         hello = {"type": "hello", "protocol": ["0.2"], "echo": echo,
                  "limits": {"max_line_bytes": limits["max_line_bytes"], "deadline_ms": limits["deadline_ms"]}}
         request = {"type": "request", "id": "1", "deadline_ms": limits["deadline_ms"], "capability": "decision.index",
-                   "body": {"files": []}}
+                   "body": {"binding": "decisions", "files": []}}
         return "".join(json.dumps(m) + "\n" for m in (hello, request, {"type": "shutdown"}))
 
     def host(self, override, clock):
@@ -9634,10 +9794,10 @@ class TraceConfirmationTests(unittest.TestCase):
             return responses.pop(0)
 
         argv = ["confirm.py", "--intent", "0001", "--trace", str(self.trace), *getattr(self, "check_only", []),
-                "--kernel", "kernel"]
+                *getattr(self, "extra_argv", []), "--kernel", "kernel"]
         selection = (self.authored, "protected policy", {"reference": {"commit": "4" * 40, "identity": self.policy_digest}})
         output = io.StringIO()
-        tty = not getattr(self, "check_only", [])
+        tty = getattr(self, "tty", not getattr(self, "check_only", []))
         with patch.object(self.confirm, "ROOT", self.root), patch.object(sys, "argv", argv), \
                 patch.object(sys.stdin, "isatty", return_value=tty), patch.object(output, "isatty", return_value=tty), \
                 patch.object(self.confirm.status, "policy_selection", return_value=selection), \
@@ -9666,6 +9826,67 @@ class TraceConfirmationTests(unittest.TestCase):
         self.assertIsNone(appended["if_previous"])
         self.assertEqual(appended["body"]["target"], self.baseline)
         self.assertIn(self.commit, output)
+
+    # Decision 0053: two confirming reviewers record the entry; the terminal is no longer what shows who confirmed.
+    REVIEWERS = ["local-PurposeReviewer", "local-ChecksReviewer"]
+    REPORTS = ["https://github.com/sloik/dodona/issues/178#issuecomment-1",
+               "https://github.com/sloik/dodona/issues/178#issuecomment-2"]
+
+    def run_reviewed(self, *, tty=False, extra=None):
+        self.tty = tty
+        self.extra_argv = extra if extra is not None else ["--reviewers", *self.REVIEWERS, "--reports", *self.REPORTS]
+        return self.run_trace(EOFError("no terminal"), [self.view, self.view, {"appended": self.baseline}])
+
+    def test_reviewer_confirmation_names_both_sessions_and_reports(self):
+        code, output, calls = self.run_reviewed()
+        self.assertEqual(code, 0, output)
+        body = calls[-1].args[2]["body"]
+        self.assertEqual(body["actor"]["session"], "reviewers:local-PurposeReviewer+local-ChecksReviewer")
+        self.assertEqual(body["actor"]["started_by"], body["worker"]["id"])
+        # Both kernels close the act record: an undefined field would make it malformed and graded self.
+        self.assertEqual(set(body) - {"ticket", "kind", "target", "lineage", "result", "actor", "worker"}, set())
+        for report in self.REPORTS:
+            self.assertIn(report, output, "the preview shows both reports")
+
+    def test_the_reviewer_entry_is_well_formed_and_graded_helper_by_kernel2(self):
+        code, output, calls = self.run_reviewed()
+        self.assertEqual(code, 0, output)
+        body = calls[-1].args[2]["body"]
+        script = ("const a=require(process.argv[1]);const r=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+                  "process.stdout.write(JSON.stringify({malformed:a.isMalformed(r),grade:a.gradeAct(r,{})}))")
+        done = subprocess.run(["node", "-e", script, str(ROOT / "kernel2" / "acts.js")], input=json.dumps(body).encode(),
+                              capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+        judged = json.loads(done.stdout)
+        self.assertFalse(judged["malformed"], body)
+        self.assertEqual(judged["grade"]["level"], "helper")
+
+    def test_without_a_terminal_and_without_reviewers_nothing_is_recorded(self):
+        code, output, calls = self.run_reviewed(extra=[])
+        self.assertEqual(code, 2, output)
+        self.assertIn("refused", output)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.ledger.exists())
+
+    def test_reviewer_arguments_must_be_two_distinct_sessions_and_two_reports(self):
+        for extra in (["--reviewers", "local-A", "local-A", "--reports", *self.REPORTS],
+                      ["--reviewers", *self.REVIEWERS],
+                      ["--reviewers", "local-A", "has space", "--reports", *self.REPORTS],
+                      ["--reviewers", *self.REVIEWERS, "--reports", "not-a-link", self.REPORTS[1]]):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.run_reviewed(extra=extra)
+            self.assertFalse(self.ledger.exists())
+
+    def test_planted_defect_a_record_that_drops_the_reviewer_sessions_is_refused(self):
+        dropped = lambda intent_id, intent, baseline, identity=None: self.original_record(intent_id, intent, baseline, None)
+        self.original_record = self.confirm.record
+        with patch.object(self.confirm, "record", side_effect=dropped):
+            code, output, calls = self.run_reviewed()
+        self.assertEqual(code, 1, output)
+        self.assertIn("does not name the reviewers", output)
+        self.assertNotIn("ledger-append", [call.args[1] for call in calls])
+        self.assertFalse(self.ledger.exists())
 
     def assert_refused(self, reason, responses=()):
         code, output, calls = self.run_trace([], list(responses))

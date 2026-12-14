@@ -224,6 +224,8 @@ The same rule is part of the product: an obligation can carry planted defects, a
 
 ## 11. Open questions
 
+The [delivery review](docs/reviews/2026-12-13-delivery-trials.md) proposes experiments for these questions, including how to detect missing provider inputs and how to tell whether a check covers the intended behaviour. It records no new rules or results.
+
 - How identities are bound to something a working agent cannot create, which the top separation level needs.
 - How much of a plain-words criterion a formal statement covers, and who judges that.
 - The signing scheme for records shared between machines.
