@@ -344,6 +344,8 @@ The kernel sends that report in `run.result`, where `check` names the original s
 
 ## Testing an implementation
 
+A kernel's `session` command, like the reference `tools/provider_host.py`, holds one session with your provider ([conformance kit, "Session"](../conformance/README.md#session)). After your manifest it always sends the same single request, `{"type":"request","id":"1","deadline_ms":D,"capability":"decision.index","body":{"binding":"decisions","files":[]}}` with D the deadline it was given, and it answers `ok` only when you return a `result` for `decision.index`. A provider that does not offer `decision.index`, such as a pure verifier, rightly answers that request with the error code `unsupported`, and the session then ends `{"outcome": "error", "reason": "provider-error"}`: that outcome says the probe was not served, not that your provider broke a session rule.
+
 Use the [canonical encoding](../protocol/canonical-encoding.md) and
 [path check](../protocol/path-check.md) vectors for identities and paths.
 The [conformance kit](../conformance/README.md) describes the native project
