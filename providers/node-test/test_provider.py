@@ -5,6 +5,10 @@
 The enumeration is tested on texts; the verdicts on what Node's runner really prints for a sample test file written
 to a temporary folder, run by the command the provider describes. A verdict is never `passed` unless exactly the
 named test ran and passed. A different or additional result invalidates the test evidence.
+
+Planted defects (decision 0056) are tested the same two ways: their verdicts on TAP text Node 26 really printed,
+kept below with the folder part of each path removed, and end to end by running the runner the provider describes
+on a small tree in a temporary folder.
 """
 from __future__ import annotations
 
@@ -17,6 +21,9 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import provider  # noqa: E402
+
+sys.path.insert(0, str(HERE.parent.parent / "tools"))
+import host  # noqa: E402  the host's rule for what a run's arguments may hold
 
 SAMPLE = r"""const test = require('node:test');
 const assert = require('node:assert');
@@ -143,6 +150,278 @@ class Verdicts(unittest.TestCase):
     def test_a_result_and_an_exit_status_that_disagree_are_an_error(self):
         self.assertEqual(self.verdict("passes", "test('passes', () => {});", exit_status=1)["verdict"], "error")
         self.assertEqual(self.verdict("fails", "test('fails', () => assert.equal(1, 2));", exit_status=0)["verdict"], "error")
+
+
+def enumerate_in(files: dict[str, str], listed: list[str] | None = None) -> dict:
+    """Enumerate a binding of the `listed` files (default: all of `files`), written to a temporary folder."""
+    import os
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding="utf-8")
+        here = pathlib.Path.cwd()
+        try:
+            os.chdir(root)
+            return provider.enumerate_obligations({"files": [{"path": p} for p in (files if listed is None else listed)]})
+        finally:
+            os.chdir(here)
+
+
+def sidecar(*entries) -> str:
+    import json
+    return json.dumps(list(entries))
+
+
+ENTRY = {"name": "off by one", "test": "adds", "file": "k/lib.js", "find": "a + b", "replace": "a + b + 1"}
+TREE = {"k/add.test.js": "const add = require('./lib.js');\ntest('adds', () => {});\n",
+        "k/lib.js": "module.exports = (a, b) => a + b;\n"}
+
+
+class PlantedDefects(unittest.TestCase):
+    """Enumeration of a test file's sidecar, `X.test.defects.json` (decision 0056)."""
+
+    def test_a_well_formed_entry_is_a_planted_defect_of_its_test(self):
+        got = enumerate_in({**TREE, "k/add.test.defects.json": sidecar(ENTRY)})
+        self.assertEqual(got["rejected"], [])
+        own, defect = got["obligations"]
+        self.assertEqual(own["name"], "k/add.test.js::adds")
+        self.assertEqual((own["expect"], "defect_of" in own), ("holds", False))
+        self.assertEqual(defect["name"], "k/add.test.js::adds::defect:off by one")
+        self.assertEqual(defect["kind"], "check")
+        self.assertEqual(defect["expect"], "violated")
+        self.assertEqual(defect["defect_of"], "k/add.test.js::adds")
+        self.assertEqual(defect["config"], {"file": "k/add.test.js", "test": "adds", "defect": ENTRY})
+        self.assertIn("k/add.test.defects.json", defect["inputs"])
+        self.assertEqual(defect["inputs"], own["inputs"])
+
+    def test_a_sidecar_is_never_a_test_file_and_a_plain_test_js_has_none(self):
+        self.assertIsNone(provider.TEST_FILE.fullmatch("k/add.test.defects.json"))
+        got = enumerate_in({"k/test.js": "test('adds', () => {});\n", "k/lib.js": "",
+                            "k/test.defects.json": sidecar(ENTRY)})
+        self.assertEqual([o["name"] for o in got["obligations"]], ["k/test.js::adds"])
+        self.assertEqual(got["rejected"], [])
+
+    def test_a_sidecar_that_is_not_one_array_or_repeats_a_name_is_rejected_whole(self):
+        for text in ("{}", "not json", '"[]"', sidecar(ENTRY, dict(ENTRY, find="a")), '[{"name": "x", "name": "y"}]'):
+            with self.subTest(text=text):
+                got = enumerate_in({**TREE, "k/add.test.defects.json": text})
+                self.assertEqual([o["name"] for o in got["obligations"]], ["k/add.test.js::adds"])
+                self.assertEqual([(r["name"], r["code"]) for r in got["rejected"]],
+                                 [("k/add.test.defects.json", "defects-malformed")])
+
+    def test_an_entry_that_is_not_well_formed_is_rejected_with_its_reason(self):
+        bad = [
+            ("defect-malformed", "not an object"),
+            ("defect-malformed", {k: v for k, v in dict(ENTRY, name="no replace").items() if k != "replace"}),
+            ("defect-malformed", dict(ENTRY, name="extra", why="a sixth field")),
+            ("defect-malformed", dict(ENTRY, name="")),
+            ("defect-malformed", dict(ENTRY, name="a#b")),
+            ("defect-malformed", dict(ENTRY, name="a\\b")),
+            ("defect-malformed", dict(ENTRY, name="a:b")),
+            ("defect-malformed", dict(ENTRY, name=7)),
+            ("defect-malformed", dict(ENTRY, name="empty find", find="")),
+            ("defect-malformed", dict(ENTRY, name="number replace", replace=1)),
+            ("defect-malformed", dict(ENTRY, name="number test", test=1)),
+            ("defect-malformed", dict(ENTRY, name="number file", file=1)),
+            ("defect-test-unknown", dict(ENTRY, name="other test", test="subtracts")),
+            ("defect-file-outside", dict(ENTRY, name="outside", file="k/elsewhere.js")),
+            ("defect-file-outside", dict(ENTRY, name="unbound", file="k/unbound.js")),
+        ]
+        got = enumerate_in({**TREE, "k/unbound.js": "", "k/add.test.defects.json": sidecar(*[e for _, e in bad], ENTRY)},
+                           listed=[*TREE, "k/add.test.defects.json"])
+        self.assertEqual([r["code"] for r in got["rejected"]], [code for code, _ in bad])
+        self.assertTrue(all(r["name"].startswith("k/add.test.defects.json:") for r in got["rejected"]))
+        self.assertEqual(len({r["name"] for r in got["rejected"]}), len(bad))
+        self.assertEqual([o["name"] for o in got["obligations"]],
+                         ["k/add.test.js::adds", "k/add.test.js::adds::defect:off by one"])
+
+    def test_a_sidecar_whose_test_is_absent_or_refused_names_an_unknown_test(self):
+        for tree in ({"k/lib.js": TREE["k/lib.js"]},
+                     {**TREE, "k/add.test.js": "test('adds', () => {});\ntest('subtracts', () => {});\n"},
+                     {**TREE, "k/add.test.js": "const x = 1;\n"}):
+            with self.subTest(tree=tree):
+                got = enumerate_in({**tree, "k/add.test.defects.json": sidecar(ENTRY)})
+                self.assertEqual([o for o in got["obligations"] if "defect_of" in o], [])
+                self.assertIn(("k/add.test.defects.json:1", "defect-test-unknown"),
+                              [(r["name"], r["code"]) for r in got["rejected"]])
+
+    def test_a_sidecar_the_binding_does_not_match_is_never_read(self):
+        got = enumerate_in({**TREE, "k/add.test.defects.json": "not json"}, listed=list(TREE))
+        self.assertEqual(got["rejected"], [])
+        self.assertEqual([o["name"] for o in got["obligations"]], ["k/add.test.js::adds"])
+        self.assertNotIn("k/add.test.defects.json", got["obligations"][0]["inputs"])
+
+    def test_a_find_that_does_not_occur_once_is_still_listed(self):
+        for find in ("absent", "a"):
+            with self.subTest(find=find):
+                got = enumerate_in({**TREE, "k/add.test.defects.json": sidecar(dict(ENTRY, find=find))})
+                self.assertEqual(got["rejected"], [])
+                self.assertEqual(got["obligations"][1]["name"], "k/add.test.js::adds::defect:off by one")
+
+
+class DefectRuns(unittest.TestCase):
+    """The runner the provider describes, run for real on a tree like a binding's, with only its inputs present."""
+
+    TEST = ("const test = require('node:test');\nconst assert = require('node:assert');\n"
+            "const add = require('../lib/add.js');\ntest('adds', () => { assert.equal(add(1, 2), 3); });\n")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name) / "work"
+        self.files = {"k/tests/add.test.js": self.TEST, "k/lib/add.js": "module.exports = (a, b) => a + b; // sum\n"}
+
+    def run_defect(self, **change) -> dict:
+        import os
+        entry = dict(ENTRY, file="k/lib/add.js", **change)
+        files = {**self.files, "k/tests/add.test.defects.json": sidecar(entry)}
+        for path, text in files.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_bytes(text.encode("utf-8"))
+        before = {p: (self.root / p).read_bytes() for p in files}
+        here = pathlib.Path.cwd()
+        try:
+            os.chdir(self.root)
+            listed = provider.enumerate_obligations({"files": [{"path": p} for p in files]})
+            obligation, = [o for o in listed["obligations"] if "defect_of" in o]
+            inputs = [{"path": p, "identity": "sha256:0"} for p in obligation["inputs"]]
+            run = provider.describe_run({"obligation": obligation, "inputs": inputs, "platform": {}, "tools": []})["next"]
+        finally:
+            os.chdir(here)
+        for arg in run["args"]:  # the host refuses any other argument that could name a file
+            self.assertTrue(arg in obligation["inputs"] or not host.PATHLIKE.search(arg), arg)
+        done = subprocess.run(["node", *run["args"]], cwd=self.root, capture_output=True, timeout=60)
+        self.assertEqual({p: (self.root / p).read_bytes() for p in files}, before)  # the sources are never changed
+        self.assertEqual(sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file()),
+                         sorted(files))  # and nothing is left beside them
+        printed = pathlib.Path(self.tmp.name) / "printed.txt"
+        printed.write_bytes(done.stdout + done.stderr)
+        return provider.interpret(obligation, {"captured_output": {"path": str(printed)}, "exit_status": done.returncode})["final"]
+
+    def test_a_defect_run_carries_its_runner_and_names_only_its_inputs(self):
+        import os
+        obligation = {"name": "k/a.test.js::a::defect:d",
+                      "config": {"file": "k/a.test.js", "test": "a", "defect": dict(ENTRY, test="a", name="d")}}
+        inputs = [{"path": p, "identity": "sha256:0"} for p in ("k/a.test.defects.json", "k/a.test.js", "k/lib.js")]
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "k").mkdir()
+            (pathlib.Path(tmp) / "k" / "a.test.defects.json").write_text(
+                sidecar(dict(ENTRY, test="a", name="c"), dict(ENTRY, test="a", name="d")), encoding="utf-8")
+            here = pathlib.Path.cwd()
+            try:
+                os.chdir(tmp)
+                run = provider.describe_run({"obligation": obligation, "inputs": inputs, "platform": {}, "tools": []})["next"]
+            finally:
+                os.chdir(here)
+        self.assertEqual(run["args"], ["--eval", provider.DEFECT_RUNNER, "--", "k/a.test.js", "k/a.test.defects.json", "1",
+                                       "k/a.test.defects.json", "k/a.test.js", "k/lib.js"])
+        self.assertEqual(run["inputs"], inputs)
+        self.assertIsNone(host.PATHLIKE.search(provider.DEFECT_RUNNER))
+
+    def test_a_defect_the_test_catches_is_passed(self):
+        self.assertEqual(self.run_defect(test="adds"), {
+            "verdict": "passed", "strength": provider.STRENGTH, "summary": {"exit_status": 1, "top_level_results": 1}})
+
+    def test_a_defect_the_test_misses_is_failed(self):
+        self.assertEqual(self.run_defect(test="adds", find="// sum", replace="// total")["verdict"], "failed")
+
+    def test_a_replacement_is_taken_literally(self):
+        # Read as a replacement pattern, $& would put back what was found, and the defect would be caught.
+        self.assertEqual(self.run_defect(test="adds", find="a + b;", replace="a + b + '$&'.length - 2;")["verdict"], "failed")
+
+    def test_a_find_that_no_longer_occurs_once_is_a_stale_defect(self):
+        for find in ("a * b", "a"):
+            with self.subTest(find=find):
+                final = self.run_defect(test="adds", find=find)
+                self.assertEqual((final["verdict"], final.get("reason")), ("error", "stale-defect"))
+
+    def test_a_replacement_that_stops_the_file_loading_is_not_this_test(self):
+        final = self.run_defect(test="adds", file="k/tests/add.test.js", find="() => {", replace="() => {{")
+        self.assertEqual((final["verdict"], final.get("reason")), ("error", "not-this-test"))
+
+    def test_a_replacement_that_breaks_a_require_inside_the_test_broke_loading(self):
+        self.files["k/tests/add.test.js"] = self.TEST.replace("const add = require('../lib/add.js');\n", "").replace(
+            "assert.equal(", "const add = require('../lib/add.js'); assert.equal(")
+        final = self.run_defect(test="adds", file="k/tests/add.test.js", find="lib/add.js", replace="lib/gone.js")
+        self.assertEqual((final["verdict"], final.get("reason")), ("error", "defect-broke-loading"))
+
+
+def top(result: str, block: str = "") -> str:
+    """A TAP report as Node 26 printed it, with one top-level result and its diagnostic block."""
+    return "TAP version 13\n# Subtest: adds\n" + result + "\n" + block + "1..1\n# tests 1\n# pass 0\n# fail 1\n"
+
+
+def diagnostics(*lines: str) -> str:
+    return ("  ---\n  duration_ms: 0.786083\n  type: 'test'\n  location: 'k/add.test.js:3:1'\n"
+            + "".join(f"  {line}\n" for line in lines) + "  ...\n")
+
+
+# What Node 26 printed for each case, run in a temporary folder whose path is removed here.
+CAUGHT = top("not ok 1 - adds", diagnostics(
+    "failureType: 'testCodeFailure'", "error: '1 == 2'", "code: 'ERR_ASSERTION'", "name: 'AssertionError'",
+    "expected: 2", "actual: 1", "operator: '=='", "stack: |-", "  TestContext.<anonymous> (k/add.test.js:3:26)"))
+SURVIVED = top("ok 1 - adds", "  ---\n  duration_ms: 0.4\n  type: 'test'\n  ...\n")
+LOAD_FAILURE = ("TAP version 13\n# k/add.test.js:3\n# test('adds', () => { assert.equal(1, 2) ) });\n"
+                "#                                      ^\n# SyntaxError: Unexpected token ')'\n# Subtest: k/add.test.js\n"
+                "not ok 1 - k/add.test.js\n" + diagnostics("failureType: 'testCodeFailure'", "exitCode: 1", "signal: ~",
+                                                           "error: 'test failed'", "code: 'ERR_TEST_FAILURE'") + "1..1\n")
+SYNTAX_IN_TEST = top("not ok 1 - adds", diagnostics(
+    "failureType: 'testCodeFailure'", "error: 'Unexpected end of input'", "code: 'ERR_TEST_FAILURE'", "name: 'SyntaxError'"))
+MODULE_IN_TEST = top("not ok 1 - adds", diagnostics(
+    "failureType: 'testCodeFailure'", "error: |-", "  Cannot find module './nope'", "  Require stack:", "  - k/add.test.js",
+    "code: 'MODULE_NOT_FOUND'", "stack: |-", "  Module._resolveFilename (node:internal/modules/cjs/loader:1591:15)"))
+ESM_IN_TEST = top("not ok 1 - adds", diagnostics(
+    "failureType: 'testCodeFailure'", "error: \"Cannot find module 'k/nope.mjs' imported from k/add.test.js\"",
+    "code: 'ERR_MODULE_NOT_FOUND'"))
+SUBTEST_FAILED = ("TAP version 13\n# Subtest: adds\n    # Subtest: inner\n    not ok 1 - inner\n      ---\n"
+                  "      failureType: 'testCodeFailure'\n      code: 'ERR_ASSERTION'\n      name: 'AssertionError'\n      ...\n"
+                  "    1..1\nnot ok 1 - adds\n" + diagnostics("failureType: 'subtestsFailed'", "error: '1 subtest failed'",
+                                                             "code: 'ERR_TEST_FAILURE'") + "1..1\n")
+SKIPPED = top("ok 1 - adds # SKIP", "  ---\n  duration_ms: 0.44\n  type: 'test'\n  ...\n")
+ANOTHER = top("not ok 1 - subtracts", diagnostics("failureType: 'testCodeFailure'", "code: 'ERR_ASSERTION'"))
+TWO = CAUGHT.replace("1..1\n", "# Subtest: subtracts\nok 2 - subtracts\n1..2\n")
+STALE = "dodona-defect: stale\n"
+
+
+class DefectVerdicts(unittest.TestCase):
+    """When a planted defect counts as caught (decision 0056, condition 2)."""
+
+    OBLIGATION = {"name": "k/add.test.js::adds::defect:off by one",
+                  "config": {"file": "k/add.test.js", "test": "adds", "defect": ENTRY}}
+
+    def judge(self, text: str, status) -> tuple:
+        with tempfile.TemporaryDirectory() as tmp:
+            printed = pathlib.Path(tmp) / "printed.txt"
+            printed.write_text(text, encoding="utf-8")
+            final = provider.interpret(self.OBLIGATION, {"captured_output": {"path": str(printed)}, "exit_status": status})["final"]
+        return final["verdict"], final.get("reason")
+
+    def test_caught_only_by_the_named_tests_own_failure(self):
+        self.assertEqual(self.judge(CAUGHT, 1), ("passed", None))
+
+    def test_survived_when_the_named_test_passes(self):
+        self.assertEqual(self.judge(SURVIVED, 0), ("failed", None))
+
+    def test_a_result_that_is_not_the_named_tests_is_not_this_test(self):
+        for text in (LOAD_FAILURE, SKIPPED, ANOTHER, TWO, "", "TAP version 13\n1..0\n"):
+            for status in (0, 1):
+                with self.subTest(text=text, status=status):
+                    self.assertEqual(self.judge(text, status), ("error", "not-this-test"))
+
+    def test_a_failure_that_is_not_the_tests_own_broke_loading(self):
+        for text in (SYNTAX_IN_TEST, MODULE_IN_TEST, ESM_IN_TEST, SUBTEST_FAILED,
+                     CAUGHT.replace("  failureType: 'testCodeFailure'\n", "")):
+            with self.subTest(text=text):
+                self.assertEqual(self.judge(text, 1), ("error", "defect-broke-loading"))
+
+    def test_a_result_and_an_exit_status_that_disagree(self):
+        for text, status in ((CAUGHT, 0), (CAUGHT, 2), (SURVIVED, 1), (CAUGHT, None), (CAUGHT, True)):
+            with self.subTest(status=status):
+                self.assertEqual(self.judge(text, status), ("error", "result-and-exit-disagree"))
+
+    def test_a_replacement_that_no_longer_applies_is_stale(self):
+        self.assertEqual(self.judge(STALE, 3), ("error", "stale-defect"))
 
 
 if __name__ == "__main__":
