@@ -1041,6 +1041,14 @@ def self_test(mutants: bool) -> int:
                 raise SystemExit(f"self-test: cannot plant: {old!r} not in {rel}")
             path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
+        def recite_first_checked(root: pathlib.Path, new: str) -> None:
+            # Whichever run the first checked claim cites today: a plant naming one run goes stale when claims move.
+            path = root / "spec/CLAIMS.md"
+            text, n = re.subn(r"\| \*\*checked\*\*, run [1-9][0-9]* \|", lambda m: new, path.read_text(encoding="utf-8"), count=1)
+            if not n:
+                raise SystemExit("self-test: cannot plant: no checked claim in spec/CLAIMS.md")
+            path.write_text(text, encoding="utf-8")
+
         def edit_json(root: pathlib.Path, rel: str, change) -> None:
             path = root / rel
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -1199,17 +1207,17 @@ def self_test(mutants: bool) -> int:
              lambda r: replace_once(r, "conformance/README.md", "\n- What happens when a ticket name", "\nWhat happens when a ticket name")),
             ("a heading inside 'Not yet in the kit'",
              lambda r: replace_once(r, "conformance/README.md", "\n- What happens when a ticket name", "\n### More\n- What happens when a ticket name")),
-            ("a claim checked by a run that is not recorded", lambda r: replace_once(r, "spec/CLAIMS.md", "| **checked**, run 9 |", "| **checked**, run 99 |")),
+            ("a claim checked by a run that is not recorded", lambda r: recite_first_checked(r, "| **checked**, run 99 |")),
             ("a claim checked by a run whose heading is outside Recorded runs",
-             lambda r: (replace_once(r, "spec/CLAIMS.md", "| **checked**, run 9 |", "| **checked**, run 99 |"), replace_once(r, "spec/CLAIMS.md", "\n## Not yet modelled", "\n### Run 99: a lookalike\n\n## Not yet modelled"))),
+             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), replace_once(r, "spec/CLAIMS.md", "\n## Not yet modelled", "\n### Run 99: a lookalike\n\n## Not yet modelled"))),
             ("a claim checked by a run whose heading is in a fenced block",
-             lambda r: (replace_once(r, "spec/CLAIMS.md", "| **checked**, run 9 |", "| **checked**, run 99 |"), append(r, "spec/CLAIMS.md", "\n```\n### Run 99: fenced\n```\n"))),
+             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), append(r, "spec/CLAIMS.md", "\n```\n### Run 99: fenced\n```\n"))),
             ("a claim checked by a run whose heading is in a fence closed only by a longer one",
-             lambda r: (replace_once(r, "spec/CLAIMS.md", "| **checked**, run 9 |", "| **checked**, run 99 |"), append(r, "spec/CLAIMS.md", "\n````\n```\n### Run 99: still fenced\n```\n````\n"))),
+             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), append(r, "spec/CLAIMS.md", "\n````\n```\n### Run 99: still fenced\n```\n````\n"))),
             ("a claim checked by a run whose heading follows a level-1 heading",
-             lambda r: (replace_once(r, "spec/CLAIMS.md", "| **checked**, run 9 |", "| **checked**, run 99 |"), append(r, "spec/CLAIMS.md", "\n# Appendix\n\n### Run 99: not a recorded run\n"))),
+             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), append(r, "spec/CLAIMS.md", "\n# Appendix\n\n### Run 99: not a recorded run\n"))),
             ("a claim checked by a run under a Recorded runs heading that is fenced",
-             lambda r: (replace_once(r, "spec/CLAIMS.md", "| **checked**, run 9 |", "| **checked**, run 99 |"), replace_once(r, "spec/CLAIMS.md", "\n## Not yet modelled", "\n```\n## Recorded runs\n```\n### Run 99: a lookalike\n\n## Not yet modelled"))),
+             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), replace_once(r, "spec/CLAIMS.md", "\n## Not yet modelled", "\n```\n## Recorded runs\n```\n### Run 99: a lookalike\n\n## Not yet modelled"))),
             ("an HTML comment inside a line of text",
              lambda r: append(r, "spec/CLAIMS.md", "\nA note <!-- that hides this -->\n")),
             ("a claim row hidden in a link reference title",
@@ -1221,11 +1229,11 @@ def self_test(mutants: bool) -> int:
             ("a heading written by underlining it",
              lambda r: append(r, "spec/CLAIMS.md", "\nUnrelated notes\n---------------\n")),
             ("a claim checked by a run whose heading is in a fence closed by a line with text after it",
-             lambda r: (replace_once(r, "spec/CLAIMS.md", "| **checked**, run 9 |", "| **checked**, run 99 |"),
+             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"),
                         append(r, "spec/CLAIMS.md", "\n```\n``` not a close\n### Run 99: still fenced\n```\n"))),
             ("a scenario that is not JSON",
              lambda r: (r / "conformance/kernel/evidence/nothing_ran.json").write_text("not json", encoding="utf-8")),
-            ("a claim with an unknown status", lambda r: replace_once(r, "spec/CLAIMS.md", "| **checked**, run 9 |", "| checked |")),
+            ("a claim with an unknown status", lambda r: recite_first_checked(r, "| checked |")),
             ("a claim listed twice", lambda r: replace_once(r, "spec/CLAIMS.md", "| C2 |", "| C1 |")),
             ("a decision with an unknown status",
              lambda r: replace_once(r, "decisions/0001-decisions-are-nodes.md", "status: proposed", "status: approved")),
