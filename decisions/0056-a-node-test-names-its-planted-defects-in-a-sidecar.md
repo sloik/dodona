@@ -1,7 +1,7 @@
 ---
 id: "0056"
 title: A Node test names its planted defects in a sidecar the provider reads
-status: proposed
+status: accepted
 date: 2026-12-14
 governs:
   - providers/node-test/provider.py
@@ -79,6 +79,16 @@ What other tests do in the copy does not decide it: each file holds one top-leve
 - A run that reads a file outside the request's inputs, or writes to the source files.
 - A test with no sidecar entry counted as shown able to fail.
 
+## Acceptance
+
+0056 is accepted as written at `467d625bd1360de3c67bbfb1ca1f5025eb288d08`, the version merged in #277 and unchanged since.
+
+- **By the person, to Argo, in the person's own session, 2026-12-15.** Argo summarised 0056 in one paragraph and asked whether the person accepts it. The question, word for word: "Decision 0056 (my record, merged as proposed on 14 December): each Node test lists its planted defects in a small file next to it, which the test provider reads. Under 0055's strict rule, a check counts only once a planted defect has been caught by it. The 13 Node tests behind dodona's required criteria have none yet, so dodona can't show 'passed' until this lands. Do you accept 0056?" The answer, as selected: "Accept 0056 (Recommended)".
+
+The person accepted a summary of the record, not its full text, and has said they do not read the project's details; so this acceptance does not say the whole record was read. Under 0052 the person may accept any record, and this one is accepted on the person's word. The status change and this section were written by Argo, which wrote 0056, at separation `self`: they record the person's answer and decide nothing.
+
+Reviews at the accepted version: Muse reviewed `aa88e972` and then `467d625b`, the accepted version, with no blocker.
+
 ## Amendment, 2026-12-15
 
-The list of `error` reasons gained `not-the-tests-own-failure`, and the order between it and `defect-broke-loading` was written down. Writing the provider found a result the record's rule already makes `error` but named no reason for: the test's one `not ok` result failing with a `failureType` other than `testCodeFailure`. The when-caught rule did not change. Muse ruled on #247 that the reason be named rather than filed under `defect-broke-loading`, which means a load or parse failure. Argo wrote the amendment; Muse reviews its wording in the provider's pull request.
+The list of `error` reasons gained `not-the-tests-own-failure`, and the order between it and `defect-broke-loading` was written down. Writing the provider found a result the record's rule already makes `error` but named no reason for: the test's one `not ok` result failing with a `failureType` other than `testCodeFailure`. The when-caught rule did not change. Muse ruled on #247 that the reason be named rather than filed under `defect-broke-loading`, which means a load or parse failure. Argo wrote the amendment; The accepted version above is the record before this amendment; Muse reviews the amendment's wording in the provider's pull request.

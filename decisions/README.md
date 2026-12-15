@@ -87,4 +87,5 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0053](0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md) | An agent-owned project confirms through reviewers that did not build it | accepted |
 | [0054](0054-who-accepts-a-record-and-who-merges-over-a-review-finding.md) | Who accepts a record, and who merges over a review finding | accepted |
 | [0055](0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md) | Every policy field a project states is read by a rule that can fail | accepted |
-| [0056](0056-a-node-test-names-its-planted-defects-in-a-sidecar.md) | A Node test names its planted defects in a sidecar the provider reads | proposed |
+| [0056](0056-a-node-test-names-its-planted-defects-in-a-sidecar.md) | A Node test names its planted defects in a sidecar the provider reads | accepted |
+| [0058](0058-c37-binds-what-decides-the-states-comparison.md) | C37's run binds what decides the states comparison, computed, not every kernel file | accepted |
