@@ -12,7 +12,8 @@ Paths == {"declaration", "implementation", "combined", "separate"}
 Definitions == {"api", "tests"}
 Index == [declaration |-> {"api"}, implementation |-> {"api"},
           combined |-> Definitions, separate |-> {"tests"}]
-Switches == {"none", "raw_paths", "count_aliases_twice", "start_before_report"}
+Switches == {"none", "raw_paths", "count_aliases_twice", "start_before_report",
+             "aliases_unreported", "disjoint_never_starts"}
 ASSUME Mutant \in Switches
 
 (* The specification checks each pair of references against the full index. *)
@@ -46,12 +47,22 @@ Found ==
       [] OTHER ->
         {d \in Definitions : Cardinality(claimants[d]) > 1}
 
+(* Planted defects of the reachability cases. "aliases_unreported" drops from the
+   published report every definition the two intents reach only through distinct
+   paths; Found, and so Start, is unchanged. "disjoint_never_starts" disables Start
+   only for two nonempty declarations with no collision found. *)
+Published ==
+    IF Mutant = "aliases_unreported"
+    THEN {d \in Found : \E p \in touches["left"] \cap touches["right"] : d \in Index[p]}
+    ELSE Found
 Publish ==
     /\ Ready /\ ~published
-    /\ published' = TRUE /\ report' = Found
+    /\ published' = TRUE /\ report' = Published
     /\ UNCHANGED <<touches, scanned, claimants, working>>
 Start ==
     /\ Ready /\ (Found = {} \/ published \/ Mutant = "start_before_report")
+    /\ ~(Mutant = "disjoint_never_starts"
+         /\ Found = {} /\ touches["left"] # {} /\ touches["right"] # {})
     /\ working' = TRUE
     /\ UNCHANGED <<touches, scanned, claimants, published, report>>
 

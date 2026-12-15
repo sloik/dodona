@@ -24,7 +24,8 @@ Rank(l) == CASE l = "unreported" -> 0 [] l = "none" -> 0 [] l = "asserted" -> 1
 Defects == {"m1", "m2"}
 
 Mutants == {"none", "average", "ignore_unreported", "always_nothing", "unknown_defect_counts",
-            "empty_is_shown", "fold_skips_middle", "failed_reported_none_planted", "observed_above_sampled"}
+            "empty_is_shown", "fold_skips_middle", "failed_reported_none_planted", "observed_above_sampled",
+            "proven_shown_as_bounded", "shown_reported_not_shown"}
 ASSUME Mutant \in Mutants
 
 Init ==
@@ -66,6 +67,8 @@ ShownName ==
       [] Mutant = "ignore_unreported" ->
             IF Reported = {} THEN "none" ELSE LevelAt(Min({Rank(links[l]) : l \in Reported}))
       [] Mutant = "always_nothing" -> "none"
+      \* Planted defect of the reachability case: the top level is shown one lower, and nothing else changes.
+      [] Mutant = "proven_shown_as_bounded" -> IF Folded = "proven" THEN "bounded" ELSE Folded
       [] OTHER -> Folded
 ShownRank == Rank(ShownName)
 
@@ -74,7 +77,8 @@ NonVacuous ==
     ELSE IF Mutant = "failed_reported_none_planted" /\ \E m \in planted : defect[m] = "failed" THEN "none-planted"
     ELSE IF \A m \in planted : defect[m] = "passed"
                                 \/ (Mutant = "unknown_defect_counts" /\ defect[m] = "unknown")
-         THEN "shown" ELSE "not-shown"
+         \* Planted defect of the reachability case: what would be shown is reported as not shown.
+         THEN (IF Mutant = "shown_reported_not_shown" THEN "not-shown" ELSE "shown") ELSE "not-shown"
 ----------------------------------------------------------------------------
 TypeOK ==
     /\ links \in [Links -> Levels \cup {"unreported"}]

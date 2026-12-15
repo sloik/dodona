@@ -83,10 +83,24 @@
       "of": "NoFreshSuccess"
     },
     {
+      "config": "unreach_fresh_success_withhold_fresh_match.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C11: a matching report is withheld until the handle has been resumed, so reach_fresh_success can find no fresh acceptance and its check fails.",
+      "of": "NoFreshSuccess"
+    },
+    {
       "config": "reach_other_configured_endpoint.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "The second endpoint can be configured and used.",
+      "of": "NoOtherConfiguredEndpoint"
+    },
+    {
+      "config": "unreach_other_configured_endpoint_single_endpoint.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C11: only the first endpoint can be configured, so reach_other_configured_endpoint can find no run on the second and its check fails.",
       "of": "NoOtherConfiguredEndpoint"
     },
     {
@@ -97,10 +111,24 @@
       "of": "NoUnavailable"
     },
     {
+      "config": "unreach_unavailable_always_available.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C11: the configured executor is never observed unavailable, so reach_unavailable can find no unavailability and its check fails.",
+      "of": "NoUnavailable"
+    },
+    {
       "config": "reach_platform_mismatch.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Reject a different platform with the expected tool digest.",
+      "of": "NoPlatformMismatch"
+    },
+    {
+      "config": "unreach_platform_mismatch_withhold_platform_mismatch.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C11: no report arrives with a different platform and the expected tool digest, so reach_platform_mismatch can find no such rejection and its check fails.",
       "of": "NoPlatformMismatch"
     },
     {
@@ -111,10 +139,24 @@
       "of": "NoToolMismatch"
     },
     {
+      "config": "unreach_tool_mismatch_withhold_tool_mismatch.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C11: no report arrives with the expected platform and a different or absent tool digest, so reach_tool_mismatch can find no such rejection and its check fails.",
+      "of": "NoToolMismatch"
+    },
+    {
       "config": "reach_absent_tool.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Reject a report that omits its tool digest.",
+      "of": "NoAbsentTool"
+    },
+    {
+      "config": "unreach_absent_tool_withhold_absent_tool.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C11: no report arrives without its tool digest, so reach_absent_tool can find no such rejection and its check fails.",
       "of": "NoAbsentTool"
     },
     {
@@ -125,10 +167,25 @@
       "of": "NoRecoveredSuccess"
     },
     {
+      "config": "unreach_recovered_success_withhold_recovered_match.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C11: a matching report is withheld once the resumed handle has rejected one, so reach_recovered_success can find no recovered acceptance and its check fails.",
+      "of": "NoRecoveredSuccess"
+    },
+    {
       "config": "reach_present_tool_mismatch.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Reject a different present tool digest with the expected platform.",
+      "of": "NoPresentToolMismatch",
+      "model": "ExecutorToolReach.tla"
+    },
+    {
+      "config": "unreach_present_tool_mismatch_withhold_present_tool_mismatch.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C11: no report arrives with the expected platform and a different present tool digest, so reach_present_tool_mismatch can find no such rejection and its check fails.",
       "of": "NoPresentToolMismatch",
       "model": "ExecutorToolReach.tla"
     },
@@ -195,6 +252,14 @@
       "model": "ExecutorRestart.tla"
     },
     {
+      "config": "unreach_before_accept_never_settle.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C12: the run is never settled after a restart before acceptance, so reach_before_accept can find no such completion and its check fails.",
+      "of": "NoCompletionAfterPreAcceptRestart",
+      "model": "ExecutorRestart.tla"
+    },
+    {
       "config": "reach_before_save.cfg",
       "expect": "violation",
       "expect_exit": 12,
@@ -203,10 +268,26 @@
       "model": "ExecutorRestart.tla"
     },
     {
+      "config": "unreach_before_save_never_settle.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C12: the run is never settled after a restart between acceptance and saving the handle, so reach_before_save can find no such completion and its check fails.",
+      "of": "NoCompletionAfterUnrecordedAcceptRestart",
+      "model": "ExecutorRestart.tla"
+    },
+    {
       "config": "reach_after_save.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Settle the original run by polling the saved handle after restart.",
+      "of": "NoCompletionAfterSavedHandleRestart",
+      "model": "ExecutorRestart.tla"
+    },
+    {
+      "config": "unreach_after_save_never_settle.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C12: the saved handle is never settled after a restart, so reach_after_save can find no such completion and its check fails.",
       "of": "NoCompletionAfterSavedHandleRestart",
       "model": "ExecutorRestart.tla"
     }

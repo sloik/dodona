@@ -37,10 +37,24 @@
       "of": "NeverProven"
     },
     {
+      "config": "unreach_proven_proven_shown_as_bounded.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C24: the top level is shown one lower and every other level as it is, so reach_proven can find no criterion shown proven and its check fails.",
+      "of": "NeverProven"
+    },
+    {
       "config": "reach_shown.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Non-vacuity can be shown.",
+      "of": "NeverShown"
+    },
+    {
+      "config": "unreach_shown_shown_reported_not_shown.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C19: a check whose planted defects were all caught is reported as not shown, and the other answers are as they are, so reach_shown can find no check shown able to fail and its check fails.",
       "of": "NeverShown"
     },
     {

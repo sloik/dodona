@@ -50,6 +50,13 @@
       "of": "NeverDelivered"
     },
     {
+      "config": "unreach_delivered_kid_never_passes.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C34: no check of the child's criteria ever records a pass, so the child's hard gate never passes and reach_delivered can find no delivered tree with its child and its check fails. The same mutant removes that delivery under reach_delivered_floor_two's floor of two.",
+      "of": "NeverDelivered"
+    },
+    {
       "config": "mutant_remove_keeps_confirmation.cfg",
       "expect": "violation",
       "expect_exit": 12,

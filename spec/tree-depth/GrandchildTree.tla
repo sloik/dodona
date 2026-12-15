@@ -20,7 +20,8 @@ Nodes == {"root", "kid", "grand"}
 Gates == {"hard", "soft"}
 Checks == {"unknown", "passed", "failed"}
 MaxEvents == 3
-Mutants == {"none", "direct_child_count", "grandchild_edit_keeps_confirmation"}
+Mutants == {"none", "direct_child_count", "grandchild_edit_keeps_confirmation",
+            "soft_middle_never_confirmed"}
 ASSUME Mutant \in Mutants /\ MinHard \in 0..3
 Floor == IF MinHard < 1 THEN 1 ELSE MinHard
 Parent == [kid |-> "root", grand |-> "kid"]
@@ -55,7 +56,10 @@ Tick == events < MaxEvents /\ events' = events + 1
 CheckChange(n, v) ==
     /\ v # chk[n] /\ chk' = [chk EXCEPT ![n] = v]
     /\ UNCHANGED <<gate, confirmed, events, lastConfirm, lastChange, kcount>>
+\* The "soft_middle_never_confirmed" mutant, a planted defect of the reachability
+\* case, disables confirmation only while the middle intent's gate is soft.
 Confirm ==
+    /\ ~(Mutant = "soft_middle_never_confirmed" /\ gate["kid"] = "soft")
     /\ Tick /\ confirmed' = TRUE /\ lastConfirm' = events + 1
     /\ UNCHANGED <<gate, chk, lastChange, kcount>>
 EditGate(x, g) ==

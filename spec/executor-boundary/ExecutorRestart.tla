@@ -72,7 +72,15 @@ Complete(key) ==
     /\ Handle(key) \notin state.completed
     /\ state' = [state EXCEPT !.completed = @ \cup {Handle(key)}]
 
+\* Each "never-settle-" fault never settles after a restart at one cut, so the reach_ case for
+\* that cut can find no completion. Each is a planted defect of that reachability case.
+NeverSettles ==
+    \/ Fault = "never-settle-before-accept" /\ state.cut = "before-accept"
+    \/ Fault = "never-settle-before-save" /\ state.cut = "before-save"
+    \/ Fault = "never-settle-after-save" /\ state.cut = "after-save"
+
 Poll ==
+    /\ ~NeverSettles
     /\ state.online
     /\ state.settled = Missing
     /\ state.saved \in state.completed
