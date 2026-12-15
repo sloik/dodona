@@ -20,8 +20,12 @@ from model_results import (
 )
 
 from check_examples import protocol_validator
+from mutation_status import linked, planted_defects, require_caught
 
 OBLIGATION = f"{SELF_STATUS}/self-status.test.js::both kernels derive every protected intent status"
+# The test's planted defects (decision 0056). The test is staged from kernel2/, which this change leaves alone, so
+# its sidecar is kept with the other conformance sidecars and staged beside it.
+SIDECAR = "conformance/project/self-status.test.defects.json"
 
 
 def read(path: pathlib.Path) -> dict:
@@ -40,6 +44,7 @@ def stage(root: pathlib.Path, commit: str, rust: pathlib.Path, javascript: pathl
         raise ValueError("the policy file differs from the protected checkout")
     ledger = (root / LEDGER).read_bytes()
     source = root / "kernel2" / "self-status.test.js"
+    sidecar = root / SIDECAR
     validator = protocol_validator("project-status.schema.json")
     reports = {"rust.json": rust.read_bytes(), "javascript.json": javascript.read_bytes()}
     documents = protected_intent_documents(root, commit, git_root=git_root)
@@ -55,7 +60,8 @@ def stage(root: pathlib.Path, commit: str, rust: pathlib.Path, javascript: pathl
     bundle = root / SELF_STATUS
     bundle.mkdir()
     for name, data in {**reports, "expected.json": json.dumps(expected, sort_keys=True).encode("utf-8"), "policy.toml": raw_policy,
-                       "model.ledger": ledger, source.name: source.read_bytes()}.items():
+                       "model.ledger": ledger, source.name: source.read_bytes(),
+                       "self-status.test.defects.json": sidecar.read_bytes()}.items():
         (bundle / name).write_bytes(data)
 
 
@@ -76,16 +82,23 @@ def checked_seal(root: pathlib.Path, commit: str, status: dict, *, git_root: pat
     return sealed
 
 
+def self_defects(root: pathlib.Path) -> list[str]:
+    """The self-status check's planted defects, as the staged sidecar names them."""
+    return planted_defects(root, {"2": OBLIGATION})[OBLIGATION]
+
+
 def require_ready(root: pathlib.Path, commit: str, status: dict) -> None:
-    """The local executor has exactly one runnable Node obligation."""
+    """The local executor has exactly the self-status check and its planted defects to run."""
     sealed = checked_seal(root, commit, status)
     models = sealed["obligations"]
     obligations = status["report"]["obligations"]
-    if (not models or obligations.keys() != {*models, OBLIGATION}
-            or obligations[OBLIGATION]["status"] != "unknown"
+    pending = {OBLIGATION, *self_defects(root)}
+    if (not models or obligations.keys() != {*models, *pending}
+            or any(obligations[name]["status"] != "unknown" for name in pending)
             or any(obligations[name]["status"] != "passed" for name in models)
             or status["not_checkable"]):
-        raise ValueError("the local run needs a current pass for every model and only the self-status check pending")
+        raise ValueError("the local run needs a current pass for every model and only the self-status check "
+                         "and its planted defects pending")
     prior = read(root / SELF_STATUS / "rust.json")["judged"]["obligations"]
     current = status["judged"]["obligations"]
     if current.keys() != obligations.keys() or {name: current[name] for name in models} != prior:
@@ -100,20 +113,24 @@ def require_counted(root: pathlib.Path, commit: str, run: dict, status: dict,
     if not validator.is_valid(status):
         raise ValueError("the combined status does not match the project status schema")
     bundle = root / SELF_STATUS
+    defects = {OBLIGATION: self_defects(root)}
     model_count = len(sealed["obligations"])
-    expected = {"obligations": model_count + 1, "checked": 1, "passed": 1, "reused": model_count,
+    checked = 1 + len(defects[OBLIGATION])
+    expected = {"obligations": model_count + checked, "checked": checked, "passed": checked, "reused": model_count,
                 **dict.fromkeys(("not_checkable", "refused", "failed", "error", "unavailable", "unsupported"), 0)}
     if not native_counts_match(run["counts"], expected):
-        raise ValueError("the self-status run must reuse all models and record exactly one passing check")
+        raise ValueError("the self-status run must reuse all models and record one passing check "
+                         "and one caught planted defect each")
     report = status["report"]
     obligations = report["obligations"]
-    if (obligations.keys() != {*sealed["obligations"], OBLIGATION}
+    if (obligations.keys() != {*sealed["obligations"], OBLIGATION, *defects[OBLIGATION]}
             or any(item["status"] != "passed" for item in obligations.values())):
         raise ValueError("the combined report lacks current passing model and self-status results")
+    require_caught(status, {"2": OBLIGATION}, defects)
     prior = read(bundle / "rust.json")["report"]["intents"]["0001"]
     after = report["intents"]["0001"]
     criterion = status["judged"]["intents"]["0001"]["criteria"].get("2", {})
-    if (criterion.get("checked_by") != [OBLIGATION]
+    if (sorted(criterion.get("checked_by", [])) != linked(OBLIGATION, defects)
             or prior.get("criterion_levels", {}).get("2") != "none"
             or after.get("criterion_levels", {}).get("2") != "sampled"):
         raise ValueError("intent 0001 criterion 2 did not gain sampled credit from the self-status check")

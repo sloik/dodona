@@ -15,7 +15,7 @@ import tempfile
 from model_request import git
 from vector_kernel import BUILD_RECORD, source_tree
 from mutation_status import (INTENT_CODE, NODE, artifact_bytes, checkout_file, identity, native_status_request,
-                             record_sampled_project, write)
+                             record_sampled_project, sidecar_of, write)
 from policy_input import NotValid
 from vector_receipts import SUITES, vector_source
 
@@ -33,7 +33,8 @@ OBLIGATIONS = {
 VECTOR_FILES = tuple(f"conformance/vectors/{suite[0]}" for suite in SUITES.values())
 PLATFORMS = ("linux", "macos", "windows")
 PRODUCERS = ("rust", "javascript")
-EVIDENCE_PATHS = (CHECK, WINDOWS_CHECK, CATALOGUES, INVENTORY, *VECTOR_FILES, SOURCE,
+SIDECARS = tuple(sidecar_of(test) for test in (CHECK, WINDOWS_CHECK, CATALOGUES))  # planted defects (decision 0056)
+EVIDENCE_PATHS = (CHECK, WINDOWS_CHECK, CATALOGUES, *SIDECARS, INVENTORY, *VECTOR_FILES, SOURCE,
                   "evidence/vectors/*/*.log", f"evidence/vectors/*/{BUILD_RECORD}")
 PROJECT = f"""[project]
 name = "dodona-vector-evidence"
@@ -74,7 +75,7 @@ def stage_inputs(commit: str, artifacts: Path, root: Path) -> None:
         "javascript_tree": source_tree(commit, "kernel2"),
     }
     write(root / SOURCE, json.dumps(source).encode())
-    for relative in (CHECK, WINDOWS_CHECK, CATALOGUES, INVENTORY):
+    for relative in (CHECK, WINDOWS_CHECK, CATALOGUES, *SIDECARS, INVENTORY):
         write(root / relative, checkout_file(commit, relative))
 
 

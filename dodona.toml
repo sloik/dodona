@@ -88,9 +88,10 @@ match = ["intents/[0-9]*.md"]
 # when a seed is built (decision 0011), and is expected to have more than one
 # value over time.
 
-# The self-status input bundle is materialized after the model ledger is sealed.
+# The self-status input bundle is materialized after the model ledger is sealed. The sidecar beside the
+# test names its planted defects (decision 0056); it counts only because this binding matches it.
 [[binding]]
 name = "self-status"
 capabilities = ["obligation.enumerate", "obligation.check"]
 provider = "dodona.node-test"
-match = ["out/self-status/self-status.test.js", "out/self-status/expected.json", "out/self-status/rust.json", "out/self-status/javascript.json", "out/self-status/policy.toml", "out/self-status/model.ledger"]
+match = ["out/self-status/self-status.test.js", "out/self-status/self-status.test.defects.json", "out/self-status/expected.json", "out/self-status/rust.json", "out/self-status/javascript.json", "out/self-status/policy.toml", "out/self-status/model.ledger"]

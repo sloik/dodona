@@ -18,11 +18,13 @@ from jsonschema import Draft202012Validator, SchemaError
 
 from guide_status import GUIDE, VALIDATOR
 from model_request import git
-from mutation_status import INTENT_CODE, NODE, checkout_file, identity, native_status_request, record_sampled_project, write
+from mutation_status import (INTENT_CODE, NODE, checkout_file, identity, native_status_request, record_sampled_project,
+                             sidecar_of, write)
 from check_examples import INTENT_SCHEMA, amendment_example_problems, check_project_intents, protocol_schemas, wire_examples
 from policy_input import NotValid
 
 TEST = "conformance/project/intent-schema.test.js"
+SIDECAR = sidecar_of(TEST)  # the test's planted defects (decision 0056)
 OBLIGATIONS = {"3": TEST + "::project intent and amendment formats validate under their schemas"}
 SOURCE = "evidence/intent-schema-source.json"
 VALIDATION = "evidence/intent-schema-validation.json"
@@ -75,6 +77,7 @@ def stage_project(commit: str, root: Path) -> dict:
     write(root / SOURCE, source)
     write(root / VALIDATION, json.dumps({"source": identity(source), **observed}).encode())
     write(root / NODE, checkout_file(commit, NODE))
+    write(root / SIDECAR, checkout_file(commit, SIDECAR))
     project = f"""[project]
 name = "dodona-intent-schema"
 config = "0.2"
@@ -83,7 +86,7 @@ config = "0.2"
 name = "intent-schema"
 provider = "dodona.node-test"
 capabilities = ["obligation.enumerate", "obligation.check"]
-match = {json.dumps([*inputs, SOURCE, VALIDATION])}
+match = {json.dumps([*inputs, SIDECAR, SOURCE, VALIDATION])}
 
 [[binding]]
 name = "intents"
