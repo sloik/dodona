@@ -40,7 +40,8 @@ Verdicts == {"passed", "failed"}
 Mutants == {"none", "always_stand_in", "stand_in_unverified", "stand_in_unclaimed",
             "stand_in_always_passed", "other_overrides_own", "stand_in_not_reported",
             "one_platform_reproduces", "disagreement_ignored", "verified_globally",
-            "latest_only_filed", "self_disagreement_ignored"}
+            "latest_only_filed", "self_disagreement_ignored", "platforms_never_agree",
+            "one_verdict_per_platform"}
 ASSUME Mutant \in Mutants /\ StandInAllowed \in BOOLEAN /\ ProviderClaims \in BOOLEAN
 
 Init ==
@@ -48,8 +49,17 @@ Init ==
     /\ store = [k \in Keys |-> [p \in Plats |-> {}]]
 
 \* A check leaves a record. The planted defect files only the latest verdict for a platform.
+\* Two planted defects of reachability cases restrict which records are made; every other
+\* record is still made. "platforms_never_agree": a platform's first record for a key never
+\* repeats the one verdict the key has elsewhere, so no key is verified on two platforms and
+\* nothing stands in. "one_verdict_per_platform": a platform records a key once, so it never
+\* disagrees with itself.
 Record(k, p, v) ==
     /\ [k |-> k, p |-> p, v |-> v] \notin recs
+    /\ ~(/\ Mutant = "platforms_never_agree"
+         /\ ~(\E r \in recs : r.k = k /\ r.p = p)
+         /\ {r.v : r \in {x \in recs : x.k = k}} = {v})
+    /\ ~(Mutant = "one_verdict_per_platform" /\ \E r \in recs : r.k = k /\ r.p = p)
     /\ recs' = recs \cup {[k |-> k, p |-> p, v |-> v]}
     /\ store' = [store EXCEPT ![k][p] = IF Mutant = "latest_only_filed" THEN {v} ELSE @ \cup {v}]
 

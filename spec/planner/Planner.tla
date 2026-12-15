@@ -65,7 +65,8 @@ Closure(d) == StepN({d}, Passes)
 
 Mutants == {"none", "direct_deps_only", "no_deps", "closure_two_passes", "key_omits_producer",
             "build_key_omits_compiler", "plan_everything", "plan_nothing", "test_without_build",
-            "lookup_wrong_key"}
+            "lookup_wrong_key", "plan_never_emptied", "competing_test_withheld",
+            "stops_at_seven"}
 ASSUME /\ Mutant \in Mutants /\ Granularity \in {"definition", "file"}
        /\ InitialShape \in {"chain", "diamond", "both"}
        /\ FirstAction \in {"edit", "other", "any"}
@@ -150,6 +151,10 @@ RepinRunner(h)   == h # runner /\ runner' = h /\ UNCHANGED <<deps, defHash, comp
 Run(o) ==
     /\ o \in Plan
     /\ o = "test" => IF Mutant = "test_without_build" THEN store # {} ELSE Stored # {}
+    \* The "competing_test_withheld" variant runs no test while an older artifact built from the
+    \* current sources by another compiler exists; every other run still happens.
+    /\ ~(Mutant = "competing_test_withheld" /\ o = "test"
+         /\ CompetingArtifact /\ artifacts[TestedId] = CurrentInputs)
     /\ records' = records \cup {[ob |-> o, key |-> Key(o), truth |-> TruthNow(o)]}
     /\ LET id == Cardinality(DOMAIN artifacts) + 1
        IN  /\ store' = IF o = "build" THEN store \cup {[key |-> BuildKey, id |-> id]} ELSE store
@@ -170,11 +175,15 @@ OtherAction ==
 ActionKind == CASE steps = 0 -> FirstAction
                 [] steps = 1 -> SecondAction
                 [] OTHER -> "any"
+\* Two planted defects of reachability cases act here. "stops_at_seven" takes no step past the
+\* seventh. "plan_never_emptied" takes no step after which nothing is planned; any other step,
+\* by any action, is still taken.
 Next ==
-    /\ steps < MaxSteps
+    /\ steps < (IF Mutant = "stops_at_seven" THEN MaxSteps - 1 ELSE MaxSteps)
     /\ steps' = steps + 1
     /\ \/ ActionKind # "other" /\ ChangeSource
        \/ ActionKind # "edit" /\ OtherAction
+    /\ Mutant = "plan_never_emptied" => Plan' # {}
 
 Spec == Init /\ [][Next]_vars
 

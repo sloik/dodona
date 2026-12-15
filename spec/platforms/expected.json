@@ -49,10 +49,24 @@
       "of": "NeverStoodIn"
     },
     {
+      "config": "unreach_stand_in_platforms_never_agree.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C15: a platform's first record for a key never repeats the one verdict the key has elsewhere, so no key is verified on two platforms, reach_stand_in can find no stand-in and its check fails.",
+      "of": "NeverStoodIn"
+    },
+    {
       "config": "reach_self_conflict.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "A platform disagreeing with itself is reachable.",
+      "of": "NeverSelfConflict"
+    },
+    {
+      "config": "unreach_self_conflict_one_verdict_per_platform.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C15: a platform records a key only once, so reach_self_conflict can find no platform disagreeing with itself and its check fails.",
       "of": "NeverSelfConflict"
     },
     {
