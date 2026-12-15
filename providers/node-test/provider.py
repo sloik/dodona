@@ -255,19 +255,20 @@ def scalar(raw: str) -> str:
 def failure_kind(lines: list[str], at: int) -> str:
     """Why the result on line `at` failed: "own" in the test's own code, "loading" a file or module, or "other".
 
-    A load failure is named first: matching it and another kind, it is why the test could not fail on its own."""
-    fields: dict[str, str] = {}
+    A load failure is named first: matching it and another kind, it is why the test could not fail on its own.
+    A field given twice cannot be the test's own failure, since it cannot be told which value is the test's."""
+    fields: dict[str, list[str]] = {}
     if lines[at + 1:at + 2] == ["  ---"]:
         for line in lines[at + 2:]:
             if line == "  ...":
                 break
             if field := FIELD.fullmatch(line):
-                if field.group(1) in fields:
-                    return "other"  # read twice, it cannot be told which is the test's
-                fields[field.group(1)] = scalar(field.group(2))
-    if fields.get("name") == "SyntaxError" or fields.get("code") in LOAD_ERRORS:
+                fields.setdefault(field.group(1), []).append(scalar(field.group(2)))
+    if "SyntaxError" in fields.get("name", []) or LOAD_ERRORS & set(fields.get("code", [])):
         return "loading"
-    return "own" if fields.get("failureType") == "testCodeFailure" else "other"
+    if any(len(values) > 1 for values in fields.values()):
+        return "other"
+    return "own" if fields.get("failureType") == ["testCodeFailure"] else "other"
 
 
 def interpret(obligation: dict, report: dict) -> dict:
@@ -283,8 +284,8 @@ def interpret(obligation: dict, report: dict) -> dict:
     config = obligation["config"]
     name = config["test"]
     summary = {"exit_status": status, "top_level_results": len(tops)}
-    if "defect" in config and lines[:1] == [STALE]:
-        # The runner prints this before any test runs, so a test cannot print it first.
+    if "defect" in config and lines[:1] == [STALE] and status == 3:
+        # The runner prints this before any test runs and exits 3; a test printing it would not exit 3.
         return {"final": {"verdict": "error", "reason": "stale-defect", "summary": summary}}
     if name == config["file"] or len(tops) != 1 or tops[0][1].group(2) != name:
         # No test of this name ran, another ran, the file did not load, or a result carries a directive such as

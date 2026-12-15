@@ -430,6 +430,18 @@ class DefectVerdicts(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.judge(text, 1), ("error", "not-the-tests-own-failure"))
 
+    def test_a_load_failure_with_a_field_given_twice_is_still_a_load_failure(self):
+        text = SYNTAX_IN_TEST.replace("  failureType: 'testCodeFailure'\n",
+                                      "  failureType: 'testCodeFailure'\n  failureType: 'testCodeFailure'\n")
+        self.assertNotEqual(text, SYNTAX_IN_TEST)
+        self.assertEqual(self.judge(text, 1), ("error", "defect-broke-loading"))
+
+    def test_the_stale_marker_counts_only_with_the_runners_exit_status(self):
+        # A test could print the marker first; the runner alone exits 3 with it.
+        for status in (0, 1, 2):
+            with self.subTest(status=status):
+                self.assertNotEqual(self.judge(STALE, status), ("error", "stale-defect"))
+
     def test_a_load_failure_is_named_before_any_other_failure(self):
         # Matching both, the load failure is the reason: it says why the test could not fail on its own.
         text = SUBTEST_FAILED.replace("code: 'ERR_TEST_FAILURE'", "code: 'MODULE_NOT_FOUND'")
