@@ -37,6 +37,13 @@
    "of": "NeverUnsupported"
   },
   {
+   "config": "unreach_unsupported_unsupported_never_completes.cfg",
+   "expect": "no-violation",
+   "expect_exit": 0,
+   "purpose": "Planted defect of claim C22: a run of an obligation that cannot be checked never completes, while it can still fail, be lost or be edited away, so reach_unsupported can find no unsupported answer and its check fails.",
+   "of": "NeverUnsupported"
+  },
+  {
    "config": "mutant_no_resubmit_after_unavailable.cfg",
    "expect": "temporal-violation",
    "expect_exit": 13,

@@ -25,7 +25,7 @@ Governs == {"n1", "n2"}
 Idents  == {0, 1, 2}
 
 Mutants == {"none", "identities_without_names", "gone_is_not_flagged", "refresh_on_edit",
-            "first_name_only", "ungoverned_edit_flags", "sticky_flag"}
+            "first_name_only", "ungoverned_edit_flags", "sticky_flag", "flag_never_raised"}
 ASSUME Mutant \in Mutants
 
 Init ==
@@ -74,6 +74,9 @@ Flag ==
       [] Mutant = "first_name_only" -> ident["n1"] # recorded["n1"]
       [] Mutant = "ungoverned_edit_flags" -> \E n \in Names : ident[n] # start[n]
       [] Mutant = "sticky_flag" -> touched
+      \* Planted defect of the reachability case: the kernel never raises the flag. Every step
+      \* of the model is left as it is.
+      [] Mutant = "flag_never_raised" -> FALSE
       [] OTHER -> \E n \in Governs : ident[n] # recorded[n]
 
 FlagIsExact == Flag <=> ShouldFlag

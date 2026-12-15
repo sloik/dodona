@@ -43,10 +43,24 @@
       "of": "NeverAgreed"
     },
     {
+      "config": "unreach_agreed_no_clean_agreement.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C35: an attempt on the current target is never closed as agreed when every other attempt there has agreed, so reach_agreed can find no clean agreement and its check fails.",
+      "of": "NeverAgreed"
+    },
+    {
       "config": "reach_shopped.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Shopping on one target is reachable.",
+      "of": "NeverShopped"
+    },
+    {
+      "config": "unreach_shopped_no_shopping.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C35: an attempt on the current target is never closed as agreed after an earlier attempt there that did not agree, so reach_shopped can find no shopping and its check fails.",
       "of": "NeverShopped"
     },
     {
@@ -57,10 +71,24 @@
       "of": "NeverRetriedAcrossChange"
     },
     {
+      "config": "unreach_retried_across_change_no_agreement_after_old_failure.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C35: the last attempt on the current target is never closed as agreed while an attempt on an earlier target did not agree, so reach_retried_across_change can find no agreement across a change after a refusal and its check fails.",
+      "of": "NeverRetriedAcrossChange"
+    },
+    {
       "config": "reach_capped_by_limit.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "An agreement capped by the limit and not by shopping is reachable.",
+      "of": "NeverCappedByLimit"
+    },
+    {
+      "config": "unreach_capped_by_limit_no_cap_by_limit.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C35: no step is taken that would leave the line retried, not shopped on the current target, and at the limit of attempts that did not agree, so reach_capped_by_limit can find no agreement capped by the limit and its check fails.",
       "of": "NeverCappedByLimit"
     },
     {

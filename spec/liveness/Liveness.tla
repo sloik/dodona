@@ -35,7 +35,8 @@ VARIABLES st, backend, edits, outages, failures, checkable
 vars == <<st, backend, edits, outages, failures, checkable>>
 
 Mutants == {"none", "no_resubmit_after_unavailable", "no_resubmit_after_loss",
-            "no_resubmit_after_error", "resubmits_unsupported", "gives_up_on_error"}
+            "no_resubmit_after_error", "resubmits_unsupported", "gives_up_on_error",
+            "unsupported_never_completes"}
 ASSUME Mutant \in Mutants /\ CanBeUnsupported \in BOOLEAN
 
 Init == st = "unknown" /\ backend = "up" /\ edits = 0 /\ outages = 0 /\ failures = 0
@@ -68,8 +69,11 @@ Submit ==
     /\ UNCHANGED <<backend, edits, outages, failures, checkable>>
 
 \* A run ends with a verdict, or with "unsupported" when the obligation cannot be checked.
+\* The planted defect of the reachability case: a run of an obligation that cannot be checked
+\* never completes, so it never ends as unsupported. It can still fail, be lost or be edited away.
 Complete ==
     /\ st = "pending" /\ backend = "up"
+    /\ Mutant = "unsupported_never_completes" => checkable
     /\ st' = IF checkable THEN "decided" ELSE "unsupported"
     /\ UNCHANGED <<backend, edits, outages, failures, checkable>>
 
