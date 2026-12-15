@@ -218,7 +218,7 @@
           "items": {
             "$ref": "common.schema.json#/$defs/name"
           },
-          "description": "Names this definition depends on, sorted by UTF-8 bytes. Names are scoped by the binding that indexed them. A dependency on a name indexed by another binding is not decided."
+          "description": "Names this definition depends on, sorted by UTF-16 code units, as the canonical encoding sorts keys. Names are scoped by the binding that indexed them. A dependency on a name indexed by another binding is not decided."
         },
         "granularity": {
           "enum": [
@@ -233,7 +233,7 @@
           "items": {
             "$ref": "common.schema.json#/$defs/relpath"
           },
-          "description": "Files that materialise the definition for a tool to read, sorted by UTF-8 bytes."
+          "description": "Files that materialise the definition for a tool to read, sorted by UTF-16 code units, as the canonical encoding sorts keys."
         }
       }
     },
