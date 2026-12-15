@@ -35,10 +35,20 @@ OBLIGATIONS = {
     "3": RECEIPT_TEST + "::the checked source has a named catch for each planted defect",
 }
 NODE = "providers/node-test/provider.py"
+
+
+def sidecar_of(test_file: str) -> str:
+    """The sidecar `X.test.defects.json` beside a test file `X.test.js`, naming its planted defects (decision 0056)."""
+    if not test_file.endswith(".test.js"):
+        raise ValueError(f"{test_file} has no sidecar form")
+    return test_file[:-len(".js")] + ".defects.json"
+
+
+SIDECARS = tuple(sidecar_of(test) for test in (MODEL_TEST, PROVIDER_TEST, RECEIPT_TEST))
 INTENT_CODE = ("providers/intents/provider.py", "providers/intents/intents_md.py")
 SOURCE = "evidence/source.json"
 SHARDS = 8
-EVIDENCE_PATHS = (MODEL_TEST, PROVIDER_TEST, RECEIPT_TEST, "evidence/source.json", "evidence/rust/*", "evidence/javascript/*",
+EVIDENCE_PATHS = (MODEL_TEST, PROVIDER_TEST, RECEIPT_TEST, *SIDECARS, "evidence/source.json", "evidence/rust/*", "evidence/javascript/*",
                   "spec/*/expected.json", "conformance/kernel/index.json", "conformance/kernel/*/*.json",
                   "evidence/providers/catalog.json", "evidence/providers/*/*.log")
 PROJECT = f"""[project]
@@ -126,7 +136,7 @@ def stage_inputs(commit: str, artifacts: pathlib.Path, root: pathlib.Path) -> No
     inputs = [name.decode("utf-8") for name in indexed.split(b"\0") if re.fullmatch(
         rb"spec/[^/]+/expected\.json|conformance/kernel/(?:index\.json|[^/]+/[^/]+\.json)", name
     )]
-    for rel in (MODEL_TEST, PROVIDER_TEST, RECEIPT_TEST, *inputs):
+    for rel in (MODEL_TEST, PROVIDER_TEST, RECEIPT_TEST, *SIDECARS, *inputs):
         write(root / rel, checkout_file(commit, rel))
 
 
@@ -171,8 +181,64 @@ def answer(command: list[str], request: dict) -> dict:
     return host.strict_load(run.stdout, limit=None)
 
 
+def planted_defects(root: pathlib.Path, checks: dict[str, str]) -> dict[str, list[str]]:
+    """Each check's planted-defect obligations, as the sidecar staged beside its test names them (decision 0056).
+
+    They are read from the staged bytes, never from the report, so a defect the kernels did not list is missing
+    rather than excused. A check with none refuses: a required criterion counts only a check shown able to fail."""
+    planted = {}
+    for check in checks.values():
+        path, _, test = check.partition("::")
+        sidecar = sidecar_of(path)
+        try:
+            entries = host.strict_load((root / sidecar).read_bytes())
+        except host.Refused as error:
+            raise ValueError(f"{sidecar} is not one JSON text: {error}") from error
+        if (not isinstance(entries, list) or not entries
+                or not all(isinstance(entry, dict) and entry.get("test") == test and isinstance(entry.get("name"), str)
+                           for entry in entries)):
+            raise ValueError(f"{sidecar} must name at least one planted defect of {check}, and only of it")
+        names = [f"{check}::defect:{entry['name']}" for entry in entries]
+        if len(set(names)) != len(names):
+            raise ValueError(f"{sidecar} names a planted defect twice")
+        planted[check] = names
+    return planted
+
+
+def prefix_sidecars(root: pathlib.Path, prefix: str, checks: dict[str, str]) -> None:
+    """Point the sidecars of a bundle staged under `prefix` at the prefixed copies of their files.
+
+    A sidecar's `file` is relative to the project root (decision 0056), and the combined trace stages a bundle
+    one folder down, so the same defect names the same file there under the bundle's folder."""
+    for check in checks.values():
+        path = root / prefix / sidecar_of(check.partition("::")[0])
+        entries = host.strict_load(path.read_bytes())
+        for entry in entries:
+            entry["file"] = f"{prefix}/{entry['file']}"
+        write(path, json.dumps(entries, ensure_ascii=False).encode("utf-8"))
+
+
+def linked(check: str, defects: dict[str, list[str]]) -> list[str]:
+    """What a criterion checked by `check` links: the check and each of its planted defects, matched by its pattern."""
+    return sorted([check, *defects[check]])
+
+
+def require_caught(status: dict, checks: dict[str, str], defects: dict[str, list[str]]) -> None:
+    """Each planted defect of each check is a passed obligation that expected a violation: it was caught."""
+    if set(defects) != set(checks.values()) or not all(defects.values()):
+        raise ValueError("each conformance check needs at least one planted defect")
+    judged = status["judged"]["obligations"]
+    reported = status["report"]["obligations"]
+    for check in checks.values():
+        for name in defects[check]:
+            if (reported.get(name, {}).get("status") != "passed"
+                    or judged.get(name, {}).get("preimage", {}).get("inputs", {}).get("expect") != "violated"):
+                raise ValueError(f"the planted defect {name} was not caught")
+
+
 def extract_report(run: dict, first: dict, second: dict, *, intent: str = "0005",
-                   checks: dict[str, str] = OBLIGATIONS, gates: dict[str, int] | None = None) -> dict:
+                   checks: dict[str, str] = OBLIGATIONS, defects: dict[str, list[str]],
+                   gates: dict[str, int] | None = None) -> dict:
     status = {name: value for name, value in run.items() if name != "counts"}
     if "refused" in status:
         raise ValueError(f"the native evidence project refused with {status['refused']}: {status.get('detail', '')}")
@@ -180,10 +246,14 @@ def extract_report(run: dict, first: dict, second: dict, *, intent: str = "0005"
         raise ValueError("the native project run and both status readers must agree")
     report = status["report"]
     obligations = report["obligations"]
-    if set(obligations) != set(checks.values()) or any(item["status"] != "passed" for item in obligations.values()):
-        raise ValueError(f"the current conformance evidence checks did not pass: {obligations}")
+    if set(defects) != set(checks.values()) or not all(defects.values()):
+        raise ValueError("each conformance check needs at least one planted defect")
+    expected = {*checks.values(), *(name for check in checks.values() for name in defects[check])}
+    if set(obligations) != expected or any(item["status"] != "passed" for item in obligations.values()):
+        raise ValueError(f"the current conformance evidence checks and their planted defects did not pass: {obligations}")
+    require_caught(status, checks, defects)
     criteria = status["judged"]["intents"][intent]["criteria"]
-    if any(criterion["checked_by"] != ([checks[name]] if name in checks else [])
+    if any(sorted(criterion["checked_by"]) != (linked(checks[name], defects) if name in checks else [])
            for name, criterion in criteria.items()) or not checks.keys() <= criteria.keys():
         raise ValueError(f"intent {intent} must link each criterion to its exact conformance check")
     result = report["intents"][intent]
@@ -236,10 +306,12 @@ def record_sampled_project(root: pathlib.Path, status: dict, kernel: pathlib.Pat
     peer = ["node", str(ROOT / "kernel2/dodona-kernel2.js")]
     run = answer(primary + ["run"], run_request)
     native = answer(primary + ["status"], status)
-    result = extract_report(run, native, answer(peer + ["status"], status), intent=intent, checks=checks, gates=gates)
+    defects = planted_defects(root, checks)
+    result = extract_report(run, native, answer(peer + ["status"], status), intent=intent, checks=checks,
+                            defects=defects, gates=gates)
     read = answer(primary + ["ledger-read"], {"ledger": str(root / ledger)})
     entries = read["entries"]
-    obligations = set(checks.values())
+    obligations = {*checks.values(), *(name for check in checks.values() for name in defects[check])}
     if read["torn"] or len(entries) != len(obligations) or any(
         entry["kind"] != "evidence" or entry["body"]["verdict"] != "passed" or entry["body"]["level"] != "sampled"
         for entry in entries
@@ -254,6 +326,11 @@ def record_sampled_project(root: pathlib.Path, status: dict, kernel: pathlib.Pat
         criterion: verify_capture(root, receipts[obligation], reports[obligation])
         for criterion, obligation in checks.items()
     }
+    # The output of each caught planted defect is kept beside its check's: criterion-N-defect-K.txt.
+    captured.update({
+        f"{criterion}-defect-{number}": verify_capture(root, receipts[name], reports[name])
+        for criterion, obligation in checks.items() for number, name in enumerate(defects[obligation], 1)
+    })
 
     output.mkdir(parents=True)
     shutil.copyfile(root / ledger, output / "checks.ledger")
