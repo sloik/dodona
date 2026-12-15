@@ -46,10 +46,37 @@ Rank(l) == CASE l = "self" -> 0 [] l = "helper" -> 1 [] l = "apart" -> 2
 Mutants == {"none", "latest_only", "open_ignored", "flag_does_not_cap", "flag_missed",
             "change_hides_history", "cap_raises", "cap_on_shopping_only", "close_latest_open",
             "filed_at_close", "retried_only_on_same_target", "retried_hidden", "cap_line_wide",
-            "limit_off_by_one"}
+            "limit_off_by_one",
+            "no_clean_agreement", "no_shopping", "no_agreement_after_old_failure", "no_cap_by_limit"}
 ASSUME Mutant \in Mutants /\ MaxAttempts \in Nat /\ Claimed \in Levels /\ Limit \in 1..MaxAttempts
 
 Init == target = 0 /\ attempts = {} /\ taken = 0 /\ log = <<>>
+
+\* Planted defects of the reachability cases. Each takes one behaviour out of the world, not out
+\* of the kernel's rule, and leaves every other step as it is. Three hold back closing an attempt
+\* on the current target as agreed: when every other attempt there has agreed; when an earlier
+\* attempt there did not agree; when every other attempt there has agreed and an attempt on an
+\* earlier target did not. The guards read the records, which in these variants match the
+\* history, since none of them files a record wrongly.
+AgreeAllowed(t) ==
+    LET me              == CHOOSE a \in attempts : a.n = t
+        onCurrent       == me.target = target
+        othersAgreed    == \A a \in attempts : (a.target = target /\ a.n # t) => a.outcome = "agreed"
+        earlierFailed   == \E a \in attempts : a.target = target /\ a.n < t /\ a.outcome # "agreed"
+        elsewhereFailed == \E a \in attempts : a.target # target /\ a.outcome # "agreed"
+    IN CASE Mutant = "no_clean_agreement" -> ~(onCurrent /\ othersAgreed)
+         [] Mutant = "no_shopping" -> ~(onCurrent /\ earlierFailed)
+         [] Mutant = "no_agreement_after_old_failure" -> ~(onCurrent /\ othersAgreed /\ elsewhereFailed)
+         [] OTHER -> TRUE
+
+\* The fourth: the records are retried, not shopped on the current target, and as many attempts
+\* did not agree as the limit allows. Taking a ticket, closing one and changing the target can
+\* each lead there, so that planted defect holds back any step that would.
+CappedByLimit(recs, tgt) ==
+    /\ \E a, b \in recs : a.n < b.n /\ a.outcome # "agreed" /\ b.outcome = "agreed"
+    /\ ~\E a, b \in recs : /\ a.target = tgt /\ b.target = tgt /\ a.n < b.n
+                           /\ a.outcome # "agreed" /\ b.outcome = "agreed"
+    /\ Cardinality({a \in recs : a.outcome # "agreed"}) >= Limit
 
 Take ==
     /\ taken < MaxAttempts
@@ -62,6 +89,7 @@ Take ==
 \* whatever ticket was named; another files the attempt under the target as it is when it closes.
 Close(t, o) ==
     /\ \E a \in attempts : a.n = t /\ a.outcome = "open"
+    /\ o = "agreed" => AgreeAllowed(t)
     /\ LET named  == CHOOSE a \in attempts : a.n = t
            open   == {a \in attempts : a.outcome = "open"}
            latest == CHOOSE a \in open : \A b \in open : b.n <= a.n
@@ -81,10 +109,12 @@ ChangeTarget ==
     /\ log' = Append(log, [ev |-> "change", n |-> 0, target |-> target + 1, outcome |-> "open"])
     /\ UNCHANGED taken
 
-Next ==
+Steps ==
     \/ Take
     \/ \E t \in 1..MaxAttempts, o \in {"agreed", "refused"} : Close(t, o)
     \/ ChangeTarget
+
+Next == Steps /\ (Mutant = "no_cap_by_limit" => ~CappedByLimit(attempts', target'))
 
 Spec == Init /\ [][Next]_vars
 ----------------------------------------------------------------------------
