@@ -7812,7 +7812,7 @@
   {
    "id": "run-146-kernel-on-every-state",
    "kind": "dump",
-   "date": "2026-12-14",
+   "date": "2026-12-15",
    "model": "kernel",
    "outputs": "run-146/every-state",
    "files": {
@@ -7916,7 +7916,7 @@
     "planted-intent-second-kernel-deferred-gate-ignored.txt": "f7a22f0c8edd523656a3e7439644f31d01fda8d4ce0611b025cee1535619597a",
     "planted-intent-second-kernel-draft-is-delivered.txt": "3092c760c39495a851e4112831c4d32f9d092cab33cd7584e1d69e9fa76bd8d3",
     "planted-intent-second-kernel-floor-ignored.txt": "84667d1145d8593854dbe84d460c00c294a782df0f473f216378037d00e76da8",
-    "provenance.json.txt": "9105357edd872f569d438eb885199a53bba45355bca5a1a7354c457188c6cd9a",
+    "provenance.json.txt": "56c861bcde4c53ab666390b3cfd041d60b223ede0eabf37363e299e36a3964f4",
     "tool-versions.txt": "36194d943c2c8415e938de5e3e15a28eadfa0e58fba3628b3cbea363bb9b514e"
    },
    "note": "After decision 0055 rule 3 capped a criterion at asserted while any pairing is below the match-check floor, both kernels agreed on all retained states, and each of the ten defects listed in spec/kernel/dump-defects.json and spec/intent/dump-defects.json, planted alone in a fresh kernel copy, made at least one state disagree (tools/check_states.py --planted), with the same counts as runs 142 and 143. The dumps are the model checker's from Model checks run 49077509117. No new model search. Run by Muse (self) with the CI-pinned Rust 1.100.0."

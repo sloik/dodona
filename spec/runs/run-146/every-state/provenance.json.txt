@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-14",
+  "date": "2026-12-15",
   "source": {
     "repository": "sloik/dodona",
     "run": "49077509117",
@@ -14,7 +14,7 @@
     "archive_digest": "sha256:284548bff5141cac5d015bf0359b9ca6985bba084734220cff8bbd77e7ae5d56"
   },
   "staging": {
-    "candidate_source": "f47e31b59e3edf47e921cf0c43ff44512d47e151",
+    "candidate_source": "43f62545bb3cc60e2963f2e33c9d40b4bcbafff5",
     "kernel_source_hashes": "input-files.sha256.txt",
     "settings": {
       "kernel": "spec/kernel/dump-settings.json",
