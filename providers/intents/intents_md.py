@@ -271,7 +271,7 @@ def main(rewrite: bool = False) -> int:
     problems = check_all(paths, rewrite) if paths else ["no intent file was found, so none was read"]
     for problem in problems:
         print(problem)
-    print(json.dumps({"intents": len(paths), "readable": len(paths) - len(problems)}))
+    print(json.dumps({"intents": len(paths), "readable": max(0, len(paths) - len(problems))}))
     return 1 if problems else 0
 
 

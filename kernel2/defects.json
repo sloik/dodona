@@ -3541,7 +3541,7 @@
       "replace": ");"
     },
     {
-      "name": "ledger-append counts depth only in the entry, not the whole request",
+      "name": "ledger-append does not check the request depth at all",
       "witness": "run_ledger_cases: an append request nested 65 levels deep outside its body is a bad request",
       "model_case": "(issue 210 kit, case added after merge)",
       "file": "ledger-file.js",

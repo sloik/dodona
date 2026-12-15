@@ -4088,6 +4088,104 @@ def gap_reconciler_downloads_name_the_repository_run() -> None:
                                 f"without {key}")
 
 
+def self_hosted_check_jobs_without_node(workflows: dict[str, dict]) -> list[str]:
+    """Jobs on a self-hosted runner that run the repository checks before setting up Node.
+    Some checks run the second kernel, and a project runner has no Node of its own."""
+    missing = []
+    for name, workflow in sorted(workflows.items()):
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            runs_on = job.get("runs-on")
+            if not (isinstance(runs_on, list) and "self-hosted" in runs_on):
+                continue
+            node = False
+            for step in job.get("steps") or []:
+                if str(step.get("uses", "")).startswith("actions/setup-node@"):
+                    node = True
+                if "tools/check_repo.py" in str(step.get("run", "")) and not node:
+                    missing.append(f"{name}: {job_name}")
+                    break
+    return missing
+
+
+def gap_repository_checks_have_node_on_the_project_runner() -> None:
+    """A test that runs the second kernel reached main through hosted CI, then failed on the
+    project runner, which has no Node (#258, main 5192239e)."""
+    reader = pinned_workflow_reader()()
+    workflows = {path.name: reader.load(path.read_text(encoding="utf-8"))
+                 for path in sorted((ROOT / ".github/workflows").glob("*.yml"))}
+    for job in self_hosted_check_jobs_without_node(workflows):
+        problems.append(f"{job}: runs tools/check_repo.py on a self-hosted runner without setting up Node first")
+    for name, workflow in workflows.items():
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            steps = job.get("steps") or []
+            if not (isinstance(job.get("runs-on"), list) and "self-hosted" in job["runs-on"]):
+                continue
+            if not any("tools/check_repo.py" in str(s.get("run", "")) for s in steps):
+                continue
+            planted = {name: {"jobs": {job_name: job | {"steps": [s for s in steps
+                       if not str(s.get("uses", "")).startswith("actions/setup-node@")]}}}}
+            if not self_hosted_check_jobs_without_node(planted):
+                problems.append(f"{name}: {job_name}: the Node guard did not refuse the job without its setup step")
+
+
+NODE_VERSION_SETTING = "DODONA_NODE_FIXTURE_VERSION"
+
+
+def node_version_problems(workflows: dict) -> list[str]:
+    """Where the workflows' Node versions can drift apart: a setup-node step that does not read the one
+    setting, a workflow whose steps read it without setting it, or two workflows that set it differently."""
+    found, values = [], {}
+    expression = "${{ env." + NODE_VERSION_SETTING + " }}"
+    for name, workflow in sorted(workflows.items()):
+        value = (workflow.get("env") or {}).get(NODE_VERSION_SETTING)
+        uses_node = False
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            for step in job.get("steps") or []:
+                if not str(step.get("uses", "")).startswith("actions/setup-node@"):
+                    continue
+                uses_node = True
+                given = (step.get("with") or {}).get("node-version")
+                if given != expression:
+                    found.append(f"{name}: {job_name}: setup-node is given {given!r}, not {expression}")
+        if uses_node and value is None:
+            found.append(f"{name}: sets up Node but does not set {NODE_VERSION_SETTING}")
+        if value is not None:
+            values[name] = str(value)
+    if len(set(values.values())) > 1:
+        found.append(f"{NODE_VERSION_SETTING} differs between workflows: "
+                     + ", ".join(f"{name} {value}" for name, value in sorted(values.items())))
+    return found
+
+
+def gap_one_node_version_in_every_workflow() -> None:
+    """Renovate's #283 moved the two literal Node pins #280 added to 24.24.0 and left every other job on
+    24.23.0, which it reads from a setting Renovate does not track. Every setup-node step must read the one
+    setting, and every workflow that sets it must give it the same value."""
+    reader = pinned_workflow_reader()()
+    workflows = {path.name: reader.load(path.read_text(encoding="utf-8"))
+                 for path in sorted((ROOT / ".github/workflows").glob("*.yml"))}
+    problems.extend(node_version_problems(workflows))
+    # The check must be able to refuse: a literal pin, and a setting moved in one workflow only.
+    setters = [name for name, w in workflows.items() if (w.get("env") or {}).get(NODE_VERSION_SETTING) is not None]
+    with_node = [(name, job_name, place) for name, w in workflows.items()
+                 for job_name, job in (w.get("jobs") or {}).items()
+                 for place, step in enumerate(job.get("steps") or [])
+                 if str(step.get("uses", "")).startswith("actions/setup-node@")]
+    if not setters or not with_node:
+        problems.append("node version check: no workflow sets up Node from the setting, so the check proves nothing")
+        return
+    name, job_name, place = with_node[0]
+    literal = copy.deepcopy(workflows)
+    literal[name]["jobs"][job_name]["steps"][place]["with"]["node-version"] = "1.2.3"
+    if not node_version_problems(literal):
+        problems.append("node version check: a literal node-version pin was not refused")
+    if len(setters) > 1:
+        moved = copy.deepcopy(workflows)
+        moved[setters[0]]["env"][NODE_VERSION_SETTING] = "1.2.3"
+        if not node_version_problems(moved):
+            problems.append("node version check: the setting moved in one workflow only was not refused")
+
+
 def reconcile_trace_tests(name: str) -> set[str]:
     path = ROOT / ".github/site/test_reconcile_trace.py"
     if not path.is_file():
@@ -5819,8 +5917,10 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
         (tree / "b.md").write_text("b\n", encoding="utf-8")
         try:
             intents_md.ROOT = tree
-            with contextlib.redirect_stdout(io.StringIO()):
+            shown = io.StringIO()
+            with contextlib.redirect_stdout(shown):
                 empty = intents_md.main(False)
+            empty_shown = shown.getvalue()
             ROOT = tree
             problems.clear()
             gap_every_property_has_a_defect()
@@ -5831,6 +5931,8 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
             problems[:] = saved_problems
     if empty == 0:
         problems.append("tools/intents.py: an intents folder holding no intent was read as every intent readable")
+    if '"readable": 0' not in empty_shown:
+        problems.append(f"providers/intents/intents_md.py: no intents printed {empty_shown.strip()!r}, not a readable count of 0")
     for prop in ("OnTheNextLine", "Indented"):
         if not any(f"{prop} is checked in design.cfg" in line for line in seen):
             problems.append(f"gap_every_property_has_a_defect: {prop} in a .cfg needed no planted defect")
@@ -6269,7 +6371,9 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_site_reference_policy_is_read_from_the_reference_line,
               gap_trusted_base_names_processes_beyond_the_host,
               gap_project_doubts_agree_everywhere,
-              gap_judges_wait_out_the_confirm_bound]
+              gap_judges_wait_out_the_confirm_bound,
+              gap_repository_checks_have_node_on_the_project_runner,
+              gap_one_node_version_in_every_workflow]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
