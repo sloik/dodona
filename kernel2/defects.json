@@ -714,8 +714,8 @@
       "name": "status: missing acts are left out of the separation count",
       "model_case": "(round 2 kit)",
       "file": "status.js",
-      "find": "matchLevels.push(highest(levels));",
-      "replace": "if (levels.length > 0) matchLevels.push(highest(levels));"
+      "find": "const matchLevels = [...matchByCriterion.values()].flat();",
+      "replace": "const matchLevels = [...matchByCriterion.values()].flat().filter((level) => level !== 'self');"
     },
     {
       "name": "status: a project that requires nothing is reported passed",
@@ -3557,7 +3557,7 @@
       "replace": ");"
     },
     {
-      "name": "ledger-append counts depth only in the entry, not the whole request",
+      "name": "ledger-append does not check the request depth at all",
       "witness": "run_ledger_cases: an append request nested 65 levels deep outside its body is a bad request",
       "model_case": "(issue 210 kit, case added after merge)",
       "file": "ledger-file.js",
@@ -3579,6 +3579,14 @@
       "find": "body: { binding: 'decisions', files: [] }",
       "replace": "body: { files: [] }",
       "witness": "run_provider_cases: well-behaved"
+    },
+    {
+      "name": "status: a pairing below the match-check floor keeps its assurance",
+      "witness": "run_kit: status/a_pairing_below_the_match_check_floor_caps_its_criterion",
+      "model_case": null,
+      "file": "status.js",
+      "find": "belowFloor ? weakestOf([capped, 'asserted']) : capped",
+      "replace": "capped"
     }
   ]
 }

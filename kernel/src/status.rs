@@ -751,6 +751,7 @@ pub fn run(v: &Value) -> Vec<Value> {
     let policy = v.get("policy");
     let own = v.get("self");
     let as_of = v.opt("as_of").and_then(whole_second);
+    let match_floor = floor(policy, "match-check");
     let floor = floor(policy, "confirm-baseline");
     let maximum = policy.opt("max_deferred_days").and_then(whole_second).filter(|days| *days > 0);
     let sampling_floor = policy.opt("varying").map_or(Some((1, 0)), varying::policy);
@@ -887,8 +888,11 @@ pub fn run(v: &Value) -> Vec<Value> {
                 }
                 deferred_unresolved |= live_schedule && !observed;
                 let checked_by = c.get("checked_by").array();
+                // Decision 0055 rule 3: any pairing below the match-check floor caps the criterion.
+                let mut match_below = false;
                 for o in checked_by {
                     let best = match_check(&ledger, name, cn, o, i, policy);
+                    match_below |= best < match_floor;
                     levels.push(("match-check", best));
                 }
                 let mut samples = BTreeMap::new();
@@ -957,7 +961,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                 shown.push((cn.as_str(), {
                     let shown = if observed { assurance::rank("asserted").unwrap_or(0) }
                         else { criterion_level(checked_by.iter().map(|o| of(o).1)) };
-                    if changed.is_some() {
+                    if changed.is_some() || match_below {
                         shown.min(1)
                     } else {
                         shown

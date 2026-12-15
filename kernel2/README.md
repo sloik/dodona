@@ -136,7 +136,7 @@ The varying-criterion mutation names the direct kernel scenario that rejects reu
 
 The direct amendment scenario rejects a move to a deferred gate when the grant supplies no schedule.
 
-Project status emits the current assurance level for every effective criterion in `criterion_levels`. A criterion's `not_applicable` must be a list (`bad-answer` otherwise). Each distinct member is carried once into the judged criterion, sorted by its canonical text. The scenario's baseline carries it as given, so a confirmation covers it. No status rule honours it yet, and its project doubt stays (issue 249). A declared observation reports `asserted` assurance.
+Project status emits the current assurance level for every effective criterion in `criterion_levels`. A criterion's `not_applicable` must be a list (`bad-answer` otherwise). Each distinct member is carried once into the judged criterion, sorted by its canonical text. The scenario's baseline carries it as given, so a confirmation covers it. No status rule honours it yet, and its project doubt stays (issue 249). A declared observation reports `asserted` assurance. A criterion with any pairing below the policy's `match-check` floor shows at most `asserted` (decision 0055 rule 3); a pairing with no agreed match-check act is at `self`.
 
 The self-status parity test reads both native reports and their exact policy and ledger bytes. It rejects matching reports that omit an intent and checks both the model inventory and the protected policy identity.
 

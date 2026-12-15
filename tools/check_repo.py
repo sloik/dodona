@@ -4128,6 +4128,79 @@ def gap_repository_checks_have_node_on_the_project_runner() -> None:
                 problems.append(f"{name}: {job_name}: the Node guard did not refuse the job without its setup step")
 
 
+NODE_VERSION_SETTING = "DODONA_NODE_FIXTURE_VERSION"
+
+
+def node_version_problems(workflows: dict) -> list[str]:
+    """Where the workflows' Node versions can drift apart: a setup-node step that does not read the one
+    setting, a workflow whose steps read it without setting it, or two workflows that set it differently."""
+    found, values = [], {}
+    expression = "${{ env." + NODE_VERSION_SETTING + " }}"
+    for name, workflow in sorted(workflows.items()):
+        value = (workflow.get("env") or {}).get(NODE_VERSION_SETTING)
+        uses_node = False
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            # A job- or step-level setting changes what the expression resolves to in that place only.
+            if NODE_VERSION_SETTING in (job.get("env") or {}):
+                found.append(f"{name}: {job_name}: sets {NODE_VERSION_SETTING} at job level; set it only for the whole workflow")
+            for step in job.get("steps") or []:
+                if NODE_VERSION_SETTING in (step.get("env") or {}):
+                    found.append(f"{name}: {job_name}: a step sets {NODE_VERSION_SETTING}; set it only for the whole workflow")
+                if not str(step.get("uses", "")).startswith("actions/setup-node@"):
+                    continue
+                uses_node = True
+                given = (step.get("with") or {}).get("node-version")
+                if given != expression:
+                    found.append(f"{name}: {job_name}: setup-node is given {given!r}, not {expression}")
+        if uses_node and value is None:
+            found.append(f"{name}: sets up Node but does not set {NODE_VERSION_SETTING}")
+        if value is not None:
+            values[name] = str(value)
+    if len(set(values.values())) > 1:
+        found.append(f"{NODE_VERSION_SETTING} differs between workflows: "
+                     + ", ".join(f"{name} {value}" for name, value in sorted(values.items())))
+    return found
+
+
+def gap_one_node_version_in_every_workflow() -> None:
+    """Renovate's #283 moved the two literal Node pins #280 added to 24.24.0 and left every other job on
+    24.23.0, which it reads from a setting Renovate does not track. Every setup-node step must read the one
+    setting, set only at workflow level (#285's review found a job-level setting went unrefused), and every
+    workflow that sets it must give it the same value. Both .yml and .yaml workflows are read."""
+    reader = pinned_workflow_reader()()
+    folder = ROOT / ".github/workflows"
+    workflows = {path.name: reader.load(path.read_text(encoding="utf-8"))
+                 for path in sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])}
+    problems.extend(node_version_problems(workflows))
+    # The check must be able to refuse: a literal pin, and a setting moved in one workflow only.
+    setters = [name for name, w in workflows.items() if (w.get("env") or {}).get(NODE_VERSION_SETTING) is not None]
+    with_node = [(name, job_name, place) for name, w in workflows.items()
+                 for job_name, job in (w.get("jobs") or {}).items()
+                 for place, step in enumerate(job.get("steps") or [])
+                 if str(step.get("uses", "")).startswith("actions/setup-node@")]
+    if not setters or not with_node:
+        problems.append("node version check: no workflow sets up Node from the setting, so the check proves nothing")
+        return
+    name, job_name, place = with_node[0]
+    literal = copy.deepcopy(workflows)
+    literal[name]["jobs"][job_name]["steps"][place]["with"]["node-version"] = "1.2.3"
+    if not node_version_problems(literal):
+        problems.append("node version check: a literal node-version pin was not refused")
+    lower = copy.deepcopy(workflows)
+    lower[name]["jobs"][job_name].setdefault("env", {})[NODE_VERSION_SETTING] = "1.2.3"
+    if not node_version_problems(lower):
+        problems.append("node version check: a job-level setting of the version was not refused")
+    in_step = copy.deepcopy(workflows)
+    in_step[name]["jobs"][job_name]["steps"][place].setdefault("env", {})[NODE_VERSION_SETTING] = "1.2.3"
+    if not node_version_problems(in_step):
+        problems.append("node version check: a step-level setting of the version was not refused")
+    if len(setters) > 1:
+        moved = copy.deepcopy(workflows)
+        moved[setters[0]]["env"][NODE_VERSION_SETTING] = "1.2.3"
+        if not node_version_problems(moved):
+            problems.append("node version check: the setting moved in one workflow only was not refused")
+
+
 def reconcile_trace_tests(name: str) -> set[str]:
     path = ROOT / ".github/site/test_reconcile_trace.py"
     if not path.is_file():
@@ -6354,7 +6427,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_project_doubts_agree_everywhere,
               gap_deferred_clock_doubt_follows_the_schedule_state,
               gap_judges_wait_out_the_confirm_bound,
-              gap_repository_checks_have_node_on_the_project_runner]
+              gap_repository_checks_have_node_on_the_project_runner,
+              gap_one_node_version_in_every_workflow]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):

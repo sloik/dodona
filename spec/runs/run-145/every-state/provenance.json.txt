@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-14",
+  "date": "2026-12-15",
   "source": {
     "repository": "sloik/dodona",
     "run": "49077509117",
@@ -14,7 +14,7 @@
     "archive_digest": "sha256:284548bff5141cac5d015bf0359b9ca6985bba084734220cff8bbd77e7ae5d56"
   },
   "staging": {
-    "candidate_source": "76653e07cd6628ea4ec4364875f816d6774d6fcd",
+    "candidate_source": "branch muse/0055-slice3 (decision 0055 rule 3, the match-check floor cap)",
     "kernel_source_hashes": "input-files.sha256.txt",
     "settings": {
       "kernel": "spec/kernel/dump-settings.json",
@@ -33,8 +33,7 @@
     "spec/intent/dump-settings.json"
   ],
   "changed_since_source": {
-    "tools/check_states.py": "#259 added --planted; the plain comparison is the same code moved into compare()",
-    "kernels": "#232, #262, #275 and this change (decision 0055 slice 1, the three doubts that replace the criteria doubt) changed both kernels; input-files.sha256.txt records them at the candidate source"
+    "kernels": "kernel/src/status.rs and kernel2/status.js gained the match-check floor cap (decision 0055 rule 3), and each kernel's defects.json gained one planted defect that ignores it. input-files.sha256.txt records the candidate sources"
   },
   "separation": "self"
 }

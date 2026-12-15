@@ -3258,6 +3258,14 @@
       "file": "src/session.rs",
       "find": "                    (\"binding\", json::string(\"decisions\")),\n",
       "replace": ""
+    },
+    {
+      "name": "status: a pairing below the match-check floor keeps its assurance",
+      "witness": "status/a_pairing_below_the_match_check_floor_caps_its_criterion",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "if changed.is_some() || match_below {",
+      "replace": "if changed.is_some() || { let _ = match_below; false } {"
     }
   ]
 }
