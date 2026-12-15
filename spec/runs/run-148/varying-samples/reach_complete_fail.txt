@@ -1,0 +1,62 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 106 and seed 4942911858463085808 with 1 worker on 1 cores with 494MB heap and 64MB offheap memory [pid: 3006957] (Linux 7.0.0-1013-oracle aarch64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /work/varying-samples/VaryingSamples.tla
+Parsing file /tmp/Integers.tla
+Parsing file /tmp/Sequences.tla
+Parsing file /tmp/FiniteSets.tla
+Parsing file /tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module VaryingSamples
+Starting... (2026-12-15 16:13:42)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-15 16:13:42.
+Error: Invariant NeverCompleteFail is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ booked = {}
+/\ agreementCount = 0
+/\ sampleCount = 0
+/\ journal = <<>>
+/\ report = [runs |-> 0, agree |-> 0, verdict |-> "pending"]
+
+State 2: <Next line 59, col 5 to line 60, col 85 of module VaryingSamples>
+/\ booked = {1}
+/\ agreementCount = 1
+/\ sampleCount = 1
+/\ journal = <<[slot |-> 1, outcome |-> "pass"]>>
+/\ report = [runs |-> 0, agree |-> 0, verdict |-> "pending"]
+
+State 3: <Next line 59, col 5 to line 60, col 85 of module VaryingSamples>
+/\ booked = {1, 2}
+/\ agreementCount = 1
+/\ sampleCount = 2
+/\ journal = <<[slot |-> 1, outcome |-> "pass"], [slot |-> 2, outcome |-> "fail"]>>
+/\ report = [runs |-> 0, agree |-> 0, verdict |-> "pending"]
+
+State 4: <Next line 59, col 5 to line 60, col 85 of module VaryingSamples>
+/\ booked = {1, 2, 3}
+/\ agreementCount = 1
+/\ sampleCount = 3
+/\ journal = << [slot |-> 1, outcome |-> "pass"],
+   [slot |-> 2, outcome |-> "fail"],
+   [slot |-> 3, outcome |-> "fail"] >>
+/\ report = [runs |-> 0, agree |-> 0, verdict |-> "pending"]
+
+State 5: <Next line 59, col 5 to line 60, col 85 of module VaryingSamples>
+/\ booked = {1, 2, 3}
+/\ agreementCount = 1
+/\ sampleCount = 3
+/\ journal = << [slot |-> 1, outcome |-> "pass"],
+   [slot |-> 2, outcome |-> "fail"],
+   [slot |-> 3, outcome |-> "fail"] >>
+/\ report = [runs |-> 3, agree |-> 1, verdict |-> "failed"]
+
+1033 states generated, 850 distinct states found, 738 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 8 (minimum is 7, the maximum 9 and the 95th percentile is 9).
+Finished in 01s at (2026-12-15 16:13:43)

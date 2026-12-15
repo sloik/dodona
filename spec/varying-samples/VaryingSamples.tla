@@ -11,7 +11,8 @@ Slots == 1..DeclaredRuns
 Outcomes == {"pass", "fail"}
 Replies == Outcomes \cup {"unavailable"}
 Pending == [runs |-> 0, agree |-> 0, verdict |-> "pending"]
-Switches == {"none", "first_agreement", "count_replay", "count_unavailable", "ignore_threshold"}
+Switches == {"none", "first_agreement", "count_replay", "count_unavailable", "ignore_threshold",
+             "pass_never_summarized", "fail_never_summarized"}
 ASSUME DeclaredRuns \in 2..4 /\ RequiredAgreement \in Slots
        /\ MaxEvents \in DeclaredRuns..(DeclaredRuns + 2) /\ Mutant \in Switches
 
@@ -42,8 +43,13 @@ Observe(slot, outcome) ==
           /\ agreementCount' = agreementCount + (IF Counts /\ outcome = "pass" THEN 1 ELSE 0)
     /\ UNCHANGED report
 
+(* Planted defects of the reachability cases: "pass_never_summarized" disables the
+   summary only when it would report a pass, "fail_never_summarized" only when it
+   would report a failure. Observation is unchanged. *)
 Summarize ==
     /\ (sampleCount >= DeclaredRuns \/ (Mutant = "first_agreement" /\ agreementCount > 0))
+    /\ ~(Mutant = "pass_never_summarized" /\ agreementCount >= RequiredAgreement)
+    /\ ~(Mutant = "fail_never_summarized" /\ agreementCount < RequiredAgreement)
     /\ report' = [runs |-> sampleCount, agree |-> agreementCount,
                   verdict |-> IF agreementCount >= RequiredAgreement \/ Mutant = "ignore_threshold"
                               THEN "passed" ELSE "failed"]

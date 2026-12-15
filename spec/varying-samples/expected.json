@@ -64,10 +64,24 @@
       "of": "NeverCompletePass"
     },
     {
+      "config": "unreach_complete_pass_never_summarized.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C26: the summary is never made when it would report a pass, so reach_complete_pass can find no complete passing report and its check fails.",
+      "of": "NeverCompletePass"
+    },
+    {
       "config": "reach_complete_fail.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "A complete sample with fewer than two agreements can fail.",
+      "of": "NeverCompleteFail"
+    },
+    {
+      "config": "unreach_complete_fail_never_summarized.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C26: the summary is never made when it would report a failure, so reach_complete_fail can find no complete failing report and its check fails.",
       "of": "NeverCompleteFail"
     }
   ]

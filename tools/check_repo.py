@@ -3126,7 +3126,8 @@ def gap_planner_keeps_artifact_and_depth_cases() -> None:
             problems.append(f"planner: {config} must show a violation of {property_name}")
     partitions = []
     for case in model["cases"]:
-        if case["expect"] == "no-violation":
+        # An unreach_ case is a planted defect of a reachability case, not a design partition.
+        if case["expect"] == "no-violation" and not case["config"].startswith("unreach_"):
             config = folder / case["config"]
             if not config.is_file():
                 continue

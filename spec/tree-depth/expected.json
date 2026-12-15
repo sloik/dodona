@@ -48,6 +48,13 @@
       "expect_exit": 12,
       "purpose": "A hard root and grandchild with a soft middle intent can reach delivery.",
       "of": "NeverDeliveredSoftMiddle"
+    },
+    {
+      "config": "unreach_delivered_soft_middle_never_confirmed.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C34: the tree is never confirmed while the middle intent's gate is soft, so reach_delivered_soft_middle can find no delivery with a soft middle intent and its check fails.",
+      "of": "NeverDeliveredSoftMiddle"
     }
   ]
 }
