@@ -441,7 +441,20 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   });
   const uncovered = all.some((criterion) => criterion.states.length === 0);
 
-  // The level shown: the weakest criterion, each the weakest of its obligations.
+  // Separation pairings: the best agreed match-check level for each criterion and obligation
+  // that checks it; a pairing with no such act is at `self`.
+  const matchFloor = (policy.floors || {})[MATCH] || 'self';
+  const matchByCriterion = new Map();
+  for (const [name, criterion] of Object.entries(intent.criteria)) {
+    matchByCriterion.set(name, criterion.checked_by.map((obligation) => {
+      const target = pairingTarget(id, name, obligation);
+      const levels = agreed.filter((act) => act.kind === MATCH && act.target === target).map((act) => levelFor(act, intent, policy));
+      return highest(levels);
+    }));
+  }
+
+  // The level shown: the weakest criterion, each the weakest of its obligations. A criterion
+  // with any pairing below the match-check floor shows at most `asserted` (decision 0055 rule 3).
   const criterionLevels = Object.keys(intent.criteria).sort().map((name) => {
     const criterion = effects.criteria.get(name) ?? intent.criteria[name];
     const own = criterion.checked_by.map((obligation) => {
@@ -451,7 +464,9 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     });
     const level = Object.hasOwn(scheduledReports, name) && scheduledReports[name].state === 'observed' ? 'asserted'
       : (own.length === 0 ? 'none' : weakestOf(own));
-    return { name, level: effects.criteria.has(name) ? weakestOf([level, 'asserted']) : level };
+    const capped = effects.criteria.has(name) ? weakestOf([level, 'asserted']) : level;
+    const belowFloor = (matchByCriterion.get(name) ?? []).some((pairing) => rank(pairing) < rank(matchFloor));
+    return { name, level: belowFloor ? weakestOf([capped, 'asserted']) : capped };
   });
   const shownLevel = criterionLevels.length === 0 ? 'none' : weakestOf(criterionLevels.map((item) => item.level));
   const shown = {
@@ -484,14 +499,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const score = { met: all.filter((c) => c.met).length, of: all.length };
 
   // Separation: one confirmation, and one match for each criterion and obligation that checks it.
-  const matchLevels = [];
-  for (const [name, criterion] of Object.entries(intent.criteria)) {
-    for (const obligation of criterion.checked_by) {
-      const target = pairingTarget(id, name, obligation);
-      const levels = agreed.filter((act) => act.kind === MATCH && act.target === target).map((act) => levelFor(act, intent, policy));
-      matchLevels.push(highest(levels));
-    }
-  }
+  const matchLevels = [...matchByCriterion.values()].flat();
   const confirmLevel = highest(confirmLevels);
   const grantsAndObservations = [
     ...Array.from(effects.applied.values(), (level) => ({ kind: 'grant-amendment', level })),

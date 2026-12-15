@@ -891,10 +891,16 @@ def status() -> None:
               ({"change": {"obligation": "ob-z", "preimage": B}}, still),
               ({"set_gate": {"intent": "i9", "criterion": "c1", "to": "soft"}}, still),
               ({"set_gate": {"intent": "i1", "criterion": "c9", "to": "hard"}}, still)])
-    scenario("the_match_check_floor_withholds_nothing", "C36", "The floor for match-check is read by no rule: a pairing below it is still reported at its level.",
+    scenario("a_pairing_below_the_match_check_floor_caps_its_criterion", "C36", "Decision 0055 rule 3: a criterion with any pairing whose best agreed match-check act is below the policy floor shows at most asserted; a pairing with no act is at self. Declared match-checks at helper do not lift the cap under a floor of apart; a vouched one does, criterion by criterion.",
              [(act_c, i1(separation=sep("self", "match-check", 0))),
-              (mcheck("c1", signed=False), i1(separation=sep("self", "match-check", 0))),
-              (mcheck("c2", signed=False), i1(separation=sep("helper", "confirm-baseline", 0)))],
+              (evidence("ob-a", A, level="bounded"), shown("none", "c2", "asserted", "none")),
+              (evidence("ob-b", B, level="bounded"), shown("asserted", "c1", "asserted", "asserted")),
+              (mcheck("c1", signed=False), shown("asserted", "c1", "asserted", "asserted")),
+              (mcheck("c2", signed=False), {"intents": {"i1": {"shown": {"level": "asserted", "criterion": "c1"},
+                                                                "criterion_levels": {"c1": "asserted", "c2": "asserted"},
+                                                                "separation": sep("helper", "confirm-baseline", 0)}}}),
+              (mcheck("c1"), shown("asserted", "c2", "bounded", "asserted")),
+              (mcheck("c2"), shown("bounded", "c1", "bounded", "bounded"))],
              pol=dict(policy, floors={"confirm-baseline": "helper", "match-check": "apart"}))
 
     def nothing(status="draft"):

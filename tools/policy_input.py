@@ -25,7 +25,8 @@ FLOOR_DEFAULTS = {"grant-amendment": "apart", "change-policy": "apart", "close-d
 # `reference` (the line whose policy is the reference) is not compared with anything yet, so it is named too.
 APPLIED = {("policy",), ("required", "intents"), ("gates", "min_hard"), ("gates", "max_deferred_days"),
            ("gates", "varying"), ("gates", "varying", "min_runs"), ("gates", "varying", "min_agree_percent"),
-           ("separation", "floor", "confirm-baseline", "level"), ("separation", "floor", "grant-amendment", "level"),
+           ("separation", "floor", "confirm-baseline", "level"), ("separation", "floor", "match-check", "level"),
+           ("separation", "floor", "grant-amendment", "level"),
            ("separation", "floor", "close-deferred", "level"), ("separation", "floor", "close-deferred", "source")}
 
 
@@ -124,6 +125,16 @@ def self_test() -> list[str]:
     if (projected["floors"]["close-deferred"], projected.get("deferred_observation_source"), projected["not_applied"]) != (
             "apart", "attested", []):
         problems.append("the deferred observation floor is not fully projected")
+    # Decision 0055 rule 3 reads the match-check floor, so its level is applied; its source is not.
+    match = {"policy": "0.2", "separation": {"floor": {"match-check": {"level": "apart"}}}}
+    validate(match)
+    projected = reduce(match)
+    if (projected["floors"]["match-check"], projected["not_applied"]) != ("apart", []):
+        problems.append("the match-check floor level is not applied")
+    sourced = {"policy": "0.2", "separation": {"floor": {"match-check": {"level": "apart", "source": "attested"}}}}
+    validate(sourced)
+    if reduce(sourced)["not_applied"] != ["separation.floor.match-check.source"]:
+        problems.append("the match-check floor source, which no rule reads, is not named as not applied")
     if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "floors": dict(FLOOR_DEFAULTS), "not_applied": []}:
         problems.append("an empty policy does not reduce to its defaults")
     if reduce({"policy": "0.2", "x-note": "hi"})["not_applied"] != ["x-note"]:
