@@ -21911,7 +21911,8 @@
        "o1": {
         "status": "unknown",
         "reason": "unsupported",
-        "unsupported_reason": "no-build-for-platform"
+        "unsupported_reason": "no-build-for-platform",
+        "non_vacuous": "none-planted"
        }
      }
     }
@@ -22107,7 +22108,8 @@
      "obligations": {
        "o1": {
         "status": "unknown",
-        "reason": "never-run"
+        "reason": "never-run",
+        "non_vacuous": "none-planted"
        }
      }
     }

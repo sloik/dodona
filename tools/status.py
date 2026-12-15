@@ -155,7 +155,10 @@ def scenario(ledger_entries: list[dict], writer: str, policy: dict) -> dict:
     session = host.Session([sys.executable, str(ROOT / "providers" / "tlc" / "provider.py")], ROOT, [])
     try:
         found, files = host.list_project(session, ROOT)
-        obligations = {o["name"]: {"preimage": host.preimage(o, host.inputs_of(o, files), tools, session.manifest)} for o in found}
+        # Decision 0055 rule 4: a planted defect names the obligation it guards.
+        obligations = {o["name"]: {"preimage": host.preimage(o, host.inputs_of(o, files), tools, session.manifest),
+                                   **({"defect_of": o["defect_of"]} if isinstance(o.get("defect_of"), str) else {})}
+                       for o in found}
     finally:
         session.close()
     rules = policy.get("separation", {}).get("floor", {})
@@ -168,7 +171,9 @@ def scenario(ledger_entries: list[dict], writer: str, policy: dict) -> dict:
                        "trusted_writers": policy.get("trusted_writers", []), "floors": floors,
                        "attestors": policy.get("attestors", {}), "makes": policy.get("makes", []),
                        **{key: gates[key] for key in ("varying", "max_deferred_days") if key in gates},
-                       **({"deferred_observation_source": close["source"]} if "source" in close else {})},
+                       **({"deferred_observation_source": close["source"]} if "source" in close else {}),
+                       **({"non_vacuity": policy["minimum"]["non_vacuity"]}
+                          if "non_vacuity" in policy.get("minimum", {}) else {})},
             "obligations": obligations, "intents": read_intents({o["name"]: o["binding"] for o in found}),
             "steps": [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in ledger_entries] or
                      [{"do": {"change": {"obligation": next(iter(sorted(obligations))), "preimage": obligations[next(iter(sorted(obligations)))]["preimage"]}}}]}
