@@ -274,7 +274,7 @@ class DefectRuns(unittest.TestCase):
 
     def run_defect(self, **change) -> dict:
         import os
-        entry = dict(ENTRY, file="k/lib/add.js", **change)
+        entry = {**ENTRY, "file": "k/lib/add.js", **change}
         files = {**self.files, "k/tests/add.test.defects.json": sidecar(entry)}
         for path, text in files.items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -285,12 +285,18 @@ class DefectRuns(unittest.TestCase):
             os.chdir(self.root)
             listed = provider.enumerate_obligations({"files": [{"path": p} for p in files]})
             obligation, = [o for o in listed["obligations"] if "defect_of" in o]
-            inputs = [{"path": p, "identity": "sha256:0"} for p in obligation["inputs"]]
-            run = provider.describe_run({"obligation": obligation, "inputs": inputs, "platform": {}, "tools": []})["next"]
+            inputs = [{"path": p, "identity": "sha256:" + "0" * 64} for p in obligation["inputs"]]
+            node = {"name": "node", "digest": "sha256:" + "1" * 64}
+            platform = {"os": "linux", "arch": "x86_64"}
+            run = provider.describe_run({"obligation": obligation, "inputs": inputs, "platform": platform,
+                                         "tools": [node]})["next"]
         finally:
             os.chdir(here)
-        for arg in run["args"]:  # the host refuses any other argument that could name a file
-            self.assertTrue(arg in obligation["inputs"] or not host.PATHLIKE.search(arg), arg)
+        # The host's own rules for a run description: it would refuse, for example, an argument that could name a
+        # file and is not one of the run's inputs.
+        host.check_run_description(run, {"tools": [{"name": "node", "constraint": ">=22"}]},
+                                   {i["path"]: i["identity"] for i in inputs}, {"node": node["digest"]}, platform,
+                                   set(obligation["specified_by"]))
         done = subprocess.run(["node", *run["args"]], cwd=self.root, capture_output=True, timeout=60)
         self.assertEqual({p: (self.root / p).read_bytes() for p in files}, before)  # the sources are never changed
         self.assertEqual(sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file()),

@@ -329,6 +329,30 @@ The kernel sends that report in `run.result`, where `check` names the original s
 {"type":"result","id":"2","capability":"conformance.check","body":{"final":{"verdict":"passed","strength":{"class":"trace-replay","rank":"sampled"},"trusted_base":["the replay adapter reports the implementation's power state after activate"],"attachments":[{"path":"out/replay.txt","identity":"sha256:febb3aa928812dfbcdc1ff16e8c3efb37a0c98371419bda6eac39bdb58d16b26"}]}}}
 ```
 
+## Planted defects for Node tests
+
+A check counts toward a hard criterion only when it has been shown able to fail: it has planted defects, obligations with `expect` set to `violated` and a `defect_of` naming it, and each of them was caught. The reference Node test provider, `dodona.node-test`, reads a test's planted defects from a sidecar file ([decision 0056](../decisions/0056-a-node-test-names-its-planted-defects-in-a-sidecar.md)). A test file `X.test.js` may have a sidecar `X.test.defects.json` beside it; a plain `test.js` has none.
+
+**A sidecar counts only if the binding matches it.** The provider sees only the binding's files, so a sidecar the binding's `match` does not select is never read, and its test stays with no planted defect. A pattern such as `tests/*.test.js` does not select the sidecar `settlement.test.defects.json` beside `examples/checkout-retry/tests/settlement.test.js`; name the sidecars too. For the [checkout example](../examples/checkout-retry/dodona.toml):
+
+```toml
+[[binding]]
+name = "checkout-tests"
+provider = "dodona.node-test"
+capabilities = ["obligation.enumerate", "obligation.check"]
+match = ["checkout.cjs", "tests/*.cjs", "tests/*.test.js", "tests/*.test.defects.json"]
+```
+
+The sidecar is one JSON array. Each entry has exactly five string fields: `name`, unique in the sidecar, non-empty and without `#`, `\` or `:`; `test`, the literal name of the file's top-level test; `file`, a path among the binding's files; `find`, a non-empty text that occurs exactly once in `file`; and `replace`, the text that takes its place.
+
+That sidecar could read:
+
+```text
+[{"name": "paid retry left unsettled", "test": "a paid retry settles and a late reply leaves it settled", "file": "checkout.cjs", "find": "const SETTLE_PAID_RETRY = true;", "replace": "const SETTLE_PAID_RETRY = false;"}]
+```
+
+Each well-formed entry is an obligation `tests/X.test.js::TEST::defect:NAME` beside the test's own, with the whole entry in its `config` and the sidecar among its inputs. A sidecar that is not one JSON array, or repeats a name, is rejected whole (`defects-malformed`); a bad entry is rejected with its reason (`defect-malformed`, `defect-test-unknown`, `defect-file-outside`). The check copies the binding's files into a fresh folder, keeping their relative paths, makes the one replacement in the copy and runs the test there; the source files are never changed. The defect is caught (`passed`) only when the test runner exits 1 and its one top-level result is `not ok` under the test's name, failing in the test's own code rather than in loading a file or module. A defect the test does not notice is `failed`. A `find` that no longer occurs exactly once is `error` (`stale-defect`), as is any other outcome: `not-this-test`, `defect-broke-loading` or `result-and-exit-disagree`.
+
 ## Where to look for the exact shape
 
 | You need | Look at |
