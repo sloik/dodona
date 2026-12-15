@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from mutation_status import (MODEL_TEST, OBLIGATIONS, PROJECT, PROVIDER_TEST, RECEIPT_TEST, extract_report, host,
                              reconcile_shards, stage_provider_logs, stage_receipt, write)
+import mutation_status
 from provider_receipts import ENGINES, PLATFORMS, SUITES, catalogue
 
 COMMIT = "1" * 40
@@ -48,6 +49,7 @@ class StatusEvidenceTests(unittest.TestCase):
         pattern = tomllib.loads(PROJECT)["binding"][0]["match"]
         self.assertIn(f"match = {json.dumps(pattern)}", PROJECT.splitlines())
         files = [RECEIPT_TEST, "evidence/source.json", MODEL_TEST, PROVIDER_TEST,
+                 *(test[:-len(".js")] + ".defects.json" for test in (MODEL_TEST, PROVIDER_TEST, RECEIPT_TEST)),
                  "spec/kernel/expected.json", "conformance/kernel/index.json", "conformance/kernel/evidence/a_case.json",
                  "evidence/providers/catalog.json", "evidence/providers/windows/rust-check.log"]
         for kernel in ("rust", "javascript"):
@@ -123,18 +125,115 @@ class StatusEvidenceTests(unittest.TestCase):
                 self.stage(mode)
 
     def test_report_counts_the_named_criteria(self):
-        result = {"score": {"met": 3, "of": 3}}
-        criteria = {name: {"checked_by": [obligation]} for name, obligation in OBLIGATIONS.items()}
-        obligations = {name: {"status": "passed"} for name in OBLIGATIONS.values()}
-        status = {"report": {"intents": {"0005": result}, "obligations": obligations},
-                  "judged": {"intents": {"0005": {"criteria": criteria}}}}
-        run = dict(status, counts={"passed": 3})
-        self.assertEqual(extract_report(run, status, status), result)
+        status, defects = planted_status()
+        result = status["report"]["intents"]["0005"]
+        run = dict(status, counts={"passed": 6})
+        self.assertEqual(extract_report(run, status, status, defects=defects), result)
         with self.assertRaisesRegex(ValueError, "must agree"):
-            extract_report(run, status, {})
-        criteria["2"]["checked_by"] = [OBLIGATIONS["1"]]
+            extract_report(run, status, {}, defects=defects)
+        status["judged"]["intents"]["0005"]["criteria"]["2"]["checked_by"] = linked(OBLIGATIONS["1"], defects)
         with self.assertRaisesRegex(ValueError, "exact conformance check"):
-            extract_report(run, status, status)
+            extract_report(run, status, status, defects=defects)
+
+
+def linked(check: str, defects: dict) -> list[str]:
+    return sorted([check, *defects[check]])
+
+
+def planted_status() -> tuple[dict, dict]:
+    """A native report in which each check passed and its one planted defect was caught (decision 0056)."""
+    defects = {check: [f"{check}::defect:d{criterion}"] for criterion, check in OBLIGATIONS.items()}
+    names = [*OBLIGATIONS.values(), *(name for planted in defects.values() for name in planted)]
+    judged = {name: {"preimage": {"inputs": {"expect": "violated" if "::defect:" in name else "holds"}}} for name in names}
+    criteria = {criterion: {"checked_by": linked(check, defects)} for criterion, check in OBLIGATIONS.items()}
+    status = {"report": {"intents": {"0005": {"score": {"met": 3, "of": 3}}},
+                         "obligations": {name: {"status": "passed"} for name in names}},
+              "judged": {"obligations": judged, "intents": {"0005": {"criteria": criteria}}}}
+    return status, defects
+
+
+class PlantedDefects(unittest.TestCase):
+    """A required criterion counts only a check whose planted defects were all caught (decisions 0055, 0056)."""
+
+    def refuses(self, change, detail):
+        status, defects = planted_status()
+        change(status, defects)
+        with self.assertRaisesRegex(ValueError, detail):
+            extract_report(dict(status, counts={}), status, status, defects=defects)
+
+    def test_every_planted_defect_caught_counts_each_criterion_once(self):
+        status, defects = planted_status()
+        self.assertEqual(extract_report(dict(status, counts={}), status, status, defects=defects),
+                         {"score": {"met": 3, "of": 3}})
+
+    def test_a_missing_planted_defect_refuses(self):
+        def drop(status, defects):
+            name, = defects[OBLIGATIONS["2"]]
+            del status["report"]["obligations"][name]
+        self.refuses(drop, "did not pass")
+
+    def test_an_extra_planted_defect_refuses(self):
+        def add(status, defects):
+            status["report"]["obligations"][OBLIGATIONS["2"] + "::defect:unlisted"] = {"status": "passed"}
+        self.refuses(add, "did not pass")
+
+    def test_an_uncaught_planted_defect_refuses(self):
+        for verdict in ("failed", "error", "unknown"):
+            with self.subTest(verdict=verdict):
+                def survive(status, defects):
+                    name, = defects[OBLIGATIONS["3"]]
+                    status["report"]["obligations"][name]["status"] = verdict
+                self.refuses(survive, "did not pass")
+
+    def test_a_defect_that_does_not_expect_a_violation_refuses(self):
+        def holds(status, defects):
+            name, = defects[OBLIGATIONS["1"]]
+            status["judged"]["obligations"][name]["preimage"]["inputs"]["expect"] = "holds"
+        self.refuses(holds, "planted defect")
+
+    def test_a_check_with_no_planted_defect_refuses(self):
+        def none(status, defects):
+            name, = defects.pop(OBLIGATIONS["1"])
+            del status["report"]["obligations"][name]
+            status["judged"]["intents"]["0005"]["criteria"]["1"]["checked_by"] = [OBLIGATIONS["1"]]
+        self.refuses(none, "planted defect")
+
+    def test_a_criterion_linked_to_more_or_less_than_its_check_and_defects_refuses(self):
+        for checked_by in ([OBLIGATIONS["1"]], [*linked(OBLIGATIONS["1"], {OBLIGATIONS["1"]: ["x"]})]):
+            with self.subTest(checked_by=checked_by):
+                def relink(status, defects):
+                    status["judged"]["intents"]["0005"]["criteria"]["1"]["checked_by"] = checked_by
+                self.refuses(relink, "exact conformance check")
+
+    def test_defects_are_read_from_the_staged_sidecar(self):
+        check = OBLIGATIONS["1"]
+        path, _, test = check.partition("::")
+        sidecar = path[:-len(".js")] + ".defects.json"
+        entry = {"name": "a", "test": test, "file": "x", "find": "y", "replace": "z"}
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            write(root / sidecar, json.dumps([entry, dict(entry, name="b")]).encode())
+            self.assertEqual(mutation_status.planted_defects(root, {"1": check}),
+                             {check: [f"{check}::defect:a", f"{check}::defect:b"]})
+            for wrong in ([], [dict(entry, test="another test")], [entry, entry], {"name": "a"}):
+                with self.subTest(wrong=wrong):
+                    write(root / sidecar, json.dumps(wrong).encode())
+                    with self.assertRaisesRegex(ValueError, "planted defect"):
+                        mutation_status.planted_defects(root, {"1": check})
+            (root / sidecar).unlink()
+            with self.assertRaises(OSError):
+                mutation_status.planted_defects(root, {"1": check})
+
+    def test_a_prefixed_stage_names_the_prefixed_files(self):
+        check = OBLIGATIONS["1"]
+        sidecar = check.partition("::")[0][:-len(".js")] + ".defects.json"
+        entry = {"name": "a", "test": "t", "file": "spec/kernel/expected.json", "find": "y", "replace": "z"}
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            write(root / "out/x" / sidecar, json.dumps([entry]).encode())
+            mutation_status.prefix_sidecars(root, "out/x", {"1": check})
+            self.assertEqual(json.loads((root / "out/x" / sidecar).read_bytes()),
+                             [dict(entry, file="out/x/spec/kernel/expected.json")])
 
 
 if __name__ == "__main__":
