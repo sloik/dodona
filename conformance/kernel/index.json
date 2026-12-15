@@ -38,7 +38,13 @@
     "varying-samples/design": "The model searches a whole bounded sample history. The native scenarios sample finite traces.",
     "touch-collisions/design": "The model searches all reachable states with two declarations and a complete definition index.",
     "kernel/unreach_reuse_rerun_after_change": "A planted defect of the reachability case reach_reuse: it shows the check of claim C5 can fail. Like the reach case it breaks, it is about what the model can do; a kernel that never reused a record would be slower, not wrong.",
-    "intent/unreach_delivered_by_amendment_never_applies": "A planted defect of the reachability case reach_delivered_by_amendment: it shows the check of claim C28 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it."
+    "intent/unreach_delivered_by_amendment_never_applies": "A planted defect of the reachability case reach_delivered_by_amendment: it shows the check of claim C28 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it.",
+    "tree/unreach_delivered_kid_never_passes": "A planted defect of the reachability cases reach_delivered and reach_delivered_floor_two: it shows the check of claim C34 can fail. Like the reach cases it breaks, it is about what the model can do, and no kernel scenario plants it.",
+    "varying-samples/unreach_complete_pass_never_summarized": "A planted defect of the reachability case reach_complete_pass: it shows the check of claim C26 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it.",
+    "varying-samples/unreach_complete_fail_never_summarized": "A planted defect of the reachability case reach_complete_fail: it shows the check of claim C26 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it.",
+    "touch-collisions/unreach_report_aliases_unreported": "A planted defect of the reachability case reach_report_aliases: it shows the check of claim C27 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it.",
+    "touch-collisions/unreach_start_disjoint_never_starts": "A planted defect of the reachability case reach_start_disjoint: it shows the check of claim C27 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it.",
+    "tree-depth/unreach_delivered_soft_middle_never_confirmed": "A planted defect of the reachability case reach_delivered_soft_middle: it shows the check of claim C34 can fail. Like the reach case it breaks, it is about what the model can do, and no kernel scenario plants it."
   },
   "project_statuses": {
     "reference-policy/mutant_follow_working": "a lower sampling floor remains visibly different from the reference",
