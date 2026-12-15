@@ -583,7 +583,7 @@
     },
     "final_check": {
       "type": "object",
-      "description": "A final verdict. strength is required for passed and failed. A final of passed or failed with no run behind it is refused by the kernel: a verdict must rest on at least one run. The strength may not exceed the one the manifest declares, in rank or class; a final that does is refused (conformance/README.md, Host checks).",
+      "description": "A final verdict. strength is required for passed and failed. A final of passed or failed with no run behind it is refused by the kernel: a verdict must rest on at least one run. The strength may not exceed the one the manifest declares, in rank or class; a final that does is refused. If the manifest declares no strength for obligation.check, every passed or failed final is refused strength-above-ceiling, because there is no ceiling for its rank to sit under (conformance/README.md, Host checks).",
       "required": [
         "verdict"
       ],
