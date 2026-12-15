@@ -252,8 +252,10 @@ def scalar(raw: str) -> str:
     return raw
 
 
-def own_failure(lines: list[str], at: int) -> bool:
-    """Whether the result on line `at` failed in the test's own code, not in loading a file or module."""
+def failure_kind(lines: list[str], at: int) -> str:
+    """Why the result on line `at` failed: "own" in the test's own code, "loading" a file or module, or "other".
+
+    A load failure is named first: matching it and another kind, it is why the test could not fail on its own."""
     fields: dict[str, str] = {}
     if lines[at + 1:at + 2] == ["  ---"]:
         for line in lines[at + 2:]:
@@ -261,10 +263,11 @@ def own_failure(lines: list[str], at: int) -> bool:
                 break
             if field := FIELD.fullmatch(line):
                 if field.group(1) in fields:
-                    return False  # read twice, it cannot be told which is the test's
+                    return "other"  # read twice, it cannot be told which is the test's
                 fields[field.group(1)] = scalar(field.group(2))
-    return (fields.get("failureType") == "testCodeFailure" and fields.get("name") != "SyntaxError"
-            and fields.get("code") not in LOAD_ERRORS)
+    if fields.get("name") == "SyntaxError" or fields.get("code") in LOAD_ERRORS:
+        return "loading"
+    return "own" if fields.get("failureType") == "testCodeFailure" else "other"
 
 
 def interpret(obligation: dict, report: dict) -> dict:
@@ -292,9 +295,11 @@ def interpret(obligation: dict, report: dict) -> dict:
         if top.group(1) == "ok" and status == 0:
             return {"final": {"verdict": "failed", "strength": STRENGTH, "summary": summary}}  # the defect survived
         if top.group(1) == "not ok" and status == 1:
-            if own_failure(lines, at):
+            kind = failure_kind(lines, at)
+            if kind == "own":
                 return {"final": {"verdict": "passed", "strength": STRENGTH, "summary": summary}}
-            return {"final": {"verdict": "error", "reason": "defect-broke-loading", "summary": summary}}
+            reason = "defect-broke-loading" if kind == "loading" else "not-the-tests-own-failure"
+            return {"final": {"verdict": "error", "reason": reason, "summary": summary}}
     elif top.group(1) == "ok" and status == 0:
         return {"final": {"verdict": "passed", "strength": STRENGTH, "summary": summary}}
     elif top.group(1) == "not ok" and status == 1:

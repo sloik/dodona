@@ -416,11 +416,24 @@ class DefectVerdicts(unittest.TestCase):
                 with self.subTest(text=text, status=status):
                     self.assertEqual(self.judge(text, status), ("error", "not-this-test"))
 
-    def test_a_failure_that_is_not_the_tests_own_broke_loading(self):
-        for text in (SYNTAX_IN_TEST, MODULE_IN_TEST, ESM_IN_TEST, SUBTEST_FAILED,
-                     CAUGHT.replace("  failureType: 'testCodeFailure'\n", "")):
+    def test_a_failure_in_loading_a_file_or_module_broke_loading(self):
+        for text in (SYNTAX_IN_TEST, MODULE_IN_TEST, ESM_IN_TEST):
             with self.subTest(text=text):
                 self.assertEqual(self.judge(text, 1), ("error", "defect-broke-loading"))
+
+    def test_a_failure_that_is_not_the_tests_own_is_named_so(self):
+        # The file loaded and the named test ran, but its one result is not a failure of its own code.
+        for text in (SUBTEST_FAILED, CAUGHT.replace("  failureType: 'testCodeFailure'\n", ""),
+                     CAUGHT.replace("  failureType: 'testCodeFailure'\n", "  failureType: 'hookFailure'\n"),
+                     CAUGHT.replace("  failureType: 'testCodeFailure'\n",
+                                    "  failureType: 'testCodeFailure'\n  failureType: 'testCodeFailure'\n")):
+            with self.subTest(text=text):
+                self.assertEqual(self.judge(text, 1), ("error", "not-the-tests-own-failure"))
+
+    def test_a_load_failure_is_named_before_any_other_failure(self):
+        # Matching both, the load failure is the reason: it says why the test could not fail on its own.
+        text = SUBTEST_FAILED.replace("code: 'ERR_TEST_FAILURE'", "code: 'MODULE_NOT_FOUND'")
+        self.assertEqual(self.judge(text, 1), ("error", "defect-broke-loading"))
 
     def test_a_result_and_an_exit_status_that_disagree(self):
         for text, status in ((CAUGHT, 0), (CAUGHT, 2), (SURVIVED, 1), (CAUGHT, None), (CAUGHT, True)):
