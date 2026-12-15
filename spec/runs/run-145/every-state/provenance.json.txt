@@ -14,7 +14,7 @@
     "archive_digest": "sha256:284548bff5141cac5d015bf0359b9ca6985bba084734220cff8bbd77e7ae5d56"
   },
   "staging": {
-    "candidate_source": "branch muse/0055-slice3 refreshed to main ec2e19a (decision 0055 rule 3, the match-check floor cap)",
+    "candidate_source": "branch muse/0055-slice3 (decision 0055 rule 3, the match-check floor cap)",
     "kernel_source_hashes": "input-files.sha256.txt",
     "settings": {
       "kernel": "spec/kernel/dump-settings.json",
@@ -33,7 +33,7 @@
     "spec/intent/dump-settings.json"
   ],
   "changed_since_source": {
-    "kernels": "kernel/src/status.rs and kernel2/status.js gained the match-check floor cap (decision 0055 rule 3), each kernel's defects.json gained one planted defect that ignores it, and kernel2/defects.json carries the #256 defect rename from main. input-files.sha256.txt records the candidate sources. This recording replaces the one first made on this branch before #281 merged."
+    "kernels": "kernel/src/status.rs and kernel2/status.js gained the match-check floor cap (decision 0055 rule 3), and each kernel's defects.json gained one planted defect that ignores it. input-files.sha256.txt records the candidate sources"
   },
   "separation": "self"
 }

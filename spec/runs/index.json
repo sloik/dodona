@@ -7804,10 +7804,10 @@
     "planted-intent-second-kernel-deferred-gate-ignored.txt": "f7a22f0c8edd523656a3e7439644f31d01fda8d4ce0611b025cee1535619597a",
     "planted-intent-second-kernel-draft-is-delivered.txt": "3092c760c39495a851e4112831c4d32f9d092cab33cd7584e1d69e9fa76bd8d3",
     "planted-intent-second-kernel-floor-ignored.txt": "84667d1145d8593854dbe84d460c00c294a782df0f473f216378037d00e76da8",
-    "provenance.json.txt": "67171c8285af342851777ae0652a0658c34f91125c286becf08432fb85a750c5",
+    "provenance.json.txt": "e6b2b341144bae0efadf284668fdc7ff2d23f021107c2012fb1d568be159a59a",
     "tool-versions.txt": "23ba3c3b0c101e50971a09cdaee89452890f516c5bc946f29a29de9d5ccb2620"
    },
-   "note": "After decision 0055 rule 3 capped a criterion at asserted while any pairing is below the match-check floor, both kernels agreed on all retained states, and each of the ten defects listed in spec/kernel/dump-defects.json and spec/intent/dump-defects.json, planted alone in a fresh kernel copy, made at least one state disagree (tools/check_states.py --planted), with the same counts as runs 142, 143 and 144. The dumps are the model checker's from Model checks run 49077509117. No new model search. Rerun by Muse (self) with the CI-pinned Rust 1.100.0 after refreshing the branch to main, replacing the first recording of this run."
+   "note": "After decision 0055 rule 3 capped a criterion at asserted while any pairing is below the match-check floor, both kernels agreed on all retained states, and each of the ten defects listed in spec/kernel/dump-defects.json and spec/intent/dump-defects.json, planted alone in a fresh kernel copy, made at least one state disagree (tools/check_states.py --planted), with the same counts as runs 142 and 143. The dumps are the model checker's from Model checks run 49077509117. No new model search. Run by Muse (self) with the CI-pinned Rust 1.100.0."
   }
  ]
 }
