@@ -688,11 +688,23 @@ def required_tree_has_undefined_child(required: list, intents: dict) -> bool:
 AMENDMENT_DOUBT = "an authored amendment has no native status judgement"
 UNKNOWN_SCOPE_DOUBT = "a scoped criterion declares no scope for this project"
 UNRESOLVED_SCOPE_DOUBT = "a scoped check pattern matches no obligation in this project"
-CRITERIA_DOUBT = "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+CLOCK_DOUBT = "a deferred gate's clock has not started or cannot run"
+RUNS_DOUBT = "runs that must agree are not complete"
+CRITERIA_DOUBT = "a criterion declares what no status rule reads"
 VARYING_UNJUDGED = "varying sample results have no status judgement yet"
 DEFERRED_UNJUDGED = "dated observations have no status judgement yet"
 TORN_LEDGER_DOUBT = "a ledger ends in an entry cut short"
 MISSING_LEDGER_DOUBT = "a ledger the site names does not exist"
+# The schedule states in which a deferred gate can neither close nor become overdue (decision 0055, rule 5).
+# `pending` (a recorded delivery, time left) and `overdue` (judged by the status rules) are not among them.
+CLOCK_STATES = ("unrecorded", "clock_missing", "policy_blocked", "invalid_schedule")
+
+
+def clock_unresolved(report: dict) -> bool:
+    """A deferred gate in the report whose clock has not started or cannot run."""
+    return any(isinstance(schedule, dict) and schedule.get("state") in CLOCK_STATES
+               for intent in report.get("intents", {}).values() if isinstance(intent, dict)
+               for schedule in (intent.get("deferred_schedule") or {}).values())
 
 
 def has_authored_amendments(proposals: list | None, entries: list) -> bool:
@@ -701,8 +713,10 @@ def has_authored_amendments(proposals: list | None, entries: list) -> bool:
                                   for entry in entries)
 
 
-def doubts(out: dict, unread_criteria: bool, unread_amendments: bool, scope_doubts: list[str] = ()) -> list[str]:
-    """What keeps the report's passed or nothing-required from being the project's: each could hide a failure."""
+def doubts(out: dict, unread_criteria: bool, unread_amendments: bool, scope_doubts: list[str] = (),
+           report_doubts: list[str] = ()) -> list[str]:
+    """What keeps the report's passed or nothing-required from being the project's: each could hide a failure.
+    `report_doubts` are the doubts read from the status report (the clock and the runs), or their markers until it is."""
     found = []
     if out["policy_not_applied"]:
         found.append("policy no status rule applies")
@@ -711,6 +725,7 @@ def doubts(out: dict, unread_criteria: bool, unread_amendments: bool, scope_doub
     if out["not_checkable"]:
         found.append("obligations the provider could not make into checks")
     found.extend(scope_doubts)
+    found.extend(report_doubts)
     if unread_criteria:
         found.append(CRITERIA_DOUBT)
     if unread_amendments:
@@ -739,18 +754,22 @@ def reconcile_report(out: dict, report: dict) -> None:
     judged = out["judged"]
     out["coverage"] = coverage(judged["intents"], judged["policy"]["min_hard_gates"], report)
     doubts = out["project_doubts"]
-    after = (AMENDMENT_DOUBT, TORN_LEDGER_DOUBT, MISSING_LEDGER_DOUBT)
-    for field, marker in (("varying_unresolved", VARYING_UNJUDGED), ("deferred_unresolved", DEFERRED_UNJUDGED)):
-        unresolved = report["project"].get(field)
-        if type(unresolved) is not bool:
+    later = (CRITERIA_DOUBT, AMENDMENT_DOUBT, TORN_LEDGER_DOUBT, MISSING_LEDGER_DOUBT)
+    # In the contract's order: the clock, then the runs. Each is read from the report alone, so it is set afresh.
+    for field, marker, reason, holds, after in (
+        ("deferred_unresolved", DEFERRED_UNJUDGED, CLOCK_DOUBT, clock_unresolved(report),
+         (VARYING_UNJUDGED, RUNS_DOUBT) + later),
+        ("varying_unresolved", VARYING_UNJUDGED, RUNS_DOUBT, report["project"].get("varying_unresolved") is True, later),
+    ):
+        if type(report["project"].get(field)) is not bool:
             continue
-        if marker in doubts:
-            index = doubts.index(marker)
+        if marker in doubts or reason in doubts:
+            index = doubts.index(marker if marker in doubts else reason)
             doubts.pop(index)
         else:
-            index = next((i for i, reason in enumerate(doubts) if reason in after), len(doubts))
-        if unresolved and CRITERIA_DOUBT not in doubts:
-            doubts.insert(index, CRITERIA_DOUBT)
+            index = next((i for i, found in enumerate(doubts) if found in after), len(doubts))
+        if holds:
+            doubts.insert(index, reason)
     pending = report["project"].get("amendments_pending")
     if type(pending) is int and pending >= 0:
         set_amendment_doubt(doubts, pending > 0)
@@ -811,16 +830,15 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
            "policy_not_applied": asked["policy"]["not_applied"]}
     if comparison is not None:
         out["policy_comparison"] = comparison
-    out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries), scope_doubts)
     criteria = [criterion for intent in intents.values() for criterion in intent["criteria"].values()]
+    # Markers for the doubts the status report decides; reconcile_report puts the doubt, or nothing, in their place.
     markers = (
-        (VARYING_UNJUDGED, any("varying" in item for item in criteria)),
         (DEFERRED_UNJUDGED, any(item["gate"] == "deferred" and ("condition" in item or "limit_days" in item)
                                for item in criteria)),
+        (VARYING_UNJUDGED, any("varying" in item for item in criteria)),
     )
-    reported_doubts = out["project_doubts"]
-    index = reported_doubts.index(AMENDMENT_DOUBT) if AMENDMENT_DOUBT in reported_doubts else len(reported_doubts)
-    reported_doubts[index:index] = [marker for marker, present in markers if present]
+    out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries), scope_doubts,
+                                   [marker for marker, present in markers if present])
     if include_ledger_doubts:
         out["project_doubts"].extend(ledger_doubts(ledger_note, absent))
     if definitions is not None:
