@@ -71,6 +71,13 @@
       "of": "NeverPassAgainstWeakening"
     },
     {
+      "config": "unreach_pass_against_weakening_weakened_pass_withheld.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C17: no report is published for a pass under the lowered bound that shows a difference, so reach_pass_against_weakening can find no such pass and its check fails.",
+      "of": "NeverPassAgainstWeakening"
+    },
+    {
       "config": "reach_match_protected.cfg",
       "expect": "violation",
       "expect_exit": 12,
@@ -78,10 +85,24 @@
       "of": "NeverMatchProtected"
     },
     {
+      "config": "unreach_match_protected_protected_match_withheld.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C17: no report is published for the unchanged working policy against an available reference, so reach_match_protected can find no report of it equal and its check fails.",
+      "of": "NeverMatchProtected"
+    },
+    {
       "config": "reach_report_unavailable.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "A missing reference is visible as unavailable.",
+      "of": "NeverReportUnavailable"
+    },
+    {
+      "config": "unreach_report_unavailable_unavailable_withheld.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C17: no report is published while the reference is missing, so reach_report_unavailable can find no report of it as unavailable and its check fails.",
       "of": "NeverReportUnavailable"
     }
   ]

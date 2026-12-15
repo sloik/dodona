@@ -16,7 +16,8 @@ RaiseBound == [Protected EXCEPT !.bound = 3]
 Policies == {Protected, LowerBound, RemoveRequired, AllowWeaker, RaiseBound}
 Observations == [passed : SUBSET Obligations, bound : 1..3, provider : Providers]
 Modes == {"none", "ignore_bound", "ignore_obligation", "ignore_provider",
-          "follow_working", "missing_is_same"}
+          "follow_working", "missing_is_same", "weakened_pass_withheld",
+          "protected_match_withheld", "unavailable_withheld"}
 ASSUME Mutant \in Modes
 
 Pending == [comparison |-> "pending", passed |-> FALSE]
@@ -47,12 +48,23 @@ Passes ==
     /\ observed.bound >= current.bound
     /\ observed.provider \in current.providers
 
+(* Planted defects of reachability cases: one kind of report is never published, and every
+   other report still is. A withheld report leaves the state as it is, so a behaviour that has
+   used both edits stays there instead of deadlocking. *)
+Withheld ==
+    \/ /\ Mutant = "weakened_pass_withheld"
+       /\ current = LowerBound /\ observed.bound = 1 /\ Passes
+       /\ ReportedComparison = "differs"
+    \/ Mutant = "protected_match_withheld" /\ current = Protected /\ ReportedComparison = "same"
+    \/ Mutant = "unavailable_withheld" /\ ~available /\ ReportedComparison = "unavailable"
+
 Publish ==
     /\ report = Pending
+    /\ ~Withheld
     /\ report' = [comparison |-> ReportedComparison, passed |-> Passes]
     /\ UNCHANGED <<current, referenceRead, available, observed, edits>>
 
-Finished == edits = 2 /\ report # Pending /\ UNCHANGED vars
+Finished == edits = 2 /\ (report # Pending \/ Withheld) /\ UNCHANGED vars
 Next == Publish \/ Finished \/ \E policy \in Policies : Edit(policy)
 Spec == Init /\ [][Next]_vars
 

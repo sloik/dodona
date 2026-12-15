@@ -110,6 +110,13 @@
       "of": "NeverAllCurrent"
     },
     {
+      "config": "unreach_all_current_plan_never_emptied.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C9: no step is taken after which nothing is planned, so reach_all_current can find no state with nothing left to plan and its check fails.",
+      "of": "NeverAllCurrent"
+    },
+    {
       "config": "mutant_direct_deps_only.cfg",
       "expect": "violation",
       "expect_exit": 12,
@@ -187,10 +194,24 @@
       "of": "NeverTestedCurrentWithCompetingArtifact"
     },
     {
+      "config": "unreach_test_with_competing_artifact_competing_test_withheld.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C9: no test runs while an older artifact built from the current sources by another compiler exists, so reach_test_with_competing_artifact can find no test of the current artifact beside a competing one and its check fails.",
+      "of": "NeverTestedCurrentWithCompetingArtifact"
+    },
+    {
       "config": "reach_eight_steps.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "A trace reaches all eight steps allowed by the bound.",
+      "of": "NeverReachesEightSteps"
+    },
+    {
+      "config": "unreach_eight_steps_stops_at_seven.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claims C8, C9 and C10: no step is taken past the seventh, so reach_eight_steps can find no trace eight steps long and its check fails.",
       "of": "NeverReachesEightSteps"
     }
   ]
