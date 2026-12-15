@@ -225,6 +225,7 @@ struct Input {
     varying_policy: Option<Value>,
     max_deferred_days: Option<i64>,
     deferred_observation_source: Option<Value>,
+    non_vacuity: Option<Value>,
     floors: Value,
     not_applied: Vec<String>,
 }
@@ -264,7 +265,8 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     let maximum = p.opt("max_deferred_days");
     let source = p.opt("deferred_observation_source");
     let authored = p.opt("authored_identity");
-    let optional = [sampling, maximum, source, authored].into_iter().flatten().count();
+    let non_vacuity = p.opt("non_vacuity");
+    let optional = [sampling, maximum, source, authored, non_vacuity].into_iter().flatten().count();
     if fields.len() != expected.len() + optional || !expected.iter().all(|k| p.opt(k).is_some()) {
         return Some(
             "the policy must hold exactly required, min_hard_gates, floors and not_applied",
@@ -278,6 +280,9 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     }
     if authored.is_some_and(|value| !is_policy_identity(value)) {
         return Some("policy.authored_identity is not a SHA-256 identity");
+    }
+    if non_vacuity.is_some_and(|value| !matches!(value, Value::Bool(_))) {
+        return Some("policy.non_vacuity is not true or false");
     }
     if sampling.is_some_and(|value| varying::policy(value).is_none()) {
         return Some("policy.varying has invalid sampling floors");
@@ -470,6 +475,7 @@ fn read_input(input: &[u8]) -> Step<Input> {
         varying_policy: policy.opt("varying").cloned(),
         max_deferred_days: policy.opt("max_deferred_days").and_then(status::whole_second),
         deferred_observation_source: policy.opt("deferred_observation_source").cloned(),
+        non_vacuity: policy.opt("non_vacuity").cloned(),
         floors: policy.get("floors").clone(),
         not_applied: strings(policy.opt("not_applied")).unwrap_or_default(),
     })
@@ -1503,8 +1509,13 @@ fn obligations(
                     preimage: preimage.clone(),
                 });
             }
-            out.found
-                .push((name.to_owned(), json::object(vec![("preimage", preimage)])));
+            // Decision 0055 rule 4: a planted defect names the obligation it guards, and
+            // the status rules read it from what is judged.
+            let mut found = vec![("preimage", preimage)];
+            if let Some(defect_of) = o.text("defect_of") {
+                found.push(("defect_of", json::string(defect_of)));
+            }
+            out.found.push((name.to_owned(), json::object(found)));
             out.listed.push((binding.name.clone(), name.to_owned()));
         }
         out.not_checkable
@@ -2388,6 +2399,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
     policy_fields.extend(input.max_deferred_days.map(|days| ("max_deferred_days", Value::Number(days))));
     policy_fields.extend(input.deferred_observation_source.iter().cloned()
         .map(|value| ("deferred_observation_source", value)));
+    policy_fields.extend(input.non_vacuity.iter().cloned().map(|value| ("non_vacuity", value)));
     let policy = json::object(policy_fields);
     // Step 10.
     let steps = steps_of(&read.entries);

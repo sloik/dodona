@@ -152,7 +152,7 @@ A ledger append can supply `if_previous` to preserve the reviewed head. The comp
 
 The direct amendment scenario rejects a move to a deferred gate when the grant supplies no schedule.
 
-Project status emits the current assurance level for every effective criterion in `criterion_levels`. A declared observation reports `asserted` assurance. A criterion with any pairing below the policy's `match-check` floor shows at most `asserted` (decision 0055 rule 3); a pairing with no agreed match-check act is at `self`.
+Project status emits the current assurance level for every effective criterion in `criterion_levels`. A declared observation reports `asserted` assurance. A criterion with any pairing below the policy's `match-check` floor shows at most `asserted` (decision 0055 rule 3); a pairing with no agreed match-check act is at `self`. Every obligation that is not itself a planted defect reports `non_vacuous` (`shown`, `not-shown` or `none-planted`) from the obligations whose `defect_of` names it; with `minimum.non_vacuity` on, a passed obligation counts for a criterion only when it is `shown`, and a planted defect obligation is not asked for defects of its own (decision 0055 rule 4).
 
 Native project status and run can compare the canonical identity of the accepted policy input with a supplied reference. The conformance cases keep policy drift visible alongside a passing result and preserve an unavailable reference. The input can bind the full authored file identity even when it contains unapplied fields.
 

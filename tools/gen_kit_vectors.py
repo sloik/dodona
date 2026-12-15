@@ -902,6 +902,63 @@ def status() -> None:
               (mcheck("c1"), shown("asserted", "c2", "bounded", "asserted")),
               (mcheck("c2"), shown("bounded", "c1", "bounded", "bounded"))],
              pol=dict(policy, floors={"confirm-baseline": "helper", "match-check": "apart"}))
+    # Decision 0055 rule 4: non_vacuous is worked out from the obligations whose defect_of
+    # names an obligation, and with the minimum on a passed check counts for a criterion
+    # only when it is shown. The planted defect itself is not asked for defects of its own.
+    nv_intent = {"owner": "owner-1", "worker": "worker-1", "children": [],
+                 "criteria": {"c1": {"gate": "hard", "checked_by": ["ob-a"]},
+                              "c2": {"gate": "deferred", "checked_by": ["ob-b"]},
+                              "c3": {"gate": "soft", "checked_by": ["ob-defect"]}}}
+    nv_obligations = {"ob-a": {"preimage": A}, "ob-b": {"preimage": B},
+                      "ob-defect": {"preimage": C, "defect_of": "ob-a"}}
+    act_nv = {"append": {"kind": "act", "body": confirm("i1", nv_intent)}}
+
+    def nv(status, met, project, obligations, levels=None):
+        expect = {"obligations": obligations,
+                  "intents": {"i1": {"status": status, "score": {"met": met, "of": 3}}},
+                  "project": {"status": project}}
+        if levels is not None:
+            expect["intents"]["i1"]["criterion_levels"] = levels
+        return expect
+
+    scenario("a_passed_check_not_shown_able_to_fail_holds_its_criterion", "C19",
+             "Decision 0055 rule 4, minimum on: ob-a has a planted defect that has not passed, so it is not-shown and its passed record does not meet the hard criterion; ob-b has none planted, which is not shown either, so the deferred criterion is not met. The defect obligation is not asked for defects of its own: passed, it meets the soft criterion that names it. When the defect passes under its current inputs ob-a is shown and the intent is delivered, with the deferred criterion still held back.",
+             [(act_nv, nv("open", 0, "unknown",
+                          {"ob-a": dict(U, non_vacuous="not-shown"), "ob-b": dict(U, non_vacuous="none-planted"),
+                           "ob-defect": U})),
+              (evidence("ob-a", A, level="bounded"),
+               nv("open", 0, "unknown", {"ob-a": {"status": "passed", "non_vacuous": "not-shown"}},
+                  {"c1": "none", "c2": "none", "c3": "none"})),
+              (evidence("ob-b", B, level="bounded"),
+               nv("open", 0, "unknown", {"ob-b": {"status": "passed", "non_vacuous": "none-planted"}})),
+              (evidence("ob-defect", C, verdict="failed"),
+               nv("open", 0, "unknown", {"ob-a": {"status": "passed", "non_vacuous": "not-shown"},
+                                         "ob-defect": F})),
+              ({"change": {"obligation": "ob-defect", "preimage": preimage("code c2")}},
+               nv("open", 0, "unknown", {"ob-defect": U})),
+              (evidence("ob-defect", preimage("code c2")),
+               nv("delivered", 2, "passed",
+                  {"ob-a": {"status": "passed", "non_vacuous": "shown"},
+                   "ob-b": {"status": "passed", "non_vacuous": "none-planted"}, "ob-defect": P},
+                  {"c1": "bounded", "c2": "none", "c3": "asserted"}))],
+             intents={"i1": nv_intent}, obligations=nv_obligations,
+             pol=dict(policy, non_vacuity=True))
+    scenario("without_the_non_vacuity_minimum_nothing_is_held_back", "C19",
+             "Decision 0055 rule 4, minimum off: non_vacuous is still reported for each obligation that is not itself a planted defect (not-shown, none-planted, then shown), and nothing is held back: a passed check meets its criterion whether or not it has been shown able to fail.",
+             [(act_nv, nv("open", 0, "unknown",
+                          {"ob-a": dict(U, non_vacuous="not-shown"), "ob-b": dict(U, non_vacuous="none-planted"),
+                           "ob-defect": U})),
+              (evidence("ob-a", A, level="bounded"),
+               nv("delivered", 1, "passed", {"ob-a": {"status": "passed", "non_vacuous": "not-shown"}},
+                  {"c1": "bounded", "c2": "none", "c3": "none"})),
+              (evidence("ob-b", B, level="bounded"),
+               nv("fulfilled", 2, "passed", {"ob-b": {"status": "passed", "non_vacuous": "none-planted"}})),
+              (evidence("ob-defect", C),
+               nv("fulfilled", 3, "passed",
+                  {"ob-a": {"status": "passed", "non_vacuous": "shown"}, "ob-defect": P},
+                  {"c1": "bounded", "c2": "bounded", "c3": "asserted"}))],
+             intents={"i1": nv_intent}, obligations=nv_obligations,
+             pol=dict(policy, non_vacuity=False))
 
     def nothing(status="draft"):
         return {"obligations": {"ob-a": U, "ob-b": U}, "rejected": 0, "intents": {"i1": {"status": status}}}

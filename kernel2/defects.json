@@ -2010,7 +2010,7 @@
       "name": "status step 1: a policy with a field more is accepted",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
+      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity', 'non_vacuity'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
       "replace": "if (!isObject(policy) || !POLICY_FIELDS.every((field) => Object.hasOwn(policy, field))) {"
     },
     {
@@ -3571,6 +3571,14 @@
       "file": "status.js",
       "find": "belowFloor ? weakestOf([capped, 'asserted']) : capped",
       "replace": "capped"
+    },
+    {
+      "name": "status: a passed check not shown able to fail still meets its criterion",
+      "witness": "run_kit: status/a_passed_check_not_shown_able_to_fail_holds_its_criterion",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return heldBack(obligation, state) ? 'unknown' : state;",
+      "replace": "return state;"
     }
   ]
 }

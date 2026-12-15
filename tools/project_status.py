@@ -111,7 +111,7 @@ def is_policy_identity(value) -> bool:
 def policy_problem(policy) -> str | None:
     """Why the policy, in the form the site hands over, cannot be read; or None. The site has read the full policy,
     checked it against policy.schema.json, filled in its defaults, and named every field no status rule applies."""
-    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", "deferred_observation_source", "authored_identity"} != POLICY_KEYS:
+    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", "deferred_observation_source", "authored_identity", "non_vacuity"} != POLICY_KEYS:
         return "the policy must be an object holding exactly required, min_hard_gates, floors and not_applied"
     if "max_deferred_days" in policy and (type(policy["max_deferred_days"]) is not int or not 1 <= policy["max_deferred_days"] <= 9_007_199_254_740_991):
         return "policy.max_deferred_days is not a positive whole number"
@@ -126,6 +126,8 @@ def policy_problem(policy) -> str | None:
                 key not in limits or type(value) is not int or not 1 <= value <= limits[key]
                 for key, value in sampling.items()):
             return "policy.varying has invalid sampling floors"
+    if "non_vacuity" in policy and type(policy["non_vacuity"]) is not bool:
+        return "policy.non_vacuity is not true or false"
     if not strings(policy["required"]):
         return "policy.required is not a list of strings"
     if not (type(policy["min_hard_gates"]) is int and policy["min_hard_gates"] >= 0):
@@ -386,7 +388,9 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
                            # changes no key of this one.
                            "tools": [{"name": t["name"], "digest": t["digest"]} for t in site["tools"] if t["name"] in uses],
                            "config": canonical.identity(item["config"]), "expect": item["expect"]},
-                "provider": {"name": sess.manifest["name"], "version": version, "protocol": sess.manifest["protocol"]}}}
+                "provider": {"name": sess.manifest["name"], "version": version, "protocol": sess.manifest["protocol"]}},
+                # Decision 0055 rule 4: a planted defect names the obligation it guards.
+                **({"defect_of": item["defect_of"]} if "defect_of" in item else {})}
             listed.append({"binding": binding["name"], "name": item["name"]})
             ENUMERATED[item["name"]] = {"binding": binding, "item": item, "inputs": given}
         unchecked += [r["name"] for r in rejected]
@@ -629,7 +633,7 @@ def policy_of(policy: dict) -> dict:
     # A floor below 1 is handed over as 1: an intent with no hard gate is never delivered (decision 0018).
     return {"min_hard_gates": max(policy["min_hard_gates"], 1), "required": policy["required"], "trusted_writers": [],
             "floors": dict(policy["floors"]), "attestors": {}, "makes": [],
-            **{key: policy[key] for key in ("varying", "max_deferred_days", "deferred_observation_source") if key in policy}}
+            **{key: policy[key] for key in ("varying", "max_deferred_days", "deferred_observation_source", "non_vacuity") if key in policy}}
 
 
 # Step 11. Coverage.
