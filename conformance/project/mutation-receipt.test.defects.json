@@ -1,9 +1,9 @@
 [
   {
-    "name": "the manifest names a planted defect the receipt does not cover",
+    "name": "the Rust receipt reports a planted defect uncaught",
     "test": "the checked source has a named catch for each planted defect",
-    "file": "evidence/rust/defects.json",
-    "find": "\"name\": \"status: an exception below the floor is counted\"",
-    "replace": "\"name\": \"status: an exception below the floor is counted, renamed\""
+    "file": "evidence/rust/receipt.json",
+    "find": "\"all_caught\": true",
+    "replace": "\"all_caught\": false"
   }
 ]
