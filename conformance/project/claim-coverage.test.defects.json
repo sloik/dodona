@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a claimed property is not defined in its model",
+    "test": "every architecture claim names a real model property or scenario",
+    "file": "spec/kernel/EvidenceReuse.tla",
+    "find": "Provenance ==",
+    "replace": "ProvenanceRenamed =="
+  }
+]

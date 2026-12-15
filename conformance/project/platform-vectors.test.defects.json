@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the JavaScript kernel missed a path vector on macOS",
+    "test": "both kernels match the committed vectors on Linux and macOS",
+    "file": "evidence/vectors/macos/javascript-path.log",
+    "find": "\"all_matched\":true",
+    "replace": "\"all_matched\":false"
+  }
+]

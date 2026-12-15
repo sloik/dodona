@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the two kernels disagree about the ledger",
+    "test": "both kernels derive every protected intent status",
+    "file": "out/self-status/rust.json",
+    "find": "\"torn\":false",
+    "replace": "\"torn\":true"
+  }
+]

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a modeled defect has no native witness",
+    "test": "every modeled defect has a witnessed native scenario",
+    "file": "spec/kernel/expected.json",
+    "find": "\"config\": \"mutant_unavailable_is_pass.cfg\"",
+    "replace": "\"config\": \"mutant_unavailable_is_pass_unwitnessed.cfg\""
+  }
+]

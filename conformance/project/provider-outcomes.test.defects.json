@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a case declared to run on Windows was skipped there",
+    "test": "each provider fixture meets its declared outcome on each applicable platform",
+    "file": "evidence/providers/catalog.json",
+    "find": "\"skip     attachment-is-a-pipe (exited) ",
+    "replace": "\"match    attachment-is-a-pipe (exited) "
+  }
+]

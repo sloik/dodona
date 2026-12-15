@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the validation covered a different intent count than was staged",
+    "test": "project intent and amendment formats validate under their schemas",
+    "file": "evidence/intent-schema-validation.json",
+    "find": "\"intents\": ",
+    "replace": "\"intents\": 0, \"intents-staged\": "
+  }
+]

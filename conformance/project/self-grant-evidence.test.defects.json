@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the JavaScript kernel did not match a selected scenario",
+    "test": "self-grants stay visible and below-floor grants do not count",
+    "file": "evidence/self-grant-observation.json",
+    "find": "\"javascript\": [\"conformance/kernel/status/exceptions_are_in_the_headline.json\", ",
+    "replace": "\"javascript\": ["
+  }
+]
