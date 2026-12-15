@@ -31,19 +31,20 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `project/probe_run_restart.py` | Interruption at two executor acceptance boundaries, with a ledger snapshot taken at receipt |
 | `project/fixture_executor.py`, `project/probe_executor_resume.py` | A persistent protocol fixture and a probe that replaces its process and checks the surviving handles |
 | `project/probe_native_executor_resume.py` | Native restart, confirmed loss, replay of a dropped acknowledgment, and continuation across two executor runs |
-| `project/mutation-receipt.test.js` | One sampled Node check of the named catches and exact staged shard bytes |
-| `project/self-grant-evidence.json`, `project/self-grant-evidence.test.js` | The inventory and sampled Node check of the native self-grant cases and their mutation witnesses |
-| `project/model-witnesses.test.js` | One sampled Node check matching modeled defects to observed native catches in both kernels |
-| `project/claim-coverage.test.js`, `project/claim-coverage.js` | One sampled check and its reader for named model properties and scenarios |
-| `project/claim-defects.test.js` | One sampled check that each modelled claim names a planted-defect case of its own property |
+| `project/mutation-receipt.test.js`, `project/mutation-receipt.test.defects.json` | One sampled Node check of the named catches and exact staged shard bytes |
+| `project/self-grant-evidence.json`, `project/self-grant-evidence.test.js`, `project/self-grant-evidence.test.defects.json` | The inventory and sampled Node check of the native self-grant cases and their mutation witnesses |
+| `project/model-witnesses.test.js`, `project/model-witnesses.test.defects.json` | One sampled Node check matching modeled defects to observed native catches in both kernels |
+| `project/claim-coverage.test.js`, `project/claim-coverage.test.defects.json`, `project/claim-coverage.js` | One sampled check and its reader for named model properties and scenarios |
+| `project/claim-defects.test.js`, `project/claim-defects.test.defects.json` | One sampled check that each modelled claim names a planted-defect case of its own property |
 | `project/claim-scenarios.json`, `project/claim-coverage-controls.js` | The scenario references and controlled failures for claim coverage |
-| `project/provider-outcomes.test.js` | One sampled Node check of named provider outcomes and platform skips |
-| `project/vector-catalogues.test.js`, `project/vector-inventory.js` | A sampled check and its shared input reader, which resolves both vector catalogues and receipts from the staged tests' project root |
-| `project/platform-vectors.test.js` | A sampled check of source-bound results from both native kernels on Linux and macOS |
-| `project/platform-vectors-windows.test.js` | The same sampled check on Windows, in its own file because an evidence file declares one test |
-| `project/provider-wire-examples.test.js` | One sampled check of source-bound schema validation for every provider message form |
-| `project/intent-schema.test.js` | One sampled check of source-bound intent and amendment schema validation |
-| `project/provider-references.test.js` | One sampled check that the provider guide links to the configuration, lock and policy references |
+| `project/provider-outcomes.test.js`, `project/provider-outcomes.test.defects.json` | One sampled Node check of named provider outcomes and platform skips |
+| `project/vector-catalogues.test.js`, `project/vector-catalogues.test.defects.json`, `project/vector-inventory.js` | A sampled check and its shared input reader, which resolves both vector catalogues and receipts from the staged tests' project root |
+| `project/platform-vectors.test.js`, `project/platform-vectors.test.defects.json` | A sampled check of source-bound results from both native kernels on Linux and macOS |
+| `project/platform-vectors-windows.test.js`, `project/platform-vectors-windows.test.defects.json` | The same sampled check on Windows, in its own file because an evidence file declares one test |
+| `project/provider-wire-examples.test.js`, `project/provider-wire-examples.test.defects.json` | One sampled check of source-bound schema validation for every provider message form |
+| `project/intent-schema.test.js`, `project/intent-schema.test.defects.json` | One sampled check of source-bound intent and amendment schema validation |
+| `project/provider-references.test.js`, `project/provider-references.test.defects.json` | One sampled check that the provider guide links to the configuration, lock and policy references |
+| `project/self-status.test.defects.json` | The planted defect of the self-status check, whose test is `kernel2/self-status.test.js`; both are staged into `out/self-status/` |
 | `provider/misbehaving_checker.py` | A checking provider that sends only well-formed messages and breaks one rule a schema cannot express in each of its modes |
 | `provider/check-cases.json` | What a host must do with that checker in each mode |
 | `provider/fake_executor.py` | The executor command the check cases give a host: it records what it was started with and prints the report, or a broken one, that each case asks for |
@@ -52,6 +53,8 @@ It covers what the formal models cover and no more: obligation status, intent st
 | `vectors/tool-tree.json` | The [digest of a tool tree](../protocol/tool-tree-digest.md): listings of trees with their digest, and listings that must be refused, with the reason |
 | `vectors/canonical.json` | The [canonical encoding](../protocol/canonical-encoding.md): values with their exact text and hash, and inputs that must be refused |
 | `vectors/paths.json` | The [path check](../protocol/path-check.md): accepted paths, refused paths with the reason, and sets that collide. Each set holds two paths; `tools/run_path_vectors.py` passes a colliding set only when the kernel names exactly that one pair, in either order, and a set that does not collide only when it reports an empty list |
+
+Each `project/*.test.defects.json` names the planted defects of the test beside it ([decision 0056](../decisions/0056-a-node-test-names-its-planted-defects-in-a-sidecar.md)): one replacement in a file the test reads that makes the property the test checks false, so the test's own assertion must fail. The evidence projects that stage these tests stage each sidecar beside its test and match it, and the site's counters require every planted defect to be caught before a criterion counts. In the combined trace a bundle is staged under `out/`, so its sidecars are staged with that folder in each file path.
 
 Every scenario names the claim it bears on and the model cases it covers. The repository checks require each modelled case to have a named witness or a stated coverage gap in the kernel index.
 
