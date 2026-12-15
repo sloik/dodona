@@ -41,7 +41,7 @@ MaxEvents == 6
 Mutants == {"none", "remove_keeps_confirmation", "add_keeps_confirmation", "edit_keeps_confirmation",
             "unconfirmed_delivered", "delivered_ignores_child", "soft_child_is_delivered",
             "ignores_floor", "floor_applied_to_each_child", "floor_counts_root_only", "count_kept_on_remove",
-            "count_misses_child_edit"}
+            "count_misses_child_edit", "kid_never_passes"}
 ASSUME Mutant \in Mutants /\ MinHard \in 1..2
 
 Own(g, n) == Cardinality({c \in Crits : g[<<n, c>>] = "hard"})
@@ -57,8 +57,11 @@ Init ==
 \* The events the specification orders. Checks are not changes of shape.
 Tick == events < MaxEvents /\ events' = events + 1
 
+\* The "kid_never_passes" mutant, a planted defect of the reachability cases, lets no
+\* check of the child's criteria record a pass; every other check change stays.
 CheckChange(x, v) ==
     /\ v # chk[x]
+    /\ ~(Mutant = "kid_never_passes" /\ x[1] = "kid" /\ v = "passed")
     /\ chk' = [chk EXCEPT ![x] = v]
     /\ UNCHANGED <<present, gate, confirmed, events, lastConfirm, lastChange, kcount>>
 
