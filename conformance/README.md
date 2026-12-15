@@ -484,10 +484,14 @@ The summary on the final line reports `cases`, `judged` (cases less skips), `ski
   3. `obligations the provider could not make into checks`, when `not_checkable` is not empty.
   4. `a scoped criterion declares no scope for this project`, when a criterion has `scopes` and none is named by the project's `[project] name`.
   5. `a scoped check pattern matches no obligation in this project`, when a pattern in the judged project's scope is named by no link's `patterns`.
-  6. `criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable`, when any of three holds: a criterion carries `not_applicable`, or a criterion whose gate is not `deferred` carries `condition` or `limit_days`; the report gives `varying_unresolved` as true (a varying sample is unresolved); or the report gives `deferred_unresolved` as true (a deferred gate is unresolved). A criterion that declares a limit or runs that must agree, and whose sample or observation the status rules have resolved, raises no doubt.
-  7. `an authored amendment has no native status judgement`, when the report gives `amendments_pending` above 0.
-  8. `a ledger ends in an entry cut short`, when any ledger read, the owner's included, ends in an entry cut short.
-  9. `a ledger the site names does not exist`, when one of `ledgers`, not the owner's, does not exist.
+  6. `a deferred gate's clock has not started or cannot run`, when a deferred criterion's schedule in the report (`deferred_schedule`) is in the state `unrecorded`, `clock_missing`, `policy_blocked` or `invalid_schedule`: such a gate can neither close nor become overdue, so the report cannot say when its answer is due ([decision 0055](../decisions/0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md), rule 5). A gate that is `pending`, with a recorded delivery and time left, raises no doubt: the report shows the gate, its condition and its due date. One that is `overdue` raises none either; its intent is `overdue`, so the status rules do not give `passed` for a project that requires it. One that is `observed` is closed.
+  7. `runs that must agree are not complete`, when the report gives `varying_unresolved` as true (a varying sample is unresolved).
+  8. `a criterion declares what no status rule reads`, when a criterion carries `not_applicable`, or a criterion whose gate is not `deferred` carries `condition` or `limit_days`.
+  9. `an authored amendment has no native status judgement`, when the report gives `amendments_pending` above 0.
+  10. `a ledger ends in an entry cut short`, when any ledger read, the owner's included, ends in an entry cut short.
+  11. `a ledger the site names does not exist`, when one of `ledgers`, not the owner's, does not exist.
+
+  Decision 0034 counts a deferred limit and runs that must agree among what no status rule reads yet. That is out of date: the status rules read both, as the schedule states and the varying samples of the report show, and decision 0055 gives each its own doubt (6 and 7). What no status rule reads is item 8.
 
   `STATUS` is the project's status as the command states it, and what an agent reads: `R`'s, except `unknown` where `R` says `passed` or `nothing-required` while `project_doubts` is not empty.
 
@@ -612,7 +616,7 @@ Project status binds each varying declaration to the confirmed intent baseline. 
 - What the run command does not detect: a file edited during a run and put back before step 13 (the report names no input identities, so nothing binds what the executor ran to the key); a provider's code changed between step 1, where it is hashed, and step 5, where the provider starts; attachments, whose rules are judged only in the host checks.
 - Host rules judged through the run command only where a case gives them: environment, paths, outputs written over inputs, undeclared tools, tools outside the key, malformed descriptions and arguments are judged in the host checks. An input read again before recording follows links; a run's ledger at a path a binding claims becomes project input, as a transcript there does.
 - Trust boundaries the run command does not close: a provider runs as project code in the root and can append to the run's ledger itself, and `writer` is not authenticated; a transcript written where a binding matches becomes project input for the next run; `kind` and `defect_of` are not in the key, so changing only them keeps old results.
-- Status cases compare what a command judged with the reference; statuses are written by hand only in the cases that name them. No status rule reads the limit of a deferred gate that has no authored condition or limit.
+- Status cases compare what a command judged with the reference; statuses are written by hand only in the cases that name them. A deferred gate with neither an authored condition nor a limit has no schedule, so no status rule gives it a clock and it raises no doubt about one; decision 0050 rules that it reports `invalid_schedule`, which is not yet in force.
 - The two kernels' `status` commands are not compared with each other on inputs no case gives, as their `scenario` answers are.
 - A process that deliberately leaves a provider's or an executor's process group or job; no host is judged on ending it.
 - A provider's declared inputs ([decision 0006](../decisions/0006-evidence-key-and-trusted-base.md)): no host builds them into a key, and until one does an answer that carries `declared` is refused (the host checks, below "The check").

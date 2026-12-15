@@ -1058,7 +1058,7 @@
     },
     "project_status": "unknown",
     "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+     "runs that must agree are not complete"
     ]
    }
   },
@@ -37353,8 +37353,8 @@
      }
     ]
    },
-   "name": "a deferred limit no status rule reads keeps the project from passing",
-   "why": "The provider's condition and limit reach the confirmed baseline. The ordinary pass delivers the intent while the observation stays open.",
+   "name": "a deferred gate with no recorded delivery keeps the project from passing",
+   "why": "The provider's condition and limit reach the confirmed baseline. The ordinary pass delivers the intent; with no owner delivery recorded the gate's clock has not started, which is a doubt.",
    "expect": {
     "status": {
      "project": "passed",
@@ -37364,7 +37364,7 @@
     },
     "project_status": "unknown",
     "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+     "a deferred gate's clock has not started or cannot run"
     ]
    }
   },
@@ -37550,8 +37550,8 @@
      }
     ]
    },
-   "name": "a deferred limit given as null still keeps the project from passing",
-   "why": "An explicit null limit remains in the baseline and keeps the observation unresolved.",
+   "name": "a deferred limit given as null is a clock that cannot run",
+   "why": "An explicit null limit remains in the baseline; the schedule is invalid, so its clock cannot run, which is a doubt.",
    "expect": {
     "status": {
      "project": "passed",
@@ -37561,7 +37561,7 @@
     },
     "project_status": "unknown",
     "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+     "a deferred gate's clock has not started or cannot run"
     ]
    }
   },
@@ -38887,7 +38887,7 @@
     ]
    },
    "name": "runs that must agree keep the project from passing",
-   "why": "A link declaring how many runs must agree, which no status rule reads yet, leaves the project unknown.",
+   "why": "A link declaring how many runs must agree, whose sample is not complete, leaves the project unknown.",
    "expect": {
     "status": {
      "project": "unknown",
@@ -38900,7 +38900,7 @@
     },
     "project_status": "unknown",
     "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+     "runs that must agree are not complete"
     ]
    }
   },
@@ -39265,14 +39265,14 @@
     ]
    },
    "name": "evidence marked not applicable keeps the project from passing",
-   "why": "A criterion declaring evidence not applicable, which no status rule reads yet, leaves the project unknown.",
+   "why": "A criterion declaring evidence not applicable, which no status rule reads, leaves the project unknown.",
    "expect": {
     "status": {
      "project": "passed"
     },
     "project_status": "unknown",
     "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+     "a criterion declares what no status rule reads"
     ]
    }
   },
@@ -43606,9 +43606,7 @@
      }
     },
     "project_status": "unknown",
-    "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
-    ]
+    "project_doubts": []
    },
    "input_edit": [
     [
@@ -43838,7 +43836,7 @@
     },
     "project_status": "unknown",
     "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+     "a deferred gate's clock has not started or cannot run"
     ]
    },
    "input_edit": [
@@ -44627,9 +44625,7 @@
      }
     },
     "project_status": "unknown",
-    "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
-    ]
+    "project_doubts": []
    },
    "input_edit": [
     [
@@ -44926,9 +44922,7 @@
      }
     },
     "project_status": "unknown",
-    "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
-    ]
+    "project_doubts": []
    },
    "input_edit": [
     [
@@ -45286,10 +45280,8 @@
       "i1": "delivered"
      }
     },
-    "project_status": "unknown",
-    "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
-    ]
+    "project_status": "passed",
+    "project_doubts": []
    },
    "input_edit": [
     [
@@ -46067,7 +46059,7 @@
     ]
    },
    "name": "a retained grant can introduce the first dated schedule",
-   "why": "The provider originally supplied two hard criteria. A retained amendment installs a dated deferred schedule and induces a project doubt while the observation is pending.",
+   "why": "The provider originally supplied two hard criteria. A retained amendment installs a dated deferred schedule and leaves no project doubt while the observation is pending.",
    "expect": {
     "status": {
      "project": "passed",
@@ -46075,10 +46067,8 @@
       "i1": "delivered"
      }
     },
-    "project_status": "unknown",
-    "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
-    ]
+    "project_status": "passed",
+    "project_doubts": []
    },
    "input_edit": [
     [
@@ -49998,7 +49988,7 @@
     },
     "project_status": "unknown",
     "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+     "a criterion declares what no status rule reads"
     ]
    }
   },
@@ -50221,7 +50211,7 @@
     },
     "project_status": "unknown",
     "project_doubts": [
-     "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable"
+     "a criterion declares what no status rule reads"
     ]
    }
   },
@@ -50403,6 +50393,692 @@
    "expect": {
     "refused": "bad-answer"
    }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          },
+          {
+           "id": "2",
+           "statement": "seen later",
+           "gate": "deferred",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ],
+           "condition": "seen",
+           "limit_days": 1
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": [],
+    "max_deferred_days": 1
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner"
+       },
+       "worker": {
+        "id": "worker"
+       }
+      }
+     },
+     {
+      "kind": "delivery",
+      "body": {
+       "intent": "i1",
+       "baseline": "$baseline:i1",
+       "confirmation": {
+        "$identity": {
+         "ticket": "t-1",
+         "kind": "confirm-baseline",
+         "target": "$baseline:i1",
+         "lineage": {
+          "intent": "i1",
+          "kind": "confirm-baseline"
+         },
+         "result": "agreed",
+         "actor": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         }
+        }
+       },
+       "delivered_at": 100
+      }
+     }
+    ]
+   },
+   "name": "a deferred gate within its limit raises no doubt",
+   "why": "The owner delivery is recorded and the clock is before the deadline, so the gate is pending. Its condition and due date are in the report, so nothing is hidden: the project passes with no doubt (decision 0055).",
+   "expect": {
+    "status": {
+     "project": "passed",
+     "intents": {
+      "i1": "delivered"
+     }
+    },
+    "project_status": "passed",
+    "project_doubts": []
+   },
+   "input_edit": [
+    [
+     [
+      "as_of"
+     ],
+     50000
+    ]
+   ]
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          },
+          {
+           "id": "2",
+           "statement": "seen later",
+           "gate": "deferred",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ],
+           "condition": "seen",
+           "limit_days": 1
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": [],
+    "max_deferred_days": 1
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner"
+       },
+       "worker": {
+        "id": "worker"
+       }
+      }
+     },
+     {
+      "kind": "delivery",
+      "body": {
+       "intent": "i1",
+       "baseline": "$baseline:i1",
+       "confirmation": {
+        "$identity": {
+         "ticket": "t-1",
+         "kind": "confirm-baseline",
+         "target": "$baseline:i1",
+         "lineage": {
+          "intent": "i1",
+          "kind": "confirm-baseline"
+         },
+         "result": "agreed",
+         "actor": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         }
+        }
+       },
+       "delivered_at": 100
+      }
+     }
+    ]
+   },
+   "name": "a deferred gate with no clock is a doubt",
+   "why": "The owner delivery is recorded but the site gives no clock, so the gate can neither close nor become overdue.",
+   "expect": {
+    "status": {
+     "project": "passed",
+     "intents": {
+      "i1": "delivered"
+     }
+    },
+    "project_status": "unknown",
+    "project_doubts": [
+     "a deferred gate's clock has not started or cannot run"
+    ]
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          },
+          {
+           "id": "2",
+           "statement": "seen later",
+           "gate": "deferred",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ],
+           "condition": "seen",
+           "limit_days": 2
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": [],
+    "max_deferred_days": 1
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner"
+       },
+       "worker": {
+        "id": "worker"
+       }
+      }
+     },
+     {
+      "kind": "delivery",
+      "body": {
+       "intent": "i1",
+       "baseline": "$baseline:i1",
+       "confirmation": {
+        "$identity": {
+         "ticket": "t-1",
+         "kind": "confirm-baseline",
+         "target": "$baseline:i1",
+         "lineage": {
+          "intent": "i1",
+          "kind": "confirm-baseline"
+         },
+         "result": "agreed",
+         "actor": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         }
+        }
+       },
+       "delivered_at": 100
+      }
+     }
+    ]
+   },
+   "name": "a deferred limit above the policy's maximum is a doubt",
+   "why": "The limit is longer than the policy allows, so the schedule is blocked and its clock cannot run.",
+   "expect": {
+    "status": {
+     "project": "passed",
+     "intents": {
+      "i1": "delivered"
+     }
+    },
+    "project_status": "unknown",
+    "project_doubts": [
+     "a deferred gate's clock has not started or cannot run"
+    ]
+   },
+   "input_edit": [
+    [
+     [
+      "as_of"
+     ],
+     50000
+    ]
+   ]
   }
  ]
 }

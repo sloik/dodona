@@ -1758,7 +1758,7 @@ struct Intents {
     /// id -> the intent as status scenarios take it, sorted by id.
     judged: Vec<(String, Value)>,
     touches: BTreeMap<String, Vec<String>>,
-    /// A criterion declares what no status rule reads yet.
+    /// A criterion declares what no status rule reads.
     unread: bool,
     /// A scoped criterion has no scope for this project, or a pattern of its scope matches nothing (decision 0048).
     unknown_scope: bool,
@@ -2495,6 +2495,21 @@ fn required_tree_has_undefined_child(required: &[String], intents: &[(String, Va
     false
 }
 
+/// A deferred gate in the report whose clock has not started or cannot run, so that it can neither close nor
+/// become overdue (decision 0055, rule 5). A `pending` gate, with a recorded delivery and time left, is not one;
+/// an `overdue` one is judged by the status rules.
+fn clock_unresolved(report: &Value) -> bool {
+    let Some(Value::Object(intents)) = report.opt("intents") else {
+        return false;
+    };
+    intents.iter().any(|(_, intent)| match intent.opt("deferred_schedule") {
+        Some(Value::Object(schedules)) => schedules.iter().any(|(_, schedule)| {
+            matches!(schedule.text("state"), Some("unrecorded" | "clock_missing" | "policy_blocked" | "invalid_schedule"))
+        }),
+        _ => false,
+    })
+}
+
 /// Step 11 and the answer, from what steps 2 to 10 read and judged. The run
 /// command's report (its step 14) is made here too, from a snapshot judged
 /// again after the ledgers are read again.
@@ -2523,11 +2538,12 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
         ),
         (intents.unknown_scope, "a scoped criterion declares no scope for this project"),
         (intents.unresolved_scope, "a scoped check pattern matches no obligation in this project"),
+        (clock_unresolved(&report), "a deferred gate's clock has not started or cannot run"),
         (
-            intents.unread || matches!(report.get("project").opt("varying_unresolved"), Some(Value::Bool(true)))
-                || matches!(report.get("project").opt("deferred_unresolved"), Some(Value::Bool(true))),
-            "criteria declare what no status rule reads yet: a deferred gate's limit, runs that must agree, or evidence not applicable",
+            matches!(report.get("project").opt("varying_unresolved"), Some(Value::Bool(true))),
+            "runs that must agree are not complete",
         ),
+        (intents.unread, "a criterion declares what no status rule reads"),
         (
             report.get("project").opt("amendments_pending").is_some_and(|n| n.number() > 0),
             "an authored amendment has no native status judgement",

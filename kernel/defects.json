@@ -2096,8 +2096,24 @@
       "name": "status step 7: runs that must agree are not a doubt",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "intents.unread || matches!(report.get(\"project\").opt(\"varying_unresolved\"), Some(Value::Bool(true)))",
-      "replace": "intents.unread"
+      "find": "matches!(report.get(\"project\").opt(\"varying_unresolved\"), Some(Value::Bool(true))),\n            \"runs that must agree are not complete\"",
+      "replace": "false,\n            \"runs that must agree are not complete\""
+    },
+    {
+      "name": "status step 11: a deferred gate within its limit is a doubt",
+      "model_case": null,
+      "witness": "status-judge: a deferred gate within its limit raises no doubt",
+      "file": "src/project_status.rs",
+      "find": "Some(\"unrecorded\" | \"clock_missing\" | \"policy_blocked\" | \"invalid_schedule\")",
+      "replace": "Some(\"unrecorded\" | \"clock_missing\" | \"policy_blocked\" | \"invalid_schedule\" | \"pending\")"
+    },
+    {
+      "name": "status step 11: a deferred gate with no recorded delivery is not a doubt",
+      "model_case": null,
+      "witness": "status-judge: a deferred gate with no recorded delivery keeps the project from passing",
+      "file": "src/project_status.rs",
+      "find": "Some(\"unrecorded\" | \"clock_missing\" | \"policy_blocked\" | \"invalid_schedule\")",
+      "replace": "Some(\"clock_missing\" | \"policy_blocked\" | \"invalid_schedule\")"
     },
     {
       "name": "status step 8: acts are read from every ledger",
