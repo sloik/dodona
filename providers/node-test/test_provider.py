@@ -7,7 +7,7 @@ to a temporary folder, run by the command the provider describes. A verdict is n
 named test ran and passed. A different or additional result invalidates the test evidence.
 
 Planted defects (decision 0056) are tested the same two ways: their verdicts on TAP text Node 26 really printed,
-kept below with the folder part of each path removed, and end to end by running the runner the provider describes
+kept below abridged, and end to end by running the runner the provider describes
 on a small tree in a temporary folder.
 """
 from __future__ import annotations
@@ -363,7 +363,8 @@ def diagnostics(*lines: str) -> str:
             + "".join(f"  {line}\n" for line in lines) + "  ...\n")
 
 
-# What Node 26 printed for each case, run in a temporary folder whose path is removed here.
+# What Node 26 printed for each case, abridged: the test renamed, the temporary folder removed from paths, stacks
+# and the closing counts cut short. Every field the verdict reads is as Node printed it.
 CAUGHT = top("not ok 1 - adds", diagnostics(
     "failureType: 'testCodeFailure'", "error: '1 == 2'", "code: 'ERR_ASSERTION'", "name: 'AssertionError'",
     "expected: 2", "actual: 1", "operator: '=='", "stack: |-", "  TestContext.<anonymous> (k/add.test.js:3:26)"))
