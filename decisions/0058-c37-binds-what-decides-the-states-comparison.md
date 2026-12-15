@@ -1,7 +1,7 @@
 ---
 id: "0058"
 title: C37's run binds what decides the states comparison, computed, not every kernel file
-status: proposed
+status: accepted
 date: 2026-12-15
 governs:
   - tools/check_repo.py
@@ -55,3 +55,13 @@ The queue on #165 stays in force until this record is accepted and implemented.
 - A run index entry whose `listed_defects` agrees while one of the ten defects behaves differently when planted.
 - A change that alters the first kernel's binary through the build rather than the sources (a build script, Cargo configuration, or a dependency change outside `Cargo.lock`) while the guard still calls the run current.
 - A kernel pull request that broke loading and was not caught by its own CI. That would falsify the sentence condition 2 asks `spec/CLAIMS.md` to carry.
+
+## Acceptance
+
+0058 is accepted as written at `801edaccbcd582e2eba78e6ee63bc403b6c282c3`, the version Muse reviewed in #288 and unchanged since.
+
+- **By the person, to Argo, in the person's own session, 2026-12-15.** Argo summarised 0058 in one paragraph and asked whether the person accepts it. The question, word for word: "Decision 0058 (my record, PR #288, Muse reviewed it twice with no blockers): C37's run would no longer hash every kernel file. Instead it would bind only what decides the comparison's result: the files the 'states' path actually reaches, computed from the code, plus build inputs and the ten listed planted defects by content. Anything the check can't be sure of makes it bind more, never less. Effect: most kernel PRs stop voiding C37 and stop queueing behind each other. Do you accept 0058?" The answer, as selected: "Accept 0058 (Recommended)".
+
+The person accepted a summary of the record, not its full text, and has said they do not read the project's details; so this acceptance does not say the whole record was read. Under 0052 the person may accept any record, and this one is accepted on the person's word. The status change and this section were written by Argo, which wrote 0058, at separation `self`: they record the person's answer and decide nothing.
+
+Reviews at the accepted version: Muse reviewed `3c1cd21e` and raised two gaps, and reviewed `801edacc`, which closes them, with no blocker. The guard this record describes does not exist yet; until it is built, with its planted defects seen failing, C37's run keeps its whole-file bindings and the kernel queue on #165 stays in force.
