@@ -46,7 +46,7 @@ Rules of the road, all from [the protocol README](../protocol/README.md):
 
 ## An example: a verifier
 
-The provider in this example is imaginary. It is called `example.verifier.widthcheck` and checks that no line of a text file is longer than a limit. It uses one tool, `widthcheck`. The messages are shown one at a time; each box is one line on the wire.
+The provider in this example is imaginary. It is called `example.verifier.widthcheck` and checks that no line of a text file is longer than a limit. It uses one tool, `widthcheck`. The messages are shown one at a time; each box is one line on the wire, written as compact JSON with no spaces outside strings, as hosts send it.
 
 **1. Kernel to provider: hello.** The echo string contains non-ASCII and control characters, written as JSON escapes.
 
@@ -130,7 +130,7 @@ The walkthrough continues with the `finished` answer above.
 **8. Kernel to provider: the run result.** The kernel passes the report to you as a request with `op` set to `run.result`. The output files are now in your working directory at the paths the report gives.
 
 ```json
-{"type": "request", "id": "3", "deadline_ms": 60000, "capability": "obligation.check", "body": {"op": "run.result", "check": "2", "run": 1, "report": {"handle": "run-0001", "end": "exited", "exit_status": 0, "platform": {"os": "macos", "arch": "aarch64"}, "tools_ran": [{"name": "widthcheck", "digest": "sha256:28c66bbc4e7ec2364490efd88fba85548b5779434bb4252643db9371af5d1e12"}], "isolation": "best-effort", "captured_output": {"path": "out/captured.log", "identity": "sha256:836ff184e7b41b1e13cb5fd89fa1de98dbbab99e9d2918913ff43b86a5c7c213"}, "outputs": [{"path": "out/report.txt", "identity": "sha256:762069bc07a6e1b5df123a5ae7bd91c10daa04694fbaa17fba0cd6a8dcce8f22"}]}}}
+{"type":"request","id":"3","deadline_ms":60000,"capability":"obligation.check","body":{"op":"run.result","check":"2","run":1,"report":{"handle":"run-0001","end":"exited","exit_status":0,"platform":{"os":"macos","arch":"aarch64"},"tools_ran":[{"name":"widthcheck","digest":"sha256:28c66bbc4e7ec2364490efd88fba85548b5779434bb4252643db9371af5d1e12"}],"isolation":"best-effort","captured_output":{"path":"out/captured.log","identity":"sha256:836ff184e7b41b1e13cb5fd89fa1de98dbbab99e9d2918913ff43b86a5c7c213"},"outputs":[{"path":"out/report.txt","identity":"sha256:762069bc07a6e1b5df123a5ae7bd91c10daa04694fbaa17fba0cd6a8dcce8f22"}]}}}
 ```
 
 **9. Provider to kernel: final.** You read `out/report.txt`, and decide. Here the file is within the limit. The verdict is one of `passed`, `failed`, `error` or `unsupported`; the kernel alone writes the evidence record and derives the obligation's status. Give a `strength` for `passed` and `failed`: your class of evidence and its rank (`exhaustive`, `bounded`, `sampled` or `documented`). Attach what someone would need to audit the verdict later; for a `failed` verdict, the counterexample or diagnostic goes in `attachments`.

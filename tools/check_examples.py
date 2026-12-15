@@ -330,6 +330,29 @@ def scoped_criterion_problems(criterion) -> list[str]:
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^`\n]*)$")
 
 
+def compact_wire_line(line: str) -> bool:
+    """True if the line is compact JSON: no whitespace outside a string.
+
+    Hosts send one compact message per line, and a run-result frame is always
+    compact (protocol/README.md), so a worked example with spaces between
+    tokens shows a frame no host sends.
+    """
+    in_string = escaped = False
+    for character in line:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+        elif character == '"':
+            in_string = True
+        elif character in " \t":
+            return False
+    return True
+
+
 def wire_examples(guide: str) -> tuple[list[tuple[int, dict]], list[str]]:
     """Read JSON Lines published in completed Markdown JSON fences."""
     examples, problems = [], []
@@ -343,6 +366,9 @@ def wire_examples(guide: str) -> tuple[list[tuple[int, dict]], list[str]]:
                 examples.extend(block)
                 marker, block = "", []
             elif language == "json" and line.strip():
+                if not compact_wire_line(line):
+                    problems.append(f"docs/writing-a-provider.md line {number}: "
+                                    "worked example is not compact JSON, as hosts send it")
                 try:
                     block.append((number, strict_load(line.strip().encode("utf-8"))))
                 except Refused as err:

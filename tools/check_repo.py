@@ -3351,6 +3351,61 @@ def gap_every_provider_message_has_an_example() -> None:
                 problems.append(f"the provider guide check missed a documented run with {fault}")
 
 
+def wire_sort_order_problems(schema: dict) -> list[str]:
+    """Sort orders a message schema states must be the canonical one.
+
+    The protocol README's rules for every message sort sets as the canonical
+    encoding sorts keys, by UTF-16 code units. A field description naming
+    another order (the definition fields once said UTF-8 bytes, issue 274)
+    tells a provider author to sort one list two ways.
+    """
+    found = []
+
+    def walk(value) -> None:
+        if isinstance(value, dict):
+            description = value.get("description")
+            if isinstance(description, str) and "sorted" in description and "UTF-8" in description:
+                found.append(f"protocol/messages.schema.json: a description sorts by UTF-8, "
+                             f"not by UTF-16 code units: {description!r}")
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(schema)
+    definition = schema.get("$defs", {}).get("definition", {}).get("properties", {})
+    for field in ("depends_on", "files"):
+        description = definition.get(field, {}).get("description", "")
+        if "UTF-16 code units" not in description:
+            found.append(f"protocol/messages.schema.json: definition {field} does not state "
+                         "that it is sorted by UTF-16 code units")
+    return found
+
+
+def gap_wire_documents_state_one_sort_order() -> None:
+    """The wire documents contradicted each other on sort order and framing (issue 274)."""
+    import check_examples
+    schema = json.loads((ROOT / "protocol/messages.schema.json").read_text(encoding="utf-8"))
+    problems.extend(wire_sort_order_problems(schema))
+    planted = json.loads(json.dumps(schema))
+    planted["$defs"]["definition"]["properties"]["depends_on"]["description"] = \
+        "Names this definition depends on, sorted by UTF-8 bytes."
+    if not wire_sort_order_problems(planted):
+        problems.append("the wire sort order check missed a definition sorted by UTF-8 bytes")
+    planted = json.loads(json.dumps(schema))
+    planted["$defs"]["definition"]["properties"]["files"]["description"] = \
+        "Files that materialise the definition for a tool to read."
+    if not wire_sort_order_problems(planted):
+        problems.append("the wire sort order check missed a definition list with no stated order")
+    _, spaced = check_examples.wire_examples('```json\n{"type": "shutdown"}\n```')
+    if not any("not compact JSON" in problem for problem in spaced):
+        problems.append("the provider guide check accepted a spaced worked example")
+    _, compact = check_examples.wire_examples('```json\n{"type":"shutdown"}\n```')
+    if compact:
+        problems.append("the provider guide check refused a compact worked example")
+
+
 def gap_native_status_lists_unshown_criteria() -> None:
     """A readout must account for the native evidence actually used by each effective criterion."""
     ordinary = {"gate": "hard", "checked_by": ["good"], "words": "Recorded test"}
@@ -6428,7 +6483,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_deferred_clock_doubt_follows_the_schedule_state,
               gap_judges_wait_out_the_confirm_bound,
               gap_repository_checks_have_node_on_the_project_runner,
-              gap_one_node_version_in_every_workflow]
+              gap_one_node_version_in_every_workflow,
+              gap_wire_documents_state_one_sort_order]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
