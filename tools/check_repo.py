@@ -3407,6 +3407,45 @@ def gap_wire_documents_state_one_sort_order() -> None:
         problems.append("the provider guide check refused a compact worked example")
 
 
+
+def manifest_strength_problems(guide: str, schema: dict) -> list[str]:
+    """The documents must state what a manifest with no strength costs.
+
+    The manifest schema marks `strength` optional and a host accepts a
+    manifest whose `obligation.check` declares none, but both kernels then
+    refuse every `passed`/`failed` verdict `strength-above-ceiling`: there
+    is no ceiling for the stated rank to sit under (issue 228). A provider
+    author reading only the guide and the schema must learn that before
+    writing the manifest, not from the first refused verdict.
+    """
+    found = []
+    if "declares no `strength`" not in guide or \
+            "every `passed` or `failed` verdict is refused" not in guide:
+        found.append("docs/writing-a-provider.md does not state that a manifest whose "
+                     "obligation.check declares no strength has every passed or failed "
+                     "verdict refused")
+    description = schema.get("$defs", {}).get("final_check", {}).get("description", "")
+    if "declares no strength" not in description:
+        found.append("protocol/messages.schema.json: final_check does not state what "
+                     "happens when the manifest declares no strength")
+    return found
+
+
+def gap_provider_documents_state_the_strength_ceiling() -> None:
+    """A manifest with no strength refused every verdict, unstated (issue 228)."""
+    guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol/messages.schema.json").read_text(encoding="utf-8"))
+    problems.extend(manifest_strength_problems(guide, schema))
+    if not manifest_strength_problems(guide.replace("declares no `strength`", "declares one"),
+                                      schema):
+        problems.append("the strength ceiling check missed a guide that drops the "
+                        "no-strength consequence")
+    planted = json.loads(json.dumps(schema))
+    planted["$defs"]["final_check"]["description"] = "A final verdict."
+    if not manifest_strength_problems(guide, planted):
+        problems.append("the strength ceiling check missed a final_check description "
+                        "with no no-strength consequence")
+
 def gap_native_status_lists_unshown_criteria() -> None:
     """A readout must account for the native evidence actually used by each effective criterion."""
     ordinary = {"gate": "hard", "checked_by": ["good"], "words": "Recorded test"}
@@ -6485,7 +6524,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_judges_wait_out_the_confirm_bound,
               gap_repository_checks_have_node_on_the_project_runner,
               gap_one_node_version_in_every_workflow,
-              gap_wire_documents_state_one_sort_order]
+              gap_wire_documents_state_one_sort_order,
+              gap_provider_documents_state_the_strength_ceiling]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
