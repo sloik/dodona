@@ -7919,7 +7919,7 @@
     "provenance.json.txt": "56c861bcde4c53ab666390b3cfd041d60b223ede0eabf37363e299e36a3964f4",
     "tool-versions.txt": "36194d943c2c8415e938de5e3e15a28eadfa0e58fba3628b3cbea363bb9b514e"
    },
-   "note": "After decision 0055 rule 3 capped a criterion at asserted while any pairing is below the match-check floor, both kernels agreed on all retained states, and each of the ten defects listed in spec/kernel/dump-defects.json and spec/intent/dump-defects.json, planted alone in a fresh kernel copy, made at least one state disagree (tools/check_states.py --planted), with the same counts as runs 142 and 143. The dumps are the model checker's from Model checks run 49077509117. No new model search. Run by Muse (self) with the CI-pinned Rust 1.100.0."
+   "note": "After decision 0055 slice 1 split the criteria doubt in kernel/src/project_status.rs and kernel2/project-status.js and added two planted defects to each kernel's defects.json, both kernels agreed on all retained states, and each of the ten defects listed in spec/kernel/dump-defects.json and spec/intent/dump-defects.json, planted alone in a fresh kernel copy, made at least one state disagree (tools/check_states.py --planted), with the same counts as runs 142 to 145. The dumps are the model checker's from Model checks run 49077509117. No new model search. Run by Argo (self) on a development machine with Rust 1.97.1, Node 26.10.0 and Python 3.15.2, not the CI-pinned versions (tool-versions.txt)."
   }
  ]
 }
