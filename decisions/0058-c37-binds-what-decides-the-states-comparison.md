@@ -1,0 +1,56 @@
+---
+id: "0058"
+title: C37's run binds what decides the states comparison, computed, not every kernel file
+status: proposed
+date: 2026-12-15
+governs:
+  - tools/check_repo.py
+  - spec/runs/index.json
+  - spec/CLAIMS.md
+supersedes: []
+---
+
+# 0058. C37's run binds what decides the states comparison, computed, not every kernel file
+
+## Context
+
+Claim C37 says both kernels give the model's own answer on every state the two dump models reach. A recorded run supports it: `tools/check_states.py` compares each kernel with the model on the retained dumps of Model checks run 49077509117 and plants ten listed defects one at a time. `check_claims_match_runs` in `tools/check_repo.py` keeps the claim checked only while every file in the run's `other_files` still has its recorded SHA-256. For runs 142 to 146 that is 68 files: all 26 first-kernel sources, all 33 second-kernel modules, both kernels' `defects.json`, the model settings and defect lists, and the checker.
+
+So any change to either kernel takes C37's support away until the comparison is run again ([#235](https://github.com/sloik/dodona/issues/235)). In two days that put three kernel pull requests in series (#281, #287, #284), each waiting to rerun and renumber its run after the one before it merged. #165 now keeps a queue for it. None of those three changed what the comparison computes: #281 renamed a planted defect that is not among the ten, #287 changed `status.rs`/`status.js`, and #284 changed `project_status.rs`/`project-status.js`.
+
+What was measured on `main` at `65fc3072`, the basis for this record:
+
+- **Loading narrows nothing.** `dodona-kernel2.js states` loads all 33 second-kernel modules, because the entry file requires every one at its top. The first kernel's binary is the whole crate.
+- **Dependency does.** `require('./kernel2/states')` reaches only `states.js`, `evidence.js`, `intent.js`, `plain.js` and `vocabulary.js`. In the first kernel, `main.rs` sends `states` to `evidence::states` and `intent::states`, and their `crate::`/`super::` paths reach only `evidence.rs`, `intent.rs` and `json.rs`. No module outside that set has an `impl` on a type or trait the set defines; `jsonread.rs` and `tree.rs` have `impl` blocks on local types that share a name with one (`Parser`, `Criterion`).
+
+Muse agreed this direction on #165 rather than having CI record the run, because it keeps C37 judged by a recorded run made apart from CI, and set three conditions this record takes in (1 to 3 below).
+
+## Decision
+
+**A run that supports C37 binds what decides the comparison's outcome, and a guard computes that set from the sources rather than a list.**
+
+1. **The guard computes the closure and fails closed.** `tools/check_repo.py` derives, at the current tree, the set of files the `states` path depends on, and fails when a file in that set is not bound by the run C37 cites. The set is:
+   - **Second kernel:** the transitive `require` closure of `kernel2/states.js`. A `require` whose argument is not a string literal makes the guard bind every module in `kernel2/`. So does any assignment, in a module outside the closure, to a member of a binding it obtained by requiring a module inside it.
+   - **First kernel:** the transitive closure of `crate::` and `super::` paths from `evidence` and `intent`, plus every module with an `impl` naming a type or trait defined in the closure, matched by name, not resolved, so a shared name binds more, never less. A `macro_rules!`, `include_str!` or `include_bytes!` anywhere in the crate makes the guard bind the whole crate.
+   - **Both:** the entry files whole (`kernel2/dodona-kernel2.js`, `kernel/src/main.rs`), since they dispatch `states`; `kernel/Cargo.toml` and `kernel/Cargo.lock`; `tools/check_states.py`; and the four model setting and defect-list files.
+
+   The guard is planted twice and seen failing: once with a reached file left unbound, and once with a non-literal `require` that must widen the set.
+2. **The record says what it binds and what it does not.** C37's run binds what decides the comparison's outcome. Whether each kernel still loads is not judged by that run: every pull request's CI runs both kernels through the kit, the status cases and their unit tests, so a module outside the set that throws at load time is caught on the pull request that adds it, not by the recorded run. `spec/CLAIMS.md` says this beside C37.
+3. **The ten planted defects are bound by content.** Instead of hashing each kernel's whole `defects.json`, the run records, for each of the ten defects named in `spec/kernel/dump-defects.json` and `spec/intent/dump-defects.json`, the SHA-256 of that entry's canonical encoding. Reordering `defects.json` or adding another defect leaves the run current; editing one of the ten, or removing it, does not.
+
+A run's index entry carries the computed set in `other_files` and the defect entries in a new field, `listed_defects`. `check_claims_match_runs` checks both. Runs 142 to 146 keep their whole-file bindings and are judged as before.
+
+The queue on #165 stays in force until this record is accepted and implemented.
+
+## Consequences
+
+- A kernel pull request that does not touch the computed set or the ten defect entries leaves C37's run current, and needs no rerun or new run number. Measured against the queue above, #281, #287 and #284 would each have been such a pull request.
+- A change to `states.js`, `evidence`, `intent`, `json`, `plain.js` or `vocabulary.js`, to an entry file, or to one of the ten defects still needs a new run before C37 stays checked.
+- The guard is approximate in the direction that costs reruns, not support: name matching, non-literal `require`, and macros or embedded files all widen the set. If it is ever unsure, it binds more.
+- What the run does not cover is stated, not implied: loadability, and every kernel behaviour outside the `states` command, are judged by CI and the kit, which already run on each pull request.
+
+## What would show this wrong
+
+- A change to a file outside the computed set that alters what `check_states.py` reports for either kernel on the retained dumps, the unchanged comparison or any of the ten planted defects. That would mean the closure misses a dependency, and the guard must be widened before anything relies on it.
+- A run index entry whose `listed_defects` agrees while one of the ten defects behaves differently when planted.
+- A kernel pull request that broke loading and was not caught by its own CI. That would falsify the sentence condition 2 asks `spec/CLAIMS.md` to carry.
