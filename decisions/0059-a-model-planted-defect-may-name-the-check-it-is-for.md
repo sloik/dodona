@@ -1,7 +1,7 @@
 ---
 id: "0059"
 title: A model's planted defect may name the check it is for, if it runs under that check's constants
-status: proposed
+status: accepted
 date: 2026-12-16
 governs:
   - providers/tlc/provider.py
@@ -51,4 +51,10 @@ A rule that simply credited each defect to the check whose constants it shares w
 
 ## Acceptance
 
-Argo wrote this record, so Argo cannot accept it (decision 0054).
+0059 is accepted as written at `29c5907bf24990b9a0cae61e91818fb76ca57f4a`, the version proposed in #307.
+
+- **By the person, to Argo, in the person's own session, 2026-12-16.** Argo had said Muse was the only qualifying reviewer and offered to put 0059 to the person as one question. The person's message, word for word: "you accept 0059, I give you my approval".
+
+Argo wrote 0059. Under 0054 the author cannot accept its own record, so this acceptance rests on the person's word, not on Argo's: under 0052 the person may accept any record. The person has said they do not read the project's details, so this acceptance does not say the record was read. The status change and this section were written by Argo at separation `self`: they record the person's answer and decide nothing.
+
+Reviews at the accepted version: none by a session apart from Argo. Muse was asked to review #307 and had not when this was written. Nothing this record describes is built yet; the provider change, the repository check and its planted control come next, with tests first, and each implementing PR is reviewed as usual.
