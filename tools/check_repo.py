@@ -3459,12 +3459,28 @@ CLEAN_COPY_PROJECT = {
         "  assert.strictEqual(require('../lib/add.js')(1, 2), 3);\n"
         "});\n"),
 }
+# A test that passes on any fresh copy, and fails on one an earlier run of it wrote into (issue 301).
+MARKER_PROJECT = {
+    "k/lib/add.js": "module.exports = (a, b) => a + b; // sum\n",
+    "k/tests/add.test.js": (
+        "const test = require('node:test');\n"
+        "const assert = require('node:assert');\n"
+        "const fs = require('node:fs');\n"
+        "const path = require('node:path');\n"
+        "test('adds', () => {\n"
+        "  const marker = path.join(__dirname, 'marker.txt');\n"
+        "  assert.ok(!fs.existsSync(marker), 'a marker from an earlier run');\n"
+        "  fs.writeFileSync(marker, '');\n"
+        "  assert.strictEqual(require('../lib/add.js')(1, 2), 3);\n"
+        "});\n"),
+}
 
 
-def node_defect_verdict(provider: types.ModuleType, find: str, replace: str, bound: list[str]) -> tuple:
-    """Run one planted defect of the small project through `provider`, binding only `bound`."""
+def node_defect_verdict(provider: types.ModuleType, find: str, replace: str, bound: list[str],
+                        project: dict[str, str] = CLEAN_COPY_PROJECT) -> tuple:
+    """Run one planted defect of the small `project` through `provider`, binding only `bound`."""
     entry = {"name": "d", "test": "adds", "file": "k/lib/add.js", "find": find, "replace": replace}
-    files = {**CLEAN_COPY_PROJECT, "k/tests/add.test.defects.json": json.dumps([entry])}
+    files = {**project, "k/tests/add.test.defects.json": json.dumps([entry])}
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp).resolve()
         for path, text in files.items():
@@ -3493,10 +3509,13 @@ def node_defect_verdict(provider: types.ModuleType, find: str, replace: str, bou
 
 
 def node_clean_copy_problems(provider: types.ModuleType) -> list[str]:
-    """A planted defect counts as caught only if its test passed on the unchanged copy first (issue 297).
+    """A planted defect counts as caught only if its test passed on the unchanged copy first (issue 297), and its
+    defect run sees a fresh copy, not the one the clean run wrote into (issue 301).
 
     The binding below leaves out `data.txt`, which the test reads, and the change is one the test cannot see. A
-    copy without the file fails the test in its own code, which looked like a caught defect.
+    copy without the file fails the test in its own code, which looked like a caught defect. The marker project's
+    test writes `marker.txt` and fails if it finds it at start: run in the clean run's folder, it failed on the
+    leftover, which also looked like a caught defect.
     """
     found = []
     partial = ["k/lib/add.js", "k/tests/add.test.js"]
@@ -3508,6 +3527,11 @@ def node_clean_copy_problems(provider: types.ModuleType) -> list[str]:
     caught = node_defect_verdict(provider, "a + b", "a - b", whole)
     if caught != ("passed", None):
         found.append(f"providers/node-test: a planted defect the test catches came out {caught}, not caught")
+    leftover = node_defect_verdict(provider, "// sum", "// total", ["k/lib/add.js", "k/tests/add.test.js"],
+                                   MARKER_PROJECT)
+    if leftover != ("failed", None):
+        found.append(f"providers/node-test: a planted defect whose test fails on what its clean run wrote came out "
+                     f"{leftover}, not ('failed', None): the defect run must see a fresh copy (issue 301)")
     return found
 
 
@@ -3528,6 +3552,11 @@ def gap_node_defects_need_a_clean_copy_that_passes() -> None:
         problems.append("the clean-copy check cannot plant its control: the runner's clean-run test changed")
     elif not node_clean_copy_problems(load(source.replace(guard, "false"))):
         problems.append("the clean-copy check missed a runner that never requires the clean copy to pass")
+    fresh = "const fresh = stage();"
+    if source.count(fresh) != 1:
+        problems.append("the clean-copy check cannot plant its control: the runner's second copy changed")
+    elif not node_clean_copy_problems(load(source.replace(fresh, "const fresh = dir;"))):
+        problems.append("the clean-copy check missed a runner whose defect run reuses the clean run's folder")
 
 
 def gap_native_status_lists_unshown_criteria() -> None:
