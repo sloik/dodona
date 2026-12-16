@@ -210,12 +210,53 @@ def check_claims_match_runs() -> None:
             if not verdict["match"]:
                 refuse(f"the saved output of {name} shows {verdict['outcome']}, not what expected.json says")
                 break
-    supported = set()
-    for run in index["runs"]:
+    problems.extend(claim_run_problems(claims, supported_claims(index["runs"], current)))
+
+
+def supported_claims(runs: list[dict], current: dict[str, bool]) -> set[tuple[str, str]]:
+    """The (claim, run number) pairs a citation of that number may stand on: every run of that number that lists
+    the claim must be current, with what it needs, not only one of them."""
+    supported, refused = set(), set()
+    for run in runs:
         number = re.match(r"run-([1-9][0-9]*)(?:-|$)", run["id"])
-        if number and current[run["id"]] and all(current.get(n) for n in run.get("needs", [])):
-            supported.update((claim, number[1]) for claim in run["claims"])
-    problems.extend(claim_run_problems(claims, supported))
+        if not number:
+            continue
+        pairs = {(claim, number[1]) for claim in run["claims"]}
+        if current[run["id"]] and all(current.get(n) for n in run.get("needs", [])):
+            supported |= pairs
+        else:
+            refused |= pairs
+    return supported - refused
+
+
+def gap_a_claim_needs_every_run_it_cites() -> None:
+    """C34 cites run 148, which is two runs: run-148-tree and run-148-tree-depth. With the tree model's expected.json
+    changed, run-148-tree no longer matched its files, and the claim still read checked on run-148-tree-depth alone."""
+    index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
+
+    def matches(base: pathlib.Path, files: dict) -> bool:
+        return all((base / name).exists() and hashlib.sha256((base / name).read_bytes()).hexdigest() == digest
+                   for name, digest in files.items())
+
+    stale = {run["id"] for run in index["runs"]
+             if run.get("superseded_by") or not matches(ROOT / "spec" / run["model"], run["files"])
+             or not matches(ROOT, run.get("other_files", {}))}
+    claims = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
+    for row in claims.splitlines():
+        cited = re.match(r"\| (C\d+) \|.*\| \*\*checked\*\*, run ([1-9][0-9]*) \|\s*$", row)
+        if cited is None:
+            continue
+        for run in index["runs"]:
+            if (run["id"] in stale and cited[1] in run["claims"]
+                    and re.match(rf"run-{cited[2]}(?:-|$)", run["id"])):
+                problems.append(f"spec/CLAIMS.md: {cited[1]} cites run {cited[2]}, and {run['id']}, which lists "
+                                f"{cited[1]}, no longer matches its files")
+    runs = [{"id": "run-5-a", "claims": ["C1"]}, {"id": "run-5-b", "claims": ["C1"]}]
+    if ("C1", "5") in supported_claims(runs, {"run-5-a": True, "run-5-b": False}):
+        problems.append("the claim check let a claim stand on one current run while another run of the same number "
+                        "that lists it is stale")
+    if ("C1", "5") not in supported_claims(runs, {"run-5-a": True, "run-5-b": True}):
+        problems.append("the claim check refused a claim every run of its cited number supports")
 
 
 def run_files_current(run: dict, root: pathlib.Path = ROOT) -> bool:
@@ -1189,6 +1230,128 @@ def gap_every_property_has_a_defect() -> None:
         for case in spec["cases"]:
             if case["config"].startswith("mutant_") and case.get("of") not in design_properties:
                 problems.append(f"{expected.parent.name}: no clean design configuration checks {case.get('of')!r} for {case['config']}")
+
+
+def cfg_constants(cfg: str) -> dict[str, str]:
+    """The constants a model checker configuration assigns, each to its whole value as written: `N = 2` and
+    `Gate <- Def` are kept apart by their operator, and a value such as `{"a", "b"}` is kept whole."""
+    text = re.sub(r"\(\*.*?\*\)", " ", cfg, flags=re.S)
+    text = re.sub(r"\\\*[^\n]*", " ", text)
+    keyword = re.compile(r"(?<![\w\"])(" + "|".join(sorted(CFG_KEYWORDS, key=len, reverse=True)) + r")(?![\w\"])")
+    marks = list(keyword.finditer(text))
+    found: dict[str, str] = {}
+    for at, mark in enumerate(marks):
+        if mark.group(1) not in ("CONSTANT", "CONSTANTS"):
+            continue
+        section = text[mark.end():marks[at + 1].start() if at + 1 < len(marks) else len(text)]
+        names = list(re.finditer(r"(?<![\w\"])(\w+)\s*(<-|=)", section))
+        for index, name in enumerate(names):
+            end = names[index + 1].start() if index + 1 < len(names) else len(section)
+            found[name.group(1)] = name.group(2) + " " + " ".join(section[name.end():end].split())
+    return found
+
+
+def load_tlc_provider() -> types.ModuleType:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tlc_provider_for_checks", ROOT / "providers/tlc/provider.py")
+    provider = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(provider)
+    return provider
+
+
+def defect_credit_problems(root: pathlib.Path) -> list[str]:
+    """Decision 0059: a planted defect that names its check with `for` runs under that check's constants, and the
+    check it would be of without `for` keeps a defect of its own."""
+    found: list[str] = []
+    provider = load_tlc_provider()
+
+    def credits(base: pathlib.Path, models: list[str]) -> dict:
+        with contextlib.chdir(base):
+            files = [{"path": p.relative_to(base).as_posix()} for m in models
+                     for p in sorted((base / "spec" / m).iterdir()) if p.is_file()]
+            return provider.enumerate_obligations({"files": files})
+
+    moved = []
+    for expected in sorted(root.glob("spec/*/expected.json")):
+        model = expected.parent.name
+        spec = json.loads(expected.read_text(encoding="utf-8"))
+        listed = {case["config"] for case in spec["cases"]}
+        for case in spec["cases"]:
+            if "for" not in case:
+                continue
+            config, target = case["config"], case["for"]
+            if not config.startswith(("mutant_", "unreach_")):
+                found.append(f"{model}: {config} names a check with \"for\", but only a mutant_ or unreach_ case may")
+                continue
+            if not isinstance(target, str) or f"{target}.cfg" not in listed:
+                found.append(f"{model}: {config} is for {target!r}, which is not a case in this model")
+                continue
+            mine = cfg_constants((expected.parent / config).read_text(encoding="utf-8"))
+            theirs = cfg_constants((expected.parent / f"{target}.cfg").read_text(encoding="utf-8"))
+            for name, value in sorted(theirs.items()):
+                if not name.startswith("Mutant") and mine.get(name) != value:
+                    found.append(f"{model}: {config} is for {target}, but does not run under its constants: "
+                                 f"{target}.cfg has {name} {value}, and {config} has "
+                                 + (f"{name} {mine[name]}" if name in mine else f"no {name}"))
+            moved.append((model, config, target))
+    if not moved:
+        return found
+    models = sorted({model for model, _, _ in moved})
+    named = credits(root, models)
+    for item in named["rejected"]:
+        found.append(f"the model provider refuses {item['name']}: {item['code']}, {item['detail']}")
+    kept: dict[str, int] = {}
+    for item in named["obligations"]:
+        if "defect_of" in item:
+            kept[item["defect_of"]] = kept.get(item["defect_of"], 0) + 1
+    with tempfile.TemporaryDirectory() as work:
+        base = pathlib.Path(work)
+        for model in models:
+            shutil.copytree(root / "spec" / model, base / "spec" / model)
+            expected = base / "spec" / model / "expected.json"
+            spec = json.loads(expected.read_text(encoding="utf-8"))
+            spec["cases"] = [{k: v for k, v in case.items() if k != "for"} for case in spec["cases"]]
+            expected.write_text(json.dumps(spec), encoding="utf-8")
+        first = {item["name"]: item.get("defect_of") for item in credits(base, models)["obligations"]}
+    for model, config, target in moved:
+        left = first.get(f"{model}/{config[:-4]}")
+        if left and left != f"{model}/{target}" and not kept.get(left):
+            found.append(f"{model}: {config} is for {target}, and leaves {left} with no planted defect of its own")
+    return sorted(set(found))
+
+
+def gap_a_named_defect_runs_under_its_checks_constants() -> None:
+    """Decision 0059: credit a defect to a check only if it shows that check, under its own constants, can fail."""
+    problems.extend(defect_credit_problems(ROOT))
+    design = "SPECIFICATION Spec\nCONSTANTS\n    N = {n}\n    Mutant = \"{m}\"\nINVARIANT Safe\n"
+    configs = {"design.cfg": design.format(n=1, m="none"), "design_two.cfg": design.format(n=2, m="none"),
+               "mutant_a.cfg": design.format(n=2, m="a"), "mutant_b.cfg": design.format(n=1, m="b")}
+
+    def plant(fors: dict[str, str], changed: dict[str, str] | None = None) -> list[str]:
+        with tempfile.TemporaryDirectory() as work:
+            folder = pathlib.Path(work, "spec", "control")
+            folder.mkdir(parents=True)
+            (folder / "M.tla").write_text("---- MODULE M ----\n====\n", encoding="utf-8")
+            for name, text in {**configs, **(changed or {})}.items():
+                (folder / name).write_text(text, encoding="utf-8")
+            cases = [{"config": "design.cfg", "expect": "no-violation", "expect_exit": 0},
+                     {"config": "design_two.cfg", "expect": "no-violation", "expect_exit": 0},
+                     {"config": "mutant_a.cfg", "expect": "violation", "expect_exit": 12, "of": "Safe"},
+                     {"config": "mutant_b.cfg", "expect": "violation", "expect_exit": 12, "of": "Safe"}]
+            cases = [dict(case, **({"for": fors[case["config"]]} if case["config"] in fors else {})) for case in cases]
+            (folder / "expected.json").write_text(json.dumps(
+                {"model": "M.tla", "arguments": ["-config", "<config>", "M.tla"], "cases": cases}), encoding="utf-8")
+            return defect_credit_problems(pathlib.Path(work))
+
+    if plant({"mutant_a.cfg": "design_two"}):
+        problems.append("the named-defect check refused a defect that runs under its check's constants")
+    if not any("does not run under its constants" in p for p in plant({"mutant_b.cfg": "design_two"})):
+        problems.append("the named-defect check missed a defect named for a check whose constants it does not share")
+    both = plant({"mutant_a.cfg": "design_two", "mutant_b.cfg": "design_two"}, {"mutant_b.cfg": design.format(n=2, m="b")})
+    if not any("leaves control/design with no planted defect" in p for p in both):
+        problems.append("the named-defect check missed a check left with no defect of its own")
+    if not any("only a mutant_ or unreach_ case may" in p for p in plant({"design.cfg": "design_two"})):
+        problems.append("the named-defect check missed \"for\" on a case that is not a planted defect")
 
 
 def gap_decisions_are_well_formed() -> None:
@@ -4420,6 +4583,32 @@ def gap_node_defects_need_a_clean_copy_that_passes() -> None:
         problems.append("the clean-copy check missed a runner that leaves its second copy behind")
 
 
+def unrun_test_classes(source: str) -> list[str]:
+    """The test classes in this file that `main` never loads, so no run of it ever runs them."""
+    tree = ast.parse(source)
+    classes = [node.name for node in tree.body if isinstance(node, ast.ClassDef)
+               and any(ast.unparse(base) == "unittest.TestCase" for base in node.bases)]
+    main = next((node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main"), None)
+    loaded = set() if main is None else {
+        node.args[0].id for node in ast.walk(main) if isinstance(node, ast.Call)
+        and ast.unparse(node.func).endswith("loadTestsFromTestCase") and node.args and isinstance(node.args[0], ast.Name)}
+    return [name for name in classes if name not in loaded]
+
+
+def gap_every_test_class_runs() -> None:
+    """The model provider's tests sat in this file and were never loaded by `main`, so they never ran (decision 0059)."""
+    source = (ROOT / "tools/check_repo.py").read_text(encoding="utf-8")
+    for name in unrun_test_classes(source):
+        problems.append(f"tools/check_repo.py: test class {name} is never loaded by main, so it never runs")
+    load = "suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(JudgeTests))"
+    planted = "class UnloadedControlTests(unittest.TestCase):\n    pass\n\n\n"
+    if "UnloadedControlTests" not in unrun_test_classes(planted + source):
+        problems.append("the test-class check missed a planted class that main never loads")
+    if "UnloadedControlTests" in unrun_test_classes(planted + source.replace(
+            "def main() -> int:\n", "def main() -> int:\n    " + load.replace("JudgeTests", "UnloadedControlTests") + "\n", 1)):
+        problems.append("the test-class check refused a planted class that main does load")
+
+
 def gap_native_status_lists_unshown_criteria() -> None:
     """A readout must account for the native evidence actually used by each effective criterion."""
     ordinary = {"gate": "hard", "checked_by": ["good"], "words": "Recorded test"}
@@ -7505,6 +7694,9 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_wire_documents_state_one_sort_order,
               gap_provider_documents_state_the_strength_ceiling,
               gap_node_defects_need_a_clean_copy_that_passes,
+              gap_every_test_class_runs,
+              gap_a_named_defect_runs_under_its_checks_constants,
+              gap_a_claim_needs_every_run_it_cites,
               gap_c37_run_binds_what_decides_states]
 
 
@@ -10452,20 +10644,22 @@ class TlcProviderTests(unittest.TestCase):
     """A planted defect of a reachability case is tied to that case, never taken for a design."""
 
     @staticmethod
-    def enumerate(cases: dict[str, str], expected: list[dict]) -> dict:
+    def enumerate(cases: dict[str, str], expected: list[dict], others: dict[str, tuple[dict, list]] | None = None) -> dict:
         import importlib.util
         spec = importlib.util.spec_from_file_location("tlc_provider_under_test", ROOT / "providers/tlc/provider.py")
         provider = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(provider)
         with tempfile.TemporaryDirectory() as work, contextlib.chdir(work):
-            folder = pathlib.Path("spec/m")
-            folder.mkdir(parents=True)
-            (folder / "M.tla").write_text("---- MODULE M ----\n====\n", encoding="utf-8")
-            for name, text in cases.items():
-                (folder / name).write_text(text, encoding="utf-8")
-            (folder / "expected.json").write_text(json.dumps(
-                {"model": "M.tla", "arguments": ["-config", "<config>", "M.tla"], "cases": expected}), encoding="utf-8")
-            files = [{"path": str(path.as_posix())} for path in sorted(folder.iterdir())]
+            files = []
+            for model, (configs, listed) in {"m": (cases, expected), **(others or {})}.items():
+                folder = pathlib.Path("spec", model)
+                folder.mkdir(parents=True)
+                (folder / "M.tla").write_text("---- MODULE M ----\n====\n", encoding="utf-8")
+                for name, text in configs.items():
+                    (folder / name).write_text(text, encoding="utf-8")
+                (folder / "expected.json").write_text(json.dumps(
+                    {"model": "M.tla", "arguments": ["-config", "<config>", "M.tla"], "cases": listed}), encoding="utf-8")
+                files += [{"path": str(path.as_posix())} for path in sorted(folder.iterdir())]
             return provider.enumerate_obligations({"files": files})
 
     cfgs = {"design.cfg": "INVARIANT Safe\n", "mutant_unsafe.cfg": "INVARIANT Safe\n",
@@ -10500,6 +10694,64 @@ class TlcProviderTests(unittest.TestCase):
         self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
                          [("m/unreach_x", "defect-that-removes-nothing")])
         self.assertNotIn("m/unreach_x", {item["name"] for item in result["obligations"]})
+
+    # Decision 0059: a planted defect may name, with `for`, the check it is for.
+    named_cfgs = {**cfgs, "design_b.cfg": "INVARIANT Safe\n", "design_other.cfg": "INVARIANT Other\n",
+                  "mutant_other.cfg": "INVARIANT Other\n", "reach_x_b.cfg": "INVARIANT NeverX\n"}
+    named_cases = [cases[0], {"config": "design_b.cfg", "expect": "no-violation", "expect_exit": 0},
+                   {"config": "design_other.cfg", "expect": "no-violation", "expect_exit": 0},
+                   {"config": "mutant_other.cfg", "expect": "violation", "expect_exit": 12, "of": "Other"},
+                   *cases[1:3], {"config": "reach_x_b.cfg", "expect": "violation", "expect_exit": 12, "of": "NeverX"},
+                   cases[3]]
+
+    def named(self, config: str, target, others=None) -> dict:
+        cases = [dict(case, **{"for": target}) if case["config"] == config else case for case in self.named_cases]
+        return self.enumerate(self.named_cfgs, cases, others)
+
+    def test_without_for_a_defect_is_of_the_first_check_in_order(self):
+        result = self.enumerate(self.named_cfgs, self.named_cases)
+        self.assertEqual(result["rejected"], [])
+        by_name = {item["name"]: item for item in result["obligations"]}
+        self.assertEqual(by_name["m/mutant_unsafe"]["defect_of"], "m/design")
+        self.assertEqual(by_name["m/unreach_x"]["defect_of"], "m/reach_x")
+
+    def test_a_mutant_for_a_later_design_is_a_defect_of_that_design(self):
+        result = self.named("mutant_unsafe.cfg", "design_b")
+        self.assertEqual(result["rejected"], [])
+        by_name = {item["name"]: item for item in result["obligations"]}
+        self.assertEqual(by_name["m/mutant_unsafe"]["defect_of"], "m/design_b")
+        self.assertEqual(by_name["m/mutant_unsafe"]["expect"], "violated")
+        # Only the credit moves: what the run is asked to show is unchanged.
+        self.assertNotIn("for", by_name["m/mutant_unsafe"]["config"]["case"])
+
+    def test_an_unreach_for_a_later_reach_case_is_a_defect_of_that_case(self):
+        result = self.named("unreach_x.cfg", "reach_x_b")
+        self.assertEqual(result["rejected"], [])
+        by_name = {item["name"]: item for item in result["obligations"]}
+        self.assertEqual(by_name["m/unreach_x"]["defect_of"], "m/reach_x_b")
+        self.assertEqual(by_name["m/unreach_x"]["expect"], "violated")
+
+    def test_a_for_naming_what_the_defect_cannot_be_of_is_refused(self):
+        elsewhere = {"n": ({"design_n.cfg": "INVARIANT Safe\n"},
+                           [{"config": "design_n.cfg", "expect": "no-violation", "expect_exit": 0}])}
+        for config, target, others, why in (
+                ("mutant_unsafe.cfg", "design_n", elsewhere, "a design in another model"),
+                ("mutant_unsafe.cfg", "n/design_n", elsewhere, "another model's design by its path"),
+                ("mutant_unsafe.cfg", "design_missing", None, "a case that does not exist"),
+                ("mutant_unsafe.cfg", "design_other", None, "a design that does not check the property"),
+                ("mutant_unsafe.cfg", "reach_x", None, "a reachability case, for a mutant_"),
+                ("mutant_unsafe.cfg", "mutant_unsafe", None, "itself"),
+                ("mutant_unsafe.cfg", "design.cfg", None, "a file name rather than a check"),
+                ("mutant_unsafe.cfg", "", None, "an empty name"),
+                ("mutant_unsafe.cfg", None, None, "no name"),
+                ("unreach_x.cfg", "design", None, "a design, for an unreach_"),
+                ("unreach_x.cfg", "reach_missing", None, "a reachability case that does not exist")):
+            with self.subTest(why=why):
+                result = self.named(config, target, others)
+                name = f"m/{config[:-4]}"
+                self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
+                                 [(name, "defect-of-nothing")])
+                self.assertNotIn(name, {item["name"] for item in result["obligations"]})
 
 
 class JudgeTests(unittest.TestCase):
@@ -11645,6 +11897,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckStatesPlantedTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TlcProviderTests))
     result = unittest.TextTestRunner(verbosity=1).run(suite)
     for line in problems:
         print("PROBLEM", line)

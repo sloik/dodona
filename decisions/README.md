@@ -89,3 +89,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0055](0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md) | Every policy field a project states is read by a rule that can fail | accepted |
 | [0056](0056-a-node-test-names-its-planted-defects-in-a-sidecar.md) | A Node test names its planted defects in a sidecar the provider reads | accepted |
 | [0058](0058-c37-binds-what-decides-the-states-comparison.md) | C37's run binds what decides the states comparison, computed, not every kernel file | accepted |
+| [0059](0059-a-model-planted-defect-may-name-the-check-it-is-for.md) | A model's planted defect may name the check it is for, if it runs under that check's constants | accepted |

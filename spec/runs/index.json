@@ -8090,7 +8090,8 @@
    "claims": [
     "C34"
    ],
-   "note": "Every case of this model in one job on the shared Oracle queue (job f7986d18bbc2436fabbe08a5bf6f9087, from commit 8a41f08f on branch argo/unreach-defects), which completed and listed every case sent. 5 cases, every one matched, including 1 new planted defect of its reachability cases (unreach_). tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4."
+   "note": "Every case of this model in one job on the shared Oracle queue (job f7986d18bbc2436fabbe08a5bf6f9087, from commit 8a41f08f on branch argo/unreach-defects), which completed and listed every case sent. 5 cases, every one matched, including 1 new planted defect of its reachability cases (unreach_). tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4.",
+   "superseded_by": "run-149-tree-depth"
   },
   {
    "id": "run-148-tree",
@@ -8154,7 +8155,8 @@
    "claims": [
     "C34"
    ],
-   "note": "Every case of this model in one job on the shared Oracle queue (job dda2053f3a0640c7a21dc4544b6841be, from commit 8a41f08f on branch argo/unreach-defects), which completed and listed every case sent. 16 cases, every one matched, including 1 new planted defect of its reachability cases (unreach_). tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4."
+   "note": "Every case of this model in one job on the shared Oracle queue (job dda2053f3a0640c7a21dc4544b6841be, from commit 8a41f08f on branch argo/unreach-defects), which completed and listed every case sent. 16 cases, every one matched, including 1 new planted defect of its reachability cases (unreach_). tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4.",
+   "superseded_by": "run-149-tree"
   },
   {
    "id": "run-148-touch-collisions",
@@ -8789,6 +8791,104 @@
     "tool-versions.txt": "23ba3c3b0c101e50971a09cdaee89452890f516c5bc946f29a29de9d5ccb2620"
    },
    "note": "After decision 0055 slice 4 added the non-vacuity minimum (rule 4) in both kernels and one planted defect to each kernel's defects.json, both kernels agreed on all retained states, and each of the ten defects listed in spec/kernel/dump-defects.json and spec/intent/dump-defects.json, planted alone in a fresh kernel copy, made at least one state disagree (tools/check_states.py --planted), with the same counts as runs 142 to 146. The dumps are the model checker's from Model checks run 49077509117, member digests verified against run 146's provenance. No new model search. Run by Muse (self) with the CI-pinned Rust 1.100.0, Node v24.22.1 and Python 3.12.3."
+  },
+  {
+   "id": "run-149-tree",
+   "date": "2026-12-16",
+   "model": "tree",
+   "outputs": "run-149/tree",
+   "files": {
+    "IntentTree.tla": "6b4e0866752ab2cd476ecdf5c3571e03be2cb7f98bd5a3f3932dc1d0a2bf67ba",
+    "design.cfg": "1f0edcafc3e7c319f57fae3618c567d29eb68a5d11fd48bd3c808b8ac0475609",
+    "design_floor_two.cfg": "c3059c5dee78719e2f980f023aa2e79bd049f46b8a9e9bfe8b8bd8b5f9f318dd",
+    "expected.json": "0cdbf74efc4ab9223f5007e440483b26e1a6ca686b44744b01a4472381b3933d",
+    "mutant_add_keeps_confirmation.cfg": "43c09fd58592f88ebbfc2cfef6fe7f618124389b780a710697ae84f00411a228",
+    "mutant_count_kept_on_remove.cfg": "b6ffedd71a6e7a4c198f8773eaea726d5bb48af36d392abd91ba78f63d112b16",
+    "mutant_count_misses_child_edit.cfg": "d19dc9d2b181397fac68182e1227577f777de8d154a6bef11892cbf1575b2e2e",
+    "mutant_delivered_ignores_child.cfg": "a29f45c20f54cfd67dab100fedd6dcb90308013951263a53681fd4575ebb5b35",
+    "mutant_edit_keeps_confirmation.cfg": "009cc8bc310fa0b06e9210fc3139a90a8095d63ff9bf8b85f3118dd643d9af25",
+    "mutant_floor_applied_to_each_child.cfg": "8ab5f9a094e4963c761446c0939332a735f547980fd5b82e4bd75d3573021409",
+    "mutant_floor_counts_root_only.cfg": "9fea2fb5d7783425c098e04126d2db020ca451ddfe433ea61dfcc2f043674ade",
+    "mutant_ignores_floor.cfg": "df28e41a649944f68a43e46026393638fc5335786d84b6d6a366e3f419910086",
+    "mutant_remove_keeps_confirmation.cfg": "f24f1508d12c25c7c826b35309ce8a5027332d68eabc5dc09837bfe7475a0a0f",
+    "mutant_soft_child_is_delivered.cfg": "a24f9dc4c591d8766ff14526655a0031ff92e29fb859891f0d5f10747417fb68",
+    "mutant_unconfirmed_delivered.cfg": "d983ef3e840edafd8b74b4cab31cf58f40d026238f2ec39132983c4106d3d17e",
+    "reach_delivered.cfg": "98ff95075d5e5e2ddedc240e7bccbe70f2b020875ec4807fb25633351c69a74f",
+    "reach_delivered_floor_two.cfg": "07a91806776112b8a6059235c124213969c3a65963644606f99f78a7de944258",
+    "unreach_delivered_floor_two_kid_never_passes.cfg": "3384319dc214328d0a7e01792f1b062740d89c5ee4b03cc41cbd997a3ddc7918",
+    "unreach_delivered_kid_never_passes.cfg": "6703610c3cfc673a1911d053e44e53b643ca9677aa0af059ae4b44abe2e4af95"
+   },
+   "outputs_sha256": {
+    "design.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "design.txt": "85b1ca969ca0062a8cf8a3fb03a00b630231a3c4a1df4c80eefdb7356b7c0064",
+    "design_floor_two.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "design_floor_two.txt": "2dcaeca236fbd424932c10e19353f8be3b61f13648382f1587005684aaa72e79",
+    "mutant_add_keeps_confirmation.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_add_keeps_confirmation.txt": "14e233601cdc29b18471a5344d5250a9eb34eebe88bf291d54baac74dd51468a",
+    "mutant_count_kept_on_remove.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_count_kept_on_remove.txt": "5ae6236f55348737242f42a5fde9a4f89e1847f6dd79a54abef498985526216b",
+    "mutant_count_misses_child_edit.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_count_misses_child_edit.txt": "cad9a1a8ad9088151658e5928b84eb0767ebede9175d76386e5942316dd90f33",
+    "mutant_delivered_ignores_child.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_delivered_ignores_child.txt": "dcf6f006ac9b65bc89527326d5632304ff284c4f1ff1f5f8894e9d560dedaa28",
+    "mutant_edit_keeps_confirmation.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_edit_keeps_confirmation.txt": "17409624c8faee74181028a6328dfba69abb0bc3a68e51f86c1e6a071ac400a3",
+    "mutant_floor_applied_to_each_child.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_floor_applied_to_each_child.txt": "6b6a476cd1fdd81be5e043893791b620303f604933cfbddc71078051eabb260a",
+    "mutant_floor_counts_root_only.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_floor_counts_root_only.txt": "3a7aa6ac25bb53ba87c7bc5e9f81e3a954c62df534478302d533cad462dd9be5",
+    "mutant_ignores_floor.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_ignores_floor.txt": "f128ff51dcb9351bbe56c79b613759285ef958f5b9833a554be8dada8254486e",
+    "mutant_remove_keeps_confirmation.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_remove_keeps_confirmation.txt": "10542a5fb58bd403d2381ed78ac7075f2e0ee88cd7a1ea70f9adca694dd96501",
+    "mutant_soft_child_is_delivered.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_soft_child_is_delivered.txt": "620af6afaa70f15ac44d873a587c3ecb28778e69867b9f8c99fd0911c15c4ad8",
+    "mutant_unconfirmed_delivered.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_unconfirmed_delivered.txt": "43ed4a3521fe59119660478a5ca39943fc32514ba0660b0241f4c6b14ca72372",
+    "reach_delivered.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "reach_delivered.txt": "3e520cf5c122c8fa9e7bf52931abec1f071364b65c4799c80c7fac507ce4861f",
+    "reach_delivered_floor_two.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "reach_delivered_floor_two.txt": "506ed6998c9f84b73e759965b6d9abe83a020bb88a59a8052b08d8b5a6c7377f",
+    "unreach_delivered_floor_two_kid_never_passes.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "unreach_delivered_floor_two_kid_never_passes.txt": "5df9bc64f1bf7ccd3bd024f88516397eb942c918a7d2601b1e277efd423b05dd",
+    "unreach_delivered_kid_never_passes.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "unreach_delivered_kid_never_passes.txt": "f3e26c8a791f55d1f148236125617b9dac6fa3526893b1a033448838372851ef"
+   },
+   "claims": [
+    "C34"
+   ],
+   "note": "Every case of this model in one job on the shared Oracle queue (job 1e64acbf81a843e0b35ff85d359c2c23, from commit 48efc567 on branch argo/0059-for-field), which completed and listed every case sent. 17 cases, every one matched; 1 new planted defect of a reachability case (unreach_delivered_floor_two_kid_never_passes) and five planted defects that now name design_floor_two (decision 0059). tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4."
+  },
+  {
+   "id": "run-149-tree-depth",
+   "date": "2026-12-16",
+   "model": "tree-depth",
+   "outputs": "run-149/tree-depth",
+   "files": {
+    "GrandchildTree.tla": "c364094c20fb9313efd06a257bb5232149fa37c39d3f45c82e85b43227761684",
+    "design.cfg": "5182db80e373d893887112d84f6276038314d2c606a655d259cadd30ff1babd3",
+    "expected.json": "5988b23a8c968e49c5309321f55fef41b36bc3665761cc849ad425e2b3352d7f",
+    "mutant_direct_child_count.cfg": "fd6c18c1ad4ed60716e1dfa964e488427f7d2f3319d0f93d1572430ece42ff0f",
+    "mutant_grandchild_edit_keeps_confirmation.cfg": "c7f4b50faff19324b301b7d14a111ac65b514fb4427c0fc36361b4fe01b78c28",
+    "reach_delivered_soft_middle.cfg": "b0562957cde420cf335d6d3daae83ee203aec0df4554afee9c6e53932abc59ba",
+    "unreach_delivered_soft_middle_never_confirmed.cfg": "4134b23cb1c27c37ee7fb9f04a1092223409da3f107927f1e500db2620a563f4"
+   },
+   "outputs_sha256": {
+    "design.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "design.txt": "23d0a6b828441aeee2d2e7b0098c6743254240d41ee050ef8469c022da46ec0d",
+    "mutant_direct_child_count.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_direct_child_count.txt": "12bf1b13d5bf4b12ce50ebfa5ba6978bd76bc5b174623be0f97e54da9d01c529",
+    "mutant_grandchild_edit_keeps_confirmation.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "mutant_grandchild_edit_keeps_confirmation.txt": "d09855aad2ad577df02ca6e7d6a80c72f82da9e5b8de567a1a43f1407fa4870e",
+    "reach_delivered_soft_middle.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+    "reach_delivered_soft_middle.txt": "0667c9e3245df436203a052f707cf3e5c1040cbd2108b8dbe78e4b743c8832a9",
+    "unreach_delivered_soft_middle_never_confirmed.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "unreach_delivered_soft_middle_never_confirmed.txt": "c46251b41f2b0ed7c0528faabfddda1916530ca377c369703632760a93e7ff72"
+   },
+   "claims": [
+    "C34"
+   ],
+   "note": "Every case of this model in one job on the shared Oracle queue (job deeb0c1757984c92af4f3cb93b18b8ff, from commit 48efc567 on branch argo/0059-for-field), which completed and listed every case sent. 5 cases, every one matched; no change to the model; run again so C34 cites one run number whose every run is current. tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4."
   },
   {
    "id": "run-150-kernel-on-every-state",
