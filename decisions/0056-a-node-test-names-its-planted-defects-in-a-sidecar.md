@@ -30,6 +30,8 @@ Two facts about the provider shape the answer. An evidence file declares at most
 - `find`: a non-empty string that occurs exactly once in `file`;
 - `replace`: the string that takes its place.
 
+**A sidecar is read where it is staged.** What the provider sees is the binding's files in the folder a run is given, so "beside it" means beside the test there, which need not be where the sidecar is committed. The self-status test is staged from `kernel2/` into `out/self-status/`; its sidecar is committed in `conformance/project/` and staged beside the test as `self-status.test.defects.json` in the bundle folder `out/self-status`. Because `file` is relative to the project root, the combined trace, which stages the claim-coverage, provider-guide, platform-vectors and mutation-evidence bundles one folder down under `out/…`, rewrites the `file` of each of their staged sidecars with the bundle's folder as a prefix (`prefix_sidecars` in the site binding), so the same defect names the same file in the bundle. The rewritten bytes are the staged sidecar, an input of each of its defects, so the change is visible in their identity. The self-status sidecar is not rewritten: it is committed already naming its file under `out/self-status`.
+
 **Enumerating.** For each well-formed entry, the provider lists one obligation beside the test's own:
 
 - its name is `X.test.js::TEST::defect:NAME`;
@@ -39,10 +41,11 @@ Two facts about the provider shape the answer. An evidence file declares at most
 
 A sidecar that is not one JSON array, or that repeats a defect `name`, is `rejected` as a whole, under its own path, with `defects-malformed`; none of its entries is listed. An entry that is not well-formed is `rejected` with its reason (`defect-malformed`, `defect-test-unknown`, `defect-file-outside`), never dropped silently. An entry whose `find` does not occur exactly once is still listed; its check is `error` with `stale-defect` (below). A test with no sidecar, or with no entry for it, has no planted defect. That is not an exemption by name: 0055 reports it as having none.
 
-**Checking a planted defect.** The run copies the binding's files into a fresh folder, **keeping every relative path among them (condition 3)**, applies the one replacement to the copy of `file`, and runs `node --test --test-reporter=tap -- X.test.js` in that folder. The source files are never changed. The copy and the replacement are done by a short runner the provider passes to `node --eval`. Its text is part of the provider, fixed by its version, and is carried in the run's `args`, so it is in the run's identity. The run needs no file outside the request's inputs.
+**Checking a planted defect.** The run copies the binding's files into a fresh folder, **keeping every relative path among them (condition 3)**, first runs `node --test --test-reporter=tap -- X.test.js` in that folder on the unchanged copy, and only if that run passes applies the one replacement to the copy of `file` and runs the test again. The source files are never changed. The copy and the replacement are done by a short runner the provider passes to `node --eval`. Its text is part of the provider, fixed by its version, and is carried in the run's `args`, so it is in the run's identity. The run needs no file outside the request's inputs.
 
 **When a planted defect counts as caught (condition 2).** The check is `passed`, meaning the defect was caught, only when all of these hold:
 
+- the test passed on the unchanged copy: that run exited 0, and its one top-level result is `ok` naming the test. Otherwise the test fails in the copy whatever the replacement does, for example because the binding leaves out a file the test reads, and its failure says nothing about the defect;
 - the runner completes and the test runner's exit status is 1;
 - the TAP output has exactly one top-level result, and it is `not ok` naming the test;
 - its failure is the test's own, not a load error: its `failureType` is `testCodeFailure`, the error's `name` is not `SyntaxError`, and its `code` is not one of a module that could not be found or loaded (`MODULE_NOT_FOUND`, `ERR_MODULE_NOT_FOUND`).
@@ -52,6 +55,7 @@ The rule that the one result names the test is the one that does most of the wor
 The check is `failed`, meaning the defect survived, when the one top-level result is `ok` naming the test and the exit status is 0. Every other outcome is `error`, never `passed`:
 
 - `stale-defect`: `find` does not occur exactly once in the copy;
+- `clean-copy-failed`: the test did not pass on the unchanged copy, so no replacement was made;
 - `not-this-test`: no result names the test, another test's result is reported, or the result carries a directive such as `# SKIP`;
 - `defect-broke-loading`: the replacement made the test fail to load or parse;
 - `result-and-exit-disagree`: the result and the exit status do not match;
@@ -68,11 +72,12 @@ What other tests do in the copy does not decide it: each file holds one top-leve
 - No kernel changes for this record. A kernel already reads `defect_of` and `expect`; 0055's non-vacuity slice is what makes them count.
 - The provider guide gains a section on writing planted defects for Node tests.
 - Planted defects are written one by one, roughly one for each test a hard criterion requires. Until a test has one, the criteria it backs stay held back. That is 0055 working as meant.
-- A planted defect is a run of its own, so it adds to CI time in proportion to the number of defects.
+- A planted defect is a run of its own, two runs of its test since the 2026-12-16 amendment, so it adds to CI time in proportion to the number of defects.
 
 ## What would show this wrong
 
 - A planted defect counted as caught when the named test was missing, skipped, failed to load, or was never run.
+- A planted defect counted as caught when the test also fails on the unchanged copy, for example because the binding leaves out a file the test reads.
 - A changed or deleted sidecar that leaves the enumeration's inputs unchanged.
 - A defect whose replacement no longer applies, counted as anything but `error`.
 - A named test whose one result failed for a reason other than its own code, such as a failed subtest, counted as caught or reported as a load failure.
@@ -92,3 +97,13 @@ Reviews at the accepted version: Muse reviewed `aa88e972` and then `467d625b`, t
 ## Amendment, 2026-12-15
 
 The list of `error` reasons gained `not-the-tests-own-failure`, and the order between it and `defect-broke-loading` was written down. Writing the provider found a result the record's rule already makes `error` but named no reason for: the test's one `not ok` result failing with a `failureType` other than `testCodeFailure`. The when-caught rule did not change. Muse ruled on #247 that the reason be named rather than filed under `defect-broke-loading`, which means a load or parse failure. Argo wrote the amendment; the accepted version above is the record before this amendment; Muse reviews the amendment's wording in the provider's pull request.
+
+## Amendment, 2026-12-16
+
+Two changes. 0056 was accepted before both its amendments: the accepted version is the one named under Acceptance, and neither amendment is part of what the person accepted.
+
+**The clean copy must pass first.** "When a planted defect counts as caught" gained a condition: the test passed on the unchanged copy. The list of `error` reasons gained `clean-copy-failed`, and "What would show this wrong" gained the case it guards. Writing the 13 sidecars of #296 found the gap ([#297](https://github.com/sloik/dodona/issues/297)): a run copies only the binding's files, so if the binding leaves out a file the test reads, the test throws inside its own code in the copy, Node reports `failureType` `testCodeFailure`, and the defect looked caught though the replacement played no part. The runner now runs the test on the unchanged copy first. Unless that run exits 0 with one top-level result, `ok` naming the test, it prints the line `dodona-defect: clean-copy-failed`, then what the clean run printed, and exits 4; the provider reads the marker only with that exit status, as it reads the stale marker only with exit status 3. A `find` that does not occur exactly once is still found before any run and stays `stale-defect`. A planted defect now costs two runs of its test.
+
+**Where a sidecar is read and how the combined trace stages it.** Muse's review of #296 found two places where the record's wording did not describe what the site does. The record said a sidecar is "beside" its test; the self-status test's sidecar is committed in `conformance/project/`, not beside the test's source in `kernel2/`, and is staged beside the test as `self-status.test.defects.json` in the bundle folder `out/self-status`, which is what the provider sees. And since `file` is relative to the project root, the combined trace, which stages four of its bundles under `out/…`, rewrites the `file` of each of their staged sidecars with the bundle's folder as a prefix; the self-status sidecar already names its file under `out/self-status` and is staged unchanged. The new paragraph "A sidecar is read where it is staged" says both. Neither changes what the provider does.
+
+Argo wrote this amendment. A helper Argo started and briefed drafted it and made and tested the provider change, so that work is at separation `helper`, not more. Muse reviews the amendment's wording in the pull request.

@@ -272,11 +272,12 @@ class DefectRuns(unittest.TestCase):
         self.root = pathlib.Path(self.tmp.name) / "work"
         self.files = {"k/tests/add.test.js": self.TEST, "k/lib/add.js": "module.exports = (a, b) => a + b; // sum\n"}
 
-    def run_defect(self, **change) -> dict:
+    def run_defect(self, unbound: dict[str, str] | None = None, **change) -> dict:
+        """Run one planted defect; `unbound` files are written beside the binding's but are not among them."""
         import os
         entry = {**ENTRY, "file": "k/lib/add.js", **change}
         files = {**self.files, "k/tests/add.test.defects.json": sidecar(entry)}
-        for path, text in files.items():
+        for path, text in {**files, **(unbound or {})}.items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_bytes(text.encode("utf-8"))
         before = {p: (self.root / p).read_bytes() for p in files}
@@ -300,7 +301,7 @@ class DefectRuns(unittest.TestCase):
         done = subprocess.run(["node", *run["args"]], cwd=self.root, capture_output=True, timeout=60)
         self.assertEqual({p: (self.root / p).read_bytes() for p in files}, before)  # the sources are never changed
         self.assertEqual(sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file()),
-                         sorted(files))  # and nothing is left beside them
+                         sorted([*files, *(unbound or {})]))  # and nothing is left beside them
         printed = pathlib.Path(self.tmp.name) / "printed.txt"
         printed.write_bytes(done.stdout + done.stderr)
         return provider.interpret(obligation, {"captured_output": {"path": str(printed)}, "exit_status": done.returncode})["final"]
@@ -335,6 +336,22 @@ class DefectRuns(unittest.TestCase):
     def test_a_replacement_is_taken_literally(self):
         # Read as a replacement pattern, $& would put back what was found, and the defect would be caught.
         self.assertEqual(self.run_defect(test="adds", find="a + b;", replace="a + b + '$&'.length - 2;")["verdict"], "failed")
+
+    def test_a_copy_missing_a_file_the_test_reads_is_not_caught(self):
+        # The binding leaves out a file the test reads. In the copy the test fails on its own code (ENOENT), whatever
+        # the replacement does, so a defect it would miss must not look caught (#297): the clean copy must pass first.
+        self.files["k/tests/add.test.js"] = self.TEST.replace(
+            "assert.equal(", "require('fs').readFileSync(require('path').join(__dirname, 'data.txt')); assert.equal(")
+        final = self.run_defect(unbound={"k/tests/data.txt": "1 2 3\n"}, test="adds", find="// sum", replace="// total")
+        self.assertEqual((final["verdict"], final.get("reason")), ("error", "clean-copy-failed"))
+
+    def test_a_stale_defect_is_named_before_a_clean_copy_that_fails(self):
+        # The runner looks for `find` before it runs anything, so a defect that is both stale and in a copy missing
+        # a file the test reads is `stale-defect`, the cause its author must fix first.
+        self.files["k/tests/add.test.js"] = self.TEST.replace(
+            "assert.equal(", "require('fs').readFileSync(require('path').join(__dirname, 'data.txt')); assert.equal(")
+        final = self.run_defect(unbound={"k/tests/data.txt": "1 2 3\n"}, test="adds", find="a * b")
+        self.assertEqual((final["verdict"], final.get("reason")), ("error", "stale-defect"))
 
     def test_a_find_that_no_longer_occurs_once_is_a_stale_defect(self):
         for find in ("a * b", "a"):
@@ -389,6 +406,7 @@ SKIPPED = top("ok 1 - adds # SKIP", "  ---\n  duration_ms: 0.44\n  type: 'test'\
 ANOTHER = top("not ok 1 - subtracts", diagnostics("failureType: 'testCodeFailure'", "code: 'ERR_ASSERTION'"))
 TWO = CAUGHT.replace("1..1\n", "# Subtest: subtracts\nok 2 - subtracts\n1..2\n")
 STALE = "dodona-defect: stale\n"
+CLEAN_FAILED = "dodona-defect: clean-copy-failed\n" + CAUGHT  # the marker, then what the clean copy printed
 
 
 class DefectVerdicts(unittest.TestCase):
@@ -441,6 +459,16 @@ class DefectVerdicts(unittest.TestCase):
         for status in (0, 1, 2):
             with self.subTest(status=status):
                 self.assertNotEqual(self.judge(STALE, status), ("error", "stale-defect"))
+
+    def test_a_clean_copy_that_did_not_pass_is_not_caught(self):
+        self.assertEqual(self.judge(CLEAN_FAILED, 4), ("error", "clean-copy-failed"))
+
+    def test_the_clean_copy_marker_counts_only_with_the_runners_exit_status(self):
+        # A test could print the marker first; the runner alone exits 4 with it.
+        for status in (0, 1, 2, 3):
+            with self.subTest(status=status):
+                self.assertNotEqual(self.judge(CLEAN_FAILED, status), ("error", "clean-copy-failed"))
+        self.assertEqual(self.judge(CLEAN_FAILED, 1), ("passed", None))  # judged as the TAP after it, as today
 
     def test_a_load_failure_is_named_before_any_other_failure(self):
         # Matching both, the load failure is the reason: it says why the test could not fail on its own.
