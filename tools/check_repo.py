@@ -4238,6 +4238,88 @@ def gap_c37_run_binds_what_decides_states() -> None:
                     problems.append(f"listed_defects: with {what} in {kernel}/defects.json the run is judged "
                                     f"{'stale' if current else 'current'}")
             (root / kernel / "defects.json").write_text(original, encoding="utf-8")
+CLEAN_COPY_PROJECT = {
+    "k/lib/add.js": "module.exports = (a, b) => a + b; // sum\n",
+    "k/tests/data.txt": "data\n",
+    "k/tests/add.test.js": (
+        "const test = require('node:test');\n"
+        "const assert = require('node:assert');\n"
+        "const fs = require('node:fs');\n"
+        "const path = require('node:path');\n"
+        "test('adds', () => {\n"
+        "  fs.readFileSync(path.join(__dirname, 'data.txt'));\n"
+        "  assert.strictEqual(require('../lib/add.js')(1, 2), 3);\n"
+        "});\n"),
+}
+
+
+def node_defect_verdict(provider: types.ModuleType, find: str, replace: str, bound: list[str]) -> tuple:
+    """Run one planted defect of the small project through `provider`, binding only `bound`."""
+    entry = {"name": "d", "test": "adds", "file": "k/lib/add.js", "find": find, "replace": replace}
+    files = {**CLEAN_COPY_PROJECT, "k/tests/add.test.defects.json": json.dumps([entry])}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp).resolve()
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding="utf-8")
+        here = pathlib.Path.cwd()
+        try:
+            os.chdir(root)
+            listed = provider.enumerate_obligations({"files": [{"path": p} for p in [*bound, "k/tests/add.test.defects.json"]]})
+            obligation, = [o for o in listed["obligations"] if "defect_of" in o]
+            inputs = [{"path": p, "identity": "sha256:" + "0" * 64} for p in obligation["inputs"]]
+            run = provider.describe_run({"obligation": obligation, "inputs": inputs,
+                                         "platform": {"os": "linux", "arch": "x86_64"},
+                                         "tools": [{"name": "node", "digest": "sha256:" + "1" * 64}]})["next"]
+        finally:
+            os.chdir(here)
+        done = subprocess.run(["node", *run["args"]], cwd=root, capture_output=True, timeout=120)
+        printed = root.parent / (root.name + "-printed.txt")
+        try:
+            printed.write_bytes(done.stdout + done.stderr)
+            final = provider.interpret(obligation, {"captured_output": {"path": str(printed)},
+                                                    "exit_status": done.returncode})["final"]
+        finally:
+            printed.unlink(missing_ok=True)
+    return final["verdict"], final.get("reason")
+
+
+def node_clean_copy_problems(provider: types.ModuleType) -> list[str]:
+    """A planted defect counts as caught only if its test passed on the unchanged copy first (issue 297).
+
+    The binding below leaves out `data.txt`, which the test reads, and the change is one the test cannot see. A
+    copy without the file fails the test in its own code, which looked like a caught defect.
+    """
+    found = []
+    partial = ["k/lib/add.js", "k/tests/add.test.js"]
+    whole = [*partial, "k/tests/data.txt"]
+    missed = node_defect_verdict(provider, "// sum", "// total", partial)
+    if missed != ("error", "clean-copy-failed"):
+        found.append(f"providers/node-test: a planted defect whose copy lacks a file the test reads came out "
+                     f"{missed}, not ('error', 'clean-copy-failed')")
+    caught = node_defect_verdict(provider, "a + b", "a - b", whole)
+    if caught != ("passed", None):
+        found.append(f"providers/node-test: a planted defect the test catches came out {caught}, not caught")
+    return found
+
+
+def gap_node_defects_need_a_clean_copy_that_passes() -> None:
+    """A copy missing a file the test reads made any planted defect look caught (issue 297)."""
+    path = ROOT / "providers/node-test/provider.py"
+
+    def load(source: str) -> types.ModuleType:
+        module = types.ModuleType("dodona_node_test_provider_clean_copy")
+        module.__file__ = str(path)
+        exec(compile(source, str(path), "exec"), module.__dict__)
+        return module
+
+    source = path.read_text(encoding="utf-8")
+    problems.extend(node_clean_copy_problems(load(source)))
+    guard = "clean.status !== 0 || tops.length !== 1 || tops[0] !== 'ok 1 - ' + entry.test"
+    if source.count(guard) != 1:
+        problems.append("the clean-copy check cannot plant its control: the runner's clean-run test changed")
+    elif not node_clean_copy_problems(load(source.replace(guard, "false"))):
+        problems.append("the clean-copy check missed a runner that never requires the clean copy to pass")
 
 
 def gap_native_status_lists_unshown_criteria() -> None:
@@ -7320,6 +7402,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_one_node_version_in_every_workflow,
               gap_wire_documents_state_one_sort_order,
               gap_provider_documents_state_the_strength_ceiling,
+              gap_node_defects_need_a_clean_copy_that_passes,
               gap_c37_run_binds_what_decides_states]
 
 
