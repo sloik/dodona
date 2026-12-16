@@ -71,6 +71,14 @@ def enumerate_obligations(body: dict) -> dict:
                 rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-of-nothing",
                                  "detail": "no design configuration checks the property this planted defect must break"})
                 continue
+            # A planted defect may name the check it is for (decision 0059): one of the checks it could
+            # be of without the name, in this model. Without it, it is of the first in order (decision 0056).
+            if (case["config"].startswith("mutant_") or unreachable(case)) and "for" in case:
+                guards = [g for g in guards if g["config"][:-4] == case["for"]]
+                if not guards:
+                    rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-of-nothing",
+                                     "detail": f"the check it names, {case['for']!r}, is not one in this model that this planted defect could be of"})
+                    continue
             item = {"name": f"{short}/{case['config'][:-4]}", "kind": "check",
                     "specified_by": modules, "targets": [config],
                     "expect": "violated" if guards and (case["expect"] != "no-violation" or unreachable(case)) else "holds",
