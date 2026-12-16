@@ -62,7 +62,8 @@ honestly, but do not rely on a consequence:
   result from you rests on; a final's own `trusted_base` lists the
   assumptions specific to that result. Today the two are not combined with
   each other, and neither list is recorded in the evidence: a host accepts
-  both and drops them. Put an assumption in the list that describes it, and
+  both and drops them, and the evidence record's optional `trusted_base`
+  is left out by every host today. Put an assumption in the list that describes it, and
   do not expect a reader of the evidence to see it yet.
 
 ## An example: a verifier
