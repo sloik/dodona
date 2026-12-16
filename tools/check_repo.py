@@ -1186,6 +1186,128 @@ def gap_every_property_has_a_defect() -> None:
                 problems.append(f"{expected.parent.name}: no clean design configuration checks {case.get('of')!r} for {case['config']}")
 
 
+def cfg_constants(cfg: str) -> dict[str, str]:
+    """The constants a model checker configuration assigns, each to its whole value as written: `N = 2` and
+    `Gate <- Def` are kept apart by their operator, and a value such as `{"a", "b"}` is kept whole."""
+    text = re.sub(r"\(\*.*?\*\)", " ", cfg, flags=re.S)
+    text = re.sub(r"\\\*[^\n]*", " ", text)
+    keyword = re.compile(r"(?<![\w\"])(" + "|".join(sorted(CFG_KEYWORDS, key=len, reverse=True)) + r")(?![\w\"])")
+    marks = list(keyword.finditer(text))
+    found: dict[str, str] = {}
+    for at, mark in enumerate(marks):
+        if mark.group(1) not in ("CONSTANT", "CONSTANTS"):
+            continue
+        section = text[mark.end():marks[at + 1].start() if at + 1 < len(marks) else len(text)]
+        names = list(re.finditer(r"(?<![\w\"])(\w+)\s*(<-|=)", section))
+        for index, name in enumerate(names):
+            end = names[index + 1].start() if index + 1 < len(names) else len(section)
+            found[name.group(1)] = name.group(2) + " " + " ".join(section[name.end():end].split())
+    return found
+
+
+def load_tlc_provider() -> types.ModuleType:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tlc_provider_for_checks", ROOT / "providers/tlc/provider.py")
+    provider = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(provider)
+    return provider
+
+
+def defect_credit_problems(root: pathlib.Path) -> list[str]:
+    """Decision 0059: a planted defect that names its check with `for` runs under that check's constants, and the
+    check it would be of without `for` keeps a defect of its own."""
+    found: list[str] = []
+    provider = load_tlc_provider()
+
+    def credits(base: pathlib.Path, models: list[str]) -> dict:
+        with contextlib.chdir(base):
+            files = [{"path": p.relative_to(base).as_posix()} for m in models
+                     for p in sorted((base / "spec" / m).iterdir()) if p.is_file()]
+            return provider.enumerate_obligations({"files": files})
+
+    moved = []
+    for expected in sorted(root.glob("spec/*/expected.json")):
+        model = expected.parent.name
+        spec = json.loads(expected.read_text(encoding="utf-8"))
+        listed = {case["config"] for case in spec["cases"]}
+        for case in spec["cases"]:
+            if "for" not in case:
+                continue
+            config, target = case["config"], case["for"]
+            if not config.startswith(("mutant_", "unreach_")):
+                found.append(f"{model}: {config} names a check with \"for\", but only a mutant_ or unreach_ case may")
+                continue
+            if not isinstance(target, str) or f"{target}.cfg" not in listed:
+                found.append(f"{model}: {config} is for {target!r}, which is not a case in this model")
+                continue
+            mine = cfg_constants((expected.parent / config).read_text(encoding="utf-8"))
+            theirs = cfg_constants((expected.parent / f"{target}.cfg").read_text(encoding="utf-8"))
+            for name, value in sorted(theirs.items()):
+                if not name.startswith("Mutant") and mine.get(name) != value:
+                    found.append(f"{model}: {config} is for {target}, but does not run under its constants: "
+                                 f"{target}.cfg has {name} {value}, and {config} has "
+                                 + (f"{name} {mine[name]}" if name in mine else f"no {name}"))
+            moved.append((model, config, target))
+    if not moved:
+        return found
+    models = sorted({model for model, _, _ in moved})
+    named = credits(root, models)
+    for item in named["rejected"]:
+        found.append(f"the model provider refuses {item['name']}: {item['code']}, {item['detail']}")
+    kept: dict[str, int] = {}
+    for item in named["obligations"]:
+        if "defect_of" in item:
+            kept[item["defect_of"]] = kept.get(item["defect_of"], 0) + 1
+    with tempfile.TemporaryDirectory() as work:
+        base = pathlib.Path(work)
+        for model in models:
+            shutil.copytree(root / "spec" / model, base / "spec" / model)
+            expected = base / "spec" / model / "expected.json"
+            spec = json.loads(expected.read_text(encoding="utf-8"))
+            spec["cases"] = [{k: v for k, v in case.items() if k != "for"} for case in spec["cases"]]
+            expected.write_text(json.dumps(spec), encoding="utf-8")
+        first = {item["name"]: item.get("defect_of") for item in credits(base, models)["obligations"]}
+    for model, config, target in moved:
+        left = first.get(f"{model}/{config[:-4]}")
+        if left and left != f"{model}/{target}" and not kept.get(left):
+            found.append(f"{model}: {config} is for {target}, and leaves {left} with no planted defect of its own")
+    return sorted(set(found))
+
+
+def gap_a_named_defect_runs_under_its_checks_constants() -> None:
+    """Decision 0059: credit a defect to a check only if it shows that check, under its own constants, can fail."""
+    problems.extend(defect_credit_problems(ROOT))
+    design = "SPECIFICATION Spec\nCONSTANTS\n    N = {n}\n    Mutant = \"{m}\"\nINVARIANT Safe\n"
+    configs = {"design.cfg": design.format(n=1, m="none"), "design_two.cfg": design.format(n=2, m="none"),
+               "mutant_a.cfg": design.format(n=2, m="a"), "mutant_b.cfg": design.format(n=1, m="b")}
+
+    def plant(fors: dict[str, str], changed: dict[str, str] | None = None) -> list[str]:
+        with tempfile.TemporaryDirectory() as work:
+            folder = pathlib.Path(work, "spec", "control")
+            folder.mkdir(parents=True)
+            (folder / "M.tla").write_text("---- MODULE M ----\n====\n", encoding="utf-8")
+            for name, text in {**configs, **(changed or {})}.items():
+                (folder / name).write_text(text, encoding="utf-8")
+            cases = [{"config": "design.cfg", "expect": "no-violation", "expect_exit": 0},
+                     {"config": "design_two.cfg", "expect": "no-violation", "expect_exit": 0},
+                     {"config": "mutant_a.cfg", "expect": "violation", "expect_exit": 12, "of": "Safe"},
+                     {"config": "mutant_b.cfg", "expect": "violation", "expect_exit": 12, "of": "Safe"}]
+            cases = [dict(case, **({"for": fors[case["config"]]} if case["config"] in fors else {})) for case in cases]
+            (folder / "expected.json").write_text(json.dumps(
+                {"model": "M.tla", "arguments": ["-config", "<config>", "M.tla"], "cases": cases}), encoding="utf-8")
+            return defect_credit_problems(pathlib.Path(work))
+
+    if plant({"mutant_a.cfg": "design_two"}):
+        problems.append("the named-defect check refused a defect that runs under its check's constants")
+    if not any("does not run under its constants" in p for p in plant({"mutant_b.cfg": "design_two"})):
+        problems.append("the named-defect check missed a defect named for a check whose constants it does not share")
+    both = plant({"mutant_a.cfg": "design_two", "mutant_b.cfg": "design_two"}, {"mutant_b.cfg": design.format(n=2, m="b")})
+    if not any("leaves control/design with no planted defect" in p for p in both):
+        problems.append("the named-defect check missed a check left with no defect of its own")
+    if not any("only a mutant_ or unreach_ case may" in p for p in plant({"design.cfg": "design_two"})):
+        problems.append("the named-defect check missed \"for\" on a case that is not a planted defect")
+
+
 def gap_decisions_are_well_formed() -> None:
     """Decisions were marked accepted that the owner had not read; one lacked a falsifier."""
     allowed = {"proposed", "accepted", "superseded", "rejected"}
@@ -6687,7 +6809,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_wire_documents_state_one_sort_order,
               gap_provider_documents_state_the_strength_ceiling,
               gap_node_defects_need_a_clean_copy_that_passes,
-              gap_every_test_class_runs]
+              gap_every_test_class_runs,
+              gap_a_named_defect_runs_under_its_checks_constants]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
