@@ -65,3 +65,24 @@ The queue on #165 stays in force until this record is accepted and implemented.
 The person accepted a summary of the record, not its full text, and has said they do not read the project's details; so this acceptance does not say the whole record was read. Under 0052 the person may accept any record, and this one is accepted on the person's word. The status change and this section were written by Argo, which wrote 0058, at separation `self`: they record the person's answer and decide nothing.
 
 Reviews at the accepted version: Muse reviewed `3c1cd21e` and raised two gaps, and reviewed `801edacc`, which closes them, with no blocker. The guard this record describes does not exist yet; until it is built, with its planted defects seen failing, C37's run keeps its whole-file bindings and the kernel queue on #165 stays in force.
+
+## Amendment, 2026-12-16: the measurement was wrong
+
+This section corrects facts in Context and Consequences. It changes no rule in Decision, and it is not part of what the person accepted. Argo wrote 0058 and this amendment, at separation `self`; the guard it reports on was built by a helper Argo started and briefed, at `helper`.
+
+**What Context measured wrongly.** Building the guard showed the first kernel's `crate::`/`super::` closure from `evidence` and `intent` holds 11 modules, not three. The chain: `intent.rs` calls `acts::rank`, `acts.rs` calls `super::status::whole_second`, and `status.rs` calls `crate::wire::strict`. The closure is `acts`, `assurance`, `canonical`, `evidence`, `intent`, `json`, `jsonread`, `proc`, `status`, `varying` and `wire`. The guard computed the same 11 at the basis commit `65fc3072`, so this is not drift since. The second kernel's closure of `states.js` is the five modules Context names.
+
+**What Consequences claimed wrongly.** With the Decision's rules as written, the computed set on `main` at `5b714966` is 54 files, against run 146's 68:
+- 20 first-kernel sources: the 11 above, and those the `impl` rule and their own paths add;
+- 26 second-kernel modules: the five, the entry file, `strict-json.js` and `wire.js`, and 18 modules the export-mutation rule binds;
+- the 8 shared files.
+
+`status.rs`/`status.js` and `project_status.rs`/`project-status.js` are in the set, so #287 and #284 would still have voided C37's run. Only #281's kind of change, outside the set and outside the ten defects, now leaves the run current. Consequences' first bullet overstated the gain; the queue on #165 stays useful for most kernel pull requests.
+
+**Two readings the guard takes, both binding more where the text is silent:**
+- **The entry file's `states` path.** The second kernel's entry reads its input with `strict-json.js` before dispatching `states`. The Decision binds the entry file whole but not what it calls, so the guard seeds the closure with the entry files' own `states` paths. That adds `strict-json.js`, and `wire.js` through the function that reads a check's input.
+- **The scope of a non-literal `require`.** The Decision says such a `require` binds every module in `kernel2/`. The guard applies this to the modules the entry file loads. `test-run.js` has non-literal requires and never loads in the `states` process; applying the rule to it would bind all of `kernel2/` for good and keep run 146 stale for every change.
+
+  This is the one reading that binds less than a literal one, and it is open to review.
+
+**What would narrow the set** is analysis of which functions the `states` path reaches, not which modules: `intent.rs` needs one function of `acts`, and through it one of `status`. That is a different rule and would need its own decision. This amendment does not make one.
