@@ -345,6 +345,14 @@ class DefectRuns(unittest.TestCase):
         final = self.run_defect(unbound={"k/tests/data.txt": "1 2 3\n"}, test="adds", find="// sum", replace="// total")
         self.assertEqual((final["verdict"], final.get("reason")), ("error", "clean-copy-failed"))
 
+    def test_a_stale_defect_is_named_before_a_clean_copy_that_fails(self):
+        # The runner looks for `find` before it runs anything, so a defect that is both stale and in a copy missing
+        # a file the test reads is `stale-defect`, the cause its author must fix first.
+        self.files["k/tests/add.test.js"] = self.TEST.replace(
+            "assert.equal(", "require('fs').readFileSync(require('path').join(__dirname, 'data.txt')); assert.equal(")
+        final = self.run_defect(unbound={"k/tests/data.txt": "1 2 3\n"}, test="adds", find="a * b")
+        self.assertEqual((final["verdict"], final.get("reason")), ("error", "stale-defect"))
+
     def test_a_find_that_no_longer_occurs_once_is_a_stale_defect(self):
         for find in ("a * b", "a"):
             with self.subTest(find=find):
