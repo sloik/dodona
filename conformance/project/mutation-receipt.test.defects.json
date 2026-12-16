@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the Rust receipt reports a planted defect uncaught",
+    "test": "the checked source has a named catch for each planted defect",
+    "file": "evidence/rust/receipt.json",
+    "find": "\"all_caught\": true",
+    "replace": "\"all_caught\": false"
+  }
+]

@@ -17,7 +17,7 @@ from jsonschema import Draft202012Validator, SchemaError
 
 from model_request import git
 from mutation_status import (INTENT_CODE, NODE, checkout_file, identity, native_status_request,
-                             record_sampled_project, write)
+                             record_sampled_project, sidecar_of, write)
 from check_examples import check_provider_guide, protocol_schemas
 from policy_input import NotValid
 
@@ -32,7 +32,8 @@ VALIDATOR = "4.26.0"
 SOURCE = "evidence/source.json"
 VALIDATION = "evidence/guide-validation.json"
 GATES = {"hard": 2, "soft": 0, "deferred": 1, "deferred_open": 1}
-INPUTS = (EXAMPLES, REFERENCES, GUIDE, "docs/configuration.md", "protocol/*.schema.json",
+SIDECARS = (sidecar_of(EXAMPLES), sidecar_of(REFERENCES))  # each test's planted defects (decision 0056)
+INPUTS = (EXAMPLES, REFERENCES, *SIDECARS, GUIDE, "docs/configuration.md", "protocol/*.schema.json",
           SOURCE, VALIDATION)
 PROJECT = f"""[project]
 name = "dodona-provider-guide"
@@ -77,7 +78,7 @@ def stage_inputs(commit: str, root: Path) -> None:
     validation = {"source": identity(source), "examples": examples, "schemas": len(schemas), "problems": 0}
     write(root / SOURCE, source)
     write(root / VALIDATION, json.dumps(validation).encode())
-    for path in (EXAMPLES, REFERENCES, "docs/configuration.md"):
+    for path in (EXAMPLES, REFERENCES, *SIDECARS, "docs/configuration.md"):
         write(root / path, checkout_file(commit, path))
 
 

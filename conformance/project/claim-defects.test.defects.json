@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a claimed property loses its only planted defect",
+    "test": "every modelled claim names a planted defect of its property",
+    "file": "spec/kernel/expected.json",
+    "find": "\"of\": \"Provenance\"",
+    "replace": "\"of\": \"ProvenanceElsewhere\""
+  }
+]

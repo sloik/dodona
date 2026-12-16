@@ -28,7 +28,8 @@ import self_status
 import vector_status
 from model_request import LEDGER, ROOT, SELF_LEDGER, SELF_STATUS, git, policy_at, policy_source, request
 from model_results import require_policy_report, require_trace_model_criterion
-from mutation_status import answer, artifact_bytes, checkout_file, identity as raw_identity, record_sampled_project, write
+from mutation_status import (answer, artifact_bytes, checkout_file, identity as raw_identity, linked, planted_defects,
+                             prefix_sidecars, record_sampled_project, require_caught, write)
 from policy_input import NotValid
 from reconcile_trace import check_producers_record
 import canonical
@@ -118,6 +119,7 @@ def stage_samples(root: Path, commit: str, artifacts: Path, kernel: Path) -> tup
 
 def stage_claim_coverage(root: Path, commit: str) -> str:
     paths = claim_coverage_status.stage_inputs(commit, root / CLAIM_ROOT)
+    prefix_sidecars(root, CLAIM_ROOT, claim_coverage_status.OBLIGATIONS)
     matches = [f"{CLAIM_ROOT}/{path}" for path in sorted(paths)]
     return ('\n[[binding]]\nname = "claim-coverage"\nprovider = "dodona.node-test"\n'
             f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
@@ -125,6 +127,7 @@ def stage_claim_coverage(root: Path, commit: str) -> str:
 
 def stage_provider_guide(root: Path, commit: str) -> str:
     guide_status.stage_inputs(commit, root / GUIDE_ROOT)
+    prefix_sidecars(root, GUIDE_ROOT, guide_status.OBLIGATIONS)
     seal_executor(root, commit, GUIDE_SOURCE, GUIDE_VALIDATION)
     matches = [f"{GUIDE_ROOT}/{path}" for path in guide_status.INPUTS]
     return ('\n[[binding]]\nname = "provider-guide"\nprovider = "dodona.node-test"\n'
@@ -139,7 +142,19 @@ def preimage_targets(preimage: object, evidence: str) -> list:
     return targets
 
 
-def require_provider_guide(reference: dict, status: dict, source: bytes, validation: bytes, commit: str) -> None:
+def require_reused_defects(reference: dict, status: dict, checks: dict[str, str], defects: dict[str, list[str]],
+                           what: str) -> None:
+    """Each planted defect of each check was caught, and the combined trace reuses the sample's exact result for it."""
+    require_caught(status, checks, defects)
+    for check in checks.values():
+        for name in defects[check]:
+            expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
+            if not expected or status["judged"]["obligations"].get(name, {}).get("preimage") != expected:
+                raise ValueError(f"the combined trace did not reuse the exact {what} for {name}")
+
+
+def require_provider_guide(reference: dict, status: dict, source: bytes, validation: bytes, commit: str, *,
+                           defects: dict[str, list[str]]) -> None:
     if json.loads(source)["commit"] != commit:
         raise ValueError("the provider guide manifest belongs to a different revision")
     source_id = raw_identity(source)
@@ -157,18 +172,21 @@ def require_provider_guide(reference: dict, status: dict, source: bytes, validat
         if (not expected or actual.get("preimage") != expected.get("preimage")
                 or not targets.issubset(preimage_targets(actual["preimage"], "provider guide"))
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
-                or judged[criterion]["checked_by"] != [name]):
+                or sorted(judged[criterion]["checked_by"]) != linked(name, defects)):
             raise ValueError("the combined trace did not reuse the exact provider guide samples")
+    require_reused_defects(reference, status, GUIDE_CHECKS, defects, "provider guide samples")
 
 
 def stage_platform_vectors(root: Path, commit: str, artifacts: Path) -> str:
     vector_status.stage_inputs(commit, artifacts, root / VECTOR_ROOT)
+    prefix_sidecars(root, VECTOR_ROOT, vector_status.OBLIGATIONS)
     matches = [f"{VECTOR_ROOT}/{path}" for path in vector_status.EVIDENCE_PATHS]
     return ('\n[[binding]]\nname = "platform-vectors"\nprovider = "dodona.node-test"\n'
             f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
 
 
-def require_platform_vectors(reference: dict, status: dict, source: bytes, commit: str) -> None:
+def require_platform_vectors(reference: dict, status: dict, source: bytes, commit: str, *,
+                             defects: dict[str, list[str]]) -> None:
     if json.loads(source)["commit"] != commit:
         raise ValueError("the platform vector manifest belongs to a different revision")
     source_id = raw_identity(source)
@@ -182,18 +200,21 @@ def require_platform_vectors(reference: dict, status: dict, source: bytes, commi
         actual = status["judged"]["obligations"].get(name, {}).get("preimage")
         if (not expected or actual != expected or source_id not in preimage_targets(actual, "platform vector")
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
-                or judged[criterion]["checked_by"] != [name]):
+                or sorted(judged[criterion]["checked_by"]) != linked(name, defects)):
             raise ValueError("the combined trace did not reuse the exact platform vector samples")
+    require_reused_defects(reference, status, VECTOR_CHECKS, defects, "platform vector samples")
 
 
 def stage_mutation_evidence(root: Path, commit: str, artifacts: Path) -> str:
     mutation_status.stage_inputs(commit, artifacts, root / MUTATION_ROOT)
+    prefix_sidecars(root, MUTATION_ROOT, mutation_status.OBLIGATIONS)
     matches = [f"{MUTATION_ROOT}/{path}" for path in mutation_status.EVIDENCE_PATHS]
     return ('\n[[binding]]\nname = "mutation-evidence"\nprovider = "dodona.node-test"\n'
             f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
 
 
-def require_mutation_evidence(reference: dict, status: dict, source: bytes, commit: str) -> None:
+def require_mutation_evidence(reference: dict, status: dict, source: bytes, commit: str, *,
+                              defects: dict[str, list[str]]) -> None:
     if json.loads(source)["commit"] != commit:
         raise ValueError("the mutation evidence manifest belongs to a different revision")
     source_id = raw_identity(source)
@@ -207,11 +228,12 @@ def require_mutation_evidence(reference: dict, status: dict, source: bytes, comm
         actual = status["judged"]["obligations"].get(name, {}).get("preimage")
         if (not expected or actual != expected or source_id not in preimage_targets(actual, "mutation evidence")
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
-                or judged[criterion]["checked_by"] != [name]):
+                or sorted(judged[criterion]["checked_by"]) != linked(name, defects)):
             raise ValueError("the combined trace did not reuse the exact mutation evidence")
+    require_reused_defects(reference, status, MUTATION_CHECKS, defects, "mutation evidence")
 
 
-def require_claim_coverage(reference: dict, status: dict) -> None:
+def require_claim_coverage(reference: dict, status: dict, *, defects: dict[str, list[str]]) -> None:
     criteria = status["judged"]["intents"]["0002"]["criteria"]
     levels = status["report"]["intents"]["0002"]["criterion_levels"]
     obligations = status["report"]["obligations"]
@@ -221,13 +243,16 @@ def require_claim_coverage(reference: dict, status: dict) -> None:
         if (not expected or actual.get("preimage") != expected.get("preimage")
                 or obligations.get(name, {}).get("status") != "passed" or levels.get(criterion) != "sampled"):
             raise ValueError(f"the combined trace did not reuse the exact claim-coverage sample for criterion {criterion}")
-    if criteria["1"]["checked_by"] != [CLAIM_CHECK]:
+    if sorted(criteria["1"]["checked_by"]) != linked(CLAIM_CHECK, defects):
         raise ValueError("the combined trace did not reuse the exact claim-coverage sample for criterion 1")
+    require_reused_defects(reference, status, CLAIM_CHECKS, defects, "claim-coverage sample")
     # Criterion 2 also links the planted-defect model cases. They must come from the model
-    # binding, outside the staged claim inputs, and each must have passed.
-    linked = criteria["2"]["checked_by"]
-    models = [name for name in linked if name != CLAIM_DEFECTS]
-    if (linked.count(CLAIM_DEFECTS) != 1 or not models
+    # binding, outside the staged claim inputs, and each must have passed. The claim-defects
+    # check and its own planted defects are linked exactly once each.
+    linked_by_two = criteria["2"]["checked_by"]
+    ours = [CLAIM_DEFECTS, *defects[CLAIM_DEFECTS]]
+    models = [name for name in linked_by_two if name not in ours]
+    if (any(linked_by_two.count(name) != 1 for name in ours) or not models
             or any(name.startswith(f"{CLAIM_ROOT}/") or not any(fnmatchcase(name, case) for case in PLANTED_CASES)
                    or obligations.get(name, {}).get("status") != "passed" for name in models)):
         raise ValueError("the combined trace did not credit criterion 2 with the claim-defects sample "
@@ -251,7 +276,7 @@ def stage_protected_self_status(root: Path, model: Path, commit: str) -> tuple[d
     return report, ledger
 
 
-def require_self_status(reference: dict, status: dict) -> None:
+def require_self_status(reference: dict, status: dict, *, defects: list[str]) -> None:
     name = self_status.OBLIGATION
     before = reference["judged"]["obligations"][name]["preimage"]
     actual = status["judged"]["obligations"].get(name, {})
@@ -259,8 +284,9 @@ def require_self_status(reference: dict, status: dict) -> None:
     checked_by = status["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"]
     level = status["report"]["intents"]["0001"]["criterion_levels"]["2"]
     if (actual.get("preimage") != before or verdict.get("status") != "passed"
-            or checked_by != [name] or level != "sampled"):
+            or sorted(checked_by) != linked(name, {name: defects}) or level != "sampled"):
         raise ValueError("the combined trace did not reuse the exact protected self-status result")
+    require_reused_defects(reference, status, {"2": name}, {name: defects}, "protected self-status result")
 
 
 def require_model_rows(reference: dict, status: dict, *, extra: set[str]) -> None:
@@ -275,14 +301,15 @@ def require_model_rows(reference: dict, status: dict, *, extra: set[str]) -> Non
         raise ValueError("the combined report has unexpected obligations")
 
 
-def require_counted(root: Path, report: dict) -> dict:
+def require_counted(root: Path, report: dict, *, defects: dict[str, list[str]]) -> dict:
     require_trace_model_criterion(root, report)
     result = report["report"]["intents"][INTENT]
     judged = report["judged"]["intents"][INTENT]["criteria"]
     expected = {"1": "bounded", "2": "sampled", "3": "sampled"}
     if (result["score"] != {"met": 3, "of": 3} or result["criterion_levels"] != expected
-            or any(judged[criterion]["checked_by"] != [name] for criterion, name in CHECKS.items())):
+            or any(sorted(judged[criterion]["checked_by"]) != linked(name, defects) for criterion, name in CHECKS.items())):
         raise ValueError("intent 0006 did not count all three criteria at their expected assurance")
+    require_caught(report, CHECKS, defects)
     return result
 
 
@@ -394,18 +421,27 @@ match = ["intents/[0-9]*.md"]
                                                     + mutation_binding).encode())
         write(root / LEDGER, ledger)
         self_report, self_ledger = stage_protected_self_status(root, model, commit)
-        require_model_rows(reference, self_report, extra={self_status.OBLIGATION})
+        # Each check's planted defects, as the sidecars staged beside the tests name them (decision 0056).
+        sample_defects = planted_defects(root, CHECKS)
+        claim_defects = planted_defects(root, CLAIM_CHECKS)
+        guide_defects = planted_defects(root, GUIDE_CHECKS)
+        vector_defects = planted_defects(root, VECTOR_CHECKS)
+        mutation_defects = planted_defects(root, MUTATION_CHECKS)
+        self_defects = self_status.self_defects(root)
+        require_model_rows(reference, self_report, extra={self_status.OBLIGATION, *self_defects})
 
         status = request(policy, run=False, self_status=True)
         status.update(root=str(root))
         new_samples = {*CHECKS.values(), *CLAIM_CHECKS.values(), *GUIDE_CHECKS.values(), *VECTOR_CHECKS.values(),
                        *MUTATION_CHECKS.values()}
-        combined_checks = new_samples | {self_status.OBLIGATION}
+        new_samples |= {name for planted in (sample_defects, claim_defects, guide_defects, vector_defects, mutation_defects)
+                        for names in planted.values() for name in names}
+        combined_checks = new_samples | {self_status.OBLIGATION, *self_defects}
         before = answer([str(kernel.resolve()), "status"], status)
         if "refused" in before:
             raise ValueError(f"the combined trace inputs were refused: {before['refused']}: {before.get('detail', '')}")
         require_model_rows(reference, before, extra=combined_checks)
-        require_self_status(self_report, before)
+        require_self_status(self_report, before, defects=self_defects)
         require_trace_model_criterion(root, before)
         if any(before["report"]["obligations"][name]["status"] != "unknown" for name in new_samples):
             raise ValueError("the protected ledgers already claim one of the fresh sample outcomes")
@@ -448,19 +484,21 @@ match = ["intents/[0-9]*.md"]
             raise ValueError("the two native readers disagree about the combined trace")
         require_policy_report(first, policy_source(policy), identity)
         require_model_rows(reference, first, extra=combined_checks)
-        require_self_status(self_report, first)
+        require_self_status(self_report, first, defects=self_defects)
         claim = host.strict_load((claim_receipt / "status.json").read_bytes(), limit=None)
-        require_claim_coverage(claim, first)
+        require_claim_coverage(claim, first, defects=claim_defects)
         guide = host.strict_load((guide_receipt / "status.json").read_bytes(), limit=None)
         require_provider_guide(guide, first, (guide_receipt / "source.json").read_bytes(),
-                               (guide_receipt / "guide-validation.json").read_bytes(), commit)
+                               (guide_receipt / "guide-validation.json").read_bytes(), commit, defects=guide_defects)
         vectors = host.strict_load((vectors_receipt / "status.json").read_bytes(), limit=None)
-        require_platform_vectors(vectors, first, (vectors_receipt / "source.json").read_bytes(), commit)
+        require_platform_vectors(vectors, first, (vectors_receipt / "source.json").read_bytes(), commit,
+                                 defects=vector_defects)
         mutation = host.strict_load((mutation_receipt / "status.json").read_bytes(), limit=None)
-        require_mutation_evidence(mutation, first, (mutation_receipt / "source.json").read_bytes(), commit)
-        result = require_counted(root, first)
+        require_mutation_evidence(mutation, first, (mutation_receipt / "source.json").read_bytes(), commit,
+                                  defects=mutation_defects)
+        result = require_counted(root, first, defects=sample_defects)
         samples = host.strict_load((receipt / "samples/status.json").read_bytes(), limit=None)
-        for name in CHECKS.values():
+        for name in (*CHECKS.values(), *(defect for names in sample_defects.values() for defect in names)):
             if (first["judged"]["obligations"][name]["preimage"] != samples["judged"]["obligations"][name]["preimage"]
                     or first["report"]["obligations"][name]["status"] != "passed"):
                 raise ValueError("the combined trace did not reuse the fresh sample's exact result")

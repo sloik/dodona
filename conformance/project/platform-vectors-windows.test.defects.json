@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the Rust kernel missed a canonical vector on Windows",
+    "test": "both kernels match the committed vectors on Windows",
+    "file": "evidence/vectors/windows/rust-canonical.log",
+    "find": "\"all_matched\":true",
+    "replace": "\"all_matched\":false"
+  }
+]

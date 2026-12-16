@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the configuration reference lost its heading",
+    "test": "configuration, lock and policy each have a reference",
+    "file": "docs/configuration.md",
+    "find": "# Configuration reference: `dodona.toml`",
+    "replace": "# Configuration: `dodona.toml`"
+  }
+]

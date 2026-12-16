@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the path suite lost its collision group",
+    "test": "the canonical encoding and path suites have vectors",
+    "file": "conformance/vectors/paths.json",
+    "find": "\"collisions\": [",
+    "replace": "\"collision\": ["
+  }
+]

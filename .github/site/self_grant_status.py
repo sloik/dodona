@@ -15,12 +15,13 @@ import tempfile
 
 from model_request import git
 from mutation_status import INTENT_CODE, NODE, ROOT, SHARDS, checkout_file, identity, native_status_request
-from mutation_status import record_sampled_project, stage_receipt, write
+from mutation_status import record_sampled_project, sidecar_of, stage_receipt, write
 from policy_input import NotValid
 import run_kit
 import run_status_cases
 
 TEST = "conformance/project/self-grant-evidence.test.js"
+SIDECAR = sidecar_of(TEST)  # the test's planted defects (decision 0056)
 CATALOGUE = "conformance/project/self-grant-evidence.json"
 CASES = "conformance/project/cases.json"
 SOURCE = "evidence/self-grant-source.json"
@@ -75,9 +76,9 @@ def stage_project(commit: str, artifacts: Path, root: Path, kernel: Path) -> dic
 
     index = git("ls-tree", "-r", "--name-only", "-z", commit, "--", "intents")
     intents = [item.decode() for item in index.split(b"\0") if re.fullmatch(rb"intents/[0-9][^/]*\.md", item)]
-    for path in (NODE, *INTENT_CODE, *intents):
+    for path in (NODE, *INTENT_CODE, *intents, SIDECAR):
         write(root / path, checkout_file(commit, path))
-    project_inputs = (*paths, OBSERVATION, SOURCE, "evidence/rust/*", "evidence/javascript/*")
+    project_inputs = (*paths, SIDECAR, OBSERVATION, SOURCE, "evidence/rust/*", "evidence/javascript/*")
     project = f"""[project]
 name = "dodona-self-grant-evidence"
 config = "0.2"

@@ -16,6 +16,17 @@ from model_results import canonical, host
 from intents import table
 
 
+def stage_self_status_defect(bundle) -> str:
+    """Stage a planted defect of the self-status check beside it, as self_status.stage does (decision 0056)."""
+    import self_status
+
+    test = self_status.OBLIGATION.partition("::")[2]
+    bundle.mkdir(parents=True, exist_ok=True)
+    (bundle / "self-status.test.defects.json").write_text(json.dumps(
+        [{"name": "d", "test": test, "file": "out/self-status/rust.json", "find": "a", "replace": "b"}]), encoding="utf-8")
+    return f"{self_status.OBLIGATION}::defect:d"
+
+
 class ModelResults(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -131,12 +142,24 @@ class ModelResults(unittest.TestCase):
         (bundle / "expected.json").write_text(json.dumps(seal), encoding="utf-8")
         prior_keys = {name: {"preimage": {"name": name}} for name in models}
         (bundle / "rust.json").write_text(json.dumps({"judged": {"obligations": prior_keys}}), encoding="utf-8")
+        defect = stage_self_status_defect(bundle)
         view = copy.deepcopy(self.status)
         view["policy_source"] = self_status.policy_source(policy)
-        view["judged"]["obligations"] = {**prior_keys, self_status.OBLIGATION: {}}
+        view["judged"]["obligations"] = {**prior_keys, self_status.OBLIGATION: {}, defect: {}}
         view["report"]["obligations"][self_status.OBLIGATION] = {"status": "unknown"}
+        view["report"]["obligations"][defect] = {"status": "unknown"}
         with patch.object(self_status, "policy_at", return_value=policy):
             self_status.require_ready(self.root, policy["commit"], view)
+            # The check's planted defects run with it (decision 0056): one missing or already judged is not ready.
+            for change in ("missing", "judged"):
+                with self.subTest(change=change):
+                    altered = copy.deepcopy(view)
+                    if change == "missing":
+                        del altered["report"]["obligations"][defect], altered["judged"]["obligations"][defect]
+                    else:
+                        altered["report"]["obligations"][defect]["status"] = "passed"
+                    with self.assertRaisesRegex(ValueError, "planted defects pending"):
+                        self_status.require_ready(self.root, policy["commit"], altered)
             stale = copy.deepcopy(view)
             stale["report"]["obligations"]["example/design"]["status"] = "unknown"
             with self.assertRaisesRegex(ValueError, "current pass"):
@@ -161,14 +184,17 @@ class ModelResults(unittest.TestCase):
         seal = {"obligations": sorted(models)}
         prior = {"score": {"of": 3, "met": 1}, "criterion_levels": {"1": "none", "2": "none", "3": "none"}}
         staged = {"report": {"intents": {"0001": prior}}}
+        defect = stage_self_status_defect(self.root / self_status.SELF_STATUS)
         status = copy.deepcopy(self.status)
         status["report"]["obligations"][self_status.OBLIGATION] = {"status": "passed"}
+        status["report"]["obligations"][defect] = {"status": "passed"}
+        status["judged"].setdefault("obligations", {})[defect] = {"preimage": {"inputs": {"expect": "violated"}}}
         root_intent = status["report"]["intents"]["0001"]
         root_intent.update(score={"of": 3, "met": 2}, criterion_levels={**prior["criterion_levels"], "2": "sampled"})
-        criteria = {"2": {"checked_by": [self_status.OBLIGATION]}}
+        criteria = {"2": {"checked_by": [self_status.OBLIGATION, defect]}}
         status["judged"]["intents"]["0001"]["criteria"] = criteria
         counts = dict.fromkeys(("not_checkable", "refused", "failed", "error", "unavailable", "unsupported"), 0)
-        counts.update(obligations=3, checked=1, passed=1, reused=2)
+        counts.update(obligations=4, checked=2, passed=2, reused=2)
         with (patch.object(self_status, "checked_seal", return_value=seal),
               patch.object(self_status, "read", return_value=staged),
               patch.object(self_status, "protocol_validator") as schema):
@@ -180,7 +206,7 @@ class ModelResults(unittest.TestCase):
                     if change == "different criterion earned the credit":
                         altered["report"]["intents"]["0001"]["criterion_levels"].update({"2": "none", "3": "sampled"})
                     else:
-                        altered["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"] = ["example/design"]
+                        altered["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"] = ["example/design", defect]
                     with self.assertRaisesRegex(ValueError, "criterion 2"):
                         self_status.require_counted(self.root, self.commit, {**altered, "counts": counts}, altered)
 

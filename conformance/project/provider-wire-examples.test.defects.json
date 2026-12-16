@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the schema validation reported a problem",
+    "test": "all provider message forms have schema-valid examples",
+    "file": "evidence/guide-validation.json",
+    "find": "\"problems\": 0",
+    "replace": "\"problems\": 1"
+  }
+]

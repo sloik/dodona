@@ -14,7 +14,8 @@ import sys
 import tempfile
 
 from model_request import git
-from mutation_status import INTENT_CODE, NODE, checkout_file, identity, native_status_request, record_sampled_project, write
+from mutation_status import (INTENT_CODE, NODE, checkout_file, identity, native_status_request, record_sampled_project,
+                             sidecar_of, write)
 from host import strict_load
 from policy_input import NotValid
 
@@ -24,6 +25,7 @@ TEST = "conformance/project/claim-coverage.test.js"
 DEFECTS_TEST = "conformance/project/claim-defects.test.js"
 READER = "conformance/project/claim-coverage.js"
 SOURCE = "evidence/claim-coverage-source.json"
+SIDECARS = (sidecar_of(TEST), sidecar_of(DEFECTS_TEST))
 OBLIGATIONS = {"1": TEST + "::every architecture claim names a real model property or scenario",
                "2": DEFECTS_TEST + "::every modelled claim names a planted defect of its property"}
 MODEL_PATH = re.compile(r"spec/[^/]+/[^/]+\.tla", re.ASCII)
@@ -78,9 +80,9 @@ def stage_inputs(commit: str, root: Path, *, include_project_inputs: bool = Fals
     cases = {f"spec/{directory}/expected.json" for directory in CLAIMED_MODEL.findall(claims.decode("utf-8"))}
     coverage = {CLAIMS, SCENARIOS, TEST, DEFECTS_TEST, READER, *models, *cases, *scenario_paths(scenarios)}
     inputs = coverage | intents | {NODE, *INTENT_CODE} if include_project_inputs else coverage
-    if not inputs <= tracked:
+    if not inputs | set(SIDECARS) <= tracked:
         raise ValueError("claim coverage inputs are missing or are not regular Git files: "
-                         + ", ".join(sorted(inputs - tracked)))
+                         + ", ".join(sorted((inputs | set(SIDECARS)) - tracked)))
     identities = {}
     for path in sorted(inputs):
         raw = scenarios if path == SCENARIOS else checkout_file(commit, path)
@@ -88,7 +90,11 @@ def stage_inputs(commit: str, root: Path, *, include_project_inputs: bool = Fals
         identities[path] = identity(raw)
 
     write(root / SOURCE, json.dumps({"commit": commit, "inputs": identities}, sort_keys=True).encode())
-    return coverage | {SOURCE}
+    # Each test's planted defects travel beside it (decision 0056). They are not claim inputs, and a combined
+    # trace stages them with its folder in their file paths, so the manifest does not name them.
+    for path in SIDECARS:
+        write(root / path, checkout_file(commit, path))
+    return coverage | {SOURCE, *SIDECARS}
 
 
 def stage_project(commit: str, root: Path) -> dict:
