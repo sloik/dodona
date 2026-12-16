@@ -3467,6 +3467,24 @@ def reason_registry_problems(guide: str, shipped: set) -> list[str]:
     return found
 
 
+def shipped_reason_codes(text: str) -> set:
+    """Every reason/rejected code value a provider source emits.
+
+    Providers write them three ways: the literal `"code": "x"` /
+    `"reason": "x"`, a `(code, detail)` pair returned as
+    `return "x", "…"`, and a `reason = "x" if … else "y"` assignment
+    whose both branches are values. Scanning only the literal form
+    missed five node-test values (review of PR 300).
+    """
+    found = set(re.findall(r'"(?:code|reason)":\s*"([a-z][a-z0-9-]*)"', text))
+    found.update(re.findall(r'\breturn\s+"([a-z][a-z0-9-]*)"\s*,', text))
+    for line in text.splitlines():
+        if re.match(r"\s*(?:reason|code)\s*=", line):
+            found.update(re.findall(
+                r'(?:(?<![=<>!])=(?!=)|\belse)\s*"([a-z][a-z0-9-]*)"', line))
+    return found
+
+
 def gap_reason_codes_are_registered() -> None:
     """No registry of reason and rejected[].code values (issue 274, item 13)."""
     guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
@@ -3474,14 +3492,18 @@ def gap_reason_codes_are_registered() -> None:
     for path in sorted((ROOT / "providers").rglob("*.py")):
         if path.name.startswith("test_"):
             continue
-        text = path.read_text(encoding="utf-8")
-        shipped.update(re.findall(r'"(?:code|reason)":\s*"([a-z][a-z0-9-]*)"', text))
+        shipped.update(shipped_reason_codes(path.read_text(encoding="utf-8")))
     shipped -= {"unsupported", "invalid-request"}
     problems.extend(reason_registry_problems(guide, shipped))
     if shipped and not reason_registry_problems(guide.replace(f"`{sorted(shipped)[0]}`", "`gone`"), shipped):
         problems.append("the reason registry check missed a dropped shipped value")
     if not reason_registry_problems(guide.replace("not a closed list", "a closed list"), shipped):
         problems.append("the reason registry check missed a closed-list claim")
+    for planted in ('return "planted-new-code", "why"',
+                    'reason = "planted-new-code" if ok else "planted-other-code"'):
+        if not reason_registry_problems(guide, shipped_reason_codes(planted)):
+            problems.append("the reason registry check missed a new code "
+                            f"written as {planted!r}")
 
 
 def gap_native_status_lists_unshown_criteria() -> None:
