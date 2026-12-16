@@ -21,6 +21,7 @@ import os
 import tempfile
 import subprocess
 import re
+import shutil
 import sys
 import tomllib
 import types
@@ -3477,8 +3478,11 @@ MARKER_PROJECT = {
 
 
 def node_defect_verdict(provider: types.ModuleType, find: str, replace: str, bound: list[str],
-                        project: dict[str, str] = CLEAN_COPY_PROJECT) -> tuple:
-    """Run one planted defect of the small `project` through `provider`, binding only `bound`."""
+                        project: dict[str, str] = CLEAN_COPY_PROJECT, left: list[str] | None = None) -> tuple:
+    """Run one planted defect of the small `project` through `provider`, binding only `bound`.
+
+    The runner's temporary folder is pointed at an empty folder of its own; whatever is in it afterwards is added
+    to `left`, because a runner must remove every copy it makes (issue 301)."""
     entry = {"name": "d", "test": "adds", "file": "k/lib/add.js", "find": find, "replace": replace}
     files = {**project, "k/tests/add.test.defects.json": json.dumps([entry])}
     with tempfile.TemporaryDirectory() as tmp:
@@ -3497,7 +3501,15 @@ def node_defect_verdict(provider: types.ModuleType, find: str, replace: str, bou
                                          "tools": [{"name": "node", "digest": "sha256:" + "1" * 64}]})["next"]
         finally:
             os.chdir(here)
-        done = subprocess.run(["node", *run["args"]], cwd=root, capture_output=True, timeout=120)
+        temporary = root.parent / (root.name + "-temporary")
+        temporary.mkdir()
+        try:
+            env = {**os.environ, "TMPDIR": str(temporary), "TEMP": str(temporary), "TMP": str(temporary)}
+            done = subprocess.run(["node", *run["args"]], cwd=root, capture_output=True, timeout=120, env=env)
+            if left is not None:
+                left.extend(sorted(p.name for p in temporary.iterdir()))
+        finally:
+            shutil.rmtree(temporary, ignore_errors=True)
         printed = root.parent / (root.name + "-printed.txt")
         try:
             printed.write_bytes(done.stdout + done.stderr)
@@ -3518,20 +3530,24 @@ def node_clean_copy_problems(provider: types.ModuleType) -> list[str]:
     leftover, which also looked like a caught defect.
     """
     found = []
+    left: list[str] = []
     partial = ["k/lib/add.js", "k/tests/add.test.js"]
     whole = [*partial, "k/tests/data.txt"]
-    missed = node_defect_verdict(provider, "// sum", "// total", partial)
+    missed = node_defect_verdict(provider, "// sum", "// total", partial, left=left)
     if missed != ("error", "clean-copy-failed"):
         found.append(f"providers/node-test: a planted defect whose copy lacks a file the test reads came out "
                      f"{missed}, not ('error', 'clean-copy-failed')")
-    caught = node_defect_verdict(provider, "a + b", "a - b", whole)
+    caught = node_defect_verdict(provider, "a + b", "a - b", whole, left=left)
     if caught != ("passed", None):
         found.append(f"providers/node-test: a planted defect the test catches came out {caught}, not caught")
     leftover = node_defect_verdict(provider, "// sum", "// total", ["k/lib/add.js", "k/tests/add.test.js"],
-                                   MARKER_PROJECT)
+                                   MARKER_PROJECT, left=left)
     if leftover != ("failed", None):
         found.append(f"providers/node-test: a planted defect whose test fails on what its clean run wrote came out "
                      f"{leftover}, not ('failed', None): the defect run must see a fresh copy (issue 301)")
+    if left:
+        found.append(f"providers/node-test: a planted defect's run left {left} in its temporary folder; every copy "
+                     f"it makes must be removed")
     return found
 
 
@@ -3557,6 +3573,11 @@ def gap_node_defects_need_a_clean_copy_that_passes() -> None:
         problems.append("the clean-copy check cannot plant its control: the runner's second copy changed")
     elif not node_clean_copy_problems(load(source.replace(fresh, "const fresh = dir;"))):
         problems.append("the clean-copy check missed a runner whose defect run reuses the clean run's folder")
+    removal = "for (const dir of dirs) fs.rmSync(dir, {recursive: true, force: true});"
+    if source.count(removal) != 1:
+        problems.append("the clean-copy check cannot plant its control: the runner's removal of its copies changed")
+    elif not node_clean_copy_problems(load(source.replace(removal, "fs.rmSync(dirs[0], {recursive: true, force: true});"))):
+        problems.append("the clean-copy check missed a runner that leaves its second copy behind")
 
 
 def gap_native_status_lists_unshown_criteria() -> None:
