@@ -30,7 +30,7 @@ import sys
 NAME, VERSION, PROTOCOL = "dodona.node-test", "0.3.1", "0.2"
 STRENGTH = {"class": "test", "rank": "sampled"}
 WALL_MS = 120_000
-OUTPUT_BYTES = 8_388_608  # what a run may print, and what the runner keeps of its clean run
+OUTPUT_BYTES = 8_388_608  # the run's `output_bytes`, and what the runner keeps of each clean-run stream
 TEST_FILE = re.compile(r"(?:.*/)?(?:test|[^/]+\.test)\.js")
 SIDECAR = re.compile(r"((?:.*/)?[^/]+\.test)\.defects\.json")  # X.test.defects.json, beside X.test.js
 FIELDS = {"name", "test", "file", "find", "replace"}
@@ -42,11 +42,11 @@ CLEAN_FAILED = "dodona-defect: clean-copy-failed"
 # test on the unchanged copy, keeping what that run prints; unless it exits 0 with one top-level result, `ok`
 # naming the test, it prints CLEAN_FAILED, then what the clean run printed, and exits 4: a copy the test fails on
 # before any change (a file the test reads that the binding leaves out, say) cannot show that the change was
-# caught (#297). It keeps at most OUTPUT_BYTES of the clean run's output, the run's own limit: a clean run that
-# prints more is stopped and counts as failed. Only then does it copy the files again into a second fresh folder,
-# so that the defect run sees nothing the clean run wrote (#301), replace there the one occurrence of `find`
-# (bytes, taken literally), run the test and exit with the test runner's status. Both folders are removed. If it
-# cannot finish, it exits 2. It is one line of printable ASCII without / \ ~ @ $ % or two dots, because the host
+# caught (#297). It keeps at most OUTPUT_BYTES of each of the clean run's output streams, the run's own
+# `output_bytes`: a clean run that prints more is stopped and counts as failed. Only then does it copy the files
+# again into a second fresh folder, so that the defect run sees nothing the clean run wrote (#301), replace there
+# the one occurrence of `find` (bytes, taken literally), run the test and exit with the test runner's status. Both
+# folders are removed. If it cannot finish, it exits 2. It is one line of printable ASCII without / \ ~ @ $ % or two dots, because the host
 # refuses an argument holding any of them that is not an input path.
 DEFECT_RUNNER = " ".join(("""
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
