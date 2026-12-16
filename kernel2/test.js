@@ -371,7 +371,9 @@ test('status validates each ledger record once per report', () => {
   assert.equal(single.rejected, 1);
   assert.equal(many.rejected, 1);
   assert.deepEqual(many.obligations, {
-    a: { status: 'passed' }, b: { status: 'unknown', reason: 'never-run' }, c: { status: 'unknown', reason: 'never-run' },
+    a: { status: 'passed', non_vacuous: 'none-planted' },
+    b: { status: 'unknown', reason: 'never-run', non_vacuous: 'none-planted' },
+    c: { status: 'unknown', reason: 'never-run', non_vacuous: 'none-planted' },
   });
 });
 
@@ -536,7 +538,7 @@ test('status: an obligation named __proto__ is kept as its own name in the repor
   assert.equal(read.refused, undefined);
   const last = runScenario(plain(read.value)).results.at(-1);
   assert.ok(Object.hasOwn(last.obligations, name));
-  assert.equal(JSON.stringify(last.obligations), '{"__proto__":{"status":"passed"}}');
+  assert.equal(JSON.stringify(last.obligations), '{"__proto__":{"status":"passed","non_vacuous":"none-planted"}}');
   assert.deepEqual(last.intents.i.score, { met: 1, of: 1 });
   assert.equal(last.intents.i.shown.level, 'asserted');
 });

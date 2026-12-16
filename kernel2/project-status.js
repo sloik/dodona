@@ -159,7 +159,7 @@ function isPolicyIdentity(value) {
 
 // Step 1, the policy as the site hands it over: why it cannot be read, or null.
 function policyProblem(policy) {
-  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
+  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity', 'non_vacuity'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
     return 'the policy must be an object holding exactly required, min_hard_gates, floors and not_applied';
   }
   if (Object.hasOwn(policy, 'max_deferred_days') && (!Number.isSafeInteger(policy.max_deferred_days) || policy.max_deferred_days < 1)) {
@@ -172,6 +172,7 @@ function policyProblem(policy) {
     return 'policy.authored_identity is not a SHA-256 identity';
   }
   if (Object.hasOwn(policy, 'varying') && !validPolicy(policy.varying)) return 'policy.varying has invalid sampling floors';
+  if (Object.hasOwn(policy, 'non_vacuity') && typeof policy.non_vacuity !== 'boolean') return 'policy.non_vacuity is not true or false';
   if (!isStrings(policy.required)) return 'policy.required is not a list of strings';
   if (!Number.isSafeInteger(policy.min_hard_gates) || policy.min_hard_gates < 0) return 'policy.min_hard_gates is not a whole number of at least 0';
   const floors = policy.floors;
@@ -573,6 +574,9 @@ async function obligationsOf(root, site, digests, bindings, claims, kept = null,
           },
           provider: { name: manifest.name, version, protocol: manifest.protocol },
         },
+        // Decision 0055 rule 4: a planted defect names the obligation it guards, and the
+        // status rules read it from what is judged.
+        ...(isString(item.defect_of) ? { defect_of: item.defect_of } : {}),
       });
       listed.push({ binding: binding.name, name: item.name });
     }
@@ -1027,6 +1031,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     ...(Object.hasOwn(asked.policy, 'max_deferred_days') ? { max_deferred_days: asked.policy.max_deferred_days } : {}),
     ...(Object.hasOwn(asked.policy, 'deferred_observation_source')
       ? { deferred_observation_source: asked.policy.deferred_observation_source } : {}),
+    ...(Object.hasOwn(asked.policy, 'non_vacuity') ? { non_vacuity: asked.policy.non_vacuity } : {}),
   };
   // Step 10.
   const judged = {

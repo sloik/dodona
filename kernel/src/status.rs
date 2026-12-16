@@ -752,6 +752,7 @@ pub fn run(v: &Value) -> Vec<Value> {
     let own = v.get("self");
     let as_of = v.opt("as_of").and_then(whole_second);
     let match_floor = floor(policy, "match-check");
+    let non_vacuity_minimum = matches!(policy.opt("non_vacuity"), Some(Value::Bool(true)));
     let floor = floor(policy, "confirm-baseline");
     let maximum = policy.opt("max_deferred_days").and_then(whole_second).filter(|days| *days > 0);
     let sampling_floor = policy.opt("varying").map_or(Some((1, 0)), varying::policy);
@@ -812,6 +813,44 @@ pub fn run(v: &Value) -> Vec<Value> {
             }
             obligations_out.push((name.clone(), json::object(f)));
         }
+        // Decision 0055 rule 4: non_vacuous for every obligation that is not itself a
+        // planted defect, from the obligations whose defect_of names it. A planted defect
+        // obligation carries no non_vacuous: it is the showing, and is not asked for
+        // defects of its own.
+        let mut non_vacuous: BTreeMap<&str, &'static str> = BTreeMap::new();
+        for (name, o) in obligations.object() {
+            if text(o, "defect_of").is_some() {
+                continue;
+            }
+            let defects: Vec<&str> = obligations
+                .object()
+                .iter()
+                .filter(|(_, other)| text(other, "defect_of") == Some(name.as_str()))
+                .filter_map(|(other, _)| statuses.get(other.as_str()).map(|(status, _)| *status))
+                .collect();
+            non_vacuous.insert(
+                name,
+                if defects.is_empty() {
+                    "none-planted"
+                } else if defects.iter().all(|status| *status == "passed") {
+                    "shown"
+                } else {
+                    "not-shown"
+                },
+            );
+        }
+        for (name, entry) in &mut obligations_out {
+            if let (Some(value), Value::Object(fields)) = (non_vacuous.get(name.as_str()), entry) {
+                fields.push(("non_vacuous".to_owned(), json::string(value)));
+            }
+        }
+        // With the minimum on, a passed obligation counts for a criterion only when it is
+        // shown; a planted defect obligation is not held back.
+        let held_back = |o: &Value, status: &str| {
+            non_vacuity_minimum
+                && status == "passed"
+                && non_vacuous.get(o.str()).is_some_and(|value| *value != "shown")
+        };
         let mut details = Vec::new();
         let mut totals = BTreeMap::new();
         let mut scheduled_known = false;
@@ -940,7 +979,7 @@ pub fn run(v: &Value) -> Vec<Value> {
                     if live_schedule {
                         return ("unknown", 0);
                     }
-                    if let Some(sample) = samples.get(o.str()) {
+                    let (status, level) = if let Some(sample) = samples.get(o.str()) {
                         match sample.verdict {
                             "pending" => ("unknown", 0),
                             "passed" => ("passed", assurance::rank("sampled").unwrap_or(0)),
@@ -948,6 +987,14 @@ pub fn run(v: &Value) -> Vec<Value> {
                         }
                     } else {
                         *statuses.get(o.str()).unwrap_or(&("unknown", 0))
+                    };
+                    // Held back by the non-vacuity minimum, it counts as not passed for
+                    // the criterion and shows no level for it; its own status and
+                    // non_vacuous in the report say which of the two it is.
+                    if held_back(o, status) {
+                        ("unknown", 0)
+                    } else {
+                        (status, level)
                     }
                 };
                 criteria.push(Criterion {
