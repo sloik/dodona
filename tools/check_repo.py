@@ -9634,20 +9634,22 @@ class TlcProviderTests(unittest.TestCase):
     """A planted defect of a reachability case is tied to that case, never taken for a design."""
 
     @staticmethod
-    def enumerate(cases: dict[str, str], expected: list[dict]) -> dict:
+    def enumerate(cases: dict[str, str], expected: list[dict], others: dict[str, tuple[dict, list]] | None = None) -> dict:
         import importlib.util
         spec = importlib.util.spec_from_file_location("tlc_provider_under_test", ROOT / "providers/tlc/provider.py")
         provider = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(provider)
         with tempfile.TemporaryDirectory() as work, contextlib.chdir(work):
-            folder = pathlib.Path("spec/m")
-            folder.mkdir(parents=True)
-            (folder / "M.tla").write_text("---- MODULE M ----\n====\n", encoding="utf-8")
-            for name, text in cases.items():
-                (folder / name).write_text(text, encoding="utf-8")
-            (folder / "expected.json").write_text(json.dumps(
-                {"model": "M.tla", "arguments": ["-config", "<config>", "M.tla"], "cases": expected}), encoding="utf-8")
-            files = [{"path": str(path.as_posix())} for path in sorted(folder.iterdir())]
+            files = []
+            for model, (configs, listed) in {"m": (cases, expected), **(others or {})}.items():
+                folder = pathlib.Path("spec", model)
+                folder.mkdir(parents=True)
+                (folder / "M.tla").write_text("---- MODULE M ----\n====\n", encoding="utf-8")
+                for name, text in configs.items():
+                    (folder / name).write_text(text, encoding="utf-8")
+                (folder / "expected.json").write_text(json.dumps(
+                    {"model": "M.tla", "arguments": ["-config", "<config>", "M.tla"], "cases": listed}), encoding="utf-8")
+                files += [{"path": str(path.as_posix())} for path in sorted(folder.iterdir())]
             return provider.enumerate_obligations({"files": files})
 
     cfgs = {"design.cfg": "INVARIANT Safe\n", "mutant_unsafe.cfg": "INVARIANT Safe\n",
@@ -9682,6 +9684,64 @@ class TlcProviderTests(unittest.TestCase):
         self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
                          [("m/unreach_x", "defect-that-removes-nothing")])
         self.assertNotIn("m/unreach_x", {item["name"] for item in result["obligations"]})
+
+    # Decision 0059: a planted defect may name, with `for`, the check it is for.
+    named_cfgs = {**cfgs, "design_b.cfg": "INVARIANT Safe\n", "design_other.cfg": "INVARIANT Other\n",
+                  "mutant_other.cfg": "INVARIANT Other\n", "reach_x_b.cfg": "INVARIANT NeverX\n"}
+    named_cases = [cases[0], {"config": "design_b.cfg", "expect": "no-violation", "expect_exit": 0},
+                   {"config": "design_other.cfg", "expect": "no-violation", "expect_exit": 0},
+                   {"config": "mutant_other.cfg", "expect": "violation", "expect_exit": 12, "of": "Other"},
+                   *cases[1:3], {"config": "reach_x_b.cfg", "expect": "violation", "expect_exit": 12, "of": "NeverX"},
+                   cases[3]]
+
+    def named(self, config: str, target, others=None) -> dict:
+        cases = [dict(case, **{"for": target}) if case["config"] == config else case for case in self.named_cases]
+        return self.enumerate(self.named_cfgs, cases, others)
+
+    def test_without_for_a_defect_is_of_the_first_check_in_order(self):
+        result = self.enumerate(self.named_cfgs, self.named_cases)
+        self.assertEqual(result["rejected"], [])
+        by_name = {item["name"]: item for item in result["obligations"]}
+        self.assertEqual(by_name["m/mutant_unsafe"]["defect_of"], "m/design")
+        self.assertEqual(by_name["m/unreach_x"]["defect_of"], "m/reach_x")
+
+    def test_a_mutant_for_a_later_design_is_a_defect_of_that_design(self):
+        result = self.named("mutant_unsafe.cfg", "design_b")
+        self.assertEqual(result["rejected"], [])
+        by_name = {item["name"]: item for item in result["obligations"]}
+        self.assertEqual(by_name["m/mutant_unsafe"]["defect_of"], "m/design_b")
+        self.assertEqual(by_name["m/mutant_unsafe"]["expect"], "violated")
+        # Only the credit moves: what the run is asked to show is unchanged.
+        self.assertNotIn("for", by_name["m/mutant_unsafe"]["config"]["case"])
+
+    def test_an_unreach_for_a_later_reach_case_is_a_defect_of_that_case(self):
+        result = self.named("unreach_x.cfg", "reach_x_b")
+        self.assertEqual(result["rejected"], [])
+        by_name = {item["name"]: item for item in result["obligations"]}
+        self.assertEqual(by_name["m/unreach_x"]["defect_of"], "m/reach_x_b")
+        self.assertEqual(by_name["m/unreach_x"]["expect"], "violated")
+
+    def test_a_for_naming_what_the_defect_cannot_be_of_is_refused(self):
+        elsewhere = {"n": ({"design_n.cfg": "INVARIANT Safe\n"},
+                           [{"config": "design_n.cfg", "expect": "no-violation", "expect_exit": 0}])}
+        for config, target, others, why in (
+                ("mutant_unsafe.cfg", "design_n", elsewhere, "a design in another model"),
+                ("mutant_unsafe.cfg", "n/design_n", elsewhere, "another model's design by its path"),
+                ("mutant_unsafe.cfg", "design_missing", None, "a case that does not exist"),
+                ("mutant_unsafe.cfg", "design_other", None, "a design that does not check the property"),
+                ("mutant_unsafe.cfg", "reach_x", None, "a reachability case, for a mutant_"),
+                ("mutant_unsafe.cfg", "mutant_unsafe", None, "itself"),
+                ("mutant_unsafe.cfg", "design.cfg", None, "a file name rather than a check"),
+                ("mutant_unsafe.cfg", "", None, "an empty name"),
+                ("mutant_unsafe.cfg", None, None, "no name"),
+                ("unreach_x.cfg", "design", None, "a design, for an unreach_"),
+                ("unreach_x.cfg", "reach_missing", None, "a reachability case that does not exist")):
+            with self.subTest(why=why):
+                result = self.named(config, target, others)
+                name = f"m/{config[:-4]}"
+                self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
+                                 [(name, "defect-of-nothing")])
+                self.assertNotIn(name, {item["name"] for item in result["obligations"]})
 
 
 class JudgeTests(unittest.TestCase):
