@@ -27,9 +27,10 @@ import pathlib
 import re
 import sys
 
-NAME, VERSION, PROTOCOL = "dodona.node-test", "0.3.0", "0.2"
+NAME, VERSION, PROTOCOL = "dodona.node-test", "0.3.1", "0.2"
 STRENGTH = {"class": "test", "rank": "sampled"}
 WALL_MS = 120_000
+OUTPUT_BYTES = 8_388_608  # what a run may print, and what the runner keeps of its clean run
 TEST_FILE = re.compile(r"(?:.*/)?(?:test|[^/]+\.test)\.js")
 SIDECAR = re.compile(r"((?:.*/)?[^/]+\.test)\.defects\.json")  # X.test.defects.json, beside X.test.js
 FIELDS = {"name", "test", "file", "find", "replace"}
@@ -41,24 +42,32 @@ CLEAN_FAILED = "dodona-defect: clean-copy-failed"
 # test on the unchanged copy, keeping what that run prints; unless it exits 0 with one top-level result, `ok`
 # naming the test, it prints CLEAN_FAILED, then what the clean run printed, and exits 4: a copy the test fails on
 # before any change (a file the test reads that the binding leaves out, say) cannot show that the change was
-# caught (#297). Only then does it replace the one occurrence of `find` (bytes, taken literally), run the test
-# again and exit with the test runner's status. If it cannot finish, it exits 2. It is one line of printable ASCII
-# without / \ ~ @ $ % or two dots, because the host refuses an argument holding any of them that is not an input
-# path.
+# caught (#297). It keeps at most OUTPUT_BYTES of the clean run's output, the run's own limit: a clean run that
+# prints more is stopped and counts as failed. Only then does it copy the files again into a second fresh folder,
+# so that the defect run sees nothing the clean run wrote (#301), replace there the one occurrence of `find`
+# (bytes, taken literally), run the test and exit with the test runner's status. Both folders are removed. If it
+# cannot finish, it exits 2. It is one line of printable ASCII without / \ ~ @ $ % or two dots, because the host
+# refuses an argument holding any of them that is not an input path.
 DEFECT_RUNNER = " ".join(("""
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const argv = process.argv.slice(1), test = argv[0], files = argv.slice(3);
 const entry = JSON.parse(fs.readFileSync(argv[1], 'utf8'))[Number(argv[2])];
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-defect-')), nl = String.fromCharCode(10);
-const run = (stdio) => cp.spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--', test],
-                                    {cwd: dir, stdio, maxBuffer: 8388608});
-let status = 2;
-try {
+const dirs = [], nl = String.fromCharCode(10);
+const stage = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-defect-'));
+  dirs.push(dir);
   for (const file of files) {
     const copy = path.join(dir, file);
     fs.mkdirSync(path.dirname(copy), {recursive: true});
     fs.copyFileSync(file, copy);
   }
+  return dir;
+};
+const run = (dir, stdio) => cp.spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--', test],
+                                         {cwd: dir, stdio, maxBuffer: """ + str(OUTPUT_BYTES) + """});
+let status = 2;
+try {
+  const dir = stage();
   if (!files.includes(entry.file)) throw new Error('the defect names a file the run was not given');
   const target = path.join(dir, entry.file), text = fs.readFileSync(target), find = Buffer.from(entry.find, 'utf8');
   const at = text.indexOf(find);
@@ -66,7 +75,7 @@ try {
     fs.writeSync(1, '""" + STALE + """' + nl);
     status = 3;
   } else {
-    const clean = run('pipe'), out = clean.stdout || Buffer.alloc(0), err = clean.stderr || Buffer.alloc(0);
+    const clean = run(dir, 'pipe'), out = clean.stdout || Buffer.alloc(0), err = clean.stderr || Buffer.alloc(0);
     const tops = String(out).split(nl).filter((line) => line.startsWith('ok ') || line.startsWith('not ok '));
     if (clean.status !== 0 || tops.length !== 1 || tops[0] !== 'ok 1 - ' + entry.test) {
       fs.writeSync(1, '""" + CLEAN_FAILED + """' + nl);
@@ -74,9 +83,11 @@ try {
       fs.writeSync(2, err);
       status = 4;
     } else {
-      fs.writeFileSync(target, Buffer.concat([text.subarray(0, at), Buffer.from(entry.replace, 'utf8'),
-                                              text.subarray(at + find.length)]));
-      const done = run('inherit');
+      const fresh = stage();
+      fs.writeFileSync(path.join(fresh, entry.file), Buffer.concat([text.subarray(0, at),
+                                                                    Buffer.from(entry.replace, 'utf8'),
+                                                                    text.subarray(at + find.length)]));
+      const done = run(fresh, 'inherit');
       status = done.status === null ? 2 : done.status;
     }
   }
@@ -84,7 +95,7 @@ try {
   fs.writeSync(2, String(err) + String.fromCharCode(10));
   status = 2;
 } finally {
-  fs.rmSync(dir, {recursive: true, force: true});
+  for (const dir of dirs) fs.rmSync(dir, {recursive: true, force: true});
 }
 process.exitCode = status;
 """).split())
@@ -246,7 +257,7 @@ def describe_run(body: dict) -> dict:
         args = ["--test", "--test-reporter=tap", "--", config["file"]]
     return {"next": {"program": {"tool": "node", "path": "bin/node"},
                      "args": args,
-                     "inputs": body["inputs"], "outputs": [], "limits": {"wall_ms": WALL_MS, "output_bytes": 8_388_608},
+                     "inputs": body["inputs"], "outputs": [], "limits": {"wall_ms": WALL_MS, "output_bytes": OUTPUT_BYTES},
                      "platform": body["platform"],
                      # Only the tool this run uses: a site may pin others, which this run neither needs nor runs.
                      "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"] if t["name"] == "node"]}}
