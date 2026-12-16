@@ -6562,6 +6562,30 @@ def gap_session_probe_fits_the_message_schema() -> None:
             problems.append(f"session probe check: a request body with {change} was not refused")
 
 
+def gap_wall_ms_choice_is_stated() -> None:
+    """`wall_ms` had no stated chooser (issue 274, point 15): the guide said how long the host waits, never that
+    the provider picks the value in the run description, nor what a value too small or too large costs. The guide
+    and the schema description must state the choice and both costs."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    description = schema["$defs"]["run_limits"]["properties"]["wall_ms"].get("description", "")
+
+    def stated(text: str, where: str) -> list[str]:
+        wanted = ("you choose `wall_ms`" if where == "guide" else "chosen by the provider",
+                  "timed-out", "error")
+        return [f"{where}: does not state {phrase!r} for wall_ms" for phrase in wanted if phrase not in text.lower()]
+
+    problems.extend(stated(guide, "guide"))
+    problems.extend(stated(description, "schema description"))
+    if "24 hours" not in guide:
+        problems.append("guide: does not state the 24 hours cap on waiting for a run")
+    # Controls: dropping the chooser from either text must be refused.
+    if not stated(guide.replace("You choose `wall_ms`", "wall_ms is set"), "guide"):
+        problems.append("wall_ms check: a guide that does not name the chooser was not refused")
+    if not stated(description.replace("chosen by the provider", "set"), "schema description"):
+        problems.append("wall_ms check: a schema description that does not name the chooser was not refused")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -6660,7 +6684,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_one_node_version_in_every_workflow,
               gap_wire_documents_state_one_sort_order,
               gap_provider_documents_state_the_strength_ceiling,
-              gap_node_defects_need_a_clean_copy_that_passes]
+              gap_node_defects_need_a_clean_copy_that_passes, gap_wall_ms_choice_is_stated]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
