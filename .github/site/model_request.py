@@ -40,8 +40,8 @@ RUNNER_FILES = (EXECUTOR, ".github/site/batch_driver.py", ".github/site/kernel_e
 REFERENCE_COMMIT = "DODONA_REFERENCE_COMMIT"
 # The reference line by name, as a request carries it in `reference_line` (decision 0055 rule 1): `main`, not the
 # remote ref it is read through, so that the policy's own `reference = "main"` names the same line. Every request this
-# site builds, a pull request's included, names this line, so a branch that edits policy.toml reads `differs` and is
-# held back by rule 2 until it is on the line.
+# site builds names this line, whatever branch it judges: a judged policy that is not the one on the line reads
+# `differs` and is held back by rule 2, and one whose line cannot be read here reads `unavailable` (rule 1).
 REFERENCE_LINE = "main"
 REFERENCE = f"origin/{REFERENCE_LINE}"
 
