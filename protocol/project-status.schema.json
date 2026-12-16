@@ -204,7 +204,8 @@
       "properties": {
         "status": { "enum": ["unknown", "passed", "failed", "conflict"] },
         "reason": { "enum": ["never-run", "unsupported"] },
-        "unsupported_reason": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])" }
+        "unsupported_reason": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])" },
+        "non_vacuous": { "enum": ["shown", "not-shown", "none-planted"] }
       },
       "allOf": [
         {
