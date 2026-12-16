@@ -13,9 +13,10 @@ Planted defects (decision 0056): a test file `X.test.js` may have a sidecar `X.t
 JSON array of entries `{name, test, file, find, replace}`. The sidecar counts only if the binding gives it: a
 sidecar the binding does not match is never read. Each well-formed entry is an obligation
 `X.test.js::TEST::defect:NAME` that expects `violated`, with `defect_of` naming the test's own obligation. Its run
-copies the binding's files into a fresh folder, replaces `find`, which must occur exactly once, in the copy of
-`file`, and runs the test there; the source files are never changed. The defect is caught (`passed`) only when
-the one top-level result is the named test's own failure, not a load error.
+copies the binding's files into a fresh folder and runs the test on that unchanged copy first; only if it passes
+does it replace `find`, which must occur exactly once, in the copy of `file`, and run the test again. The source
+files are never changed. The defect is caught (`passed`) only when the clean copy passed and the defected copy's
+one top-level result is the named test's own failure, not a load error.
 
     python providers/node-test/provider.py
 """
@@ -26,24 +27,31 @@ import pathlib
 import re
 import sys
 
-NAME, VERSION, PROTOCOL = "dodona.node-test", "0.2.0", "0.2"
+NAME, VERSION, PROTOCOL = "dodona.node-test", "0.3.0", "0.2"
 STRENGTH = {"class": "test", "rank": "sampled"}
 WALL_MS = 120_000
 TEST_FILE = re.compile(r"(?:.*/)?(?:test|[^/]+\.test)\.js")
 SIDECAR = re.compile(r"((?:.*/)?[^/]+\.test)\.defects\.json")  # X.test.defects.json, beside X.test.js
 FIELDS = {"name", "test", "file", "find", "replace"}
 STALE = "dodona-defect: stale"
+CLEAN_FAILED = "dodona-defect: clean-copy-failed"
 # The runner of a planted defect, passed to `node --eval`. Its arguments: the test file, the sidecar, the entry's
-# place in it, then every file of the binding. It copies them into a fresh folder keeping their relative paths,
-# replaces the one occurrence of `find` in the copy of `file` (bytes, taken literally), runs the test there and
-# exits with the test runner's status. If `find` does not occur exactly once it prints STALE and exits 3; if it
-# cannot finish, it exits 2. It is one line of printable ASCII without / \ ~ @ $ % or two dots, because the host
-# refuses an argument holding any of them that is not an input path.
+# place in it, then every file of the binding. It copies them into a fresh folder keeping their relative paths.
+# If `find` does not occur exactly once in the copy of `file` it prints STALE and exits 3. Otherwise it runs the
+# test on the unchanged copy, keeping what that run prints; unless it exits 0 with one top-level result, `ok`
+# naming the test, it prints CLEAN_FAILED, then what the clean run printed, and exits 4: a copy the test fails on
+# before any change (a file the test reads that the binding leaves out, say) cannot show that the change was
+# caught (#297). Only then does it replace the one occurrence of `find` (bytes, taken literally), run the test
+# again and exit with the test runner's status. If it cannot finish, it exits 2. It is one line of printable ASCII
+# without / \ ~ @ $ % or two dots, because the host refuses an argument holding any of them that is not an input
+# path.
 DEFECT_RUNNER = " ".join(("""
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const argv = process.argv.slice(1), test = argv[0], files = argv.slice(3);
 const entry = JSON.parse(fs.readFileSync(argv[1], 'utf8'))[Number(argv[2])];
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-defect-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-defect-')), nl = String.fromCharCode(10);
+const run = (stdio) => cp.spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--', test],
+                                    {cwd: dir, stdio, maxBuffer: 8388608});
 let status = 2;
 try {
   for (const file of files) {
@@ -55,13 +63,22 @@ try {
   const target = path.join(dir, entry.file), text = fs.readFileSync(target), find = Buffer.from(entry.find, 'utf8');
   const at = text.indexOf(find);
   if (at < 0 || text.indexOf(find, at + 1) >= 0) {
-    fs.writeSync(1, '""" + STALE + """' + String.fromCharCode(10));
+    fs.writeSync(1, '""" + STALE + """' + nl);
     status = 3;
   } else {
-    fs.writeFileSync(target, Buffer.concat([text.subarray(0, at), Buffer.from(entry.replace, 'utf8'),
-                                            text.subarray(at + find.length)]));
-    const done = cp.spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--', test], {cwd: dir, stdio: 'inherit'});
-    status = done.status === null ? 2 : done.status;
+    const clean = run('pipe'), out = clean.stdout || Buffer.alloc(0), err = clean.stderr || Buffer.alloc(0);
+    const tops = String(out).split(nl).filter((line) => line.startsWith('ok ') || line.startsWith('not ok '));
+    if (clean.status !== 0 || tops.length !== 1 || tops[0] !== 'ok 1 - ' + entry.test) {
+      fs.writeSync(1, '""" + CLEAN_FAILED + """' + nl);
+      fs.writeSync(1, out);
+      fs.writeSync(2, err);
+      status = 4;
+    } else {
+      fs.writeFileSync(target, Buffer.concat([text.subarray(0, at), Buffer.from(entry.replace, 'utf8'),
+                                              text.subarray(at + find.length)]));
+      const done = run('inherit');
+      status = done.status === null ? 2 : done.status;
+    }
   }
 } catch (err) {
   fs.writeSync(2, String(err) + String.fromCharCode(10));
@@ -274,7 +291,8 @@ def failure_kind(lines: list[str], at: int) -> str:
 def interpret(obligation: dict, report: dict) -> dict:
     """Require exactly one top-level TAP result naming the test and agreeing with the exit status.
 
-    For a planted defect, `passed` means the defect was caught: the named test failed in its own code."""
+    For a planted defect, `passed` means the defect was caught: the clean copy passed, and then the named test
+    failed in its own code."""
     text = pathlib.Path(report["captured_output"]["path"]).read_text(encoding="utf-8", errors="replace")
     status = report.get("exit_status")
     if type(status) is not int:
@@ -287,6 +305,9 @@ def interpret(obligation: dict, report: dict) -> dict:
     if "defect" in config and lines[:1] == [STALE] and status == 3:
         # The runner prints this before any test runs and exits 3; a test printing it would not exit 3.
         return {"final": {"verdict": "error", "reason": "stale-defect", "summary": summary}}
+    if "defect" in config and lines[:1] == [CLEAN_FAILED] and status == 4:
+        # The runner prints this, then what the clean copy printed, and exits 4; a test printing it would not exit 4.
+        return {"final": {"verdict": "error", "reason": "clean-copy-failed", "summary": summary}}
     if name == config["file"] or len(tops) != 1 or tops[0][1].group(2) != name:
         # No test of this name ran, another ran, the file did not load, or a result carries a directive such as
         # # SKIP or # TODO. A file that fails to load is reported under the file's name, not the test's.
