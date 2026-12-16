@@ -54,7 +54,10 @@ The check is `failed`, meaning the defect survived, when the one top-level resul
 - `stale-defect`: `find` does not occur exactly once in the copy;
 - `not-this-test`: no result names the test, another test's result is reported, or the result carries a directive such as `# SKIP`;
 - `defect-broke-loading`: the replacement made the test fail to load or parse;
-- `result-and-exit-disagree`: the result and the exit status do not match.
+- `result-and-exit-disagree`: the result and the exit status do not match;
+- `not-the-tests-own-failure`: the one top-level result is `not ok` naming the test and the exit status is 1, but the failure is not the test's own and not a load failure: its `failureType` is not `testCodeFailure` (for example `subtestsFailed`, when a subtest failed), or it is missing, or a field is given twice so the test's own cannot be told.
+
+**The order of these reasons.** A result that is a load failure (`SyntaxError`, or a module that could not be found or loaded) is `defect-broke-loading`, whatever its `failureType`: that is why the test could not fail on its own. Only a result that is not a load failure can be `not-the-tests-own-failure`.
 
 What other tests do in the copy does not decide it: each file holds one top-level test.
 
@@ -72,6 +75,7 @@ What other tests do in the copy does not decide it: each file holds one top-leve
 - A planted defect counted as caught when the named test was missing, skipped, failed to load, or was never run.
 - A changed or deleted sidecar that leaves the enumeration's inputs unchanged.
 - A defect whose replacement no longer applies, counted as anything but `error`.
+- A named test whose one result failed for a reason other than its own code, such as a failed subtest, counted as caught or reported as a load failure.
 - A run that reads a file outside the request's inputs, or writes to the source files.
 - A test with no sidecar entry counted as shown able to fail.
 
@@ -84,3 +88,7 @@ What other tests do in the copy does not decide it: each file holds one top-leve
 The person accepted a summary of the record, not its full text, and has said they do not read the project's details; so this acceptance does not say the whole record was read. Under 0052 the person may accept any record, and this one is accepted on the person's word. The status change and this section were written by Argo, which wrote 0056, at separation `self`: they record the person's answer and decide nothing.
 
 Reviews at the accepted version: Muse reviewed `aa88e972` and then `467d625b`, the accepted version, with no blocker.
+
+## Amendment, 2026-12-15
+
+The list of `error` reasons gained `not-the-tests-own-failure`, and the order between it and `defect-broke-loading` was written down. Writing the provider found a result the record's rule already makes `error` but named no reason for: the test's one `not ok` result failing with a `failureType` other than `testCodeFailure`. The when-caught rule did not change. Muse ruled on #247 that the reason be named rather than filed under `defect-broke-loading`, which means a load or parse failure. Argo wrote the amendment; the accepted version above is the record before this amendment; Muse reviews the amendment's wording in the provider's pull request.

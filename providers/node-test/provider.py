@@ -9,6 +9,14 @@ file may declare one top-level `test(...)` call with a literal name at the start
 A check reads every file the binding gives (a test may read any of them), so each obligation's inputs are all of
 them.
 
+Planted defects (decision 0056): a test file `X.test.js` may have a sidecar `X.test.defects.json` beside it, a
+JSON array of entries `{name, test, file, find, replace}`. The sidecar counts only if the binding gives it: a
+sidecar the binding does not match is never read. Each well-formed entry is an obligation
+`X.test.js::TEST::defect:NAME` that expects `violated`, with `defect_of` naming the test's own obligation. Its run
+copies the binding's files into a fresh folder, replaces `find`, which must occur exactly once, in the copy of
+`file`, and runs the test there; the source files are never changed. The defect is caught (`passed`) only when
+the one top-level result is the named test's own failure, not a load error.
+
     python providers/node-test/provider.py
 """
 from __future__ import annotations
@@ -18,10 +26,52 @@ import pathlib
 import re
 import sys
 
-NAME, VERSION, PROTOCOL = "dodona.node-test", "0.1.0", "0.2"
+NAME, VERSION, PROTOCOL = "dodona.node-test", "0.2.0", "0.2"
 STRENGTH = {"class": "test", "rank": "sampled"}
 WALL_MS = 120_000
 TEST_FILE = re.compile(r"(?:.*/)?(?:test|[^/]+\.test)\.js")
+SIDECAR = re.compile(r"((?:.*/)?[^/]+\.test)\.defects\.json")  # X.test.defects.json, beside X.test.js
+FIELDS = {"name", "test", "file", "find", "replace"}
+STALE = "dodona-defect: stale"
+# The runner of a planted defect, passed to `node --eval`. Its arguments: the test file, the sidecar, the entry's
+# place in it, then every file of the binding. It copies them into a fresh folder keeping their relative paths,
+# replaces the one occurrence of `find` in the copy of `file` (bytes, taken literally), runs the test there and
+# exits with the test runner's status. If `find` does not occur exactly once it prints STALE and exits 3; if it
+# cannot finish, it exits 2. It is one line of printable ASCII without / \ ~ @ $ % or two dots, because the host
+# refuses an argument holding any of them that is not an input path.
+DEFECT_RUNNER = " ".join(("""
+const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
+const argv = process.argv.slice(1), test = argv[0], files = argv.slice(3);
+const entry = JSON.parse(fs.readFileSync(argv[1], 'utf8'))[Number(argv[2])];
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-defect-'));
+let status = 2;
+try {
+  for (const file of files) {
+    const copy = path.join(dir, file);
+    fs.mkdirSync(path.dirname(copy), {recursive: true});
+    fs.copyFileSync(file, copy);
+  }
+  if (!files.includes(entry.file)) throw new Error('the defect names a file the run was not given');
+  const target = path.join(dir, entry.file), text = fs.readFileSync(target), find = Buffer.from(entry.find, 'utf8');
+  const at = text.indexOf(find);
+  if (at < 0 || text.indexOf(find, at + 1) >= 0) {
+    fs.writeSync(1, '""" + STALE + """' + String.fromCharCode(10));
+    status = 3;
+  } else {
+    fs.writeFileSync(target, Buffer.concat([text.subarray(0, at), Buffer.from(entry.replace, 'utf8'),
+                                            text.subarray(at + find.length)]));
+    const done = cp.spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--', test], {cwd: dir, stdio: 'inherit'});
+    status = done.status === null ? 2 : done.status;
+  }
+} catch (err) {
+  fs.writeSync(2, String(err) + String.fromCharCode(10));
+  status = 2;
+} finally {
+  fs.rmSync(dir, {recursive: true, force: true});
+}
+process.exitCode = status;
+""").split())
+LOAD_ERRORS = {"MODULE_NOT_FOUND", "ERR_MODULE_NOT_FOUND"}
 # A top-level call: `test(` at the start of a line, then a quoted literal, then a comma.
 CALL = re.compile(r"""test\((['"])((?:\\.|(?!\1)[^\\\n])*)\1\s*,""")
 ESCAPES = {"\\'": "'", '\\"': '"', "\\\\": "\\"}
@@ -76,6 +126,57 @@ def tests_in(text: str) -> tuple[list[str], list[dict]]:
     return names, rejected
 
 
+def strict_json(text: str):
+    """JSON with no repeated key and no NaN or Infinity: what a later reader might take differently is refused."""
+    def pairs(items):
+        if len({key for key, _ in items}) != len(items):
+            raise ValueError("a key is repeated")
+        return dict(items)
+
+    def constant(word):
+        raise ValueError(f"{word} is not JSON")
+    return json.loads(text, object_pairs_hook=pairs, parse_constant=constant)
+
+
+def entry_problem(entry, test: str | None, files: list[str]) -> tuple[str, str] | None:
+    """Why one sidecar entry is not a well-formed planted defect of `test`, or None if it is."""
+    if not isinstance(entry, dict) or set(entry) != FIELDS:
+        return "defect-malformed", "an entry has exactly the fields name, test, file, find and replace"
+    if not all(isinstance(entry[key], str) for key in FIELDS):
+        return "defect-malformed", "every field of an entry is a string"
+    if not entry["name"] or any(c in entry["name"] for c in "#\\:"):
+        return "defect-malformed", "a defect name is a non-empty string without # \\ or :"
+    if not entry["find"]:
+        return "defect-malformed", "find is a non-empty string"
+    if test is None or entry["test"] != test:
+        return "defect-test-unknown", "the entry does not name the top-level test of its test file"
+    if entry["file"] not in files:
+        return "defect-file-outside", "the entry's file is not among the binding's files"
+    return None
+
+
+def defects(sidecar: str, tests: dict[str, str], files: list[str]) -> tuple[list[dict], list[dict]]:
+    """The well-formed entries of one sidecar the binding gives, and what was refused, with a reason each."""
+    path = SIDECAR.fullmatch(sidecar).group(1) + ".js"
+    try:
+        entries = strict_json(pathlib.Path(sidecar).read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        entries = None
+    names = [e["name"] for e in entries if isinstance(e, dict) and isinstance(e.get("name"), str)] \
+        if isinstance(entries, list) else []
+    if not isinstance(entries, list) or len(set(names)) != len(names):
+        return [], [{"name": sidecar, "code": "defects-malformed",
+                     "detail": "a sidecar is one JSON array, and no defect name in it is repeated"}]
+    listed, rejected = [], []
+    for number, entry in enumerate(entries, 1):
+        problem = entry_problem(entry, tests.get(path), files)
+        if problem:
+            rejected.append({"name": f"{sidecar}:{number}", "code": problem[0], "detail": problem[1]})
+        else:
+            listed.append(entry)
+    return listed, rejected
+
+
 def enumerate_obligations(body: dict) -> dict:
     files = sorted((f["path"] for f in body["files"]), key=lambda path: path.encode("utf-16-be"))
     obligations, rejected = [], []
@@ -100,13 +201,34 @@ def enumerate_obligations(body: dict) -> dict:
             obligations.append({"name": f"{path}::{name}", "kind": "check", "specified_by": [path],
                                 "targets": [file for file in files if file != path], "expect": "holds",
                                 "config": {"file": path, "test": name}, "inputs": files})
-    return {"obligations": obligations, "rejected": rejected}
+    # Planted defects, each beside its test's own obligation. Only a sidecar among the binding's files is read.
+    tests = {o["config"]["file"]: o["config"]["test"] for o in obligations}
+    planted: dict[str, list[dict]] = {}
+    for sidecar in files:
+        if SIDECAR.fullmatch(sidecar):
+            listed, refused = defects(sidecar, tests, files)
+            planted[SIDECAR.fullmatch(sidecar).group(1) + ".js"] = listed
+            rejected.extend(refused)
+    with_defects = []
+    for own in obligations:
+        with_defects.append(own)
+        for entry in planted.get(own["config"]["file"], []):
+            with_defects.append({**own, "name": f"{own['name']}::defect:{entry['name']}", "expect": "violated",
+                                 "defect_of": own["name"], "config": {**own["config"], "defect": entry}})
+    return {"obligations": with_defects, "rejected": rejected}
 
 
 def describe_run(body: dict) -> dict:
     config = body["obligation"]["config"]
+    if "defect" in config:
+        sidecar = config["file"][:-len(".js")] + ".defects.json"
+        entries = strict_json(pathlib.Path(sidecar).read_text(encoding="utf-8"))
+        place, = [i for i, entry in enumerate(entries) if entry == config["defect"]]
+        args = ["--eval", DEFECT_RUNNER, "--", config["file"], sidecar, str(place), *(f["path"] for f in body["inputs"])]
+    else:
+        args = ["--test", "--test-reporter=tap", "--", config["file"]]
     return {"next": {"program": {"tool": "node", "path": "bin/node"},
-                     "args": ["--test", "--test-reporter=tap", "--", config["file"]],
+                     "args": args,
                      "inputs": body["inputs"], "outputs": [], "limits": {"wall_ms": WALL_MS, "output_bytes": 8_388_608},
                      "platform": body["platform"],
                      # Only the tool this run uses: a site may pin others, which this run neither needs nor runs.
@@ -114,24 +236,74 @@ def describe_run(body: dict) -> dict:
 
 
 TOP_LEVEL = re.compile(r"(not ok|ok) [0-9]+ - (.*)")
+# A field of a top-level result's diagnostic block: two spaces in, so never a subtest's or a multi-line value's.
+FIELD = re.compile(r"  ([A-Za-z][A-Za-z0-9_]*): (.*)")
+
+
+def scalar(raw: str) -> str:
+    """A one-line YAML value as Node's TAP reporter writes it: quoted with ' or ", or plain."""
+    if len(raw) >= 2 and raw[0] == raw[-1] == "'":
+        return raw[1:-1].replace("''", "'")
+    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return raw
+    return raw
+
+
+def failure_kind(lines: list[str], at: int) -> str:
+    """Why the result on line `at` failed: "own" in the test's own code, "loading" a file or module, or "other".
+
+    A load failure is named first: matching it and another kind, it is why the test could not fail on its own.
+    A field given twice cannot be the test's own failure, since it cannot be told which value is the test's."""
+    fields: dict[str, list[str]] = {}
+    if lines[at + 1:at + 2] == ["  ---"]:
+        for line in lines[at + 2:]:
+            if line == "  ...":
+                break
+            if field := FIELD.fullmatch(line):
+                fields.setdefault(field.group(1), []).append(scalar(field.group(2)))
+    if "SyntaxError" in fields.get("name", []) or LOAD_ERRORS & set(fields.get("code", [])):
+        return "loading"
+    if any(len(values) > 1 for values in fields.values()):
+        return "other"
+    return "own" if fields.get("failureType") == ["testCodeFailure"] else "other"
 
 
 def interpret(obligation: dict, report: dict) -> dict:
-    """Require exactly one top-level TAP result naming the test and agreeing with the exit status."""
+    """Require exactly one top-level TAP result naming the test and agreeing with the exit status.
+
+    For a planted defect, `passed` means the defect was caught: the named test failed in its own code."""
     text = pathlib.Path(report["captured_output"]["path"]).read_text(encoding="utf-8", errors="replace")
     status = report.get("exit_status")
     if type(status) is not int:
         status = -1
-    tops = [result for line in text.splitlines() if (result := TOP_LEVEL.fullmatch(line))]
+    lines = text.splitlines()
+    tops = [(at, result) for at, line in enumerate(lines) if (result := TOP_LEVEL.fullmatch(line))]
     config = obligation["config"]
     name = config["test"]
     summary = {"exit_status": status, "top_level_results": len(tops)}
-    if name == config["file"] or len(tops) != 1 or tops[0].group(2) != name:
-        # No test of this name ran, another ran, or a result carries a directive such as # SKIP or # TODO.
+    if "defect" in config and lines[:1] == [STALE] and status == 3:
+        # The runner prints this before any test runs and exits 3; a test printing it would not exit 3.
+        return {"final": {"verdict": "error", "reason": "stale-defect", "summary": summary}}
+    if name == config["file"] or len(tops) != 1 or tops[0][1].group(2) != name:
+        # No test of this name ran, another ran, the file did not load, or a result carries a directive such as
+        # # SKIP or # TODO. A file that fails to load is reported under the file's name, not the test's.
         return {"final": {"verdict": "error", "reason": "not-this-test", "summary": summary}}
-    if tops[0].group(1) == "ok" and status == 0:
+    (at, top), = tops
+    if "defect" in config:
+        if top.group(1) == "ok" and status == 0:
+            return {"final": {"verdict": "failed", "strength": STRENGTH, "summary": summary}}  # the defect survived
+        if top.group(1) == "not ok" and status == 1:
+            kind = failure_kind(lines, at)
+            if kind == "own":
+                return {"final": {"verdict": "passed", "strength": STRENGTH, "summary": summary}}
+            reason = "defect-broke-loading" if kind == "loading" else "not-the-tests-own-failure"
+            return {"final": {"verdict": "error", "reason": reason, "summary": summary}}
+    elif top.group(1) == "ok" and status == 0:
         return {"final": {"verdict": "passed", "strength": STRENGTH, "summary": summary}}
-    if tops[0].group(1) == "not ok" and status == 1:
+    elif top.group(1) == "not ok" and status == 1:
         return {"final": {"verdict": "failed", "strength": STRENGTH, "summary": summary}}
     return {"final": {"verdict": "error", "reason": "result-and-exit-disagree", "summary": summary}}
 
