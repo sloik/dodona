@@ -3580,6 +3580,32 @@ def gap_node_defects_need_a_clean_copy_that_passes() -> None:
         problems.append("the clean-copy check missed a runner that leaves its second copy behind")
 
 
+def unrun_test_classes(source: str) -> list[str]:
+    """The test classes in this file that `main` never loads, so no run of it ever runs them."""
+    tree = ast.parse(source)
+    classes = [node.name for node in tree.body if isinstance(node, ast.ClassDef)
+               and any(ast.unparse(base) == "unittest.TestCase" for base in node.bases)]
+    main = next((node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main"), None)
+    loaded = set() if main is None else {
+        node.args[0].id for node in ast.walk(main) if isinstance(node, ast.Call)
+        and ast.unparse(node.func).endswith("loadTestsFromTestCase") and node.args and isinstance(node.args[0], ast.Name)}
+    return [name for name in classes if name not in loaded]
+
+
+def gap_every_test_class_runs() -> None:
+    """The model provider's tests sat in this file and were never loaded by `main`, so they never ran (decision 0059)."""
+    source = (ROOT / "tools/check_repo.py").read_text(encoding="utf-8")
+    for name in unrun_test_classes(source):
+        problems.append(f"tools/check_repo.py: test class {name} is never loaded by main, so it never runs")
+    load = "suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(JudgeTests))"
+    planted = "class UnloadedControlTests(unittest.TestCase):\n    pass\n\n\n"
+    if "UnloadedControlTests" not in unrun_test_classes(planted + source):
+        problems.append("the test-class check missed a planted class that main never loads")
+    if "UnloadedControlTests" in unrun_test_classes(planted + source.replace(
+            "def main() -> int:\n", "def main() -> int:\n    " + load.replace("JudgeTests", "UnloadedControlTests") + "\n", 1)):
+        problems.append("the test-class check refused a planted class that main does load")
+
+
 def gap_native_status_lists_unshown_criteria() -> None:
     """A readout must account for the native evidence actually used by each effective criterion."""
     ordinary = {"gate": "hard", "checked_by": ["good"], "words": "Recorded test"}
@@ -6660,7 +6686,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_one_node_version_in_every_workflow,
               gap_wire_documents_state_one_sort_order,
               gap_provider_documents_state_the_strength_ceiling,
-              gap_node_defects_need_a_clean_copy_that_passes]
+              gap_node_defects_need_a_clean_copy_that_passes,
+              gap_every_test_class_runs]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -10787,6 +10814,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckStatesPlantedTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TlcProviderTests))
     result = unittest.TextTestRunner(verbosity=1).run(suite)
     for line in problems:
         print("PROBLEM", line)
