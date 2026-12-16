@@ -287,6 +287,10 @@ def native_confirmation_policy(request: dict) -> dict:
     if (canonical.identity(request.get("policy")) != identity
             or request.get("reference_policy_identity") != identity or request.get("policy_source") != source):
         raise DeliveryRefused("the native request does not use the current policy on origin/main")
+    # Decision 0055 rule 1: the request names the line it read the reference policy from, and it is the line the
+    # policy names; otherwise the kernels doubt the comparison and nothing should be confirmed against it.
+    if request.get("reference_line") != policy["reference"]:
+        raise DeliveryRefused(f"the native request does not name the reference line its policy names, {policy['reference']!r}")
     return {"judged_identity": identity, "reference_identity": identity, "comparison": "same"}
 
 

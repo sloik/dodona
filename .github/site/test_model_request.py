@@ -106,6 +106,18 @@ class ModelRequest(unittest.TestCase):
             status = self.status_request(self.commit)
         self.assertEqual(status["reference_policy_identity"], model_request.canonical.identity(status["policy"]))
 
+    def test_request_names_the_reference_line_by_name(self):
+        # Decision 0055 rule 1: the request names the line the reference is read from, `main`, the name the policy's
+        # own `reference` gives, not the remote ref it is read through; with the line unreadable, it still names it.
+        self.git("update-ref", "refs/remotes/origin/main", self.commit)
+        status = self.status_request(self.commit)
+        self.assertEqual(status["reference_line"], "main")
+        self.assertEqual(status["reference_line"], status["policy"]["reference"])
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        status = self.status_request(self.commit)
+        self.assertEqual(status["reference_line"], "main")
+        self.assertIsNone(status["reference_policy_identity"])
+
     def test_reference_identity_differs_when_the_reference_line_has_another_policy(self):
         # The control (issue 251): the judged commit lowers the bar the reference line holds. The request's two
         # identities must differ, so a kernel reads `differs`; the reference is the policy on the reference line.

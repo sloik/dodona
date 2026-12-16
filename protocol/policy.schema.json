@@ -225,7 +225,7 @@
     },
     "reference": {
       "type": "string",
-      "description": "The line of the project whose policy file is the reference policy. The kernel reports any difference between the policy in force and it (decision 0014). Default: the main line. dodona.toml also has a reference key; which of the two governs is not decided."
+      "description": "The line of the project whose policy file is the reference policy. The kernel reports any difference between the policy in force and it (decision 0014). The site names the line it read the reference policy from in the request's reference_line, never taken from the judged policy; when this value differs from reference_line, when the request names no line, or when the comparison is unavailable, the kernel raises the doubt that the policy was not compared with the reference it names (decision 0055 rule 1). Default: \"main\". dodona.toml's [policy] reference key is not read by any status rule; whether a site's binding takes its reference line from that key is the site's business, and a kernel never sees it."
     }
   },
   "patternProperties": {

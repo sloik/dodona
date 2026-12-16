@@ -2010,7 +2010,7 @@
       "name": "status step 1: a policy with a field more is accepted",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity', 'non_vacuity'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
+      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
       "replace": "if (!isObject(policy) || !POLICY_FIELDS.every((field) => Object.hasOwn(policy, field))) {"
     },
     {
@@ -3595,6 +3595,78 @@
       "file": "status.js",
       "find": "return heldBack(obligation, state) ? 'unknown' : state;",
       "replace": "return state;"
+    },
+    {
+      "name": "status: a policy compared on another line than it names is not a doubt",
+      "witness": "run_status_cases: a policy that names another line than the site compared it on is not passed",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  return !Object.hasOwn(asked, 'reference_line') || asked.reference_line !== named\n",
+      "replace": "  return !Object.hasOwn(asked, 'reference_line') || named === null\n"
+    },
+    {
+      "name": "status: a request with no reference identity is compared",
+      "witness": "run_status_cases: a reference line with no reference identity is not compared",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    || comparison === null || comparison.comparison === 'unavailable';",
+      "replace": "    || (comparison !== null && comparison.comparison === 'unavailable');"
+    },
+    {
+      "name": "status: an unavailable reference is not a doubt",
+      "witness": "run_status_cases: a reference that could not be read is not compared",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    || comparison === null || comparison.comparison === 'unavailable';",
+      "replace": "    || comparison === null;"
+    },
+    {
+      "name": "status: a policy that differs from its reference needs no change of policy",
+      "witness": "run_status_cases: a policy that differs from its reference with no change of policy is not passed",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  return !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)",
+      "replace": "  return false && !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)"
+    },
+    {
+      "name": "status: no change of policy is read as one at self",
+      "witness": "run_status_cases: a policy that differs from its reference needs an act even at a floor of self",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  return !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)",
+      "replace": "  return floor > 0 && !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)"
+    },
+    {
+      "name": "status: a change of policy counts below its floor",
+      "witness": "run_status_cases: a change of policy below its floor does not count",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    && LEVELS.indexOf(levelOf(entry.body, policy)) >= floor);",
+      "replace": "    && LEVELS.indexOf(levelOf(entry.body, policy)) >= 0);"
+    },
+    {
+      "name": "status: a change of policy for another policy counts",
+      "witness": "run_status_cases: a change of policy for another policy does not count",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    && entry.body.target === comparison.judged_identity\n",
+      "replace": "    && typeof entry.body.target === 'string'\n"
+    },
+    {
+      "name": "status: both reference doubts are raised at once",
+      "witness": "run_status_cases: a policy that names another line and differs raises only the reference doubt",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);",
+      "replace": "  if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);"
+    },
+    {
+      "name": "status: the reference doubt comes before the criteria doubt",
+      "witness": "run_status_cases: the reference doubts come after an unread criterion and before a missing ledger",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (unread) doubts.push(DOUBTS.unread);\n  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);\n",
+      "replace": "  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);\n  if (unread) doubts.push(DOUBTS.unread);\n"
     }
   ]
 }
