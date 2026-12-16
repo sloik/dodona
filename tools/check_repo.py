@@ -218,12 +218,53 @@ def check_claims_match_runs() -> None:
             if not verdict["match"]:
                 refuse(f"the saved output of {name} shows {verdict['outcome']}, not what expected.json says")
                 break
-    supported = set()
-    for run in index["runs"]:
+    problems.extend(claim_run_problems(claims, supported_claims(index["runs"], current)))
+
+
+def supported_claims(runs: list[dict], current: dict[str, bool]) -> set[tuple[str, str]]:
+    """The (claim, run number) pairs a citation of that number may stand on: every run of that number that lists
+    the claim must be current, with what it needs, not only one of them."""
+    supported, refused = set(), set()
+    for run in runs:
         number = re.match(r"run-([1-9][0-9]*)(?:-|$)", run["id"])
-        if number and current[run["id"]] and all(current.get(n) for n in run.get("needs", [])):
-            supported.update((claim, number[1]) for claim in run["claims"])
-    problems.extend(claim_run_problems(claims, supported))
+        if not number:
+            continue
+        pairs = {(claim, number[1]) for claim in run["claims"]}
+        if current[run["id"]] and all(current.get(n) for n in run.get("needs", [])):
+            supported |= pairs
+        else:
+            refused |= pairs
+    return supported - refused
+
+
+def gap_a_claim_needs_every_run_it_cites() -> None:
+    """C34 cites run 148, which is two runs: run-148-tree and run-148-tree-depth. With the tree model's expected.json
+    changed, run-148-tree no longer matched its files, and the claim still read checked on run-148-tree-depth alone."""
+    index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
+
+    def matches(base: pathlib.Path, files: dict) -> bool:
+        return all((base / name).exists() and hashlib.sha256((base / name).read_bytes()).hexdigest() == digest
+                   for name, digest in files.items())
+
+    stale = {run["id"] for run in index["runs"]
+             if run.get("superseded_by") or not matches(ROOT / "spec" / run["model"], run["files"])
+             or not matches(ROOT, run.get("other_files", {}))}
+    claims = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
+    for row in claims.splitlines():
+        cited = re.match(r"\| (C\d+) \|.*\| \*\*checked\*\*, run ([1-9][0-9]*) \|\s*$", row)
+        if cited is None:
+            continue
+        for run in index["runs"]:
+            if (run["id"] in stale and cited[1] in run["claims"]
+                    and re.match(rf"run-{cited[2]}(?:-|$)", run["id"])):
+                problems.append(f"spec/CLAIMS.md: {cited[1]} cites run {cited[2]}, and {run['id']}, which lists "
+                                f"{cited[1]}, no longer matches its files")
+    runs = [{"id": "run-5-a", "claims": ["C1"]}, {"id": "run-5-b", "claims": ["C1"]}]
+    if ("C1", "5") in supported_claims(runs, {"run-5-a": True, "run-5-b": False}):
+        problems.append("the claim check let a claim stand on one current run while another run of the same number "
+                        "that lists it is stale")
+    if ("C1", "5") not in supported_claims(runs, {"run-5-a": True, "run-5-b": True}):
+        problems.append("the claim check refused a claim every run of its cited number supports")
 
 
 def claim_run_problems(claims: str, supported: set[tuple[str, str]]) -> list[str]:
@@ -6810,7 +6851,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_provider_documents_state_the_strength_ceiling,
               gap_node_defects_need_a_clean_copy_that_passes,
               gap_every_test_class_runs,
-              gap_a_named_defect_runs_under_its_checks_constants]
+              gap_a_named_defect_runs_under_its_checks_constants,
+              gap_a_claim_needs_every_run_it_cites]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
