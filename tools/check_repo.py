@@ -3446,6 +3446,60 @@ def gap_provider_documents_state_the_strength_ceiling() -> None:
         problems.append("the strength ceiling check missed a final_check description "
                         "with no no-strength consequence")
 
+def manifest_field_problems(guide: str, configuration: str, schema: dict) -> list[str]:
+    """The documents must state what the manifest fields do today (issue 274, point 12).
+
+    `determinism`, `max_reproducibility` and `trusted_base` are declared in
+    the manifest, but no host reads any of them: nothing refuses a result for
+    its determinism, a binding's `reproducibility` is not checked against
+    `max_reproducibility` (absent or present), and the manifest's standing
+    `trusted_base` is not combined with a final's own list or recorded. The
+    guide, the configuration document and the schema must say so, so an
+    author does not rely on a consequence no host performs.
+    """
+    found = []
+    for phrase in ("no host reads `determinism`",
+                   "no host reads `max_reproducibility`",
+                   "not combined with"):
+        if phrase not in guide:
+            found.append(f"docs/writing-a-provider.md does not state: {phrase}")
+    if any("max_reproducibility" in line and "is an error" in line
+           for line in configuration.splitlines()):
+        found.append("docs/configuration.md claims a resolve-time error for "
+                     "reproducibility above max_reproducibility that no host performs")
+    if "not checked against" not in configuration:
+        found.append("docs/configuration.md does not state that reproducibility "
+                     "is not checked against max_reproducibility today")
+    caps = schema["properties"]["capabilities"]["items"]["properties"]
+    if "no host reads" not in caps["determinism"].get("description", ""):
+        found.append("protocol/provider-manifest.schema.json: determinism does "
+                     "not state that no host reads it")
+    if "no host reads" not in caps["max_reproducibility"].get("description", ""):
+        found.append("protocol/provider-manifest.schema.json: max_reproducibility "
+                     "does not state that no host reads it")
+    if "not combined" not in schema["properties"]["trusted_base"].get("description", ""):
+        found.append("protocol/provider-manifest.schema.json: trusted_base does "
+                     "not state that it is not combined with a final's list")
+    return found
+
+
+def gap_manifest_fields_state_their_consequences() -> None:
+    """Manifest fields carried no stated consequence (issue 274, point 12)."""
+    guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
+    configuration = (ROOT / "docs/configuration.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol/provider-manifest.schema.json").read_text(encoding="utf-8"))
+    problems.extend(manifest_field_problems(guide, configuration, schema))
+    if not manifest_field_problems(guide.replace("no host reads `determinism`", "hosts read it"),
+                                   configuration, schema):
+        problems.append("the manifest fields check missed a guide that drops "
+                        "the determinism consequence")
+    planted = json.loads(json.dumps(schema))
+    planted["properties"]["trusted_base"]["description"] = "Standing assumptions."
+    if not manifest_field_problems(guide, configuration, planted):
+        problems.append("the manifest fields check missed a trusted_base "
+                        "description with no combining rule")
+
+
 CLEAN_COPY_PROJECT = {
     "k/lib/add.js": "module.exports = (a, b) => a + b; // sum\n",
     "k/tests/data.txt": "data\n",
@@ -6610,7 +6664,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_one_node_version_in_every_workflow,
               gap_wire_documents_state_one_sort_order,
               gap_provider_documents_state_the_strength_ceiling,
-              gap_node_defects_need_a_clean_copy_that_passes]
+              gap_node_defects_need_a_clean_copy_that_passes,
+              gap_manifest_fields_state_their_consequences]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):

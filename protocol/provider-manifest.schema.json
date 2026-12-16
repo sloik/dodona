@@ -65,7 +65,7 @@
               "seeded",
               "nondeterministic"
             ],
-            "description": "Whether equal inputs give equal results. seeded: only with the seed fixed in configuration."
+            "description": "Whether equal inputs give equal results. seeded: only with the seed fixed in configuration. A declaration only: no host reads it today, and nothing is refused or recorded differently because of it."
           },
           "platform_independent": {
             "type": "boolean",
@@ -73,7 +73,8 @@
             "description": "A claim that results do not depend on the platform. Never removes the platform from a record; honoured only after it has been checked on two platforms."
           },
           "max_reproducibility": {
-            "$ref": "common.schema.json#/$defs/reproducibility"
+            "$ref": "common.schema.json#/$defs/reproducibility",
+            "description": "The highest reproducibility level this capability claims to support. A declaration only: no host reads it today, a binding's reproducibility is not checked against it, and leaving it out sets no default a host enforces."
           },
           "comparable_summary": {
             "type": "array",
@@ -117,7 +118,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Standing assumptions a result from this provider rests on, beyond the kernel's own list."
+      "description": "Standing assumptions a result from this provider rests on, beyond the kernel's own list; it is not combined with a final's own trusted_base list, and neither list is recorded in the evidence today."
     }
   }
 }
