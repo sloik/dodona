@@ -1,5 +1,5 @@
 {
- "about": "Which recorded run supports which claim, and the exact files it was run on. tools/check_repo.py fails if a claim is marked checked in CLAIMS.md and no run listed here still matches the files. `other_files` lists files outside the model directory that the result also depends on, such as the kernel's source; they are held to the same rule.",
+ "about": "Which recorded run supports which claim, and the exact files it was run on. tools/check_repo.py fails if a claim is marked checked in CLAIMS.md and no run listed here still matches the files. `other_files` lists files outside the model directory that the result also depends on, such as the kernel's source; they are held to the same rule. `listed_defects`, where present, binds planted defects by content rather than a whole defects.json: for each kernel folder and defect name, the SHA-256 of that entry's canonical encoding (decision 0058); a run is current only while each named defect is still exactly one entry with that content.",
  "runs": [
   {
    "id": "run-1",

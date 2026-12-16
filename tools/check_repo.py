@@ -154,15 +154,7 @@ def check_claims_match_runs() -> None:
     index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
     current = {}
     for run in index["runs"]:
-        folder = ROOT / "spec" / run["model"]
-        current[run["id"]] = all(
-            (folder / name).exists()
-            and hashlib.sha256((folder / name).read_bytes()).hexdigest() == digest
-            for name, digest in run["files"].items()
-        ) and all(
-            (ROOT / name).exists() and hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == digest
-            for name, digest in run.get("other_files", {}).items()
-        ) and (ROOT / "spec" / "runs" / run["outputs"]).is_dir()
+        current[run["id"]] = run_files_current(run) and (ROOT / "spec" / "runs" / run["outputs"]).is_dir()
     # A run supports claims only if it was recorded against the expected outcomes too, every file
     # it kept is hashed in the index, and its saved output, judged again by the provider's own
     # judge, still matches every case listed. A run of the kernel over every state ("kind":
@@ -265,6 +257,19 @@ def gap_a_claim_needs_every_run_it_cites() -> None:
                         "that lists it is stale")
     if ("C1", "5") not in supported_claims(runs, {"run-5-a": True, "run-5-b": True}):
         problems.append("the claim check refused a claim every run of its cited number supports")
+
+
+def run_files_current(run: dict, root: pathlib.Path = ROOT) -> bool:
+    """Whether every file a run was recorded against still has its recorded hash, and each planted defect
+    its `listed_defects` binds still has the content recorded (decision 0058, item 3)."""
+    folder = root / "spec" / run["model"]
+    return all(
+        (folder / name).exists() and hashlib.sha256((folder / name).read_bytes()).hexdigest() == digest
+        for name, digest in run["files"].items()
+    ) and all(
+        (root / name).exists() and hashlib.sha256((root / name).read_bytes()).hexdigest() == digest
+        for name, digest in run.get("other_files", {}).items()
+    ) and listed_defects_current(run, root)
 
 
 def claim_run_problems(claims: str, supported: set[tuple[str, str]]) -> list[str]:
@@ -3610,6 +3615,793 @@ def gap_provider_documents_state_the_strength_ceiling() -> None:
         problems.append("the strength ceiling check missed a final_check description "
                         "with no no-strength consequence")
 
+# ---------------------------------------------------------------------------
+# What decides C37's comparison (decision 0058). The run C37 cites must bind, by hash, the files the
+# `states` command depends on, computed here from the sources, and the ten listed planted defects by
+# the content of their entries. The computation errs only towards binding more: where it cannot tell,
+# it binds. Each bound file carries the rule that bound it, so the cost of each rule can be read.
+
+C37_SHARED_FILES = ("kernel2/dodona-kernel2.js", "kernel/src/main.rs", "kernel/Cargo.toml", "kernel/Cargo.lock",
+                    "tools/check_states.py")
+C37_DEFECT_LISTS = ("spec/kernel/dump-defects.json", "spec/intent/dump-defects.json")
+C37_SETTINGS = ("spec/kernel/dump-settings.json", "spec/intent/dump-settings.json")
+# What Node can load with `require`. Each kernel's defects.json is bound by its listed entries instead.
+JS_LOADABLE = (".js", ".cjs", ".mjs", ".json", ".node")
+# Node's own modules, which a literal require may name without being followed. `module`, `vm` and
+# `worker_threads` load or run code no literal require names, so naming one cannot be followed.
+NODE_BUILTINS = {"assert", "assert/strict", "async_hooks", "buffer", "child_process", "console", "constants",
+                 "crypto", "dgram", "diagnostics_channel", "dns", "events", "fs", "fs/promises", "http", "http2",
+                 "https", "net", "os", "path", "perf_hooks", "process", "querystring", "readline", "stream",
+                 "string_decoder", "test", "timers", "tls", "tty", "url", "util", "v8", "zlib"}
+JS_GLOBALS = ("globalThis", "global", "JSON", "Object", "Array", "String", "Number", "Boolean", "BigInt", "Symbol",
+              "Math", "Promise", "Reflect", "Function", "Error", "TypeError", "RangeError", "RegExp", "Date", "Map",
+              "Set", "WeakMap", "WeakSet", "Buffer", "TextDecoder", "TextEncoder", "process", "console", "Atomics")
+_JS_ASSIGN = r"(?:=(?![=>])|\+=|-=|\*\*=|\*=|/=|%=|<<=|>>>=|>>=|&&=|&=|\|\|=|\|=|\^=|\?\?=)"
+_JS_OBJECT_CHANGE = (r"\bObject\s*\.\s*(?:assign|defineProperty|defineProperties|setPrototypeOf|freeze|seal"
+                     r"|preventExtensions)\b|\bReflect\s*\.\s*(?:set|defineProperty|deleteProperty|setPrototypeOf"
+                     r"|preventExtensions)\b|__proto__")
+# Forms that can change an object another module holds: decision 0058's list (assignment to a member,
+# Object.assign, Object.defineProperty, Object.setPrototypeOf, delete), and, binding more, compound
+# assignment, increments, freezing and the methods that change an array, map or set in place.
+JS_MUTATION = re.compile(
+    r"(?:\.\s*[A-Za-z_$][\w$]*|\])\s*" + _JS_ASSIGN
+    + r"|(?:\.\s*[A-Za-z_$][\w$]*|\])\s*(?:\+\+|--)|(?:\+\+|--)\s*[A-Za-z_$][\w$]*\s*[.\[]|\bdelete\b|"
+    + _JS_OBJECT_CHANGE
+    + r"|\.\s*(?:push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin|set|add|clear|delete)\s*\(")
+# Forms that can change what every module shares: a prototype, a global object, a built-in.
+JS_GLOBAL_MUTATION = re.compile(
+    r"\.\s*prototype\b[^;\n]*?" + _JS_ASSIGN
+    + r"|\b(?:" + "|".join(JS_GLOBALS) + r")\s*(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]]*\])+\s*" + _JS_ASSIGN
+    + r"|\bdelete\s+(?:" + "|".join(JS_GLOBALS) + r")\b|" + _JS_OBJECT_CHANGE)
+# Ways to reach a module's exports without requiring it by name.
+JS_MODULE_INTERNALS = re.compile(r"\brequire\s*\.\s*(?:cache|main|resolve)\b"
+                                 r"|\bmodule\s*\.\s*(?:children|parent|constructor|require)\b"
+                                 r"|\bprocess\s*\.\s*mainModule\b|\bModule\b")
+# Ways to load or run code that no literal require names.
+JS_UNFOLLOWABLE = re.compile(r"\bimport\s*\(|\beval\b|\bnew\s+Function\b|\bcreateRequire\b|\bmodule\s*\.\s*require\b")
+# What makes the guard bind the whole first kernel: decision 0058's macros and embedded files, and,
+# binding more, `include!`, `#[path]` and the attributes that place code or symbols outside any path.
+RUST_WHOLE_CRATE = re.compile(r"macro_rules!|include_str!|include_bytes!|include!|#\s*!?\[\s*path\b"
+                              r"|link_section|no_mangle|export_name|global_allocator")
+
+
+def _js_code(text: str) -> tuple[str, str]:
+    """The text with its comments blanked, and again with its strings and regular expressions blanked.
+
+    A rough lexer: a `/` starts a regular expression where an expression may start. Where it errs it
+    leaves more text to scan, which can only bind more."""
+    code, bare = [], []
+    i, n, last = 0, len(text), ""
+    while i < n:
+        c, nxt = text[i], text[i + 1:i + 2]
+        if c == "/" and nxt in "/*" and nxt:
+            j = text.find("\n" if nxt == "/" else "*/", i + 2)
+            j = n if j < 0 else (j if nxt == "/" else j + 2)
+            blank = re.sub(r"[^\n]", " ", text[i:j])
+            code.append(blank), bare.append(blank)
+            i = j
+            continue
+        regex = c == "/" and (last == "" or last in "(,=:[!&|?{};+-*%<>~^"
+                              or re.search(r"\b(?:return|typeof|case|in|of)\s*$", "".join(code[-12:])))
+        if c in "'\"`" or regex:
+            j, depth, in_class = i + 1, 0, False
+            while j < n:
+                d = text[j]
+                if d == "\\":
+                    j += 2
+                    continue
+                if c == "`" and text.startswith("${", j):
+                    depth += 1
+                elif c == "`" and d == "}" and depth:
+                    depth -= 1
+                elif regex and d in "[]":
+                    in_class = d == "["
+                elif d == c and not depth and not in_class:
+                    break
+                elif d == "\n" and c != "`":
+                    break
+                j += 1
+            j = min(j + 1, n)
+            code.append(text[i:j]), bare.append(c + re.sub(r"[^\n]", " ", text[i + 1:j - 1]) + text[j - 1:j])
+            i, last = j, "a"
+            continue
+        code.append(c), bare.append(c)
+        if not c.isspace():
+            last = c
+        i += 1
+    return "".join(code), "".join(bare)
+
+
+def _js_resolve(base: pathlib.Path) -> pathlib.Path | None:
+    """The file Node loads for a relative require of `base`, or None."""
+    for candidate in (base, *(base.with_name(base.name + s) for s in JS_LOADABLE), base / "index.js"):
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+def _js_requires(path: pathlib.Path) -> tuple[list[pathlib.Path], list[str]]:
+    """The files a module's literal relative requires load, and why it cannot be followed, if it cannot."""
+    code, bare = _js_code(path.read_text(encoding="utf-8", errors="replace"))
+    found, unfollowable = [], []
+    for match in re.finditer(r"\brequire\b", bare):
+        at = match.start()
+        if bare[:at].rstrip().endswith("."):
+            continue  # a property named `require`, as module.require, is judged with JS_UNFOLLOWABLE
+        literal = re.match(r"require\s*\(\s*(['\"])((?:(?!\1)[^\\\n])*)\1\s*\)", code[at:])
+        if literal is None:
+            if not re.match(r"require\s*\.\s*main\b", code[at:]):
+                unfollowable.append(f"{path.name} uses require other than with one string literal")
+            continue
+        name = literal[2]
+        if name.startswith("node:") or name in NODE_BUILTINS:
+            if name.removeprefix("node:") in {"module", "vm", "worker_threads"}:
+                unfollowable.append(f"{path.name} requires {name}, which loads code no literal require names")
+            elif name.removeprefix("node:") not in NODE_BUILTINS:
+                unfollowable.append(f"{path.name} requires {name}, which is not a module the guard knows")
+            continue
+        if not name.startswith((".", "/")):
+            unfollowable.append(f"{path.name} requires {name!r}, not a relative path")
+            continue
+        target = _js_resolve(path.parent / name)
+        if target is None:
+            unfollowable.append(f"{path.name} requires {name!r}, which names no file")
+        else:
+            found.append(target)
+    if JS_UNFOLLOWABLE.search(bare):
+        unfollowable.append(f"{path.name} loads or runs code by other means than a literal require")
+    return found, unfollowable
+
+
+def _js_closure(seeds: list[pathlib.Path]) -> tuple[set[pathlib.Path], list[str]]:
+    """The files the seeds' literal relative requires reach, the seeds included, and what cannot be followed."""
+    seen, todo, unfollowable = set(), [p.resolve() for p in seeds], []
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        if path.suffix in (".js", ".cjs", ".mjs"):
+            found, why = _js_requires(path)
+            todo.extend(found)
+            unfollowable.extend(why)
+    return seen, unfollowable
+
+
+def _js_entry_states_seeds(entry: pathlib.Path) -> list[pathlib.Path] | None:
+    """The modules the second kernel's entry file itself uses on the `states` path: those whose binding it
+    uses anywhere outside the handlers of the other commands. None when the handlers cannot be found."""
+    code, _ = _js_code(entry.read_text(encoding="utf-8", errors="replace"))
+    kept = code
+    for table in ("commands", "noInput"):
+        start = re.search(r"\bconst\s+" + table + r"\s*=\s*\{", kept)
+        if start is None:
+            return None
+        depth, i, begin, entries = 0, start.end() - 1, start.end(), []
+        while i < len(kept):
+            c = kept[i]
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+                if depth == 0:
+                    entries.append(kept[begin:i])
+                    break
+            elif c == "," and depth == 1:
+                entries.append(kept[begin:i])
+                begin = i + 1
+            i += 1
+        else:
+            return None
+        handlers = []
+        for item in entries:
+            key = re.match(r"\s*(?:['\"]([^'\"]+)['\"]|([A-Za-z_$][\w$]*))\s*:", item)
+            if key is None and item.strip():
+                return None
+            if key and (key[1] or key[2]) == "states":
+                handlers.append(item)
+        kept = kept[:start.end()] + ",".join(handlers) + kept[i:]
+    seeds = []
+    bindings = list(re.finditer(r"\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*"
+                                r"require\s*\(\s*(['\"])(\.[^'\"]*)\2\s*\)\s*;", code))
+    if len(bindings) != len(re.findall(r"\brequire\s*\(\s*['\"]\.", code)):
+        return None  # a relative require that is not one plain binding: what it is used for is not read
+    for match in bindings:
+        names = re.findall(r"(?:[\w$]+\s*:\s*)?([A-Za-z_$][\w$]*)", match[1].strip("{}"))
+        rest = kept.replace(match[0], "")
+        if any(re.search(r"(?<![\w$.])" + re.escape(name) + r"(?![\w$])", rest) for name in names):
+            target = _js_resolve(entry.parent / match[3])
+            if target is None:
+                return None
+            seeds.append(target)
+    return seeds
+
+
+def kernel2_states_set(root: pathlib.Path) -> dict:
+    """The second kernel's part of C37's bound set (decision 0058, item 1): {"bound": {path: rule},
+    "widened": [why every module is bound]}."""
+    folder = root / "kernel2"
+    entry = (folder / "dodona-kernel2.js").resolve()
+    every = {p.resolve(): "every module of kernel2/" for p in sorted(folder.rglob("*"))
+             if p.is_file() and p.suffix in JS_LOADABLE and p.name != "defects.json"}
+    loaded, why = _js_closure([entry])
+    seeds = _js_entry_states_seeds(entry) if not why else []
+    if seeds is None:
+        why = ["dodona-kernel2.js: the states handler cannot be told apart from the other commands"]
+    if why:
+        return {"bound": every, "widened": why}
+    from_states, _ = _js_closure([folder / "states.js"])
+    closure, _ = _js_closure([folder / "states.js", *seeds])
+    bound = {path: "the require closure of states.js" for path in from_states}
+    for path in closure - from_states:
+        bound[path] = "used by dodona-kernel2.js on the states path, or required from what is"
+    bound[entry] = "an entry file, bound whole"
+    stems = {p.stem for p in closure} | {re.sub(r"-(\w)", lambda m: m[1].upper(), p.stem) for p in closure}
+    for path in sorted(loaded - set(bound)):
+        code, bare = _js_code(path.read_text(encoding="utf-8", errors="replace"))
+        # A module setting its own exports changes no other module's.
+        bare = re.sub(r"\bmodule\s*\.\s*exports\s*(?:\.\s*[A-Za-z_$][\w$]*\s*)?=(?![=>])|(?<![\w$.])exports\s*\.\s*[A-Za-z_$][\w$]*\s*=(?![=>])",
+                      " ", bare)
+        reaches, _ = _js_closure([path])
+        touches = bool((reaches - {path}) & closure) or any(stem in code for stem in stems) \
+            or JS_MODULE_INTERNALS.search(bare)
+        if touches and JS_MUTATION.search(bare):
+            bound[path] = "loaded before states runs, can reach the closure and has a form that mutates"
+        elif JS_GLOBAL_MUTATION.search(bare) or not re.match(r"(?:#![^\n]*\n)?\s*(['\"])use strict\1", code):
+            bound[path] = "loaded before states runs and can change what every module shares"
+    return {"bound": bound, "widened": []}
+
+
+def _rust_code(text: str) -> tuple[str, str]:
+    """Rust text with its comments blanked, and again with its strings and character literals blanked."""
+    out, kept, i, n = [], [], 0, len(text)
+    while i < n:
+        c, nxt = text[i], text[i + 1:i + 2]
+        word_before = i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_")
+        if c == "/" and nxt == "/":
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+        elif c == "/" and nxt == "*":
+            depth, j = 1, i + 2
+            while j < n and depth:
+                step = 1 if text.startswith("/*", j) else -1 if text.startswith("*/", j) else 0
+                depth, j = depth + step, j + (2 if step else 1)
+        elif not word_before and (raw := re.match(r"b?r(#*)\"", text[i:])):
+            j = text.find('"' + raw[1], i + raw.end())
+            j = n if j < 0 else j + 1 + len(raw[1])
+        elif c == '"' or (c == "b" and nxt == '"' and not word_before):
+            j = i + (2 if c == "b" else 1)
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            j = min(j + 1, n)
+        elif c == "'" and (char := re.match(r"'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'", text[i:])):
+            j = i + char.end()
+        else:
+            out.append(c), kept.append(c)
+            i += 1
+            continue
+        blank = re.sub(r"[^\n]", " ", text[i:j])
+        out.append(blank), kept.append(blank if c == "/" else text[i:j])
+        i = j
+    return "".join(kept), "".join(out)
+
+
+def _rust_modules(src: pathlib.Path) -> dict[str, pathlib.Path]:
+    """The crate's module files by module path, as `project_status::resumable_executor`."""
+    modules = {}
+    for path in sorted(src.rglob("*.rs")):
+        parts = list(path.relative_to(src).with_suffix("").parts)
+        if parts in (["main"], ["lib"]):
+            continue
+        if parts[-1] == "mod":
+            parts.pop()
+        modules["::".join(parts)] = path.resolve()
+    return modules
+
+
+def _rust_close(text: str, i: int) -> int | None:
+    """Where the bracket opened at `i` closes."""
+    depth = 0
+    while i < len(text):
+        depth += {"{": 1, "}": -1, "(": 1, ")": -1, "[": 1, "]": -1}.get(text[i], 0)
+        if depth == 0:
+            return i
+        i += 1
+    return None
+
+
+def _rust_paths(code: str, here: str, modules: dict, main_code: str) -> tuple[set[str], list[str]]:
+    """The crate modules one module's `crate::`, `super::` and `self::` paths and `mod` items name, and
+    the paths the guard cannot place. `code` has its comments and strings blanked."""
+    found, unresolved = set(), []
+    spans = []
+    for match in re.finditer(r"\bmod\s+([A-Za-z_]\w*)\s*\{", code):
+        end = _rust_close(code, match.end() - 1)
+        spans.append((match.start(), len(code) if end is None else end, match[1]))
+
+    def scope(at: int) -> list[str]:
+        return (here.split("::") if here else []) + [name for a, b, name in spans if a < at < b]
+
+    def resolve(segments: list[str]) -> None:
+        for k in range(len(segments), 0, -1):
+            if "::".join(segments[:k]) in modules:
+                found.update("::".join(segments[:j]) for j in range(1, k + 1) if "::".join(segments[:j]) in modules)
+                return
+        first = segments[0] if segments else "*"
+        if first == "*":
+            if here:  # in main.rs a glob of the root names main.rs, bound whole, and what it reads is scanned
+                unresolved.append(f"{here} takes every name of the crate root")
+            return
+        # An item of the crate root: defined in main.rs, bound whole, or brought there by a `use`.
+        uses = [u for u in re.findall(r"\buse\s+([^;]*);", main_code) if re.search(rf"\b{re.escape(first)}\b", u)]
+        for use in uses:
+            head = re.match(r"\s*(?:crate\s*::\s*)?([A-Za-z_]\w*)", use)
+            if head and head[1] in modules:
+                found.add(head[1])
+        if not uses and not re.search(rf"\b(?:fn|struct|enum|const|static|type|trait|union|mod)\s+{re.escape(first)}\b",
+                                      main_code):
+            unresolved.append(f"{here or 'main'}: crate::{'::'.join(segments)} names nothing the guard can place")
+
+    def group(text: str) -> list[list[str]]:
+        """The paths a `{...}` use group lists, nested groups flattened; `self` stands for the group's head."""
+        paths, depth, begin = [], 0, 0
+        for i, c in enumerate(text + ","):
+            depth += {"{": 1, "}": -1}.get(c, 0)
+            if c == "," and depth == 0:
+                item, begin = text[begin:i].strip(), i + 1
+                head, brace, inner = item.partition("{")
+                segments = [s.split(" as ")[0].strip() for s in re.split(r"\s*::\s*", head.strip()) if s.strip()]
+                if brace:
+                    paths += [segments + sub for sub in group(inner.rpartition("}")[0])]
+                elif segments:
+                    paths.append(segments)
+        return [[s for s in p if s != "self"] for p in paths]
+
+    for match in re.finditer(r"\b(crate|super|self)\s*::", code):
+        at = match.start()
+        if match[1] == "super" and code[:at].rstrip().endswith("::"):
+            continue  # super::super:: is read from its first `super`
+        rest = code[match.end():]
+        base = [] if match[1] == "crate" else scope(at)
+        if match[1] == "super":
+            base = base[:-1]
+            while more := re.match(r"\s*super\s*::", rest):
+                base, rest = base[:-1], rest[more.end():]
+        path = re.match(r"\s*((?:[A-Za-z_]\w*\s*::\s*)*)([A-Za-z_]\w*|\*|\{)", rest)
+        if path is None:
+            continue
+        segments = [s for s in re.split(r"\s*::\s*", path[1].strip()) if s]
+        if path[2] == "{":
+            end = _rust_close(rest, path.end() - 1)
+            for item in group(rest[path.end():len(rest) if end is None else end]):
+                resolve(base + segments + item)
+        else:
+            resolve(base + segments + [path[2]])
+    for match in re.finditer(r"\bmod\s+([A-Za-z_]\w*)\s*;", code):
+        name = "::".join(scope(match.start()) + [match[1]])
+        if name in modules:
+            found.add(name)
+    return found, unresolved
+
+
+def _rust_defined_names(code: str) -> set[str]:
+    return set(re.findall(r"\b(?:struct|enum|trait|type|union)\s+([A-Za-z_]\w*)", code))
+
+
+def _rust_impl_names(code: str) -> set[str]:
+    """Every name in the header of each `impl`: an impl block's, and, binding more, an `impl Trait` type's."""
+    names = set()
+    for match in re.finditer(r"\bimpl\b", code):
+        names.update(re.findall(r"[A-Za-z_]\w*", re.match(r"[^{;]*", code[match.end():])[0]))
+    return names
+
+
+def _rust_main_states_code(kept: str, bare: str) -> str | None:
+    """main.rs, comments and strings blanked, with the branches of every other command blanked too; None
+    when they cannot be told apart. `kept` is the same text with its strings kept, to read the names."""
+    dropped, states = [], False
+    for branch in re.finditer(r"\bif\s+command\s*==\s*\"([^\"]*)\"\s*\{", kept):
+        end = _rust_close(bare, branch.end() - 1)
+        if end is None:
+            return None
+        if branch[1] != "states":
+            dropped.append((branch.end(), end))
+    for match in re.finditer(r"\bmatch\s+command\s*\{", kept):
+        end = _rust_close(bare, match.end() - 1)
+        if end is None:
+            return None
+        i = match.end()
+        while i < end:
+            arm = re.compile(r"\s*((?:\"[^\"]*\"\s*\|?\s*)+|[A-Za-z_]\w*)\s*=>\s*").match(kept, i, end)
+            if arm is None:
+                if bare[i:end].strip():
+                    return None
+                break
+            k = arm.end()
+            if bare[k] == "{":
+                k = _rust_close(bare, k)
+                if k is None:
+                    return None
+                k += 1
+                if bare[k:end].lstrip().startswith(","):
+                    k = bare.index(",", k) + 1
+            else:
+                depth = 0
+                while k < end and not (bare[k] == "," and depth == 0):
+                    depth += {"{": 1, "}": -1, "(": 1, ")": -1, "[": 1, "]": -1}.get(bare[k], 0)
+                    k += 1
+                k += 1
+            names = re.findall(r"\"([^\"]*)\"", arm[1])
+            if "states" in names:
+                states = True
+            elif names:
+                dropped.append((arm.end(), min(k, end)))
+            i = k
+    if not states:
+        return None
+    text = list(bare)
+    for a, b in dropped:
+        text[a:b] = re.sub(r"[^\n]", " ", bare[a:b])
+    return "".join(text)
+
+
+def kernel_states_set(root: pathlib.Path) -> dict:
+    """The first kernel's part of C37's bound set (decision 0058, item 1): {"bound": {path: rule},
+    "widened": [why the whole crate is bound]}."""
+    folder, src = root / "kernel", root / "kernel" / "src"
+    modules = _rust_modules(src)
+    codes = {name: _rust_code(path.read_text(encoding="utf-8", errors="replace"))[1] for name, path in modules.items()}
+    main_kept, main_code = _rust_code((src / "main.rs").read_text(encoding="utf-8", errors="replace"))
+    whole = {p.resolve(): "the whole crate" for p in sorted(src.rglob("*")) if p.is_file()}
+    widened = []
+    for path in sorted(src.rglob("*.rs")):
+        hit = RUST_WHOLE_CRATE.search(path.read_text(encoding="utf-8", errors="replace"))
+        if hit:
+            widened.append(f"{path.relative_to(root).as_posix()} has {hit[0]}")
+    try:
+        manifest = tomllib.loads((folder / "Cargo.toml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        manifest = {}
+        widened.append("kernel/Cargo.toml cannot be read")
+    if manifest.get("package", {}).get("build") not in (None, False):
+        widened.append("kernel/Cargo.toml names a build script")
+    # Build inputs outside the sources: decision 0058's build script and Cargo configuration in the
+    # kernel's folder, and, binding more, one at the root (Cargo reads it from where it is run), a
+    # toolchain file, and sources a path dependency names. Each is bound itself, with the whole crate.
+    extra = [folder / "build.rs"] + [p for where in (folder, root) for p in sorted(where.glob(".cargo/config*"))
+                                     + sorted(where.glob("rust-toolchain*"))]
+
+    def local_paths(table) -> list[str]:
+        if isinstance(table, dict):
+            return [v for k, v in table.items() if k == "path" and isinstance(v, str)] \
+                + [p for k, v in table.items() if k != "path" for p in local_paths(v)]
+        return []
+    for relative in local_paths({k: v for k, v in manifest.items() if k != "package"}):
+        extra += sorted(p for p in (folder / relative).rglob("*") if p.is_file())
+    for path in extra:
+        if path.is_file():
+            widened.append(f"{path.relative_to(root).as_posix()} can change the binary")
+            whole[path.resolve()] = "a build input"
+    states_main = _rust_main_states_code(main_kept, main_code)
+    if states_main is None:
+        widened.append("main.rs: the states branch cannot be told apart from the other commands")
+    if widened:
+        return {"bound": whole, "widened": widened}
+
+    def closure_of(start: set[str]) -> tuple[set[str], list[str]]:
+        seen, todo, why = set(), list(start), []
+        while todo:
+            name = todo.pop()
+            if name not in seen:
+                seen.add(name)
+                found, unknown = _rust_paths(codes[name], name, modules, main_code)
+                todo += found - seen
+                why += unknown
+        return seen, why
+
+    # main.rs's own uses on the `states` path: its `mod` items declare modules and run nothing.
+    states_main = re.sub(r"\bmod\s+\w+\s*;", "", states_main)
+    from_main, why = _rust_paths(states_main, "", modules, main_code)
+    from_main |= set(re.findall(r"(?<![\w:])([A-Za-z_]\w*)\s*::", states_main)) & set(modules)
+    from_paths, unknown = closure_of({"evidence", "intent"})
+    why += unknown
+    bound = {modules[m]: "a crate::/super:: path from evidence or intent" for m in from_paths}
+    closure, unknown = closure_of(from_paths | from_main)
+    why += unknown
+    for m in closure - from_paths:
+        bound[modules[m]] = "used by main.rs on the states path, or by a path from what is"
+    while True:
+        names = set().union(*(_rust_defined_names(codes[m]) for m in closure))
+        more = {m: sorted(_rust_impl_names(codes[m]) & names) for m in modules if m not in closure}
+        more = {m: hit for m, hit in more.items() if hit}
+        if not more:
+            break
+        grown, unknown = closure_of(closure | set(more))
+        why += unknown
+        for m, hit in more.items():
+            bound[modules[m]] = f"an impl naming {', '.join(hit)}, defined in the closure"
+        for m in grown - closure - set(more):
+            bound[modules[m]] = "a path from a module bound by an impl"
+        closure = grown
+    if why:
+        return {"bound": whole, "widened": sorted(set(why))}
+    return {"bound": bound, "widened": []}
+
+
+def c37_bound_files(root: pathlib.Path = ROOT) -> dict[str, str]:
+    """Every file C37's run must bind by its hash (decision 0058, item 1), from the root, with the rule
+    that binds it."""
+    files = {}
+    for part in (kernel2_states_set(root), kernel_states_set(root)):
+        files.update(part["bound"])
+    for name in C37_SHARED_FILES + C37_DEFECT_LISTS + C37_SETTINGS:
+        files[(root / name).resolve()] = "named by decision 0058"
+    # Binding more: a module of tools/ the checker imports.
+    try:
+        tree = ast.parse((root / "tools" / "check_states.py").read_text(encoding="utf-8"))
+        imported = {a.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for a in node.names}
+        imported |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        imported = {path.stem for path in (root / "tools").glob("*.py")}
+    for name in sorted(imported):
+        if (root / "tools" / f"{name}.py").is_file() and name != "check_states":
+            files[(root / "tools" / f"{name}.py").resolve()] = "imported by tools/check_states.py"
+    base = root.resolve()
+    return {path.relative_to(base).as_posix(): rule for path, rule in sorted(files.items())}
+
+
+def c37_bound_set(root: pathlib.Path = ROOT) -> list[str]:
+    """The files C37's run must bind by hash (decision 0058, item 1)."""
+    return sorted(c37_bound_files(root))
+
+
+def _defect_digest(root: pathlib.Path, kernel: str, name: str) -> str | None:
+    """The SHA-256 of the canonical encoding of the one defect `name` in KERNEL/defects.json, or None."""
+    import canonical
+    if kernel not in ("kernel", "kernel2"):
+        return None
+    try:
+        defects = json.loads((root / kernel / "defects.json").read_text(encoding="utf-8"))["defects"]
+        chosen = [d for d in defects if isinstance(d, dict) and d.get("name") == name]
+        if len(chosen) != 1:
+            return None
+        return hashlib.sha256(canonical.encode(chosen[0]).encode("utf-8")).hexdigest()
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def c37_listed_defect_digests(root: pathlib.Path = ROOT) -> dict[str, dict[str, str | None]]:
+    """For each defect C37's dump models list, by kernel and name, the SHA-256 of the canonical encoding
+    of its entry in its kernel's defects.json (decision 0058, item 3): a run's `listed_defects`."""
+    found: dict[str, dict[str, str | None]] = {}
+    for listing in C37_DEFECT_LISTS:
+        for item in json.loads((root / listing).read_text(encoding="utf-8"))["defects"]:
+            found.setdefault(item["kernel"], {})[item["name"]] = _defect_digest(root, item["kernel"], item["name"])
+    return found
+
+
+def listed_defects_current(run: dict, root: pathlib.Path = ROOT) -> bool:
+    """Whether each defect a run's `listed_defects` binds is still exactly one entry of its kernel's
+    defects.json with the content recorded (decision 0058, item 3). Reordering that file or adding
+    other defects changes nothing here. A run without the field is judged by `other_files` alone."""
+    listed = run.get("listed_defects")
+    if listed is None:
+        return True
+    return isinstance(listed, dict) and bool(listed) and all(
+        isinstance(names, dict) and names
+        and all(isinstance(digest, str) and _defect_digest(root, kernel, name) == digest for name, digest in names.items())
+        for kernel, names in listed.items())
+
+
+def c37_binding_problems(root: pathlib.Path, claims: str, index: dict) -> list[str]:
+    """What the run C37 cites leaves unbound of what decides the states comparison (decision 0058)."""
+    row = next((line for line in claims.splitlines() if line.startswith("| C37 |")), None)
+    if row is None or "**checked**" not in row:
+        return []
+    cited = re.search(r"\*\*checked\*\*, run ([1-9][0-9]*)\s*\|\s*$", row)
+    if cited is None:
+        return ["spec/CLAIMS.md: C37 is checked without a run the guard of decision 0058 can read"]
+    number = cited[1]
+    entries = [run for run in index["runs"]
+               if re.match(rf"run-{number}(?:-|$)", run["id"]) and "C37" in run.get("claims", [])]
+    if not entries:
+        return [f"spec/runs/index.json: no entry of run {number}, which C37 cites, claims C37"]
+    bound, listed = {}, {}
+    for run in entries:
+        bound.update(run.get("other_files", {}))
+        for kernel, names in (run.get("listed_defects") or {}).items():
+            listed.setdefault(kernel, {}).update(names)
+    found = []
+    files = c37_bound_set(root)
+    for name in files:
+        if name not in bound:
+            found.append(f"C37's run {number} does not bind {name}, which decides the states comparison "
+                         "(decision 0058)")
+        elif bound[name] != hashlib.sha256((root / name).read_bytes()).hexdigest():
+            found.append(f"C37's run {number} binds {name} with a hash it no longer has (decision 0058)")
+    for kernel, names in c37_listed_defect_digests(root).items():
+        manifest = f"{kernel}/defects.json"
+        whole = bound.get(manifest) == hashlib.sha256((root / manifest).read_bytes()).hexdigest()
+        for name, digest in names.items():
+            if digest is None:
+                found.append(f"{manifest} does not hold exactly one defect named {name!r}, which C37's dump "
+                             "models list")
+                continue
+            if listed.get(kernel, {}).get(name) != digest and not whole:
+                found.append(f"C37's run {number} does not bind the listed defect {kernel}: {name!r} (decision 0058)")
+            # A listed defect plants code the states path runs, so the file it changes must be bound.
+            defect = next(d for d in json.loads((root / manifest).read_text(encoding="utf-8"))["defects"]
+                          if d.get("name") == name)
+            planted = f"{kernel}/{defect.get('file', '')}"
+            if planted not in files:
+                found.append(f"the listed defect {kernel}: {name!r} changes {planted}, which the computed set "
+                             "of decision 0058 leaves out")
+    return found
+
+
+# A small tree with both kernels' shape, to plant in: the guard's widenings are shown on it, so that
+# they stay shown whatever the real kernels come to bind.
+C37_FIXTURE = {
+    "kernel2/dodona-kernel2.js": "'use strict';\nconst fs = require('node:fs');\n"
+                                 "const { judgeStates } = require('./states');\nconst strictJson = require('./strict-json');\n"
+                                 "const { runOther } = require('./other');\n\n"
+                                 "function readInput(bytes) {\n  return strictJson.read(bytes.toString());\n}\n\n"
+                                 "const commands = {\n  states: (bytes) => judgeStates(readInput(bytes)),\n"
+                                 "  other: (bytes) => runOther(readInput(bytes)),\n};\n\nconst noInput = {};\n\n"
+                                 "process.stdout.write(JSON.stringify(commands[process.argv[2]](fs.readFileSync(0))));\n",
+    "kernel2/states.js": "'use strict';\nconst evidence = require('./evidence');\n\n"
+                         "module.exports = { judgeStates: (request) => evidence.judge(request) };\n",
+    "kernel2/evidence.js": "'use strict';\nconst { GATES } = require('./vocabulary');\n\n"
+                           "module.exports = { judge: (request) => GATES.includes(request.gate) };\n",
+    "kernel2/vocabulary.js": "'use strict';\nmodule.exports = { GATES: ['hard', 'soft'] };\n",
+    "kernel2/strict-json.js": "'use strict';\nmodule.exports = { read: (text) => JSON.parse(text) };\n",
+    "kernel2/other.js": "'use strict';\nconst evidence = require('./evidence');\nconst helper = require('./helper');\n\n"
+                        "module.exports = { runOther: (request) => [evidence.judge(request), helper.name] };\n",
+    "kernel2/helper.js": "'use strict';\nmodule.exports = { name: 'helper' };\n",
+    "kernel2/test.js": "'use strict';\nconst path = require('node:path');\nrequire(path.join(__dirname, 'other.js'));\n",
+    "kernel2/defects.json": json.dumps({"defects": [{"name": "j1", "file": "evidence.js", "find": "GATES", "replace": "[]"},
+                                                    {"name": "j2", "file": "other.js", "find": "helper", "replace": "x"}]}),
+    "kernel/Cargo.toml": "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    "kernel/Cargo.lock": "version = 3\n",
+    "kernel/defects.json": json.dumps({"defects": [{"name": "k1", "file": "src/evidence.rs", "find": "a", "replace": "b"}]}),
+    "kernel/src/main.rs": "mod evidence;\nmod helper;\nmod intent;\nmod json;\nmod other;\nuse json::Value;\n"
+                          "fn answer(command: &str, input: &[u8]) -> Result<Value, String> {\n"
+                          "    if command == \"other\" {\n        return Ok(other::run(input));\n    }\n"
+                          "    let v = json::parse(input)?;\n    Ok(match command {\n"
+                          "        \"states\" => match v {\n            Value::Null => evidence::states(&v),\n"
+                          "            _ => intent::states(&v),\n        },\n"
+                          "        \"scenario\" => helper::run(&v),\n"
+                          "        other => return Err(format!(\"no command `{other}` {{}}\")),\n    })\n}\n"
+                          "fn main() {\n    let _ = answer(\"states\", b\"{}\");\n}\n"
+                          "#[cfg(test)]\nmod tests {\n    use super::*;\n}\n",
+    "kernel/src/evidence.rs": "use crate::json::{self, Value};\n/// One attempt; not `crate::other`.\n"
+                              "pub struct Attempt;\npub fn states(v: &Value) -> Value {\n    json::copy(v)\n}\n",
+    "kernel/src/intent.rs": "use super::json::Value;\npub fn states(v: &Value) -> Value {\n    v.clone()\n}\n"
+                            "#[cfg(test)]\nmod tests {\n    use super::*;\n}\n",
+    "kernel/src/json.rs": "pub enum Value {\n    Null,\n}\npub fn parse(_: &[u8]) -> Result<Value, String> {\n"
+                          "    Ok(Value::Null)\n}\npub fn copy(_: &Value) -> Value {\n    Value::Null\n}\n",
+    "kernel/src/other.rs": "pub fn run(_: &[u8]) -> crate::json::Value {\n    crate::helper::run_value()\n}\n",
+    "kernel/src/helper.rs": "pub fn run(_: &crate::json::Value) -> crate::json::Value {\n    run_value()\n}\n"
+                            "pub fn run_value() -> crate::json::Value {\n    crate::json::Value::Null\n}\n",
+    "spec/kernel/dump-defects.json": json.dumps({"defects": [{"kernel": "kernel", "name": "k1"},
+                                                             {"kernel": "kernel2", "name": "j1"}]}),
+    "spec/intent/dump-defects.json": json.dumps({"defects": []}),
+    "spec/kernel/dump-settings.json": "{}",
+    "spec/intent/dump-settings.json": "{}",
+    "tools/check_states.py": "import json\n",
+}
+C37_FIXTURE_BOUND = ["kernel/Cargo.lock", "kernel/Cargo.toml", "kernel/src/evidence.rs", "kernel/src/intent.rs",
+                     "kernel/src/json.rs", "kernel/src/main.rs", "kernel2/dodona-kernel2.js", "kernel2/evidence.js",
+                     "kernel2/states.js", "kernel2/strict-json.js", "kernel2/vocabulary.js",
+                     "spec/intent/dump-defects.json", "spec/intent/dump-settings.json", "spec/kernel/dump-defects.json",
+                     "spec/kernel/dump-settings.json", "tools/check_states.py"]
+
+
+def gap_c37_run_binds_what_decides_states() -> None:
+    """Any kernel change voided C37's run; decision 0058 binds what decides the states comparison instead."""
+    claims = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
+    index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
+    problems.extend(c37_binding_problems(ROOT, claims, index))
+    cited = re.search(r"^\| C37 \|.*\*\*checked\*\*, run ([1-9][0-9]*) \|$", claims, flags=re.M)
+    if cited is not None:
+        # A reached file left unbound, in each kernel.
+        for dropped in ("kernel2/states.js", "kernel/src/evidence.rs"):
+            planted = copy.deepcopy(index)
+            for run in planted["runs"]:
+                if re.match(rf"run-{cited[1]}(?:-|$)", run["id"]):
+                    run.get("other_files", {}).pop(dropped, None)
+            if not any(f"does not bind {dropped}," in p for p in c37_binding_problems(ROOT, claims, planted)):
+                problems.append(f"the C37 binding guard missed a run that leaves {dropped} unbound")
+    with tempfile.TemporaryDirectory() as temp:
+        root = pathlib.Path(temp).resolve()
+        for name, text in C37_FIXTURE.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text, encoding="utf-8")
+
+        def planted(name, line, judge):
+            """What `judge` gives with `line` added to one file of the fixture, restored afterwards."""
+            path = root / name
+            original = path.read_bytes() if path.exists() else None
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((original or b"") + line.encode("utf-8") + b"\n")
+            try:
+                return judge()
+            finally:
+                path.unlink() if original is None else path.write_bytes(original)
+
+        def bound():
+            return set(c37_bound_set(root))
+
+        if c37_bound_set(root) != C37_FIXTURE_BOUND:
+            problems.append(f"the C37 binding guard computes {c37_bound_set(root)} for its fixture, "
+                            f"not {C37_FIXTURE_BOUND}")
+            return
+        every_js = {p for p in C37_FIXTURE if p.startswith("kernel2/") and p != "kernel2/defects.json"}
+        widened = planted("kernel2/evidence.js", "const late = require(['./vocab', 'ulary'].join(''));", bound)
+        if not every_js <= widened:
+            problems.append("the C37 binding guard did not bind every module of kernel2/ for a require with no "
+                            f"string literal; unbound: {sorted(every_js - widened)}")
+        widened = planted("kernel2/dodona-kernel2.js", "process.on('exit', () => require(\"./helper\").name);", bound)
+        if not every_js <= widened:
+            problems.append("the C37 binding guard did not bind every module of kernel2/ for a require in the entry "
+                            f"file it cannot read the use of; unbound: {sorted(every_js - widened)}")
+        for line in ("require('./vocabulary').GATES.push('planted');",
+                     "Object.defineProperty(require('./evidence'), 'judge', { value: () => true });",
+                     "module.children[0].exports.judge = () => true;",
+                     "Array.prototype.includes = function () { return true; };"):
+            if "kernel2/helper.js" not in planted("kernel2/helper.js", line, bound):
+                problems.append(f"the C37 binding guard did not bind a loaded module that mutates shared values with: {line}")
+        for line in ("impl Attempt {}", "impl std::fmt::Debug for crate::json::Value {}"):
+            if not {"kernel/src/other.rs", "kernel/src/helper.rs"} <= planted("kernel/src/other.rs", line, bound):
+                problems.append(f"the C37 binding guard did not bind a module with an impl on a closure type, "
+                                f"and what it uses: {line}")
+        whole = {p for p in C37_FIXTURE if p.startswith("kernel/src/")}
+        for name, line in (("kernel/src/helper.rs", "macro_rules! planted { () => {}; }"),
+                           ("kernel/src/helper.rs", "const PLANTED: &str = include_str!(\"x\");"),
+                           ("kernel/build.rs", "fn main() {}"), ("kernel/.cargo/config.toml", "[build]")):
+            if not whole <= planted(name, line, bound):
+                problems.append(f"the C37 binding guard did not bind the whole first kernel for {name}: {line}")
+        if not whole <= planted("kernel/src/evidence.rs", "use super::*;", bound):
+            problems.append("the C37 binding guard did not bind the whole first kernel for a glob of the crate root")
+        # The guard on the fixture: a run binding the set and the listed defects by content passes; one
+        # listed defect that plants code outside the set shows the set misses a dependency.
+        fixture_run = {"id": "run-9-fixture", "model": "kernel", "files": {}, "claims": ["C37"],
+                       "other_files": {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+                                       for name in C37_FIXTURE_BOUND},
+                       "listed_defects": c37_listed_defect_digests(root)}
+        fixture_claims = "| C37 | Both kernels give the model's answer | **checked**, run 9 |\n"
+        if c37_binding_problems(root, fixture_claims, {"runs": [fixture_run]}) or not run_files_current(fixture_run, root):
+            problems.append("the C37 binding guard refused a fixture run that binds what decides its comparison: "
+                            f"{c37_binding_problems(root, fixture_claims, {'runs': [fixture_run]})}")
+        lists = root / "spec" / "intent" / "dump-defects.json"
+        lists.write_text(json.dumps({"defects": [{"kernel": "kernel2", "name": "j2"}]}), encoding="utf-8")
+        if not any("changes kernel2/other.js" in p for p in c37_binding_problems(root, fixture_claims, {"runs": [fixture_run]})):
+            problems.append("the C37 binding guard missed a listed defect that plants code outside the computed set")
+        lists.write_text(C37_FIXTURE["spec/intent/dump-defects.json"], encoding="utf-8")
+        # listed_defects, judged by the same function check_claims_match_runs uses, on the real defects.
+        for name in ("kernel/defects.json", "kernel2/defects.json", *C37_DEFECT_LISTS):
+            (root / name).write_bytes((ROOT / name).read_bytes())
+        real_run = {"model": "kernel", "files": {}, "listed_defects": c37_listed_defect_digests(root)}
+        if not run_files_current(real_run, root):
+            problems.append("listed_defects: a run is judged stale with the listed defects unchanged")
+        for kernel, name in (("kernel", "draft is delivered"), ("kernel2", "key leaves out the tool")):
+            original = (root / kernel / "defects.json").read_text(encoding="utf-8")
+            data = json.loads(original)
+            edited = copy.deepcopy(data)
+            for defect in edited["defects"]:
+                if defect["name"] == name:
+                    defect["replace"] += " "
+            removed = dict(data, defects=[d for d in data["defects"] if d["name"] != name])
+            reordered = dict(data, defects=list(reversed(data["defects"]))
+                             + [{"name": "an unlisted defect", "file": "x", "find": "a", "replace": "b"}])
+            for variant, current, what in ((edited, False, "an edited listed defect"),
+                                           (removed, False, "a removed listed defect"),
+                                           (reordered, True, "the defects reordered, another added,")):
+                (root / kernel / "defects.json").write_text(json.dumps(variant), encoding="utf-8")
+                if run_files_current(real_run, root) != current:
+                    problems.append(f"listed_defects: with {what} in {kernel}/defects.json the run is judged "
+                                    f"{'stale' if current else 'current'}")
+            (root / kernel / "defects.json").write_text(original, encoding="utf-8")
 CLEAN_COPY_PROJECT = {
     "k/lib/add.js": "module.exports = (a, b) => a + b; // sum\n",
     "k/tests/data.txt": "data\n",
@@ -6852,7 +7644,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_node_defects_need_a_clean_copy_that_passes,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
-              gap_a_claim_needs_every_run_it_cites]
+              gap_a_claim_needs_every_run_it_cites,
+              gap_c37_run_binds_what_decides_states]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
