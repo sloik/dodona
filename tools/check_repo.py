@@ -3638,11 +3638,15 @@ def _js_entry_states_seeds(entry: pathlib.Path) -> list[pathlib.Path] | None:
                 handlers.append(item)
         kept = kept[:start.end()] + ",".join(handlers) + kept[i:]
     seeds = []
-    for match in re.finditer(r"\bconst\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*'(\.[^']*)'\s*\)", code):
+    bindings = list(re.finditer(r"\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*"
+                                r"require\s*\(\s*(['\"])(\.[^'\"]*)\2\s*\)\s*;", code))
+    if len(bindings) != len(re.findall(r"\brequire\s*\(\s*['\"]\.", code)):
+        return None  # a relative require that is not one plain binding: what it is used for is not read
+    for match in bindings:
         names = re.findall(r"(?:[\w$]+\s*:\s*)?([A-Za-z_$][\w$]*)", match[1].strip("{}"))
         rest = kept.replace(match[0], "")
         if any(re.search(r"(?<![\w$.])" + re.escape(name) + r"(?![\w$])", rest) for name in names):
-            target = _js_resolve(entry.parent / match[2])
+            target = _js_resolve(entry.parent / match[3])
             if target is None:
                 return None
             seeds.append(target)
@@ -4173,9 +4177,13 @@ def gap_c37_run_binds_what_decides_states() -> None:
         if not every_js <= widened:
             problems.append("the C37 binding guard did not bind every module of kernel2/ for a require with no "
                             f"string literal; unbound: {sorted(every_js - widened)}")
+        widened = planted("kernel2/dodona-kernel2.js", "process.on('exit', () => require(\"./helper\").name);", bound)
+        if not every_js <= widened:
+            problems.append("the C37 binding guard did not bind every module of kernel2/ for a require in the entry "
+                            f"file it cannot read the use of; unbound: {sorted(every_js - widened)}")
         for line in ("require('./vocabulary').GATES.push('planted');",
                      "Object.defineProperty(require('./evidence'), 'judge', { value: () => true });",
-                     "for (const m of Object.values(require.cache)) delete m.exports.judge;",
+                     "module.children[0].exports.judge = () => true;",
                      "Array.prototype.includes = function () { return true; };"):
             if "kernel2/helper.js" not in planted("kernel2/helper.js", line, bound):
                 problems.append(f"the C37 binding guard did not bind a loaded module that mutates shared values with: {line}")
