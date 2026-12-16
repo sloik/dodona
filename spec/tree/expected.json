@@ -103,35 +103,40 @@
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: the floor is ignored.",
-      "of": "DeliveryMatches"
+      "of": "DeliveryMatches",
+      "for": "design_floor_two"
     },
     {
       "config": "mutant_floor_applied_to_each_child.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: each child is held to the policy's number on its own count, so moving a criterion into a child can leave the tree unguarded, which decision 0017 rules out.",
-      "of": "DeliveryMatches"
+      "of": "DeliveryMatches",
+      "for": "design_floor_two"
     },
     {
       "config": "mutant_floor_counts_root_only.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: the root's own gates are counted without its child's, so a hard gate moved into the child leaves the root unguarded.",
-      "of": "DeliveryMatches"
+      "of": "DeliveryMatches",
+      "for": "design_floor_two"
     },
     {
       "config": "mutant_count_kept_on_remove.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: the running count of the root keeps a removed child's hard gates.",
-      "of": "DeliveryMatches"
+      "of": "DeliveryMatches",
+      "for": "design_floor_two"
     },
     {
       "config": "mutant_count_misses_child_edit.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: editing a child's gate updates the child's count and not the root's.",
-      "of": "DeliveryMatches"
+      "of": "DeliveryMatches",
+      "for": "design_floor_two"
     }
   ]
 }
