@@ -57,6 +57,14 @@
       "of": "NeverDelivered"
     },
     {
+      "config": "unreach_delivered_floor_two_kid_never_passes.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of claim C34 under reach_delivered_floor_two's floor of two: the same switch as unreach_delivered_kid_never_passes, no check of the child's criteria ever records a pass, so reach_delivered_floor_two can find no delivered tree with its child and its check fails.",
+      "of": "NeverDelivered",
+      "for": "reach_delivered_floor_two"
+    },
+    {
       "config": "mutant_remove_keeps_confirmation.cfg",
       "expect": "violation",
       "expect_exit": 12,
