@@ -186,7 +186,7 @@
           "code": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]*$",
-            "description": "Stable machine-readable code: lowercase words joined by hyphens."
+            "description": "Stable machine-readable code: lowercase words joined by hyphens. Not a closed list: the provider coins it, keeps it stable, and registers shipped values in the provider guide registry."
           },
           "detail": {
             "type": "string"
@@ -601,7 +601,7 @@
         "reason": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$",
-          "description": "For error and unsupported: why."
+          "description": "For error and unsupported: why, as a stable machine-readable value. Not a closed list: see the provider guide registry."
         },
         "trusted_base": {
           "type": "array",
@@ -664,7 +664,7 @@
         "reason": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$",
-          "description": "For error and unsupported: why."
+          "description": "For error and unsupported: why, as a stable machine-readable value. Not a closed list: see the provider guide registry."
         },
         "trusted_base": {
           "type": "array",
@@ -1431,7 +1431,7 @@
               "code": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*$",
-                "description": "Stable machine-readable code: lowercase words joined by hyphens."
+                "description": "Stable machine-readable code: lowercase words joined by hyphens. Not a closed list: the provider coins it, keeps it stable, and registers shipped values in the provider guide registry."
               },
               "detail": {
                 "type": "string"

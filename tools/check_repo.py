@@ -3446,6 +3446,44 @@ def gap_provider_documents_state_the_strength_ceiling() -> None:
         problems.append("the strength ceiling check missed a final_check description "
                         "with no no-strength consequence")
 
+def reason_registry_problems(guide: str, shipped: set) -> list[str]:
+    """Reason and rejected codes are open, but shipped values are registered.
+
+    The schema gives only a pattern for a final `reason` and a
+    `rejected[].code`, so a provider author cannot tell whether the values
+    are a closed list to pick from or theirs to coin (issue 274, item 13).
+    The guide must state the registry rule and name every value the shipped
+    providers emit, so a new shipped value cannot appear unregistered.
+    """
+    found = []
+    if "## Reason and rejected codes" not in guide or \
+            "not a closed list" not in guide:
+        found.append("docs/writing-a-provider.md does not state the registry "
+                     "rule for reason and rejected codes")
+    for value in sorted(shipped):
+        if f"`{value}`" not in guide:
+            found.append(f"docs/writing-a-provider.md registry does not name "
+                         f"shipped value {value}")
+    return found
+
+
+def gap_reason_codes_are_registered() -> None:
+    """No registry of reason and rejected[].code values (issue 274, item 13)."""
+    guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
+    shipped = set()
+    for path in sorted((ROOT / "providers").rglob("*.py")):
+        if path.name.startswith("test_"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        shipped.update(re.findall(r'"(?:code|reason)":\s*"([a-z][a-z0-9-]*)"', text))
+    shipped -= {"unsupported", "invalid-request"}
+    problems.extend(reason_registry_problems(guide, shipped))
+    if shipped and not reason_registry_problems(guide.replace(f"`{sorted(shipped)[0]}`", "`gone`"), shipped):
+        problems.append("the reason registry check missed a dropped shipped value")
+    if not reason_registry_problems(guide.replace("not a closed list", "a closed list"), shipped):
+        problems.append("the reason registry check missed a closed-list claim")
+
+
 def gap_native_status_lists_unshown_criteria() -> None:
     """A readout must account for the native evidence actually used by each effective criterion."""
     ordinary = {"gate": "hard", "checked_by": ["good"], "words": "Recorded test"}
@@ -6525,7 +6563,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_repository_checks_have_node_on_the_project_runner,
               gap_one_node_version_in_every_workflow,
               gap_wire_documents_state_one_sort_order,
-              gap_provider_documents_state_the_strength_ceiling]
+              gap_provider_documents_state_the_strength_ceiling,
+              gap_reason_codes_are_registered]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
