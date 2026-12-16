@@ -345,6 +345,16 @@ class DefectRuns(unittest.TestCase):
         final = self.run_defect(unbound={"k/tests/data.txt": "1 2 3\n"}, test="adds", find="// sum", replace="// total")
         self.assertEqual((final["verdict"], final.get("reason")), ("error", "clean-copy-failed"))
 
+    def test_the_defect_run_sees_nothing_the_clean_run_wrote(self):
+        # The test fails if `marker.txt` is beside it at start, and writes it otherwise: it passes on any fresh copy.
+        # Run in the clean run's folder, it would fail on the leftover marker, not on the replacement, which it cannot
+        # see, and the defect would look caught (#301). The defect run must see a fresh copy, so this is survived.
+        self.files["k/tests/add.test.js"] = self.TEST.replace(
+            "assert.equal(", "const marker = require('path').join(__dirname, 'marker.txt'); "
+            "assert.ok(!require('fs').existsSync(marker), 'a marker from an earlier run'); "
+            "require('fs').writeFileSync(marker, ''); assert.equal(")
+        self.assertEqual(self.run_defect(test="adds", find="// sum", replace="// total")["verdict"], "failed")
+
     def test_a_stale_defect_is_named_before_a_clean_copy_that_fails(self):
         # The runner looks for `find` before it runs anything, so a defect that is both stale and in a copy missing
         # a file the test reads is `stale-defect`, the cause its author must fix first.
