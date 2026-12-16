@@ -5,7 +5,7 @@
 
 The full policy is checked against protocol/policy.schema.json first: a policy that does not fit it is refused,
 so a misspelt field is never read as no field. Then it is reduced to what the status rules apply, the intents
-required, the least number of hard gates, the varying bounds and the separation floors (with the defaults the schema gives), and every other
+required, the least number of hard gates, the varying bounds, the non-vacuity minimum and the separation floors (with the defaults the schema gives), and every other
 field the policy holds is named in `not_applied`, so that a reader of the status sees what was not applied and a
 project holding such fields is never reported as passed. The result also carries the identity of the complete authored file. Validating needs the `jsonschema` package; without it
 this refuses, which is never a pass.
@@ -27,7 +27,8 @@ APPLIED = {("policy",), ("required", "intents"), ("gates", "min_hard"), ("gates"
            ("gates", "varying"), ("gates", "varying", "min_runs"), ("gates", "varying", "min_agree_percent"),
            ("separation", "floor", "confirm-baseline", "level"), ("separation", "floor", "match-check", "level"),
            ("separation", "floor", "grant-amendment", "level"),
-           ("separation", "floor", "close-deferred", "level"), ("separation", "floor", "close-deferred", "source")}
+           ("separation", "floor", "close-deferred", "level"), ("separation", "floor", "close-deferred", "source"),
+           ("minimum", "non_vacuity")}
 
 
 def sort_key(text: str) -> list[int]:
@@ -80,6 +81,11 @@ def reduce(policy: dict) -> dict:
     close = rules.get("close-deferred", {})
     if "source" in close:
         result["deferred_observation_source"] = close["source"]
+    # Decision 0055 rule 4 reads the non-vacuity minimum, so it is projected as written;
+    # absent, it stays absent and the status rules read it as false.
+    minimum = policy.get("minimum", {})
+    if "non_vacuity" in minimum:
+        result["non_vacuity"] = minimum["non_vacuity"]
     return result
 
 
@@ -135,6 +141,18 @@ def self_test() -> list[str]:
     validate(sourced)
     if reduce(sourced)["not_applied"] != ["separation.floor.match-check.source"]:
         problems.append("the match-check floor source, which no rule reads, is not named as not applied")
+    # Decision 0055 rule 4 reads minimum.non_vacuity, so it is applied on and off; a
+    # sibling minimum no rule reads is still named.
+    for value in (True, False):
+        stated = {"policy": "0.2", "minimum": {"non_vacuity": value}}
+        validate(stated)
+        projected = reduce(stated)
+        if (projected.get("non_vacuity"), projected["not_applied"]) != (value, []):
+            problems.append(f"minimum.non_vacuity={value} is not applied")
+    sibling = {"policy": "0.2", "minimum": {"non_vacuity": True, "isolation": "enforced"}}
+    validate(sibling)
+    if reduce(sibling)["not_applied"] != ["minimum.isolation"]:
+        problems.append("a minimum no rule reads, beside non_vacuity, is not named as not applied")
     if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "floors": dict(FLOOR_DEFAULTS), "not_applied": []}:
         problems.append("an empty policy does not reduce to its defaults")
     if reduce({"policy": "0.2", "x-note": "hi"})["not_applied"] != ["x-note"]:

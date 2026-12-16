@@ -379,6 +379,12 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const delivered = first !== null && state.as_of !== null && first > state.as_of ? null : first;
   let varyingUnresolved = false;
   const trusted = [state.self.writer, ...(policy.trusted_writers || [])];
+  // Decision 0055 rule 4: with the non-vacuity minimum on, a passed obligation counts
+  // for a criterion only when it is shown. A planted defect obligation carries no
+  // non_vacuous and is not held back: it is the showing.
+  const heldBack = (obligation, state) => policy.non_vacuity === true && state === 'passed'
+    && Object.hasOwn(obligations, obligation) && obligations[obligation].non_vacuous !== undefined
+    && obligations[obligation].non_vacuous !== 'shown';
   const all = Object.entries(intent.criteria).map(([name, original]) => {
     const criterion = effects.criteria.get(name) ?? original;
     const amendedAt = effects.criterionSources.get(name);
@@ -429,11 +435,14 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       varyingUnresolved ||= reported.length === 0 || reported.some((sample) => sample.verdict === 'pending');
     }
     const states = liveSchedule ? [observed ? 'passed' : 'unknown'] : criterion.checked_by.map((obligation) => {
+      let state;
       if (needsSample(criterion, obligation)) {
         const { verdict } = samples[obligation];
-        return verdict === 'pending' ? 'unknown' : verdict;
+        state = verdict === 'pending' ? 'unknown' : verdict;
+      } else {
+        state = statusOf(obligations, obligation);
       }
-      return statusOf(obligations, obligation);
+      return heldBack(obligation, state) ? 'unknown' : state;
     });
     // A criterion is met only if something checks it and every obligation passed.
     const met = states.length > 0 && states.every((state) => state === 'passed');
@@ -459,6 +468,11 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     const criterion = effects.criteria.get(name) ?? intent.criteria[name];
     const own = criterion.checked_by.map((obligation) => {
       if (scheduled(criterion)) return 'none';
+      // Held back by the non-vacuity minimum, an obligation shows no level for its criterion.
+      const effective = needsSample(criterion, obligation)
+        ? (varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'passed' : 'unknown')
+        : statusOf(obligations, obligation);
+      if (heldBack(obligation, effective)) return 'none';
       if (needsSample(criterion, obligation)) return varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'sampled' : 'none';
       return Object.hasOwn(levels, obligation) ? levels[obligation] : 'none';
     });
@@ -600,6 +614,17 @@ function report(state, ledger) {
     }
     put(obligations, name, judged);
     put(levels, name, obligationLevel(judged.status, records));
+  }
+  // Decision 0055 rule 4: non_vacuous for every obligation that is not itself a planted
+  // defect, from the obligations whose defect_of names it. A planted defect obligation
+  // carries no non_vacuous: it is the showing, and is not asked for defects of its own.
+  for (const [name, details] of Object.entries(state.obligations)) {
+    if (typeof details.defect_of === 'string') continue;
+    const defects = Object.entries(state.obligations)
+      .filter(([, other]) => other.defect_of === name)
+      .map(([other]) => obligations[other].status);
+    obligations[name].non_vacuous = defects.length === 0 ? 'none-planted'
+      : (defects.every((status) => status === 'passed') ? 'shown' : 'not-shown');
   }
   const reports = {};
   const { parents, order } = treeOrder(state.intents);

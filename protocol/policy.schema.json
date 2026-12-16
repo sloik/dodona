@@ -80,7 +80,7 @@
         },
         "non_vacuity": {
           "type": "boolean",
-          "description": "Every planted defect of a required obligation must itself be passed. Default false."
+          "description": "When true, an obligation counts as passed for a criterion only when it is passed and shown able to fail: it has at least one planted defect, an obligation whose defect_of names it, and every such defect is itself passed. An obligation that is itself a planted defect is not asked for defects of its own. Default false: non_vacuous is reported and nothing is held back (decision 0055 rule 4)."
         },
         "isolation": {
           "$ref": "common.schema.json#/$defs/isolation",

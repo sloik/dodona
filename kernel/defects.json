@@ -3266,6 +3266,14 @@
       "file": "src/status.rs",
       "find": "if changed.is_some() || match_below {",
       "replace": "if changed.is_some() || { let _ = match_below; false } {"
+    },
+    {
+      "name": "status: a passed check not shown able to fail still meets its criterion",
+      "witness": "status/a_passed_check_not_shown_able_to_fail_holds_its_criterion",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "if held_back(o, status) {",
+      "replace": "if { let _ = held_back(o, status); false } {"
     }
   ]
 }
