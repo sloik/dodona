@@ -1,0 +1,1 @@
+{"model": "kernel", "states": 71744, "kernel": "kernel", "defect": "a lone failure counts as a pass", "differences": 15104, "outcome": "caught", "caught": true}

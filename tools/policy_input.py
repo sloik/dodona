@@ -5,7 +5,8 @@
 
 The full policy is checked against protocol/policy.schema.json first: a policy that does not fit it is refused,
 so a misspelt field is never read as no field. Then it is reduced to what the status rules apply, the intents
-required, the least number of hard gates, the varying bounds, the non-vacuity minimum and the separation floors (with the defaults the schema gives), and every other
+required, the least number of hard gates, the varying bounds, the non-vacuity minimum, the reference line the policy names
+and the separation floors (with the defaults the schema gives), and every other
 field the policy holds is named in `not_applied`, so that a reader of the status sees what was not applied and a
 project holding such fields is never reported as passed. The result also carries the identity of the complete authored file. Validating needs the `jsonschema` package; without it
 this refuses, which is never a pass.
@@ -21,14 +22,16 @@ import tomllib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # The floors the schema gives when the policy leaves a kind out (decision 0024).
 FLOOR_DEFAULTS = {"grant-amendment": "apart", "change-policy": "apart", "close-deferred": "helper"}
-# What the status rules apply. Every other field present is named in not_applied.
-# `reference` (the line whose policy is the reference) is not compared with anything yet, so it is named too.
-APPLIED = {("policy",), ("required", "intents"), ("gates", "min_hard"), ("gates", "max_deferred_days"),
+# The reference line a policy names when it leaves `reference` out (protocol/policy.schema.json; issue 247).
+DEFAULT_REFERENCE = "main"
+# What the status rules apply. Every other field present is named in not_applied. Decision 0055 rule 1 reads
+# `reference` and rule 2 the change-policy floor; with them every kind of floor is read by a rule (rule 6).
+APPLIED = {("policy",), ("reference",), ("required", "intents"), ("gates", "min_hard"), ("gates", "max_deferred_days"),
            ("gates", "varying"), ("gates", "varying", "min_runs"), ("gates", "varying", "min_agree_percent"),
            ("separation", "floor", "confirm-baseline", "level"), ("separation", "floor", "match-check", "level"),
            ("separation", "floor", "grant-amendment", "level"),
            ("separation", "floor", "close-deferred", "level"), ("separation", "floor", "close-deferred", "source"),
-           ("minimum", "non_vacuity")}
+           ("separation", "floor", "change-policy", "level"), ("minimum", "non_vacuity")}
 
 
 def sort_key(text: str) -> list[int]:
@@ -75,8 +78,10 @@ def reduce(policy: dict) -> dict:
     floors.update({kind: entry["level"] for kind, entry in rules.items()})
     not_applied = sorted({".".join(p) for p in leaves(policy) if p not in APPLIED}, key=sort_key)
     gates = policy.get("gates", {})
+    # Decision 0055 rule 1: the line the policy names, or the schema's default, which a kernel compares with the
+    # line the site read the reference policy from.
     result = {"required": policy.get("required", {}).get("intents", []), "min_hard_gates": gates.get("min_hard", 1),
-              "floors": floors, "not_applied": not_applied}
+              "floors": floors, "not_applied": not_applied, "reference": policy.get("reference", DEFAULT_REFERENCE)}
     result.update({key: gates[key] for key in ("varying", "max_deferred_days") if key in gates})
     close = rules.get("close-deferred", {})
     if "source" in close:
@@ -122,7 +127,7 @@ def self_test() -> list[str]:
     want = {"required": ["i1"], "min_hard_gates": 2,
             "floors": {"grant-amendment": "apart", "change-policy": "apart", "close-deferred": "helper", "confirm-baseline": "apart"},
             "not_applied": ["required.obligations"], "max_deferred_days": 30,
-            "varying": {"min_runs": 3, "min_agree_percent": 67}}
+            "varying": {"min_runs": 3, "min_agree_percent": 67}, "reference": "main"}
     if reduced != want:
         problems.append(f"the reduced policy is {reduced}, not {want}")
     close = {"policy": "0.2", "separation": {"floor": {"close-deferred": {"level": "apart", "source": "attested"}}}}
@@ -153,12 +158,34 @@ def self_test() -> list[str]:
     validate(sibling)
     if reduce(sibling)["not_applied"] != ["minimum.isolation"]:
         problems.append("a minimum no rule reads, beside non_vacuity, is not named as not applied")
-    if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "floors": dict(FLOOR_DEFAULTS), "not_applied": []}:
+    if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "floors": dict(FLOOR_DEFAULTS), "not_applied": [],
+                                     "reference": "main"}:
         problems.append("an empty policy does not reduce to its defaults")
     if reduce({"policy": "0.2", "x-note": "hi"})["not_applied"] != ["x-note"]:
         problems.append("an x- field is not named as not applied")
-    if reduce({"policy": "0.2", "reference": "main"})["not_applied"] != ["reference"]:
-        problems.append("reference, which nothing compares yet, is not named as not applied")
+    # Decision 0055 rule 1 reads reference: it is applied and projected as written, and as main when left out.
+    for written, want in (({"reference": "release"}, "release"), ({}, "main")):
+        stated = {"policy": "0.2", **written}
+        validate(stated)
+        projected = reduce(stated)
+        if (projected.get("reference"), projected["not_applied"]) != (want, []):
+            problems.append(f"reference {written or 'left out'} is not projected as {want}")
+    # Decision 0055 rule 6: every kind of floor the schema knows is read by a rule now, so none is named, whether
+    # the policy writes its level or leaves it to the default. A source no rule reads is still named.
+    schema = json.loads((ROOT / "protocol" / "policy.schema.json").read_text(encoding="utf-8"))
+    kinds = schema["properties"]["separation"]["properties"]["floor"]["properties"]
+    for kind in kinds:
+        written = {"policy": "0.2", "separation": {"floor": {kind: {"level": "helper"}}}}
+        validate(written)
+        projected = reduce(written)
+        if (projected["floors"][kind], projected["not_applied"]) != ("helper", []):
+            problems.append(f"the {kind} floor, which a rule reads, is named as not applied or not projected")
+        if any(name.startswith(f"separation.floor.{kind}") for name in reduce({"policy": "0.2"})["not_applied"]):
+            problems.append(f"the defaulted {kind} floor is named as not applied")
+    sourced = {"policy": "0.2", "separation": {"floor": {"change-policy": {"level": "apart", "source": "attested"}}}}
+    validate(sourced)
+    if reduce(sourced)["not_applied"] != ["separation.floor.change-policy.source"]:
+        problems.append("the change-policy floor source, which no rule reads, is not named as not applied")
     try:
         reduce({"policy": "9.9"})
         problems.append("a policy version the status rules do not know is reduced")

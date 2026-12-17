@@ -193,6 +193,14 @@ def set_up(case: dict, site: dict, where: pathlib.Path, preimages: dict) -> tupl
     asked = {"root": str(root), "project": "dodona.toml", "site": copy.deepcopy(dict(site, providers=providers, **case.get("site_edit", {}))),
              "policy": copy.deepcopy(case["policy"]),
              "policy_source": "policy: as the judge gives it", "ledgers": ledgers, "owner_ledger": "records/owner.ledger"}
+    # Decision 0055 rule 1: the site names the line it read the reference policy from, beside that policy's
+    # identity. By default the case's own policy is the reference, read from the line `main`, so the comparison is
+    # `same` and only a case built to test the reference sees its doubts; such a case edits or deletes either.
+    asked["reference_line"] = "main"
+    try:
+        asked["reference_policy_identity"] = canonical.identity(case["policy"])
+    except (TypeError, ValueError):
+        pass  # a policy that is no JSON value a request can carry is refused before any comparison
     for path, value in case.get("input_edit", []):
         here = asked
         for key in path[:-1]:

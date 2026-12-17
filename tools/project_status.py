@@ -111,7 +111,7 @@ def is_policy_identity(value) -> bool:
 def policy_problem(policy) -> str | None:
     """Why the policy, in the form the site hands over, cannot be read; or None. The site has read the full policy,
     checked it against policy.schema.json, filled in its defaults, and named every field no status rule applies."""
-    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", "deferred_observation_source", "authored_identity", "non_vacuity"} != POLICY_KEYS:
+    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", "deferred_observation_source", "authored_identity", "non_vacuity", "reference"} != POLICY_KEYS:
         return "the policy must be an object holding exactly required, min_hard_gates, floors and not_applied"
     if "max_deferred_days" in policy and (type(policy["max_deferred_days"]) is not int or not 1 <= policy["max_deferred_days"] <= 9_007_199_254_740_991):
         return "policy.max_deferred_days is not a positive whole number"
@@ -128,6 +128,8 @@ def policy_problem(policy) -> str | None:
             return "policy.varying has invalid sampling floors"
     if "non_vacuity" in policy and type(policy["non_vacuity"]) is not bool:
         return "policy.non_vacuity is not true or false"
+    if "reference" in policy and not isinstance(policy["reference"], str):
+        return "policy.reference is not a string"
     if not strings(policy["required"]):
         return "policy.required is not a list of strings"
     if not (type(policy["min_hard_gates"]) is int and policy["min_hard_gates"] >= 0):
@@ -141,6 +143,8 @@ def policy_problem(policy) -> str | None:
 
 
 def compare_policy(asked: dict) -> dict | None:
+    if "reference_line" in asked and not isinstance(asked["reference_line"], str):
+        raise Stop("bad-input", "reference_line is not a string")
     if "reference_policy_identity" not in asked:
         return None
     reference = asked["reference_policy_identity"]
@@ -695,6 +699,11 @@ UNRESOLVED_SCOPE_DOUBT = "a scoped check pattern matches no obligation in this p
 CLOCK_DOUBT = "a deferred gate's clock has not started or cannot run"
 RUNS_DOUBT = "runs that must agree are not complete"
 CRITERIA_DOUBT = "a criterion declares what no status rule reads"
+# Decision 0055 rules 1 and 2: the comparison with the reference the policy names, and a change of policy that counts.
+REFERENCE_DOUBT = "the policy was not compared with the reference it names"
+CHANGE_POLICY_DOUBT = "the policy differs from its reference and no change of policy counts"
+# The reference line a policy names when it leaves `reference` out (protocol/policy.schema.json, issue 247).
+DEFAULT_REFERENCE = "main"
 VARYING_UNJUDGED = "varying sample results have no status judgement yet"
 DEFERRED_UNJUDGED = "dated observations have no status judgement yet"
 TORN_LEDGER_DOUBT = "a ledger ends in an entry cut short"
@@ -709,6 +718,79 @@ def clock_unresolved(report: dict) -> bool:
     return any(isinstance(schedule, dict) and schedule.get("state") in CLOCK_STATES
                for intent in report.get("intents", {}).values() if isinstance(intent, dict)
                for schedule in (intent.get("deferred_schedule") or {}).values())
+
+
+ACT_FIELDS = {"ticket", "kind", "target", "result", "lineage", "actor", "worker", "brief", "given", "fresh_context",
+              "known_bad", "attempt", "transcript", "observed_at", "attestation", "amendment"}
+
+
+def act_malformed(r) -> bool:
+    """An act record a kernel grades `self` whatever it claims (kernel/src/acts.rs, `malformed`)."""
+    if not isinstance(r, dict) or set(r) - ACT_FIELDS:
+        return True
+    string = lambda v: isinstance(v, str)  # noqa: E731
+    obj = lambda v: isinstance(v, dict)  # noqa: E731
+    integer = lambda v: type(v) is int  # noqa: E731
+
+    def wrong(name, good) -> bool:
+        return name in r and not good(r[name])
+
+    def party(name) -> bool:
+        return obj(r.get(name)) and string(r[name].get("id")) and string(r[name].get("session"))
+    return (not party("actor") or not party("worker")
+            or wrong("brief", obj)
+            or wrong("given", lambda g: isinstance(g, list) and all(
+                obj(x) and string(x.get("role")) and string(x.get("content")) for x in g))
+            or wrong("fresh_context", lambda v: type(v) is bool)
+            or wrong("transcript", string)
+            or wrong("observed_at", lambda v: r.get("kind") == "close-deferred" and integer(v)
+                     and 0 <= v <= 9_007_199_254_740_991)
+            or wrong("known_bad", lambda b: obj(b) and all(string(b.get(k)) for k in ("wrong", "right", "supplied_by"))
+                     and all(type(b.get(k)) is bool for k in ("rejected_wrong", "accepted_right")))
+            or wrong("attestation", lambda a: obj(a) and string(a.get("key")) and string(a.get("mac"))
+                     and isinstance(a.get("covers"), list) and all(string(c) for c in a["covers"]))
+            or any(wrong(k, string) for k in ("ticket", "kind", "target", "result"))
+            or ("started_by" in r["actor"] and not string(r["actor"]["started_by"]))
+            or wrong("lineage", obj)
+            or wrong("amendment", lambda d: r.get("kind") == "grant-amendment" and obj(d))
+            or wrong("attempt", lambda a: obj(a) and integer(a.get("number")) and integer(a.get("prior"))))
+
+
+def native_act_level(r) -> int:
+    """An act's level as the status rules grade it in native status, as a place on LEVELS. Native status hands the
+    rules no attestors (step 9), so nothing is vouched for and no act grades above `helper`: `helper` when the record
+    is well formed and its actor and worker are distinct in both id and session, `self` otherwise."""
+    if act_malformed(r):
+        return 0
+    actor, worker = r["actor"], r["worker"]
+    return 1 if actor["id"] != worker["id"] and actor["session"] != worker["session"] else 0
+
+
+def policy_doubts(asked: dict, comparison: dict | None, entries: list) -> list[str]:
+    """Decision 0055 rules 1 and 2, at most one of the two (issue 247). Rule 1: the policy was compared with the line
+    it names, a real comparison. Rule 2: a policy that differs from that reference needs an agreed change-policy act in
+    the owner's ledger whose target is the judged identity, graded at or above the change-policy floor."""
+    named = asked["policy"].get("reference", DEFAULT_REFERENCE)
+    if asked.get("reference_line") != named or comparison is None or comparison["comparison"] == "unavailable":
+        return [REFERENCE_DOUBT]
+    if comparison["comparison"] != "differs":
+        return []
+    floor = LEVELS.index(asked["policy"]["floors"].get("change-policy", "self"))
+    counts = any(entry["kind"] == "act" and isinstance(entry["body"], dict)
+                 and entry["body"].get("kind") == "change-policy" and entry["body"].get("result") == "agreed"
+                 and entry["body"].get("target") == comparison["judged_identity"]
+                 and native_act_level(entry["body"]) >= floor
+                 for entry in entries)
+    return [] if counts else [CHANGE_POLICY_DOUBT]
+
+
+def set_policy_doubts(doubts: list[str], found: list[str]) -> None:
+    """Put rule 1's or rule 2's doubt in its place: after the doubts the report decides and the criteria doubt, before
+    the amendment doubt and the ledger doubts."""
+    doubts[:] = [doubt for doubt in doubts if doubt not in (REFERENCE_DOUBT, CHANGE_POLICY_DOUBT)]
+    after = (AMENDMENT_DOUBT, TORN_LEDGER_DOUBT, MISSING_LEDGER_DOUBT)
+    position = next((index for index, reason in enumerate(doubts) if reason in after), len(doubts))
+    doubts[position:position] = found
 
 
 def has_authored_amendments(proposals: list | None, entries: list) -> bool:
@@ -758,7 +840,7 @@ def reconcile_report(out: dict, report: dict) -> None:
     judged = out["judged"]
     out["coverage"] = coverage(judged["intents"], judged["policy"]["min_hard_gates"], report)
     doubts = out["project_doubts"]
-    later = (CRITERIA_DOUBT, AMENDMENT_DOUBT, TORN_LEDGER_DOUBT, MISSING_LEDGER_DOUBT)
+    later = (CRITERIA_DOUBT, REFERENCE_DOUBT, CHANGE_POLICY_DOUBT, AMENDMENT_DOUBT, TORN_LEDGER_DOUBT, MISSING_LEDGER_DOUBT)
     # In the contract's order: the clock, then the runs. Each is read from the report alone, so it is set afresh.
     for field, marker, reason, holds, after in (
         ("deferred_unresolved", DEFERRED_UNJUDGED, CLOCK_DOUBT, clock_unresolved(report),
@@ -843,6 +925,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     )
     out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries), scope_doubts,
                                    [marker for marker, present in markers if present])
+    set_policy_doubts(out["project_doubts"], policy_doubts(asked, comparison, entries))
     if include_ledger_doubts:
         out["project_doubts"].extend(ledger_doubts(ledger_note, absent))
     if definitions is not None:
