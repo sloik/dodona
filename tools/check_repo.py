@@ -6283,6 +6283,44 @@ def gap_executor_capture_uses_file_ref_contract() -> None:
             problems.append("the executor capture check accepts a malformed file reference")
 
 
+def gap_captured_output_and_attachments_are_not_declared_outputs() -> None:
+    """`captured_output` and attachments that are not declared outputs were unexplained (issue 274, point 17):
+    the guide showed `out/captured.log` beside `out/report.txt` without saying the capture is not one of the
+    outputs the run declared, and never said an attachment need not be a declared output either. The guide and
+    the schema descriptions must state both, so a provider written from the documents alone knows it may read
+    the capture and attach a file it never declared (within the attachment rules)."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    capture = schema["$defs"]["run_report"]["properties"]["captured_output"].get("description", "")
+    attachments = [schema["$defs"][name]["properties"]["attachments"].get("description", "")
+                   for name in ("final_check", "final_build")]
+
+    def stated(text: str, where: str, phrases: tuple[str, ...]) -> list[str]:
+        return [f"{where}: does not state {phrase!r}" for phrase in phrases if phrase not in text.lower()]
+
+    guide_phrases = ("captured_output` is not one of the declared outputs",
+                     "an attachment need not be a declared output", "64 mib")
+    problems.extend(stated(guide, "guide", guide_phrases))
+    problems.extend(stated(capture, "captured_output description",
+                           ("not one of the declared outputs",)))
+    for description in attachments:
+        problems.extend(stated(description, "attachments description",
+                               ("need not be a declared output",)))
+    # Controls: dropping either statement from the guide or a description must be refused.
+    if not stated(guide.replace("is not one of the declared outputs", "is an output"),
+                  "guide", guide_phrases):
+        problems.append("captured_output check: a guide that calls the capture an output was not refused")
+    if not stated(guide.replace("need not be a declared output", "is a declared output"),
+                  "guide", guide_phrases):
+        problems.append("attachments check: a guide that ties attachments to declared outputs was not refused")
+    if not stated(capture.replace("not one of the declared outputs", "an output"),
+                  "captured_output description", ("not one of the declared outputs",)):
+        problems.append("captured_output check: a description that calls the capture an output was not refused")
+    if not stated(attachments[0].replace("need not be a declared output", "is a declared output"),
+                  "attachments description", ("need not be a declared output",)):
+        problems.append("attachments check: a description that ties attachments to declared outputs "
+                        "was not refused")
+
 
 def gap_directory_reader_fixture_uses_lf() -> None:
     """The independent directory-reader fixture must send the same frames on a text-translating platform."""
@@ -7656,7 +7694,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_trace_receipt_tests_are_scoped_to_their_class,
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
-               gap_executor_capture_uses_file_ref_contract, gap_site_directory_outputs_are_exercised,
+               gap_executor_capture_uses_file_ref_contract, gap_captured_output_and_attachments_are_not_declared_outputs,
+               gap_site_directory_outputs_are_exercised,
                gap_model_definition_binding_can_be_indexed,
                gap_native_touch_report_preserves_definition_scope,
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
