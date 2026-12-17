@@ -25,10 +25,16 @@ import host  # noqa: E402
 
 FAKE_QUEUE = '''
 import json, pathlib, sys
-src, dest, mode = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+src, dest = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+m = json.loads((src / "manifest.json").read_text())
+with (pathlib.Path(__file__).parent / "jobs.log").open("a") as log:  # each job, as the cases it was sent
+    log.write(json.dumps([c["name"] for c in m["cases"]]) + "\\n")
+# "mode:3" applies the mode only to a job holding the run whose key is all 3s; every other job is "ok".
+mode, _, only = sys.argv[3].partition(":")
+if only and not any(c["name"].endswith("-" + only * 16) for c in m["cases"]):
+    mode = "ok"
 if mode == "down":
     sys.exit(2)
-m = json.loads((src / "manifest.json").read_text())
 out = dest / "out"
 out.mkdir(parents=True)
 pins = {"/site/java": "a" * 64, "/site/tla2tools.jar": PINNED_JAR}
@@ -43,12 +49,14 @@ for i, c in enumerate(m["cases"]):
     (out / c["name"]).parent.mkdir(parents=True, exist_ok=True)
     (out / (c["name"] + ".txt")).write_text(" ".join(c["argv"]) + "\\n")
     (out / (c["name"] + ".exit")).write_text("timed-out" if timed_out else "0")
+    (out / (c["name"] + ".seconds")).write_text("2.5")
 if mode not in {"no-marker", "timed-out-no-marker"}:
     (out / "complete.json").write_text(json.dumps({"cases": [c["name"] for c in m["cases"]]}))
 '''
 
 
-class KernelExecutor(unittest.TestCase):
+class FakeQueueProject:
+    """A project of one model file, and a site whose queue is FAKE_QUEUE."""
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.where = pathlib.Path(self.tmp.name)
@@ -71,11 +79,12 @@ class KernelExecutor(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def answer(self, mode: str):
+    def answer(self, mode: str, **settings):
         site = self.where / "site.json"
         site.write_text(json.dumps({"batch_command": [sys.executable, str(self.where / "queue.py"), "{source}", "{dest}", mode],
                                     "executor_name": "test",
-                                    "tool_files": {"java/bin/java": "/site/java", "tla2tools/tla2tools.jar": "/site/tla2tools.jar"}}), encoding="utf-8")
+                                    "tool_files": {"java/bin/java": "/site/java", "tla2tools/tla2tools.jar": "/site/tla2tools.jar"},
+                                    **settings}), encoding="utf-8")
         done = subprocess.run([sys.executable, str(HERE / "kernel_executor.py"), str(site)], cwd=self.project,
                               input=json.dumps(self.batch).encode("utf-8"), capture_output=True)
         if done.returncode != 0:
@@ -83,6 +92,8 @@ class KernelExecutor(unittest.TestCase):
         self.assertEqual(done.stdout.count(b"\n"), 1, "one line, and nothing else on standard output")
         return {r["run_key"][7:8]: r["report"] for r in json.loads(done.stdout)["reports"]}
 
+
+class KernelExecutor(FakeQueueProject, unittest.TestCase):
     def test_a_good_job(self):
         got = self.answer("ok")
         self.assertEqual((got["1"]["end"], got["1"]["exit_status"], got["1"]["tools_ran"]), ("exited", 0, self.asked))
@@ -120,6 +131,88 @@ class KernelExecutor(unittest.TestCase):
         self.assertEqual((got["3"]["end"], got["3"]["exit_status"]), ("exited", 0))
         incomplete = self.answer("timed-out-no-marker")
         self.assertEqual({report["end"] for report in incomplete.values()}, {"cancelled"})
+
+
+class SplitBatch(FakeQueueProject, unittest.TestCase):
+    """A batch goes to the queue as several jobs (issue 327), and every rule about a job holds for each of them."""
+    ALONE = {"batch_target_seconds": 1, "batch_timeout_seconds": 1, "native_batch_wait_floor_ms": 3_600_000}
+
+    def setUp(self):
+        super().setUp()
+        self.batch["runs"].append({"number": 1, "run_key": "sha256:" + "3" * 64, "run": self.batch["runs"][0]["run"]})
+
+    def jobs(self) -> list[list[str]]:
+        log = self.where / "jobs.log"
+        return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+    def test_each_run_in_a_job_of_its_own(self):
+        got = self.answer("ok", **self.ALONE)
+        self.assertEqual(self.jobs(), [["runs/r1-" + "1" * 16], ["runs/r1-" + "3" * 16]])
+        self.assertEqual([got[k]["end"] for k in "123"], ["exited", "cancelled", "exited"])
+
+    def test_a_small_batch_is_one_job(self):
+        self.answer("ok")
+        self.assertEqual(self.jobs(), [["runs/r1-" + "1" * 16, "runs/r1-" + "3" * 16]])
+
+    def test_a_job_without_its_end_marker_cancels_only_its_own_runs(self):
+        got = self.answer("no-marker:3", **self.ALONE)
+        self.assertEqual((got["1"]["end"], got["1"]["exit_status"], got["3"]["end"]), ("exited", 0, "cancelled"))
+        self.assertNotIn("exit_status", got["3"])
+
+    def test_each_run_is_reported_with_the_tools_its_own_job_measured(self):
+        got = self.answer("other-jar:3", **self.ALONE)
+        self.assertEqual(got["1"]["tools_ran"], self.asked)
+        self.assertNotEqual(got["3"]["tools_ran"], self.asked)
+
+    def test_a_job_that_did_not_reach_the_queue_cancels_only_its_own_runs(self):
+        got = self.answer("down:3", **self.ALONE)
+        self.assertEqual((got["1"]["end"], got["3"]["end"]), ("exited", "cancelled"))
+        self.assertIsNone(self.answer("down", **self.ALONE))  # no job reached it: the whole batch is unavailable
+
+    def test_no_job_is_sent_that_could_not_end_before_the_kernel_stops_waiting(self):
+        got = self.answer("ok", **dict(self.ALONE, batch_timeout_seconds=3600, native_batch_wait_floor_ms=1))
+        self.assertEqual(self.jobs(), [["runs/r1-" + "1" * 16]])  # the first job is always sent
+        self.assertEqual((got["1"]["end"], got["3"]["end"]), ("exited", "cancelled"))
+
+    def test_the_seconds_each_case_took_are_kept_with_the_table(self):
+        import kernel_executor
+        table = self.where / "seconds.json"
+        table.write_text(json.dumps({"seconds": {"other case": 7}}), encoding="utf-8")
+        self.answer("ok", case_seconds="seconds.json")
+        kept = json.loads((self.project / "out" / "kernel-runs" / "case-seconds.json").read_text(encoding="utf-8"))
+        self.assertEqual(kept["seconds"], {"other case": 7, kernel_executor.case_key(self.batch["runs"][0]["run"]): 3})
+
+
+class SplitPacking(unittest.TestCase):
+    def test_first_fit_decreasing_and_a_long_case_alone(self):
+        import kernel_executor
+        self.assertEqual(kernel_executor.pack([40, 250, 40, 70, 40], 100), [[1], [3], [0, 2], [4]])
+        self.assertEqual(kernel_executor.pack([], 100), [])
+
+    def test_unknown_cases_are_packed_apart_from_known_ones(self):
+        import kernel_executor
+        # Known 1700 s of work would otherwise take the two 60 s unknown cases, either of which may run for its wall limit.
+        self.assertEqual(kernel_executor.plan([1700, 60, 60, 40], [True, False, False, True], 1800), [[0, 3], [1, 2]])
+        self.assertEqual(kernel_executor.plan([60, 60], [False, False], 100), [[0], [1]])
+
+    def test_estimates_come_from_the_table_within_the_wall_limit(self):
+        import kernel_executor
+        run = {"program": {"tool": "java", "path": "bin/java"}, "cwd": "spec/m", "args": ["a.tla"], "limits": {"wall_ms": 200_000}}
+        key = kernel_executor.case_key(run)
+        self.assertEqual(key, "java/bin/java spec/m a.tla")
+        self.assertEqual(kernel_executor.estimate(run, {}), kernel_executor.UNKNOWN_CASE_SECONDS)
+        self.assertEqual(kernel_executor.estimate(run, {key: 120}), 120)
+        self.assertEqual(kernel_executor.estimate(run, {key: 900}), 200)  # never above the run's own limit
+        self.assertEqual(kernel_executor.estimate(run, {key: 0}), 1)
+
+    def test_the_site_table_is_read(self):
+        import kernel_executor
+        site_file = HERE / "executor.json"
+        site = json.loads(site_file.read_text(encoding="utf-8"))
+        table = kernel_executor.known_seconds(site, site_file)
+        self.assertGreater(len(table), 0, "the site names a table of case seconds that cannot be read")
+        self.assertLessEqual(site["batch_timeout_seconds"], 3600)
+        self.assertLess(site.get("batch_target_seconds", kernel_executor.TARGET_SECONDS), site["batch_timeout_seconds"])
 
 
 class QueueSessionEnrollment(unittest.TestCase):
@@ -506,6 +599,8 @@ class BatchDriver(unittest.TestCase):
             self.assertEqual((out / "cases/first.txt").read_bytes(), b"success before timeout\n")
             self.assertFalse((out / "cases/first.states.dump").exists())
             self.assertEqual((out / "cases/next.exit").read_text(encoding="ascii"), "0")
+            for name in ("first", "next"):
+                self.assertGreaterEqual(float((out / f"cases/{name}.seconds").read_text(encoding="ascii")), 0)
             self.assertEqual((out / "cases/next.states.dump").read_text(encoding="utf-8"), "next")
             self.assertEqual(json.loads((out / "complete.json").read_text()), {"cases": ["cases/first", "cases/next"]})
 
