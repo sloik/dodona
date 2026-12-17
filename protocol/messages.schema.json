@@ -552,7 +552,7 @@
         },
         "captured_output": {
           "$ref": "#/$defs/file_ref",
-          "description": "The raw captured output. Its identity is the output digest in the evidence record."
+          "description": "The raw captured output. It is not one of the declared outputs and does not appear in outputs; the executor names it separately and the host verifies its bytes before the provider sees the report. Its identity is the output digest in the evidence record."
         },
         "outputs": {
           "type": "array",
@@ -619,7 +619,7 @@
           "items": {
             "$ref": "#/$defs/file_ref"
           },
-          "description": "Logs, counterexamples and diagnostics. A failure found by a tool carries its counterexample here."
+          "description": "Logs, counterexamples and diagnostics. A failure found by a tool carries its counterexample here. An attachment need not be a declared output: any regular file in the working directory, reached without a link and at most 64 MiB, whose bytes have the identity it states."
         },
         "strength": {
           "$ref": "common.schema.json#/$defs/strength"
@@ -682,7 +682,7 @@
           "items": {
             "$ref": "#/$defs/file_ref"
           },
-          "description": "Logs, counterexamples and diagnostics. A failure found by a tool carries its counterexample here."
+          "description": "Logs, counterexamples and diagnostics. A failure found by a tool carries its counterexample here. An attachment need not be a declared output: any regular file in the working directory, reached without a link and at most 64 MiB, whose bytes have the identity it states."
         },
         "outputs": {
           "type": "array",
