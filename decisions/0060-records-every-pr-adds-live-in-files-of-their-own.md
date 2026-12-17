@@ -38,6 +38,8 @@ Only `tools/check_repo.py` (the claim check) and `tools/metrics.py` read `spec/r
 
 - **Changing what the claim check reads changes what claims are judged against.** This record needs acceptance under 0054 before anything is built. The change to `tools/metrics.py` also trips the metrics workflow's rule that a change to the tool is reported for owner review. Under 0052, a session apart from the author merges over that finding.
 - **History stays where it is.** Existing `spec/runs/run-<n>/` output folders don't move. The pull request adds `records/` and the per-run `README.md` files beside them.
+- **The list of runs in `spec/CLAIMS.md` is still a shared list.** Sorted, it conflicts only for adjacent run numbers. If that still causes conflicts, the next step is to drop the list and let the folders be the index.
+- **Sorting `GAP_CHECKS` is a large reorder.** The pull request that sorts it must show the metrics identity comparison explicitly, so that a renamed or dropped check cannot hide inside the reorder.
 - **It does not remove every conflict.** Two pull requests that change the same claim's row, the same model or the same kernel still conflict, as they should. Only conflicts that come purely from adding at the same place go away.
 
 ## What would show this wrong
