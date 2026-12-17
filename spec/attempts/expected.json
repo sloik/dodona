@@ -166,7 +166,8 @@
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: the cap sets the level to helper, which raises an act that claimed less.",
-      "of": "RetryIsCapped"
+      "of": "RetryIsCapped",
+      "for": "design_claims_self"
     },
     {
       "config": "mutant_cap_line_wide.cfg",

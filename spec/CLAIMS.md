@@ -105,7 +105,7 @@ Bounds: at most three attempts and two changes of target; the history of events 
 
 | # | Claim | Decision | Property | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C35 | On the current target the worst result counts and an attempt left open is a failure. Along the whole line, whatever happened to the target, every attempt is counted, and an agreement after any earlier attempt that did not agree, as the attempts stand now, is reported as retried. It is graded helper at most when shopped on the same target, or when the line has reached the policy's limit of attempts that did not agree; never above what it claimed | [0031](../decisions/0031-an-agreement-after-a-real-change-keeps-its-grade-up-to-a-limit.md) | `WorstCounts`, `RetryIsCapped`, `HistoryIsKept` | Only the latest attempt counts; an open attempt is ignored; the wrong ticket is closed; an attempt is filed under the target at closing; retrying is not reported, or only on the same target; shopping is not flagged; the cap is ignored, applied to every retry, applied without the limit, or one refusal late; the cap raises a level; a change of target forgets attempts | **checked**, run 148 |
+| C35 | On the current target the worst result counts and an attempt left open is a failure. Along the whole line, whatever happened to the target, every attempt is counted, and an agreement after any earlier attempt that did not agree, as the attempts stand now, is reported as retried. It is graded helper at most when shopped on the same target, or when the line has reached the policy's limit of attempts that did not agree; never above what it claimed | [0031](../decisions/0031-an-agreement-after-a-real-change-keeps-its-grade-up-to-a-limit.md) | `WorstCounts`, `RetryIsCapped`, `HistoryIsKept` | Only the latest attempt counts; an open attempt is ignored; the wrong ticket is closed; an attempt is filed under the target at closing; retrying is not reported, or only on the same target; shopping is not flagged; the cap is ignored, applied to every retry, applied without the limit, or one refusal late; the cap raises a level; a change of target forgets attempts | **checked**, run 151 |
 
 ## Modelled in `platforms/Platforms.tla`
 
@@ -119,7 +119,7 @@ Bounds: two sets of inputs and three platforms; each platform may record each ve
 
 | # | Claim | Decision | Property | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C15 | A platform's own records decide its status, and both verdicts are a conflict. A status with no record of its own exists only when policy allows stand-ins, the provider claims platform independence and that key has one verdict on at least two platforms; it is then that verdict, reported as a stand-in. Reproducibility differs on any disagreement, a platform's with itself included, agrees with at least two agreeing platforms, and is otherwise unknown | [0008](../decisions/0008-reproducibility-levels.md) | `StatusMatches`, `StandInIsReported`, `ReproMatches` | A record always stands in; stands in unverified, unclaimed, or verified by another key; a stand-in is always passed; another platform's record overrides a platform's own; a platform with both verdicts is passed; only the latest verdict is filed; a stand-in is not reported; one platform alone reproduces; a disagreement is ignored | **checked**, run 148 |
+| C15 | A platform's own records decide its status, and both verdicts are a conflict. A status with no record of its own exists only when policy allows stand-ins, the provider claims platform independence and that key has one verdict on at least two platforms; it is then that verdict, reported as a stand-in. Reproducibility differs on any disagreement, a platform's with itself included, agrees with at least two agreeing platforms, and is otherwise unknown | [0008](../decisions/0008-reproducibility-levels.md) | `StatusMatches`, `StandInIsReported`, `ReproMatches` | A record always stands in; stands in unverified, unclaimed, or verified by another key; a stand-in is always passed; another platform's record overrides a platform's own; a platform with both verdicts is passed; only the latest verdict is filed; a stand-in is not reported; one platform alone reproduces; a disagreement is ignored | **checked**, run 151 |
 
 ## Modelled in `decisions/Decisions.tla`
 
@@ -1473,6 +1473,61 @@ Like run 140, this binds every kernel source file by its hash, so any later chan
 ### Run 150 — every retained state again, after slice 2 of decision 0055
 
 2026-12-16. The same comparison as runs 142 to 147, on the same retained dumps (Model checks run 49077509117; member digests verified against run 147's provenance), rerun by a helper session Argo started and briefed (`helper`) after slice 2 of decision 0055 changed `kernel/src/project_status.rs` and `kernel2/project-status.js` and added planted defects to each kernel's `defects.json`; none of the ten listed defects changed. Both unchanged kernels agreed with the model on every state of both models: 71,744 in the evidence model and 78,894 in the intent model, with 0 differences. All ten listed planted defects were caught, each by the same number of differing states as in runs 142 to 147: 15,104, 34,064, 11,349, 404, 34,020 and 4,860 for the first kernel, and 11,349, 404, 34,020 and 4,860 for the second. It binds what decision 0058 computes: the 54 files the `states` path depends on, and the ten listed defects by content in `listed_defects`, not each kernel's whole `defects.json`. The first kernel was built with the CI-pinned Rust 1.100.0, the second run on Node v24.22.1, and the checker on Python 3.12.3. The record is in [`runs/run-150`](runs/run-150/every-state/complete.txt).
+
+### Run 151 — attempts and platforms after decision 0059
+
+2026-12-16. Two jobs on the shared Oracle queue, one per model, sent from the owner's development machine by `tools/check_models.py --batch --only <model>` through the stage-0 host from branch `argo/306-planted-defects`; each completed and listed every case sent, and every case matched: 41 cases, none new. Under decision 0059 three existing planted defects now name the check whose constants they run under: `attempts/mutant_cap_raises` names `design_claims_self`, `platforms/mutant_always_stand_in` names `design_stand_in_forbidden`, and `platforms/mutant_stand_in_unclaimed` names `design_not_claimed`, each of which had no planted defect (issue 306). This run replaces run 148 for C35 and C15 (runs `run-148-attempts` and `run-148-platforms` are marked superseded). The `for` entries were written by a helper session briefed by Argo and reviewed by Argo (`helper`); this run and record are Argo's (`self`).
+
+**`attempts`** (23 cases; job `141edc1f04344ac1879a1b3b4b8af220`; claims C35)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design` | no-violation | no-violation | 6648 / 6648 |
+| `design_claims_self` | no-violation | no-violation | 6648 / 6648 |
+| `reach_agreed` | violation | violation of NeverAgreed | 5 / 5 |
+| `unreach_agreed_no_clean_agreement` | no-violation | no-violation | 4999 / 4999 |
+| `reach_shopped` | violation | violation of NeverShopped | 12 / 12 |
+| `unreach_shopped_no_shopping` | no-violation | no-violation | 5112 / 5112 |
+| `reach_retried_across_change` | violation | violation of NeverRetriedAcrossChange | 72 / 72 |
+| `unreach_retried_across_change_no_agreement_after_old_failure` | no-violation | no-violation | 5779 / 5779 |
+| `reach_capped_by_limit` | violation | violation of NeverCappedByLimit | 108 / 108 |
+| `unreach_capped_by_limit_no_cap_by_limit` | no-violation | no-violation | 4316 / 4316 |
+| `mutant_latest_only` | violation | violation of WorstCounts | 12 / 12 |
+| `mutant_open_ignored` | violation | violation of WorstCounts | 11 / 11 |
+| `mutant_close_latest_open` | violation | violation of WorstCounts | 37 / 37 |
+| `mutant_filed_at_close` | violation | violation of WorstCounts | 21 / 21 |
+| `mutant_flag_does_not_cap` | violation | violation of RetryIsCapped | 12 / 12 |
+| `mutant_flag_missed` | violation | violation of RetryIsCapped | 12 / 12 |
+| `mutant_cap_on_shopping_only` | violation | violation of RetryIsCapped | 108 / 108 |
+| `mutant_retried_only_on_same_target` | violation | violation of RetryIsCapped | 43 / 43 |
+| `mutant_retried_hidden` | violation | violation of RetryIsCapped | 12 / 12 |
+| `mutant_change_hides_history` | violation | violation of HistoryIsKept | 7 / 7 |
+| `mutant_cap_raises` | violation | violation of RetryIsCapped | 12 / 12 |
+| `mutant_cap_line_wide` | violation | violation of RetryIsCapped | 43 / 43 |
+| `mutant_limit_off_by_one` | violation | violation of RetryIsCapped | 108 / 108 |
+
+**`platforms`** (18 cases; job `256a830c0e7b49c0b31e9ec48a7bfe0d`; claims C15)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design_stand_in_allowed` | no-violation | no-violation | 24577 / 4096 |
+| `design_stand_in_forbidden` | no-violation | no-violation | 24577 / 4096 |
+| `design_not_claimed` | no-violation | no-violation | 24577 / 4096 |
+| `reach_stand_in` | violation | violation of NeverStoodIn | 15 / 15 |
+| `unreach_stand_in_platforms_never_agree` | no-violation | no-violation | 16801 / 3136 |
+| `reach_self_conflict` | violation | violation of NeverSelfConflict | 19 / 19 |
+| `unreach_self_conflict_one_verdict_per_platform` | no-violation | no-violation | 2917 / 729 |
+| `mutant_always_stand_in` | violation | violation of StatusMatches | 2 / 2 |
+| `mutant_stand_in_unverified` | violation | violation of StatusMatches | 2 / 2 |
+| `mutant_stand_in_unclaimed` | violation | violation of StatusMatches | 15 / 15 |
+| `mutant_verified_globally` | violation | violation of StatusMatches | 146 / 80 |
+| `mutant_stand_in_always_passed` | violation | violation of StatusMatches | 87 / 66 |
+| `mutant_other_overrides_own` | violation | violation of StatusMatches | 21 / 21 |
+| `mutant_self_disagreement_ignored` | violation | violation of StatusMatches | 19 / 19 |
+| `mutant_latest_only_filed` | violation | violation of StatusMatches | 19 / 19 |
+| `mutant_stand_in_not_reported` | violation | violation of StandInIsReported | 15 / 15 |
+| `mutant_one_platform_reproduces` | violation | violation of ReproMatches | 2 / 2 |
+| `mutant_disagreement_ignored` | violation | violation of ReproMatches | 19 / 19 |
 
 ### Run 152 — planner after decision 0059
 

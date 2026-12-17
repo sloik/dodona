@@ -74,7 +74,8 @@
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: one platform's record is reused for another whatever policy says.",
-      "of": "StatusMatches"
+      "of": "StatusMatches",
+      "for": "design_stand_in_forbidden"
     },
     {
       "config": "mutant_stand_in_unverified.cfg",
@@ -88,7 +89,8 @@
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: a record stands in although the provider never claimed platform independence.",
-      "of": "StatusMatches"
+      "of": "StatusMatches",
+      "for": "design_not_claimed"
     },
     {
       "config": "mutant_verified_globally.cfg",
