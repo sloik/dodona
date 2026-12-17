@@ -7744,6 +7744,54 @@ def gap_session_probe_fits_the_message_schema() -> None:
             problems.append(f"session probe check: a request body with {change} was not refused")
 
 
+def gap_planted_defect_not_found_is_failed() -> None:
+    """A planted defect that is not found had no stated verdict (issue 274, point 5): the guide said
+    only when a defect is `passed`, never that a completed check which does not find the named
+    violation is `failed`, not `error`. Both shipped check providers already answer that way. The
+    guide and every `defect_of` schema description must state it."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+
+    def descriptions(node) -> list[str]:
+        found = []
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "defect_of" and isinstance(value, dict):
+                    found.append(value.get("description", ""))
+                else:
+                    found.extend(descriptions(value))
+        elif isinstance(node, list):
+            for value in node:
+                found.extend(descriptions(value))
+        return found
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("the defect survived", "`failed`, with `strength`, not `error`",
+                  "reserve `error` for a check that could not answer")
+        return [f"guide: does not state {phrase!r} for a planted defect that is not found"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(texts: list[str]) -> list[str]:
+        phrase = "a completed check that does not find it is failed, not error"
+        if len(texts) < 2:
+            return [f"schema: expected at least two defect_of descriptions, found {len(texts)}"]
+        return [f"schema description: does not state {phrase!r}"
+                for text in texts if phrase not in text.lower()]
+
+    found = descriptions(schema)
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(found))
+    # Controls: dropping the verdict from the guide or from a description must be refused.
+    if not guide_problems(guide.replace("the defect survived", "the defect was not seen")):
+        problems.append("planted defect check: a guide that drops the survived-defect "
+                        "verdict was not refused")
+    planted = [text.replace("a completed check that does not find it is failed, not error",
+                             "a completed check answers") for text in found]
+    if not description_problems(planted):
+        problems.append("planted defect check: a schema description that drops the "
+                        "failed verdict was not refused")
+
+
 def gap_wall_ms_choice_is_stated() -> None:
     """`wall_ms` had no stated chooser (issue 274, point 15): the guide said how long the host waits, never that
     the provider picks the value in the run description, nor what a value too small or too large costs. The guide
@@ -7871,6 +7919,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_provider_documents_state_the_strength_ceiling,
               gap_manifest_fields_state_their_consequences,
               gap_node_defects_need_a_clean_copy_that_passes,
+              gap_planted_defect_not_found_is_failed,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
               gap_a_claim_needs_every_run_it_cites,
