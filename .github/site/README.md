@@ -163,6 +163,20 @@ Each Node check behind a required criterion has a sidecar beside its test that n
 
 The counters read the expected defects from the staged sidecar bytes, not from the report. A criterion counts only when its check passed and each of those defects was caught: a passed obligation whose preimage expects `violated`. The criterion's `checks` pattern ends in `*`, so it links the check and its defects, and the counters require exactly that set; the score still counts each criterion once. A missing, extra or uncaught defect, a sidecar with none, or a defect that does not expect a violation refuses. In the combined trace a bundle sits under `out/`, and a sidecar's `file` is relative to the project root, so the trace restages each sidecar with the bundle's folder in its file paths; the claim-coverage manifest therefore leaves the sidecars out. Each defect's captured output is kept beside its check's as `criterion-N-defect-K.txt`.
 
+## Re-running jobs no runner started
+
+GitHub's hosted macOS runners often never start a queued job. Twenty minutes or more later GitHub cancels it, and the whole run fails ([issue #318](https://github.com/sloik/dodona/issues/318)). [Re-run abandoned jobs](../workflows/rerun-abandoned-jobs.yml) runs on protected main every fifteen minutes, or by dispatch for one run ID. It judges the runs of the three workflows with a macOS job (Repository checks, Static analysis and the Metrics tool self-test) that failed in the last 12 hours. The judge, [`rerun_abandoned.py`](rerun_abandoned.py), reads only the API's run and job records; nothing from a run is checked out or run. The job holds `actions: write` and `contents: read`, and the workflow grants nothing else.
+
+A run's failed jobs are re-run, once, with `gh run rerun --failed`, only when all of these hold:
+
+- The run concluded `failure` on its first attempt. A run abandoned again on a later attempt is left for a person, and the summary says so.
+- Every job that did not succeed or was skipped is one no runner ever started: `cancelled`, with an empty `runner_name`, `runner_id` 0 and an empty `steps` list. Otherwise it is a summary job (`lint`, `checks (windows)`, `planted defects (first kernel)` or `planted defects (second kernel)`) that ran, failed only at its first step, the gate testing the results of the jobs it needs, and needs only jobs that succeeded or were abandoned, at least one abandoned. A job that ran and failed stops the re-run.
+- For a pull request, the run belongs to a pull request of this repository that is still open, and no newer run of the same workflow exists for the branch. Re-running a replaced run would cancel the newer one, since a pull request's runs share a concurrency group that cancels.
+
+A run that a person cancels, or that a newer push to the same pull request replaces, concludes `cancelled`. Its queued jobs show exactly the abandoned shape. At job level the API cannot tell a deliberate cancellation from a runner that never started; only the run's conclusion does. All 18 first attempts with an abandoned job that were re-run by hand from 15 to 16 December concluded `failure`, so a run that concluded `cancelled` is never re-run. If GitHub ever ended an abandoned run `cancelled`, it would be left for a person; if it ever ended a deliberately cancelled run `failure`, that run would be re-run once.
+
+The summary lists each judged run, its unsuccessful jobs with conclusion, runner and step count, the decision and the reason. The workflow uses a schedule, not `workflow_run`: `tools/check_repo.py` and zizmor refuse that trigger, as for the trace reconciler ([decision 0049](../../decisions/0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md)). `gap_abandoned_runs_are_rerun_once` holds the workflow to these limits, keeps the judge's summary table in step with the workflow files, and replays recorded shapes through the judge.
+
 ## Historical start observation
 
 Dispatch [Static checks on the project runner](../workflows/oracle-static.yml) from protected main and set `observe_historical_queue_job` to true.
