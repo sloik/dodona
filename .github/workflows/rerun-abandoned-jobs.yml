@@ -46,12 +46,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # One run that cannot be re-run must not hold back the others; the step still fails at the end.
+          failed=0
           while read -r run; do
             state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" -q '"\(.status) \(.run_attempt)"')
             if [ "$state" != "completed 1" ]; then
               printf -- '- Run %s is now %s, not a completed first attempt; left alone.\n' "$run" "$state" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
-            gh run rerun "$run" --failed -R "$GITHUB_REPOSITORY"
-            printf -- '- Run %s: its failed jobs were re-run.\n' "$run" >> "$GITHUB_STEP_SUMMARY"
+            if gh run rerun "$run" --failed -R "$GITHUB_REPOSITORY"; then
+              printf -- '- Run %s: its failed jobs were re-run.\n' "$run" >> "$GITHUB_STEP_SUMMARY"
+            else
+              printf -- '- Run %s: the re-run was refused; left for a person.\n' "$run" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
           done < "$RUNNER_TEMP/rerun.txt"
+          exit "$failed"
