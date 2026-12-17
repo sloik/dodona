@@ -6434,6 +6434,41 @@ def gap_captured_output_and_attachments_are_not_declared_outputs() -> None:
                         "was not refused")
 
 
+def gap_run_inputs_may_omit_only_unnamed_inputs() -> None:
+    """Which input list counts was unstated (issue 274, point 8): the guide said a run may name
+    only the inputs the request gave, never that the enumerated list counts whole in the key while
+    one run stages only part of it, nor which files a run must stage. The hosts already enforce
+    that. The guide and the three `inputs` descriptions must state it."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    descriptions = {name: schema["$defs"][name]["properties"]["inputs"].get("description", "")
+                    for name in ("obligation", "check_start", "run_description")}
+
+    def stated(text: str, where: str, phrases: tuple[str, ...]) -> list[str]:
+        return [f"{where}: does not state {phrase!r}" for phrase in phrases if phrase not in text.lower()]
+
+    guide_phrases = ("the whole list counts in the key", "may be left out of a run",
+                     "does not remove it from the key", "missing-input", "input-not-in-key",
+                     "identity-mismatch")
+    problems.extend(stated(guide, "guide", guide_phrases))
+    problems.extend(stated(descriptions["obligation"], "obligation inputs description",
+                           ("whole list counts in the key",)))
+    problems.extend(stated(descriptions["check_start"], "check_start inputs description",
+                           ("whole list counts in the key",)))
+    problems.extend(stated(descriptions["run_description"], "run inputs description",
+                           ("may be left out", "missing-input", "does not remove it from the key")))
+    # Controls: staging every input, or dropping the key consequence, must be refused.
+    if not stated(guide.replace("may be left out of a run", "must be staged in every run"),
+                  "guide", guide_phrases):
+        problems.append("run inputs check: a guide that stages every input was not refused")
+    if not stated(guide.replace("does not remove it from the key", "removes it from the key"),
+                  "guide", guide_phrases):
+        problems.append("run inputs check: a guide that drops the key consequence was not refused")
+    if not stated(descriptions["run_description"].replace("missing-input", "an error"),
+                  "run inputs description", ("missing-input",)):
+        problems.append("run inputs check: a description that drops missing-input was not refused")
+
+
 def gap_directory_reader_fixture_uses_lf() -> None:
     """The independent directory-reader fixture must send the same frames on a text-translating platform."""
     fixture = ROOT / "conformance/project/fake_batch_executor.py"
@@ -7807,6 +7842,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_captured_output_and_attachments_are_not_declared_outputs,
+               gap_run_inputs_may_omit_only_unnamed_inputs,
                gap_site_directory_outputs_are_exercised,
                gap_model_definition_binding_can_be_indexed,
                gap_native_touch_report_preserves_definition_scope,

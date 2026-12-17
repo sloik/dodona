@@ -297,7 +297,7 @@
           "items": {
             "$ref": "common.schema.json#/$defs/relpath"
           },
-          "description": "The paths of the files a check of this obligation may read, sorted, each one of the files the request listed. The host gives a check these files and no others; a check that needs a file not listed cannot read it, which ends in an error, never a pass."
+          "description": "The paths of the files a check of this obligation may read, sorted, each one of the files the request listed. The host gives a check these files and no others; a check that needs a file not listed cannot read it, which ends in an error, never a pass. It must include every path in specified_by and targets. The start request repeats this list with identities, and the whole list counts in the key even when one run stages only part of it."
         }
       },
       "allOf": [
@@ -450,7 +450,7 @@
           "items": {
             "$ref": "#/$defs/file_ref"
           },
-          "description": "Input files in the run's working directory, sorted by path."
+          "description": "Input files in the run's working directory, sorted by path. For obligation.check, the part of the check's inputs staged for this run, with the same identities: every specified_by and targets file must be present (missing-input), other check inputs may be left out, and no other file may be added (input-not-in-key). Leaving one out does not remove it from the key."
         },
         "outputs": {
           "type": "array",
@@ -763,7 +763,7 @@
           "items": {
             "$ref": "#/$defs/file_ref"
           },
-          "description": "Materialised inputs: specification and target files, and input artifacts, sorted by path."
+          "description": "The check's inputs with identities, sorted by path: in a project run, exactly the obligation's enumerated inputs. The whole list counts in the key, whether or not one run stages all of it."
         },
         "tools": {
           "type": "array",
