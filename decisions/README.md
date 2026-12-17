@@ -90,3 +90,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0056](0056-a-node-test-names-its-planted-defects-in-a-sidecar.md) | A Node test names its planted defects in a sidecar the provider reads | accepted |
 | [0058](0058-c37-binds-what-decides-the-states-comparison.md) | C37's run binds what decides the states comparison, computed, not every kernel file | accepted |
 | [0059](0059-a-model-planted-defect-may-name-the-check-it-is-for.md) | A model's planted defect may name the check it is for, if it runs under that check's constants | accepted |
+| [0060](0060-records-every-pr-adds-live-in-files-of-their-own.md) | Records that most pull requests add live in files of their own, so two pull requests do not edit the same lines | proposed |
