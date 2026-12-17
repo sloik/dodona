@@ -377,6 +377,49 @@ That sidecar could read:
 
 Each well-formed entry is an obligation `tests/X.test.js::TEST::defect:NAME` beside the test's own, with the whole entry in its `config` and the sidecar among its inputs. A sidecar that is not one JSON array, or repeats a name, is rejected whole (`defects-malformed`); a bad entry is rejected with its reason (`defect-malformed`, `defect-test-unknown`, `defect-file-outside`). The check copies the binding's files into a fresh folder, keeping their relative paths, and runs the test on that unchanged copy first. Only if it passes there does the check copy the files again into a second fresh folder, make the one replacement there and run the test again, so that nothing the clean run wrote can decide the defect run; both folders are removed afterwards and the source files are never changed. The check keeps at most 8 MiB of each of the clean run's output streams, the same number as the run's `output_bytes`; a clean run that prints more is stopped and comes out `clean-copy-failed`. The defect is caught (`passed`) only when the clean copy passed and then the test runner exits 1 and its one top-level result is `not ok` under the test's name, failing in the test's own code rather than in loading a file or module. A defect the test does not notice is `failed`. A `find` that no longer occurs exactly once is `error` (`stale-defect`), as is any other outcome: `clean-copy-failed` (the test did not pass on the unchanged copy, most often because the binding leaves out a file the test reads; add that file to the binding's `match`), `not-this-test`, `defect-broke-loading` (the copy failed to load or parse), `not-the-tests-own-failure` (the named test failed, but not in its own code, for example because a subtest failed) or `result-and-exit-disagree`. A load failure is named first.
 
+## Reason and rejected codes
+
+A final `reason` (for `error` and `unsupported`) and a `rejected[].code`
+are stable machine-readable values: lowercase words joined by hyphens.
+They are **not a closed list** to pick from. A provider coins the value
+that names its own situation, keeps it stable once shipped (a reader may
+match on it), and puts the human explanation in `detail` or `summary`,
+never only in the code. Reuse a value below when it means the same thing;
+coin a new one rather than stretching a value to a second meaning. The
+host does not interpret a provider's reason beyond carrying it: an
+`unsupported` reason is recorded as the scheduling reason for that exact
+key, so the same situation must keep the same reason or the record stops
+matching. Error-message `code` values are different: that list is closed
+in the schema (`invalid-request`, `unsupported`, `unavailable`,
+`submission-conflict`, `unknown-handle`, `internal`).
+
+Values the shipped providers emit, registered here so the same situation
+gets the same name:
+
+| Value | Where | Means |
+|---|---|---|
+| `not-an-intent` | intents `rejected` | The path is not `intents/` followed by a number and `.md` |
+| `read-more-than-one-way` | intents `rejected` | The intent file reads more than one way |
+| `no-id` | intents `rejected` | The front matter gives no `id` |
+| `name-not-literal` | node-test `rejected` | A test named by anything but one plain string literal |
+| `name-unreadable` | node-test `rejected` | An empty test name, or one holding `#` or a backslash |
+| `name-twice` | node-test `rejected` | The test name is used twice in the file |
+| `multiple-tests` | node-test `rejected` | More than one test where one obligation was expected |
+| `name-is-file` | node-test `rejected` | The test name is the file itself |
+| `defect-that-removes-nothing` | tlc `rejected` | A planted defect whose removal changes nothing |
+| `defect-of-nothing` | tlc `rejected` | A planted defect of no obligation |
+| `not-this-test` | node-test final `reason` | The run's result is not this test's |
+| `result-and-exit-disagree` | node-test final `reason` | The reported result and the exit status disagree |
+| `did-not-complete` | tlc final `reason` | The tool did not complete |
+| `defects-malformed` | node-test `rejected` | A sidecar that is not one JSON array, or repeats a name, rejected whole |
+| `defect-malformed` | node-test `rejected` | A sidecar entry that is not well-formed |
+| `defect-test-unknown` | node-test `rejected` | A sidecar entry naming no top-level test in the file |
+| `defect-file-outside` | node-test `rejected` | A sidecar entry naming a file outside the binding |
+| `stale-defect` | node-test final `reason` | A planted defect's `find` no longer occurs exactly once |
+| `defect-broke-loading` | node-test final `reason` | The defected copy failed to load or parse |
+| `not-the-tests-own-failure` | node-test final `reason` | The named test failed, but not in its own code |
+| `clean-copy-failed` | node-test final `reason` | The clean copy could not be made or run (from #298) |
+
 ## Where to look for the exact shape
 
 | You need | Look at |
