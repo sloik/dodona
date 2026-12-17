@@ -7828,6 +7828,44 @@ def gap_planted_defect_not_found_is_failed() -> None:
                         "failed verdict was not refused")
 
 
+def gap_run_result_state_is_stated() -> None:
+    """`run.result` carries no obligation (issue 274, point 9): the guide showed the report
+    coming back but never said the provider must keep its own state, keyed by the start
+    request's id, while several checks are in flight, nor that the state is session-local.
+    Both shipped check providers already keep that map. The guide and the schema's `check`
+    description must state it."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    description = schema["$defs"]["run_result_request"]["properties"]["check"].get("description", "")
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("`run.result` carries no obligation",
+                  "keep your own state, keyed by the `start` request's `id`",
+                  "several checks may be in flight",
+                  "answer it under its own `id`, not the `check` id",
+                  "that state does not survive the session")
+        return [f"guide: does not state {phrase!r} for run.result state"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(text: str) -> list[str]:
+        wanted = ("carries no obligation", "keeps its own state keyed by this id",
+                  "several checks may be in flight")
+        return [f"schema description: does not state {phrase!r} for run.result state"
+                for phrase in wanted if phrase not in text.lower()]
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(description))
+    # Controls: dropping the state rule from either text must be refused.
+    if not guide_problems(guide.replace("keep your own state, keyed by the `start` request's `id`",
+                                        "remember the check")):
+        problems.append("run.result state check: a guide that drops the keyed state "
+                        "was not refused")
+    if not description_problems(description.replace("keeps its own state keyed by this id",
+                                                    "remembers the check")):
+        problems.append("run.result state check: a description that drops the keyed state "
+                        "was not refused")
+
+
 def gap_wall_ms_choice_is_stated() -> None:
     """`wall_ms` had no stated chooser (issue 274, point 15): the guide said how long the host waits, never that
     the provider picks the value in the run description, nor what a value too small or too large costs. The guide
@@ -7956,7 +7994,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_manifest_fields_state_their_consequences,
               gap_run_environment_is_stated,
               gap_node_defects_need_a_clean_copy_that_passes,
-              gap_planted_defect_not_found_is_failed,
+              gap_planted_defect_not_found_is_failed, gap_run_result_state_is_stated,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
               gap_a_claim_needs_every_run_it_cites,
