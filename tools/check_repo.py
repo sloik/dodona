@@ -2590,6 +2590,54 @@ def gap_site_reference_policy_is_read_from_the_reference_line() -> None:
         problems.append(".github/site/model_request.py: a reference line that cannot be read does not give a null identity")
 
 
+def status_request_builders(source: str, label: str) -> dict[str, bool]:
+    """Each function of `source` that builds a native status or run request (a dict literal holding both
+    `policy_source` and `owner_ledger`), as `label:function`, and whether it names `reference_line`."""
+    found = {}
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        builds = any(isinstance(node, ast.Dict)
+                     and {"policy_source", "owner_ledger"} <= {key.value for key in node.keys
+                                                               if isinstance(key, ast.Constant) and isinstance(key.value, str)}
+                     for node in ast.walk(function))
+        names = any(isinstance(node, ast.Constant) and node.value == "reference_line" for node in ast.walk(function))
+        if builds:
+            found[f"{label}:{function.name}"] = names
+    return found
+
+
+def gap_every_status_request_names_its_reference_line() -> None:
+    """Decision 0055 rule 1 doubts a native status whose request names no `reference_line`, and nothing on a pull
+    request shows it: the site's own status runs only on protected `main` (the combined trace) or reads obligation
+    and intent statuses, never the project's doubts. So a request builder that forgets the line passes every check
+    while each status it asks for carries the doubt. Every function in the site and the tools that builds a native
+    status or run request must name `reference_line`; tests and this file's own fixtures are not builders."""
+    control = ('def build(root, source, policy):\n'
+               '    return {"root": root, "project": "dodona.toml", "policy_source": source, "owner_ledger": "o",\n'
+               '            "policy": policy, "ledgers": []}\n')
+    if status_request_builders(control, "control") != {"control:build": False}:
+        problems.append("reference line guard: a planted builder with no reference_line is not refused")
+    fixed = control.replace('"ledgers": []}', '"ledgers": [], "reference_line": "main"}')
+    if status_request_builders(fixed, "control") != {"control:build": True}:
+        problems.append("reference line guard: a builder that names reference_line is refused")
+    sources = sorted([*(ROOT / ".github" / "site").glob("*.py"), *(ROOT / "tools").glob("*.py")])
+    seen = 0
+    for path in sources:
+        if path.name.startswith("test_") or path.name == "check_repo.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if '"owner_ledger"' not in text:
+            continue
+        label = path.relative_to(ROOT).as_posix()
+        for builder, names in status_request_builders(text, label).items():
+            seen += 1
+            if not names:
+                problems.append(f"{builder}: builds a native status request with no reference_line (decision 0055 rule 1)")
+    if seen < 3:
+        problems.append("reference line guard: fewer than the three known request builders were found to judge")
+
+
 def gap_native_model_results_need_raw_evidence() -> None:
     """A native result is accepted only with the exact case inventory and judged outputs."""
     tests = ROOT / ".github" / "site" / "test_model_results.py"
@@ -7373,6 +7421,9 @@ def gap_project_doubts_agree_everywhere() -> None:
     out["project_doubts"] = reference.doubts(out, True, True, [reference.UNKNOWN_SCOPE_DOUBT, reference.UNRESOLVED_SCOPE_DOUBT],
                                              [reference.DEFERRED_UNJUDGED, reference.VARYING_UNJUDGED]) \
         + reference.ledger_doubts({"torn": True}, ["l"])
+    # Decision 0055 rules 1 and 2 give at most one of their two doubts to one request; both are put in place here
+    # only so that each one's position is compared with the contract's.
+    reference.set_policy_doubts(out["project_doubts"], [reference.REFERENCE_DOUBT, reference.CHANGE_POLICY_DOUBT])
     # The clock and the runs doubts are read from the status report (decision 0055, rule 5): one that raises both.
     reference.reconcile_report(out, {"intents": {"a": {"gates": {"hard": 1}, "deferred_schedule": {"1": {"state": "unrecorded"}}}},
                                      "project": {"status": "passed", "deferred_unresolved": True, "varying_unresolved": True,
@@ -7543,6 +7594,30 @@ def gap_session_probe_fits_the_message_schema() -> None:
             problems.append(f"session probe check: a request body with {change} was not refused")
 
 
+def gap_wall_ms_choice_is_stated() -> None:
+    """`wall_ms` had no stated chooser (issue 274, point 15): the guide said how long the host waits, never that
+    the provider picks the value in the run description, nor what a value too small or too large costs. The guide
+    and the schema description must state the choice and both costs."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    description = schema["$defs"]["run_limits"]["properties"]["wall_ms"].get("description", "")
+
+    def stated(text: str, where: str) -> list[str]:
+        wanted = ("you choose `wall_ms`" if where == "guide" else "chosen by the provider",
+                  "timed-out", "error")
+        return [f"{where}: does not state {phrase!r} for wall_ms" for phrase in wanted if phrase not in text.lower()]
+
+    problems.extend(stated(guide, "guide"))
+    problems.extend(stated(description, "schema description"))
+    if "24 hours" not in guide:
+        problems.append("guide: does not state the 24 hours cap on waiting for a run")
+    # Controls: dropping the chooser from either text must be refused.
+    if not stated(guide.replace("You choose `wall_ms`", "wall_ms is set"), "guide"):
+        problems.append("wall_ms check: a guide that does not name the chooser was not refused")
+    if not stated(description.replace("chosen by the provider", "set"), "schema description"):
+        problems.append("wall_ms check: a schema description that does not name the chooser was not refused")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -7633,6 +7708,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_stage0_platform_comes_from_the_site,
               gap_harness_command_refuses_an_unstarted_checker,
               gap_site_reference_policy_is_read_from_the_reference_line,
+              gap_every_status_request_names_its_reference_line,
               gap_trusted_base_names_processes_beyond_the_host,
               gap_project_doubts_agree_everywhere,
               gap_deferred_clock_doubt_follows_the_schedule_state,
@@ -7645,7 +7721,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
               gap_a_claim_needs_every_run_it_cites,
-              gap_c37_run_binds_what_decides_states]
+              gap_c37_run_binds_what_decides_states,
+              gap_wall_ms_choice_is_stated]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -11616,7 +11693,8 @@ class NativeConfirmationTests(unittest.TestCase):
         identity = confirm.canonical.identity(policy)
         source = f"policy.toml at {self.commit} ({self.policy_digest})"
         self.request = {"root": str(self.root), "project": "dodona.toml", "owner_ledger": "records/owner.ledger",
-                        "policy": policy, "policy_source": source, "reference_policy_identity": identity}
+                        "policy": policy, "policy_source": source, "reference_line": "main",
+                        "reference_policy_identity": identity}
         self.check = "project/protected-status.test.js::current repository status"
         self.written = [{"id": "2", "checks": ["project/protected-status.test.js*"]}]
         intent = {"owner": "owner", "worker": "worker", "criteria": {
@@ -11768,6 +11846,18 @@ class NativeConfirmationTests(unittest.TestCase):
         self.assertEqual(code, 1, output)
         self.assertIn("does not use the current policy on origin/main", output)
         self.assertEqual(calls, [])
+
+    def test_native_confirmation_refuses_a_request_compared_on_another_line(self):
+        # Decision 0055 rule 1: a request with no line, or another line than the policy names, is doubted.
+        for line in ("trunk", None):
+            if line is None:
+                del self.request["reference_line"]
+            else:
+                self.request["reference_line"] = line
+            code, output, calls = self.terminal([], [])
+            self.assertEqual(code, 1, output)
+            self.assertIn("does not name the reference line its policy names", output)
+            self.assertEqual(calls, [])
 
     def test_native_confirmation_appends_against_the_existing_head(self):
         self.ledger.touch()

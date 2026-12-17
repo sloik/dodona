@@ -3274,6 +3274,78 @@
       "file": "src/status.rs",
       "find": "if held_back(o, status) {",
       "replace": "if { let _ = held_back(o, status); false } {"
+    },
+    {
+      "name": "status: a policy compared on another line than it names is not a doubt",
+      "witness": "status-judge: a policy that names another line than the site compared it on is not passed",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    input.reference_line.as_deref() != Some(input.policy_reference.as_str())\n",
+      "replace": "    input.reference_line.is_none()\n"
+    },
+    {
+      "name": "status: a request with no reference identity is compared",
+      "witness": "status-judge: a reference line with no reference identity is not compared",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            .is_none_or(|c| c.text(\"comparison\") == Some(\"unavailable\"))",
+      "replace": "            .is_some_and(|c| c.text(\"comparison\") == Some(\"unavailable\"))"
+    },
+    {
+      "name": "status: an unavailable reference is not a doubt",
+      "witness": "status-judge: a reference that could not be read is not compared",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            .is_none_or(|c| c.text(\"comparison\") == Some(\"unavailable\"))",
+      "replace": "            .is_none_or(|c| c.text(\"comparison\") == Some(\"never\"))"
+    },
+    {
+      "name": "status: a policy that differs from its reference needs no change of policy",
+      "witness": "status-judge: a policy that differs from its reference with no change of policy is not passed",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    !entries.iter().any(|entry| {",
+      "replace": "    false && !entries.iter().any(|entry| {"
+    },
+    {
+      "name": "status: no change of policy is read as one at self",
+      "witness": "status-judge: a policy that differs from its reference needs an act even at a floor of self",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    !entries.iter().any(|entry| {",
+      "replace": "    floor > 0 && !entries.iter().any(|entry| {"
+    },
+    {
+      "name": "status: a change of policy counts below its floor",
+      "witness": "status-judge: a change of policy below its floor does not count",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            && crate::acts::grade(body, policy).level >= floor\n",
+      "replace": "            && { let _ = (policy, floor); true }\n"
+    },
+    {
+      "name": "status: a change of policy for another policy counts",
+      "witness": "status-judge: a change of policy for another policy does not count",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            && body.text(\"target\") == target\n",
+      "replace": "            && { let _ = target; true }\n"
+    },
+    {
+      "name": "status: both reference doubts are raised at once",
+      "witness": "status-judge: a policy that names another line and differs raises only the reference doubt",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            !not_compared(input) && change_uncounted(input, &read.entries, judged.get(\"policy\")),",
+      "replace": "            change_uncounted(input, &read.entries, judged.get(\"policy\")),"
+    },
+    {
+      "name": "status: the reference doubt comes before the criteria doubt",
+      "witness": "status-judge: the reference doubts come after an unread criterion and before a missing ledger",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        (intents.unread, \"a criterion declares what no status rule reads\"),\n        (not_compared(input), \"the policy was not compared with the reference it names\"),\n",
+      "replace": "        (not_compared(input), \"the policy was not compared with the reference it names\"),\n        (intents.unread, \"a criterion declares what no status rule reads\"),\n"
     }
   ]
 }

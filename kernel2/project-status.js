@@ -27,6 +27,7 @@ const { validDeclaration, validPolicy } = require('./varying');
 const hostRules = require('./host-rules');
 const { ECHO } = require('./session');
 const { runScenario } = require('./scenario');
+const { gradeAct } = require('./acts');
 
 const PROTOCOL = '0.2';
 const MAX_LINE_BYTES = 1048576;
@@ -48,6 +49,8 @@ const DOUBTS = {
   clock: "a deferred gate's clock has not started or cannot run",
   runs: 'runs that must agree are not complete',
   unread: 'a criterion declares what no status rule reads',
+  notCompared: 'the policy was not compared with the reference it names',
+  changeUncounted: 'the policy differs from its reference and no change of policy counts',
   amendments: 'an authored amendment has no native status judgement',
   torn: 'a ledger ends in an entry cut short',
   absent: 'a ledger the site names does not exist',
@@ -159,7 +162,7 @@ function isPolicyIdentity(value) {
 
 // Step 1, the policy as the site hands it over: why it cannot be read, or null.
 function policyProblem(policy) {
-  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity', 'non_vacuity'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
+  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
     return 'the policy must be an object holding exactly required, min_hard_gates, floors and not_applied';
   }
   if (Object.hasOwn(policy, 'max_deferred_days') && (!Number.isSafeInteger(policy.max_deferred_days) || policy.max_deferred_days < 1)) {
@@ -173,6 +176,7 @@ function policyProblem(policy) {
   }
   if (Object.hasOwn(policy, 'varying') && !validPolicy(policy.varying)) return 'policy.varying has invalid sampling floors';
   if (Object.hasOwn(policy, 'non_vacuity') && typeof policy.non_vacuity !== 'boolean') return 'policy.non_vacuity is not true or false';
+  if (Object.hasOwn(policy, 'reference') && !isString(policy.reference)) return 'policy.reference is not a string';
   if (!isStrings(policy.required)) return 'policy.required is not a list of strings';
   if (!Number.isSafeInteger(policy.min_hard_gates) || policy.min_hard_gates < 0) return 'policy.min_hard_gates is not a whole number of at least 0';
   const floors = policy.floors;
@@ -227,6 +231,9 @@ function checkInput(asked) {
   }
   const problem = policyProblem(own(asked, 'policy'));
   if (problem !== null) throw new Stop('bad-input', problem);
+  if (Object.hasOwn(asked, 'reference_line') && !isString(asked.reference_line)) {
+    throw new Stop('bad-input', 'reference_line is not a string');
+  }
   const reference = own(asked, 'reference_policy_identity');
   if (Object.hasOwn(asked, 'reference_policy_identity') && reference !== null && !isPolicyIdentity(reference)) {
     throw new Stop('bad-input', 'reference_policy_identity needs a SHA-256 identity or null');
@@ -1073,6 +1080,39 @@ function clockUnresolved(report) {
     .some((schedule) => CLOCK_STATES.has(schedule?.state)));
 }
 
+// The line a policy names as its reference when it leaves `reference` out (protocol/policy.schema.json).
+const DEFAULT_REFERENCE = 'main';
+
+// Decision 0055 rule 1: the policy was not compared, for real, with the reference on the line it names: the site
+// read its reference from another line or names none, or the comparison is unavailable, whether the reference
+// identity is null or not given at all.
+function notCompared(asked, comparison) {
+  const named = Object.hasOwn(asked.policy, 'reference') ? asked.policy.reference : DEFAULT_REFERENCE;
+  return !Object.hasOwn(asked, 'reference_line') || asked.reference_line !== named
+    || comparison === null || comparison.comparison === 'unavailable';
+}
+
+// Decision 0055 rule 2: the policy differs from its reference and the owner's ledger holds no agreed change-policy
+// act whose target is the judged identity, graded like any other act, at or above the change-policy floor. Read only
+// when rule 1 holds nothing back: one request gives at most one of the two.
+function changeUncounted(asked, comparison, entries, policy) {
+  if (comparison === null || comparison.comparison !== 'differs') return false;
+  const floor = LEVELS.indexOf(Object.hasOwn(asked.policy.floors, 'change-policy') ? asked.policy.floors['change-policy'] : 'self');
+  return !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)
+    && entry.body.kind === 'change-policy' && entry.body.result === 'agreed'
+    && entry.body.target === comparison.judged_identity
+    && LEVELS.indexOf(levelOf(entry.body, policy)) >= floor);
+}
+
+// An act's level as the status rules grade it; a record that cannot be understood earns nothing.
+function levelOf(record, policy) {
+  try {
+    return gradeAct(record, policy).level;
+  } catch (error) {
+    return 'self';
+  }
+}
+
 // The output, from a snapshot: doubts, coverage (step 11) and the status as stated.
 function reportOf(asked, {
   judged, report, policy, obligations, intents, parent, unread, unknownScope, unresolvedScope, read, notServed, touchCollisions,
@@ -1086,6 +1126,10 @@ function reportOf(asked, {
   if (clockUnresolved(report)) doubts.push(DOUBTS.clock);
   if (report.project.varying_unresolved === true) doubts.push(DOUBTS.runs);
   if (unread) doubts.push(DOUBTS.unread);
+  const comparison = Object.hasOwn(asked, 'reference_policy_identity')
+    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;
+  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);
+  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);
   if (report.project.amendments_pending > 0) doubts.push(DOUBTS.amendments);
   if (read.note.torn) doubts.push(DOUBTS.torn);
   if (read.absent.length > 0) doubts.push(DOUBTS.absent);
@@ -1095,8 +1139,7 @@ function reportOf(asked, {
     report,
     coverage: coverageOf(intents, parent, policy.min_hard_gates, report), // step 11
     policy_source: asked.policy_source,
-    ...(Object.hasOwn(asked, 'reference_policy_identity')
-      && { policy_comparison: comparePolicy(asked.policy, asked.reference_policy_identity) }),
+    ...(comparison !== null && { policy_comparison: comparison }),
     ledger: read.note,
     not_served: notServed,
     not_checkable: obligations.unchecked,

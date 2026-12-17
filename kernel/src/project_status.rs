@@ -199,6 +199,10 @@ struct Input {
     project: String,
     policy_source: String,
     policy_comparison: Option<Value>,
+    /// The line the site read the reference policy from (decision 0055 rule 1), as the request names it.
+    reference_line: Option<String>,
+    /// The line the policy names as its reference: its `reference`, or `main` when it leaves it out.
+    policy_reference: String,
     ledgers: Vec<String>,
     owner_ledger: String,
     as_of: Option<i64>,
@@ -266,7 +270,8 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     let source = p.opt("deferred_observation_source");
     let authored = p.opt("authored_identity");
     let non_vacuity = p.opt("non_vacuity");
-    let optional = [sampling, maximum, source, authored, non_vacuity].into_iter().flatten().count();
+    let reference = p.opt("reference");
+    let optional = [sampling, maximum, source, authored, non_vacuity, reference].into_iter().flatten().count();
     if fields.len() != expected.len() + optional || !expected.iter().all(|k| p.opt(k).is_some()) {
         return Some(
             "the policy must hold exactly required, min_hard_gates, floors and not_applied",
@@ -283,6 +288,9 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     }
     if non_vacuity.is_some_and(|value| !matches!(value, Value::Bool(_))) {
         return Some("policy.non_vacuity is not true or false");
+    }
+    if reference.is_some_and(|value| !matches!(value, Value::String(_))) {
+        return Some("policy.reference is not a string");
     }
     if sampling.is_some_and(|value| varying::policy(value).is_none()) {
         return Some("policy.varying has invalid sampling floors");
@@ -416,6 +424,11 @@ fn read_input(input: &[u8]) -> Step<Input> {
     if let Some(why) = policy_problem(policy) {
         return bad(why);
     }
+    let reference_line = match v.opt("reference_line") {
+        None => None,
+        Some(Value::String(line)) => Some(line.clone()),
+        Some(_) => return bad("reference_line is not a string"),
+    };
     let policy_comparison = v.opt("reference_policy_identity")
         .map(|reference| compare_policy(policy, reference))
         .transpose()?;
@@ -458,6 +471,8 @@ fn read_input(input: &[u8]) -> Step<Input> {
         project,
         policy_source,
         policy_comparison,
+        reference_line,
+        policy_reference: policy.text("reference").unwrap_or(DEFAULT_REFERENCE).to_owned(),
         ledgers,
         owner_ledger,
         as_of,
@@ -2507,6 +2522,47 @@ fn required_tree_has_undefined_child(required: &[String], intents: &[(String, Va
     false
 }
 
+/// The line a policy names as its reference when it leaves `reference` out (protocol/policy.schema.json).
+const DEFAULT_REFERENCE: &str = "main";
+
+/// Decision 0055 rule 1: the policy was not compared, for real, with the reference on the line it names: the
+/// site read its reference from another line or names none, or the comparison is unavailable, whether the
+/// reference identity is null or not given at all.
+fn not_compared(input: &Input) -> bool {
+    input.reference_line.as_deref() != Some(input.policy_reference.as_str())
+        || input
+            .policy_comparison
+            .as_ref()
+            .is_none_or(|c| c.text("comparison") == Some("unavailable"))
+}
+
+/// Decision 0055 rule 2: the policy differs from its reference and the owner's ledger holds no agreed
+/// `change-policy` act whose target is the judged identity, graded like any other act, at or above the
+/// `change-policy` floor. Read only when rule 1 holds nothing back: one request gives at most one of the two.
+fn change_uncounted(input: &Input, entries: &[Value], policy: &Value) -> bool {
+    let Some(comparison) = input
+        .policy_comparison
+        .as_ref()
+        .filter(|c| c.text("comparison") == Some("differs"))
+    else {
+        return false;
+    };
+    let target = comparison.text("judged_identity");
+    let floor = input
+        .floors
+        .text("change-policy")
+        .and_then(crate::acts::rank)
+        .unwrap_or(0);
+    !entries.iter().any(|entry| {
+        let body = entry.get("body");
+        entry.text("kind") == Some("act")
+            && body.text("kind") == Some("change-policy")
+            && body.text("result") == Some("agreed")
+            && body.text("target") == target
+            && crate::acts::grade(body, policy).level >= floor
+    })
+}
+
 /// A deferred gate in the report whose clock has not started or cannot run, so that it can neither close nor
 /// become overdue (decision 0055, rule 5). A `pending` gate, with a recorded delivery and time left, is not one;
 /// an `overdue` one is judged by the status rules.
@@ -2556,6 +2612,11 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
             "runs that must agree are not complete",
         ),
         (intents.unread, "a criterion declares what no status rule reads"),
+        (not_compared(input), "the policy was not compared with the reference it names"),
+        (
+            !not_compared(input) && change_uncounted(input, &read.entries, judged.get("policy")),
+            "the policy differs from its reference and no change of policy counts",
+        ),
         (
             report.get("project").opt("amendments_pending").is_some_and(|n| n.number() > 0),
             "an authored amendment has no native status judgement",

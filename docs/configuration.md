@@ -143,10 +143,10 @@ Points at the policy. The policy itself, what must pass and how strongly, lives 
 | `reference` | string | The line of the project (`"main"` in the repository's file) whose policy is the reference policy. The kernel reports any difference between the policy in force and it | `main` ([decision 0014](../decisions/0014-policy-is-separate-from-configuration.md)) |
 | `exception_separation` | string | The least separation level at which an exception takes effect: one of `self`, `helper`, `apart`, `tested`, `cross-make`, `credentialed` | Not decided |
 
-Two things here are unsettled:
+One thing here is unsettled, and one is settled for the kernels:
 
 - `exception_separation` is a policy value, and decision 0014 says policy is kept apart from configuration. The policy schema carries the same thing as `separation.floor.grant-amendment`. Which file governs when both say something is not decided.
-- `reference` appears in this file and as a field of the policy schema. Which governs is not decided.
+- `reference` appears in this file and as a field of the policy schema. [Decision 0055](../decisions/0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md) rule 1 settles what a kernel reads: the policy's `reference` (`main` when left out), compared with the line the site says it read the reference policy from. This file's key is read by no status rule; whether a site's binding takes its reference line from it is the site's business.
 
 How policy is protected from the agent it constrains is not decided. The format of the policy file, whether TOML with the keys of [policy.schema.json](../protocol/policy.schema.json) or JSON, is not decided; the file name `policy.toml` suggests the former.
 

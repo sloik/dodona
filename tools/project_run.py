@@ -581,6 +581,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
     judged["steps"] = [{"do": {"append": {"kind": e["kind"], "body": e["body"]}}} for e in new_entries] + [ps.NOTHING]
     out["ledger"] = note
     doubts = out["project_doubts"]
+    ps.set_policy_doubts(doubts, ps.policy_doubts(asked, out.get("policy_comparison"), new_entries))
     ps.set_amendment_doubt(doubts, ps.has_authored_amendments(judged.get("amendments"), new_entries))
     doubts.extend(ps.ledger_doubts(note, absent))
     out["counts"] = counts
