@@ -2297,10 +2297,18 @@ def rerun_workflow_problems(text: str) -> list[str]:
             or "continue" not in runs[rerun[0]]):
         found.append("must re-run, after the judge, only the failed jobs of the runs it listed, each only while "
                      "it is still completed on its first attempt")
+    recheck = f'python3 -I {RERUN_JUDGE} recheck --repository "$GITHUB_REPOSITORY" --run-id "$run"'
+    if rerun and (recheck not in str(runs[rerun[0]])
+                  or str(runs[rerun[0]]).index(recheck) > str(runs[rerun[0]]).index("gh run rerun")):
+        found.append("must recheck, just before each re-run, that no newer run replaces it and its pull request is open")
     if any(re.search(r"(?<![\w-])(-X|--method|--field|-f|-F)(?![\w-])|gh (run (cancel|delete)|workflow|pr|issue|release|repo)"
                      r"|/(cancel|rerun|rerun-failed-jobs|dispatches|force-cancel)(?![\w.-])", str(run)) for run in runs):
         found.append("must make no other change through the token")
     return found
+
+
+def rerun_workflow_texts(folder: pathlib.Path) -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8") for path in sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])}
 
 
 def rerun_summary_table(workflows: dict[str, str]) -> tuple[set[str], dict[str, dict[str, dict]]]:
@@ -2429,6 +2437,47 @@ def rerun_judge_problems(judge) -> list[str]:
     return found
 
 
+def rerun_sweep_problems(judge) -> list[str]:
+    """One run the API cannot list must not stop the sweep: the others are judged and listed, the failure is named,
+    and the sweep reports failure at the end."""
+    lost = {"name": "checks (macos)", "status": "completed", "conclusion": "cancelled", "runner_name": "",
+            "runner_id": 0, "steps": [], "run_id": 11, "run_attempt": 1}
+
+    def record(number):
+        return {"id": number, "name": "Repository checks", "path": ".github/workflows/checks.yml", "event": "push",
+                "status": "completed", "conclusion": "failure", "run_attempt": 1, "head_branch": "main",
+                "workflow_id": 3, "html_url": f"https://example.invalid/{number}", "pull_requests": []}
+
+    def api(path):
+        if "/workflows/checks.yml/runs?" in path:
+            return {"workflow_runs": [record(11), record(12)]}
+        if "/workflows/" in path:
+            return {"workflow_runs": []}
+        if "/runs/11/attempts/1/jobs" in path:
+            return {"total_count": 1, "jobs": [lost]}
+        if "/runs/12/attempts/1/jobs" in path:
+            raise subprocess.CalledProcessError(1, ["gh", "api", path], stderr="HTTP 404: Not Found")
+        raise AssertionError(f"unexpected API path {path}")
+
+    found = []
+    with tempfile.TemporaryDirectory(prefix="dodona-rerun-sweep-") as directory:
+        out = pathlib.Path(directory) / "rerun.txt"
+        printed = io.StringIO()
+        with mock.patch.object(judge, "api", api), contextlib.redirect_stdout(printed):
+            try:
+                result = judge.sweep("owner/name", "", 12, str(out))
+            except BaseException as err:  # noqa: BLE001 - a sweep that stops judges nothing
+                result = f"stopped with {err!r}"
+        chosen = out.read_text(encoding="utf-8").split() if out.is_file() else None
+    if chosen != ["11"]:
+        found.append(f"{RERUN_JUDGE}: a run whose jobs could not be listed stopped the others ({result}; chose {chosen})")
+    if result != 1:
+        found.append(f"{RERUN_JUDGE}: a sweep with a run it could not judge did not report failure ({result})")
+    if not re.search(r"run 12\b.*\n(.*\n)*?.*(could not|HTTP 404)", printed.getvalue()):
+        found.append(f"{RERUN_JUDGE}: the run whose jobs could not be listed is not named in the summary")
+    return found
+
+
 def gap_abandoned_runs_are_rerun_once() -> None:
     """GitHub's hosted macOS runners often never start a queued job, and GitHub cancels it after twenty minutes
     or more, failing the run until a person re-runs it (issue #318). The workflow that re-runs such a run holds a
@@ -2461,6 +2510,8 @@ def gap_abandoned_runs_are_rerun_once() -> None:
         ("a write through the API", '          done < "$RUNNER_TEMP/rerun.txt"\n',
          '          done < "$RUNNER_TEMP/rerun.txt"\n          gh api -X POST "repos/$GITHUB_REPOSITORY/dispatches"\n'),
         ("no judge", f"python3 -I {RERUN_JUDGE} sweep", f"python3 -I {RERUN_JUDGE} list"),
+        ("a re-run without the newest-run recheck",
+         f'python3 -I {RERUN_JUDGE} recheck --repository "$GITHUB_REPOSITORY" --run-id "$run"', "true"),
     )
     for what, old, new in planted:
         if old not in text or not rerun_workflow_problems(text.replace(old, new, 1)):
@@ -2471,6 +2522,7 @@ def gap_abandoned_runs_are_rerun_once() -> None:
     judge = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(judge)
     problems.extend(rerun_judge_problems(judge))
+    problems.extend(rerun_sweep_problems(judge))
     # The judge must fail its own fixtures when its rules are taken away one at a time.
     for what, name, broken in (
             ("abandonment without the empty runner", "abandoned",
@@ -2485,8 +2537,7 @@ def gap_abandoned_runs_are_rerun_once() -> None:
         finally:
             setattr(judge, name, original)
 
-    workflows = {name: (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-                 for name in sorted(p.name for p in (ROOT / ".github" / "workflows").glob("*.yml"))}
+    workflows = rerun_workflow_texts(ROOT / ".github" / "workflows")
 
     def table_problems(texts, swept, summaries) -> list[str]:
         macos, table = rerun_summary_table(texts)
@@ -2513,6 +2564,16 @@ def gap_abandoned_runs_are_rerun_once() -> None:
                                            "  a: {runs-on: macos-26, steps: [{run: echo}]}\n"})):
         if not table_problems(texts, judge.WORKFLOWS, judge.SUMMARIES):
             problems.append(f"{RERUN_JUDGE}: the summary table guard does not notice {what}")
+    # The files are found as they are read for the repository, so a workflow with the other extension is seen too.
+    with tempfile.TemporaryDirectory(prefix="dodona-rerun-workflows-") as directory:
+        folder = pathlib.Path(directory)
+        for name, body in workflows.items():
+            (folder / name).write_text(body, encoding="utf-8")
+        (folder / "extra.yaml").write_text("on: pull_request\npermissions: {}\njobs:\n"
+                                           "  a: {runs-on: macos-26, steps: [{run: echo}]}\n", encoding="utf-8")
+        if not any("extra.yaml" in error for error in
+                   table_problems(rerun_workflow_texts(folder), judge.WORKFLOWS, judge.SUMMARIES)):
+            problems.append(f"{RERUN_JUDGE}: the summary table guard does not notice an unswept macOS workflow ending .yaml")
 
 
 def pull_request_target_problems(text: str, enabled: bool = False) -> list[str]:
