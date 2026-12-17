@@ -4581,6 +4581,64 @@ def gap_node_defects_need_a_clean_copy_that_passes() -> None:
         problems.append("the clean-copy check cannot plant its control: the runner's removal of its copies changed")
     elif not node_clean_copy_problems(load(source.replace(removal, "fs.rmSync(dirs[0], {recursive: true, force: true});"))):
         problems.append("the clean-copy check missed a runner that leaves its second copy behind")
+def reason_registry_problems(guide: str, shipped: set) -> list[str]:
+    """Reason and rejected codes are open, but shipped values are registered.
+
+    The schema gives only a pattern for a final `reason` and a
+    `rejected[].code`, so a provider author cannot tell whether the values
+    are a closed list to pick from or theirs to coin (issue 274, item 13).
+    The guide must state the registry rule and name every value the shipped
+    providers emit, so a new shipped value cannot appear unregistered.
+    """
+    found = []
+    if "## Reason and rejected codes" not in guide or \
+            "not a closed list" not in guide:
+        found.append("docs/writing-a-provider.md does not state the registry "
+                     "rule for reason and rejected codes")
+    for value in sorted(shipped):
+        if f"`{value}`" not in guide:
+            found.append(f"docs/writing-a-provider.md registry does not name "
+                         f"shipped value {value}")
+    return found
+
+
+def shipped_reason_codes(text: str) -> set:
+    """Every reason/rejected code value a provider source emits.
+
+    Providers write them three ways: the literal `"code": "x"` /
+    `"reason": "x"`, a `(code, detail)` pair returned as
+    `return "x", "…"`, and a `reason = "x" if … else "y"` assignment
+    whose both branches are values. Scanning only the literal form
+    missed five node-test values (review of PR 300).
+    """
+    found = set(re.findall(r'"(?:code|reason)":\s*"([a-z][a-z0-9-]*)"', text))
+    found.update(re.findall(r'\breturn\s+"([a-z][a-z0-9-]*)"\s*,', text))
+    for line in text.splitlines():
+        if re.match(r"\s*(?:reason|code)\s*=", line):
+            found.update(re.findall(
+                r'(?:(?<![=<>!])=(?!=)|\belse)\s*"([a-z][a-z0-9-]*)"', line))
+    return found
+
+
+def gap_reason_codes_are_registered() -> None:
+    """No registry of reason and rejected[].code values (issue 274, item 13)."""
+    guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
+    shipped = set()
+    for path in sorted((ROOT / "providers").rglob("*.py")):
+        if path.name.startswith("test_"):
+            continue
+        shipped.update(shipped_reason_codes(path.read_text(encoding="utf-8")))
+    shipped -= {"unsupported", "invalid-request"}
+    problems.extend(reason_registry_problems(guide, shipped))
+    if shipped and not reason_registry_problems(guide.replace(f"`{sorted(shipped)[0]}`", "`gone`"), shipped):
+        problems.append("the reason registry check missed a dropped shipped value")
+    if not reason_registry_problems(guide.replace("not a closed list", "a closed list"), shipped):
+        problems.append("the reason registry check missed a closed-list claim")
+    for planted in ('return "planted-new-code", "why"',
+                    'reason = "planted-new-code" if ok else "planted-other-code"'):
+        if not reason_registry_problems(guide, shipped_reason_codes(planted)):
+            problems.append("the reason registry check missed a new code "
+                            f"written as {planted!r}")
 
 
 def unrun_test_classes(source: str) -> list[str]:
@@ -7716,6 +7774,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_repository_checks_have_node_on_the_project_runner,
               gap_one_node_version_in_every_workflow,
               gap_wire_documents_state_one_sort_order,
+              gap_reason_codes_are_registered,
               gap_provider_documents_state_the_strength_ceiling,
               gap_node_defects_need_a_clean_copy_that_passes,
               gap_every_test_class_runs,
