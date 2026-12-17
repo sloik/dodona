@@ -43,7 +43,7 @@ vars == <<defHash, toolHash, backend, running, ledger, completed, changed>>
 
 Mutants == {"none", "key_omits_tool", "complete_with_current_key",
             "unavailable_is_pass", "undeclared_dep", "pass_outranks_fail",
-            "rerun_after_change"}
+            "rerun_after_change", "pass_never_filed", "fail_never_filed"}
 
 ASSUME /\ Mutant \in Mutants
        /\ Flaky \in BOOLEAN
@@ -128,7 +128,9 @@ Submit(o) ==
 
 \* A run finishes. It judged the inputs it was given at submission. The record
 \* is filed under the key fixed at submission; the mutant files it under the
-\* key computed at completion instead.
+\* key computed at completion instead. The "pass_never_filed" mutant never files
+\* a passing record, so reach_pass finds no reported pass; "fail_never_filed"
+\* never files a failing one, so reach_fail finds no reported failure.
 Complete(j) ==
     /\ j \in running
     /\ running' = running \ {j}
@@ -137,7 +139,9 @@ Complete(j) ==
              verdict == IF truth = right THEN "passed" ELSE "failed"
              key     == IF Mutant = "complete_with_current_key" THEN Key(j.ob) ELSE j.key
              rec     == [ob |-> j.ob, key |-> key, verdict |-> verdict]
-         IN  /\ ledger' = ledger \cup {rec}
+             dropped == \/ Mutant = "pass_never_filed" /\ verdict = "passed"
+                        \/ Mutant = "fail_never_filed" /\ verdict = "failed"
+         IN  /\ ledger' = IF dropped THEN ledger ELSE ledger \cup {rec}
              /\ completed' = completed \cup {rec}
     /\ changed' = changed \ {j.ob}
     /\ UNCHANGED <<defHash, toolHash, backend>>

@@ -50,7 +50,7 @@ Mutants == {"none", "worker_can_amend", "worker_keeps_level", "below_floor_count
             "declared_counts_in_full",
             "hide_level", "edit_keeps_confirmation", "draft_delivers",
             "unguarded_delivers", "delivered_ignores_unknown", "deferred_as_passed",
-            "amendment_never_applies"}
+            "amendment_never_applies", "hard_pass_never_seen", "deferred_pass_never_seen"}
 
 ASSUME /\ Mutant \in Mutants
        /\ MinSep \in Levels /\ MaxSep \in Levels
@@ -128,15 +128,21 @@ Spec == Init /\ [][Next]_vars
 
 HardCount == Cardinality({c \in Crits : effGate[c] = "hard"})
 
+\* The "hard_pass_never_seen" mutant never sees a hard gate's passing check, so
+\* nothing is delivered; reach_delivered then finds no delivery. The
+\* "deferred_pass_never_seen" mutant never sees a deferred gate's passing check,
+\* so nothing with a deferred gate is fulfilled; reach_fulfilled then finds none.
 ReportDelivered ==
     /\ confirmed \/ Mutant = "draft_delivers"
     /\ HardCount >= MinHard \/ Mutant = "unguarded_delivers"
     /\ \A c \in Crits : effGate[c] = "hard" =>
-          IF Mutant = "delivered_ignores_unknown" THEN chk[c] # "failed" ELSE chk[c] = "passed"
+          IF Mutant = "delivered_ignores_unknown" THEN chk[c] # "failed"
+          ELSE chk[c] = "passed" /\ Mutant # "hard_pass_never_seen"
 
 ReportFulfilled ==
     /\ ReportDelivered
-    /\ Mutant = "deferred_as_passed" \/ \A c \in Crits : effGate[c] = "deferred" => chk[c] = "passed"
+    /\ Mutant = "deferred_as_passed" \/ \A c \in Crits : effGate[c] = "deferred" =>
+          chk[c] = "passed" /\ Mutant # "deferred_pass_never_seen"
 
 ----------------------------------------------------------------------------
 \* Properties expected to HOLD in the intended design.
