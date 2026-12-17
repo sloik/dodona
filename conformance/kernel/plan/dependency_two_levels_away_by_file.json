@@ -3,7 +3,15 @@
   "name": "dependency_two_levels_away_by_file",
   "claim": "C9",
   "covers": [
-    "planner/mutant_fallback_direct_deps_only"
+    "planner/mutant_fallback_direct_deps_only",
+    "planner/mutant_fallback_direct_deps_only_chain_edit_edit",
+    "planner/mutant_fallback_direct_deps_only_chain_edit_other",
+    "planner/mutant_fallback_direct_deps_only_chain_other_edit",
+    "planner/mutant_fallback_direct_deps_only_chain_other_other",
+    "planner/mutant_fallback_direct_deps_only_diamond_edit_edit",
+    "planner/mutant_fallback_direct_deps_only_diamond_edit_other",
+    "planner/mutant_fallback_direct_deps_only_diamond_other_edit",
+    "planner/mutant_fallback_direct_deps_only_diamond_other_other"
   ],
   "why": "With file-level identity a dependency of a dependency still counts.",
   "granularity": "file",
