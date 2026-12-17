@@ -496,7 +496,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Environment variables for the program, complete: nothing is inherited. A value may refer to the root of a pinned tool tree as ${tool:NAME} and to the working directory as ${work}. The program starts in the working directory."
+          "description": "Refused today: a host rejects any env field (env-not-allowed), and no environment is promised for the program. The executor chooses what the program inherits; it is in neither the run key nor the report, so a result must not depend on it."
         },
         "cwd": {
           "$ref": "common.schema.json#/$defs/relpath",
