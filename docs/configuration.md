@@ -50,7 +50,7 @@ Details:
 - **Two bindings may not claim the same file for the same capability.** That is an error at resolve time ([decision 0004](../decisions/0004-definition-identity-comes-from-the-language-provider.md)).
 - **A file no binding claims** gets file identity: the hash of its bytes, with dependencies as declared in configuration. How dependencies of such a file are declared in configuration is not decided.
 - **A binding that lists `obligation.check`, `artifact.build` or `conformance.check`** must also list `obligation.enumerate`, and the provider must offer both.
-- **`reproducibility`** above what the provider's manifest allows (`max_reproducibility`) is an error at resolve time. Choosing a level per obligation, rather than per binding, is not decided.
+- **`reproducibility`** above what the provider's manifest allows (`max_reproducibility`) is not checked against the manifest today: no host reads `max_reproducibility`, so a level above the declared maximum, or a manifest that declares none, resolves and runs. Making it an error at resolve time is the design, not the current behaviour. Choosing a level per obligation, rather than per binding, is not decided.
 - **A binding for `run.submit`** names an executor. There is no fallback to another executor. If the one named cannot be reached, the verdict is `unavailable`. A fallback would be an explicit, recorded configuration choice, and no key for it is decided.
 - **Per-binding options** passed to a provider, such as the bounds of a checker, are not decided. For now a provider takes them from what it returns in `config` for each obligation.
 
