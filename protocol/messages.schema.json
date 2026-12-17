@@ -392,7 +392,7 @@
         "wall_ms": {
           "type": "integer",
           "minimum": 1,
-          "description": "Longest the run may take, in milliseconds on a monotonic clock."
+          "description": "Longest the run may take, in milliseconds on a monotonic clock, chosen by the provider describing the run. A run that exceeds it ends timed-out and its check ends in error; the host waits wall_ms plus 60 seconds, at most 24 hours."
         },
         "memory_bytes": {
           "type": "integer",
