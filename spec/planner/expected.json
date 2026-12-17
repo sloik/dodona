@@ -145,6 +145,94 @@
       "of": "NoWrongReuse"
     },
     {
+      "config": "mutant_direct_deps_only_chain_other.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_definition_chain_other: the key follows direct dependencies and not what those depend on, with definition identity, under design_definition_chain_other's constants (chain dependencies, first another action, second any action). A check reused after an edit of d4 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_definition_chain_other"
+    },
+    {
+      "config": "mutant_direct_deps_only_diamond_edit.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_definition_diamond_edit: the key follows direct dependencies and not what those depend on, with definition identity, under design_definition_diamond_edit's constants (diamond dependencies, first a source edit, second any action). A check reused after an edit of d5 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_definition_diamond_edit"
+    },
+    {
+      "config": "mutant_direct_deps_only_diamond_other.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_definition_diamond_other: the key follows direct dependencies and not what those depend on, with definition identity, under design_definition_diamond_other's constants (diamond dependencies, first another action, second any action). A check reused after an edit of d5 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_definition_diamond_other"
+    },
+    {
+      "config": "mutant_fallback_direct_deps_only_chain_edit_edit.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_file: the key follows direct dependencies and not what those depend on, with file-level identity, under design_file's constants (chain dependencies, first a source edit, second a source edit). A check reused after an edit of d4 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_file"
+    },
+    {
+      "config": "mutant_fallback_direct_deps_only_chain_edit_other.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_file_chain_edit_other: the key follows direct dependencies and not what those depend on, with file-level identity, under design_file_chain_edit_other's constants (chain dependencies, first a source edit, second another action). A check reused after an edit of d4 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_file_chain_edit_other"
+    },
+    {
+      "config": "mutant_fallback_direct_deps_only_chain_other_edit.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_file_chain_other_edit: the key follows direct dependencies and not what those depend on, with file-level identity, under design_file_chain_other_edit's constants (chain dependencies, first another action, second a source edit). A check reused after an edit of d4 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_file_chain_other_edit"
+    },
+    {
+      "config": "mutant_fallback_direct_deps_only_chain_other_other.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_file_chain_other_other: the key follows direct dependencies and not what those depend on, with file-level identity, under design_file_chain_other_other's constants (chain dependencies, first another action, second another action). A check reused after an edit of d4 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_file_chain_other_other"
+    },
+    {
+      "config": "mutant_fallback_direct_deps_only_diamond_edit_edit.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_file_diamond_edit_edit: the key follows direct dependencies and not what those depend on, with file-level identity, under design_file_diamond_edit_edit's constants (diamond dependencies, first a source edit, second a source edit). A check reused after an edit of d5 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_file_diamond_edit_edit"
+    },
+    {
+      "config": "mutant_fallback_direct_deps_only_diamond_edit_other.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_file_diamond_edit_other: the key follows direct dependencies and not what those depend on, with file-level identity, under design_file_diamond_edit_other's constants (diamond dependencies, first a source edit, second another action). A check reused after an edit of d5 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_file_diamond_edit_other"
+    },
+    {
+      "config": "mutant_fallback_direct_deps_only_diamond_other_edit.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_file_diamond_other_edit: the key follows direct dependencies and not what those depend on, with file-level identity, under design_file_diamond_other_edit's constants (diamond dependencies, first another action, second a source edit). A check reused after an edit of d5 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_file_diamond_other_edit"
+    },
+    {
+      "config": "mutant_fallback_direct_deps_only_diamond_other_other.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_file_diamond_other_other: the key follows direct dependencies and not what those depend on, with file-level identity, under design_file_diamond_other_other's constants (diamond dependencies, first another action, second another action). A check reused after an edit of d5 rests on old sources.",
+      "of": "NoWrongReuse",
+      "for": "design_file_diamond_other_other"
+    },
+    {
       "config": "mutant_key_omits_producer.cfg",
       "expect": "violation",
       "expect_exit": 12,

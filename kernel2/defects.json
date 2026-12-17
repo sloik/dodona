@@ -402,7 +402,12 @@
       "file": "plan.js",
       "find": "pending.push(...own(definitions, name).depends_on);",
       "replace": "if (targets.includes(name)) pending.push(...own(definitions, name).depends_on);",
-      "witness": "run_kit: plan/dependency_two_levels_away"
+      "witness": "run_kit: plan/dependency_two_levels_away",
+      "model_witnesses": {
+        "planner/mutant_direct_deps_only_chain_other": "run_kit: plan/dependency_two_levels_away",
+        "planner/mutant_direct_deps_only_diamond_edit": "run_kit: plan/dependency_two_levels_away",
+        "planner/mutant_direct_deps_only_diamond_other": "run_kit: plan/dependency_two_levels_away"
+      }
     },
     {
       "name": "a run of a current obligation reports ran true",
@@ -1196,7 +1201,17 @@
       "file": "plan.js",
       "find": "    for (const name of reachable(scenario.definitions, details.targets)) {",
       "replace": "    const names = scenario.granularity === 'file'\n      ? new Set(details.targets.flatMap((name) => [name, ...scenario.definitions[name].depends_on]))\n      : reachable(scenario.definitions, details.targets);\n    for (const name of names) {",
-      "witness": "run_kit: plan/dependency_two_levels_away_by_file"
+      "witness": "run_kit: plan/dependency_two_levels_away_by_file",
+      "model_witnesses": {
+        "planner/mutant_fallback_direct_deps_only_chain_edit_edit": "run_kit: plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_chain_edit_other": "run_kit: plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_chain_other_edit": "run_kit: plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_chain_other_other": "run_kit: plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_diamond_edit_edit": "run_kit: plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_diamond_edit_other": "run_kit: plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_diamond_other_edit": "run_kit: plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_diamond_other_other": "run_kit: plan/dependency_two_levels_away_by_file"
+      }
     },
     {
       "name": "the planner schedules nothing",

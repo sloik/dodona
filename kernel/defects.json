@@ -227,7 +227,12 @@
       "file": "src/plan.rs",
       "find": "            closure(t.str(), defs, &mut names);",
       "replace": "            names.insert(t.str().to_owned());\n            for d in defs.get(t.str()).get(\"depends_on\").array() {\n                names.insert(d.str().to_owned());\n            }",
-      "witness": "plan/dependency_two_levels_away"
+      "witness": "plan/dependency_two_levels_away",
+      "model_witnesses": {
+        "planner/mutant_direct_deps_only_chain_other": "plan/dependency_two_levels_away",
+        "planner/mutant_direct_deps_only_diamond_edit": "plan/dependency_two_levels_away",
+        "planner/mutant_direct_deps_only_diamond_other": "plan/dependency_two_levels_away"
+      }
     },
     {
       "name": "key omits producer",
@@ -441,7 +446,17 @@
       "file": "src/plan.rs",
       "find": "            closure(t.str(), defs, &mut names);",
       "replace": "            if input.get(\"granularity\").str() == \"file\" {\n                names.insert(t.str().to_owned());\n                for dep in defs.get(t.str()).get(\"depends_on\").array() {\n                    names.insert(dep.str().to_owned());\n                }\n            } else {\n                closure(t.str(), defs, &mut names);\n            }",
-      "witness": "plan/dependency_two_levels_away_by_file"
+      "witness": "plan/dependency_two_levels_away_by_file",
+      "model_witnesses": {
+        "planner/mutant_fallback_direct_deps_only_chain_edit_edit": "plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_chain_edit_other": "plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_chain_other_edit": "plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_chain_other_other": "plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_diamond_edit_edit": "plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_diamond_edit_other": "plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_diamond_other_edit": "plan/dependency_two_levels_away_by_file",
+        "planner/mutant_fallback_direct_deps_only_diamond_other_other": "plan/dependency_two_levels_away_by_file"
+      }
     },
     {
       "name": "the planner schedules nothing",
