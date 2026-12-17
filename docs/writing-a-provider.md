@@ -44,6 +44,28 @@ Rules of the road, all from [the protocol README](../protocol/README.md):
 - Lists that are sets are sorted by their UTF-16 code units, the order the [canonical encoding](../protocol/canonical-encoding.md) uses for keys; for ASCII this is byte order. Numbers are integers. Commands are argument lists, never a string for a shell. No clock reading takes part in anything the kernel hashes.
 - Hashing structured values uses the canonical encoding (`protocol/canonical-encoding.md`). You rarely need it: the kernel computes the keys, and you only report identities of files and definitions.
 
+### What the manifest fields do today
+
+Three manifest fields are declarations no host acts on yet. State them
+honestly, but do not rely on a consequence:
+
+- **`determinism`** (`deterministic`, `seeded` or `nondeterministic`) says
+  whether equal inputs give equal results. Today no host reads `determinism`:
+  nothing is refused, retried or recorded differently because of it.
+- **`max_reproducibility`** (`verdict`, `evidence` or `artifact`) is the
+  highest reproducibility level the provider claims to support. Today
+  no host reads `max_reproducibility`: a binding may ask for a higher level
+  than you declare, and leaving the field out sets no default a host
+  enforces. The level a binding asks for is in
+  [configuration.md](configuration.md).
+- **`trusted_base`** in the manifest lists the standing assumptions every
+  result from you rests on; a final's own `trusted_base` lists the
+  assumptions specific to that result. Today the two are not combined with
+  each other, and neither list is recorded in the evidence: a host accepts
+  both and drops them, and the evidence record's optional `trusted_base`
+  is left out by every host today. Put an assumption in the list that describes it, and
+  do not expect a reader of the evidence to see it yet.
+
 ## An example: a verifier
 
 The provider in this example is imaginary. It is called `example.verifier.widthcheck` and checks that no line of a text file is longer than a limit. It uses one tool, `widthcheck`. The messages are shown one at a time; each box is one line on the wire, written as compact JSON with no spaces outside strings, as hosts send it.
