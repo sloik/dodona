@@ -3700,6 +3700,42 @@ def manifest_field_problems(guide: str, configuration: str, schema: dict) -> lis
     return found
 
 
+def gap_run_environment_is_stated() -> None:
+    """The run environment was unstated (issue 274, point 19): the guide said only that a run
+    description has no `env` field, and the schema described that refused field as complete with
+    nothing inherited, so a provider author could read the tool's environment as empty. No host
+    promises any environment today; the executor chooses, and it is in neither the run key nor
+    the report. The guide and the `env` description must state that."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    description = schema["$defs"]["run_description"]["properties"]["env"].get("description", "")
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("env-not-allowed", "does not make it empty", "no host promises",
+                  "pythonhashseed", "`home`", "__pycache__", "inherits the host caller's environment")
+        return [f"guide: does not state {phrase!r} for the run environment"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(text: str) -> list[str]:
+        found = []
+        if "env-not-allowed" not in text:
+            found.append("schema description: does not state the env-not-allowed refusal")
+        if "nothing is inherited" in text.lower():
+            found.append("schema description: still claims nothing is inherited")
+        if "no environment is promised" not in text.lower():
+            found.append("schema description: does not state that no environment is promised")
+        return found
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(description))
+    # Controls: dropping the warning from the guide or restoring the old claim must be refused.
+    if not guide_problems(guide.replace("PYTHONHASHSEED", "the hash seed")):
+        problems.append("run environment check: a guide that drops PYTHONHASHSEED was not refused")
+    if not description_problems(description + " Complete: nothing is inherited."):
+        problems.append("run environment check: a description claiming nothing is "
+                        "inherited was not refused")
+
+
 def gap_manifest_fields_state_their_consequences() -> None:
     """Manifest fields carried no stated consequence (issue 274, point 12)."""
     guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
@@ -7742,42 +7778,6 @@ def gap_session_probe_fits_the_message_schema() -> None:
         if not schema_errors({**planted, "body": body}, schemas["messages.schema.json"], schemas,
                              "messages.schema.json"):
             problems.append(f"session probe check: a request body with {change} was not refused")
-
-
-def gap_run_environment_is_stated() -> None:
-    """The run environment was unstated (issue 274, point 19): the guide said only that a run
-    description has no `env` field, and the schema described that refused field as complete with
-    nothing inherited, so a provider author could read the tool's environment as empty. No host
-    promises any environment today; the executor chooses, and it is in neither the run key nor
-    the report. The guide and the `env` description must state that."""
-    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
-    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
-    description = schema["$defs"]["run_description"]["properties"]["env"].get("description", "")
-
-    def guide_problems(text: str) -> list[str]:
-        wanted = ("env-not-allowed", "does not make it empty", "no host promises",
-                  "pythonhashseed", "`home`", "__pycache__", "inherits the host caller's environment")
-        return [f"guide: does not state {phrase!r} for the run environment"
-                for phrase in wanted if phrase not in text.lower()]
-
-    def description_problems(text: str) -> list[str]:
-        found = []
-        if "env-not-allowed" not in text:
-            found.append("schema description: does not state the env-not-allowed refusal")
-        if "nothing is inherited" in text.lower():
-            found.append("schema description: still claims nothing is inherited")
-        if "no environment is promised" not in text.lower():
-            found.append("schema description: does not state that no environment is promised")
-        return found
-
-    problems.extend(guide_problems(guide))
-    problems.extend(description_problems(description))
-    # Controls: dropping the warning from the guide or restoring the old claim must be refused.
-    if not guide_problems(guide.replace("PYTHONHASHSEED", "the hash seed")):
-        problems.append("run environment check: a guide that drops PYTHONHASHSEED was not refused")
-    if not description_problems(description + " Complete: nothing is inherited."):
-        problems.append("run environment check: a description claiming nothing is "
-                        "inherited was not refused")
 
 
 def gap_wall_ms_choice_is_stated() -> None:
