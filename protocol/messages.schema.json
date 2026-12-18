@@ -421,7 +421,7 @@
       "properties": {
         "program": {
           "type": "object",
-          "description": "The program to start, as a relative path inside a pinned tool tree.",
+          "description": "The program to start, as a relative path inside a pinned tool tree. It may be a runtime that runs a file from another tool, named in an argument as ${tool:NAME}/PATH; both tools must be declared, given to the check and listed in the run's tools.",
           "required": [
             "tool",
             "path"
@@ -443,7 +443,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Argument list. Never a string meant for a shell. An argument may name a file inside a pinned tool tree as ${tool:NAME}/PATH; the executor replaces that with where the file is on its machine."
+          "description": "Argument list. Never a string meant for a shell. An argument may name a file inside a pinned tool tree as ${tool:NAME}/PATH; the executor replaces that with where the file is on its machine. That file may belong to a different tool than the program, as when a runtime runs another tool's checker file; both tools must be declared, given to the check and listed in the run's tools."
         },
         "inputs": {
           "type": "array",
@@ -489,7 +489,7 @@
           "items": {
             "$ref": "#/$defs/tool_digest"
           },
-          "description": "Digests of every tool in the closure the run expects, including runtimes, sorted by name. Every entry must be a tool the check was given (tool-not-in-key), with the digest it was given (tool-digest-mismatch). The executor reports what it actually ran; any difference is an error."
+          "description": "Digests of every tool in the closure the run expects, including runtimes, sorted by name. Where a runtime runs another tool's file, list both the runtime and that tool. Every entry must be a tool the check was given (tool-not-in-key), with the digest it was given (tool-digest-mismatch). The executor reports what it actually ran; any difference is an error."
         },
         "env": {
           "type": "object",
