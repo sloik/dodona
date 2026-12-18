@@ -10,8 +10,10 @@ make the executor fail rather than answer.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -566,6 +568,97 @@ class QueueSessionWire(unittest.TestCase):
         self.assertEqual(stage.call_count, 2)
         self.assertEqual(submit.call_count, 2)
         self.assertEqual([call.args[-1] for call in submit.call_args_list], [key, key])
+
+
+DROPPING_QUEUE = '''
+import json, pathlib, sys
+log, dest, key, src, mode = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3], pathlib.Path(sys.argv[4]), sys.argv[5]
+if dest.exists():
+    sys.exit(64)  # the queue's client refuses a fetch destination that is already there
+seen = log.read_text().splitlines() if log.exists() else []
+with log.open("a") as kept:  # every invocation, as the request key it was given
+    kept.write(key + "\\n")
+if mode == "unavailable" or (mode == "drop-once" and key not in seen):
+    sys.exit(75)  # the job is recorded under its key, the wait drops, and nothing is fetched
+m = json.loads((src / "manifest.json").read_text())
+out = dest / "out"
+out.mkdir(parents=True)
+(out / "measured.json").write_text(json.dumps({p: "a" * 64 for p in m["measure"]}))
+(out / "versions.json").write_text(json.dumps({p: "21.0.15" for p in m["versions"]}))
+for c in m["cases"]:
+    (out / c["name"]).parent.mkdir(parents=True, exist_ok=True)
+    (out / (c["name"] + ".txt")).write_text("ran\\n")
+    (out / (c["name"] + ".exit")).write_text("0")
+if mode == "ended-badly":
+    sys.exit(77)  # the queue ended the job other than completed: its files are fetched, it has no end marker
+(out / "complete.json").write_text(json.dumps({"cases": [c["name"] for c in m["cases"]]}))
+'''
+
+
+class DroppedWait(unittest.TestCase):
+    """The queue keeps a job whose client lost its wait, and finishes it (issue 345). Asking again under the same
+    request key must collect that job, not leave its cases cancelled and not send them again as new work."""
+    CASES = [{"name": "m/c", "cwd": ".", "argv": ["x"]}]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.where = pathlib.Path(self.tmp.name)
+        (self.where / "queue.py").write_text(DROPPING_QUEUE, encoding="utf-8")
+        self.bundle = self.where / "bundle"
+        self.bundle.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def send(self, mode: str, *, key: bool = True) -> dict:
+        command = [sys.executable, str(self.where / "queue.py"), str(self.where / "keys.log"), "{dest}",
+                   "{request_key}" if key else "no-key", "{source}", mode]
+        site = {"batch_command": command,
+                "tool_files": {"java/bin/java": "/site/java", "tla2tools/tla2tools.jar": "/site/tla2tools.jar"}}
+        printed = io.StringIO()
+        with mock.patch("sys.stdout", new=printed):
+            job = host.send_job(site, self.bundle, self.CASES)
+        self.asked_again = printed.getvalue().count("asking again for the same job")
+        return job
+
+    def keys(self) -> list[str]:
+        return (self.where / "keys.log").read_text(encoding="utf-8").splitlines()
+
+    def test_a_dropped_wait_is_reattached_under_the_same_key(self):
+        job = self.send("drop-once")
+        self.assertEqual((job["reachable"], job["complete"], job["exit"]), (True, True, 0))
+        self.assertEqual((job["fetched"] / "m" / "c.exit").read_text(encoding="utf-8"), "0")
+        self.assertEqual(job["measured"], {"java/bin/java": "a" * 64, "tla2tools/tla2tools.jar": "a" * 64})
+        keys = self.keys()
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(keys[0], keys[1])  # the same job asked for again, not a new one
+        self.assertRegex(keys[0], r"^[0-9a-f]{32}$")
+        self.assertEqual(self.asked_again, 1)  # one line for the re-attach
+
+    def test_a_queue_that_stays_unreachable_is_asked_a_fixed_number_of_times(self):
+        job = self.send("unavailable")
+        self.assertEqual((job["reachable"], job["complete"], job["exit"]), (False, False, 75))
+        keys = self.keys()
+        self.assertEqual((len(keys), len(set(keys)), self.asked_again), (host.JOB_ATTEMPTS, 1, host.JOB_ATTEMPTS - 1))
+
+    def test_a_job_that_ended_badly_is_reported_again_and_stays_incomplete(self):
+        # Each ask fetches the job's files into the destination; the next ask needs it cleared, or the client refuses.
+        job = self.send("ended-badly")
+        self.assertEqual((job["reachable"], job["complete"], job["exit"]), (True, False, 77))
+        keys = self.keys()
+        self.assertEqual((len(keys), len(set(keys)), self.asked_again), (host.JOB_ATTEMPTS, 1, host.JOB_ATTEMPTS - 1))
+
+    def test_each_job_has_a_key_of_its_own(self):
+        self.send("drop-once")
+        first = self.keys()[0]
+        (self.where / "keys.log").unlink()
+        shutil.rmtree(self.where / "fetched")
+        self.send("drop-once")
+        self.assertNotEqual(self.keys()[0], first)
+
+    def test_a_command_without_a_request_key_is_sent_once(self):
+        job = self.send("drop-once", key=False)  # asking again could only start new work
+        self.assertEqual((job["complete"], self.keys()), (False, ["no-key"]))
 
 
 class BatchDriver(unittest.TestCase):

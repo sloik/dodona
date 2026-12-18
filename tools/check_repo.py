@@ -496,6 +496,47 @@ def gap_an_unfinished_job_proves_nothing() -> None:
         problems.append(".github/site/batch_driver.py must measure its tools before the first case and write its marker after the last")
 
 
+def gap_a_dropped_wait_is_reattached() -> None:
+    """A job the queue kept and finished after its client lost the wait was never collected, and its cases ended cancelled (issue 345)."""
+    import host
+    command = json.loads((ROOT / ".github" / "site" / "executor.json").read_text(encoding="utf-8")).get("batch_command", [])
+    if "{request_key}" not in command:
+        problems.append(".github/site/executor.json: batch_command must pass each job's {request_key}, so a lost wait can ask for the same job again")
+    # A client that loses its first wait for a key, and collects the finished job when asked again under that key.
+    fake = ("import sys, json, pathlib\n"
+            "log, dest, key = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]\n"
+            "if dest.exists(): sys.exit(64)\n"
+            "seen = log.read_text().split() if log.exists() else []\n"
+            "log.write_text(' '.join(seen + [key]))\n"
+            "if key not in seen: sys.exit(75)\n"
+            "(dest / 'out' / 'm').mkdir(parents=True)\n"
+            "(dest / 'out' / 'm' / 'c.exit').write_text('0')\n"
+            "(dest / 'out' / 'complete.json').write_text(json.dumps({'cases': ['m/c']}))\n")
+
+    def attempt() -> tuple[bool, list[str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            script, log, bundle = pathlib.Path(tmp) / "fake_queue.py", pathlib.Path(tmp) / "keys", pathlib.Path(tmp) / "bundle"
+            script.write_text(fake, encoding="utf-8")
+            bundle.mkdir()
+            site = {"tool_files": {}, "batch_command": [sys.executable, str(script), str(log), "{dest}", "{request_key}"]}
+            with contextlib.redirect_stdout(io.StringIO()):
+                job = host.send_job(site, bundle, [{"name": "m/c", "cwd": ".", "argv": ["x"]}])
+            return job["complete"], log.read_text().split() if log.exists() else []
+
+    try:
+        complete, keys = attempt()
+    except KeyError as err:
+        problems.append(f"tools/host.py: send_job cannot fill a site command's {err} placeholder")
+        return
+    if not complete or len(keys) != 2 or keys[0] != keys[1]:
+        problems.append(f"tools/host.py: a job whose client lost its first wait must be asked for again under the same request key "
+                        f"and collected; it ended complete={complete} after asks under {keys}")
+    # The control: the same scenario with one attempt allowed must end incomplete, or the check above proves nothing.
+    with mock.patch.object(host, "JOB_ATTEMPTS", 1, create=True):
+        if attempt()[0]:
+            problems.append("issue 345 check: a job asked for only once was collected after its client lost the wait")
+
+
 def gap_tool_tree_digest_matches_its_vectors() -> None:
     """How a tool tree's digest is computed was unwritten, so a lock could not have been checked by anyone else."""
     import tooltree
@@ -8437,7 +8478,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_check_is_listed,
               gap_kit_shown_claims_are_exercised, gap_kit_judge_hides_the_answers, gap_generated_kit_files_are_current,
               gap_driver_refuses_outside_the_queue, gap_one_reader_of_checker_output,
-              gap_an_unfinished_job_proves_nothing, gap_tool_tree_digest_matches_its_vectors,
+              gap_an_unfinished_job_proves_nothing, gap_a_dropped_wait_is_reattached, gap_tool_tree_digest_matches_its_vectors,
               gap_tool_tree_refuses_an_incomplete_listing, gap_every_tool_compiles,
               gap_checkout_requires_paid_reachability, gap_checkout_evidence_is_available,
               gap_an_intent_reads_one_way_only, gap_runner_versions_agree, gap_native_vectors_run_on_every_platform,

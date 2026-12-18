@@ -47,6 +47,7 @@ import sys
 import tempfile
 import threading
 import tomllib
+import uuid
 
 # An integer of any length is read whole, so that a long one is not-an-integer, never refused as malformed.
 if hasattr(sys, "set_int_max_str_digits"):
@@ -1017,6 +1018,10 @@ def collect(args) -> int:
     return 0
 
 
+# How many times one job is asked for, under its one request key, before it is reported as it stands (issue 345).
+JOB_ATTEMPTS = 3
+
+
 def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
     """Send cases to the site's executor as one job. The only place a job is sent from.
 
@@ -1024,6 +1029,18 @@ def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
     well AND the driver's end marker lists exactly the cases that were sent.
     Either alone is not enough: a queue can stop a job after its files are
     written, and files can be left by a job that was stopped.
+
+    Each job gets one random request key, given to the site's command as
+    `{request_key}`. Asking again under the same key returns the same job,
+    queued, running or finished, never a new one. When the client's wait is
+    lost (it exits other than 0 and no end marker was fetched), the fetched
+    files are cleared and the same command is run again under the same key, up
+    to JOB_ATTEMPTS times in all, so a job the queue kept and finished is
+    collected instead of its cases ending cancelled. A job that ended badly on
+    the queue is only reported again: no new work is started. A command
+    without `{request_key}` is run once, since running it again would start
+    new work. The rule for complete above is unchanged and applies to the last
+    attempt.
     """
     where = site["tool_files"]
     dest = bundle.parent / "fetched"
@@ -1032,13 +1049,25 @@ def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
     versions = sorted({where[tool["file"]] for tool in pinned.values() if tool.get("floor") and tool["file"] in where})
     (bundle / "manifest.json").write_text(json.dumps({"out": "out", "cases": cases, "measure": sorted(set(where.values())), "versions": versions},
                                                      indent=1), encoding="utf-8")
-    values = {"source": str(bundle), "dest": str(dest), "timeout": str(site.get("batch_timeout_seconds", 3600))}
+    # Nothing in the bundle changes after this: a second ask under the same key must send the same inputs.
+    values = {"source": str(bundle), "dest": str(dest), "timeout": str(site.get("batch_timeout_seconds", 3600)),
+              "request_key": uuid.uuid4().hex}
+    command = [part.format(**values) for part in site["batch_command"]]
+    keyed = any("{request_key}" in part for part in site["batch_command"])
     print(f"sending {len(cases)} runs to the executor as one job", flush=True)
-    try:
-        done = subprocess.run([part.format(**values) for part in site["batch_command"]], capture_output=True, text=True, encoding="utf-8", errors="replace")
-        code, said = done.returncode, (done.stderr or done.stdout)[-300:].strip()
-    except OSError as err:
-        code, said = None, str(err)
+    for attempt in range(1, JOB_ATTEMPTS + 1):
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            code, said = done.returncode, (done.stderr or done.stdout)[-300:].strip()
+        except OSError as err:
+            code, said = None, str(err)
+            break  # nothing was started, so there is no job to ask for again
+        fetched_now = dest / "out" if (dest / "out").exists() else dest
+        if code == 0 or not keyed or (fetched_now / "complete.json").exists() or attempt == JOB_ATTEMPTS:
+            break
+        print(f"the executor's client exited with {code} and nothing marked the job ended; asking again for the same job "
+              f"under its request key (attempt {attempt + 1} of {JOB_ATTEMPTS})", flush=True)
+        shutil.rmtree(dest, ignore_errors=True)  # a client fetches only into a destination that is not there
     fetched = dest / "out" if (dest / "out").exists() else dest
     reachable = fetched.exists() and any(fetched.glob("*/*.exit"))
     if not reachable:
