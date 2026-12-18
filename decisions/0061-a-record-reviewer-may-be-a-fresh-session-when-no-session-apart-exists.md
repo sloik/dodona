@@ -1,7 +1,7 @@
 ---
 id: "0061"
 title: A record's reviewer may be a fresh session the accepting session starts, when no session apart exists
-status: proposed
+status: accepted
 date: 2026-12-18
 governs:
   - decisions/README.md
@@ -53,3 +53,13 @@ Confirmation needs no change for this. [Decision 0053](0053-an-agent-owned-proje
 - An acceptance that calls a second-option reviewer apart.
 - A second option taken while a session apart from both was available, and the acceptance not saying why it was not used.
 - A record accepted this way later found to contradict an accepted decision that its reviewer could have seen.
+
+## Acceptance
+
+0061 is accepted as written at `4ca73b038f8dcb225c9689a9ca48a99663574dc9`, the version proposed in #349.
+
+- **By the person, to Argo, in the person's own session, 2026-12-18.** Argo put 0061 to the person as one question, which summed up its three options and the rule against choosing a reviewer by its answer, and named that commit and Muse's two reviews. The person's answer, word for word: "Accept 0061 (Recommended)".
+
+Argo wrote 0061. Under 0054 the author cannot accept its own record, and a record that changes who may accept records is accepted by the person, so this acceptance rests on the person's word. The person has said they do not read the project's details, so this acceptance does not say the record was read. The status change and this section were written by Argo at separation `self`: they record the person's answer and decide nothing.
+
+Reviews at the accepted version: Muse reviewed `4ca73b03` at 2026-12-18T16:24Z (review id 6414023852) with no blockers, after an earlier review of `8e700bd8` whose blocker, that a fresh reviewer could be shopped for, this version closes. Nothing this record describes is built yet. The fixed brief for record reviewers, its links, and rule 2 of `AGENTS.md` come before the second option is first used.
