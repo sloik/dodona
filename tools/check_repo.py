@@ -8476,6 +8476,62 @@ def gap_wall_ms_choice_is_stated() -> None:
         problems.append("wall_ms check: a schema description that does not name the chooser was not refused")
 
 
+def gap_goals_and_brief_are_in_place() -> None:
+    """Decision 0053: before any confirmation by reviewers, the goals file holds the person's
+    goals in their own words, each dated and sourced, and the confirming reviewers' brief exists
+    and states both roles, the planted control and how an entry is recorded. Without these a
+    reviewer would judge criteria against nothing, or against the owning agents' reading."""
+    goals_path = ROOT / "intents" / "goals.md"
+    brief_path = ROOT / "records" / "confirmation-brief.md"
+
+    def goals_problems(text: str) -> list[str]:
+        found: list[str] = []
+        sections = re.split(r"(?m)^### ", text)[1:]
+        goals = [section for section in sections if re.match(r"G[0-9]+\. ", section)]
+        if not goals:
+            found.append("intents/goals.md: no goal sections (### G1. ...)")
+        for section in goals:
+            name = section.split("\n", 1)[0]
+            if not re.search(r"(?m)^> \S", section):
+                found.append(f"intents/goals.md: goal {name!r} has no quoted words")
+            if not re.search(r"(?m)^Given [0-9]{4}-[0-9]{2}-[0-9]{2}, \S", section):
+                found.append(f"intents/goals.md: goal {name!r} does not say when and where it was given")
+        if not re.search(r"(?m)^## Changes\n(?:\n|.)*?^- [0-9]{4}-[0-9]{2}-[0-9]{2}: \S", text):
+            found.append("intents/goals.md: no dated entry under ## Changes")
+        return found
+
+    def brief_problems(text: str) -> list[str]:
+        wanted = ("intents/goals.md", "**Purpose reviewer.**", "**Checks reviewer.**", "**control**",
+                  "You are not told which criterion is a control",
+                  "tools/confirm.py --intent ID --trace DIR --reviewers")
+        return [f"records/confirmation-brief.md: does not state {phrase!r}"
+                for phrase in wanted if phrase not in text]
+
+    if not goals_path.is_file():
+        problems.append("intents/goals.md is missing: decision 0053 needs the goals in the person's own words")
+        goals = ""
+    else:
+        goals = goals_path.read_text(encoding="utf-8")
+        problems.extend(goals_problems(goals))
+    if not brief_path.is_file():
+        problems.append("records/confirmation-brief.md is missing: decision 0053 needs the reviewers' fixed brief")
+        brief = ""
+    else:
+        brief = brief_path.read_text(encoding="utf-8")
+        problems.extend(brief_problems(brief))
+    # Controls: a goal without its date and source, a goal without quoted words, and a brief
+    # that drops the planted control must each be refused.
+    if goals:
+        undated = re.sub(r"(?m)^Given [0-9]{4}-[0-9]{2}-[0-9]{2}, .*$", "Given at some point.", goals, count=1)
+        unquoted = re.sub(r"(?m)^> .*$", "", goals, count=1)
+        if not goals_problems(undated):
+            problems.append("goals check: a goal without its date and source was not refused")
+        if not goals_problems(unquoted):
+            problems.append("goals check: a goal without quoted words was not refused")
+    if brief and not brief_problems(brief.replace("**control**", "**example**")):
+        problems.append("goals check: a brief that drops the planted control was not refused")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -8585,6 +8641,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_node_defects_need_a_clean_copy_that_passes,
               gap_planted_defect_not_found_is_failed, gap_run_result_state_is_stated,
               gap_missing_pinned_tool_codes_are_stated,
+              gap_goals_and_brief_are_in_place,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
               gap_a_claim_needs_every_run_it_cites,
