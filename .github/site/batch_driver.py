@@ -9,9 +9,10 @@ for the whole list is kinder to a shared queue than one job per case.
 
 The manifest lists cases, each with a working directory, an argument list and
 a name. A supplied wall_ms bounds that case's process. The driver writes
-<out>/<name>.txt with the checker's output and <out>/<name>.exit with its exit
-status, "did-not-start" or "timed-out". A timeout leaves diagnostic output
-and discards any partial kept file. Run anywhere but inside a job of the
+<out>/<name>.txt with the checker's output, <out>/<name>.exit with its exit
+status, "did-not-start" or "timed-out", and <out>/<name>.seconds with the
+seconds the case took, which the site uses only to group later cases into
+jobs. A timeout leaves diagnostic output and discards any partial kept file. Run anywhere but inside a job of the
 queue, the driver refuses with exit status 78 before reading anything.
 """
 import hashlib
@@ -21,6 +22,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import time
 
 
 def inside_the_executor() -> bool:
@@ -89,6 +91,7 @@ def main() -> int:
         target = out / case["name"]
         target.parent.mkdir(parents=True, exist_ok=True)
         timeout = max(case["wall_ms"], 0) / 1000 if "wall_ms" in case else None
+        began = time.monotonic()
         try:
             done = subprocess.run(case["argv"], cwd=case["cwd"], capture_output=True, timeout=timeout)
             output, status = done.stdout + done.stderr, str(done.returncode)
@@ -98,6 +101,7 @@ def main() -> int:
             output, status = f"could not start: {err}\n".encode("utf-8"), "did-not-start"
         target.with_suffix(".txt").write_bytes(output)
         target.with_suffix(".exit").write_text(status, encoding="ascii")
+        target.with_suffix(".seconds").write_text(f"{time.monotonic() - began:.3f}", encoding="ascii")
         for extra in case.get("keep", []):  # files the case produced that should come back
             source = pathlib.Path(case["cwd"]) / extra
             if source.exists():
