@@ -4227,6 +4227,58 @@ C37_SETTINGS = ("spec/kernel/dump-settings.json", "spec/intent/dump-settings.jso
 JS_LOADABLE = (".js", ".cjs", ".mjs", ".json", ".node")
 # Node's own modules, which a literal require may name without being followed. `module`, `vm` and
 # `worker_threads` load or run code no literal require names, so naming one cannot be followed.
+def gap_hello_edges_and_exit_codes_are_stated() -> None:
+    """`hello` edge cases and exit codes were not specified (issue 274, point 14): the guide
+    said to answer with a manifest and to stop at `shutdown`, never what happens when no
+    offered protocol version is one the provider speaks, that `hello`'s `deadline_ms` bounds
+    the manifest answer, or which exit code ends a session cleanly. A project run already refuses
+    a manifest naming a version `hello` did not offer (`bad-manifest`); the hosts bound the answer by
+    that deadline, and give a provider one second after `shutdown` before ending its tree.
+    The guide and the schema descriptions must state it."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    protocol = schema["$defs"]["hello"]["properties"]["protocol"].get("description", "")
+    shutdown = schema["$defs"]["shutdown"].get("description", "")
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("name one of the versions `hello` offered",
+                  "if none of them is a version you speak, do not send a manifest",
+                  "the `deadline_ms` in `hello` is the time you have to answer it",
+                  "exit with status 0",
+                  "send nothing more",
+                  "in a project run a manifest naming any other version is refused",
+                  "a check in progress ends `refused`",
+                  "your exit code is not a message")
+        return [f"guide: does not state {phrase!r} for hello edges and exit codes"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(proto: str, shut: str) -> list[str]:
+        found = []
+        if "one of the versions offered here" not in proto.lower():
+            found.append("schema description: does not state the manifest names "
+                         "'one of the versions offered here'")
+        if "exit with status 0" not in shut.lower():
+            found.append("schema description: does not state 'exit with status 0' "
+                         "for shutdown")
+        return found
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(protocol, shutdown))
+    # Controls: dropping the no-common-version rule or the exit code must be refused.
+    if not guide_problems(guide.replace(
+            "If none of them is a version you speak, do not send a manifest",
+            "Pick a version")):
+        problems.append("hello check: a guide that drops the no-common-version rule "
+                        "was not refused")
+    if not guide_problems(guide.replace(
+            "a check in progress ends `refused`", "a check in progress ends in `error`")):
+        problems.append("hello check: a guide that calls a broken session `error` "
+                        "was not refused")
+    if not description_problems(protocol, shutdown.replace("exit with status 0", "stop")):
+        problems.append("hello check: a shutdown description that drops the exit code "
+                        "was not refused")
+
+
 NODE_BUILTINS = {"assert", "assert/strict", "async_hooks", "buffer", "child_process", "console", "constants",
                  "crypto", "dgram", "diagnostics_channel", "dns", "events", "fs", "fs/promises", "http", "http2",
                  "https", "net", "os", "path", "perf_hooks", "process", "querystring", "readline", "stream",
@@ -8526,7 +8578,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_wire_documents_state_one_sort_order,
               gap_reason_codes_are_registered,
               gap_provider_documents_state_the_strength_ceiling,
-              gap_manifest_fields_state_their_consequences,
+              gap_manifest_fields_state_their_consequences, gap_hello_edges_and_exit_codes_are_stated,
               gap_run_environment_is_stated,
               gap_node_defects_need_a_clean_copy_that_passes,
               gap_planted_defect_not_found_is_failed, gap_run_result_state_is_stated,
