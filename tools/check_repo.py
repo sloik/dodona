@@ -8403,6 +8403,64 @@ def gap_missing_pinned_tool_codes_are_stated() -> None:
         problems.append("missing pinned tool check: a schema description that drops "
                         "tool-digest-mismatch was not refused")
 
+
+def gap_planted_defect_reaches_the_tool_is_stated() -> None:
+    """How a planted defect reaches the tool was unstated (issue 274, point 6): a run may use
+    only the request's inputs, so a provider author could not tell whether a mutated copy is
+    staged as an input, or whether enumerating a defect is mandatory. The shipped providers
+    already work the one way: the defect is its own obligation, its config describes it, its
+    inputs are the original files, and the run plants it. The guide and every `defect_of`
+    schema description must state that, and when a defect is required."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+
+    def descriptions(node) -> list[str]:
+        found = []
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "defect_of" and isinstance(value, dict):
+                    found.append(value.get("description", ""))
+                else:
+                    found.extend(descriptions(value))
+        elif isinstance(node, list):
+            for value in node:
+                found.extend(descriptions(value))
+        return found
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("a planted defect is its own obligation",
+                  "its `config` describes the defect",
+                  "its inputs are the original files",
+                  "no mutated copy is staged as an input",
+                  "the source files are never changed",
+                  "the run plants it",
+                  "not mandatory for a check to pass",
+                  "`minimum.non_vacuity`")
+        return [f"guide: does not state {phrase!r} for how a planted defect reaches the tool"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(texts: list[str]) -> list[str]:
+        wanted = ("its config describes the defect", "its inputs are the original files",
+                  "the run plants it", "no mutated copy is staged as an input")
+        if len(texts) < 2:
+            return [f"schema: expected at least two defect_of descriptions, found {len(texts)}"]
+        return [f"schema description: does not state {phrase!r} for a planted defect"
+                for text in texts for phrase in wanted if phrase not in text.lower()]
+
+    found = descriptions(schema)
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(found))
+    # Controls: dropping the planting rule from the guide or a description must be refused.
+    if not guide_problems(guide.replace("The run plants it", "The tool sees it")):
+        problems.append("planted defect check: a guide that drops who plants the defect "
+                        "was not refused")
+    planted = [text.replace("no mutated copy is staged as an input", "a copy is staged")
+               for text in found]
+    if not description_problems(planted):
+        problems.append("planted defect check: a description that stages a mutated copy "
+                        "was not refused")
+
+
 def gap_wall_ms_choice_is_stated() -> None:
     """`wall_ms` had no stated chooser (issue 274, point 15): the guide said how long the host waits, never that
     the provider picks the value in the run description, nor what a value too small or too large costs. The guide
@@ -8535,6 +8593,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_node_defects_need_a_clean_copy_that_passes,
               gap_planted_defect_not_found_is_failed, gap_run_result_state_is_stated,
               gap_missing_pinned_tool_codes_are_stated,
+              gap_planted_defect_reaches_the_tool_is_stated,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
               gap_a_claim_needs_every_run_it_cites,
