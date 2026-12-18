@@ -7985,6 +7985,44 @@ def gap_run_result_state_is_stated() -> None:
                         "was not refused")
 
 
+def gap_missing_pinned_tool_codes_are_stated() -> None:
+    """No rule for the error code of a missing pinned tool (issue 274, point 10): the guide said
+    the tools a provider may name are the request's, but never named the refusals. The hosts
+    already refuse, in order, a tool the manifest does not declare, a tool the check was not
+    given, a named tool missing from the run's own tools, and a run tool entry with another
+    digest. The guide and the schema descriptions must state those codes."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    run = schema["$defs"]["run_description"]["properties"]
+    descriptions = [run["program"]["properties"]["tool"].get("description", ""),
+                    run["tools"].get("description", "")]
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("a tool the manifest does not declare", "`undeclared-tool`",
+                  "not among the tools the check was given", "`tool-not-in-key`",
+                  "not listed in the run's own `tools`", "`tool-not-in-run`",
+                  "a different digest", "`tool-digest-mismatch`",
+                  "no way to ask for another tool mid-check")
+        return [f"guide: does not state {phrase!r} for a missing pinned tool"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(texts: list[str]) -> list[str]:
+        wanted = (("undeclared-tool", "tool-not-in-key", "tool-not-in-run"),
+                  ("tool-not-in-key", "tool-digest-mismatch"))
+        return [f"schema description: does not state {code!r} for a missing pinned tool"
+                for text, codes in zip(texts, wanted) for code in codes if code not in text]
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(descriptions))
+    # Controls: dropping a code from the guide or a description must be refused.
+    if not guide_problems(guide.replace("`tool-not-in-key`", "`tool-missing`")):
+        problems.append("missing pinned tool check: a guide that drops tool-not-in-key "
+                        "was not refused")
+    planted = [text.replace("tool-digest-mismatch", "digest-differs") for text in descriptions]
+    if not description_problems(planted):
+        problems.append("missing pinned tool check: a schema description that drops "
+                        "tool-digest-mismatch was not refused")
+
 def gap_wall_ms_choice_is_stated() -> None:
     """`wall_ms` had no stated chooser (issue 274, point 15): the guide said how long the host waits, never that
     the provider picks the value in the run description, nor what a value too small or too large costs. The guide
@@ -8115,6 +8153,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_run_environment_is_stated,
               gap_node_defects_need_a_clean_copy_that_passes,
               gap_planted_defect_not_found_is_failed, gap_run_result_state_is_stated,
+              gap_missing_pinned_tool_codes_are_stated,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
               gap_a_claim_needs_every_run_it_cites,

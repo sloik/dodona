@@ -430,7 +430,7 @@
           "properties": {
             "tool": {
               "type": "string",
-              "description": "Name of a tool in the pinned closure."
+              "description": "Name of a tool the manifest declares and the check was given, in the pinned closure. Naming a tool the manifest does not declare is refused (undeclared-tool), as is naming one the check was not given (tool-not-in-key) or one not listed in the run's tools (tool-not-in-run)."
             },
             "path": {
               "$ref": "common.schema.json#/$defs/relpath",
@@ -489,7 +489,7 @@
           "items": {
             "$ref": "#/$defs/tool_digest"
           },
-          "description": "Digests of every tool in the closure the run expects, including runtimes, sorted by name. The executor reports what it actually ran; any difference is an error."
+          "description": "Digests of every tool in the closure the run expects, including runtimes, sorted by name. Every entry must be a tool the check was given (tool-not-in-key), with the digest it was given (tool-digest-mismatch). The executor reports what it actually ran; any difference is an error."
         },
         "env": {
           "type": "object",
