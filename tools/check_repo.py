@@ -8461,6 +8461,52 @@ def gap_run_result_state_is_stated() -> None:
                         "was not refused")
 
 
+def gap_cross_tool_runtime_is_stated() -> None:
+    """Runtimes in the tool closure (issue 274, point 4): the guide never said whether one
+    tool's program may run another tool's file, so a provider whose checker needs a runtime
+    could not tell how to describe it. The shipped model provider already does exactly that:
+    its program is the runtime's, an argument names the checker's file, and both tools are
+    declared, given to the check and listed in the run. The guide and the program, args and
+    run-tools schema descriptions must state that shape."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    run = schema["$defs"]["run_description"]["properties"]
+    descriptions = [run["program"].get("description", ""),
+                    run["args"].get("description", ""),
+                    run["tools"].get("description", "")]
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("the program and the file it runs may belong to different tools",
+                  "name the runtime as the program's tool",
+                  "name the other tool's file in an argument",
+                  "declare both tools in the manifest",
+                  "list both in the run's `tools`")
+        return [f"guide: does not state {phrase!r} for a cross-tool runtime"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(texts: list[str]) -> list[str]:
+        wanted = (("may be a runtime", "another tool"),
+                  ("different tool than the program",),
+                  ("including runtimes", "both the runtime"))
+        return [f"schema description: does not state {phrase!r} for a cross-tool runtime"
+                for text, phrases in zip(texts, wanted) for phrase in phrases
+                if phrase not in text.lower()]
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(descriptions))
+    # Controls: dropping the cross-tool shape from either text must be refused.
+    if not guide_problems(guide.replace(
+            "The program and the file it runs may belong to different tools",
+            "The program runs a file")):
+        problems.append("cross-tool runtime check: a guide that drops the different tools "
+                        "was not refused")
+    planted = [text.replace("different tool than the program", "the same tool")
+               for text in descriptions]
+    if not description_problems(planted):
+        problems.append("cross-tool runtime check: a schema description that drops the "
+                        "different tool was not refused")
+
+
 def gap_missing_pinned_tool_codes_are_stated() -> None:
     """No rule for the error code of a missing pinned tool (issue 274, point 10): the guide said
     the tools a provider may name are the request's, but never named the refusals. The hosts
@@ -8687,6 +8733,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_run_environment_is_stated,
               gap_node_defects_need_a_clean_copy_that_passes,
               gap_planted_defect_not_found_is_failed, gap_run_result_state_is_stated,
+              gap_cross_tool_runtime_is_stated,
               gap_missing_pinned_tool_codes_are_stated,
               gap_goals_and_brief_are_in_place,
               gap_every_test_class_runs,
