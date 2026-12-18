@@ -8376,6 +8376,48 @@ def gap_planted_defect_not_found_is_failed() -> None:
                         "failed verdict was not refused")
 
 
+def gap_definition_names_become_files_at_check_time() -> None:
+    """Definition names versus files at check time (issue 274, point 7): the schema called
+    `specified_by` and `targets` definition names, while every host requires each entry to be
+    one of the obligation's input paths (`unknown-file` otherwise), and the check request
+    carries no definitions. A definition finer than a file therefore reaches a check only as
+    the files that materialise it. The guide and the schema descriptions must state that."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    obligation = schema["$defs"]["obligation"]["properties"]
+    descriptions = [obligation["specified_by"].get("description", ""),
+                    obligation["targets"].get("description", ""),
+                    obligation["inputs"].get("description", "")]
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("definition names do not reach the check",
+                  "every entry in `specified_by` and `targets` must be one of the obligation's `inputs` paths",
+                  "refused as `unknown-file`",
+                  "put the files that materialise it there instead",
+                  "carry the definition name in `config`")
+        return [f"guide: does not state {phrase!r} for definition names at check time"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(texts: list[str]) -> list[str]:
+        wanted = ("file paths, not definition names", "file paths, not definition names",
+                  "unknown-file")
+        return [f"schema description: does not state {phrase!r} for definition names at check time"
+                for text, phrase in zip(texts, wanted) if phrase not in text.lower()]
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(descriptions))
+    # Controls: restoring definition names in the guide or a description must be refused.
+    if not guide_problems(guide.replace("Definition names do not reach the check",
+                                        "Definition names reach the check")):
+        problems.append("definition names check: a guide that sends definition names "
+                        "to the check was not refused")
+    planted = [text.replace("file paths, not definition names", "definition names")
+               for text in descriptions]
+    if not description_problems(planted):
+        problems.append("definition names check: a schema description that calls them "
+                        "definition names was not refused")
+
+
 def gap_run_result_state_is_stated() -> None:
     """`run.result` carries no obligation (issue 274, point 9): the guide showed the report
     coming back but never said the provider must keep its own state, keyed by the start
@@ -8583,7 +8625,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_manifest_fields_state_their_consequences, gap_hello_edges_and_exit_codes_are_stated,
               gap_run_environment_is_stated,
               gap_node_defects_need_a_clean_copy_that_passes,
-              gap_planted_defect_not_found_is_failed, gap_run_result_state_is_stated,
+              gap_planted_defect_not_found_is_failed,
+              gap_definition_names_become_files_at_check_time, gap_run_result_state_is_stated,
               gap_missing_pinned_tool_codes_are_stated,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
