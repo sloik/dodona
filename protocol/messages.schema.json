@@ -475,7 +475,7 @@
               }
             }
           },
-          "description": "Output files the run is expected to leave, sorted by path. A missing non-optional output is an error."
+          "description": "Output files the run is expected to leave, sorted by path, relative to the run's working directory, not to cwd. A missing non-optional output is an error. A pathlike output path cannot be passed as an argument (bad-path): a declared output is neither a run input nor a tool file, so the tool writes a fixed path the provider declares here. No output may have the name of an input of the run or the check (output-overwrites-input)."
         },
         "limits": {
           "$ref": "#/$defs/run_limits"
@@ -500,7 +500,7 @@
         },
         "cwd": {
           "$ref": "common.schema.json#/$defs/relpath",
-          "description": "Directory the program starts in, relative to the run's working directory. The working directory itself when absent."
+          "description": "Allowed in a run description: the directory the program starts in, relative to the run's working directory. The working directory itself when absent. It passes the path check like every other path (bad-path)."
         }
       }
     },

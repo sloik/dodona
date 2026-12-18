@@ -6882,6 +6882,55 @@ def gap_captured_output_and_attachments_are_not_declared_outputs() -> None:
                         "was not refused")
 
 
+def gap_fixed_output_paths_and_cwd_are_stated() -> None:
+    """Why output paths are fixed was unexplained, and whether `cwd` is allowed was unstated
+    (issue 274, point 3): the guide's examples write to a fixed report path without saying the
+    argument rule leaves no other way to name an output, and never mentions `cwd` at all. The
+    hosts already enforce both: a pathlike argument must be a run input or a tool file, an
+    output may not overwrite an input, and `cwd` is path-checked. The guide and the `outputs`
+    and `cwd` schema descriptions must state that."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    run = schema["$defs"]["run_description"]["properties"]
+    outputs = run["outputs"].get("description", "")
+    cwd = run["cwd"].get("description", "")
+
+    def stated(text: str, where: str, phrases: tuple[str, ...]) -> list[str]:
+        return [f"{where}: does not state {phrase!r}" for phrase in phrases if phrase not in text.lower()]
+
+    guide_phrases = ("you cannot pass an output path to the tool",
+                     "a declared output is neither",
+                     "a fixed path the provider already knows",
+                     "a bare file name with no path character",
+                     "`output-overwrites-input`",
+                     "`cwd` is allowed",
+                     "relative to the run's working directory",
+                     "the working directory itself when absent",
+                     "not to `cwd`")
+    problems.extend(stated(guide, "guide", guide_phrases))
+    problems.extend(stated(outputs, "outputs description",
+                           ("cannot be passed as an argument", "bad-path",
+                            "neither a run input nor a tool file", "fixed path",
+                            "output-overwrites-input",
+                            "relative to the run's working directory, not to cwd")))
+    problems.extend(stated(cwd, "cwd description",
+                           ("allowed in a run description", "path check", "bad-path")))
+    # Controls: passing an output path, or dropping `cwd`, must be refused.
+    if not stated(guide.replace("You cannot pass an output path to the tool",
+                                "You pass the output path to the tool"), "guide", guide_phrases):
+        problems.append("fixed output paths check: a guide that passes an output path "
+                        "was not refused")
+    if not stated(guide.replace("`cwd` is allowed", "`cwd` is not allowed"),
+                  "guide", guide_phrases):
+        problems.append("fixed output paths check: a guide that forbids cwd was not refused")
+    if not stated(outputs.replace("bad-path", "an error"), "outputs description", ("bad-path",)):
+        problems.append("fixed output paths check: an outputs description that drops bad-path "
+                        "was not refused")
+    if not stated(cwd.replace("bad-path", "an error"), "cwd description", ("bad-path",)):
+        problems.append("fixed output paths check: a cwd description that drops bad-path "
+                        "was not refused")
+
+
 def gap_run_inputs_may_omit_only_unnamed_inputs() -> None:
     """Which input list counts was unstated (issue 274, point 8): the guide said a run may name
     only the inputs the request gave, never that the enumerated list counts whole in the key while
@@ -8415,6 +8464,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_site_executor_keeps_system_root,
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_captured_output_and_attachments_are_not_declared_outputs,
+               gap_fixed_output_paths_and_cwd_are_stated,
                gap_run_inputs_may_omit_only_unnamed_inputs,
                gap_site_directory_outputs_are_exercised,
                gap_model_definition_binding_can_be_indexed,
