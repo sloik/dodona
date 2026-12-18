@@ -285,7 +285,7 @@
         },
         "defect_of": {
           "$ref": "common.schema.json#/$defs/name",
-          "description": "For a planted defect: the name, in the same binding, of the obligation whose check it must break. Present exactly when expect is violated. Passed only when a completed check finds the violation it names; a completed check that does not find it is failed, not error."
+          "description": "For a planted defect: the name, in the same binding, of the obligation whose check it must break. Present exactly when expect is violated. Its config describes the defect and its inputs are the original files; the run plants it, and no mutated copy is staged as an input. Passed only when a completed check finds the violation it names; a completed check that does not find it is failed, not error."
         },
         "config": {
           "type": "object",
@@ -377,7 +377,7 @@
         },
         "defect_of": {
           "$ref": "common.schema.json#/$defs/name",
-          "description": "For a planted defect: the name, in the same binding, of the obligation whose check it must break. Present exactly when expect is violated. Passed only when a completed check finds the violation it names; a completed check that does not find it is failed, not error."
+          "description": "For a planted defect: the name, in the same binding, of the obligation whose check it must break. Present exactly when expect is violated. Its config describes the defect and its inputs are the original files; the run plants it, and no mutated copy is staged as an input. Passed only when a completed check finds the violation it names; a completed check that does not find it is failed, not error."
         }
       }
     },
