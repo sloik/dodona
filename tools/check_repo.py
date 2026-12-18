@@ -2248,6 +2248,334 @@ def gap_lint_aggregate_needs_every_job() -> None:
             problems.append(".github/workflows: the pinned YAML reader did not load with an ambient ruamel package")
 
 
+RERUN_WORKFLOW = ".github/workflows/rerun-abandoned-jobs.yml"
+RERUN_JUDGE = ".github/site/rerun_abandoned.py"
+RERUN_GUARD = "github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main'"
+
+
+def rerun_workflow_problems(text: str) -> list[str]:
+    """What the re-run workflow may do (issue #318): start on a schedule or by dispatch, hold actions: write and
+    contents: read in its one job and nothing anywhere else, run main's judge, and re-run only the failed jobs of
+    the runs the judge listed, each after rechecking that it is still on its first attempt."""
+    try:
+        data = pinned_workflow_reader()().load(text)
+        jobs = workflow_jobs(data)
+    except Exception as err:  # noqa: BLE001 - an unreadable workflow cannot pass
+        return [f"cannot read Actions YAML ({err})"]
+    found = []
+    triggers = data.get("on")
+    events = {triggers} if isinstance(triggers, str) else set(triggers) if isinstance(triggers, (dict, list)) else set()
+    if events != {"schedule", "workflow_dispatch"}:
+        found.append(f"must start only on a schedule or by dispatch, not on {sorted(map(str, events))}")
+    if data.get("permissions") != {}:
+        found.append("the workflow must grant no permission outside its job")
+    concurrency = data.get("concurrency")
+    if not isinstance(concurrency, dict) or concurrency.get("cancel-in-progress") is not False:
+        found.append("a tick must never cancel another in the middle of its re-runs")
+    if len(jobs) != 1:
+        return found + ["must have exactly one job"]
+    (job,) = jobs.values()
+    if job.get("permissions") != {"actions": "write", "contents": "read"}:
+        found.append("the job's permissions must be exactly actions: write and contents: read")
+    if job.get("if") != RERUN_GUARD:
+        found.append("the job must run only on this repository's main")
+    steps = job.get("steps") if isinstance(job.get("steps"), list) else []
+    runs = [step.get("run", "") if isinstance(step, dict) else "" for step in steps]
+    for step in steps:
+        use = step.get("uses", "") if isinstance(step, dict) else ""
+        if isinstance(use, str) and use.startswith("actions/checkout@") and "ref" in (step.get("with") or {}):
+            found.append("must check out only the main revision the tick runs on")
+    if any(not isinstance(run, str) or "${{" in run for run in runs):
+        found.append("workflow expressions must reach a run block through env, not inside it")
+    judge = [n for n, run in enumerate(runs) if f"python3 -I {RERUN_JUDGE} sweep" in str(run)]
+    rerun = [n for n, run in enumerate(runs) if "gh run rerun" in str(run)]
+    if len(judge) != 1:
+        found.append(f"must run the judge {RERUN_JUDGE} exactly once")
+    if (len(rerun) != 1 or (judge and rerun[0] < judge[0]) or str(runs[rerun[0]]).count("gh run rerun") != 1
+            or 'gh run rerun "$run" --failed -R "$GITHUB_REPOSITORY"' not in runs[rerun[0]]
+            or '"$RUNNER_TEMP/rerun.txt"' not in runs[rerun[0]] or '!= "completed 1"' not in runs[rerun[0]]
+            or "continue" not in runs[rerun[0]]):
+        found.append("must re-run, after the judge, only the failed jobs of the runs it listed, each only while "
+                     "it is still completed on its first attempt")
+    recheck = f'python3 -I {RERUN_JUDGE} recheck --repository "$GITHUB_REPOSITORY" --run-id "$run"'
+    if rerun and (recheck not in str(runs[rerun[0]])
+                  or str(runs[rerun[0]]).index(recheck) > str(runs[rerun[0]]).index("gh run rerun")):
+        found.append("must recheck, just before each re-run, that no newer run replaces it and its pull request is open")
+    if any(re.search(r"(?<![\w-])(-X|--method|--field|-f|-F)(?![\w-])|gh (run (cancel|delete)|workflow|pr|issue|release|repo)"
+                     r"|/(cancel|rerun|rerun-failed-jobs|dispatches|force-cancel)(?![\w.-])", str(run)) for run in runs):
+        found.append("must make no other change through the token")
+    return found
+
+
+def rerun_workflow_texts(folder: pathlib.Path) -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8") for path in sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])}
+
+
+def rerun_summary_table(workflows: dict[str, str]) -> tuple[set[str], dict[str, dict[str, dict]]]:
+    """Read from the workflow files which ones have a macOS job and run on pushes or pull requests, and each job
+    that only reports what the jobs it needs did: one with `needs` and `if: always()`, its first step the gate."""
+    reader = pinned_workflow_reader()()
+    macos, table = set(), {}
+    for file, text in sorted(workflows.items()):
+        data = reader.load(text)
+        jobs = workflow_jobs(data)
+        triggers = data.get("on")
+        events = {triggers} if isinstance(triggers, str) else set(triggers or ())
+        labels = []
+        for job in jobs.values():
+            labels.append(str(job.get("runs-on", "")))
+            matrix = (job.get("strategy") or {}).get("matrix") or {}
+            labels.extend(str(item.get("os", "")) for item in matrix.get("include", []) if isinstance(item, dict))
+            labels.extend(str(os_name) for os_name in matrix.get("os", []) or [])
+        if events & {"push", "pull_request"} and any(label.startswith("macos") for label in labels):
+            macos.add(file)
+        summaries = {}
+        for job_id, job in jobs.items():
+            needs = job.get("needs", [])
+            needs = [needs] if isinstance(needs, str) else needs
+            if not needs or "always()" not in str(job.get("if", "")):
+                continue
+            steps = job.get("steps") or [{}]
+            # A name GitHub completes from the matrix is matched by the text before its first expression.
+            summaries[job.get("name", job_id)] = {
+                "gate": steps[0].get("name"),
+                "needs": sorted(str(jobs.get(need, {}).get("name", need)).split("${{")[0].rstrip() for need in needs),
+            }
+        table[file] = summaries
+    return macos, table
+
+
+def rerun_judge_problems(judge) -> list[str]:
+    """The judge must re-run each recorded shape of an abandoned run and refuse everything else."""
+    found = []
+
+    def job(name, conclusion="success", runner="GitHub Actions 1", steps=None, attempt=1, failed_step=None):
+        if steps is None:
+            steps = [] if not runner else [{"name": "Set up job", "conclusion": "success"},
+                                           {"name": failed_step or "Work", "conclusion": "failure" if failed_step else conclusion},
+                                           {"name": "Complete job", "conclusion": "success"}]
+        return {"name": name, "status": "completed", "conclusion": conclusion, "runner_name": runner,
+                "runner_id": 7 if runner else 0, "steps": steps, "run_id": 5, "run_attempt": attempt}
+
+    def run(workflow, event="push", conclusion="failure", attempt=1):
+        return {"id": 5, "path": f".github/workflows/{workflow}", "event": event, "status": "completed",
+                "conclusion": conclusion, "run_attempt": attempt, "head_branch": "main",
+                "pull_requests": [{"number": 1}] if event == "pull_request" else []}
+
+    gone = {"conclusion": "cancelled", "runner": ""}
+    lint_gate = "Require successful completion of every lint job"
+    lint_jobs = [job("lint (Python and workflows)"), job("lint (JavaScript)"), job("lint (Rust, linux)"),
+                 job("lint (Rust, windows)"), job("lint (Rust, macos)", **gone),
+                 job("lint", "failure", failed_step=lint_gate)]
+    checks_jobs = [job("checks (linux)"), job("checks (macos)", **gone), job("checks (windows)"),
+                   job("Windows qualification (kernel) (windows-2025, windows, kernel)"),
+                   job("Windows qualification (project) (windows-2025, windows, project)"),
+                   job("Count platform vector evidence", "skipped", runner=None)]
+    windows_jobs = [job("checks (linux)"), job("checks (macos)"),
+                    job("Windows qualification (kernel) (windows-2025, windows, kernel)", **gone),
+                    job("Windows qualification (project) (windows-2025, windows, project)"),
+                    job("checks (windows)", "failure", failed_step="Require both Windows components to finish successfully")]
+    metrics_jobs = [job("self-test (macos-26, python3)", **gone), job("self-test (ubuntu-26.04, python3)")]
+
+    def replaced(jobs, name, **changes):
+        return [{**item, **changes} if item["name"] == name else item for item in jobs]
+
+    newest = lambda: 5  # noqa: E731
+    rerun = (("an abandoned macOS check", run("checks.yml"), checks_jobs, newest),
+             ("an abandoned lint leg and the lint summary it failed", run("lint.yml"), lint_jobs, newest),
+             ("an abandoned Windows part and its summary", run("checks.yml", "pull_request"), windows_jobs, newest),
+             ("an abandoned self-test on the newest pull request run", run("metrics-self-test.yml", "pull_request"),
+              metrics_jobs, newest))
+    leave = (("a second attempt", run("checks.yml", attempt=2), [{**item, "run_attempt": 2} for item in checks_jobs], newest),
+             ("a run cancelled as a whole", run("checks.yml", conclusion="cancelled"), checks_jobs, newest),
+             ("a run that did not fail", run("checks.yml", conclusion="success"), checks_jobs, newest),
+             ("a run of another workflow", run("models.yml"), checks_jobs, newest),
+             ("a job that ran and failed", run("checks.yml"), replaced(checks_jobs, "checks (linux)", conclusion="failure"), newest),
+             ("a cancelled job that had a runner", run("checks.yml"),
+              replaced(checks_jobs, "checks (macos)", runner_name="GitHub Actions 9", runner_id=9), newest),
+             ("a cancelled job with a runner id", run("checks.yml"), replaced(checks_jobs, "checks (macos)", runner_id=9), newest),
+             ("a cancelled job with steps", run("checks.yml"),
+              replaced(checks_jobs, "checks (macos)", steps=[{"name": "Set up job", "conclusion": "cancelled"}]), newest),
+             ("a job with no step list", run("checks.yml"), replaced(checks_jobs, "checks (macos)", steps=None), newest),
+             ("a job of another attempt", run("checks.yml"), replaced(checks_jobs, "checks (macos)", run_attempt=2), newest),
+             ("a job of another run", run("checks.yml"), replaced(checks_jobs, "checks (macos)", run_id=6), newest),
+             ("no job that did not succeed", run("checks.yml"), replaced(checks_jobs, "checks (macos)", **{
+                 "conclusion": "success", "runner_name": "GitHub Actions 2", "runner_id": 2}), newest),
+             ("a summary whose needed jobs all passed", run("lint.yml"),
+              replaced(lint_jobs, "lint (Rust, macos)", conclusion="success", runner_name="GitHub Actions 3", runner_id=3,
+                       steps=[{"name": "Set up job", "conclusion": "success"}]), newest),
+             ("a summary that failed after its gate", run("lint.yml"),
+              replaced(lint_jobs, "lint", steps=[{"name": lint_gate, "conclusion": "success"},
+                                                 {"name": "Something else", "conclusion": "failure"}]), newest),
+             ("a summary beside a needed job that ran and failed", run("lint.yml"),
+              replaced(lint_jobs, "lint (JavaScript)", conclusion="failure"), newest),
+             ("a summary beside a needed job that was skipped", run("lint.yml"),
+              replaced(lint_jobs, "lint (JavaScript)", conclusion="skipped", runner_name=None, runner_id=None, steps=[]), newest),
+             ("a summary named in another workflow", run("checks.yml"),
+              checks_jobs + [job("lint", "failure", failed_step=lint_gate)], newest),
+             ("a run of a closed or forked pull request", {**run("metrics-self-test.yml", "pull_request"), "pull_requests": []},
+              metrics_jobs, newest),
+             ("a pull request run superseded by a newer run", run("metrics-self-test.yml", "pull_request"), metrics_jobs, lambda: 6))
+    for what, record, jobs, latest in rerun:
+        try:
+            decision, reasons = judge.judge(record, jobs, latest)
+        except Exception as err:  # noqa: BLE001 - a judge that breaks decides nothing
+            decision, reasons = None, [repr(err)]
+        if decision is not True:
+            found.append(f"{RERUN_JUDGE}: {what} was not re-run ({reasons})")
+    for what, record, jobs, latest in leave:
+        try:
+            decision, reasons = judge.judge(record, jobs, latest)
+        except Exception as err:  # noqa: BLE001
+            decision, reasons = None, [repr(err)]
+        if decision is not False or not reasons:
+            found.append(f"{RERUN_JUDGE}: {what} was not refused with a reason")
+        if what == "a second attempt" and not any("person" in reason for reason in reasons):
+            found.append(f"{RERUN_JUDGE}: a second abandonment does not say it is left for a person")
+        if what == "a run cancelled as a whole" and not any("as a whole" in reason for reason in reasons):
+            found.append(f"{RERUN_JUDGE}: a run cancelled as a whole is not refused for that reason")
+    return found
+
+
+def rerun_sweep_problems(judge) -> list[str]:
+    """One run the API cannot list must not stop the sweep: the others are judged and listed, the failure is named,
+    and the sweep reports failure at the end."""
+    lost = {"name": "checks (macos)", "status": "completed", "conclusion": "cancelled", "runner_name": "",
+            "runner_id": 0, "steps": [], "run_id": 11, "run_attempt": 1}
+
+    def record(number):
+        return {"id": number, "name": "Repository checks", "path": ".github/workflows/checks.yml", "event": "push",
+                "status": "completed", "conclusion": "failure", "run_attempt": 1, "head_branch": "main",
+                "workflow_id": 3, "html_url": f"https://example.invalid/{number}", "pull_requests": []}
+
+    def api(path):
+        if "/workflows/checks.yml/runs?" in path:
+            return {"workflow_runs": [record(11), record(12)]}
+        if "/workflows/" in path:
+            return {"workflow_runs": []}
+        if "/runs/11/attempts/1/jobs" in path:
+            return {"total_count": 1, "jobs": [lost]}
+        if "/runs/12/attempts/1/jobs" in path:
+            raise subprocess.CalledProcessError(1, ["gh", "api", path], stderr="HTTP 404: Not Found")
+        raise AssertionError(f"unexpected API path {path}")
+
+    found = []
+    with tempfile.TemporaryDirectory(prefix="dodona-rerun-sweep-") as directory:
+        out = pathlib.Path(directory) / "rerun.txt"
+        printed = io.StringIO()
+        with mock.patch.object(judge, "api", api), contextlib.redirect_stdout(printed):
+            try:
+                result = judge.sweep("owner/name", "", 12, str(out))
+            except BaseException as err:  # noqa: BLE001 - a sweep that stops judges nothing
+                result = f"stopped with {err!r}"
+        chosen = out.read_text(encoding="utf-8").split() if out.is_file() else None
+    if chosen != ["11"]:
+        found.append(f"{RERUN_JUDGE}: a run whose jobs could not be listed stopped the others ({result}; chose {chosen})")
+    if result != 1:
+        found.append(f"{RERUN_JUDGE}: a sweep with a run it could not judge did not report failure ({result})")
+    if not re.search(r"run 12\b.*\n(.*\n)*?.*(could not|HTTP 404)", printed.getvalue()):
+        found.append(f"{RERUN_JUDGE}: the run whose jobs could not be listed is not named in the summary")
+    return found
+
+
+def gap_abandoned_runs_are_rerun_once() -> None:
+    """GitHub's hosted macOS runners often never start a queued job, and GitHub cancels it after twenty minutes
+    or more, failing the run until a person re-runs it (issue #318). The workflow that re-runs such a run holds a
+    write token: it must re-run only a run whose every unsuccessful job no runner ever started, or is a summary that
+    failed only for one, only on the first attempt, and must do nothing else with the token."""
+    path, judge_path = ROOT / RERUN_WORKFLOW, ROOT / RERUN_JUDGE
+    if not path.is_file() or not judge_path.is_file():
+        problems.append(f"{RERUN_WORKFLOW}: the workflow that re-runs jobs no runner started, or its judge, is missing")
+        return
+    text = path.read_text(encoding="utf-8")
+    problems.extend(f"{RERUN_WORKFLOW}: {error}" for error in rerun_workflow_problems(text))
+    planted = (
+        ("a workflow_run trigger", "  workflow_dispatch:\n", "  workflow_run:\n    workflows: [Repository checks]\n"
+                                                             "    types: [completed]\n  workflow_dispatch:\n"),
+        ("a pull_request trigger", "  workflow_dispatch:\n", "  pull_request:\n  workflow_dispatch:\n"),
+        ("a workflow-wide permission", "permissions: {}\n", "permissions: {contents: read}\n"),
+        ("write access to the contents", "      contents: read\n", "      contents: write\n"),
+        ("write access to pull requests", "      contents: read\n", "      contents: read\n      pull-requests: write\n"),
+        ("no repository and main guard", f"    if: {RERUN_GUARD}\n", ""),
+        ("a cancelling concurrency group", "  cancel-in-progress: false\n", "  cancel-in-progress: true\n"),
+        ("a checkout of another revision", "          persist-credentials: false\n",
+         "          persist-credentials: false\n          ref: ${{ inputs.run-id }}\n"),
+        ("an expression inside a run block", 'gh run rerun "$run" --failed', 'gh run rerun "${{ inputs.run-id }}" --failed'),
+        ("a re-run of the whole run", 'gh run rerun "$run" --failed', 'gh run rerun "$run"'),
+        ("a re-run without the first-attempt recheck", '!= "completed 1"', '= "never"'),
+        ("a second re-run", '          done < "$RUNNER_TEMP/rerun.txt"\n',
+         '          done < "$RUNNER_TEMP/rerun.txt"\n          gh run rerun "$RUN_ID" --failed\n'),
+        ("a cancellation through the token", '          done < "$RUNNER_TEMP/rerun.txt"\n',
+         '          done < "$RUNNER_TEMP/rerun.txt"\n          gh run cancel "$RUN_ID"\n'),
+        ("a write through the API", '          done < "$RUNNER_TEMP/rerun.txt"\n',
+         '          done < "$RUNNER_TEMP/rerun.txt"\n          gh api -X POST "repos/$GITHUB_REPOSITORY/dispatches"\n'),
+        ("no judge", f"python3 -I {RERUN_JUDGE} sweep", f"python3 -I {RERUN_JUDGE} list"),
+        ("a re-run without the newest-run recheck",
+         f'python3 -I {RERUN_JUDGE} recheck --repository "$GITHUB_REPOSITORY" --run-id "$run"', "true"),
+    )
+    for what, old, new in planted:
+        if old not in text or not rerun_workflow_problems(text.replace(old, new, 1)):
+            problems.append(f"{RERUN_WORKFLOW}: the re-run guard does not notice {what}")
+
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dodona_rerun_abandoned", judge_path)
+    judge = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(judge)
+    problems.extend(rerun_judge_problems(judge))
+    problems.extend(rerun_sweep_problems(judge))
+    # The judge must fail its own fixtures when its rules are taken away one at a time.
+    for what, name, broken in (
+            ("abandonment without the empty runner", "abandoned",
+             lambda job: job.get("status") == "completed" and job.get("conclusion") == "cancelled"),
+            ("a summary without its gate step", "summary_failed_only_at_gate", lambda job, gate: job.get("conclusion") == "failure"),
+            ("no first-attempt rule", "first_attempt", lambda run: True)):
+        original = getattr(judge, name)
+        setattr(judge, name, broken)
+        try:
+            if not rerun_judge_problems(judge):
+                problems.append(f"{RERUN_JUDGE}: its controls do not notice {what}")
+        finally:
+            setattr(judge, name, original)
+
+    workflows = rerun_workflow_texts(ROOT / ".github" / "workflows")
+
+    def table_problems(texts, swept, summaries) -> list[str]:
+        macos, table = rerun_summary_table(texts)
+        found = [f"{name} has a macOS job but is not swept" for name in sorted(macos - set(swept))]
+        for name in swept:
+            if name not in texts:
+                found.append(f"swept workflow {name} does not exist")
+            elif table.get(name, {}) != summaries.get(name, {}):
+                found.append(f"the summary jobs of {name} are {table.get(name, {})}, the judge lists {summaries.get(name, {})}")
+        found.extend(f"the judge lists summaries for {name}, which is not swept" for name in sorted(set(summaries) - set(swept)))
+        return found
+
+    problems.extend(f"{RERUN_JUDGE}: {error}" for error in table_problems(workflows, judge.WORKFLOWS, judge.SUMMARIES))
+    lint = workflows.get("lint.yml", "")
+    for what, texts in (
+            ("an unlisted summary job", {**workflows, "lint.yml": lint.replace(
+                "  lint-all:\n", "  extra:\n    needs: [rust]\n    if: ${{ always() }}\n    runs-on: ubuntu-26.04\n"
+                "    steps: [{name: Gate, run: exit 1}]\n\n  lint-all:\n", 1)}),
+            ("a changed gate step", {**workflows, "lint.yml": lint.replace(
+                "- name: Require successful completion of every lint job", "- name: Require every lint job", 1)}),
+            ("a summary that needs one job fewer", {**workflows, "lint.yml": lint.replace(
+                "needs: [python-and-workflows, javascript, rust]", "needs: [python-and-workflows, rust]", 1)}),
+            ("an unswept macOS workflow", {**workflows, "extra.yml": "on: pull_request\npermissions: {}\njobs:\n"
+                                           "  a: {runs-on: macos-26, steps: [{run: echo}]}\n"})):
+        if not table_problems(texts, judge.WORKFLOWS, judge.SUMMARIES):
+            problems.append(f"{RERUN_JUDGE}: the summary table guard does not notice {what}")
+    # The files are found as they are read for the repository, so a workflow with the other extension is seen too.
+    with tempfile.TemporaryDirectory(prefix="dodona-rerun-workflows-") as directory:
+        folder = pathlib.Path(directory)
+        for name, body in workflows.items():
+            (folder / name).write_text(body, encoding="utf-8")
+        (folder / "extra.yaml").write_text("on: pull_request\npermissions: {}\njobs:\n"
+                                           "  a: {runs-on: macos-26, steps: [{run: echo}]}\n", encoding="utf-8")
+        if not any("extra.yaml" in error for error in
+                   table_problems(rerun_workflow_texts(folder), judge.WORKFLOWS, judge.SUMMARIES)):
+            problems.append(f"{RERUN_JUDGE}: the summary table guard does not notice an unswept macOS workflow ending .yaml")
+
+
 def pull_request_target_problems(text: str, enabled: bool = False) -> list[str]:
     """pull_request_target runs with the base's workflow and a token; it is safe only while nothing
     from the pull request is checked out or run, and the token can do no more than read."""
@@ -8013,7 +8341,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
-              gap_workflows_are_safe, gap_lint_aggregate_needs_every_job, gap_ruff_f401_stays_enabled,
+              gap_workflows_are_safe, gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
+              gap_ruff_f401_stays_enabled,
               gap_eslint_no_redeclare_stays_enabled,
               gap_eslint_uses_locked_install, gap_clippy_is_pinned_and_strict, gap_owner_rule_review_is_exact,
               gap_path_check_matches_its_vectors, gap_path_vector_judge_is_strict,

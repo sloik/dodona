@@ -1,0 +1,75 @@
+name: Re-run abandoned jobs
+# GitHub's hosted macOS runners often never start a queued job; twenty minutes or more later GitHub cancels it,
+# with an empty runner_name and no steps, and the whole run fails (issue #318). Each tick re-runs, once, the
+# failed jobs of a recent run of a workflow with a macOS job, when every job that did not succeed is one no runner
+# ever started or a summary that failed only because of one (.github/site/rerun_abandoned.py). It judges API data
+# only, checks out nothing but main and changes no gate. A run abandoned again on its second attempt is left for
+# a person. A whole run cancelled by a person, or by a newer push to the same pull request, concludes cancelled and
+# is never re-run; at job level the API cannot tell its queued jobs from abandoned ones.
+# A schedule and not workflow_run: tools/check_repo.py and zizmor refuse workflow_run, and trace-reconciliation.yml
+# took the same path (decision 0049) rather than grant itself that exception.
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: One run to judge, by its numeric ID; empty judges the last 12 hours
+        required: false
+        type: string
+permissions: {}
+concurrency:
+  group: rerun-abandoned-jobs
+  cancel-in-progress: false
+jobs:
+  rerun:
+    name: Re-run jobs no runner started
+    if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write # reads runs and jobs, and re-runs the failed jobs of a run judged abandoned
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Judge recent failed runs from API data only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run-id }}
+        run: >-
+          python3 -I .github/site/rerun_abandoned.py sweep --repository "$GITHUB_REPOSITORY" --run-id "$RUN_ID"
+          --hours 12 --rerun "$RUNNER_TEMP/rerun.txt" >> "$GITHUB_STEP_SUMMARY"
+      # The judge fails at the end when it could not judge some run; the runs it did judge abandoned are still re-run.
+      - name: Re-run the failed jobs of each run judged abandoned, once
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # One run that cannot be re-run must not hold back the others; the step still fails at the end.
+          failed=0
+          [ -e "$RUNNER_TEMP/rerun.txt" ] || exit 0
+          while read -r run; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" -q '"\(.status) \(.run_attempt)"')
+            if [ "$state" != "completed 1" ]; then
+              printf -- '- Run %s is now %s, not a completed first attempt; left alone.\n' "$run" "$state" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            # A newer push may have started a run since the judge looked; re-running this one would cancel it.
+            status=0
+            reason=$(python3 -I .github/site/rerun_abandoned.py recheck --repository "$GITHUB_REPOSITORY" --run-id "$run") || status=$?
+            if [ "$status" != 0 ]; then
+              printf -- '- Run %s: %s; left alone.\n' "$run" "$reason" >> "$GITHUB_STEP_SUMMARY"
+              [ "$status" = 1 ] || failed=1
+              continue
+            fi
+            if gh run rerun "$run" --failed -R "$GITHUB_REPOSITORY"; then
+              printf -- '- Run %s: its failed jobs were re-run.\n' "$run" >> "$GITHUB_STEP_SUMMARY"
+            else
+              printf -- '- Run %s: the re-run was refused; left for a person.\n' "$run" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+          done < "$RUNNER_TEMP/rerun.txt"
+          exit "$failed"
