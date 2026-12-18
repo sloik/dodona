@@ -1812,7 +1812,7 @@
             "pattern": "^[0-9]+\\.[0-9]+$"
           },
           "minItems": 1,
-          "description": "Protocol versions the kernel speaks. The provider picks one and names it in its manifest."
+          "description": "Protocol versions the kernel speaks. The provider picks one of the versions offered here and names it in its manifest; in a project run naming any other version is refused (`bad-manifest`). If none is a version the provider speaks, it sends no manifest and exits."
         },
         "limits": {
           "type": "object",
@@ -2348,6 +2348,7 @@
     },
     "shutdown": {
       "type": "object",
+      "description": "The kernel ends the session. The provider sends nothing more and should exit with status 0 promptly; the host gives it up to one second, then ends its process tree.",
       "required": [
         "type"
       ],
