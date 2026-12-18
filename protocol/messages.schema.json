@@ -732,7 +732,7 @@
         },
         "check": {
           "$ref": "#/$defs/id",
-          "description": "The id of the request that started this check. Several checks may be in flight in one session."
+          "description": "The id of the request that started this check. The run.result body carries no obligation; the provider keeps its own state keyed by this id, from start until final. Several checks may be in flight in one session."
         },
         "run": {
           "type": "integer",

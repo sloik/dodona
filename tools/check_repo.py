@@ -2523,6 +2523,90 @@ def gap_site_driver_applies_case_timeouts() -> None:
         problems.append("site driver conformance failed: " + result.stderr.strip())
 
 
+def split_problems(runs: list[str], estimates: dict[str, float], jobs: list[list[str]], target: float) -> list[str]:
+    """What is wrong with the jobs a batch of runs went out as: a job of several runs estimated above the target, or
+    jobs that do not partition the runs, losing one or sending one twice."""
+    found = []
+    sent = [name for job in jobs for name in job]
+    lost = sorted(set(runs) - set(sent))
+    twice = sorted({name for name in sent if sent.count(name) > 1})
+    if lost:
+        found.append(f"runs sent in no job: {lost}")
+    if twice:
+        found.append(f"runs sent more than once: {twice}")
+    if set(sent) - set(runs):
+        found.append(f"jobs hold runs the batch did not have: {sorted(set(sent) - set(runs))}")
+    for job in jobs:
+        total = sum(estimates.get(name, 0) for name in job)
+        if len(job) > 1 and total > target:
+            found.append(f"a job of {len(job)} runs estimated at {total:g} s, above the target of {target:g} s")
+    return found
+
+
+SPLIT_FAKE_QUEUE = (
+    "import json, pathlib, sys\n"
+    "src, dest, log = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])\n"
+    "names = [c['name'] for c in json.loads((src / 'manifest.json').read_text(encoding='utf-8'))['cases']]\n"
+    "with log.open('a', encoding='utf-8') as kept:\n"
+    "    kept.write(json.dumps(names) + '\\n')\n"
+    "out = dest / 'out'\n"
+    "for name in names:\n"
+    "    (out / name).parent.mkdir(parents=True, exist_ok=True)\n"
+    "    (out / (name + '.txt')).write_text('ran\\n', encoding='utf-8')\n"
+    "    (out / (name + '.exit')).write_text('0', encoding='ascii')\n"
+    "(out / 'complete.json').write_text(json.dumps({'cases': names}), encoding='utf-8')\n")
+
+
+def gap_site_executor_splits_long_batches() -> None:
+    """The site sent the whole model batch to the queue as one job, and the queue stops any job at an hour: once the
+    batch needed about that long, every case of it ended in error (issue 327). A batch whose estimate is above the
+    site's target must go out as several jobs, none of several runs estimated above the target, which together hold
+    every run exactly once. The real executor is driven against a stand-in queue that logs each job it is sent."""
+    import host
+    runs, estimates, target = ["a", "b", "c"], {"a": 40, "b": 40, "c": 40}, 100
+    for planted, why in (([["a", "b", "c"]], "single job above the target"), ([["a", "b"]], "lost run"),
+                         ([["a", "b"], ["b", "c"]], "run sent twice"), ([["a"], ["b"], ["c"], ["d"]], "run not in the batch")):
+        if not split_problems(runs, estimates, planted, target):
+            problems.append(f"site batch split check: a planted {why} was not refused")
+    seconds = {0: 250, 1: 40, 2: 40, 3: 40, 4: 70}  # 440 s against a target of 100 s
+    with tempfile.TemporaryDirectory(prefix="dodona-split-") as scratch:
+        where = pathlib.Path(scratch)
+        project, log = where / "project", where / "jobs.log"
+        project.mkdir()
+        (where / "queue.py").write_text(SPLIT_FAKE_QUEUE, encoding="utf-8")
+        described, table = {}, {}
+        for number, took in seconds.items():
+            args = ["-cp", "${tool:tla2tools}/tla2tools.jar", "tlc2.TLC", "-config", f"c{number}.cfg", "a.tla"]
+            run = {"program": {"tool": "java", "path": "bin/java"}, "args": args, "inputs": [], "outputs": [],
+                   "limits": {"wall_ms": 1_800_000}, "platform": host.PLATFORM, "cwd": "spec/m", "tools": []}
+            described["sha256:" + f"{number + 1}" * 64] = (run, took)
+            table[" ".join(["java/bin/java", "spec/m", *args])] = took
+        (where / "seconds.json").write_text(json.dumps({"seconds": table}), encoding="utf-8")
+        site = {"batch_command": [sys.executable, str(where / "queue.py"), "{source}", "{dest}", str(log)],
+                "executor_name": "test", "batch_timeout_seconds": 1, "native_batch_wait_floor_ms": 3_600_000,
+                "batch_target_seconds": target, "case_seconds": "seconds.json",
+                "tool_files": {"java/bin/java": "/site/java", "tla2tools/tla2tools.jar": "/site/tla2tools.jar"}}
+        (where / "site.json").write_text(json.dumps(site), encoding="utf-8")
+        batch = {"runs": [{"number": 1, "run_key": key, "run": run} for key, (run, _) in described.items()]}
+        done = subprocess.run([sys.executable, str(ROOT / ".github" / "site" / "kernel_executor.py"), str(where / "site.json")],
+                              cwd=project, input=json.dumps(batch).encode("utf-8"), capture_output=True)
+        if done.returncode != 0:
+            problems.append("site batch split check: the executor did not answer: " + done.stderr.decode("utf-8", "replace")[-300:])
+            return
+        reports = {item["run_key"]: item["report"] for item in json.loads(done.stdout)["reports"]}
+        if sorted(reports) != sorted(described) or {r["end"] for r in reports.values()} != {"exited"}:
+            problems.append("site batch split check: not every run came back exited, once, from its own job")
+            return
+        names = {reports[key]["handle"]: took for key, (_, took) in described.items()}
+        jobs = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+        problems.extend(f"site batch split: {found}" for found in split_problems(sorted(names), names, jobs, target))
+    # Each job's own end marker, measured tools and reach decide only its own runs' reports.
+    tests = ROOT / ".github" / "site" / "test_kernel_executor.py"
+    result = subprocess.run([sys.executable, str(tests), "SplitBatch", "SplitPacking"], cwd=ROOT, capture_output=True, text=True)
+    if result.returncode:
+        problems.append("site batch split conformance failed: " + result.stderr.strip())
+
+
 def gap_site_start_observation_counts_attempts() -> None:
     """A later failed start attempt must not disappear from the site observation."""
     tests = ROOT / ".github" / "site" / "test_queue_observation.py"
@@ -7863,6 +7947,44 @@ def gap_planted_defect_not_found_is_failed() -> None:
                         "failed verdict was not refused")
 
 
+def gap_run_result_state_is_stated() -> None:
+    """`run.result` carries no obligation (issue 274, point 9): the guide showed the report
+    coming back but never said the provider must keep its own state, keyed by the start
+    request's id, while several checks are in flight, nor that the state is session-local.
+    Both shipped check providers already keep that map. The guide and the schema's `check`
+    description must state it."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    description = schema["$defs"]["run_result_request"]["properties"]["check"].get("description", "")
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("`run.result` carries no obligation",
+                  "keep your own state, keyed by the `start` request's `id`",
+                  "several checks may be in flight",
+                  "answer it under its own `id`, not the `check` id",
+                  "that state does not survive the session")
+        return [f"guide: does not state {phrase!r} for run.result state"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(text: str) -> list[str]:
+        wanted = ("carries no obligation", "keeps its own state keyed by this id",
+                  "several checks may be in flight")
+        return [f"schema description: does not state {phrase!r} for run.result state"
+                for phrase in wanted if phrase not in text.lower()]
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(description))
+    # Controls: dropping the state rule from either text must be refused.
+    if not guide_problems(guide.replace("keep your own state, keyed by the `start` request's `id`",
+                                        "remember the check")):
+        problems.append("run.result state check: a guide that drops the keyed state "
+                        "was not refused")
+    if not description_problems(description.replace("keeps its own state keyed by this id",
+                                                    "remembers the check")):
+        problems.append("run.result state check: a description that drops the keyed state "
+                        "was not refused")
+
+
 def gap_wall_ms_choice_is_stated() -> None:
     """`wall_ms` had no stated chooser (issue 274, point 15): the guide said how long the host waits, never that
     the provider picks the value in the run description, nor what a value too small or too large costs. The guide
@@ -7992,12 +8114,13 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_manifest_fields_state_their_consequences,
               gap_run_environment_is_stated,
               gap_node_defects_need_a_clean_copy_that_passes,
-              gap_planted_defect_not_found_is_failed,
+              gap_planted_defect_not_found_is_failed, gap_run_result_state_is_stated,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
               gap_a_claim_needs_every_run_it_cites,
               gap_c37_run_binds_what_decides_states,
-              gap_wall_ms_choice_is_stated]
+              gap_wall_ms_choice_is_stated,
+              gap_site_executor_splits_long_batches]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):

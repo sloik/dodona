@@ -20,7 +20,9 @@
     "manifest.json"
   ],
   "batch_timeout_seconds": 3600,
-  "native_batch_wait_floor_ms": 7200000,
+  "batch_target_seconds": 1800,
+  "case_seconds": "case-seconds.json",
+  "native_batch_wait_floor_ms": 21600000,
   "executor_name": "shared-queue",
   "platform": {
     "os": "linux",
