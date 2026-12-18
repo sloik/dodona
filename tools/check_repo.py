@@ -3855,8 +3855,8 @@ def gap_hello_edges_and_exit_codes_are_stated() -> None:
     """`hello` edge cases and exit codes were not specified (issue 274, point 14): the guide
     said to answer with a manifest and to stop at `shutdown`, never what happens when no
     offered protocol version is one the provider speaks, that `hello`'s `deadline_ms` bounds
-    the manifest answer, or which exit code ends a session cleanly. The hosts already refuse
-    a manifest naming a version `hello` did not offer (`bad-manifest`), bound the answer by
+    the manifest answer, or which exit code ends a session cleanly. A project run already refuses
+    a manifest naming a version `hello` did not offer (`bad-manifest`); the hosts bound the answer by
     that deadline, and give a provider one second after `shutdown` before ending its tree.
     The guide and the schema descriptions must state it."""
     guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
@@ -3870,6 +3870,8 @@ def gap_hello_edges_and_exit_codes_are_stated() -> None:
                   "the `deadline_ms` in `hello` is the time you have to answer it",
                   "exit with status 0",
                   "send nothing more",
+                  "in a project run a manifest naming any other version is refused",
+                  "a check in progress ends `refused`",
                   "your exit code is not a message")
         return [f"guide: does not state {phrase!r} for hello edges and exit codes"
                 for phrase in wanted if phrase not in text.lower()]
@@ -3891,6 +3893,10 @@ def gap_hello_edges_and_exit_codes_are_stated() -> None:
             "If none of them is a version you speak, do not send a manifest",
             "Pick a version")):
         problems.append("hello check: a guide that drops the no-common-version rule "
+                        "was not refused")
+    if not guide_problems(guide.replace(
+            "a check in progress ends `refused`", "a check in progress ends in `error`")):
+        problems.append("hello check: a guide that calls a broken session `error` "
                         "was not refused")
     if not description_problems(protocol, shutdown.replace("exit with status 0", "stop")):
         problems.append("hello check: a shutdown description that drops the exit code "
