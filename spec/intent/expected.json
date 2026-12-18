@@ -72,14 +72,16 @@
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: the worker's amendment takes effect.",
-      "of": "OnlyOwnerAmends"
+      "of": "OnlyOwnerAmends",
+      "for": "design_low_floor"
     },
     {
       "config": "mutant_worker_keeps_level.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: the worker granting to itself keeps the separation level it wrote down.",
-      "of": "WorkerIsSelf"
+      "of": "WorkerIsSelf",
+      "for": "design_two_criteria"
     },
     {
       "config": "mutant_below_floor_counts.cfg",
@@ -93,7 +95,8 @@
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: an amendment with no separation recorded is treated as a high level.",
-      "of": "DefaultIsLowest"
+      "of": "DefaultIsLowest",
+      "for": "design_two_criteria"
     },
     {
       "config": "mutant_hide_level.cfg",
@@ -107,42 +110,48 @@
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: a gate is edited directly and the intent stays confirmed.",
-      "of": "GateProvenance"
+      "of": "GateProvenance",
+      "for": "design_two_criteria"
     },
     {
       "config": "mutant_draft_delivers.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: an intent the owner never confirmed is reported delivered.",
-      "of": "DeliveredConfirmed"
+      "of": "DeliveredConfirmed",
+      "for": "design_two_criteria"
     },
     {
       "config": "mutant_unguarded_delivers.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: an intent with no hard gate is reported delivered.",
-      "of": "DeliveredGuarded"
+      "of": "DeliveredGuarded",
+      "for": "design_two_criteria"
     },
     {
       "config": "mutant_delivered_ignores_unknown.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: a hard gate whose check has not run is treated as passed.",
-      "of": "DeliveredSound"
+      "of": "DeliveredSound",
+      "for": "design_two_criteria"
     },
     {
       "config": "mutant_deferred_as_passed.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: an open deferred gate does not block fulfilment.",
-      "of": "FulfilledSound"
+      "of": "FulfilledSound",
+      "for": "design_two_criteria"
     },
     {
       "config": "mutant_declared_counts_in_full.cfg",
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: a level that is only declared is counted in full.",
-      "of": "DeclaredIsCapped"
+      "of": "DeclaredIsCapped",
+      "for": "design_two_criteria"
     },
     {
       "config": "unreach_delivered_by_amendment_never_applies.cfg",
@@ -150,6 +159,22 @@
       "expect_exit": 0,
       "purpose": "Planted defect of claim C28: a counted amendment is recorded but never applied, so reach_delivered_by_amendment can find no such delivery and its check fails.",
       "of": "NeverDeliveredByAmendment"
+    },
+    {
+      "config": "unreach_delivered_hard_pass_never_seen.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of the reachability case reach_delivered, under its constants: a hard gate's passing check is never seen, so no intent is ever delivered, reach_delivered can find no delivery, and its check fails.",
+      "of": "NeverDelivered",
+      "for": "reach_delivered"
+    },
+    {
+      "config": "unreach_fulfilled_deferred_pass_never_seen.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of the reachability case reach_fulfilled, under its constants: a deferred gate's passing check is never seen, so no intent with a deferred gate is ever fulfilled, reach_fulfilled can find no such fulfilment, and its check fails.",
+      "of": "NeverFulfilled",
+      "for": "reach_fulfilled"
     }
   ]
 }

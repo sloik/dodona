@@ -22,12 +22,12 @@ What a `checked` status means here, and no more:
 
 | # | Claim | Decision | Property | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C1 | Given a provider that is correct and declares all its inputs: a reported pass means the obligation holds for the current inputs, and a reported failure means it does not, under any interleaving of edits, tool changes, lost runs and completions | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Sound` | Key leaves out the tool digest; result filed under the key at completion | **checked**, run 141 |
-| C2 | Every reusable record was produced by a run that completed; an unreachable backend never produces one | [0005](../decisions/0005-closed-verdict-set.md) | `Provenance` | Unavailable recorded as passed | **checked**, run 141 |
-| C3 | With a correct provider, no evidence key ever holds both a pass and a failure | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Consistent` | Result filed under the key at completion | **checked**, run 141 |
-| C4 | Even with a provider that can be wrong, a pass is never reported while a failure is recorded for the same key | [0005](../decisions/0005-closed-verdict-set.md) | `NoPassOverFail`, small instance | With conflicting records, the pass wins | **checked**, run 141 |
-| C5 | The design does reuse records after a change that does not affect them, so C1 is not satisfied by rerunning everything | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | Reachability: `NeverReusedAfterChange` must be violated | (reachability) | **checked**, run 141 |
-| C6 | C1 depends on two trusted-base assumptions: complete declared inputs, and a correct provider. Removing either breaks it | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Sound` must be violated in both cases | (the broken assumption is the check) | **checked**, run 141 |
+| C1 | Given a provider that is correct and declares all its inputs: a reported pass means the obligation holds for the current inputs, and a reported failure means it does not, under any interleaving of edits, tool changes, lost runs and completions | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Sound` | Key leaves out the tool digest; result filed under the key at completion | **checked**, run 153 |
+| C2 | Every reusable record was produced by a run that completed; an unreachable backend never produces one | [0005](../decisions/0005-closed-verdict-set.md) | `Provenance` | Unavailable recorded as passed | **checked**, run 153 |
+| C3 | With a correct provider, no evidence key ever holds both a pass and a failure | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Consistent` | Result filed under the key at completion | **checked**, run 153 |
+| C4 | Even with a provider that can be wrong, a pass is never reported while a failure is recorded for the same key | [0005](../decisions/0005-closed-verdict-set.md) | `NoPassOverFail`, small instance | With conflicting records, the pass wins | **checked**, run 153 |
+| C5 | The design does reuse records after a change that does not affect them, so C1 is not satisfied by rerunning everything | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | Reachability: `NeverReusedAfterChange` must be violated | (reachability) | **checked**, run 153 |
+| C6 | C1 depends on two trusted-base assumptions: complete declared inputs, and a correct provider. Removing either breaks it | [0006](../decisions/0006-evidence-key-and-trusted-base.md) | `Sound` must be violated in both cases | (the broken assumption is the check) | **checked**, run 153 |
 C6 does not show the assumptions hold. It shows they are load-bearing, which is why they are in the [trusted base](../MODEL.md#6-trusted-base).
 
 ## Modelled in `intent/IntentGates.tla`
@@ -40,12 +40,12 @@ The model was rewritten on 2026-11-17 to add the baseline, the unguarded rule an
 
 | # | Claim | Decision | Property | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C23 | An intent is never reported delivered with a hard gate not passed, nor fulfilled with a deferred gate open | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredSound`, `FulfilledSound` | A hard gate whose check has not run is treated as passed; an open deferred gate does not block fulfilment | **checked**, run 141 |
-| C25 | While an intent is confirmed, a gate differs from the baseline only through an amendment on record that took effect, and only the owner's amendments take effect | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `GateProvenance`, `OnlyOwnerAmends` | A gate is edited and the intent stays confirmed; the worker's amendment takes effect | **checked**, run 141 |
-| C28 | Amendments are live rules: a sufficiently separate owner's amendment can open the way to delivery, and one below the floor cannot | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `NeverDeliveredByAmendment` is violated in [the reachability case](intent/reach_delivered_by_amendment.cfg) and holds in [the weak-grantor case](intent/floor_blocks_weak_grantor.cfg) | (reachability) | **checked**, run 141 |
-| C29 | An intent the owner has not confirmed, or that was edited since, is never reported delivered | [0017](../decisions/0017-intent-in-plain-words-broken-down.md) | `DeliveredConfirmed` | An unconfirmed intent is reported delivered | **checked**, run 141 |
-| C30 | An intent with fewer hard gates than policy demands is never reported delivered. Children are not modelled. Every configuration sets `MinHard = 1`, so the model shows this only for an intent with no hard gate, not for a higher floor | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredGuarded` | An intent with no hard gate is reported delivered | **checked**, run 141 |
-| C33 | An act with no separation recorded is graded `self`, as is the worker granting to itself; an amendment below policy's floor does not take effect; the level reported is the level used | [0024](../decisions/0024-separation-is-graded-not-enforced.md) | `DefaultIsLowest`, `WorkerIsSelf`, `FloorHolds`, `LevelShown` | Nothing recorded treated as a high level; the worker keeps the level it wrote down; an amendment below the floor takes effect; a higher level shown than recorded | **checked**, run 141 |
+| C23 | An intent is never reported delivered with a hard gate not passed, nor fulfilled with a deferred gate open | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredSound`, `FulfilledSound` | A hard gate whose check has not run is treated as passed; an open deferred gate does not block fulfilment | **checked**, run 153 |
+| C25 | While an intent is confirmed, a gate differs from the baseline only through an amendment on record that took effect, and only the owner's amendments take effect | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `GateProvenance`, `OnlyOwnerAmends` | A gate is edited and the intent stays confirmed; the worker's amendment takes effect | **checked**, run 153 |
+| C28 | Amendments are live rules: a sufficiently separate owner's amendment can open the way to delivery, and one below the floor cannot | [0020](../decisions/0020-exceptions-are-granted-by-the-intent-owner-and-recorded.md) | `NeverDeliveredByAmendment` is violated in [the reachability case](intent/reach_delivered_by_amendment.cfg) and holds in [the weak-grantor case](intent/floor_blocks_weak_grantor.cfg) | (reachability) | **checked**, run 153 |
+| C29 | An intent the owner has not confirmed, or that was edited since, is never reported delivered | [0017](../decisions/0017-intent-in-plain-words-broken-down.md) | `DeliveredConfirmed` | An unconfirmed intent is reported delivered | **checked**, run 153 |
+| C30 | An intent with fewer hard gates than policy demands is never reported delivered. Children are not modelled. Every configuration sets `MinHard = 1`, so the model shows this only for an intent with no hard gate, not for a higher floor | [0018](../decisions/0018-hard-soft-and-deferred-gates.md) | `DeliveredGuarded` | An intent with no hard gate is reported delivered | **checked**, run 153 |
+| C33 | An act with no separation recorded is graded `self`, as is the worker granting to itself; an amendment below policy's floor does not take effect; the level reported is the level used | [0024](../decisions/0024-separation-is-graded-not-enforced.md) | `DefaultIsLowest`, `WorkerIsSelf`, `FloorHolds`, `LevelShown` | Nothing recorded treated as a high level; the worker keeps the level it wrote down; an amendment below the floor takes effect; a higher level shown than recorded | **checked**, run 153 |
 
 ## Modelled in `planner/Planner.tla`
 
@@ -149,7 +149,7 @@ Bounds: one obligation, which can or cannot be checked, fixed from the start; at
 
 | # | Claim | Decision | Check | Planted defect that must fail | Status |
 |---|---|---|---|---|---|
-| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main. The run binds what decides the comparison's outcome ([0058](../decisions/0058-c37-binds-what-decides-the-states-comparison.md)): the files the `states` path depends on, computed by `tools/check_repo.py`, and the ten listed defects, by content in a run's `listed_defects` or, as runs 142 to 147 do, by each kernel's whole `defects.json`. Whether each kernel still loads is not judged by that run: every pull request's CI runs both kernels through the kit, the status cases and their unit tests, so a module outside that set that throws at load time is caught on the pull request that adds it | Runs 142, 143, 144, 145, 146, 147 and 150 planted ten listed defects one at a time, two in the evidence model and eight in the intent model, four of each kernel's ([kernel/dump-defects.json](kernel/dump-defects.json), [intent/dump-defects.json](intent/dump-defects.json)); each made between 404 and 34,064 states disagree, after the unchanged copy agreed on every state. The earlier five-defect run in the [review](../docs/reviews/2026-11-17-kit-and-seed.md) was never recorded and is not relied on | **checked**, run 150 |
+| C37 | Both kernels give the model's own answer on every state the two dump models reach: the status of each obligation, and for an intent whether it is delivered or fulfilled and how each exception request is graded | [0025](../decisions/0025-the-first-seed-kernel.md) | `tools/check_states.py` over the model checker's list of states; recorded from a development machine, and repeated in CI on every change to main. The run binds what decides the comparison's outcome ([0058](../decisions/0058-c37-binds-what-decides-the-states-comparison.md)): the files the `states` path depends on, computed by `tools/check_repo.py`, and the ten listed defects, by content in a run's `listed_defects` or, as runs 142 to 147 do, by each kernel's whole `defects.json`. Whether each kernel still loads is not judged by that run: every pull request's CI runs both kernels through the kit, the status cases and their unit tests, so a module outside that set that throws at load time is caught on the pull request that adds it | Runs 142, 143, 144, 145, 146, 147, 150 and 154 planted ten listed defects one at a time, two in the evidence model and eight in the intent model, four of each kernel's ([kernel/dump-defects.json](kernel/dump-defects.json), [intent/dump-defects.json](intent/dump-defects.json)); each made between 404 and 34,064 states disagree, after the unchanged copy agreed on every state. The earlier five-defect run in the [review](../docs/reviews/2026-11-17-kit-and-seed.md) was never recorded and is not relied on | **checked**, run 154 |
 
 Earlier comparisons keep their original input bundles. The comparison ties the code to the models for all states within the bounds of the dump models, which are smaller than the main ones: for evidence, two obligations, one run in flight and at most three records; for intents, two criteria and one exception. It says nothing about what the models do not cover.
 
@@ -1577,3 +1577,77 @@ Like run 140, this binds every kernel source file by its hash, so any later chan
 | `unreach_test_with_competing_artifact_competing_test_withheld` | no-violation | no-violation | 1308666 / 584484 |
 | `reach_eight_steps` | violation | violation of NeverReachesEightSteps | 334307 / 151747 |
 | `unreach_eight_steps_stops_at_seven` | no-violation | no-violation | 334306 / 151746 |
+
+### Run 153 — the kernel and intent models after decision 0059
+
+2026-12-18. Two jobs on the shared Oracle queue, one per model, sent from the owner's development machine by `tools/check_models.py --batch --dumps --only <model>` through the stage-0 host from branch `argo/306-intent-kernel-defects` at `9f853ce4`. Each completed and listed every case sent, and every case matched: 40 cases, 6 of them new. These are the nine checks of these two models that had no planted defect (issue 306). Each now has one that names it with `for` and runs under its constants (decision 0059):
+- **Re-credited:** in the intent model `mutant_worker_can_amend` names `design_low_floor` and eight mutants name `design_two_criteria`; in the kernel model `mutant_pass_outranks_fail` names `design_flaky`.
+- **New mutant:** the kernel model's `mutant_complete_with_current_key_three_hashes` is for `design_three_hashes`.
+- **New `unreach_` cases:** one each for the kernel model's `reach_pass`, `reach_fail` and `reach_conflict`, and the intent model's `reach_delivered` and `reach_fulfilled`. In each, the behaviour its reach case shows cannot happen, so it searched its whole bounded space with no violation.
+
+Three things about this run:
+- **Two cases are larger than any design.** The two new main-instance kernel defects, which never file a passing (or failing) record, searched 6,078,720 distinct states, more than `design`.
+- **The dumps are unchanged.** Each job also wrote its dump model's states (`dump.cfg`), and their SHA-256 match the retained dumps C37 compares against (`23a548fe…`, `cf49fa62…`). The four new `Mutant` values leave the dump models' states unchanged; those dumps are not kept here.
+- **What it replaces:** this run replaces run 141 for C1 to C6, C23, C25, C28 to C30 and C33. `run-141-kernel` and `run-141-intent` are marked superseded.
+
+The cases and this run were written and run by a helper session Argo started and briefed (`helper`); nobody else has reviewed them yet.
+
+**`kernel`** (19 cases; job `57cbfa622cc0464a950fc41fc93ea857`; claims C1 to C6)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design` | no-violation | no-violation | 27,385,032 / 3,575,936 |
+| `design_three_hashes` | no-violation | no-violation | 1,660,815 / 202,428 |
+| `design_flaky` | no-violation | no-violation | 315,212 / 38,704 |
+| `reach_pass` | violation | violation of NeverPassed | 68 / 37 |
+| `reach_fail` | violation | violation of NeverFailed | 88 / 47 |
+| `reach_reuse` | violation | violation of NeverReusedAfterChange | 158 / 66 |
+| `reach_conflict` | violation | violation of NeverConflict | 274 / 134 |
+| `mutant_key_omits_tool` | violation | violation of Sound | 230 / 120 |
+| `mutant_complete_with_current_key` | violation | violation of Sound | 223 / 117 |
+| `mutant_complete_with_current_key_consistent` | violation | violation of Consistent | 2,904 / 1,190 |
+| `mutant_complete_with_current_key_three_hashes` | violation | violation of Sound | 187 / 86 |
+| `mutant_unavailable_is_pass` | violation | violation of Provenance | 61 / 33 |
+| `mutant_pass_outranks_fail` | violation | violation of NoPassOverFail | 274 / 134 |
+| `assumption_undeclared_dep` | violation | violation of Sound | 266 / 140 |
+| `assumption_flaky_provider` | violation | violation of Sound | 33 / 16 |
+| `unreach_reuse_rerun_after_change` | no-violation | no-violation | 30,296 / 4,240 |
+| `unreach_pass_pass_never_filed` | no-violation | no-violation | 50,676,232 / 6,078,720 |
+| `unreach_fail_fail_never_filed` | no-violation | no-violation | 50,676,232 / 6,078,720 |
+| `unreach_conflict_pass_outranks_fail` | no-violation | no-violation | 315,212 / 38,704 |
+
+**`intent`** (21 cases; job `624b4a09aa384f1a83c15c05b60a144b`; claims C23, C25, C28, C29, C30, C33)
+
+| Case | Expected | Result | States generated / distinct |
+|---|---|---|---|
+| `design_three_criteria` | no-violation | no-violation | 48,990,988 / 2,964,114 |
+| `design_two_criteria` | no-violation | no-violation | 59,977,018 / 3,803,598 |
+| `design_low_floor` | no-violation | no-violation | 76,469,914 / 4,032,666 |
+| `floor_blocks_weak_grantor` | no-violation | no-violation | 34,565,536 / 2,224,908 |
+| `reach_delivered` | violation | violation of NeverDelivered | 285 / 185 |
+| `reach_fulfilled` | violation | violation of NeverFulfilled | 12,729 / 2,167 |
+| `reach_delivered_by_amendment` | violation | violation of NeverDeliveredByAmendment | 393 / 265 |
+| `mutant_worker_can_amend` | violation | violation of OnlyOwnerAmends | 59 / 39 |
+| `mutant_worker_keeps_level` | violation | violation of WorkerIsSelf | 59 / 39 |
+| `mutant_below_floor_counts` | violation | violation of FloorHolds | 55 / 35 |
+| `mutant_missing_is_apart` | violation | violation of DefaultIsLowest | 79 / 59 |
+| `mutant_hide_level` | violation | violation of LevelShown | 55 / 35 |
+| `mutant_edit_keeps_confirmation` | violation | violation of GateProvenance | 51 / 35 |
+| `mutant_draft_delivers` | violation | violation of DeliveredConfirmed | 2 / 2 |
+| `mutant_unguarded_delivers` | violation | violation of DeliveredGuarded | 88 / 68 |
+| `mutant_delivered_ignores_unknown` | violation | violation of DeliveredSound | 6 / 6 |
+| `mutant_deferred_as_passed` | violation | violation of FulfilledSound | 15 / 13 |
+| `mutant_declared_counts_in_full` | violation | violation of DeclaredIsCapped | 55 / 35 |
+| `unreach_delivered_by_amendment_never_applies` | no-violation | no-violation | 48,518,596 / 2,959,740 |
+| `unreach_delivered_hard_pass_never_seen` | no-violation | no-violation | 48,990,988 / 2,964,114 |
+| `unreach_fulfilled_deferred_pass_never_seen` | no-violation | no-violation | 48,990,988 / 2,964,114 |
+
+### Run 154 — every retained state again, after the kernel and intent models changed
+
+2026-12-18. The same comparison as runs 142 to 150, on the same retained dumps (Model checks run 49077509117; archive and member digests verified against run 150's provenance). It was rerun by a helper session Argo started and briefed (`helper`), because run 153 replaced run 141, which run 150 needs. No kernel source changed since run 150. Each kernel's `defects.json` changed, but none of the ten listed defects did. Run 153's jobs wrote both dump models' states again from the changed models, with the same digests as the retained dumps.
+
+Both unchanged kernels agreed with the model on every state of both models: 71,744 in the evidence model and 78,894 in the intent model, with 0 differences. All ten listed planted defects were caught, each by the same number of differing states as in runs 142 to 150:
+- **first kernel:** 15,104, 34,064, 11,349, 404, 34,020 and 4,860;
+- **second kernel:** 11,349, 404, 34,020 and 4,860.
+
+It binds what decision 0058 computes: the 54 files the `states` path depends on, and the ten listed defects by content in `listed_defects`. The first kernel was built with the CI-pinned Rust 1.100.0, the second ran on Node v24.22.1, and the checker on Python 3.12.3. The record is in [`runs/run-154`](runs/run-154/every-state/complete.txt).

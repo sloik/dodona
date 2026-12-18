@@ -90,6 +90,14 @@
       "of": "Consistent"
     },
     {
+      "config": "mutant_complete_with_current_key_three_hashes.cfg",
+      "expect": "violation",
+      "expect_exit": 12,
+      "purpose": "Planted defect of design_three_hashes: a result is filed under the key at completion, not at submission, under design_three_hashes's constants (small instance, three hash values).",
+      "of": "Sound",
+      "for": "design_three_hashes"
+    },
+    {
       "config": "mutant_unavailable_is_pass.cfg",
       "expect": "violation",
       "expect_exit": 12,
@@ -101,7 +109,8 @@
       "expect": "violation",
       "expect_exit": 12,
       "purpose": "Planted defect: with conflicting records, the pass wins.",
-      "of": "NoPassOverFail"
+      "of": "NoPassOverFail",
+      "for": "design_flaky"
     },
     {
       "config": "assumption_undeclared_dep.cfg",
@@ -123,6 +132,30 @@
       "expect_exit": 0,
       "purpose": "Planted defect of claim C5: no record written before a change is used again, so reach_reuse can find no reuse and its check fails.",
       "of": "NeverReusedAfterChange"
+    },
+    {
+      "config": "unreach_pass_pass_never_filed.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of the reachability case reach_pass, under its constants: a passing run's record is never filed, so no pass is ever reported, reach_pass can find none, and its check fails.",
+      "of": "NeverPassed",
+      "for": "reach_pass"
+    },
+    {
+      "config": "unreach_fail_fail_never_filed.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of the reachability case reach_fail, under its constants: a failing run's record is never filed, so no failure is ever reported, reach_fail can find none, and its check fails.",
+      "of": "NeverFailed",
+      "for": "reach_fail"
+    },
+    {
+      "config": "unreach_conflict_pass_outranks_fail.cfg",
+      "expect": "no-violation",
+      "expect_exit": 0,
+      "purpose": "Planted defect of the reachability case reach_conflict, under its constants: with conflicting records the pass wins, so no conflict is ever reported, reach_conflict can find none, and its check fails.",
+      "of": "NeverConflict",
+      "for": "reach_conflict"
     }
   ]
 }

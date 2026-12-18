@@ -104,7 +104,8 @@
       "replace": "inputs: inputsOf(state.definitions, dependsOn(run.obligation)), tool: state.tool, verdict: step.complete.verdict",
       "witness": "run_kit: evidence/result_is_filed_under_the_key_at_submission",
       "model_witnesses": {
-        "kernel/mutant_complete_with_current_key_consistent": "run_kit: evidence/two_runs_around_an_edit"
+        "kernel/mutant_complete_with_current_key_consistent": "run_kit: evidence/two_runs_around_an_edit",
+        "kernel/mutant_complete_with_current_key_three_hashes": "run_kit: evidence/result_is_filed_under_the_key_at_submission"
       }
     },
     {

@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-18",
+  "source": {
+    "repository": "sloik/dodona",
+    "run": "49077509117",
+    "commit": "2074b8a6b0f8dba28d03cb24308a907845cbf860",
+    "artifact": "dodona-kept",
+    "workflow": "success",
+    "members": {
+      "dumps/kernel/dump.states.dump": "23a548fe34db4e473a2fa80c1c66100776dde903d18cf3151d20e21cfdaad4b4",
+      "dumps/intent/dump.states.dump": "cf49fa62d922cf1f889cc116dba16bccd4a76768b3c9adc62efed7b55325bd9d"
+    },
+    "artifact_id": 16663635306,
+    "archive_digest": "sha256:284548bff5141cac5d015bf0359b9ca6985bba084734220cff8bbd77e7ae5d56"
+  },
+  "staging": {
+    "candidate_source": "9f853ce46d3b40368993ae9d22faff5ea7ceac8f (argo/306-intent-kernel-defects), unmodified",
+    "kernel_source_hashes": "input-files.sha256.txt",
+    "settings": {
+      "kernel": "spec/kernel/dump-settings.json",
+      "intent": "spec/intent/dump-settings.json"
+    },
+    "planted_defects": {
+      "kernel": "spec/kernel/dump-defects.json",
+      "intent": "spec/intent/dump-defects.json"
+    },
+    "command": "python3 tools/check_states.py --model MODEL --dump DUMP --settings spec/MODEL/dump-settings.json (-- KERNEL | --planted KERNEL:NAME)"
+  },
+  "unchanged_since_source": [
+    "spec/kernel/MCDump.tla",
+    "spec/intent/MCDump.tla",
+    "spec/kernel/MC.tla",
+    "spec/intent/MC.tla",
+    "spec/kernel/dump.cfg",
+    "spec/intent/dump.cfg",
+    "spec/kernel/dump-settings.json",
+    "spec/intent/dump-settings.json"
+  ],
+  "changed_since_source": {
+    "models": "issue 306 added four Mutant values to spec/kernel/EvidenceReuse.tla and spec/intent/IntentGates.tla, which the dump models extend; each is off under dump.cfg's Mutant = \"none\", and run 153's two queued jobs (57cbfa622cc0464a950fc41fc93ea857 and 624b4a09aa384f1a83c15c05b60a144b) wrote both dump models' states from the changed models, with the same SHA-256 as the members above",
+    "kernels": "no kernel source changed since run 150; each kernel's defects.json gained one model_witnesses entry on a defect that is not among the ten listed, and pull request 313 added others; none of the ten listed defects changed"
+  },
+  "separation": "helper"
+}

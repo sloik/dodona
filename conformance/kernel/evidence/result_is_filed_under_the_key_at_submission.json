@@ -4,7 +4,8 @@
   "claim": "C1",
   "covers": [
     "kernel/mutant_complete_with_current_key",
-    "kernel/mutant_complete_with_current_key_consistent"
+    "kernel/mutant_complete_with_current_key_consistent",
+    "kernel/mutant_complete_with_current_key_three_hashes"
   ],
   "why": "A result that arrives after an edit belongs to the inputs the run was given, not to the current ones.",
   "obligations": {
