@@ -523,9 +523,12 @@ def gap_a_dropped_wait_is_reattached() -> None:
                 job = host.send_job(site, bundle, [{"name": "m/c", "cwd": ".", "argv": ["x"]}])
             return job["complete"], log.read_text().split() if log.exists() else []
 
+    pause = mock.patch.object(host, "JOB_RETRY_PAUSE_SECONDS", 0, create=True)
+    pause.start()
     try:
         complete, keys = attempt()
     except KeyError as err:
+        pause.stop()
         problems.append(f"tools/host.py: send_job cannot fill a site command's {err} placeholder")
         return
     if not complete or len(keys) != 2 or keys[0] != keys[1]:
@@ -535,6 +538,10 @@ def gap_a_dropped_wait_is_reattached() -> None:
     with mock.patch.object(host, "JOB_ATTEMPTS", 1, create=True):
         if attempt()[0]:
             problems.append("issue 345 check: a job asked for only once was collected after its client lost the wait")
+    pause.stop()
+    if getattr(host, "JOB_RETRY_PAUSE_SECONDS", 0) <= 0:
+        problems.append("tools/host.py: send_job must pause before asking for a job again, or a queue that is "
+                        "restarting refuses every ask (issue 345)")
 
 
 def gap_tool_tree_digest_matches_its_vectors() -> None:

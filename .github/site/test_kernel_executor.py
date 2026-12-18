@@ -606,6 +606,9 @@ class DroppedWait(unittest.TestCase):
         (self.where / "queue.py").write_text(DROPPING_QUEUE, encoding="utf-8")
         self.bundle = self.where / "bundle"
         self.bundle.mkdir()
+        pause = mock.patch.object(host, "JOB_RETRY_PAUSE_SECONDS", 0)
+        pause.start()
+        self.addCleanup(pause.stop)
 
     def tearDown(self):
         self.tmp.cleanup()

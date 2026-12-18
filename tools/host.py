@@ -46,6 +46,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tomllib
 import uuid
 
@@ -1020,6 +1021,8 @@ def collect(args) -> int:
 
 # How many times one job is asked for, under its one request key, before it is reported as it stands (issue 345).
 JOB_ATTEMPTS = 3
+# How long to wait before asking again, so a queue that is restarting has time to answer (issue 345).
+JOB_RETRY_PAUSE_SECONDS = 60
 
 
 def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
@@ -1037,7 +1040,9 @@ def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
     files are cleared and the same command is run again under the same key, up
     to JOB_ATTEMPTS times in all, so a job the queue kept and finished is
     collected instead of its cases ending cancelled. A job that ended badly on
-    the queue is only reported again: no new work is started. A command
+    the queue is only reported again: no new work is started. Each ask again
+    waits JOB_RETRY_PAUSE_SECONDS first, so a queue that is restarting has
+    time to answer. A command
     without `{request_key}` is run once, since running it again would start
     new work. The rule for complete above is unchanged and applies to the last
     attempt.
@@ -1068,6 +1073,7 @@ def send_job(site: dict, bundle: pathlib.Path, cases: list[dict]) -> dict:
         print(f"the executor's client exited with {code} and nothing marked the job ended; asking again for the same job "
               f"under its request key (attempt {attempt + 1} of {JOB_ATTEMPTS})", flush=True)
         shutil.rmtree(dest, ignore_errors=True)  # a client fetches only into a destination that is not there
+        time.sleep(JOB_RETRY_PAUSE_SECONDS)
     fetched = dest / "out" if (dest / "out").exists() else dest
     reachable = fetched.exists() and any(fetched.glob("*/*.exit"))
     if not reachable:
