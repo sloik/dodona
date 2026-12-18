@@ -2,6 +2,8 @@
 
 What dodona is meant to do, in plain words. This directory is dodona used on itself while dodona is still being built: the intents are real, and their status is derived by a seed kernel and stated honestly.
 
+The goals these intents answer to are in [goals.md](goals.md), in the person's own words; a confirming reviewer judges every criterion against them ([decision 0053](../decisions/0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md)).
+
 Each intent has an owner, the worker whose work it judges, criteria, and for each criterion a gate ([data model](../MODEL.md#5-intent-gates-and-assurance)). Children can be worked on in parallel where they touch different things.
 
 | Id | Intent | Parent | Status today (worked out by a seed kernel) |
