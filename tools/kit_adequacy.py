@@ -18,9 +18,16 @@ with exit 1 and no traceback or disk-full error; because it names no case, a rep
 environment failure twice, so it is PROVISIONAL, never caught, and leaves the batch unfinished. A run that ends
 without this evidence is UNFINISHED (issue 41). A defect that names a case of a
 formal model must be rejected by a scenario that says it covers that case;
-otherwise the scenario's label is wrong. Exit status is 0 only if the
-unchanged kernel passes and every planted defect is caught, by the right
-scenario where one is named. With --shard, INDEX is zero-based. Each shard
+otherwise the scenario's label is wrong. The manifest's `unit_defects` are a
+second class (issue 253): no kit case can judge them, so each names a unit
+test as its witness (`unit_witness`), that test alone is run on the planted
+copy, and its catches are counted separately (`unit_caught`), never inside
+the kit's `caught`, so that what the kit catches keeps its meaning. A unit
+defect counts as caught when its named test, which passed on the unchanged
+copy, rejects the planted copy on both runs; a copy that does not build is
+BROKEN and a test that does not finish is UNFINISHED, as above. Exit status
+is 0 only if the unchanged kernel passes and every planted defect of both
+classes is caught, by the right scenario or unit test where one is named. With --shard, INDEX is zero-based. Each shard
 checks the unchanged kernel and must catch every defect assigned to it.
 Only the unsharded invocation can report all_caught. The CLI supervisor
 owns the batch directory and publishes the worker's summary after removal.
@@ -192,9 +199,43 @@ def run_judge(label: str, tool: str, extra: list[str], binary: pathlib.Path) -> 
     return "rejected"
 
 
+def run_unit_witness(kernel_dir: pathlib.Path, witness: str) -> str:
+    """One named unit test of the copy, run alone: 'passed', 'rejected', 'broken'
+    (the copy does not build, so nothing was shown) or 'unfinished'."""
+    try:
+        result = subprocess.run(
+            ["cargo", "test", "--quiet", "--manifest-path", str(kernel_dir / "Cargo.toml"),
+             "--target-dir", str(kernel_dir / "target"), "--", witness, "--exact"],
+            capture_output=True, text=True, encoding="utf-8")
+    except (OSError, UnicodeError):
+        return "unfinished"
+    out = result.stdout
+    if result.returncode == 0 and f"test {witness} ... ok" in out and "1 passed; 0 failed" in out:
+        return "passed"
+    if f"test {witness} ... FAILED" in out and "0 passed; 1 failed" in out:
+        return "rejected"
+    if "could not compile" in result.stderr or "error[" in result.stderr:
+        return "broken"
+    return "unfinished"
+
+
+def unit_witness_name(defect: dict) -> str:
+    witness = defect.get("unit_witness")
+    if not isinstance(witness, str) or not witness.strip():
+        raise ValueError(f"{defect.get('name')}: a unit defect must name its unit test")
+    return witness
+
+
 def select_shard(defects: list, index: int, count: int) -> list:
     if not 0 <= index < count <= len(defects):
         raise ValueError("expected 0 <= INDEX < COUNT <= the number of listed defects")
+    return defects[index::count]
+
+
+def select_unit_shard(defects: list, index: int, count: int) -> list:
+    # The unit list may be shorter than the shard count; some shards then plant none.
+    if not 0 <= index < count:
+        raise ValueError("expected 0 <= INDEX < COUNT")
     return defects[index::count]
 
 
@@ -213,17 +254,26 @@ def named_witnesses(defect: dict) -> set[str]:
 def reconcile_shards(manifest: pathlib.Path, directory: pathlib.Path, kernel: str, count: int,
                      *, commit: str | None = None) -> dict:
     manifest_bytes = manifest.read_bytes()
-    defects = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=distinct_fields)["defects"]
+    listed = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=distinct_fields)
+    defects = listed["defects"]
+    unit_defects = listed.get("unit_defects", [])
+    if not isinstance(unit_defects, list):
+        raise ValueError("the manifest's unit_defects must be a list")
     names = [defect["name"] for defect in defects]
-    if len(set(names)) != len(names) or not 1 <= count <= len(names):
+    unit_names = [defect["name"] for defect in unit_defects]
+    if len(set(names + unit_names)) != len(names + unit_names) or not 1 <= count <= len(names):
         raise ValueError("the manifest needs distinct defect names and a valid shard count")
+    for defect in unit_defects:
+        unit_witness_name(defect)
     if kernel not in ("rust", "javascript"):
         raise ValueError("the shard kernel must be rust or javascript")
     if commit is not None and not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", commit):
         raise ValueError("a receipt needs the full lowercase checkout commit")
-    summary = {"defects": len(names), "caught": len(names), "all_caught": True}
+    summary = {"defects": len(names), "caught": len(names),
+               "unit_defects": len(unit_names), "unit_caught": len(unit_names), "all_caught": True}
     shards = {}
     witnesses = {}
+    unit_witnesses = {}
     artifacts = [f"plant-{kernel}-{index}" for index in range(count)]
     if {path.name for path in directory.iterdir()} != set(artifacts):
         raise ValueError("shard artifacts do not match the complete partition")
@@ -242,7 +292,10 @@ def reconcile_shards(manifest: pathlib.Path, directory: pathlib.Path, kernel: st
                 if lines[0] != f"source {commit}":
                     raise ValueError("expected an initial source line naming the checkout commit")
                 lines = lines[1:]
-            witnesses.update(reconcile_shard(lines, defects, kernel, index, count))
+            kit_witnesses, unit_seen = reconcile_shard(lines, defects, kernel, index, count,
+                                                       unit_defects=unit_defects)
+            witnesses.update(kit_witnesses)
+            unit_witnesses.update(unit_seen)
             shards[filename] = "sha256:" + hashlib.sha256(raw).hexdigest()
         except (ValueError, KeyError) as err:
             raise ValueError(f"shard {index}: {err}") from err
@@ -250,28 +303,42 @@ def reconcile_shards(manifest: pathlib.Path, directory: pathlib.Path, kernel: st
         return summary
     return {**summary, "commit": commit, "kernel": kernel,
             "manifest": "sha256:" + hashlib.sha256(manifest_bytes).hexdigest(),
-            "shards": shards, "witnesses": witnesses}
+            "shards": shards, "witnesses": witnesses, "unit_witnesses": unit_witnesses}
 
 
-def reconcile_shard(lines: list[str], defects: list, kernel: str, index: int, count: int) -> dict[str, list[str]]:
+def reconcile_shard(lines: list[str], defects: list, kernel: str, index: int, count: int,
+                    unit_defects: list | None = None) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     if not lines:
         raise ValueError("missing completion footer")
     footer = json.loads(lines[-1], object_pairs_hook=distinct_fields)
     assigned = select_shard(defects, index, count)
+    unit_assigned = select_unit_shard(unit_defects, index, count) if unit_defects else []
     numbers = {"defects": len(assigned), "caught": len(assigned), "unfinished": 0,
                "shard_index": index, "shard_count": count, "inventory_count": len(defects)}
     flags = {"all_caught": False, "shard_caught": True}
     if kernel == "javascript":
         numbers.update(missed=0, stale=0, broken=0, caught_provisionally=0, caught_without_mismatch=0)
         flags.update(finished=True, cleaned_up=True)
-    if (not isinstance(footer, dict) or set(footer) != numbers.keys() | flags.keys()
-            or any(type(footer[key]) is not int or footer[key] != value for key, value in numbers.items())
-            or any(footer[key] is not value for key, value in flags.items())):
+    unit_numbers = {"unit_defects": len(unit_assigned), "unit_caught": len(unit_assigned),
+                    "unit_unfinished": 0, "unit_inventory_count": len(unit_defects or [])}
+    if kernel == "javascript":
+        unit_numbers.update(unit_missed=0, unit_stale=0, unit_broken=0)
+    # A manifest with unit defects is reconciled only against footers that count them
+    # separately; a manifest without any may carry the older footer, or the same
+    # separate counts at zero.
+    shapes = [numbers | unit_numbers] if unit_defects else [numbers, numbers | unit_numbers]
+    if (not isinstance(footer, dict)
+            or not any(set(footer) == shape.keys() | flags.keys()
+                       and all(type(footer[key]) is int and footer[key] == value
+                               for key, value in shape.items())
+                       for shape in shapes)
+            or any(footer.get(key) is not value for key, value in flags.items())):
         raise ValueError("completion footer differs from the partition")
-    if len(lines) != len(assigned) + 1:
+    if len(lines) != len(assigned) + len(unit_assigned) + 1:
         raise ValueError("wrong number of named catches")
     observed = {}
-    for line, defect in zip(lines[:-1], assigned, strict=True):
+    unit_observed = {}
+    for line, defect in zip(lines[:-1], assigned + unit_assigned, strict=True):
         record = json.loads(line, object_pairs_hook=distinct_fields)
         if not isinstance(record, dict) or record.keys() != {"defect", "witnesses"} or record["defect"] != defect["name"]:
             raise ValueError(f"expected a named catch for {defect['name']}")
@@ -281,11 +348,16 @@ def reconcile_shard(lines: list[str], defects: list, kernel: str, index: int, co
             raise ValueError(f"expected complete witness names for {defect['name']}")
         if len(set(witnesses)) != len(witnesses):
             raise ValueError(f"duplicate witness names for {defect['name']}")
-        missing = named_witnesses(defect).difference(witnesses)
+        if defect in unit_assigned:
+            missing = {f"unit: {unit_witness_name(defect)}"}.difference(witnesses)
+            target = unit_observed
+        else:
+            missing = named_witnesses(defect).difference(witnesses)
+            target = observed
         if missing:
             raise ValueError(f"missing declared witnesses for {defect['name']}: {', '.join(sorted(missing))}")
-        observed[defect["name"]] = sorted(witnesses)
-    return observed
+        target[defect["name"]] = sorted(witnesses)
+    return observed, unit_observed
 
 
 def reconcile_cli(argv: list[str]) -> int:
@@ -311,16 +383,22 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
     args = parser.parse_args([] if argv is None else argv)
     if args.witness_log is not None and args.shard is None:
         parser.error("--witness-log requires --shard")
-    defects = json.loads((ROOT / "kernel" / "defects.json").read_text(encoding="utf-8"))["defects"]
+    listed = json.loads((ROOT / "kernel" / "defects.json").read_text(encoding="utf-8"))
+    defects = listed["defects"]
+    unit_defects = listed.get("unit_defects", [])
     inventory_count = len(defects)
+    unit_inventory_count = len(unit_defects)
     try:
         for defect in defects:
             named_witnesses(defect)
+        for defect in unit_defects:
+            unit_witness_name(defect)
     except ValueError as err:
         parser.error(str(err))
     if args.shard is not None:
         try:
             defects = select_shard(defects, *args.shard)
+            unit_defects = select_unit_shard(unit_defects, *args.shard) if unit_defects else []
         except ValueError as err:
             parser.error(str(err))
     covers: dict[str, set[str]] = {}
@@ -335,7 +413,15 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
             print("the unchanged kernel does not pass the kit:", failing)
             return 1
         caught = unfinished = 0
+        unit_caught = unit_unfinished = 0
         records = []
+        # Every distinct unit witness must pass on the unchanged copy first, or a
+        # rejection of the planted copy would show nothing.
+        for witness in dict.fromkeys(unit_witness_name(defect) for defect in unit_defects):
+            verdict = run_unit_witness(copy, witness)
+            if verdict != "passed":
+                print(f"the unchanged kernel's unit test {witness} did not pass ({verdict}); nothing was planted")
+                return 1
         for defect in defects:
             source = copy / defect["file"]
             original = source.read_text(encoding="utf-8")
@@ -367,11 +453,38 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
                 print(f"caught   {defect['name']}: rejected by {', '.join(failing)}")
                 if args.witness_log is not None:
                     records.append({"defect": defect["name"], "witnesses": failing})
-    complete = caught == len(defects)
-    summary = {"defects": len(defects), "caught": caught, "unfinished": unfinished, "all_caught": args.shard is None and complete}
+        for defect in unit_defects:
+            source = copy / defect["file"]
+            original = source.read_text(encoding="utf-8")
+            if original.count(defect["find"]) != 1:
+                print(f"STALE    {defect['name']}: the text to replace is not in {defect['file']} exactly once")
+                continue
+            source.write_text(original.replace(defect["find"], defect["replace"], 1), encoding="utf-8")
+            witness = unit_witness_name(defect)
+            verdict = run_unit_witness(copy, witness)
+            replay = run_unit_witness(copy, witness) if verdict == "rejected" else verdict
+            source.write_text(original, encoding="utf-8")
+            if verdict == "passed":
+                print(f"MISSED   {defect['name']}: its unit test {witness} accepts a kernel with this defect")
+            elif verdict == "broken":
+                print(f"BROKEN   {defect['name']}: the kernel does not build with this defect, so nothing was shown")
+            elif verdict != "rejected" or replay != "rejected":
+                unit_unfinished += 1
+                print(f"UNFINISHED {defect['name']}: its unit test {witness} did not reject it on both runs")
+            else:
+                unit_caught += 1
+                print(f"caught by unit test {defect['name']}: rejected by {witness}")
+                if args.witness_log is not None:
+                    records.append({"defect": defect["name"], "witnesses": [f"unit: {witness}"]})
+    complete = caught == len(defects) and unit_caught == len(unit_defects)
+    summary = {"defects": len(defects), "caught": caught, "unfinished": unfinished,
+               "unit_defects": len(unit_defects), "unit_caught": unit_caught,
+               "unit_unfinished": unit_unfinished,
+               "all_caught": args.shard is None and complete}
     if args.shard is not None:
         index, count = args.shard
-        summary.update(shard_index=index, shard_count=count, inventory_count=inventory_count, shard_caught=complete)
+        summary.update(shard_index=index, shard_count=count, inventory_count=inventory_count,
+                       unit_inventory_count=unit_inventory_count, shard_caught=complete)
     if args.witness_log is not None and complete:
         try:
             with args.witness_log.open("x", encoding="utf-8", newline="\n") as output:
@@ -464,11 +577,13 @@ def receipt_matches_exit(receipt, status) -> bool:
         return status != 0 or argument_exit is True
     if argument_exit or not isinstance(summary, dict) or type(summary.get("all_caught")) is not bool:
         return False
-    if any(type(summary.get(key)) is not int for key in ("defects", "caught", "unfinished")):
+    if any(type(summary.get(key)) is not int
+           for key in ("defects", "caught", "unfinished", "unit_defects", "unit_caught", "unit_unfinished")):
         return False
     if status != 0:
         return not summary["all_caught"] and summary.get("shard_caught") is not True
-    if summary["caught"] != summary["defects"] or summary["unfinished"]:
+    if summary["caught"] != summary["defects"] or summary["unfinished"] \
+            or summary["unit_caught"] != summary["unit_defects"] or summary["unit_unfinished"]:
         return False
     if summary["all_caught"]:
         return "shard_caught" not in summary

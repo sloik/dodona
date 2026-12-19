@@ -16,9 +16,9 @@ const plant = require('./plant.js');
 
 test('each planted JavaScript defect parses before running the kit', () => {
   const sources = new Map();
-  const { defects } = require('./defects.json');
+  const { defects, unit_defects: unitDefects } = require('./defects.json');
   const bindings = ['exports', 'require', 'module', '__filename', '__dirname'];
-  for (const defect of defects) {
+  for (const defect of [...defects, ...unitDefects]) {
     const file = path.join(__dirname, defect.file);
     if (!sources.has(file)) sources.set(file, fs.readFileSync(file, 'utf8'));
     const parts = sources.get(file).split(defect.find);
@@ -665,6 +665,7 @@ test('a defect list that is missing, corrupt or malformed leaves the run unfinis
     entry_not_strings: JSON.stringify({ defects: [{ name: 'x', file: 'rule.js', find: 1, replace: '' }] }),
     entry_outside_the_copy: JSON.stringify({ defects: [{ name: 'x', file: '../rule.js', find: 'a', replace: 'b' }] }),
     entry_absolute: JSON.stringify({ defects: [{ name: 'x', file: path.resolve('rule.js'), find: 'a', replace: 'b' }] }),
+    unit_entry_without_witness: JSON.stringify({ defects: [], unit_defects: [{ name: 'x', file: 'rule.js', find: 'a', replace: 'b' }] }),
   };
   for (const [name, manifest] of Object.entries(lists)) {
     const run = batch(t, {}, { manifest });
@@ -696,9 +697,63 @@ test('an unchanged copy that cannot be judged is unfinished, and one that is rej
   assert.deepEqual(rejected.left, ['kernel2-plant-other']);
 });
 
+// A unit-witnessed defect (issue 253): counted apart from the kit, caught only when its
+// named test passed on the unchanged copy and rejects the planted copy on both runs.
+const unitManifest = JSON.stringify({
+  defects: [{ name: 'first', file: 'rule.js', find: 'a = 1', replace: 'a = 0' }],
+  unit_defects: [{ name: 'unit one', file: 'rule.js', find: 'b = 2', replace: 'b = 0',
+    unit_witness: 'test.js: the named witness' }],
+});
+const tap = (passed) => done(passed ? 0 : 1,
+  `${passed ? 'ok' : 'not ok'} 1 - the named witness\n# pass ${passed ? 1 : 0}\n# fail ${passed ? 0 : 1}\n`);
+const unitBatch = (t, unit, options = {}) => batch(t,
+  { run_kit: [kit([]), kit(['plan/a']), kit(['plan/a'])], unit }, { manifest: unitManifest, ...options });
+
+test('a unit defect is caught by its named test and counted apart from the kit', (t) => {
+  const run = unitBatch(t, [done(0), tap(true), tap(false), tap(false)]);
+  assert.equal(run.code, 0);
+  assert.deepEqual([run.report.caught, run.report.unit_defects, run.report.unit_caught, run.report.all_caught],
+    [1, 1, 1, true]);
+  assert.match(run.verdicts[1], /^caught by unit test \(test\.js: the named witness\)/);
+});
+
+test('a unit defect its named test accepts is missed by that test, not caught by the kit', (t) => {
+  const run = unitBatch(t, [done(0), tap(true), tap(true)]);
+  assert.equal(run.code, 1);
+  assert.deepEqual([run.report.caught, run.report.unit_caught, run.report.unit_missed], [1, 0, 1]);
+  assert.match(run.verdicts[1], /^MISSED by unit test/);
+});
+
+test('a unit rejection that does not repeat, and a witness that fails unchanged, show nothing', (t) => {
+  const unsteady = unitBatch(t, [done(0), tap(true), tap(false), tap(true)]);
+  assert.equal(unsteady.code, 2);
+  assert.deepEqual([unsteady.report.unit_caught, unsteady.report.unit_unfinished], [0, 1]);
+  assert.match(unsteady.verdicts[1], /^UNFINISHED \(unit test/);
+  const baseline = unitBatch(t, [done(0), tap(false)]);
+  assert.equal(baseline.code, 1);
+  assert.deepEqual([baseline.report.caught, baseline.report.unit_caught], [0, 0]);
+  assert.match(baseline.verdicts[0], /rejected by its unit test/);
+});
+
+test('a shard receipt names the unit catch beside the kit catch', (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-shard-receipt-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const receipt = path.join(temp, 'shard-0.log');
+  const run = unitBatch(t, [done(0), tap(true), tap(false), tap(false)],
+    { main: { only: ['--shard', '0', '1', '--witness-log', receipt] } });
+  assert.equal(run.code, 0);
+  const records = fs.readFileSync(receipt, 'utf8').trimEnd().split('\n').map(JSON.parse);
+  assert.deepEqual(records.slice(0, 2), [
+    { defect: 'first', witnesses: ['run_kit: plan/a'] },
+    { defect: 'unit one', witnesses: ['unit: test.js: the named witness'] },
+  ]);
+  assert.deepEqual(records[2], run.report);
+});
+
 const passingBatch = {
   defects: 1, caught: 1, finished: true, cleaned_up: true, all_caught: false,
-  shard_index: 0, shard_count: 1, inventory_count: 1, shard_caught: true,
+  unit_defects: 1, unit_caught: 1, unit_missed: 0, unit_stale: 0, unit_broken: 0, unit_unfinished: 0,
+  shard_index: 0, shard_count: 1, inventory_count: 1, unit_inventory_count: 1, shard_caught: true,
 };
 
 async function supervisedBatch(t, childSource, options = {}) {

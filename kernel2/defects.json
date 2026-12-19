@@ -1,5 +1,5 @@
 {
-  "about": "Planted defects for kernel2. Each entry is one exact text replacement in one file that makes the kernel wrong in one way the conformance kit is meant to catch. plant.js applies them one at a time to a temporary copy.",
+  "about": "Planted defects for kernel2. Each entry in `defects` is one exact text replacement in one file that makes the kernel wrong in one way the conformance kit is meant to catch. Each entry in `unit_defects` is one exact text replacement that no kit case can judge, with the unit test that must reject it named as `unit_witness`; those are counted separately from the kit catches, so the kit's count keeps its meaning. plant.js applies them one at a time to a temporary copy.",
   "defects": [
     {
       "name": "varying: a summary passes before every slot completes",
@@ -3699,6 +3699,99 @@
       "file": "session.js",
       "find": "    || message.manifest.protocol !== PROTOCOL) return 'bad-manifest';",
       "replace": ") return 'bad-manifest';"
+    }
+  ],
+  "unit_defects": [
+    {
+      "name": "teardown: a session reports ok after a teardown that could not be confirmed",
+      "file": "session.js",
+      "find": "  if (reason === null && !processes.confirmed(ended)) reason = 'teardown';\n",
+      "replace": "",
+      "unit_witness": "test.js: teardown: a session that was ok answers teardown when its table cannot be read; another reason stands"
+    },
+    {
+      "name": "teardown: the process table is read before the tree is ended",
+      "file": "processes.js",
+      "find": "  endNow();\n  const endedAt",
+      "replace": "  on.readTable(ENDING_LIMIT_MS);\n  endNow();\n  const endedAt",
+      "unit_witness": "test.js: teardown: the tree is ended before the table is read, and a reader that times out is reported, not thrown"
+    },
+    {
+      "name": "teardown: confirming runs on past its bound",
+      "file": "processes.js",
+      "find": "const left = () => CONFIRM_BOUND_MS - (on.now() - started);",
+      "replace": "const left = () => CONFIRM_BOUND_MS;",
+      "unit_witness": "test.js: teardown: a survivor after the table is read again is teardown, within the one bound"
+    },
+    {
+      "name": "teardown: a check goes on to its verdict after its executor could not be confirmed gone",
+      "file": "check.js",
+      "find": "    if (!processes.confirmed(ended)) return teardown();\n",
+      "replace": "",
+      "unit_witness": "test.js: teardown: a check whose executor alone cannot be confirmed gone is not passed"
+    },
+    {
+      "name": "teardown: a check keeps its verdict after its provider could not be confirmed gone",
+      "file": "check.js",
+      "find": "!(processes.confirmed(providerEnded) && processes.confirmed(readerEnded))",
+      "replace": "!processes.confirmed(readerEnded)",
+      "unit_witness": "test.js: teardown: a check whose provider alone cannot be confirmed gone is not passed"
+    },
+    {
+      "name": "teardown: a check keeps its verdict after its output reader could not be confirmed gone",
+      "file": "check.js",
+      "find": "!(processes.confirmed(providerEnded) && processes.confirmed(readerEnded))",
+      "replace": "!processes.confirmed(providerEnded)",
+      "unit_witness": "test.js: teardown: a check whose output reader alone cannot be confirmed gone is not passed"
+    },
+    {
+      "name": "teardown: a session executor's batch is answered after it could not be confirmed gone",
+      "file": "resumable-executor.js",
+      "find": "  if (!processes.confirmed(ended)) return { teardown: true };\n",
+      "replace": "",
+      "unit_witness": "test.js: teardown: an executor on the session transport not confirmed gone gives its batch teardown, whatever it answered"
+    },
+    {
+      "name": "teardown: the status command answers after a provider could not be confirmed gone",
+      "file": "project-status.js",
+      "find": "  if (!processes.confirmed(ended)) throw teardownStop(`binding ${binding.name}`, ended);\n",
+      "replace": "",
+      "unit_witness": "test-run.js: teardown: the status command refuses with teardown when a provider cannot be confirmed gone after its answer"
+    },
+    {
+      "name": "teardown: a ledger writer not confirmed gone is taken for a ledger not written",
+      "file": "project-run.js",
+      "find": "  if (written.refused === 'teardown') {\n",
+      "replace": "  if (false) {\n",
+      "unit_witness": "test-run.js: teardown: a ledger writer not confirmed gone after a confirmed append refuses the run with teardown, not ledger-not-written"
+    },
+    {
+      "name": "teardown: a run records after its output reader could not be confirmed gone",
+      "file": "project-run.js",
+      "find": "        if (!processes.confirmed(ended)) throw teardownStop('the output reader', ended);\n",
+      "replace": "",
+      "unit_witness": "test-run.js: teardown: a run whose output reader cannot be confirmed gone refuses with teardown and records nothing"
+    },
+    {
+      "name": "teardown: a batch executor not confirmed gone gives an error that is not marked teardown",
+      "file": "project-run.js",
+      "find": "  if (isObject(outcome) && outcome.teardown === true) return runs.map(() => ({ verdict: 'error', reason: 'teardown' }));\n",
+      "replace": "  if (isObject(outcome) && outcome.teardown === true) return all('error');\n",
+      "unit_witness": "test-run.js: teardown: a check whose batch executor cannot be confirmed gone is not retried; the run records the rest and refuses with teardown"
+    },
+    {
+      "name": "teardown: a retry takes a check whose batch executor could not be confirmed gone",
+      "file": "project-run.js",
+      "find": " && !endedByTeardown(end);\n",
+      "replace": ";\n",
+      "unit_witness": "test-run.js: teardown: a check whose batch executor cannot be confirmed gone is not retried; the run records the rest and refuses with teardown"
+    },
+    {
+      "name": "teardown: a run with a check ended by teardown reports as if it had finished",
+      "file": "project-run.js",
+      "find": "      if (torn.length > 0) {\n",
+      "replace": "      if (false) {\n",
+      "unit_witness": "test-run.js: teardown: a check whose batch executor cannot be confirmed gone is not retried; the run records the rest and refuses with teardown"
     }
   ]
 }
