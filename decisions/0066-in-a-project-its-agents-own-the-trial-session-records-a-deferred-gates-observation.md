@@ -1,0 +1,59 @@
+---
+id: "0066"
+title: In a project its agents own, the session that ran a deferred criterion's trial records its observation
+status: proposed
+date: 2026-12-19
+governs:
+  - records/README.md
+  - tools/confirm.py
+supersedes: []
+---
+
+# 0066. In a project its agents own, the session that ran a deferred criterion's trial records its observation
+
+## Context
+
+[Decision 0062](0062-the-confirming-reviewers-record-the-delivery-and-the-protected-trace-states-its-clock.md) lets the two confirming reviewers record an intent's delivery. The delivery starts the clock of every deferred criterion under that intent. A deferred criterion is closed only by an observation, a `close-deferred` act, recorded before its limit. Otherwise dodona reports it `overdue`. 0062 left open who records that observation in a project its agents own.
+
+dodona has three such criteria, each with a limit of 90 days from delivery:
+
+- **0001/3:** a less capable agent, given only dodona's output, names exactly the criteria a sample project does not show. Its trial is tracked in #270.
+- **0001/4:** someone other than dodona's authors runs dodona on a project of theirs, with tools they chose, and its report agrees with their own checks. Tracked in #360.
+- **0003/3:** an agent given only `protocol/` and `docs/` writes a provider for a tool the authors did not choose, and it passes the conformance kit. Tracked in #274.
+
+Today `tools/confirm.py --observation` records an observation only at the owner's terminal ([0028](0028-a-confirmation-is-the-owners-word-graded-like-any-act.md)). In dodona no person sits at that terminal: its agents own it ([0052](0052-the-agents-building-dodona-own-it.md)). The policy floor for `close-deferred` is `helper`. A kernel grades an act `helper` when its actor differs from the intent's worker in both id and session ([0024](0024-separation-is-graded-not-enforced.md)).
+
+The work is run as kanban, with no calendar deadlines. The 90-day limit is not a work deadline. It is a product rule dodona reports on, and it stays.
+
+## Decision
+
+**In a project its agents own, the session that ran a deferred criterion's trial records the observation.** The trial session is a fresh session, started from the criterion's fixed trial brief. It never changed the work the criterion judges and never wrote or amended the criterion. It records the `close-deferred` act with `tools/confirm.py`, without a terminal, as 0053 lets the confirming reviewers do. Its actor is the trial session and its worker is the intent's worker, so a kernel grades it `helper`, which meets the floor. Nothing grades it higher, because no attestation exists.
+
+**The trial's posted report is its agreement.** Before recording, the trial session posts its report on the criterion's tracking issue. The report quotes the criterion's condition word for word. It says what the trial was given and what came back, and how that was judged against the condition. The change that commits the observation links the report.
+
+**The observation's time is the report's time.** `observed_at` is the second GitHub reports the report was posted, never a time an agent chooses. It falls after the delivery, because the report follows the trial.
+
+**Where the condition names someone outside, only they can meet it.** 0001/4 asks for someone other than dodona's authors, with tools they chose. Their own report is the trial. The trial session only records it, quoting and linking that report. A run by any dodona agent never closes 0001/4.
+
+**A trial that fails, or does not happen, leaves the gate to its limit.** Its criterion then becomes `overdue`, and dodona says so. Nobody shortens the trial, rewords the condition or moves the limit to avoid that. Changing a criterion is an amendment, and its floor (`apart`) cannot be met.
+
+**Nothing here changes a floor or a grade, or a person's place.** A project a person owns still records its observations at a terminal under 0028. The person can overrule any observation, as 0052 says.
+
+## What this record does not decide
+
+- **The trial briefs themselves.** Each tracking issue writes its criterion's brief as a fixed file before the trial runs. That is work under this record, not part of it.
+- **Finding the outside participant for 0001/4.** That is coordination with people, recorded on #360.
+- **Who starts the trial session.** It may be any dodona session, but the session it starts is graded `helper` at most, as here.
+
+## What would show this wrong
+
+- An observation recorded by a session that changed the work its criterion judges, or wrote the criterion. The refusals here would not be working.
+- An observation whose `observed_at` differs from the time its linked report was posted, or falls before the delivery. The time would then be one an agent chose.
+- 0001/4 closed by a dodona agent's own run. The outside condition would then have been met from inside.
+- A kernel grading such an observation below `helper`, so it cannot meet the floor. The grading assumption above would then be wrong.
+
+## Consequences
+
+1. **`tools/confirm.py`:** an observation mode for the trial session with `--trace`, naming its session and its posted report, refusing in each case above. Tests written first and seen failing, with a planted defect showing the refusal can fail.
+2. **`records/README.md`:** says who records an observation in each kind of project.
+3. **Each tracking issue (#270, #360, #274):** a fixed trial brief before the trial runs.
