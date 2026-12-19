@@ -49,3 +49,9 @@ The [research backlog](https://github.com/sloik/dodona/issues/371) can compare d
 
 - Qualify a product once for every use. This hides differences between proving a function and trusting the system that reports delivery.
 - Require qualification before reading research. This would prevent learning from a documented failure in an abandoned project.
+
+## What would show this wrong
+
+Take two assessments with the same tool version and source program. One targets a checked executable and the other relies on an unverified foreign call. If the checklist permits the second assessment to inherit the executable claim, it fails to distinguish the two scopes. If a candidate can satisfy the kernel questions by replaying its own provider verdict with no outside comparison, the independence requirement is inadequate.
+
+Conversely, try applying the questions to an independently reproducible provider for one bounded property. If a reviewer must supply whole-kernel evidence to recommend that limited trial, the role split has failed.
