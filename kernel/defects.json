@@ -1,5 +1,5 @@
 {
-  "about": "Defects to plant in this kernel, one at a time, to measure whether the conformance kit rejects a kernel that has them. Each replaces one piece of source text. `model_case` names the planted defect in the formal models that it repeats, where there is one. tools/kit_adequacy.py applies them to a copy; the source here is never changed.",
+  "about": "Defects to plant in this kernel, one at a time. Each entry in `defects` measures whether the conformance kit rejects a kernel that has it. Each entry in `unit_defects` is a defect no kit case can judge, with the unit test that must reject it named as `unit_witness`; those are counted separately from the kit catches, so the kit's count keeps its meaning. Each replaces one piece of source text. `model_case` names the planted defect in the formal models that it repeats, where there is one. tools/kit_adequacy.py applies them to a copy; the source here is never changed.",
   "defects": [
     {
       "name": "varying: a summary passes before every slot completes",
@@ -3362,6 +3362,211 @@
       "file": "src/project_status.rs",
       "find": "        (intents.unread, \"a criterion declares what no status rule reads\"),\n        (not_compared(input), \"the policy was not compared with the reference it names\"),\n",
       "replace": "        (not_compared(input), \"the policy was not compared with the reference it names\"),\n        (intents.unread, \"a criterion declares what no status rule reads\"),\n"
+    }
+  ],
+  "unit_defects": [
+    {
+      "name": "teardown: an ending that could not be confirmed is kept as confirmed",
+      "file": "src/proc.rs",
+      "find": "        self.ending = Some(confirm_within(bound, || self.gone()));",
+      "replace": "        let _ = confirm_within(bound, || self.gone());\n        self.ending = Some(Ok(()));",
+      "unit_witness": "proc::tests::a_planted_ending_names_one_tree_and_still_ends_it"
+    },
+    {
+      "name": "teardown: confirming runs on past its bound",
+      "file": "src/proc.rs",
+      "find": "        if spent >= bound {",
+      "replace": "        if false && spent >= bound {",
+      "unit_witness": "proc::tests::confirming_looks_again_until_gone_and_stops_at_its_bound"
+    },
+    {
+      "name": "teardown: a process group that still has a process is seen gone",
+      "file": "src/proc.rs",
+      "find": "            return Probe::There(format!(\"process group {pid} still has a process\"));",
+      "replace": "            return Probe::Gone;",
+      "unit_witness": "proc::tests::a_tree_is_seen_with_its_processes_until_they_are_gone"
+    },
+    {
+      "name": "teardown: a tree that was never ended is confirmed gone",
+      "file": "src/proc.rs",
+      "find": "            .unwrap_or_else(|| Err(Teardown(\"the tree was never ended\".into())))",
+      "replace": "            .unwrap_or(Ok(()))",
+      "unit_witness": "proc::tests::a_live_tree_is_ended_and_confirmed_gone"
+    },
+    {
+      "name": "teardown: a peer answers its ending as confirmed whatever the tree did",
+      "file": "src/wire.rs",
+      "find": "    pub fn ending(&self) -> Ending {\n        self.tree.ending()\n    }",
+      "replace": "    pub fn ending(&self) -> Ending {\n        Ok(())\n    }",
+      "unit_witness": "session::tests::a_session_that_was_ok_answers_teardown_when_its_ending_cannot_be_confirmed"
+    },
+    {
+      "name": "teardown: a session that was ok stands after a teardown that could not be confirmed",
+      "file": "src/session.rs",
+      "find": "        (Ok(()), Err(_)) => Err(\"teardown\"),",
+      "replace": "        (Ok(()), Err(_)) => Ok(()),",
+      "unit_witness": "session::tests::a_session_that_was_ok_answers_teardown_when_its_ending_cannot_be_confirmed"
+    },
+    {
+      "name": "teardown: an executor not confirmed gone still gives its report",
+      "file": "src/host.rs",
+      "find": "    ended?;\n    Ok(status.and_then(|status| first_report(&status, out)))",
+      "replace": "    let _ = ended;\n    Ok(status.and_then(|status| first_report(&status, out)))",
+      "unit_witness": "host::tests::an_executor_not_confirmed_gone_gives_no_report"
+    },
+    {
+      "name": "teardown: a check goes on after its executor could not be confirmed gone",
+      "file": "src/host.rs",
+      "find": "            Ok(Err(_)) => return Ok(Outcome::Teardown),",
+      "replace": "            Ok(Err(_)) => return Ok(Outcome::Verdict(\"passed\".to_owned())),",
+      "unit_witness": "host::tests::a_check_ends_at_once_when_its_executor_is_not_confirmed_gone"
+    },
+    {
+      "name": "teardown: a check ended by teardown answers without the teardown reason",
+      "file": "src/host.rs",
+      "find": "        Outcome::Teardown => json::object(vec![\n            (\"outcome\", json::string(\"verdict\")),\n            (\"verdict\", json::string(\"error\")),\n            (\"reason\", json::string(\"teardown\")),",
+      "replace": "        Outcome::Teardown => json::object(vec![\n            (\"outcome\", json::string(\"verdict\")),\n            (\"verdict\", json::string(\"error\")),\n            (\"reason\", json::string(\"error\")),",
+      "unit_witness": "host::tests::a_check_ends_at_once_when_its_executor_is_not_confirmed_gone"
+    },
+    {
+      "name": "teardown: a check keeps its verdict after its provider could not be confirmed gone",
+      "file": "src/host.rs",
+      "find": "        Outcome::Verdict(_) if provider.is_err() || reader.is_err() => Outcome::Teardown,",
+      "replace": "        Outcome::Verdict(_) if reader.is_err() => Outcome::Teardown,",
+      "unit_witness": "host::tests::a_verdict_is_teardown_when_the_provider_is_not_confirmed_gone"
+    },
+    {
+      "name": "teardown: a check keeps its verdict after its output reader could not be confirmed gone",
+      "file": "src/host.rs",
+      "find": "        Outcome::Verdict(_) if provider.is_err() || reader.is_err() => Outcome::Teardown,",
+      "replace": "        Outcome::Verdict(_) if provider.is_err() => Outcome::Teardown,",
+      "unit_witness": "host::tests::a_verdict_is_teardown_when_the_output_reader_is_not_confirmed_gone"
+    },
+    {
+      "name": "teardown: an output reader answers its ending as confirmed whatever its tree did",
+      "file": "src/host.rs",
+      "find": "    pub fn close(&mut self) -> Ending {\n        self.peer.end();\n        self.log.settle();\n        self.peer.ending()\n    }",
+      "replace": "    pub fn close(&mut self) -> Ending {\n        self.peer.end();\n        self.log.settle();\n        Ok(())\n    }",
+      "unit_witness": "host::tests::a_verdict_is_teardown_when_the_output_reader_is_not_confirmed_gone"
+    },
+    {
+      "name": "teardown: a confirmed append stands after its writer could not be confirmed gone",
+      "file": "src/ledger.rs",
+      "find": "        (Ok(_), Err(teardown)) => Err(NotWritten::Teardown(format!(\n            \"the ledger writer: {teardown}\"\n        ))),",
+      "replace": "        (Ok(written), Err(_)) => Ok(written),",
+      "unit_witness": "ledger::tests::a_confirmed_append_is_teardown_when_the_writer_is_not_confirmed_gone"
+    },
+    {
+      "name": "teardown: a ledger writer not confirmed gone is taken for a ledger not written",
+      "file": "src/project_status.rs",
+      "find": "            crate::ledger::NotWritten::Teardown(d) => {\n                (\"teardown\", format!(\"its entries were appended; {d}\"))\n            }",
+      "replace": "            crate::ledger::NotWritten::Teardown(d) => {\n                (\"ledger-not-written\", format!(\"its entries were appended; {d}\"))\n            }",
+      "unit_witness": "project_status::run_input::check_tests::a_ledger_writer_not_confirmed_gone_refuses_the_run_with_teardown"
+    },
+    {
+      "name": "teardown: a status session answers its ending as confirmed whatever its provider did",
+      "file": "src/project_status.rs",
+      "find": "        let ended = self.peer.ending();\n        self.ended = Some(ended.clone());\n        ended",
+      "replace": "        let ended = Ok(());\n        self.ended = Some(ended.clone());\n        ended",
+      "unit_witness": "project_status::run_cli_tests::a_status_answer_is_teardown_when_its_provider_is_not_confirmed_gone"
+    },
+    {
+      "name": "teardown: a status answer stands after its provider could not be confirmed gone",
+      "file": "src/project_status.rs",
+      "find": "            Err(teardown) => stop(\"teardown\", format!(\"{provider}: {capability}: {teardown}\")),",
+      "replace": "            Err(_) => Ok((body, std::mem::replace(&mut s.manifest, Value::Null))),",
+      "unit_witness": "project_status::run_cli_tests::a_status_answer_is_teardown_when_its_provider_is_not_confirmed_gone"
+    },
+    {
+      "name": "teardown: a run records after a kept session could not be confirmed gone",
+      "file": "src/project_status.rs",
+      "find": "            if let Err(teardown) = lane.channel.close() {\n                unconfirmed.get_or_insert(format!(\"binding {}: {teardown}\", lane.binding));\n            }",
+      "replace": "            let _ = lane.channel.close();",
+      "unit_witness": "project_status::run_input::check_tests::a_kept_session_not_confirmed_gone_refuses_the_run_before_anything_is_recorded"
+    },
+    {
+      "name": "teardown: a run records after its output reader could not be confirmed gone",
+      "file": "src/project_status.rs",
+      "find": "            if let Err(teardown) = reader.close() {\n                unconfirmed.get_or_insert(format!(\"the output reader: {teardown}\"));\n            }",
+      "replace": "            let _ = reader.close();",
+      "unit_witness": "project_status::run_input::check_tests::an_output_reader_not_confirmed_gone_refuses_the_run_before_anything_is_recorded"
+    },
+    {
+      "name": "teardown: a batch executor answers its ending as confirmed whatever its tree did",
+      "file": "src/project_status.rs",
+      "find": "        fn end_tree(&mut self) -> Ending {\n            self.end();\n            self.ending()\n        }",
+      "replace": "        fn end_tree(&mut self) -> Ending {\n            self.end();\n            Ok(())\n        }",
+      "unit_witness": "project_status::run_input::check_tests::a_batch_executor_not_confirmed_gone_gives_its_checks_error_with_the_reason_teardown"
+    },
+    {
+      "name": "teardown: a batch is answered after its executor could not be confirmed gone",
+      "file": "src/project_status.rs",
+      "find": "        let outcome = match started.end_tree() {\n            Ok(()) => outcome,\n            Err(_) => Batch::Teardown,\n        };",
+      "replace": "        let _ = started.end_tree();",
+      "unit_witness": "project_status::run_input::executor_tests::an_executor_not_confirmed_gone_is_teardown_whatever_it_answered"
+    },
+    {
+      "name": "teardown: a batch not confirmed gone gives its checks an error that is not teardown",
+      "file": "src/project_status.rs",
+      "find": "            Batch::Teardown => return keys.iter().map(|_| Fate::Teardown).collect(),",
+      "replace": "            Batch::Teardown => return all(\"error\"),",
+      "unit_witness": "project_status::run_input::check_tests::a_batch_executor_not_confirmed_gone_gives_its_checks_error_with_the_reason_teardown"
+    },
+    {
+      "name": "teardown: a check ended by teardown is given no teardown reason",
+      "file": "src/project_status.rs",
+      "find": "                            reason: Some(\"teardown\".to_owned()),",
+      "replace": "                            reason: None,",
+      "unit_witness": "project_status::run_input::check_tests::a_batch_executor_not_confirmed_gone_gives_its_checks_error_with_the_reason_teardown"
+    },
+    {
+      "name": "teardown: a retry takes a check whose batch executor could not be confirmed gone",
+      "file": "src/project_status.rs",
+      "find": "                    && !ended_by_teardown(&item.ended);",
+      "replace": ";",
+      "unit_witness": "project_status::run_input::check_tests::a_check_whose_batch_executor_is_not_confirmed_gone_is_not_retried_and_the_run_refuses_naming_it"
+    },
+    {
+      "name": "teardown: a check ended by teardown is not recognised as one",
+      "file": "src/project_status.rs",
+      "find": "        matches!(e, Ended::Verdict { verdict, reason: Some(reason), .. } if verdict == \"error\" && reason == \"teardown\")",
+      "replace": "        false",
+      "unit_witness": "project_status::run_input::check_tests::a_check_whose_batch_executor_is_not_confirmed_gone_is_not_retried_and_the_run_refuses_naming_it"
+    },
+    {
+      "name": "teardown: a run with a check ended by teardown reports as if it had finished",
+      "file": "src/project_status.rs",
+      "find": "        if !torn.is_empty() {",
+      "replace": "        if false && !torn.is_empty() {",
+      "unit_witness": "project_status::run_input::check_tests::a_check_whose_batch_executor_is_not_confirmed_gone_is_not_retried_and_the_run_refuses_naming_it"
+    },
+    {
+      "name": "teardown: a session executor's batch is answered after it could not be confirmed gone",
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "        if ended.is_err() {\n            return Ok(Batch::Teardown);\n        }\n",
+      "replace": "",
+      "unit_witness": "project_status::run_input::check_tests::a_session_executor_not_confirmed_gone_is_teardown_whatever_it_answered"
+    },
+    {
+      "name": "teardown: a session executor that could not be greeted answers its ending as confirmed",
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "                Err(\"closed\" | \"deadline\") => ended = s.close(),",
+      "replace": "                Err(\"closed\" | \"deadline\") => { let _ = s.close(); }",
+      "unit_witness": "project_status::run_input::check_tests::a_session_executor_not_confirmed_gone_is_teardown_whatever_it_answered"
+    },
+    {
+      "name": "teardown: a session executor that broke answers its ending as confirmed",
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "                            ended = broken.close();",
+      "replace": "                            let _ = broken.close();",
+      "unit_witness": "project_status::run_input::check_tests::a_session_executor_not_confirmed_gone_is_teardown_whatever_it_answered"
+    },
+    {
+      "name": "teardown: a session executor answers its ending as confirmed at the end of its batch",
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "        if let Some(mut s) = session.take() {\n            ended = s.close();\n        }",
+      "replace": "        if let Some(mut s) = session.take() {\n            let _ = s.close();\n        }",
+      "unit_witness": "project_status::run_input::check_tests::a_session_executor_not_confirmed_gone_is_teardown_whatever_it_answered"
     }
   ]
 }
