@@ -41,6 +41,17 @@ most `helper`. The reports are shown in the preview and linked from the
 committing change, not written into the entry: an undefined field would make
 it malformed. Without a terminal and
 without both reviewers, nothing is recorded.
+
+The same two reviewers then record the intent's delivery (decision 0062), in
+the same round and checkout, from the same trace, before either entry is
+committed:
+
+    python tools/confirm.py --intent ID --trace DIR --deliver --reviewers PURPOSE_SESSION CHECKS_SESSION
+        --reports PURPOSE_REPORT CHECKS_REPORT [--check-only] --kernel CMD...
+
+Its time is the trace's clock, the `as_of` the published request states, never
+one an agent chooses. It refuses a trace without a clock, a confirmation the
+two reviewers did not make, and one already committed at the traced commit.
 """
 from __future__ import annotations
 
@@ -511,6 +522,88 @@ def record_trace_confirmation_at_terminal(args) -> int:
     return 0
 
 
+def ledger_entries(kernel: list[str], ledger: pathlib.Path) -> list:
+    snapshot = host.kernel(kernel, "ledger-read", {"ledger": str(ledger)})
+    entries = snapshot.get("entries")
+    if not isinstance(entries, list) or snapshot.get("torn") is not False:
+        raise DeliveryRefused("the owner ledger needs an intact tail")
+    return entries
+
+
+def reviewers_delivery_problem(entries: list, committed: list, confirmation: str, reviewers: list[str]) -> str | None:
+    """Why the two confirming reviewers may not record this delivery (decision 0062).
+
+    The delivery must name the confirmation these two reviewers made, and that confirmation must not yet be in
+    the owner ledger as committed at the traced commit: the delivery is recorded in the same round as the
+    confirmation, from the same trace, never from a later one."""
+    def confirms(entry):
+        return (isinstance(entry, dict) and entry.get("kind") == "act" and isinstance(entry.get("body"), dict)
+                and canonical.identity(entry["body"]) == confirmation)
+
+    named = [entry["body"] for entry in entries if confirms(entry)]
+    if not named:
+        return "the delivery's confirmation is not in this checkout's owner ledger"
+    actor = named[-1].get("actor")
+    if not isinstance(actor, dict) or actor.get("session") != "reviewers:" + "+".join(reviewers):
+        return "the delivery's confirmation was not made by these two confirming reviewers"
+    if any(confirms(entry) for entry in committed):
+        return "the delivery's confirmation is already committed at the traced commit; a later trace cannot deliver it"
+    return None
+
+
+def record_trace_delivery(args) -> int:
+    """Decision 0062: the two confirming reviewers record the intent's delivery from the trace they judged.
+    Its time is the trace's clock, never one an agent chooses. The entry goes to this checkout's owner ledger."""
+    reviewers, reports = args.reviewers, args.reports
+    trace = args.trace.resolve(strict=True)
+    before = trace_snapshot(trace)
+    ledger = ROOT / "records" / "owner.ledger"
+    if ledger.is_symlink() or not ledger.is_file():
+        raise DeliveryRefused("a delivery needs the reviewers' confirmation in a regular owner ledger")
+    entries = ledger_entries(args.kernel, ledger)
+    if not entries:
+        raise DeliveryRefused("a delivery needs the reviewers' confirmation in the owner ledger")
+    head = canonical.identity(entries[-1])
+    with tempfile.TemporaryDirectory(prefix="dodona-trace-delivery-") as work:
+        request, published, commit, interpreter = rebuild_trace(trace, pathlib.Path(work))
+        delivered = request.get("as_of")
+        if not whole_second(delivered):
+            raise DeliveryRefused("the trace states no clock: a delivery takes its time from the trace (decision 0062)")
+        # The trace judged the commit's own owner ledger: reproduce that first, byte for byte.
+        view = host.kernel(args.kernel, "status", request)
+        if (canonical.encode(view) + "\n").encode() != published:
+            raise DeliveryRefused("native status of the rebuilt project differs from the published status.json")
+        mirror = pathlib.Path(request["root"]).joinpath(*request["owner_ledger"].split("/"))
+        committed = ledger_entries(args.kernel, mirror) if mirror.exists() else []
+        # The preview then reads this checkout's owner ledger, which holds the reviewers' new confirmation.
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        mirror.write_bytes(ledger.read_bytes())
+        entry, details = preview_delivery(args.intent, args.kernel, request, delivered)
+    if (problem := reviewers_delivery_problem(entries, committed, entry["body"].get("confirmation"), reviewers)):
+        raise DeliveryRefused(problem)
+    replaced = {"as_traced": interpreter, "here": sys.executable} if interpreter else None
+    print(json.dumps({"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace), "as_of": delivered,
+                                                             "provider_interpreter": replaced},
+                      "scope": details, "pending_entry": entry, "reviews": reviews_shown(reviewers, reports)},
+                     indent=2, ensure_ascii=True))
+    if args.check_only:
+        print("check only: the trace reproduces and the delivery preview is complete; nothing was recorded")
+        return 0
+    print("recording for the confirming reviewers named above, at the trace's clock")
+    if trace_snapshot(trace) != before:
+        raise DeliveryRefused("the published trace changed during review")
+    if canonical.identity(ledger_entries(args.kernel, ledger)[-1]) != head:
+        raise DeliveryRefused("the owner ledger changed during review")
+    if git_head() != commit:
+        raise DeliveryRefused("this checkout moved off the traced commit during review")
+    answer = host.kernel(args.kernel, "ledger-append", {"ledger": str(ledger), "wait_ms": 5000,
+                                                         "if_previous": head, **entry})
+    if "appended" not in answer:
+        raise DeliveryRefused(f"the kernel refused to write the delivery: {answer}")
+    print(f"Recorded {answer['appended']} in {ledger}. Commit it with the confirmation, linking both reports.")
+    return 0
+
+
 def record_confirmation_at_terminal(args) -> int:
     identity = confirmation_identity()
 
@@ -582,8 +675,14 @@ def main() -> int:
                     help="decision 0053: the two confirming reviewers' sessions (with --trace)")
     ap.add_argument("--reports", nargs=2, metavar=("PURPOSE_REPORT", "CHECKS_REPORT"),
                     help="decision 0053: links to the two reports the reviewers posted")
+    ap.add_argument("--deliver", action="store_true",
+                    help="decision 0062: the two confirming reviewers record the delivery at the trace's clock")
     ap.add_argument("--kernel", nargs=argparse.REMAINDER, required=True)
     args = ap.parse_args()
+    if args.deliver and args.trace is None:
+        ap.error("--deliver records the reviewers' delivery from the published trace: it needs --trace")
+    if args.deliver and args.reviewers is None:
+        ap.error("--deliver needs --trace, --reviewers and --reports: the two confirming reviewers record it")
     if (args.reviewers is not None or args.reports is not None) and args.trace is None:
         ap.error("--reviewers and --reports confirm from the published trace: they need --trace")
     if (problem := reviewer_problem(args.reviewers, args.reports)) is not None:
@@ -599,6 +698,8 @@ def main() -> int:
                   "(--reviewers and --reports, decision 0053)")
             return 2
         try:
+            if args.deliver:
+                return record_trace_delivery(args)
             return record_trace_confirmation_at_terminal(args)
         except (DeliveryRefused, EOFError, OSError, ValueError, RuntimeError, host.Refused, policy_input.NotValid,
                 tarfile.TarError, subprocess.SubprocessError) as err:
