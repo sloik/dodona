@@ -91,7 +91,7 @@
     },
     "tool_tree": {
       "type": "object",
-      "description": "A pinned tool tree made available to the request.",
+      "description": "A pinned tool tree made available to the request. It carries no entry point: the provider names the program path itself in the run description.",
       "required": [
         "name",
         "version",
@@ -421,7 +421,7 @@
       "properties": {
         "program": {
           "type": "object",
-          "description": "The program to start, as a relative path inside a pinned tool tree. It may be a runtime that runs a file from another tool, named in an argument as ${tool:NAME}/PATH; both tools must be declared, given to the check and listed in the run's tools.",
+          "description": "The program to start, as a relative path inside a pinned tool tree. The entry point is not given to the provider in the check request; the provider names this path itself, from the tool it was written for. It may be a runtime that runs a file from another tool, named in an argument as ${tool:NAME}/PATH; both tools must be declared, given to the check and listed in the run's tools.",
           "required": [
             "tool",
             "path"
