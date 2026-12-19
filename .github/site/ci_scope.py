@@ -3,6 +3,7 @@
     python .github/site/ci_scope.py
     python .github/site/ci_scope.py --self-test
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -94,7 +95,9 @@ def self_test():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--self-test"]:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self-test", action="store_true")
+    if parser.parse_args().self_test:
         self_test()
     else:
         pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()).get("pull_request", {})
