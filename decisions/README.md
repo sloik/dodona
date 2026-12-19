@@ -14,11 +14,17 @@ Each record is a Markdown file with a header:
 | `supersedes` | Ids of decisions this one replaces |
 | `direction` | Optional. `owner` when the project owner set the direction |
 
-`accepted` means the person has decided it; how it was put to them is recorded at the end of the record. `proposed` means it is the current design and still open to challenge. [Decision 0052](0052-the-agents-building-dodona-own-it.md) is the first accepted record; how it was accepted is recorded at its end.
+`accepted` means the record was accepted as [decision 0054](0054-who-accepts-a-record-and-who-merges-over-a-review-finding.md) and [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md) describe, or by the person; how it was accepted is recorded in its Acceptance section at the end. `proposed` means it is the current design and still open to challenge. [Decision 0052](0052-the-agents-building-dodona-own-it.md) is the first accepted record; how it was accepted is recorded at its end.
 
 `direction: owner` in the header marks a proposed record whose direction, as stated in its title, was given by the project owner. The detail in the body is still a proposal.
 
-To propose a decision, add a record with status `proposed`. Only the project owner changes a status to `accepted`. Until the first public release, records may be revised in place; after it, a change of meaning is always a new record.
+To propose a decision, add a record with status `proposed`. A session apart from the record moves it to `accepted` ([0054](0054-who-accepts-a-record-and-who-merges-over-a-review-finding.md)), once one reviewer has read it at a named commit and found no blocker. The accepting session takes the first reviewer it can reach from this list ([0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md)), and says which it took and why no earlier one was available:
+
+1. a session apart from the record and from the accepting session;
+2. a fresh session the accepting session starts with the fixed [record-review brief](../records/record-review-brief.md), graded `helper`, which must find the planted contradiction in an altered copy of the record; every attempt is listed, and the first valid review stands;
+3. none: the record stays `proposed`, and the person is asked.
+
+A reviewer started or briefed by the record's author is never used. A record that changes who may accept records is accepted by the person. The person can accept or overrule any record. Until the first public release, records may be revised in place; after it, a change of meaning is always a new record.
 
 After the first release, a record is never edited to change its meaning. A changed decision is a new record that supersedes the old one.
 

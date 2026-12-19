@@ -7,7 +7,7 @@ dodona is built by agents, for agents. These rules bind anyone, human or model, 
 See [Work in progress](CONTRIBUTING.md#work-in-progress) for how to announce a contribution and coordinate overlapping work.
 
 1. **Read first:** [ARCHITECTURE.md](ARCHITECTURE.md), [MODEL.md](MODEL.md), then [decisions/README.md](decisions/README.md).
-2. **A change of direction is a decision record.** Propose one by adding a record with status `proposed`. Only the project owner moves a record to `accepted`.
+2. **A change of direction is a decision record.** Propose one by adding a record with status `proposed`. A session apart from the record moves it to `accepted`, on a review it did not write, as [decisions/README.md](decisions/README.md) describes ([0054](decisions/0054-who-accepts-a-record-and-who-merges-over-a-review-finding.md), [0061](decisions/0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md)). The author never accepts its own record, and a record that changes who may accept records is accepted by the person.
 3. **Specification before implementation.** No kernel or provider code is added without the model property or conformance scenario that judges it, and a planted defect showing the check can fail.
 4. **Only a pass is a pass.** Never describe anything as verified, checked or passing unless the check ran to completion and the run is recorded. Until a ledger exists, runs are recorded in [spec/CLAIMS.md](spec/CLAIMS.md). A check that is queued, timed out, skipped or could not start is reported as exactly that.
 5. **Name no tool in the kernel.** Tools, languages and formats live in providers and in configuration.
