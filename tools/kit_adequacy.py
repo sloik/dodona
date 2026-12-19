@@ -204,7 +204,7 @@ def run_unit_witness(kernel_dir: pathlib.Path, witness: str) -> str:
     (the copy does not build, so nothing was shown) or 'unfinished'."""
     try:
         result = subprocess.run(
-            ["cargo", "test", "--quiet", "--manifest-path", str(kernel_dir / "Cargo.toml"),
+            ["cargo", "test", "--manifest-path", str(kernel_dir / "Cargo.toml"),
              "--target-dir", str(kernel_dir / "target"), "--", witness, "--exact"],
             capture_output=True, text=True, encoding="utf-8")
     except (OSError, UnicodeError):

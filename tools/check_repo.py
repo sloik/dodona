@@ -9952,6 +9952,26 @@ class KitAdequacyTests(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertIn("nothing was planted", output.getvalue())
 
+    def test_the_rust_unit_witness_reads_what_cargo_prints_for_its_command(self):
+        # The planter decides from cargo's own text, so this answers with what libtest prints for the
+        # command actually issued: under --quiet a pass is a lone dot and a failure has no "test " prefix.
+        # Issue 253's planter passed --quiet, so every witness read as unfinished and nothing was planted.
+        witness = "proc::tests::the_named_witness"
+        def cargo(args, **_kwargs):
+            quiet = "--quiet" in args or "-q" in args
+            ok = "\nrunning 1 test\n.\n" if quiet else f"\nrunning 1 test\ntest {witness} ... ok\n"
+            bad = (f"\nrunning 1 test\n{witness} --- FAILED\n" if quiet
+                   else f"\nrunning 1 test\ntest {witness} ... FAILED\n")
+            if outcome == "pass":
+                return subprocess.CompletedProcess(args, 0, ok + "\ntest result: ok. 1 passed; 0 failed; 0 ignored;"
+                                                   " 0 measured; 9 filtered out; finished in 0.01s\n", "")
+            return subprocess.CompletedProcess(args, 101, bad + "\nfailures:\n\ntest result: FAILED. 0 passed; 1 failed;"
+                                               " 0 ignored; 0 measured; 9 filtered out; finished in 0.01s\n",
+                                               "error: test failed, to rerun pass `--lib`\n")
+        for outcome, want in (("pass", "passed"), ("fail", "rejected")):
+            with self.subTest(outcome=outcome), patch.object(kit_adequacy.subprocess, "run", side_effect=cargo):
+                self.assertEqual(kit_adequacy.run_unit_witness(pathlib.Path("kernel"), witness), want)
+
     # The core-key judge ends with the same footer, its count under `vectors`; it runs after the ledger judge (issue 41).
     def key_report(self, code, rejected, unfinished=0, key="vectors"):
         summary = {key: 23, "matched": 23 - len(rejected) - unfinished, "unfinished": unfinished, "rejected": rejected,
