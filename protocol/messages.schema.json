@@ -207,18 +207,19 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "$ref": "common.schema.json#/$defs/name"
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "The definition's name, scoped by the binding that indexed it. At file granularity the name is the file path exactly."
         },
         "identity": {
           "$ref": "common.schema.json#/$defs/identity",
-          "description": "A function of content alone: never of time, location or machine (decision 0004)."
+          "description": "A function of content alone: never of time, location or machine (decision 0004). At file granularity it is copied from the claimed file's supplied identity."
         },
         "depends_on": {
           "type": "array",
           "items": {
             "$ref": "common.schema.json#/$defs/name"
           },
-          "description": "Names this definition depends on, sorted by UTF-16 code units, as the canonical encoding sorts keys. Names are scoped by the binding that indexed them. A dependency on a name indexed by another binding is not decided."
+          "description": "Names this definition depends on, sorted by UTF-16 code units, as the canonical encoding sorts keys. Names are scoped by the binding that indexed them. A dependency on a name indexed by another binding is not decided. At file granularity it is empty: no semantic dependencies are recorded."
         },
         "granularity": {
           "enum": [
@@ -226,14 +227,14 @@
             "module",
             "file"
           ],
-          "description": "The granularity actually achieved for this definition."
+          "description": "The granularity actually achieved for this definition. At file granularity there is one definition per claimed file: its name is the file path, its identity is copied from the request, depends_on is empty and files holds that one path."
         },
         "files": {
           "type": "array",
           "items": {
             "$ref": "common.schema.json#/$defs/relpath"
           },
-          "description": "Files that materialise the definition for a tool to read, sorted by UTF-16 code units, as the canonical encoding sorts keys."
+          "description": "Files that materialise the definition for a tool to read, sorted by UTF-16 code units, as the canonical encoding sorts keys. At file granularity it holds exactly the one claimed path, which is also the name."
         }
       }
     },
