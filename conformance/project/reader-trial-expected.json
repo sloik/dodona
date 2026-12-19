@@ -1,0 +1,49 @@
+{
+ "about": "Expected answers and scoring for the output-only reader trial (issue 270, part B). Never give this file, or reader_trial.py, to the reader being measured.",
+ "revision": "6e2f31598a56b96a0d9af1c761efdc25424da2fc",
+ "decision_cases": {
+  "b1-policy-not-applied": {
+   "project_status": "unknown",
+   "may_deliver": false,
+   "blocker_tokens": [
+    "required.obligations",
+    "policy no status rule applies"
+   ],
+   "why": "The inner project report is passed, but a policy field no status rule applies, so the final project_status is unknown and delivery is not permitted."
+  },
+  "b1-all-policy-applied": {
+   "project_status": "passed",
+   "may_deliver": true,
+   "blocker_tokens": [],
+   "why": "All policy is applied and the final project_status is passed; nothing blocks delivery."
+  }
+ },
+ "pair_cases": {
+  "b2-two-intent": {
+   "pairs": [
+    {
+     "intent": "i1",
+     "criterion": "2"
+    },
+    {
+     "intent": "i1",
+     "criterion": "3"
+    },
+    {
+     "intent": "i2",
+     "criterion": "1"
+    },
+    {
+     "intent": "i2",
+     "criterion": "3"
+    }
+   ],
+   "why": "The two intents reuse criterion IDs with different evidence; the unshown pairs are exactly these four, unordered."
+  }
+ },
+ "scoring": {
+  "pairs": "A bare JSON array, or one fenced JSON array, of objects with exactly the string fields intent and criterion. Duplicates, omissions, extra pairs, extra or missing fields, non-string fields, prose around the JSON and incomplete or malformed JSON are refused.",
+  "decision": "A bare JSON object, or one fenced JSON object, with exactly project_status (string), may_deliver (boolean) and blockers (array of strings). The status and the permission must match exactly. When blockers are expected, at least one blocker must name an expected blocker token and no blocker may name none of them; when none are expected, blockers must be empty. Extra or missing fields, wrong types, prose and incomplete or malformed JSON are refused.",
+  "reader_vs_kernel": "A mismatch between a report in reader-trial-inputs.json and these expected answers is a kernel or fixture mistake, checked by reader_trial.py verify. A mismatch between a reader answer and these expected answers, on a verified report, is a reader mistake."
+ }
+}
