@@ -902,6 +902,12 @@ def status() -> None:
               (mcheck("c1"), shown("asserted", "c2", "bounded", "asserted")),
               (mcheck("c2"), shown("bounded", "c1", "bounded", "bounded"))],
              pol=dict(policy, floors={"confirm-baseline": "helper", "match-check": "apart"}))
+    scenario("a_pairing_at_self_is_capped_only_below_the_floor", "C36", "Decision 0063, ruling issue 250: the cap applies below the policy match-check floor, not at self whatever the floor. With the floor at self, a passed bounded check with no match-check act shows bounded, and the pairing is still reported at self in separation; a project that wants the wider cap sets the floor at helper or above, as the scenario above shows at apart.",
+             [(act_c, i1(separation=sep("self", "match-check", 0))),
+              (evidence("ob-a", A, level="bounded"), shown("none", "c2", "bounded", "none")),
+              (evidence("ob-b", B, level="bounded"), {"intents": {"i1": {"shown": {"level": "bounded", "criterion": "c1"},
+                                                                "criterion_levels": {"c1": "bounded", "c2": "bounded"},
+                                                                "separation": sep("self", "match-check", 0)}}})])
     # Decision 0055 rule 4: non_vacuous is worked out from the obligations whose defect_of
     # names an obligation, and with the minimum on a passed check counts for a criterion
     # only when it is shown. The planted defect itself is not asked for defects of its own.
