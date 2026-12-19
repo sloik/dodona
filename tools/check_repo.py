@@ -3409,6 +3409,27 @@ def gap_mutation_receipt_evidence_is_current() -> None:
         problems.append("mutation evidence staging conformance failed: " + result.stderr.strip())
 
 
+def check_case_witness_problems(defects: list, cases: list) -> list[str]:
+    """Each second-kernel witness on the check-host judge, as the judge prints the case it names."""
+    import run_check_cases
+    labels = {f"{case['mode']} ({case['run']}) [{run_check_cases.case_id(case)}]" for case in cases}
+    prefix = "run_check_cases: "
+    out = []
+    for defect in defects:
+        named = [defect.get("witness")] + list((defect.get("model_witnesses") or {}).values())
+        for witness in named:
+            if isinstance(witness, str) and witness.startswith(prefix) and witness[len(prefix):] not in labels:
+                out.append(f"kernel2: {defect['name']}: witness {witness!r} names no check case as the judge prints it")
+    return out
+
+
+def gap_check_case_witnesses_name_a_printed_case() -> None:
+    """The planter matches a witness whole against the judge's printed label, mode, run and case id."""
+    defects = json.loads((ROOT / "kernel2" / "defects.json").read_text(encoding="utf-8"))["defects"]
+    cases = json.loads((ROOT / "conformance" / "provider" / "check-cases.json").read_text(encoding="utf-8"))
+    problems.extend(check_case_witness_problems(defects, cases["cases"] if isinstance(cases, dict) else cases))
+
+
 def gap_ledger_guards_have_named_witnesses() -> None:
     """A reviewed append must be refused if the ledger head or its tail changed."""
     name = "ledger: a conditional append ignores the reviewed head"
@@ -9149,7 +9170,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_rust_planted_defect_anchors_exist, gap_unit_planted_defects_are_counted,
               gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
-              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses,
+              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
               gap_site_driver_applies_case_timeouts,
               gap_site_start_observation_counts_attempts,
               gap_site_model_requests_use_protected_policy,
@@ -11499,6 +11520,19 @@ class ProviderJudgeTests(unittest.TestCase):
 
 
 class CheckHostJudgeTests(unittest.TestCase):
+    def test_a_witness_names_the_check_case_as_the_judge_prints_it(self):
+        # The planter matches a witness whole; a bare mode never equals "mode (run) [id]" (#366, issue 335).
+        import run_check_cases
+        case = {"mode": "a-mode", "run": "exited", "outcome": "refused", "reason": "bad-manifest", "runs": 0}
+        label = f"a-mode (exited) [{run_check_cases.case_id(case)}]"
+        good = [{"name": "plant", "witness": f"run_check_cases: {label}"},
+                {"name": "other judge", "witness": "run_provider_cases: a-mode"}]
+        self.assertEqual(check_case_witness_problems(good, [case]), [])
+        for bad in ({"name": "plant", "witness": "run_check_cases: a-mode"},
+                    {"name": "plant", "model_witnesses": {"m": "run_check_cases: a-mode (exited) [0000000000000000]"}}):
+            with self.subTest(bad=bad):
+                self.assertEqual(len(check_case_witness_problems([bad], [case])), 1)
+
     """The host-check judge (tools/run_check_cases.py) judges only an answer the host completed with exit 0 (issue 41).
     A host that exited other than 0 after printing a valid refusal, could not start or ran out of time, printed no
     JSON object, or left records that cannot be read is unfinished, never a match or a mismatch. A completed wrong

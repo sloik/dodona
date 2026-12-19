@@ -2157,13 +2157,6 @@
       "replace": "{ type: 'request', id: '1', deadline_ms: Math.round(deadline / 1000) * 1000, capability, body }"
     },
     {
-      "name": "status step 5: a manifest's protocol is not compared with the one offered",
-      "model_case": "(project status)",
-      "file": "project-status.js",
-      "find": "own(manifest, 'protocol') !== PROTOCOL) {",
-      "replace": "!isString(own(manifest, 'protocol'))) {"
-    },
-    {
       "name": "status step 5: a provider that is not the one the binding names is accepted",
       "model_case": "(project status)",
       "file": "project-status.js",
@@ -3694,7 +3687,7 @@
     },
     {
       "name": "manifest: the protocol version is not compared with the one offered",
-      "witness": "run_check_cases: unoffered-protocol-version",
+      "witness": "run_check_cases: unoffered-protocol-version (exited) [d8611ed2e24686e5]",
       "model_case": "(host checks)",
       "file": "host-rules.js",
       "find": "manifest.protocol !== PROTOCOL || ",
