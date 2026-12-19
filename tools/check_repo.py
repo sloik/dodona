@@ -6935,6 +6935,7 @@ def gap_reviewers_delivery_refusals_can_fail() -> None:
     tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "TraceDeliveryTests")
     required = {"test_refuses_a_confirmation_other_reviewers_made",
                 "test_refuses_a_confirmation_already_committed_at_the_traced_commit",
+                "test_refuses_in_the_flow_a_confirmation_the_traced_commit_already_holds",
                 "test_refuses_a_trace_that_states_no_clock",
                 "test_records_the_delivery_at_the_trace_clock_against_the_reviewed_head"}
     if not required <= tests:
@@ -12845,7 +12846,7 @@ class TraceDeliveryTests(unittest.TestCase):
         entries = [{"kind": "act", "body": self.ours}]
         self.assertIn("already committed at the traced commit", self.problem(entries, entries))
 
-    def run_delivery(self, request, *, check_only=False, preview=None):
+    def run_delivery(self, request, *, check_only=False, preview=None, committed=None):
         with tempfile.TemporaryDirectory() as work:
             root = pathlib.Path(work).resolve()
             ledger = root / "records/owner.ledger"
@@ -12856,6 +12857,9 @@ class TraceDeliveryTests(unittest.TestCase):
             (trace / "status.json").write_text("{}\n", encoding="utf-8")
             project = root / "project"
             (project / "records").mkdir(parents=True)
+            if committed is not None:
+                # The commit's own owner ledger, as the rebuilt project has it from the archive.
+                (project / "records/owner.ledger").write_text("committed bytes\n", encoding="utf-8")
             request = dict(request, root=str(project), owner_ledger="records/owner.ledger")
             entries = [self.earlier, {"kind": "act", "body": self.ours}]
             record = {"kind": "delivery", "body": {"intent": "0001", "baseline": "sha256:" + "b" * 64,
@@ -12865,6 +12869,9 @@ class TraceDeliveryTests(unittest.TestCase):
             def kernel(command, verb, payload):
                 calls.append(verb)
                 if verb == "ledger-read":
+                    read = pathlib.Path(payload["ledger"])
+                    if read == project / "records/owner.ledger" and read.read_text(encoding="utf-8") == "committed bytes\n":
+                        return {"entries": committed, "torn": False}
                     return {"entries": entries, "torn": False}
                 if verb == "status":
                     return {}
@@ -12896,6 +12903,17 @@ class TraceDeliveryTests(unittest.TestCase):
         self.assertEqual(calls[-1], "ledger-append")
         self.assertEqual(self.appended["if_previous"], self.confirm.canonical.identity({"kind": "act", "body": self.ours}))
         self.assertEqual(self.appended["body"]["delivered_at"], 1_797_712_625)
+
+    def test_refuses_in_the_flow_a_confirmation_the_traced_commit_already_holds(self):
+        # Decision 0062: a confirmation committed at the traced commit cannot be given a delivery from a trace.
+        code, output, calls, _ = self.run_delivery({"as_of": 1_797_712_625},
+                                                   committed=[self.earlier, {"kind": "act", "body": self.ours}])
+        self.assertEqual(code, 1, output)
+        self.assertIn("already committed at the traced commit", output)
+        self.assertNotIn("ledger-append", calls)
+        code, output, calls, _ = self.run_delivery({"as_of": 1_797_712_625}, committed=[self.earlier])
+        self.assertEqual(code, 0, output)
+        self.assertEqual(calls[-1], "ledger-append")
 
     def test_check_only_records_nothing(self):
         code, output, calls, _ = self.run_delivery({"as_of": 1_797_712_625}, check_only=True)
