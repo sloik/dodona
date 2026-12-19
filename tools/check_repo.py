@@ -7030,6 +7030,68 @@ def gap_fixed_output_paths_and_cwd_are_stated() -> None:
                         "was not refused")
 
 
+def gap_run_working_directory_is_private_and_unnamed() -> None:
+    """The run's working directory has no field, and whether several checks in one session
+    would share a fixed report path was unstated (issue 274, point 2): the guide named the
+    working directory of the request and of the run without saying no message names the
+    run's, that the provider neither chooses it nor learns where it is, or that it is
+    private to that run while the provider's own working directory is shared by the
+    session. The shipped executors stage only that run's inputs in a folder of that run's
+    own, so the same fixed report path is a different file in each run. The guide and the
+    `run_description` and `outputs` schema descriptions must state that."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    run = schema["$defs"]["run_description"]
+    description = run.get("description", "")
+    outputs = run["properties"]["outputs"].get("description", "")
+
+    def stated(text: str, where: str, phrases: tuple[str, ...]) -> list[str]:
+        return [f"{where}: does not state {phrase!r}" for phrase in phrases if phrase not in text.lower()]
+
+    guide_phrases = ("no field names the run's working directory",
+                     "you neither choose it nor learn where it is",
+                     "private to that run",
+                     "several checks in one session do not share it",
+                     "the same fixed `out/report.txt` is a different file in each run",
+                     "nothing an earlier run left there",
+                     "your own working directory is shared by the session",
+                     "read it while answering that `run.result`",
+                     "check its identity against the report")
+    problems.extend(stated(guide, "guide", guide_phrases))
+    problems.extend(stated(description, "run_description description",
+                           ("no field names the run's working directory",
+                            "private to that run",
+                            "neither chooses it nor learns where it is")))
+    problems.extend(stated(outputs, "outputs description",
+                           ("private to that run",
+                            "a different file while the tool runs",
+                            "the same name for every check that declares it")))
+    # Controls: naming the directory, sharing it, or giving each check its own
+    # provider directory must be refused.
+    if not stated(guide.replace("No field names the run's working directory",
+                                "A field names the run's working directory"),
+                  "guide", guide_phrases):
+        problems.append("run working directory check: a guide that names the directory "
+                        "was not refused")
+    if not stated(guide.replace("private to that run", "shared by every run"),
+                  "guide", guide_phrases):
+        problems.append("run working directory check: a guide that shares the directory "
+                        "was not refused")
+    if not stated(guide.replace("shared by the session", "private to each check"),
+                  "guide", guide_phrases):
+        problems.append("run working directory check: a guide that gives each check its own "
+                        "provider directory was not refused")
+    if not stated(description.replace("private to that run", "shared by every run"),
+                  "run_description description", ("private to that run",)):
+        problems.append("run working directory check: a description that shares the directory "
+                        "was not refused")
+    if not stated(outputs.replace("a different file while the tool runs",
+                                  "the same file while the tool runs"),
+                  "outputs description", ("a different file while the tool runs",)):
+        problems.append("run working directory check: an outputs description that shares the "
+                        "fixed path was not refused")
+
+
 def gap_run_inputs_may_omit_only_unnamed_inputs() -> None:
     """Which input list counts was unstated (issue 274, point 8): the guide said a run may name
     only the inputs the request gave, never that the enumerated list counts whole in the key while
@@ -8724,6 +8786,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_captured_output_and_attachments_are_not_declared_outputs,
                gap_fixed_output_paths_and_cwd_are_stated,
+               gap_run_working_directory_is_private_and_unnamed,
                gap_run_inputs_may_omit_only_unnamed_inputs,
                gap_site_directory_outputs_are_exercised,
                gap_model_definition_binding_can_be_indexed,
