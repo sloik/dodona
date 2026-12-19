@@ -6,6 +6,8 @@ date: 2026-12-19
 governs:
   - records/README.md
   - decisions/README.md
+  - tools/confirm.py
+  - .github/site/model_request.py
 supersedes: []
 ---
 
@@ -25,8 +27,10 @@ supersedes: []
 **In a project its agents own, the confirming reviewers record the delivery.** Once both reviewers' confirmation of an intent is in the ledger and the kernel derives the intent `delivered`, one of the same two reviewers records its delivery entry with `tools/confirm.py`. This needs no terminal, as for the confirmation. The tool refuses unless:
 
 - the confirmation the delivery names is the entry those two reviewers made, its session reading `reviewers:` followed by the same two sessions;
-- the reviewers judged the protected trace of the same commit;
+- that confirmation is not yet in the owner ledger as committed at the traced commit. The delivery is therefore recorded in the same round as the confirmation, in the same checkout at the traced commit and from the same trace, before either is committed. A confirmation already committed cannot be given a delivery from a later trace;
 - the kernel, replaying the entry, would put it in the intent's selected schedule.
+
+The confirmation and its delivery are committed together, in one change that links both reviewers' reports. That change is what binds the delivery to the trace the reviewers judged, as 0053's committing change already binds the confirmation to their reports.
 
 A delivery entry carries no actor and no grade. It binds a time to a confirmation already graded `helper`, so it raises nothing.
 
@@ -44,7 +48,7 @@ A delivery entry carries no actor and no grade. It binds a time to a confirmatio
 ## What would show this wrong
 
 - A protected trace of a commit whose ledger holds both reviewers' confirmations and the two deliveries, in which the project is still `unknown` or names a clock doubt for 0001 or 0003. The simulation would then have missed a rule.
-- A delivery that `tools/confirm.py` records for reviewers other than the two who confirmed, or for a trace of another commit. The refusals here would not be working.
+- A delivery that `tools/confirm.py` records for reviewers other than the two who confirmed, or for a confirmation already committed at the traced commit. The refusals here would not be working.
 - A rebuilt trace whose status differs from the published one once the request carries a clock. The clock would then not be part of what is published.
 - A deferred gate whose clock starts after the trace that showed its hard gates passing. The delivery's time would then be one an agent chose.
 
