@@ -3584,6 +3584,20 @@
       "unit_witness": "project_status::run_input::check_tests::a_session_executor_not_confirmed_gone_is_teardown_whatever_it_answered"
     },
     {
+      "name": "reading: each key is searched among every earlier member of its object (issue 210)",
+      "file": "src/json.rs",
+      "find": "                        fields.push((std::mem::take(key), value))",
+      "replace": "                        { let key = std::mem::take(key); let _ = fields.iter().position(|(seen, _)| seen == &key); fields.push((key, value)) }",
+      "unit_witness": "json::tests::a_wide_object_is_read_in_time_that_grows_with_its_size"
+    },
+    {
+      "name": "reading: each member is put in place by searching every earlier member (issue 210)",
+      "file": "src/jsonread.rs",
+      "find": "                        if let Some(earlier) = at.insert(key.clone(), fields.len()) {\n                            fields[earlier] = None;\n                        }",
+      "replace": "                        if let Some(earlier) = fields.iter().position(|member| matches!(member, Some((seen, _)) if seen == &key)) {\n                            fields[earlier] = None;\n                        }\n                        at.insert(key.clone(), fields.len());",
+      "unit_witness": "jsonread::tests::a_wide_object_is_read_in_time_that_grows_with_its_size"
+    },
+    {
       "name": "status: a project's status builds the report after every step to keep only the last",
       "file": "src/status.rs",
       "find": "        if last_only && index + 1 < steps.len() {\n            continue;\n        }",
