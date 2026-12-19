@@ -14,7 +14,23 @@ concurrency:
   group: metrics-self-test-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  scope:
+    name: Classify changes (metrics-self-test)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      route: ${{ steps.classify.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: classify
+        run: python3 -I .github/site/ci_scope.py
+
   self-test:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' }}
     strategy:
       fail-fast: false
       matrix:
