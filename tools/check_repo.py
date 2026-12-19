@@ -8507,6 +8507,47 @@ def gap_cross_tool_runtime_is_stated() -> None:
                         "different tool was not refused")
 
 
+def gap_tool_entry_point_is_stated() -> None:
+    """A tool's entry point is never given to a provider (issue 274, point 1): the lock and
+    `tool.resolve` may carry an `entry`, but a check request's `tools` carry only name,
+    version and digest, with `root` and `listing` where the host places or lists the tree,
+    so a provider author could not tell where the program path comes from. The shipped
+    providers already name it themselves (`bin/node`, `bin/java`). The guide and the
+    tool-tree and program schema descriptions must state that."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    descriptions = [schema["$defs"]["tool_tree"].get("description", ""),
+                    schema["$defs"]["run_description"]["properties"]["program"].get("description", "")]
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("no entry point is given to a check provider",
+                  "the request's `tools` carry name, version and digest",
+                  "not forwarded to the check",
+                  "name the program path yourself",
+                  "a `listing`, where given, names the tree's files")
+        return [f"guide: does not state {phrase!r} for a tool entry point"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(texts: list[str]) -> list[str]:
+        wanted = (("no entry point", "names the program path itself"),
+                  ("not given to the provider", "provider names"))
+        return [f"schema description: does not state {phrase!r} for a tool entry point"
+                for text, phrases in zip(texts, wanted) for phrase in phrases
+                if phrase not in text.lower()]
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(descriptions))
+    # Controls: dropping the missing entry from either text must be refused.
+    if not guide_problems(guide.replace("No entry point is given to a check provider",
+                                        "The entry point is given")):
+        problems.append("tool entry point check: a guide that gives the entry point "
+                        "was not refused")
+    planted = [text.replace("no entry point", "an entry point") for text in descriptions]
+    if not description_problems(planted):
+        problems.append("tool entry point check: a schema description that gives the "
+                        "entry point was not refused")
+
+
 def gap_missing_pinned_tool_codes_are_stated() -> None:
     """No rule for the error code of a missing pinned tool (issue 274, point 10): the guide said
     the tools a provider may name are the request's, but never named the refusals. The hosts
@@ -8791,7 +8832,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_run_environment_is_stated,
               gap_node_defects_need_a_clean_copy_that_passes,
               gap_planted_defect_not_found_is_failed, gap_run_result_state_is_stated,
-              gap_cross_tool_runtime_is_stated,
+              gap_cross_tool_runtime_is_stated, gap_tool_entry_point_is_stated,
               gap_missing_pinned_tool_codes_are_stated,
               gap_goals_and_brief_are_in_place,
               gap_planted_defect_reaches_the_tool_is_stated,
