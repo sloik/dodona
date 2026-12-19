@@ -192,7 +192,8 @@ def session(argv: list[str], deadline_ms: int, max_line: int, max_log: int) -> d
         manifest = receive()
         if manifest.get("outcome") == "error":
             return manifest
-        if manifest.get("type") != "manifest" or manifest.get("echo") != ECHO or not isinstance(manifest.get("manifest"), dict):
+        if manifest.get("type") != "manifest" or manifest.get("echo") != ECHO or not isinstance(manifest.get("manifest"), dict) \
+                or manifest["manifest"].get("protocol") != "0.2":
             return fail("bad-manifest")
         if not send(probe(deadline_ms)):
             return fail("closed")

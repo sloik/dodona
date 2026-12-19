@@ -66,11 +66,15 @@ pub fn hello(max_line: usize, deadline_ms: u64) -> Value {
     ])
 }
 
-/// Whether an answer to hello is a manifest that returns the echo unchanged.
+/// Whether an answer to hello is a manifest that returns the echo unchanged
+/// and names the protocol version hello offered, 0.2 (issue 335). Every host
+/// that opens a session — the session command, a check, a project run —
+/// refuses any other answer as `bad-manifest`.
 pub fn manifest_ok(m: &Value) -> bool {
     m.text("type") == Some("manifest")
         && m.text("echo") == Some(wire::ECHO)
         && matches!(m.opt("manifest"), Some(Value::Object(_)))
+        && m.get("manifest").text("protocol") == Some("0.2")
 }
 
 /// Why an answer is not the result of request `id` for `capability`, if it is not.
@@ -204,7 +208,7 @@ mod tests {
     fn good_script() -> Vec<u8> {
         let echo = json::encode(&json::string(wire::ECHO));
         format!(
-            "{{\"type\":\"manifest\",\"echo\":{echo},\"manifest\":{{}}}}\n\
+            "{{\"type\":\"manifest\",\"echo\":{echo},\"manifest\":{{\"protocol\":\"0.2\"}}}}\n\
              {{\"type\":\"result\",\"id\":\"1\",\"capability\":\"decision.index\",\"body\":{{}}}}\n"
         )
         .into_bytes()
@@ -234,6 +238,13 @@ mod tests {
         let m = |s: &str| json::parse(s.as_bytes()).unwrap();
         let echo = json::encode(&json::string(wire::ECHO));
         assert!(manifest_ok(&m(&format!(
+            r#"{{"type":"manifest","echo":{echo},"manifest":{{"protocol":"0.2"}}}}"#
+        ))));
+        // A manifest naming a version hello did not offer is refused (issue 335).
+        assert!(!manifest_ok(&m(&format!(
+            r#"{{"type":"manifest","echo":{echo},"manifest":{{"protocol":"0.3"}}}}"#
+        ))));
+        assert!(!manifest_ok(&m(&format!(
             r#"{{"type":"manifest","echo":{echo},"manifest":{{}}}}"#
         ))));
         assert!(!manifest_ok(&m(&format!(

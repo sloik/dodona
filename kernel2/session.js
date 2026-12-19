@@ -35,9 +35,11 @@ function parseArguments(argv) {
   return { deadlineMs: values['--deadline-ms'], maxLine: values['--max-line'], maxLog: values['--max-log'], provider: argv.slice(split + 1) };
 }
 
-// The reason a manifest answer is refused, or null.
+// The reason a manifest answer is refused, or null: it must return the echo
+// unchanged and name the protocol version `hello` offered.
 function manifestProblem(message) {
-  if (message.type !== 'manifest' || message.echo !== ECHO || !isObject(message.manifest)) return 'bad-manifest';
+  if (message.type !== 'manifest' || message.echo !== ECHO || !isObject(message.manifest)
+    || message.manifest.protocol !== PROTOCOL) return 'bad-manifest';
   return null;
 }
 
