@@ -6600,17 +6600,37 @@ def gap_combined_trace_publishes_staged_inputs() -> None:
         "test_refuses_a_staged_file_that_replaces_a_commit_file",
         "test_refuses_publishing_the_owner_ledger",
         "test_refuses_a_request_reading_other_ledgers",
+        "test_refuses_a_request_that_states_no_clock",
     }
     if not required <= trace_receipt_tests("PublishedTraceInputs"):
         failures.append("combined intent trace: publish staged inputs with refusal controls")
+    clock_tests = {"test_reads_the_run_start_as_a_whole_utc_second", "test_refuses_a_missing_or_unclear_clock",
+                   "test_collect_refuses_before_reading_anything_without_a_clock"}
+    if not clock_tests <= trace_receipt_tests("TraceClock"):
+        failures.append("combined intent trace: test that the trace reads its clock strictly (decision 0062)")
     source = ast.parse((ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8"))
     collect, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == "collect"]
     calls = {node.func.id for node in ast.walk(collect)
              if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
     if not {"staged_files", "publish_trace_inputs"} <= calls:
         failures.append("combined intent trace: collect() must publish the staged files it judged")
+    if "trace_clock" not in calls:
+        failures.append("combined intent trace: collect() must read the trace's clock (decision 0062)")
     workflow = reconciliation_workflow()
     steps = workflow.get("jobs", {}).get(RECONCILE_JOB, {}).get("steps", []) if workflow else []
+    if not reconciler_states_its_clock(steps):
+        failures.append("trace-reconciliation.yml: give the trace step this run's start as DODONA_TRACE_STARTED_AT")
+    else:
+        for plant in ("unset", "commit-time"):
+            changed = copy.deepcopy(steps)
+            count, = [step for step in changed if ".github/site/intent_trace_status.py --artifacts" in step.get("run", "")]
+            if plant == "unset":
+                del count["env"]["DODONA_TRACE_STARTED_AT"]
+            else:
+                clock, = [step for step in changed if step.get("id") == "clock"]
+                clock["run"] = clock["run"].replace("run_started_at", "head_commit.timestamp")
+            if reconciler_states_its_clock(changed):
+                failures.append(f"the reconciler's clock check accepted a planted defect: {plant}")
     if not reconciler_uploads_whole_receipt(steps):
         failures.append("trace-reconciliation.yml: upload the whole out/intent-trace receipt")
     else:
@@ -6620,6 +6640,18 @@ def gap_combined_trace_publishes_staged_inputs() -> None:
         if reconciler_uploads_whole_receipt(changed):
             failures.append("the reconciler accepted uploading only part of the trace receipt")
     problems.extend(failures)
+
+
+def reconciler_states_its_clock(steps: list) -> bool:
+    """Decision 0062: the trace step's clock is the second this reconciler run started, as GitHub reports it."""
+    clocks = [step for step in steps if step.get("id") == "clock"]
+    counts = [step for step in steps if ".github/site/intent_trace_status.py --artifacts" in step.get("run", "")]
+    if len(clocks) != 1 or len(counts) != 1 or steps.index(clocks[0]) > steps.index(counts[0]):
+        return False
+    reads = clocks[0].get("run", "")
+    return ('actions/runs/$GITHUB_RUN_ID"' in reads and "-q .run_started_at)" in reads
+            and 'echo "started=$started" >> "$GITHUB_OUTPUT"' in reads
+            and (counts[0].get("env") or {}).get("DODONA_TRACE_STARTED_AT") == "${{ steps.clock.outputs.started }}")
 
 
 def class_tests(source: str, name: str) -> set[str]:
@@ -12978,6 +13010,17 @@ class TraceConfirmationTests(unittest.TestCase):
                              {k: v for k, v in self.site.items() if k != "providers"})
         self.assertIn("/runner/python", output)
         self.assertIn(json.dumps(sys.executable)[1:-1], output)
+
+    def test_trace_status_is_rebuilt_at_the_clock_the_trace_published(self):
+        # Decision 0062: the published request carries the trace's clock, so a rebuilt status derives at it.
+        traced = json.loads((self.trace / "request.json").read_text(encoding="utf-8"))
+        (self.trace / "request.json").write_text(json.dumps(dict(traced, as_of=1_797_712_625)), encoding="utf-8")
+        self.check_only = ["--check-only"]
+        code, output, _ = self.run_trace([], [self.view, self.view])
+        self.assertEqual(code, 0, output)
+        self.assertTrue(self.status_requests)
+        self.assertEqual([request.get("as_of") for request in self.status_requests],
+                         [1_797_712_625] * len(self.status_requests))
 
     def test_trace_refuses_providers_that_ran_under_different_interpreters(self):
         self.rewrite_site({"p.one": {"command": ["/runner/python", "a.py"], "code": []},

@@ -6,14 +6,18 @@
 from __future__ import annotations
 
 import argparse
+import calendar
 import copy
 from fnmatch import fnmatchcase
 from io import BytesIO
 import json
+import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tarfile
+import time
 
 from jsonschema import SchemaError
 import tempfile
@@ -37,6 +41,10 @@ import host
 import run_status_cases
 
 INTENT = "0006"
+# Decision 0062: the protected trace states its clock, the second its reconciler run started as GitHub reports it.
+CLOCK = "DODONA_TRACE_STARTED_AT"
+CLOCK_FORM = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+MAX_EXACT_SECOND = 2**53 - 1
 CHECKS = {**self_grant_status.OBLIGATIONS, **intent_schema_status.OBLIGATIONS}
 SAMPLES_PROJECT = "trace-samples.toml"
 SAMPLES_MANIFEST = "evidence/trace-samples.json"
@@ -345,6 +353,23 @@ def staged_files(root: Path, committed: dict[str, bytes], ledgers: set[str]) -> 
     return files
 
 
+def trace_clock(environ) -> int:
+    """The trace's clock (decision 0062): the whole UTC second its reconciler run started, as GitHub reports it.
+    Never the commit's own time, which whoever commits can set."""
+    value = environ.get(CLOCK)
+    if not isinstance(value, str) or not CLOCK_FORM.fullmatch(value):
+        raise ValueError(f"{CLOCK} must name the second the reconciler run started, as YYYY-MM-DDTHH:MM:SSZ")
+    try:
+        return calendar.timegm(time.strptime(value, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        raise ValueError(f"{CLOCK} names no real second: {value}") from None
+
+
+def states_a_clock(request: dict) -> bool:
+    clock = request.get("as_of")
+    return type(clock) is int and 0 <= clock <= MAX_EXACT_SECOND
+
+
 def publish_trace_inputs(receipt: Path, commit: str, ledgers: dict[str, bytes],
                          files: dict[str, bytes], producers: dict, request: dict) -> None:
     """Publish the staged project beside the status: bytes under staged/<path>, their identities
@@ -359,6 +384,8 @@ def publish_trace_inputs(receipt: Path, commit: str, ledgers: dict[str, bytes],
     read = request.get("ledgers")
     if not isinstance(read, list) or sorted(set(read)) != sorted(ledgers) or len(read) != len(set(read)):
         raise ValueError("the trace's request must read exactly the ledgers inputs.json identifies")
+    if not states_a_clock(request):
+        raise ValueError("the trace's request states no clock: as_of must be the whole UTC second its run started")
     for path, data in sorted({**ledgers, **files}.items()):
         write(receipt / "staged" / path, data)
     write(receipt / "request.json", (canonical.encode(request) + "\n").encode())
@@ -371,6 +398,7 @@ def publish_trace_inputs(receipt: Path, commit: str, ledgers: dict[str, bytes],
 
 
 def collect(artifacts: Path, model: Path, kernel: Path, output: Path, producers: Path) -> dict:
+    clock = trace_clock(os.environ)
     output = output.resolve()
     if output.exists():
         raise ValueError("the combined trace output already exists")
@@ -478,6 +506,8 @@ match = ["intents/[0-9]*.md"]
                                manifest=MUTATION_SOURCE, ledger=MUTATION_LEDGER, transcript=MUTATION_TRANSCRIPT)
 
         status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER, MUTATION_LEDGER])
+        # Only the published request carries the clock; the fresh samples and the check before them derive as before.
+        status["as_of"] = clock
         first = answer([str(kernel.resolve()), "status"], status)
         second = answer(["node", str(ROOT / "kernel2/dodona-kernel2.js"), "status"], status)
         if canonical.encode(first) != canonical.encode(second):
