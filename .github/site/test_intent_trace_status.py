@@ -376,12 +376,15 @@ class MutationEvidenceReceipt(unittest.TestCase):
         from mutation_status import EVIDENCE_PATHS, RECEIPT_TEST, SHARDS, SIDECARS, reconcile_shards
         from provider_receipts import ENGINES, PLATFORMS, SUITES
 
-        def footer(kernel, assigned, index, total):
+        def footer(kernel, assigned, unit_assigned, index, total, unit_total):
             numbers = {"defects": len(assigned), "caught": len(assigned), "unfinished": 0,
+                       "unit_defects": len(unit_assigned), "unit_caught": len(unit_assigned),
+                       "unit_unfinished": 0, "unit_inventory_count": unit_total,
                        "shard_index": index, "shard_count": SHARDS, "inventory_count": total}
             flags = {"all_caught": False, "shard_caught": True}
             if kernel == "javascript":
-                numbers.update(missed=0, stale=0, broken=0, caught_provisionally=0, caught_without_mismatch=0)
+                numbers.update(missed=0, stale=0, broken=0, caught_provisionally=0, caught_without_mismatch=0,
+                               unit_missed=0, unit_stale=0, unit_broken=0)
                 flags.update(finished=True, cleaned_up=True)
             return {**numbers, **flags}
 
@@ -392,10 +395,14 @@ class MutationEvidenceReceipt(unittest.TestCase):
             staged_artifacts = {}
             for kernel, folder in (("rust", "kernel"), ("javascript", "kernel2")):
                 manifest = trace.git("show", f"{commit}:{folder}/defects.json")
-                defects = json.loads(manifest)["defects"]
+                listed = json.loads(manifest)
+                defects = listed["defects"]
+                unit_defects = listed.get("unit_defects", [])
                 logs = artifacts / kernel / "logs"
                 for index in range(SHARDS):
                     assigned = select_shard(defects, index, SHARDS)
+                    unit_assigned = [defect for position, defect in enumerate(unit_defects)
+                                     if position % SHARDS == index]
                     lines = [f"source {commit}"]
                     for defect in assigned:
                         # Synthetic catches: staging only needs the manifest,
@@ -403,7 +410,11 @@ class MutationEvidenceReceipt(unittest.TestCase):
                         # declared witnesses get a placeholder catch.
                         witnesses = sorted(named_witnesses(defect)) or ["plan/example"]
                         lines.append(json.dumps({"defect": defect["name"], "witnesses": witnesses}))
-                    lines.append(json.dumps(footer(kernel, assigned, index, len(defects))))
+                    for defect in unit_assigned:
+                        lines.append(json.dumps({"defect": defect["name"],
+                                                 "witnesses": ["unit: " + defect["unit_witness"]]}))
+                    lines.append(json.dumps(footer(kernel, assigned, unit_assigned, index,
+                                                   len(defects), len(unit_defects))))
                     raw = ("\n".join(lines) + "\n").encode("utf-8")
                     staged_artifacts[f"evidence/{kernel}/shard-{index}.log"] = raw
                     trace.write(logs / f"plant-{kernel}-{index}" / f"shard-{index}.log", raw)

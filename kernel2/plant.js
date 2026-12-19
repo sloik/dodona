@@ -1,7 +1,11 @@
 'use strict';
 // Checks that the judges can fail. Copies kernel2/ to a temporary directory,
 // plants each defect from defects.json in the copy one at a time, and runs ALL
-// the judges against it.
+// the judges against it. The manifest's `unit_defects` are a second class
+// (issue 253): no kit case can judge them, so each names a unit test as its
+// witness, that test alone is run on the planted copy, and its catches are
+// counted separately (`unit_caught`), never inside the kit's `caught`, so
+// that what the kit catches keeps its meaning.
 //
 //     node kernel2/plant.js [FILE...]
 //     node kernel2/plant.js --shard INDEX COUNT [--witness-log FILE]
@@ -26,7 +30,10 @@
 //   MISSED      every judge accepted it, or only the unit tests (node --test) rejected it,
 //   STALE       the text to replace was not found exactly once (nothing planted),
 //   BROKEN      the defective copy does not even load, so nothing was learned.
-// Then a JSON summary. Exit status 0 only if every defect was caught; 2 if anything did not
+// A unit defect prints `caught by unit test` when its named test, which passed on the
+// unchanged copy, rejects the planted copy on both runs; MISSED by unit test, STALE,
+// BROKEN and UNFINISHED mean the same as above, for that test.
+// Then a JSON summary. Exit status 0 only if every defect of both classes was caught; 2 if anything did not
 // finish, the defect list could not be read, or the copy could not be made or removed; 1 otherwise.
 //
 // The CLI supervisor creates the run's temporary directory. The worker's copy is under that
@@ -244,6 +251,54 @@ function judgeDefect(copy, defect, counts, spawn, records) {
   return `caught provisionally (${result.name} exited 1 without a mismatch)`;
 }
 
+// One named unit test of the copy, run alone: 'passed', 'rejected' or 'unfinished'.
+// The witness is `file: test name`; the name is matched whole, and the TAP tally must
+// name exactly that one test passing or failing. A skipped test showed nothing.
+function runUnitWitness(copy, witness, spawn = spawnSync) {
+  const split = witness.indexOf(': ');
+  const file = witness.slice(0, split);
+  const name = witness.slice(split + 2);
+  const pattern = `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
+  const run = spawn('node', ['--test', '--test-reporter=tap', `--test-name-pattern=${pattern}`, path.join(copy, file)],
+    { env: { ...process.env, DODONA_ROOT: root }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (!ended(run)) return 'unfinished';
+  const out = run.stdout || '';
+  if (run.status === 0 && out.includes(`ok 1 - ${name}`) && out.includes('# pass 1') && out.includes('# fail 0')) return 'passed';
+  if (run.status === 1 && out.includes(`not ok 1 - ${name}`) && out.includes('# pass 0') && out.includes('# fail 1')) return 'rejected';
+  return 'unfinished';
+}
+
+// The verdict on one planted unit defect, counted in `counts` (the unit counts, kept
+// apart from the kit's). Its named test passed on the unchanged copy before this.
+function judgeUnitDefect(copy, defect, counts, spawn, records) {
+  const load = loads(copy, spawn);
+  if (load === null) {
+    counts.unfinished += 1;
+    return 'UNFINISHED (the copy could not be started)';
+  }
+  if (!load) {
+    counts.broken += 1;
+    return 'BROKEN';
+  }
+  const first = runUnitWitness(copy, defect.unit_witness, spawn);
+  if (first === 'unfinished') {
+    counts.unfinished += 1;
+    return `UNFINISHED (unit test ${defect.unit_witness} did not finish)`;
+  }
+  if (first === 'passed') {
+    counts.missed += 1;
+    return `MISSED by unit test (${defect.unit_witness} accepts it)`;
+  }
+  const again = runUnitWitness(copy, defect.unit_witness, spawn);
+  if (again !== 'rejected') {
+    counts.unfinished += 1;
+    return `UNFINISHED (unit test ${defect.unit_witness} did not reject again on replay)`;
+  }
+  counts.caught += 1;
+  if (records) records.push({ defect: defect.name, witnesses: [`unit: ${defect.unit_witness}`] });
+  return `caught by unit test (${defect.unit_witness})`;
+}
+
 // Runs the batch and returns the exit status. Every argument is for tests; the defaults are the real run.
 function main({
   spawn = spawnSync,
@@ -262,10 +317,13 @@ function main({
     return 2;
   }
   const counts = { caught: 0, missed: 0, stale: 0, broken: 0, unfinished: 0, caught_provisionally: 0, caught_without_mismatch: 0 };
+  const unitCounts = { caught: 0, missed: 0, stale: 0, broken: 0, unfinished: 0 };
   let defects = [];
+  let unitDefects = [];
   let shard = null;
   const records = [];
   let inventoryCount = 0;
+  let unitInventoryCount = 0;
   let finished = false;
   let baselineRejected = false;
   let cleanedUp = true;
@@ -275,7 +333,8 @@ function main({
     let listed;
     try {
       listed = readDefects(path.join(source, 'defects.json'));
-      inventoryCount = listed.length;
+      inventoryCount = listed.defects.length;
+      unitInventoryCount = listed.unitDefects.length;
       if (only.some((arg) => arg === '--shard' || arg.startsWith('--shard=') || arg === '--witness-log')) {
         const bounds = only.slice(1, 3);
         const [index, count] = bounds.map(Number);
@@ -291,9 +350,11 @@ function main({
       return summarise();
     }
     if (shard) {
-      defects = listed.filter((_, position) => position % shard.count === shard.index);
+      defects = listed.defects.filter((_, position) => position % shard.count === shard.index);
+      unitDefects = listed.unitDefects.filter((_, position) => position % shard.count === shard.index);
     } else {
-      defects = only.length === 0 ? listed : listed.filter((defect) => only.includes(defect.file));
+      defects = only.length === 0 ? listed.defects : listed.defects.filter((defect) => only.includes(defect.file));
+      unitDefects = only.length === 0 ? listed.unitDefects : listed.unitDefects.filter((defect) => only.includes(defect.file));
     }
     // Made inside the cleanup's reach, so a copy that fails part of the way is removed too.
     copy = fs.mkdtempSync(path.join(tmp, 'kernel2-plant-'));
@@ -305,6 +366,8 @@ function main({
       log(`the unchanged copy is rejected by ${baseline.name}; nothing was planted`);
       baselineRejected = true;
       finished = true;
+    } else if (!unitBaseline()) {
+      // unitBaseline has logged why; nothing was planted.
     } else {
       for (const defect of defects) {
         const file = path.join(copy, defect.file);
@@ -325,6 +388,24 @@ function main({
         }
         log(`${verdict.padEnd(26)} ${defect.name}`);
       }
+      for (const defect of unitDefects) {
+        const file = path.join(copy, defect.file);
+        const original = fs.readFileSync(file, 'utf8');
+        const parts = original.split(defect.find);
+        let verdict;
+        if (parts.length !== 2) {
+          verdict = 'STALE';
+          unitCounts.stale += 1;
+        } else {
+          try {
+            fs.writeFileSync(file, parts.join(defect.replace));
+            verdict = judgeUnitDefect(copy, defect, unitCounts, spawn, shard?.witnessLog ? records : null);
+          } finally {
+            fs.writeFileSync(file, original);
+          }
+        }
+        log(`${verdict.padEnd(26)} ${defect.name}`);
+      }
       finished = true;
     }
   } catch (err) {
@@ -334,11 +415,39 @@ function main({
   }
   return summarise();
 
+  // Every distinct unit witness must pass on the unchanged copy first, or a rejection
+  // of the planted copy would show nothing. False when one did not; nothing is planted.
+  function unitBaseline() {
+    for (const witness of new Set(unitDefects.map((defect) => defect.unit_witness))) {
+      const verdict = runUnitWitness(copy, witness, spawn);
+      if (verdict === 'passed') continue;
+      if (verdict === 'unfinished') {
+        unitCounts.unfinished += 1;
+        log(`the unchanged copy's unit test ${witness} did not finish; nothing was planted`);
+      } else {
+        log(`the unchanged copy is rejected by its unit test ${witness}; nothing was planted`);
+        baselineRejected = true;
+        finished = true;
+      }
+      return false;
+    }
+    return true;
+  }
+
   function summarise() {
-    const all = finished && cleanedUp && !baselineRejected && counts.caught === defects.length && defects.length > 0;
-    const report = { defects: defects.length, ...counts, all_caught: only.length === 0 && all, finished, cleaned_up: cleanedUp };
+    const all = finished && cleanedUp && !baselineRejected && counts.caught === defects.length
+      && unitCounts.caught === unitDefects.length && defects.length + unitDefects.length > 0;
+    const report = {
+      defects: defects.length, ...counts,
+      unit_defects: unitDefects.length, unit_caught: unitCounts.caught, unit_missed: unitCounts.missed,
+      unit_stale: unitCounts.stale, unit_broken: unitCounts.broken, unit_unfinished: unitCounts.unfinished,
+      all_caught: only.length === 0 && all, finished, cleaned_up: cleanedUp,
+    };
     if (shard) {
-      Object.assign(report, { shard_index: shard.index, shard_count: shard.count, inventory_count: inventoryCount, shard_caught: all });
+      Object.assign(report, {
+        shard_index: shard.index, shard_count: shard.count, inventory_count: inventoryCount,
+        unit_inventory_count: unitInventoryCount, shard_caught: all,
+      });
     }
     if (all && shard?.witnessLog) {
       try {
@@ -351,17 +460,34 @@ function main({
     }
     emitSummary(report);
     if (all) return 0;
-    if (!finished || !cleanedUp || counts.unfinished > 0 || counts.caught_provisionally > 0) return 2;
+    if (!finished || !cleanedUp || counts.unfinished > 0 || unitCounts.unfinished > 0
+        || counts.caught_provisionally > 0) return 2;
     return 1;
   }
 }
 
-// The defect list: an object whose `defects` is a list of entries, each with a non-empty name, a relative file
-// inside the copy, and the text to find and to put in its place. Anything else throws.
+// The defect lists: an object whose `defects` is the kit's list and whose `unit_defects`,
+// when present, is the unit-witnessed list (issue 253). Each entry has a non-empty name, a
+// relative file inside the copy, and the text to find and to put in its place; a unit entry
+// also names its witness test as `file: test name`. Anything else throws.
 function readDefects(file) {
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
   const defects = manifest !== null && typeof manifest === 'object' ? manifest.defects : undefined;
   if (!Array.isArray(defects)) throw new Error(`${path.basename(file)} has no list of defects`);
+  const unitDefects = manifest.unit_defects === undefined ? [] : manifest.unit_defects;
+  if (!Array.isArray(unitDefects)) throw new Error(`${path.basename(file)} has no list of unit defects`);
+  unitDefects.forEach((defect, number) => {
+    const fields = defect !== null && typeof defect === 'object' ? defect : {};
+    const witness = typeof fields.unit_witness === 'string' ? fields.unit_witness : '';
+    const split = witness.indexOf(': ');
+    const witnessFile = split > 0 ? witness.slice(0, split) : '';
+    if (!['name', 'file', 'find', 'replace', 'unit_witness'].every((key) => typeof fields[key] === 'string')
+        || fields.name === '' || fields.find === '' || fields.file === '' || path.isAbsolute(fields.file)
+        || fields.file.split(/[\\/]/).includes('..') || split <= 0 || witness.slice(split + 2).trim() === ''
+        || path.isAbsolute(witnessFile) || witnessFile.split(/[\\/]/).includes('..')) {
+      throw new Error(`unit defect ${number} in ${path.basename(file)} is malformed`);
+    }
+  });
   defects.forEach((defect, number) => {
     const fields = defect !== null && typeof defect === 'object' ? defect : {};
     const strings = ['name', 'file', 'find', 'replace'].every((key) => typeof fields[key] === 'string');
@@ -375,7 +501,7 @@ function readDefects(file) {
       throw new Error(`defect ${number} in ${path.basename(file)} is malformed`);
     }
   });
-  return defects;
+  return { defects, unitDefects };
 }
 
 const REMOVE_ATTEMPTS = 3;
@@ -434,6 +560,7 @@ function receiptMatchesExit(receipt, status, only) {
   const summary = receipt.summary;
   if (summary === null) return status === 2;
   if (!summary || !Number.isInteger(summary.defects) || !Number.isInteger(summary.caught)
+      || !Number.isInteger(summary.unit_defects) || !Number.isInteger(summary.unit_caught)
       || ![summary.finished, summary.cleaned_up, summary.all_caught].every((value) => typeof value === 'boolean')) {
     return false;
   }
@@ -443,7 +570,8 @@ function receiptMatchesExit(receipt, status, only) {
       ? summary.shard_caught === true && summary.shard_index === Number(only[1]) && summary.shard_count === Number(only[2])
       : summary.all_caught === (only.length === 0);
     return expectedSummary && summary.finished && summary.cleaned_up
-      && summary.defects > 0 && summary.caught === summary.defects;
+      && summary.defects + summary.unit_defects > 0 && summary.caught === summary.defects
+      && summary.unit_caught === summary.unit_defects;
   }
   return !summary.all_caught && summary.shard_caught !== true;
 }
@@ -510,7 +638,10 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-module.exports = { JUDGES, REMOVE_ATTEMPTS, UNIT_TESTS, auxiliaryVerdict, judgeCopy, loads, main, readDefects, scenarioVerdict, supervise };
+module.exports = {
+  JUDGES, REMOVE_ATTEMPTS, UNIT_TESTS, auxiliaryVerdict, judgeCopy, loads, main, readDefects,
+  runUnitWitness, scenarioVerdict, supervise,
+};
 
 if (require.main === module) {
   const [mode, tmp, ...only] = process.argv.slice(2);

@@ -78,7 +78,7 @@ def read():
 
 def manifest(echo):
     return {"type": "manifest", "echo": echo + (" changed" if MODE == "wrong-echo" else ""),
-            "manifest": {"protocol": "0.2", "name": "misbehaving", "version": "0",
+            "manifest": {"protocol": "0.3" if MODE == "unoffered-protocol-version" else "0.2", "name": "misbehaving", "version": "0",
                          "capabilities": [{"capability": "decision.index"}], "tools": [], "trusted_base": []}}
 
 
