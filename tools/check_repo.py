@@ -363,6 +363,90 @@ def gap_metrics_gap_registration_fixture() -> None:
         problems.append("tools/check_repo.py: preserve the metrics self-test's gap registration anchor")
 
 
+def metrics_self_test_anchor_problems(source: str, read_target) -> list[str]:
+    """What is wrong with the fixed texts the metrics self-test plants at (issue 380): every
+    `replace_once`/`drop_lines` call in `tools/metrics.py` must name its file and anchor as
+    literal text, a `replace_once` anchor must occur in its file (the first occurrence is the
+    one replaced, so more than one is fine), and a `drop_lines` anchor must start exactly one
+    line (every matching line is dropped, so a second match would plant more than intended)."""
+    found = []
+    seen = set()
+    calls = 0
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) \
+                or node.func.id not in ("replace_once", "drop_lines"):
+            continue
+        calls += 1
+        kind = node.func.id
+        where = f"tools/metrics.py:{node.lineno}: {kind}"
+        if node.keywords or len(node.args) < 3:
+            found.append(f"{where} must name its file and anchor as plain arguments")
+            continue
+        rel, anchor = node.args[1], node.args[2]
+        if not all(isinstance(arg, ast.Constant) and isinstance(arg.value, str) for arg in (rel, anchor)):
+            found.append(f"{where} must name its file and anchor as literal text, "
+                         "so this check can see where it plants")
+            continue
+        rel, anchor = rel.value, anchor.value
+        if (kind, rel, anchor) in seen:
+            continue
+        seen.add((kind, rel, anchor))
+        if not anchor or pathlib.PurePosixPath(rel).is_absolute() or ".." in pathlib.PurePosixPath(rel).parts:
+            found.append(f"{where} anchor {anchor!r} in {rel!r} is not a file and text inside the repository")
+            continue
+        text = read_target(rel)
+        if text is None:
+            found.append(f"{where} plants in {rel}, which cannot be read")
+        elif kind == "replace_once" and anchor not in text:
+            found.append(f"{where} anchor {anchor!r} is not in {rel}, so the metrics self-test cannot plant there")
+        elif kind == "drop_lines":
+            lines = sum(1 for line in text.split("\n") if line.startswith(anchor))
+            if lines != 1:
+                found.append(f"{where} anchor {anchor!r} starts {lines} lines in {rel}, not one, "
+                             "so the metrics self-test cannot plant there")
+    if not calls:
+        found.append("tools/metrics.py: no replace_once or drop_lines plant was found, so nothing was checked")
+    return found
+
+
+def gap_metrics_self_test_anchors_exist() -> None:
+    """Issue 380: `docs/gap-checks.md` counts as prose, so a spacing-only edit to a table row
+    took the docs route and passed, while the metrics self-test plants at that row's exact
+    text and would first have failed on the next push to `main`. Every fixed text the
+    self-test plants at is now checked where the prose route already runs."""
+    def read_target(rel: str):
+        try:
+            return (ROOT / rel).read_bytes().decode("utf-8")
+        except (OSError, UnicodeError):
+            return None
+
+    problems.extend(metrics_self_test_anchor_problems(
+        (ROOT / "tools/metrics.py").read_text(encoding="utf-8"), read_target))
+    # Controls: a spacing-changed anchor, a drop_lines anchor starting two lines and a
+    # non-literal anchor must each be refused; an anchor occurring twice is accepted,
+    # because replace_once replaces only the first occurrence.
+    row = "| `gap_example` | the gap |\n"
+    controls = [
+        ("a spacing-changed anchor",
+         'replace_once(r, "docs/gap-checks.md", "|  `gap_example`  |", "x")',
+         {"docs/gap-checks.md": row}),
+        ("a drop_lines anchor starting two lines",
+         'drop_lines(r, "docs/gap-checks.md", "| `gap_example` |")',
+         {"docs/gap-checks.md": row + row}),
+        ("a non-literal anchor",
+         'replace_once(r, "spec/CLAIMS.md", anchor, "x")',
+         {"spec/CLAIMS.md": row}),
+    ]
+    for why, source, targets in controls:
+        if not metrics_self_test_anchor_problems(source, targets.get):
+            problems.append(f"metrics self-test anchor check: {why} was not refused")
+    accepted = ('replace_once(r, "docs/gap-checks.md", "\\n| Check |", "x")\n'
+                'drop_lines(r, "docs/gap-checks.md", "| `gap_example` |")')
+    if metrics_self_test_anchor_problems(accepted, {"docs/gap-checks.md": "\n| Check |\n| Check |\n" + row}.get):
+        problems.append("metrics self-test anchor check: an anchor occurring twice was refused, "
+                        "though replace_once replaces only the first")
+
+
 def gap_intent_claim_counts() -> None:
     """The intent's coverage note once disagreed with the checked claim inventory."""
     import intents
@@ -9167,7 +9251,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
-              gap_rust_planted_defect_anchors_exist, gap_unit_planted_defects_are_counted,
+              gap_rust_planted_defect_anchors_exist, gap_metrics_self_test_anchors_exist,
+              gap_unit_planted_defects_are_counted,
               gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
