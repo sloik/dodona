@@ -16,6 +16,10 @@ amends:
 
 # 0065. Select pull request checks by the inputs that changed
 
+[Amended by 0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md) for the planted-defect shards: a run may cite a completed run over the same inputs, on pull requests and on pushes to main.
+
+[Amended by 0068](0068-a-draft-pull-request-runs-no-heavy-checks.md) for draft pull requests: a draft's required summaries fail on either route.
+
 ## Context
 
 [PR 370](https://github.com/sloik/dodona/pull/370) changes a roadmap, a provider index and research notes. It queued the same native builds, mutation shards and platform self-tests as a kernel change. Some Markdown files, including intents and the worked provider guide, are themselves inputs to executable checks.
