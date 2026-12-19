@@ -1,7 +1,7 @@
 ---
 id: "0062"
 title: In a project its agents own, the confirming reviewers record the delivery, and the protected trace states its clock
-status: proposed
+status: accepted
 date: 2026-12-19
 governs:
   - records/README.md
@@ -58,3 +58,13 @@ A delivery entry carries no actor and no grade. It binds a time to a confirmatio
 2. **The reconciler (`.github/site/`):** `as_of` set from the run's start, with a test that a trace without it is refused as published and that a rebuilt trace reproduces.
 3. **`records/README.md`:** says who records a delivery in each kind of project.
 4. **Then the round:** freeze `main` at a commit whose protected trace shows the hard gates passing, run the twelve reviews under 0053, record the six confirmations and the two deliveries, and read the next trace.
+
+## Acceptance
+
+0062 is accepted as written at `3ed602f3`, the version proposed in #352.
+
+- **By the person, to Argo, in the person's own session, 2026-12-19.** Argo put 0062 to the person as one question, which summed up what it decides (the confirming reviewers record the delivery with their confirmation, from the same trace, and the protected trace states its clock), what a scratch simulation showed, and Muse's review, and named that commit. The person's answer, word for word: "Accept 0062 (Recommended)".
+
+Argo wrote 0062. Under 0054 the author cannot accept its own record, so this acceptance rests on the person's word. The person has said they do not read the project's details, so this acceptance does not say the record was read. The status change and this section were written by Argo at separation `self`: they record the person's answer and decide nothing.
+
+Reviews at the accepted version: Muse reviewed `3ed602f3` at 2026-12-19T06:19Z (review id 6422020799) with no blockers, after an earlier review of `65506430` whose blocker, that a delivery was not bound to the confirmation's trace, this version closes. Nothing this record describes is built yet: the delivery mode of `tools/confirm.py`, the trace's clock, and `records/README.md` come before the first confirmation round that uses them.
