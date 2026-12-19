@@ -3284,6 +3284,14 @@
       "replace": "if changed.is_some() || { let _ = match_below; false } {"
     },
     {
+      "name": "status: a pairing at self caps its criterion whatever the floor",
+      "witness": "status/a_pairing_at_self_is_capped_only_below_the_floor",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let match_floor = floor(policy, \"match-check\");",
+      "replace": "let match_floor = floor(policy, \"match-check\").max(1);"
+    },
+    {
       "name": "status: a passed check not shown able to fail still meets its criterion",
       "witness": "status/a_passed_check_not_shown_able_to_fail_holds_its_criterion",
       "model_case": null,
