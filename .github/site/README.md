@@ -182,6 +182,17 @@ A run that a person cancels, or that a newer push to the same pull request repla
 
 The summary lists each judged run, its unsuccessful jobs with conclusion, runner and step count, the decision and the reason. The workflow uses a schedule, not `workflow_run`: `tools/check_repo.py` and zizmor refuse that trigger, as for the trace reconciler ([decision 0049](../../decisions/0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md)). `gap_abandoned_runs_are_rerun_once` holds the workflow to these limits, keeps the judge's summary table in step with the workflow files, and replays recorded shapes through the judge.
 
+## How the work went
+
+`process_metrics.py` measures this repository's pull requests from the GitHub API, numbers only (issue #320). It reports, for each PR merged in a window:
+- hours from opening to merge;
+- CI runs on the branch while it was open, and re-run attempts;
+- jobs that never got a runner, by the same test as `rerun_abandoned.py`;
+- merges of the base into the branch;
+- review rounds, and hours to the first review.
+
+It also gives the median and worst of each, as Markdown: `python3 .github/site/process_metrics.py --repository OWNER/NAME [--days N] [--until ISO]`. It judges nothing, ratchets nothing, and no kernel reads it. It is the data a weekly note on the process can be written from. Its tests, `test_process_metrics.py`, run offline on recorded API shapes and are part of `tools/check_repo.py`.
+
 ## Historical start observation
 
 Dispatch [Static checks on the project runner](../workflows/oracle-static.yml) from protected main and set `observe_historical_queue_job` to true.
