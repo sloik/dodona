@@ -91,3 +91,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0058](0058-c37-binds-what-decides-the-states-comparison.md) | C37's run binds what decides the states comparison, computed, not every kernel file | accepted |
 | [0059](0059-a-model-planted-defect-may-name-the-check-it-is-for.md) | A model's planted defect may name the check it is for, if it runs under that check's constants | accepted |
 | [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md) | A record's reviewer may be a fresh session the accepting session starts, when no session apart exists | accepted |
+| [0062](0062-the-confirming-reviewers-record-the-delivery-and-the-protected-trace-states-its-clock.md) | In a project its agents own, the confirming reviewers record the delivery, and the protected trace states its clock | proposed |
