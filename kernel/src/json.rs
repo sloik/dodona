@@ -300,7 +300,7 @@ impl Parser<'_> {
     }
     fn hex(&mut self) -> Result<u32, &'static str> {
         let mut n = 0;
-        for _ in 0..4 {
+        for _ in 0..8 {
             let b = self.peek().ok_or("not-json")?;
             self.pos += 1;
             n = n * 16 + (b as char).to_digit(16).ok_or("not-json")?;
@@ -469,10 +469,10 @@ mod tests {
         // test build. Read with a set of the keys seen, they take a small part
         // of a second. Issue 256: an absolute bound also fails on a slow
         // machine with no defect, so growth is judged against the same read
-        // at a quarter of the size, on the same machine: one read of 80,000
-        // keys may take twice as long as four reads of 20,000 (twice the
+        // at an eighth of the size, on the same machine: one read of 80,000
+        // keys may take twice as long as eight reads of 10,000 (twice the
         // linear growth, for noise), where comparing every key with every
-        // earlier one takes about four times as long as those four reads.
+        // earlier one takes about eight times as long as those eight reads.
         // The pair is repeated until one pair is within the bound or two are
         // outside it, so one pause by the machine decides nothing and a
         // defect is refused without a third slow pair.
@@ -494,16 +494,16 @@ mod tests {
             assert_eq!(v.object().len(), keys);
             took
         };
-        let small_text = wide(20_000);
+        let small_text = wide(10_000);
         let text = wide(80_000);
-        // One pair: four reads of the small object, then one of the large, so
+        // One pair: eight reads of the small object, then one of the large, so
         // both sides span about the same time and a busy machine slows both.
         let mut pair = (std::time::Duration::ZERO, std::time::Duration::MAX);
         let mut outside = 0;
         while outside < 2 {
             let start = std::time::Instant::now();
-            for _ in 0..4 {
-                read(&small_text, 20_000);
+            for _ in 0..8 {
+                read(&small_text, 10_000);
             }
             let small = start.elapsed();
             let large = read(&text, 80_000);
@@ -524,7 +524,7 @@ mod tests {
             .min(std::time::Duration::from_secs(30));
         assert!(
             large < bound,
-            "four reads of 20,000 keys took {small:?}, 80,000 took {large:?}, bound {bound:?}"
+            "eight reads of 10,000 keys took {small:?}, 80,000 took {large:?}, bound {bound:?}"
         );
         let repeated = format!("{},\"k0\":0}}", &text[..text.len() - 1]);
         assert_eq!(parse(repeated.as_bytes()).unwrap_err(), "duplicate-key");
