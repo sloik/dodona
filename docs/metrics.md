@@ -1,5 +1,7 @@
 # Metrics
 
+The comparison against the trusted baseline still runs for every pull request. Only the three-platform self-test of the metrics tool is omitted on [document-only changes](../.github/site/README.md#pull-request-check-selection). The complete self-test runs on main.
+
 Ruff checks the metrics tool with the repository's other Python files. The retained `fnmatch` import has a source-line F401 waiver, so another unused import in the checker fails static analysis.
 
 How complete the project is and how much of it is checked, in numbers, and which of them may only go up.

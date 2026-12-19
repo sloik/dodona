@@ -30,23 +30,31 @@ WORKFLOWS = ("checks.yml", "lint.yml", "metrics-self-test.yml")
 # gap_abandoned_runs_are_rerun_once requires this table to match the workflow files.
 SUMMARIES = {
     "checks.yml": {
+        "checks (linux)": {
+            "gate": "Require complete platform qualification",
+            "needs": ["Classify changes (checks)", "Platform qualification ("],
+        },
+        "checks (macos)": {
+            "gate": "Require complete platform qualification",
+            "needs": ["Classify changes (checks)", "Platform qualification ("],
+        },
         "checks (windows)": {
             "gate": "Require both Windows components to finish successfully",
-            "needs": ["Windows qualification (kernel)", "Windows qualification (project)"],
+            "needs": ["Classify changes (checks)", "Windows qualification (kernel)", "Windows qualification (project)"],
         },
         "planted defects (first kernel)": {
             "gate": "Require successful completion of every Rust shard",
-            "needs": ["Rust planted defects (shard"],
+            "needs": ["Classify changes (checks)", "Rust planted defects (shard"],
         },
         "planted defects (second kernel)": {
             "gate": "Require successful completion of every JavaScript shard",
-            "needs": ["JavaScript planted defects (shard"],
+            "needs": ["Classify changes (checks)", "JavaScript planted defects (shard"],
         },
     },
     "lint.yml": {
         "lint": {
             "gate": "Require successful completion of every lint job",
-            "needs": ["lint (JavaScript)", "lint (Python and workflows)", "lint (Rust,"],
+            "needs": ["Classify changes (lint)", "lint (JavaScript)", "lint (Python and workflows)", "lint (Rust,"],
         },
     },
     "metrics-self-test.yml": {},

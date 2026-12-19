@@ -99,3 +99,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md) | A record's reviewer may be a fresh session the accepting session starts, when no session apart exists | accepted |
 | [0062](0062-the-confirming-reviewers-record-the-delivery-and-the-protected-trace-states-its-clock.md) | In a project its agents own, the confirming reviewers record the delivery, and the protected trace states its clock | accepted |
 | [0063](0063-the-match-check-cap-applies-below-the-policy-floor-not-at-self.md) | The match-check cap applies below the policy floor, not at self whatever the floor | proposed, owner direction |
+| [0065](0065-select-pull-request-checks-by-input.md) | Select pull request checks by the inputs that changed | proposed |

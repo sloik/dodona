@@ -965,6 +965,62 @@ def gap_runner_versions_agree() -> None:
                         + "): change them all together, as an update to one is easy to miss")
 
 
+FULL_ROUTE = "${{ needs.scope.outputs.route != 'docs' }}"
+SUMMARY_ROUTE = "${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}"
+
+
+def gap_pull_request_scope() -> None:
+    """A prose edit queued the entire qualification, and path filters can strand required names."""
+    for filename, workers, summaries in (
+        ("checks", ("checks", "windows_kernel", "windows_project", "planted-defects-rust-shards",
+                    "planted-defects-js-shards"), ("windows-check", "planted-defects-rust", "planted-defects-js")),
+        ("lint", ("python-and-workflows", "javascript", "rust"), ("lint-all",)),
+        ("metrics-self-test", ("self-test",), ()),
+    ):
+        workflow = pinned_workflow_reader()().load((ROOT / f".github/workflows/{filename}.yml").read_text(encoding="utf-8"))
+        jobs = workflow_jobs(workflow)
+        scope = jobs.get("scope", {})
+        if workflow.get("on", {}).get("pull_request", "missing") is not None or not scope:
+            problems.append(f"{filename}: require unfiltered pull requests and a change classifier")
+            continue
+        steps = scope.get("steps") or []
+        checkout = steps[0].get("uses", "") if steps else ""
+        expected = [
+            {"uses": checkout, "with": {"persist-credentials": False, "fetch-depth": 0}},
+            {"id": "classify", "run": "python3 -I .github/site/ci_scope.py"},
+        ]
+        if filename == "checks":
+            expected.append({"if": "steps.classify.outputs.route == 'docs'", "run": "python3 tools/check_repo.py"})
+        if ("if" in scope or "needs" in scope or "continue-on-error" in scope
+                or scope.get("outputs") != {"route": "${{ steps.classify.outputs.route }}"}
+                or steps != expected or not checkout.startswith("actions/checkout@")):
+            problems.append(f"{filename}: require complete history, shared classifier and applicable repository checks")
+        for worker in workers:
+            job = jobs.get(worker, {})
+            if job.get("needs") != "scope" or job.get("if") != FULL_ROUTE or "continue-on-error" in job:
+                problems.append(f"{filename}: {worker} may only omit documented prose changes")
+        for summary in summaries:
+            job = jobs.get(summary, {})
+            if "scope" not in job.get("needs", []) or job.get("if") != SUMMARY_ROUTE:
+                problems.append(f"{filename}: {summary} must judge every non-document run and failed scope")
+        if filename == "checks":
+            for system in ("macos", "linux"):
+                gate = jobs.get(f"require-{system}", {})
+                if (gate.get("name") != f"checks ({system})" or gate.get("needs") != ["scope", "checks"]
+                        or gate.get("if") != SUMMARY_ROUTE or "continue-on-error" in gate
+                        or gate.get("steps") != [{"name": "Require complete platform qualification",
+                            "env": {"QUALIFICATION": "${{ needs.checks.result }}"},
+                            "run": 'test "$QUALIFICATION" = success'}]):
+                    problems.append(f"checks: required {system} name must reject incomplete platform work")
+    script = ROOT / ".github/site/ci_scope.py"
+    if script.is_file():
+        result = subprocess.run([sys.executable, "-I", str(script), "--self-test"], capture_output=True, text=True)
+        if result.returncode:
+            problems.append(f"CI change selection: {result.stderr}")
+    else:
+        problems.append("missing CI change selection")
+
+
 def platform_vector_problems(jobs: dict) -> list[str]:
     """Both vector families require a completed result from each native kernel and platform."""
     platforms = (
@@ -984,8 +1040,8 @@ def platform_vector_problems(jobs: dict) -> list[str]:
                     and row.get("os", "").startswith(prefix)]
             if len(rows) != 1 or matrix.get("exclude"):
                 found.append(f"{job_id}: vectors need the {system} runner in the {part} partition")
-        if (job.get("runs-on") != "${{ matrix.os }}" or job.get("if") not in unfiltered
-                or job.get("continue-on-error") not in (None, False) or job.get("needs")):
+        if (job.get("runs-on") != "${{ matrix.os }}" or job.get("if") != FULL_ROUTE
+                or job.get("continue-on-error") not in (None, False) or job.get("needs") != "scope"):
             found.append(f"{job_id}: the vector job must run on its matrix runners and require success")
         job_steps = job.get("steps", [])
         seeds = [step for step in job_steps if step.get("id") == "build_seed"]
@@ -1053,8 +1109,8 @@ def platform_vector_problems(jobs: dict) -> list[str]:
 def provider_guide_workflow_problems(jobs: dict) -> list[str]:
     found = []
     job = jobs.get("provider-guide-evidence", {})
-    triggers = "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
-    if (job.get("if") != triggers or job.get("continue-on-error") not in (None, False) or job.get("needs")
+    triggers = "(github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs') || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+    if (job.get("if") != triggers or job.get("continue-on-error") not in (None, False) or job.get("needs") != "scope"
             or job.get("runs-on") != "ubuntu-26.04"):
         found.append("provider guide evidence must run on pull requests and protected pushes")
     steps = job.get("steps", [])
@@ -2005,7 +2061,9 @@ def lint_aggregate_problems(jobs: dict[str, dict]) -> list[str]:
     for job_id in sorted(needs - others):
         found.append(f"lint-all needs {job_id}, which is not another job")
     condition = aggregate.get("if")
-    if not isinstance(condition, str) or not re.fullmatch(r"(\$\{\{\s*always\(\)\s*\}\}|always\(\))", condition.strip()):
+    if "scope" in jobs and condition != SUMMARY_ROUTE:
+        found.append("lint-all must judge failed scope and all non-document runs")
+    elif "scope" not in jobs and (not isinstance(condition, str) or not re.fullmatch(r"(\$\{\{\s*always\(\)\s*\}\}|always\(\))", condition.strip())):
         found.append("lint-all must run with if: always() so a failed job cannot skip it")
     strategy = aggregate.get("strategy", {})
     if aggregate.get("name") != "lint" or "uses" in aggregate or not isinstance(strategy, dict) or "matrix" in strategy:
@@ -2428,7 +2486,12 @@ def rerun_judge_problems(judge) -> list[str]:
         return [{**item, **changes} if item["name"] == name else item for item in jobs]
 
     newest = lambda: 5  # noqa: E731
-    rerun = (("an abandoned macOS check", run("checks.yml"), checks_jobs, newest),
+    platform_jobs = [job("Classify changes (checks)"), job("Platform qualification (linux)"),
+                     job("Platform qualification (macos)", **gone),
+                     job("checks (linux)", "failure", failed_step="Require complete platform qualification"),
+                     job("checks (macos)", "failure", failed_step="Require complete platform qualification")]
+    rerun = (("an abandoned platform with both required summaries", run("checks.yml"), platform_jobs, newest),
+             ("an abandoned macOS check", run("checks.yml"), checks_jobs, newest),
              ("an abandoned lint leg and the lint summary it failed", run("lint.yml"), lint_jobs, newest),
              ("an abandoned Windows part and its summary", run("checks.yml", "pull_request"), windows_jobs, newest),
              ("an abandoned self-test on the newest pull request run", run("metrics-self-test.yml", "pull_request"),
@@ -2606,7 +2669,7 @@ def gap_abandoned_runs_are_rerun_once() -> None:
             ("a changed gate step", {**workflows, "lint.yml": lint.replace(
                 "- name: Require successful completion of every lint job", "- name: Require every lint job", 1)}),
             ("a summary that needs one job fewer", {**workflows, "lint.yml": lint.replace(
-                "needs: [python-and-workflows, javascript, rust]", "needs: [python-and-workflows, rust]", 1)}),
+                "needs: [scope, python-and-workflows, javascript, rust]", "needs: [scope, python-and-workflows, rust]", 1)}),
             ("an unswept macOS workflow", {**workflows, "extra.yml": "on: pull_request\npermissions: {}\njobs:\n"
                                            "  a: {runs-on: macos-26, steps: [{run: echo}]}\n"})):
         if not table_problems(texts, judge.WORKFLOWS, judge.SUMMARIES):
@@ -5734,7 +5797,7 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
         if (set(matrix) != {"include"} or len(rows) != 1
                 or (rows[0].get("system"), rows[0].get("part")) != ("windows", part)
                 or job.get("steps") != full["steps"] or job.get("timeout-minutes") != 30
-                or job.get("runs-on") != "${{ matrix.os }}" or "if" in job or "needs" in job
+                or job.get("runs-on") != "${{ matrix.os }}" or job.get("if") != FULL_ROUTE or job.get("needs") != "scope"
                 or "continue-on-error" in job
                 or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):
             errors.append(f"Windows {part} must run independently with the shared steps, limit and completion output")
@@ -5747,8 +5810,8 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
               "run": 'test "$KERNEL_RESULT" = success\ntest "$PROJECT_RESULT" = success\n'
                      'test "$KERNEL_QUALIFIED" = kernel\ntest "$PROJECT_QUALIFIED" = project\n'}]
     if (aggregate.get("name") != "checks (windows)"
-            or aggregate.get("needs") != ["windows_kernel", "windows_project"]
-            or aggregate.get("if") != "${{ always() }}" or aggregate.get("steps") != judge
+            or aggregate.get("needs") != ["scope", "windows_kernel", "windows_project"]
+            or aggregate.get("if") != SUMMARY_ROUTE or aggregate.get("steps") != judge
             or "continue-on-error" in aggregate):
         errors.append("checks (windows) must require completed success from the two Windows components")
     return errors
@@ -9032,7 +9095,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
-              gap_workflows_are_safe, gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
+              gap_workflows_are_safe, gap_pull_request_scope, gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
               gap_ruff_f401_stays_enabled,
               gap_eslint_no_redeclare_stays_enabled,
               gap_eslint_uses_locked_install, gap_clippy_is_pinned_and_strict, gap_owner_rule_review_is_exact,
