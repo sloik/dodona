@@ -3683,6 +3683,22 @@
       "file": "project-status.js",
       "find": "  if (unread) doubts.push(DOUBTS.unread);\n  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);\n",
       "replace": "  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);\n  if (unread) doubts.push(DOUBTS.unread);\n"
+    },
+    {
+      "name": "manifest: the protocol version is not compared with the one offered",
+      "witness": "run_check_cases: unoffered-protocol-version",
+      "model_case": "(host checks)",
+      "file": "host-rules.js",
+      "find": "manifest.protocol !== PROTOCOL || ",
+      "replace": ""
+    },
+    {
+      "name": "session: the manifest's protocol version is not compared with the one offered",
+      "witness": "run_provider_cases: unoffered-protocol-version",
+      "model_case": "(session)",
+      "file": "session.js",
+      "find": "    || message.manifest.protocol !== PROTOCOL) return 'bad-manifest';",
+      "replace": ") return 'bad-manifest';"
     }
   ]
 }

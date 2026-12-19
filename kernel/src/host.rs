@@ -1643,7 +1643,7 @@ mod tests {
     fn script(answers: &[&str]) -> Vec<u8> {
         let echo = json::encode(&json::string(wire::ECHO));
         let mut text = format!(
-            r#"{{"type":"manifest","echo":{echo},"manifest":{{"capabilities":[{{"capability":"obligation.check","strength":{{"class":"test","rank":"bounded"}}}}],"tools":[{{"name":"checker"}}]}}}}"#
+            r#"{{"type":"manifest","echo":{echo},"manifest":{{"protocol":"0.2","capabilities":[{{"capability":"obligation.check","strength":{{"class":"test","rank":"bounded"}}}}],"tools":[{{"name":"checker"}}]}}}}"#
         );
         text.push('\n');
         for (i, body) in answers.iter().enumerate() {

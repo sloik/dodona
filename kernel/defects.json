@@ -3362,6 +3362,13 @@
       "file": "src/project_status.rs",
       "find": "        (intents.unread, \"a criterion declares what no status rule reads\"),\n        (not_compared(input), \"the policy was not compared with the reference it names\"),\n",
       "replace": "        (not_compared(input), \"the policy was not compared with the reference it names\"),\n        (intents.unread, \"a criterion declares what no status rule reads\"),\n"
+    },
+    {
+      "name": "session: the manifest's protocol version is not compared with the one offered",
+      "model_case": null,
+      "file": "src/session.rs",
+      "find": "        && m.get(\"manifest\").text(\"protocol\") == Some(\"0.2\")\n",
+      "replace": ""
     }
   ]
 }

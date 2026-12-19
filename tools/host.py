@@ -353,7 +353,8 @@ TOOL_NAME_TEXT = re.compile(r"[A-Za-z0-9._-]+")
 
 
 def manifest_has_its_shape(manifest) -> bool:
-    if not isinstance(manifest, dict) or not isinstance(manifest.get("capabilities"), list):
+    # The manifest must name the protocol version hello offered, 0.2 (issue 335).
+    if not isinstance(manifest, dict) or manifest.get("protocol") != "0.2" or not isinstance(manifest.get("capabilities"), list):
         return False
     names = []
     for item in manifest["capabilities"]:
