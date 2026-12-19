@@ -3099,6 +3099,7 @@ SPLIT_FAKE_QUEUE = (
     "    (out / name).parent.mkdir(parents=True, exist_ok=True)\n"
     "    (out / (name + '.txt')).write_text('ran\\n', encoding='utf-8')\n"
     "    (out / (name + '.exit')).write_text('0', encoding='ascii')\n"
+    "    (out / (name + '.seconds')).write_text('1.5', encoding='ascii')\n"
     "(out / 'complete.json').write_text(json.dumps({'cases': names}), encoding='utf-8')\n")
 
 
@@ -3145,6 +3146,10 @@ def gap_site_executor_splits_long_batches() -> None:
         names = {reports[key]["handle"]: took for key, (_, took) in described.items()}
         jobs = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
         problems.extend(f"site batch split: {found}" for found in split_problems(sorted(names), names, jobs, target))
+        measured = project / "out" / "kernel-runs" / "case-seconds.json"
+        if not measured.is_file() or json.loads(measured.read_text(encoding="utf-8")).get("complete") is not True:
+            problems.append("site batch split check: an all-exited batch with every run's seconds recorded "
+                            "did not write case-seconds.json with complete true")
     # Each job's own end marker, measured tools and reach decide only its own runs' reports.
     tests = ROOT / ".github" / "site" / "test_kernel_executor.py"
     result = subprocess.run([sys.executable, str(tests), "SplitBatch", "SplitPacking"], cwd=ROOT, capture_output=True, text=True)
