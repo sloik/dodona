@@ -13001,6 +13001,13 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckStatesPlantedTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TlcProviderTests))
+    # The process metrics' tests live with the site binding they measure (issue #320).
+    import importlib.util
+    metrics_tests = importlib.util.spec_from_file_location("dodona_test_process_metrics",
+                                                           ROOT / ".github/site/test_process_metrics.py")
+    metrics_module = importlib.util.module_from_spec(metrics_tests)
+    metrics_tests.loader.exec_module(metrics_module)
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(metrics_module))
     result = unittest.TextTestRunner(verbosity=1).run(suite)
     for line in problems:
         print("PROBLEM", line)
