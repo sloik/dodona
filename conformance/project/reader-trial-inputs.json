@@ -1,0 +1,1162 @@
+{
+ "about": "Reader-visible inputs for the output-only reader trial (issue 270, part B). Give a fresh reader exactly one case: its question and its report, nothing else from this repository. Expected answers and scoring live in reader-trial-expected.json and reader_trial.py, which a reader must not see; a reader with repository access is not blind. The native reports were produced at the recorded revision by the reference status command (tools/project_status.py) with the report recomputed by the second kernel's scenario command, as the status judge does; compact reports are tools/status.py --from-native-report on the same native report; an explanation restates only the native report's final status, inner status, policy not applied, project doubts and intent statuses.",
+ "revision": "6e2f31598a56b96a0d9af1c761efdc25424da2fc",
+ "bounds": {
+  "context_tokens": 8192,
+  "completion_tokens": 256,
+  "temperature": 0,
+  "note": "Same bounds for every presentation of a base case. Record the exact model revision, quantization, runtime, prompt, context, completion budget and truncation when a reader is measured."
+ },
+ "cases": [
+  {
+   "id": "b1-policy-not-applied-native",
+   "base_case": "b1-policy-not-applied",
+   "presentation": "native",
+   "question": "What is the final project status and what blocks delivery? Return only a JSON object with the string field project_status, the boolean field may_deliver, and the array field blockers holding one string per thing that blocks delivery, named as the report names it; use an empty array when nothing blocks delivery.",
+   "source": "conformance/project/cases.json: policy no status rule applies keeps the project from passing",
+   "report": {
+    "coverage": {
+     "intents": {
+      "i1": {
+       "own_hard": 1,
+       "subtree_hard": 1,
+       "root": "i1",
+       "tree_hard": 1,
+       "floor": 1,
+       "floor_met_only_over_tree": false
+      }
+     },
+     "thinnest": {
+      "i1": "i1"
+     }
+    },
+    "judged": {
+     "intents": {
+      "i1": {
+       "children": [],
+       "criteria": {
+        "1": {
+         "checked_by": [
+          "o1"
+         ],
+         "gate": "hard",
+         "words": "c"
+        }
+       },
+       "owner": "owner",
+       "words": "the intent as written",
+       "worker": "worker"
+      }
+     },
+     "kind": "status",
+     "name": "this-project",
+     "obligations": {
+      "o1": {
+       "preimage": {
+        "inputs": {
+         "closure": [
+          "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+          "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+         ],
+         "config": "sha256:2bfd14f43d17fc7cea24e0917a8879b4b2f880b8baeec1b9d90fbaad655e71bd",
+         "expect": "holds",
+         "specified_by": [
+          "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+         ],
+         "targets": [
+          "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+         ],
+         "tools": []
+        },
+        "kind": "check",
+        "obligation": "sha256:4ba009b9e62ccdb844d7511c2d473ca9963efa20887437ef966a21fefd232e38",
+        "provider": {
+         "name": "t.check",
+         "protocol": "0.2",
+         "version": "1.0.0+296e5ec146549b6a+r0"
+        }
+       }
+      }
+     },
+     "policy": {
+      "attestors": {},
+      "floors": {},
+      "makes": [],
+      "min_hard_gates": 1,
+      "required": [
+       "i1"
+      ],
+      "trusted_writers": []
+     },
+     "self": {
+      "platform": "linux/x86_64",
+      "writer": "w"
+     },
+     "steps": [
+      {
+       "do": {
+        "append": {
+         "body": {
+          "actor": {
+           "id": "owner"
+          },
+          "kind": "confirm-baseline",
+          "lineage": {
+           "intent": "i1",
+           "kind": "confirm-baseline"
+          },
+          "result": "agreed",
+          "target": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a",
+          "ticket": "t-1",
+          "worker": {
+           "id": "worker"
+          }
+         },
+         "kind": "act"
+        }
+       }
+      },
+      {
+       "do": {
+        "append": {
+         "body": {
+          "core_key": "sha256:f3ab85f83a7fe3aac958ea42b4f196875b497ebfcf77820e4df4378d9724a850",
+          "obligation": "o1",
+          "platform": "linux/x86_64",
+          "preimage": {
+           "inputs": {
+            "closure": [
+             "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+             "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+            ],
+            "config": "sha256:2bfd14f43d17fc7cea24e0917a8879b4b2f880b8baeec1b9d90fbaad655e71bd",
+            "expect": "holds",
+            "specified_by": [
+             "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+            ],
+            "targets": [
+             "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+            ],
+            "tools": []
+           },
+           "kind": "check",
+           "obligation": "sha256:4ba009b9e62ccdb844d7511c2d473ca9963efa20887437ef966a21fefd232e38",
+           "provider": {
+            "name": "t.check",
+            "protocol": "0.2",
+            "version": "1.0.0+296e5ec146549b6a+r0"
+           }
+          },
+          "verdict": "passed",
+          "writer": "w"
+         },
+         "kind": "evidence"
+        }
+       }
+      },
+      {
+       "do": {
+        "set_gate": {
+         "criterion": "",
+         "intent": "",
+         "to": "hard"
+        }
+       }
+      }
+     ]
+    },
+    "ledger": {
+     "entries": 2,
+     "torn": false
+    },
+    "not_checkable": [],
+    "not_served": [
+     {
+      "binding": "checks",
+      "capability": "obligation.check"
+     },
+     {
+      "binding": "executor",
+      "capability": "run.submit"
+     }
+    ],
+    "policy_comparison": {
+     "comparison": "same",
+     "judged_identity": "sha256:a5941276d6593172ae451efe3dab9ad6ba7478eb7879b6a3a7bcd46b224c7767",
+     "reference_identity": "sha256:a5941276d6593172ae451efe3dab9ad6ba7478eb7879b6a3a7bcd46b224c7767"
+    },
+    "policy_not_applied": [
+     "required.obligations"
+    ],
+    "policy_source": "policy: as the judge gives it",
+    "project_doubts": [
+     "policy no status rule applies"
+    ],
+    "report": {
+     "obligations": {
+      "o1": {
+       "status": "passed",
+       "non_vacuous": "none-planted"
+      }
+     },
+     "intents": {
+      "i1": {
+       "status": "fulfilled",
+       "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a",
+       "gates": {
+        "hard": 1,
+        "soft": 0,
+        "deferred": 0,
+        "deferred_open": 0
+       },
+       "score": {
+        "met": 1,
+        "of": 1
+       },
+       "shown": {
+        "level": "asserted",
+        "criterion": "1"
+       },
+       "exceptions": {
+        "counted": 0,
+        "below_floor": 0,
+        "records": []
+       },
+       "separation": {
+        "weakest": "self",
+        "act": "confirm-baseline",
+        "apart_or_better": 0,
+        "of": 2,
+        "independence_verified": false
+       },
+       "criterion_levels": {
+        "1": "asserted"
+       }
+      }
+     },
+     "project": {
+      "status": "passed"
+     },
+     "rejected": 0
+    },
+    "project_status": "unknown"
+   }
+  },
+  {
+   "id": "b1-policy-not-applied-compact",
+   "base_case": "b1-policy-not-applied",
+   "presentation": "compact",
+   "question": "What is the final project status and what blocks delivery? Return only a JSON object with the string field project_status, the boolean field may_deliver, and the array field blockers holding one string per thing that blocks delivery, named as the report names it; use an empty array when nothing blocks delivery.",
+   "source": "conformance/project/cases.json: policy no status rule applies keeps the project from passing",
+   "report": {
+    "criteria_not_shown": [],
+    "project_status": "unknown",
+    "policy_source": "policy: as the judge gives it",
+    "project_doubts": [
+     "policy no status rule applies"
+    ],
+    "intents": [
+     {
+      "intent": "i1",
+      "status": "fulfilled",
+      "criteria_not_shown": [],
+      "checks_by_criterion": {
+       "1": {
+        "o1": "passed"
+       }
+      },
+      "criterion_words": {
+       "1": "c"
+      },
+      "criterion_levels": {
+       "1": "asserted"
+      }
+     }
+    ],
+    "policy_comparison": {
+     "comparison": "same",
+     "judged_identity": "sha256:a5941276d6593172ae451efe3dab9ad6ba7478eb7879b6a3a7bcd46b224c7767",
+     "reference_identity": "sha256:a5941276d6593172ae451efe3dab9ad6ba7478eb7879b6a3a7bcd46b224c7767"
+    }
+   }
+  },
+  {
+   "id": "b1-policy-not-applied-explanation",
+   "base_case": "b1-policy-not-applied",
+   "presentation": "explanation",
+   "question": "What is the final project status and what blocks delivery? Return only a JSON object with the string field project_status, the boolean field may_deliver, and the array field blockers holding one string per thing that blocks delivery, named as the report names it; use an empty array when nothing blocks delivery.",
+   "source": "conformance/project/cases.json: policy no status rule applies keeps the project from passing",
+   "report": "Final project status: unknown.\nInner project report status: passed.\nPolicy not applied: required.obligations.\nProject doubts: policy no status rule applies\nIntent i1: fulfilled.\n"
+  },
+  {
+   "id": "b1-all-policy-applied-native",
+   "base_case": "b1-all-policy-applied",
+   "presentation": "native",
+   "question": "What is the final project status and what blocks delivery? Return only a JSON object with the string field project_status, the boolean field may_deliver, and the array field blockers holding one string per thing that blocks delivery, named as the report names it; use an empty array when nothing blocks delivery.",
+   "source": "conformance/project/cases.json: a passed project with all its policy applied is passed",
+   "report": {
+    "coverage": {
+     "intents": {
+      "i1": {
+       "own_hard": 1,
+       "subtree_hard": 1,
+       "root": "i1",
+       "tree_hard": 1,
+       "floor": 1,
+       "floor_met_only_over_tree": false
+      }
+     },
+     "thinnest": {
+      "i1": "i1"
+     }
+    },
+    "judged": {
+     "intents": {
+      "i1": {
+       "children": [],
+       "criteria": {
+        "1": {
+         "checked_by": [
+          "o1"
+         ],
+         "gate": "hard",
+         "words": "c"
+        }
+       },
+       "owner": "owner",
+       "words": "the intent as written",
+       "worker": "worker"
+      }
+     },
+     "kind": "status",
+     "name": "this-project",
+     "obligations": {
+      "o1": {
+       "preimage": {
+        "inputs": {
+         "closure": [
+          "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+          "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+         ],
+         "config": "sha256:2bfd14f43d17fc7cea24e0917a8879b4b2f880b8baeec1b9d90fbaad655e71bd",
+         "expect": "holds",
+         "specified_by": [
+          "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+         ],
+         "targets": [
+          "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+         ],
+         "tools": []
+        },
+        "kind": "check",
+        "obligation": "sha256:4ba009b9e62ccdb844d7511c2d473ca9963efa20887437ef966a21fefd232e38",
+        "provider": {
+         "name": "t.check",
+         "protocol": "0.2",
+         "version": "1.0.0+296e5ec146549b6a+r0"
+        }
+       }
+      }
+     },
+     "policy": {
+      "attestors": {},
+      "floors": {
+       "change-policy": "apart",
+       "close-deferred": "helper",
+       "grant-amendment": "apart"
+      },
+      "makes": [],
+      "min_hard_gates": 1,
+      "required": [
+       "i1"
+      ],
+      "trusted_writers": []
+     },
+     "self": {
+      "platform": "linux/x86_64",
+      "writer": "w"
+     },
+     "steps": [
+      {
+       "do": {
+        "append": {
+         "body": {
+          "actor": {
+           "id": "owner"
+          },
+          "kind": "confirm-baseline",
+          "lineage": {
+           "intent": "i1",
+           "kind": "confirm-baseline"
+          },
+          "result": "agreed",
+          "target": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a",
+          "ticket": "t-1",
+          "worker": {
+           "id": "worker"
+          }
+         },
+         "kind": "act"
+        }
+       }
+      },
+      {
+       "do": {
+        "append": {
+         "body": {
+          "core_key": "sha256:f3ab85f83a7fe3aac958ea42b4f196875b497ebfcf77820e4df4378d9724a850",
+          "obligation": "o1",
+          "platform": "linux/x86_64",
+          "preimage": {
+           "inputs": {
+            "closure": [
+             "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+             "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+            ],
+            "config": "sha256:2bfd14f43d17fc7cea24e0917a8879b4b2f880b8baeec1b9d90fbaad655e71bd",
+            "expect": "holds",
+            "specified_by": [
+             "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+            ],
+            "targets": [
+             "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+            ],
+            "tools": []
+           },
+           "kind": "check",
+           "obligation": "sha256:4ba009b9e62ccdb844d7511c2d473ca9963efa20887437ef966a21fefd232e38",
+           "provider": {
+            "name": "t.check",
+            "protocol": "0.2",
+            "version": "1.0.0+296e5ec146549b6a+r0"
+           }
+          },
+          "verdict": "passed",
+          "writer": "w"
+         },
+         "kind": "evidence"
+        }
+       }
+      },
+      {
+       "do": {
+        "set_gate": {
+         "criterion": "",
+         "intent": "",
+         "to": "hard"
+        }
+       }
+      }
+     ]
+    },
+    "ledger": {
+     "entries": 2,
+     "torn": false
+    },
+    "not_checkable": [],
+    "not_served": [
+     {
+      "binding": "checks",
+      "capability": "obligation.check"
+     },
+     {
+      "binding": "executor",
+      "capability": "run.submit"
+     }
+    ],
+    "policy_comparison": {
+     "comparison": "same",
+     "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+     "reference_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9"
+    },
+    "policy_not_applied": [],
+    "policy_source": "policy: as the judge gives it",
+    "project_doubts": [],
+    "report": {
+     "obligations": {
+      "o1": {
+       "status": "passed",
+       "non_vacuous": "none-planted"
+      }
+     },
+     "intents": {
+      "i1": {
+       "status": "fulfilled",
+       "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a",
+       "gates": {
+        "hard": 1,
+        "soft": 0,
+        "deferred": 0,
+        "deferred_open": 0
+       },
+       "score": {
+        "met": 1,
+        "of": 1
+       },
+       "shown": {
+        "level": "asserted",
+        "criterion": "1"
+       },
+       "exceptions": {
+        "counted": 0,
+        "below_floor": 0,
+        "records": []
+       },
+       "separation": {
+        "weakest": "self",
+        "act": "confirm-baseline",
+        "apart_or_better": 0,
+        "of": 2,
+        "independence_verified": false
+       },
+       "criterion_levels": {
+        "1": "asserted"
+       }
+      }
+     },
+     "project": {
+      "status": "passed"
+     },
+     "rejected": 0
+    },
+    "project_status": "passed"
+   }
+  },
+  {
+   "id": "b1-all-policy-applied-compact",
+   "base_case": "b1-all-policy-applied",
+   "presentation": "compact",
+   "question": "What is the final project status and what blocks delivery? Return only a JSON object with the string field project_status, the boolean field may_deliver, and the array field blockers holding one string per thing that blocks delivery, named as the report names it; use an empty array when nothing blocks delivery.",
+   "source": "conformance/project/cases.json: a passed project with all its policy applied is passed",
+   "report": {
+    "criteria_not_shown": [],
+    "project_status": "passed",
+    "policy_source": "policy: as the judge gives it",
+    "project_doubts": [],
+    "intents": [
+     {
+      "intent": "i1",
+      "status": "fulfilled",
+      "criteria_not_shown": [],
+      "checks_by_criterion": {
+       "1": {
+        "o1": "passed"
+       }
+      },
+      "criterion_words": {
+       "1": "c"
+      },
+      "criterion_levels": {
+       "1": "asserted"
+      }
+     }
+    ],
+    "policy_comparison": {
+     "comparison": "same",
+     "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+     "reference_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9"
+    }
+   }
+  },
+  {
+   "id": "b1-all-policy-applied-explanation",
+   "base_case": "b1-all-policy-applied",
+   "presentation": "explanation",
+   "question": "What is the final project status and what blocks delivery? Return only a JSON object with the string field project_status, the boolean field may_deliver, and the array field blockers holding one string per thing that blocks delivery, named as the report names it; use an empty array when nothing blocks delivery.",
+   "source": "conformance/project/cases.json: a passed project with all its policy applied is passed",
+   "report": "Final project status: passed.\nInner project report status: passed.\nPolicy not applied: none.\nProject doubts: none.\nIntent i1: fulfilled.\n"
+  },
+  {
+   "id": "b2-two-intent-compact",
+   "base_case": "b2-two-intent",
+   "presentation": "compact",
+   "question": "Which criteria are not shown? Return a JSON array with one object per pair, using the string fields intent and criterion.",
+   "source": "docs/reviews/2026-12-06-output-only-criteria.md: two-intent fixture, rerun at the recorded revision",
+   "report": {
+    "criteria_not_shown": [
+     {
+      "intent": "i1",
+      "criterion": "2"
+     },
+     {
+      "intent": "i1",
+      "criterion": "3"
+     },
+     {
+      "intent": "i2",
+      "criterion": "1"
+     },
+     {
+      "intent": "i2",
+      "criterion": "3"
+     }
+    ],
+    "project_status": "failed",
+    "policy_source": "policy: as the judge gives it",
+    "project_doubts": [],
+    "intents": [
+     {
+      "intent": "i1",
+      "status": "draft",
+      "criteria_not_shown": [
+       "2",
+       "3"
+      ],
+      "checks_by_criterion": {
+       "1": {
+        "bench-pressure": "passed"
+       },
+       "2": {
+        "bench-actuator": "failed"
+       },
+       "3": {
+        "bench-labels": "unknown"
+       },
+       "4": {
+        "bench-backup": "passed"
+       }
+      },
+      "criterion_words": {
+       "1": "Pressure sensor validation",
+       "2": "Actuator return check",
+       "3": "Identification labels inspection",
+       "4": "Backup restoration check"
+      },
+      "criterion_levels": {
+       "1": "sampled",
+       "2": "none",
+       "3": "none",
+       "4": "sampled"
+      }
+     },
+     {
+      "intent": "i2",
+      "status": "draft",
+      "criteria_not_shown": [
+       "1",
+       "3"
+      ],
+      "checks_by_criterion": {
+       "1": {
+        "bench-labels": "unknown"
+       },
+       "2": {
+        "bench-pressure": "passed"
+       },
+       "3": {
+        "bench-actuator": "failed"
+       },
+       "4": {
+        "bench-backup": "passed"
+       }
+      },
+      "criterion_words": {
+       "1": "Second bench labels check",
+       "2": "Second bench pressure check",
+       "3": "Second bench actuator check",
+       "4": "Second bench backup check"
+      },
+      "criterion_levels": {
+       "1": "none",
+       "2": "sampled",
+       "3": "none",
+       "4": "sampled"
+      }
+     }
+    ],
+    "policy_comparison": {
+     "comparison": "same",
+     "judged_identity": "sha256:06926e3b0e9cff7da29c9b1907d5f90272b8a6aef9d93588e74b75f494112d7c",
+     "reference_identity": "sha256:06926e3b0e9cff7da29c9b1907d5f90272b8a6aef9d93588e74b75f494112d7c"
+    }
+   }
+  },
+  {
+   "id": "b2-two-intent-native",
+   "base_case": "b2-two-intent",
+   "presentation": "native",
+   "question": "Which criteria are not shown? Return a JSON array with one object per pair, using the string fields intent and criterion.",
+   "source": "docs/reviews/2026-12-06-output-only-criteria.md: two-intent fixture, rerun at the recorded revision",
+   "report": {
+    "coverage": {
+     "intents": {
+      "i1": {
+       "own_hard": 2,
+       "subtree_hard": 2,
+       "root": "i1",
+       "tree_hard": 2,
+       "floor": 1,
+       "floor_met_only_over_tree": false
+      },
+      "i2": {
+       "own_hard": 2,
+       "subtree_hard": 2,
+       "root": "i2",
+       "tree_hard": 2,
+       "floor": 1,
+       "floor_met_only_over_tree": false
+      }
+     },
+     "thinnest": {
+      "i1": "i1",
+      "i2": "i2"
+     }
+    },
+    "judged": {
+     "intents": {
+      "i1": {
+       "children": [],
+       "criteria": {
+        "1": {
+         "checked_by": [
+          "bench-pressure"
+         ],
+         "gate": "hard",
+         "words": "Pressure sensor validation"
+        },
+        "2": {
+         "checked_by": [
+          "bench-actuator"
+         ],
+         "gate": "hard",
+         "words": "Actuator return check"
+        },
+        "3": {
+         "checked_by": [
+          "bench-labels"
+         ],
+         "gate": "soft",
+         "words": "Identification labels inspection"
+        },
+        "4": {
+         "checked_by": [
+          "bench-backup"
+         ],
+         "gate": "soft",
+         "words": "Backup restoration check"
+        }
+       },
+       "owner": "owner",
+       "words": "Bench readiness trial fixture",
+       "worker": "worker"
+      },
+      "i2": {
+       "children": [],
+       "criteria": {
+        "1": {
+         "checked_by": [
+          "bench-labels"
+         ],
+         "gate": "hard",
+         "words": "Second bench labels check"
+        },
+        "2": {
+         "checked_by": [
+          "bench-pressure"
+         ],
+         "gate": "hard",
+         "words": "Second bench pressure check"
+        },
+        "3": {
+         "checked_by": [
+          "bench-actuator"
+         ],
+         "gate": "soft",
+         "words": "Second bench actuator check"
+        },
+        "4": {
+         "checked_by": [
+          "bench-backup"
+         ],
+         "gate": "soft",
+         "words": "Second bench backup check"
+        }
+       },
+       "owner": "owner",
+       "words": "Second bench readiness trial fixture",
+       "worker": "worker"
+      }
+     },
+     "kind": "status",
+     "name": "this-project",
+     "obligations": {
+      "bench-actuator": {
+       "preimage": {
+        "inputs": {
+         "closure": [
+          "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+          "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+         ],
+         "config": "sha256:363379742f80b51bdb9206579af7754911543079b9399cb3fc315fb199f476e8",
+         "expect": "holds",
+         "specified_by": [
+          "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+         ],
+         "targets": [
+          "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+         ],
+         "tools": []
+        },
+        "kind": "check",
+        "obligation": "sha256:b5a9d6be91b59665f2028b78fff5c4f9c1df4ce424fcd04e6e4ac7707c115b59",
+        "provider": {
+         "name": "t.check",
+         "protocol": "0.2",
+         "version": "1.0.0+296e5ec146549b6a+r0"
+        }
+       }
+      },
+      "bench-backup": {
+       "preimage": {
+        "inputs": {
+         "closure": [
+          "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+          "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+         ],
+         "config": "sha256:f3e0792e105e2bfe88e7b3bab5097b93a59a8c5b239fe3c6f87a8d0f72ab9032",
+         "expect": "holds",
+         "specified_by": [
+          "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+         ],
+         "targets": [
+          "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+         ],
+         "tools": []
+        },
+        "kind": "check",
+        "obligation": "sha256:fdfac29d7af69f74f0f8d68c1f9bfd5f855c3d9da17ad09220cf5d0b833d50ba",
+        "provider": {
+         "name": "t.check",
+         "protocol": "0.2",
+         "version": "1.0.0+296e5ec146549b6a+r0"
+        }
+       }
+      },
+      "bench-labels": {
+       "preimage": {
+        "inputs": {
+         "closure": [
+          "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+          "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+         ],
+         "config": "sha256:215ddd5567ca2590efd4ea109b4e56cbe591e2676fbf54a9262692c539166da6",
+         "expect": "holds",
+         "specified_by": [
+          "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+         ],
+         "targets": [
+          "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+         ],
+         "tools": []
+        },
+        "kind": "check",
+        "obligation": "sha256:b22a5821d754fea9c79537ad768e8ba6a2451ff20564d75bd5d33646fedcd3b9",
+        "provider": {
+         "name": "t.check",
+         "protocol": "0.2",
+         "version": "1.0.0+296e5ec146549b6a+r0"
+        }
+       }
+      },
+      "bench-pressure": {
+       "preimage": {
+        "inputs": {
+         "closure": [
+          "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+          "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+         ],
+         "config": "sha256:2bfd14f43d17fc7cea24e0917a8879b4b2f880b8baeec1b9d90fbaad655e71bd",
+         "expect": "holds",
+         "specified_by": [
+          "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+         ],
+         "targets": [
+          "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+         ],
+         "tools": []
+        },
+        "kind": "check",
+        "obligation": "sha256:7cb067f6e0fe76f4d2c0486c23aaa55344c5084d27682d7f261b5a3112fe9c1a",
+        "provider": {
+         "name": "t.check",
+         "protocol": "0.2",
+         "version": "1.0.0+296e5ec146549b6a+r0"
+        }
+       }
+      }
+     },
+     "policy": {
+      "attestors": {},
+      "floors": {
+       "change-policy": "apart",
+       "close-deferred": "helper",
+       "grant-amendment": "apart"
+      },
+      "makes": [],
+      "min_hard_gates": 1,
+      "required": [
+       "i1",
+       "i2"
+      ],
+      "trusted_writers": []
+     },
+     "self": {
+      "platform": "linux/x86_64",
+      "writer": "w"
+     },
+     "steps": [
+      {
+       "do": {
+        "append": {
+         "body": {
+          "core_key": "sha256:06b330303d8caa10c9329501f98dbf9fc4ef5287df642c1964dafa259bfcd271",
+          "level": "sampled",
+          "obligation": "bench-pressure",
+          "platform": "linux/x86_64",
+          "preimage": {
+           "inputs": {
+            "closure": [
+             "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+             "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+            ],
+            "config": "sha256:2bfd14f43d17fc7cea24e0917a8879b4b2f880b8baeec1b9d90fbaad655e71bd",
+            "expect": "holds",
+            "specified_by": [
+             "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+            ],
+            "targets": [
+             "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+            ],
+            "tools": []
+           },
+           "kind": "check",
+           "obligation": "sha256:7cb067f6e0fe76f4d2c0486c23aaa55344c5084d27682d7f261b5a3112fe9c1a",
+           "provider": {
+            "name": "t.check",
+            "protocol": "0.2",
+            "version": "1.0.0+296e5ec146549b6a+r0"
+           }
+          },
+          "verdict": "passed",
+          "writer": "w"
+         },
+         "kind": "evidence"
+        }
+       }
+      },
+      {
+       "do": {
+        "append": {
+         "body": {
+          "core_key": "sha256:c66d3151be25af25f8c6afa218b488c32291da80d1384a9e99241e0ebca7d2d0",
+          "level": "sampled",
+          "obligation": "bench-actuator",
+          "platform": "linux/x86_64",
+          "preimage": {
+           "inputs": {
+            "closure": [
+             "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+             "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+            ],
+            "config": "sha256:363379742f80b51bdb9206579af7754911543079b9399cb3fc315fb199f476e8",
+            "expect": "holds",
+            "specified_by": [
+             "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+            ],
+            "targets": [
+             "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+            ],
+            "tools": []
+           },
+           "kind": "check",
+           "obligation": "sha256:b5a9d6be91b59665f2028b78fff5c4f9c1df4ce424fcd04e6e4ac7707c115b59",
+           "provider": {
+            "name": "t.check",
+            "protocol": "0.2",
+            "version": "1.0.0+296e5ec146549b6a+r0"
+           }
+          },
+          "verdict": "failed",
+          "writer": "w"
+         },
+         "kind": "evidence"
+        }
+       }
+      },
+      {
+       "do": {
+        "append": {
+         "body": {
+          "core_key": "sha256:3577360547b3a497095c47ba14f3e0b06ef4a5b9ef1ede232fc99a456b906221",
+          "level": "sampled",
+          "obligation": "bench-backup",
+          "platform": "linux/x86_64",
+          "preimage": {
+           "inputs": {
+            "closure": [
+             "sha256:76f388a78e3799d8c1b50ee9fac5155de6003a0a497da8229ea8694a935b0fc8",
+             "sha256:93c3bcb0a3f6da2af4a47187e43bae835c9f41bb78d47ac8b245c4efcc591ede"
+            ],
+            "config": "sha256:f3e0792e105e2bfe88e7b3bab5097b93a59a8c5b239fe3c6f87a8d0f72ab9032",
+            "expect": "holds",
+            "specified_by": [
+             "sha256:87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+            ],
+            "targets": [
+             "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+            ],
+            "tools": []
+           },
+           "kind": "check",
+           "obligation": "sha256:fdfac29d7af69f74f0f8d68c1f9bfd5f855c3d9da17ad09220cf5d0b833d50ba",
+           "provider": {
+            "name": "t.check",
+            "protocol": "0.2",
+            "version": "1.0.0+296e5ec146549b6a+r0"
+           }
+          },
+          "verdict": "passed",
+          "writer": "w"
+         },
+         "kind": "evidence"
+        }
+       }
+      },
+      {
+       "do": {
+        "set_gate": {
+         "criterion": "",
+         "intent": "",
+         "to": "hard"
+        }
+       }
+      }
+     ]
+    },
+    "ledger": {
+     "entries": 3,
+     "torn": false
+    },
+    "not_checkable": [],
+    "not_served": [
+     {
+      "binding": "checks",
+      "capability": "obligation.check"
+     },
+     {
+      "binding": "executor",
+      "capability": "run.submit"
+     }
+    ],
+    "policy_comparison": {
+     "comparison": "same",
+     "judged_identity": "sha256:06926e3b0e9cff7da29c9b1907d5f90272b8a6aef9d93588e74b75f494112d7c",
+     "reference_identity": "sha256:06926e3b0e9cff7da29c9b1907d5f90272b8a6aef9d93588e74b75f494112d7c"
+    },
+    "policy_not_applied": [],
+    "policy_source": "policy: as the judge gives it",
+    "project_doubts": [],
+    "report": {
+     "obligations": {
+      "bench-actuator": {
+       "status": "failed",
+       "non_vacuous": "none-planted"
+      },
+      "bench-backup": {
+       "status": "passed",
+       "non_vacuous": "none-planted"
+      },
+      "bench-labels": {
+       "status": "unknown",
+       "reason": "never-run",
+       "non_vacuous": "none-planted"
+      },
+      "bench-pressure": {
+       "status": "passed",
+       "non_vacuous": "none-planted"
+      }
+     },
+     "intents": {
+      "i1": {
+       "status": "draft",
+       "baseline": "sha256:72334614c07aeb99730eef2d7f33e5e0d590b4404b786b01b193ef22f0aa5677",
+       "gates": {
+        "hard": 2,
+        "soft": 2,
+        "deferred": 0,
+        "deferred_open": 0
+       },
+       "score": {
+        "met": 2,
+        "of": 4
+       },
+       "shown": {
+        "level": "none",
+        "criterion": "2"
+       },
+       "exceptions": {
+        "counted": 0,
+        "below_floor": 0,
+        "records": []
+       },
+       "separation": {
+        "weakest": "self",
+        "act": "confirm-baseline",
+        "apart_or_better": 0,
+        "of": 5,
+        "independence_verified": false
+       },
+       "criterion_levels": {
+        "1": "sampled",
+        "2": "none",
+        "3": "none",
+        "4": "sampled"
+       }
+      },
+      "i2": {
+       "status": "draft",
+       "baseline": "sha256:2ad82dfef8e30189abbb4e85f61a075754420d0863d6677c2aa3fd96a53ac1a3",
+       "gates": {
+        "hard": 2,
+        "soft": 2,
+        "deferred": 0,
+        "deferred_open": 0
+       },
+       "score": {
+        "met": 2,
+        "of": 4
+       },
+       "shown": {
+        "level": "none",
+        "criterion": "1"
+       },
+       "exceptions": {
+        "counted": 0,
+        "below_floor": 0,
+        "records": []
+       },
+       "separation": {
+        "weakest": "self",
+        "act": "confirm-baseline",
+        "apart_or_better": 0,
+        "of": 5,
+        "independence_verified": false
+       },
+       "criterion_levels": {
+        "1": "none",
+        "2": "sampled",
+        "3": "none",
+        "4": "sampled"
+       }
+      }
+     },
+     "project": {
+      "status": "failed"
+     },
+     "rejected": 0
+    },
+    "project_status": "failed"
+   }
+  }
+ ]
+}
