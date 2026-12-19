@@ -33,15 +33,26 @@ METRICS = {
     "hours_to_merge": "hours from opening to merge",
     "ci_runs": "workflow runs on the branch while the pull request was open",
     "reruns": "re-run attempts beyond each run's first",
-    "jobs_never_started": "jobs cancelled before any runner picked them up",
-    "main_merged_in": "merge commits on the branch (the base merged in)",
+    "jobs_never_started": "jobs cancelled before any runner picked them up, over every attempt, in runs not cancelled as a whole",
+    "main_merged_in": "merge commits on the branch (mostly the base merged in)",
     "reviews": "reviews submitted",
     "hours_to_first_review": "hours from opening to the first review",
 }
 
 
 def when(text: str) -> datetime.datetime:
-    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return utc(text)
+
+
+def utc(text: str) -> datetime.datetime:
+    """An ISO 8601 time; one without a zone is read as UTC."""
+    moment = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)
+
+
+def runs_while_open(pr: dict, runs: list[dict]) -> list[dict]:
+    opened, merged = when(pr["created_at"]), when(pr["merged_at"])
+    return [r for r in runs if opened <= when(r["created_at"]) <= merged]
 
 
 def hours(start: str, end: str) -> float:
@@ -49,15 +60,19 @@ def hours(start: str, end: str) -> float:
 
 
 def pr_metrics(pr: dict, runs: list[dict], jobs: dict, commits: list[dict], reviews: list[dict]) -> dict:
-    """The numbers for one merged pull request. `jobs` maps a run's id to the jobs of its latest attempt."""
-    opened, merged = when(pr["created_at"]), when(pr["merged_at"])
-    during = [r for r in runs if opened <= when(r["created_at"]) <= merged]
+    """The numbers for one merged pull request. `jobs` maps a run's id to the jobs of every attempt of it.
+
+    A run cancelled as a whole, by a person or by a newer push, leaves queued jobs that look exactly like jobs no
+    runner started (rerun_abandoned.py says the same), so its jobs are not counted as never started. A run's
+    conclusion is its latest attempt's: an earlier attempt cancelled as a whole and then re-run is not told apart."""
+    during = runs_while_open(pr, runs)
     submitted = sorted(r["submitted_at"] for r in reviews if r.get("submitted_at"))
     return {
         "hours_to_merge": hours(pr["created_at"], pr["merged_at"]),
         "ci_runs": len(during),
         "reruns": sum(max(int(r.get("run_attempt") or 1) - 1, 0) for r in during),
-        "jobs_never_started": sum(1 for r in during for job in jobs.get(r["id"], []) if _rerun.abandoned(job)),
+        "jobs_never_started": sum(1 for r in during if r.get("conclusion") != "cancelled"
+                                  for job in jobs.get(r["id"], []) if _rerun.abandoned(job)),
         "main_merged_in": sum(1 for c in commits if len(c.get("parents", [])) > 1),
         "reviews": len(submitted),
         "hours_to_first_review": hours(pr["created_at"], submitted[0]) if submitted else None,
@@ -88,13 +103,21 @@ def report(rows: list[dict], since: str, until: str) -> str:
         lines.append(f"| {name}: {METRICS[name]} | {s['median']} | {s['worst']} | {s['of']} |")
     lines += ["", "| PR | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
     for row in rows:
-        lines.append(f"| #{row['number']} {row['title']} | " + " | ".join(str(row[n]) for n in names) + " |")
+        title = str(row["title"]).replace("|", "\\|")
+        lines.append(f"| #{row['number']} {title} | " + " | ".join(str(row[n]) for n in names) + " |")
     return "\n".join(lines) + "\n"
 
 
 def api(path: str) -> list | dict:
-    out = subprocess.run(["gh", "api", "--paginate", "--slurp", path], check=True, capture_output=True,
-                         text=True).stdout
+    """One `gh api` call, tried again once: the API sometimes fails a single call that then succeeds."""
+    for attempt in (1, 2):
+        try:
+            out = subprocess.run(["gh", "api", "--paginate", "--slurp", path], check=True, capture_output=True,
+                                 text=True).stdout
+            break
+        except subprocess.CalledProcessError as err:
+            if attempt == 2:
+                raise SystemExit(f"gh api {path} failed twice: {(err.stderr or '').strip()[:300]}") from err
     pages = json.loads(out)
     if all(isinstance(p, list) for p in pages):
         return [item for page in pages for item in page]
@@ -111,8 +134,8 @@ def gather(repository: str, since: str, until: str) -> list[dict]:
     rows = []
     for pr in merged_between(prs, since, until):
         number = pr["number"]
-        runs = runs_of(repository, pr["head"]["ref"])
-        jobs = {r["id"]: [j for page in api(f"repos/{repository}/actions/runs/{r['id']}/jobs?per_page=100")
+        runs = runs_while_open(pr, runs_of(repository, pr["head"]["ref"]))
+        jobs = {r["id"]: [j for page in api(f"repos/{repository}/actions/runs/{r['id']}/jobs?filter=all&per_page=100")
                           for j in page["jobs"]] for r in runs}
         commits = api(f"repos/{repository}/pulls/{number}/commits?per_page=100")
         reviews = api(f"repos/{repository}/pulls/{number}/reviews?per_page=100")

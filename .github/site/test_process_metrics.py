@@ -8,7 +8,9 @@ from __future__ import annotations
 import importlib.util
 import pathlib
 import sys
+import subprocess
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("dodona_process_metrics", HERE / "process_metrics.py")
@@ -50,6 +52,20 @@ class PrMetricsTests(unittest.TestCase):
         row = pm.pr_metrics(PR, runs=runs, jobs=jobs, commits=[], reviews=[])
         self.assertEqual(row["jobs_never_started"], 2)
 
+    def test_a_run_cancelled_as_a_whole_counts_no_starved_jobs(self):
+        # A newer push cancels the older run, and its queued jobs look exactly like starved ones.
+        runs = [dict(run(1, "2026-12-01T11:00:00Z"), conclusion="cancelled"), dict(run(2, "2026-12-01T12:00:00Z"), conclusion="failure")]
+        jobs = {1: [ABANDONED, ABANDONED], 2: [ABANDONED]}
+        row = pm.pr_metrics(PR, runs=runs, jobs=jobs, commits=[], reviews=[])
+        self.assertEqual(row["jobs_never_started"], 1)
+
+    def test_a_starved_job_on_an_earlier_attempt_is_counted(self):
+        # The jobs of every attempt are read: the job starved on attempt 1 and ran on attempt 2.
+        runs = [dict(run(1, "2026-12-01T11:00:00Z", attempt=2), conclusion="success")]
+        jobs = {1: [dict(ABANDONED, run_attempt=1), dict(RAN, run_attempt=2)]}
+        row = pm.pr_metrics(PR, runs=runs, jobs=jobs, commits=[], reviews=[])
+        self.assertEqual(row["jobs_never_started"], 1)
+
     def test_merge_commits_on_the_branch_are_counted(self):
         commits = [{"parents": [{}]}, {"parents": [{}, {}]}, {"parents": [{}, {}]}]
         row = pm.pr_metrics(PR, runs=[], jobs={}, commits=commits, reviews=[])
@@ -89,7 +105,37 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual([p["number"] for p in chosen], [1])
 
 
+class WindowTests(unittest.TestCase):
+    def test_runs_outside_the_window_are_not_read(self):
+        runs = [run(1, "2026-12-01T09:00:00Z"), run(2, "2026-12-01T11:00:00Z"), run(3, "2026-12-01T17:00:00Z")]
+        self.assertEqual([r["id"] for r in pm.runs_while_open(PR, runs)], [2])
+
+    def test_an_until_without_a_zone_is_utc(self):
+        self.assertEqual(pm.utc("2026-12-02T00:00:00"), pm.utc("2026-12-02T00:00:00Z"))
+
+
+class ApiTests(unittest.TestCase):
+    def test_a_failed_call_is_tried_again_once(self):
+        done = subprocess.CompletedProcess([], 0, stdout="[[1, 2]]", stderr="")
+        failed = subprocess.CalledProcessError(1, [], stderr="HTTP 502")
+        with mock.patch.object(pm.subprocess, "run", side_effect=[failed, done]):
+            self.assertEqual(pm.api("repos/x/y"), [1, 2])
+
+    def test_a_call_that_fails_twice_names_the_call(self):
+        failed = subprocess.CalledProcessError(1, [], stderr="HTTP 502")
+        with mock.patch.object(pm.subprocess, "run", side_effect=[failed, failed]):
+            with self.assertRaises(SystemExit) as stop:
+                pm.api("repos/x/y")
+        self.assertIn("repos/x/y", str(stop.exception))
+
+
 class ReportTests(unittest.TestCase):
+    def test_a_bar_in_a_title_does_not_break_the_table(self):
+        rows = [dict(pm.pr_metrics(PR, runs=[], jobs={}, commits=[], reviews=[]), number=7, title="a | b")]
+        line = [l for l in pm.report(rows, "2026-11-25T00:00:00Z", "2026-12-02T00:00:00Z").splitlines() if l.startswith("| #7")][0]
+        self.assertEqual(line.count(" | "), len(pm.METRICS))
+
+
     def test_report_names_every_metric_and_pr(self):
         rows = [dict(pm.pr_metrics(PR, runs=[], jobs={}, commits=[], reviews=[]), number=7, title="A change")]
         text = pm.report(rows, "2026-11-25T00:00:00Z", "2026-12-02T00:00:00Z")

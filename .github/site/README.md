@@ -187,8 +187,8 @@ The summary lists each judged run, its unsuccessful jobs with conclusion, runner
 `process_metrics.py` measures this repository's pull requests from the GitHub API, numbers only (issue #320). It reports, for each PR merged in a window:
 - hours from opening to merge;
 - CI runs on the branch while it was open, and re-run attempts;
-- jobs that never got a runner, by the same test as `rerun_abandoned.py`;
-- merges of the base into the branch;
+- jobs that never got a runner, by the same test as `rerun_abandoned.py`, over every attempt of each run, leaving out runs cancelled as a whole (a newer push cancels the older run, whose queued jobs look the same);
+- merge commits on the branch, which are mostly the base merged in;
 - review rounds, and hours to the first review.
 
 It also gives the median and worst of each, as Markdown: `python3 .github/site/process_metrics.py --repository OWNER/NAME [--days N] [--until ISO]`. It judges nothing, ratchets nothing, and no kernel reads it. It is the data a weekly note on the process can be written from. Its tests, `test_process_metrics.py`, run offline on recorded API shapes and are part of `tools/check_repo.py`.
