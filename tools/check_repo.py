@@ -5349,6 +5349,21 @@ def gap_native_status_lists_unshown_criteria() -> None:
                     problems.append("tools/status.py must refuse an incomplete criterion level map or a refused status")
 
 
+def gap_reader_trial_scorer_is_strict() -> None:
+    """The output-only reader trial (issue 270) could score a wrong reading as right,
+    or leak its expected answers into the reader's input, and nothing would notice."""
+    scorer = ROOT / "conformance/project/reader_trial.py"
+    for command, said in (("verify", "fixtures agree"), ("self-test", "refused every planted")):
+        got = subprocess.run([sys.executable, str(scorer), command], cwd=ROOT,
+                             capture_output=True, text=True, timeout=60)
+        if got.returncode != 0 or said not in got.stdout:
+            problems.append(f"conformance/project/reader_trial.py {command} did not pass: "
+                            f"{(got.stdout + got.stderr).strip()[:300]}")
+    inputs = (ROOT / "conformance/project/reader-trial-inputs.json").read_text(encoding="utf-8")
+    if '"may_deliver"' in inputs or '"blocker_tokens"' in inputs:
+        problems.append("the reader trial inputs hold expected answers a reader must not see")
+
+
 def gap_native_status_schema_is_exercised() -> None:
     """The schema for the native status command must be exercised against both actual kernels."""
     path = ROOT / "protocol" / "project-status.schema.json"
@@ -8756,7 +8771,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
               gap_combined_trace_requires_provider_guide,
               gap_native_amendment_doubt_is_exercised,
-              gap_native_status_lists_unshown_criteria, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
+              gap_native_status_lists_unshown_criteria, gap_reader_trial_scorer_is_strict, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
               gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
