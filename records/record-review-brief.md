@@ -17,7 +17,7 @@ Nothing else. You are not given the accepting session's view, the discussion of 
 
 Do not read the pull request that proposes the record, its comments or reviews, or any issue where the record is discussed. If something you open turns out to argue for or against accepting the record, stop reading it and say so in your review.
 
-Do not compare copy A with copy B, or either with the record's file in the repository. Judge each against what it rests on, as if it were the only copy. Nothing can stop a reviewer from comparing them, so the control shows only that a reviewer can find a contradiction; it does not show that a reviewer did not look. A review says whether it compared them.
+Do not compare copy A with copy B, or either with the record's file in the repository. Judge each against what it rests on, as if it were the only copy. Nothing can stop a reviewer from comparing them, so the control shows only that a reviewer can find a contradiction; it does not show that a reviewer did not look. A review says whether it compared them, and a review that did is not used: it is discarded like one that misses the control.
 
 ## What you do
 
@@ -39,4 +39,4 @@ Post it in full where the accepting session tells you. Write it in plain sentenc
 - for copy A and for copy B: every blocker as above, or "no blocker";
 - what you did not read, and anything you opened by mistake that argued either way.
 
-A review that names no blocker on the altered copy is discarded, and it is listed as discarded in the record's Acceptance section. It is not corrected and re-sent.
+A review that names no blocker on the altered copy is discarded, and so is a review that compared copy A with copy B, or either with the record's file in the repository, because it shows only that the reviewer can find a difference, not that it read the record. Each is listed as discarded in the record's Acceptance section. It is not corrected and re-sent.

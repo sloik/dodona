@@ -21,10 +21,10 @@ Each record is a Markdown file with a header:
 To propose a decision, add a record with status `proposed`. A session apart from the record moves it to `accepted` ([0054](0054-who-accepts-a-record-and-who-merges-over-a-review-finding.md)), once one reviewer has read it at a named commit and found no blocker. The accepting session takes the first reviewer it can reach from this list ([0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md)), and says which it took and why no earlier one was available:
 
 1. a session apart from the record and from the accepting session;
-2. a fresh session the accepting session starts with the fixed [record-review brief](../records/record-review-brief.md), graded `helper`, which must find the planted contradiction in an altered copy of the record; every attempt is listed, and the first valid review stands;
+2. a fresh session the accepting session starts with the fixed [record-review brief](../records/record-review-brief.md), graded `helper`, which must find the planted contradiction in an altered copy of the record without comparing the copies; a review that misses it, or that compared the copies or a copy with the repository's file, is discarded; every attempt is listed, and the first valid review stands;
 3. none: the record stays `proposed`, and the person is asked.
 
-A reviewer started or briefed by the record's author is never used. A record that changes who may accept records is accepted by the person. The person can accept or overrule any record. Until the first public release, records may be revised in place; after it, a change of meaning is always a new record.
+The Acceptance section quotes the planted sentence when the second option was used, and any change after the reviewed commit needs a fresh review. A reviewer started or briefed by the record's author is never used. A record that changes who may accept records is accepted by the person. The person can accept or overrule any record. Until the first public release, records may be revised in place; after it, a change of meaning is always a new record.
 
 After the first release, a record is never edited to change its meaning. A changed decision is a new record that supersedes the old one.
 
