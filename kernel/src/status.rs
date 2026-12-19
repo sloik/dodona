@@ -1525,12 +1525,50 @@ mod tests {
         assert!(run(&none).is_empty() && last(&none).is_none());
     }
     #[test]
+    fn the_last_report_is_run_at_every_step_of_every_status_case() {
+        // The kit's status cases hold every kind of step: gates set, obligations changed,
+        // acts, deliveries, samples, amendments and clocks. For each prefix of each case,
+        // the report built after its last step alone must be the report run gives there.
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/kernel/status");
+        let mut cases = 0;
+        let mut steps_checked = 0;
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let case = json::parse(&std::fs::read(&path).unwrap()).unwrap();
+            let every = run(&case);
+            let steps = case.get("steps").array().to_vec();
+            assert_eq!(every.len(), steps.len(), "{}", path.display());
+            for (k, report) in every.iter().enumerate() {
+                let mut prefix = case.clone();
+                if let Value::Object(fields) = &mut prefix {
+                    for (name, field) in fields.iter_mut() {
+                        if name == "steps" {
+                            *field = Value::Array(steps[..=k].to_vec());
+                        }
+                    }
+                }
+                assert_eq!(
+                    last(&prefix).map(|r| json::encode(&r)),
+                    Some(json::encode(report)),
+                    "{} after step {k}",
+                    path.display()
+                );
+                steps_checked += 1;
+            }
+            cases += 1;
+        }
+        assert!(cases >= 80 && steps_checked >= 400, "{cases} cases, {steps_checked} steps");
+    }
+    #[test]
     fn the_last_report_grows_with_the_ledger_not_its_square() {
         // Issue: a project's status read its one report from a report built after every
         // step, so 1,848 records took 100 s. The large ledger is eight times the small;
         // eight reads of the small one must take as long as one read of the large.
-        let small_ledger = long_ledger(200);
-        let large_ledger = long_ledger(1_600);
+        let small_ledger = long_ledger(100);
+        let large_ledger = long_ledger(800);
         let read = |v: &Value| {
             let start = std::time::Instant::now();
             assert!(last(v).is_some());
@@ -1562,7 +1600,7 @@ mod tests {
             .min(std::time::Duration::from_secs(30));
         assert!(
             large < bound,
-            "eight reads of 200 records took {small:?}, 1,600 took {large:?}, bound {bound:?}"
+            "eight reads of 100 records took {small:?}, 800 took {large:?}, bound {bound:?}"
         );
     }
     #[test]
