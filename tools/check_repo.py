@@ -7035,8 +7035,9 @@ def gap_run_working_directory_is_private_and_unnamed() -> None:
     would share a fixed report path was unstated (issue 274, point 2): the guide named the
     working directory of the request and of the run without saying no message names the
     run's, that the provider neither chooses it nor learns where it is, or that it is
-    private to that run while the provider's own working directory is shared by the
-    session. The shipped executors stage only that run's inputs in a folder of that run's
+    private to that run, or that a declared file output comes back, if at all, as a
+    file reference the report names rather than under the declared fixed path. The
+    shipped executors stage only that run's inputs in a folder of that run's
     own, so the same fixed report path is a different file in each run. The guide and the
     `run_description` and `outputs` schema descriptions must state that."""
     guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
@@ -7054,7 +7055,9 @@ def gap_run_working_directory_is_private_and_unnamed() -> None:
                      "several checks in one session do not share it",
                      "the same fixed `out/report.txt` is a different file in each run",
                      "nothing an earlier run left there",
-                     "your own working directory is shared by the session",
+                     "comes back, if at all, as a file reference the report names",
+                     "no host today checks that the named path is the declared one",
+                     "the shipped executors return no file outputs",
                      "read it while answering that `run.result`",
                      "check its identity against the report")
     problems.extend(stated(guide, "guide", guide_phrases))
@@ -7065,9 +7068,10 @@ def gap_run_working_directory_is_private_and_unnamed() -> None:
     problems.extend(stated(outputs, "outputs description",
                            ("private to that run",
                             "a different file while the tool runs",
-                            "the same name for every check that declares it")))
-    # Controls: naming the directory, sharing it, or giving each check its own
-    # provider directory must be refused.
+                            "as a file reference the report names",
+                            "no host today checks that the named path is the declared one")))
+    # Controls: naming the directory, sharing it, or promising the declared
+    # fixed path back must be refused.
     if not stated(guide.replace("No field names the run's working directory",
                                 "A field names the run's working directory"),
                   "guide", guide_phrases):
@@ -7077,10 +7081,11 @@ def gap_run_working_directory_is_private_and_unnamed() -> None:
                   "guide", guide_phrases):
         problems.append("run working directory check: a guide that shares the directory "
                         "was not refused")
-    if not stated(guide.replace("shared by the session", "private to each check"),
+    if not stated(guide.replace("comes back, if at all, as a file reference the report names",
+                                "comes back under the fixed relative path you declared"),
                   "guide", guide_phrases):
-        problems.append("run working directory check: a guide that gives each check its own "
-                        "provider directory was not refused")
+        problems.append("run working directory check: a guide that promises the declared "
+                        "fixed path was not refused")
     if not stated(description.replace("private to that run", "shared by every run"),
                   "run_description description", ("private to that run",)):
         problems.append("run working directory check: a description that shares the directory "
