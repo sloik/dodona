@@ -3582,6 +3582,13 @@
       "find": "        if let Some(mut s) = session.take() {\n            ended = s.close();\n        }",
       "replace": "        if let Some(mut s) = session.take() {\n            let _ = s.close();\n        }",
       "unit_witness": "project_status::run_input::check_tests::a_session_executor_not_confirmed_gone_is_teardown_whatever_it_answered"
+    },
+    {
+      "name": "status: a project's status builds the report after every step to keep only the last",
+      "file": "src/status.rs",
+      "find": "        if last_only && index + 1 < steps.len() {\n            continue;\n        }",
+      "replace": "        if last_only && index + 1 < steps.len() && steps.is_empty() {\n            continue;\n        }",
+      "unit_witness": "status::tests::the_last_report_grows_with_the_ledger_not_its_square"
     }
   ]
 }

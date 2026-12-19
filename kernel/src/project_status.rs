@@ -2454,7 +2454,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
 
 /// Step 10 provides a final result even when the ledger is empty.
 fn final_report(judged: &Value) -> Step<Value> {
-    match status::run(judged).pop() {
+    match status::last(judged) {
         Some(report) => Ok(report),
         None => stop("status-unavailable", "the judged project produced no final report"),
     }
