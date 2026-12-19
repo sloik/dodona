@@ -6887,6 +6887,64 @@ def gap_model_definition_binding_can_be_indexed() -> None:
     problems.extend(definition_index_problems())
 
 
+def gap_file_level_definitions_are_stated() -> None:
+    """File-level definitions for a non-TLC tool were deferred outside the folder (issue 274,
+    point 16): the guide gave three of the five fields and sent the reader to the model file
+    index provider for the rest, so an author with only `protocol/` and `docs/` could not tell
+    the `depends_on` and `granularity` values, that `rejected` stays empty, what the host
+    refuses, or what the fallback costs. The shipped file index already answers one definition
+    per claimed file with the path as name, the supplied identity, no dependencies,
+    `granularity` `"file"` and that one path materialising it, in path order. The guide and
+    the `definition` schema descriptions must state that whole shape, with no deferral to a
+    file outside the folder."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    definition = schema["$defs"]["definition"]["properties"]
+    descriptions = [definition[field].get("description", "")
+                    for field in ("name", "identity", "depends_on", "granularity", "files")]
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("index at file level instead", "not specific to any one tool",
+                  "needs no tool", "does not read the files",
+                  "exactly one definition per claimed file", "covering every claimed file once",
+                  "`name` is the file path exactly", "copied from the request",
+                  "`depends_on` is `[]`", '`granularity` is `"file"`',
+                  "`files` is `[path]`", "in path order", "`rejected` as `[]`",
+                  "nothing to parse", "`bad-answer`", "`definition-index-incomplete`",
+                  "identity changes whenever any byte", "no semantic dependencies")
+        found = [f"guide: does not state {phrase!r} for file-level definitions"
+                 for phrase in wanted if phrase not in text.lower()]
+        if "../providers/tlc/definition_index.py" in text:
+            found.append("guide: defers file-level definitions to a file outside the folder")
+        return found
+
+    def description_problems(texts: list[str]) -> list[str]:
+        wanted = (("at file granularity the name is the file path",),
+                  ("at file granularity it is copied",),
+                  ("at file granularity it is empty",),
+                  ("one definition per claimed file", "depends_on is empty"),
+                  ("at file granularity it holds exactly the one claimed path",))
+        return [f"schema description: does not state {phrase!r} for file-level definitions"
+                for text, phrases in zip(texts, wanted) for phrase in phrases
+                if phrase not in text.lower()]
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(descriptions))
+    # Controls: deferring outside the folder again, or dropping the granularity value or the
+    # schema recipe, must each be refused.
+    if not guide_problems(guide + "\n[File index provider](../providers/tlc/definition_index.py).\n"):
+        problems.append("file-level definitions check: a guide that defers outside the folder "
+                        "was not refused")
+    if not guide_problems(guide.replace('`granularity` is `"file"`', "`granularity` is stated")):
+        problems.append("file-level definitions check: a guide that drops the granularity "
+                        "value was not refused")
+    planted = [text.replace("one definition per claimed file", "one definition")
+               for text in descriptions]
+    if not description_problems(planted):
+        problems.append("file-level definitions check: a schema description that drops the "
+                        "one-per-file recipe was not refused")
+
+
 def gap_site_directory_outputs_are_exercised() -> None:
     """The executor once discarded a directory that the run declared and produced."""
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
@@ -8727,6 +8785,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_run_inputs_may_omit_only_unnamed_inputs,
                gap_site_directory_outputs_are_exercised,
                gap_model_definition_binding_can_be_indexed,
+               gap_file_level_definitions_are_stated,
                gap_native_touch_report_preserves_definition_scope,
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
