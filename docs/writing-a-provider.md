@@ -270,7 +270,18 @@ A language provider names each definition, gives its identity, lists what it dep
 {"type":"result","id":"1","capability":"definition.index","body":{"definitions":[{"name":"area.sheet#rate","identity":"sha256:45e84635bc4803c5cc5d456c798a13d37a7fd184f76b012b01c01676d5ce46c0","depends_on":[],"granularity":"definition","files":["src/area.sheet"]},{"name":"area.sheet#total","identity":"sha256:d92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23","depends_on":["area.sheet#rate"],"granularity":"definition","files":["src/area.sheet"]}],"rejected":[{"path":"src/broken.sheet","code":"parse-error","detail":"line 3: unexpected end of formula"}]}}
 ```
 
-For a file-level index, give one definition per claimed file. Use the file path as its name, copy the supplied content identity, and put the same path in its `files` list. The model file index demonstrates this fallback with no semantic dependencies. [File index provider](../providers/tlc/definition_index.py).
+### File-level definitions
+
+If your tool has no finer index — you cannot name definitions inside a file — index at file level instead. This fallback is not specific to any one tool or language: any provider may offer `definition.index` this way, and it needs no tool and does not read the files' contents, because the request already supplies each claimed file's identity.
+
+For a file-level index, give exactly one definition per claimed file, covering every claimed file once: `name` is the file path exactly, `identity` is copied from the request's file reference for that path, `depends_on` is `[]`, `granularity` is `"file"`, and `files` is `[path]`. Return the definitions in path order and `rejected` as `[]`: there is nothing to parse, so no claimed file is rejected for its contents. The host refuses a duplicate definition name or a materialising file that was not claimed (`bad-answer`), and an index that leaves a claimed file out, or rejects one, is incomplete (`definition-index-incomplete`), so the one-per-file shape above is the whole answer. The `widths` files from the verifier example, indexed this way:
+
+```json
+{"type":"request","id":"1","deadline_ms":30000,"capability":"definition.index","body":{"binding":"widths","files":[{"path":"docs/intro.txt","identity":"sha256:34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c"},{"path":"rules/width.cfg","identity":"sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"}]}}
+{"type":"result","id":"1","capability":"definition.index","body":{"definitions":[{"name":"docs/intro.txt","identity":"sha256:34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c","depends_on":[],"granularity":"file","files":["docs/intro.txt"]},{"name":"rules/width.cfg","identity":"sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19","depends_on":[],"granularity":"file","files":["rules/width.cfg"]}],"rejected":[]}}
+```
+
+The cost is granularity, not correctness. The identity changes whenever any byte of the file changes, however small the edit, and `depends_on: []` records no semantic dependencies, so a change in another file never changes this definition's identity; a check that reads both files must name both among its own inputs. The name is scoped by the binding that indexed it, so it means that path in that binding, not a definition inside the file.
 
 ## Example: decision.index
 
