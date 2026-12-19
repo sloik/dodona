@@ -33,3 +33,5 @@ Clearing the checklist would permit two separate proposals.
 2. **[Kernel feasibility](https://github.com/sloik/dodona/issues/368).** Could the language express a pure status rule whose contract is independently tied to the model? Then account for the remaining host, storage, bootstrap and platform obligations. A candidate would still face the same conformance kit and comparison with both seeds. A provider built on the same checker cannot by itself supply independent judgement of the kernel.
 
 The existing [Rust prover trial](https://github.com/sloik/dodona/issues/321) keeps its own prerequisites. Any change of direction needs a proposed decision.
+
+The [wider comparison](../research/verification-technologies.md) places these questions alongside other proof providers and compilation paths.
