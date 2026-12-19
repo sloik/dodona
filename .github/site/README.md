@@ -190,3 +190,17 @@ The repository's observation enrollment secret contains only the ID, project and
 The probe reads the admitted unit's manager records during the job's submitted-to-completed interval. It requires a matched start and success with the same boot and manager job ID, plus an invocation ID on success. A second attempt, even if it later failed, makes the probe unresolved. The log records whether the owner and start pair matched and gives a redacted diagnostic for the stopping stage. A journal access refusal, an empty interval and an incomplete manager pair have separate diagnostics. The journal process uses the C locale for stable diagnostic text. Raw journal records and enrollment values stay private. [systemd journal field reference](https://www.freedesktop.org/software/systemd/man/257/systemd.journal-fields.html)
 
 This dispatch establishes whether the runner can read a historical observation. Live restart qualification has its own observation interval and a duplicate-start control.
+
+## Pull request check selection
+
+[Decision 0065](../../decisions/0065-select-pull-request-checks-by-input.md) proposes two routes. Each affected workflow runs [the same classifier](ci_scope.py) on a hosted Linux runner. The trusted document and metrics comparisons run independently in both cases.
+
+| Change | Repository checks | Other work |
+|---|---|---|
+| Only the root README, CONTRIBUTING, provider or decision index, numbered decision records, Markdown directly under docs/reviews or docs/research, or the metrics, static checks and gap checks guides | Once on Linux | Skip platform builds, mutation shards, evidence previews, linters and metrics self-tests |
+| Any other path, including a mixed edit, provider guide, specification, intent, tool, workflow or unknown file | Full platform suite | Existing full qualification |
+| Main push or manual run | Existing checks for that event | No reduction |
+
+A successful classifier compares both committed diffs with rename detection off. A shallow checkout, empty diff, ambiguous merge base, unexpected parent, non-regular file or executable mode selects full work. A Git error fails the job. The checks workflow also requires the document route to finish the repository checks before releasing its dependants.
+
+The required summaries use stable job names. They skip only after successful document selection. On all other routes a failed or skipped worker cannot satisfy its summary. The Linux and macOS summaries require the complete two-platform matrix. Windows still requires both completion markers. The two shard summaries still reconcile their receipts. The abandoned-run judge tracks those dependencies. A skipped summary produces no qualification evidence. See [GitHub's required check guidance](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/troubleshooting-required-status-checks).

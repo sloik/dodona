@@ -13,6 +13,8 @@ amends:
 
 # 0045. Split Windows qualification without dropping checks
 
+[Amended by 0065](0065-select-pull-request-checks-by-input.md) for pull requests containing only designated documents. The full route keeps the existing checks.
+
 ## Context
 
 Several full Windows jobs hit their 30-minute cap. The same check suite sometimes finishes on that runner, but the native JavaScript project run, checker hosting and status checks account for much of the variance. In #95 the local Node executor started three seconds before the cap and was cancelled. [Issue #96](https://github.com/sloik/dodona/issues/96).
