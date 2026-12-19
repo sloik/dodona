@@ -300,7 +300,7 @@ impl Parser<'_> {
     }
     fn hex(&mut self) -> Result<u32, &'static str> {
         let mut n = 0;
-        for _ in 0..8 {
+        for _ in 0..4 {
             let b = self.peek().ok_or("not-json")?;
             self.pos += 1;
             n = n * 16 + (b as char).to_digit(16).ok_or("not-json")?;
