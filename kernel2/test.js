@@ -563,7 +563,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseLine } = require('./wire');
 const hostRules = require('./host-rules');
-const { parseArguments } = require('./session');
+const { parseArguments, manifestProblem: sessionManifestProblem, ECHO: SESSION_ECHO } = require('./session');
 const { runKey, reportEnding } = require('./check');
 
 const sha = (text) => `sha256:${crypto.createHash('sha256').update(text).digest('hex')}`;
@@ -711,7 +711,7 @@ let start;
 rl.on('line', (text) => {
   const m = JSON.parse(text);
   if (m.type === 'hello') {
-    send({ type: 'manifest', echo: m.echo, manifest: { capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }] } }, mode === 'cr' ? '\\r\\n' : '\\n');
+    send({ type: 'manifest', echo: m.echo, manifest: { protocol: '0.2', capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }] } }, mode === 'cr' ? '\\r\\n' : '\\n');
   } else if (m.type === 'request' && m.capability === 'decision.index') {
     send({ type: 'result', id: m.id, capability: m.capability, body: { decisions: [] } });
   } else if (m.type === 'request' && m.body.op === 'start') {
@@ -797,10 +797,15 @@ test('the host\'s own input and a checking manifest have their shapes', () => {
     { tools: [{ name: 'c' }] }, { platform: [] }, { deadline_ms: 0 }, { deadline_ms: 1.5 }]) {
     assert.equal(hostRules.inputProblem({ ...good, ...broken }), 'bad-input', JSON.stringify(broken));
   }
-  const manifest = { capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }] };
+  const manifest = { protocol: '0.2', capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }] };
   assert.equal(hostRules.manifestProblem(manifest), null);
   assert.equal(hostRules.manifestProblem({ ...manifest, capabilities: [{ capability: 'obligation.check' }] }), null);
-  for (const broken of [{ capabilities: {} }, { capabilities: ['obligation.check'] }, { capabilities: [{ capability: 'x' }, { capability: 'x' }] },
+  // A manifest naming a version hello did not offer is refused (issue 335),
+  // in a check and in a decision.index session alike.
+  assert.equal(sessionManifestProblem({ type: 'manifest', echo: SESSION_ECHO, manifest: { protocol: '0.2' } }), null);
+  assert.equal(sessionManifestProblem({ type: 'manifest', echo: SESSION_ECHO, manifest: { protocol: '0.3' } }), 'bad-manifest');
+  assert.equal(sessionManifestProblem({ type: 'manifest', echo: SESSION_ECHO, manifest: {} }), 'bad-manifest');
+  for (const broken of [{ protocol: '0.3' }, { protocol: undefined }, { capabilities: {} }, { capabilities: ['obligation.check'] }, { capabilities: [{ capability: 'x' }, { capability: 'x' }] },
     { capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'certain' } }] },
     { capabilities: [{ capability: 'obligation.check', strength: { rank: 'bounded' } }] },
     { tools: ['checker'] }, { tools: [{ name: 'a/b' }] }, { tools: undefined }]) {
@@ -1040,7 +1045,9 @@ test('teardown: a chain whose middle process has gone before the table is read',
   assert.equal(scripted.world.has(12), false, 'the grandchild is ended');
   // The order this rests on: read first, and the same world leaves 12 running, unseen.
   let damaged = null;
-  plantedCopy('processes.js', TEARDOWN_DEFECTS[1].find, TEARDOWN_DEFECTS[1].replace, (copy) => {
+  const readFirst = require('./defects.json').unit_defects
+    .find((defect) => defect.name === 'teardown: the process table is read before the tree is ended');
+  plantedCopy(readFirst.file, readFirst.find, readFirst.replace, (copy) => {
     damaged = require(copy);
   });
   const late = scriptedWindows({ procs: chain(), beforeRead: middleGoes });
@@ -1273,56 +1280,14 @@ test('teardown: an executor on the session transport not confirmed gone gives it
   await witnessSessionExecutorTeardown(require('./resumable-executor'));
 });
 
-// The planted defects of teardown. The first three are the ones decision 0051 names; the
-// others, one for each place a check or an executor maps its teardown to an answer, were
-// added after the review of #232 found those places witnessed by nothing. The run's and
-// the status command's places are planted the same way in test-run.js (RUN_TEARDOWN_DEFECTS),
-// next to the projects they need. They are planted here, in the unit
-// tests, and are not in defects.json: no kit case can make a teardown fail without a fault
-// input in a request, which the decision forbids, and the planter counts only a kit
-// judge's rejection (kernel2/README.md). Each must be rejected by its own witness, with
-// that witness's message, and the unchanged module must pass the same witness.
-const TEARDOWN_DEFECTS = [
-  { name: 'teardown: a session reports ok after a teardown that could not be confirmed', file: 'session.js',
-    find: "  if (reason === null && !processes.confirmed(ended)) reason = 'teardown';\n", replace: '' },
-  { name: 'teardown: the process table is read before the tree is ended', file: 'processes.js',
-    find: '  endNow();\n  const endedAt', replace: '  on.readTable(ENDING_LIMIT_MS);\n  endNow();\n  const endedAt' },
-  { name: 'teardown: confirming runs on past its bound', file: 'processes.js',
-    find: 'const left = () => CONFIRM_BOUND_MS - (on.now() - started);', replace: 'const left = () => CONFIRM_BOUND_MS;' },
-  { name: 'teardown: a check goes on to its verdict after its executor could not be confirmed gone', file: 'check.js',
-    find: '    if (!processes.confirmed(ended)) return teardown();\n', replace: '' },
-  { name: 'teardown: a check keeps its verdict after its provider could not be confirmed gone', file: 'check.js',
-    find: '!(processes.confirmed(providerEnded) && processes.confirmed(readerEnded))', replace: '!processes.confirmed(readerEnded)' },
-  { name: 'teardown: a check keeps its verdict after its output reader could not be confirmed gone', file: 'check.js',
-    find: '!(processes.confirmed(providerEnded) && processes.confirmed(readerEnded))', replace: '!processes.confirmed(providerEnded)' },
-  { name: 'teardown: a session executor\'s batch is answered after it could not be confirmed gone', file: 'resumable-executor.js',
-    find: '  if (!processes.confirmed(ended)) return { teardown: true };\n', replace: '' },
-];
-const TEARDOWN_WITNESSES = [
-  [NO_OK_AFTER_FAILED_TEARDOWN, (module) => witnessNoOkAfterFailedTeardown(module.runSession), () => require('./session')],
-  [ENDS_FIRST, witnessEndsFirst, () => require('./processes')],
-  [STAYS_IN_BOUND, witnessStaysInBound, () => require('./processes')],
-  [NO_PASS_AFTER_EXECUTOR, witnessExecutorTeardown, () => require('./check')],
-  [NO_PASS_AFTER_PROVIDER, witnessProviderTeardown, () => require('./check')],
-  [NO_PASS_AFTER_READER, witnessReaderTeardown, () => require('./check')],
-  [NO_ANSWER_AFTER_SESSION_EXECUTOR, witnessSessionExecutorTeardown, () => require('./resumable-executor')],
-];
-
-for (const [index, defect] of TEARDOWN_DEFECTS.entries()) {
-  const [message, witness, original] = TEARDOWN_WITNESSES[index];
-  test(`planted: ${defect.name}`, async () => {
-    await witness(original());
-    let damaged = null;
-    plantedCopy(defect.file, defect.find, defect.replace, (copy) => {
-      damaged = require(copy);
-    });
-    await assert.rejects(witness(damaged), (error) => {
-      assert.ok(error instanceof assert.AssertionError && error.message.startsWith(message),
-        `rejected by its own witness (${message}), not by ${error && error.message}`);
-      return true;
-    });
-  });
-}
+// The planted defects of teardown are listed in defects.json as `unit_defects` (issue 253):
+// no kit case can make a teardown fail without a fault input in a request, which decision
+// 0051 forbids, so each names the teardown test above that must reject it, and plant.js
+// plants it in a copy and runs that test alone, counted separately from the kit catches.
+// The first three are the ones decision 0051 names; the others, one for each place a check
+// or an executor maps its teardown to an answer, were added after the review of #232 found
+// those places witnessed by nothing. The run's and the status command's places are listed
+// the same way, with their witnesses in test-run.js.
 
 test('the status command reads its input as one JSON object, with at most one line feed after it', () => {
   const { readInput } = require('./project-status');

@@ -104,7 +104,7 @@ The protected workflow builds a static ARM64 seed and checks the archive digest 
 
 The Windows kernel job produces and uploads the provider judge logs. Each log records the checkout, measured platform, engine and suite. The counting job waits for both Windows jobs and the full Linux and macOS jobs to pass. It verifies the installed Node version against `DODONA_NODE_FIXTURE_VERSION` before reading evidence. The pull request run uploads `conformance-evidence-preview`; the protected push uploads `counted-mutation-evidence` for issue 7.
 
-The workflow downloads each named receipt and keeps each shard log in its own artifact directory for the current checkout. The [mutation evidence collector](mutation_status.py) reconstructs the receipts against the committed manifests, then stages the Node checks of the receipts and modeled defect witnesses. It uses the actual intent files and validates the policy from the protected push checkout. The Rust kernel writes the sampled evidence and both native status commands must read the same result. The kept artifact contains the source identity, run and status reports, ledger, transcript and the captured test bytes for all three checks and their planted defects. [Source and artifact controls](test_mutation_status.py). The platform jobs keep their six [named provider judge logs](provider_receipts.py). The consumer checks the source, outcomes and declared skips from all three platforms before counting criterion 2.
+The workflow downloads each named receipt and keeps each shard log in its own artifact directory for the current checkout. The [mutation evidence collector](mutation_status.py) reconstructs the receipts against the committed manifests, then stages the Node checks of the receipts and modeled defect witnesses. Each receipt counts the manifest's unit-witnessed defects beside the kit catches, with their own named witnesses (issue 253). It uses the actual intent files and validates the policy from the protected push checkout. The Rust kernel writes the sampled evidence and both native status commands must read the same result. The kept artifact contains the source identity, run and status reports, ledger, transcript and the captured test bytes for all three checks and their planted defects. [Source and artifact controls](test_mutation_status.py). The platform jobs keep their six [named provider judge logs](provider_receipts.py). The consumer checks the source, outcomes and declared skips from all three platforms before counting criterion 2.
 
 
 The full Linux and macOS jobs and the Windows kernel job publish separate
@@ -181,6 +181,17 @@ Just before each re-run, the workflow rechecks with the same lookups (`rerun_aba
 A run that a person cancels, or that a newer push to the same pull request replaces, concludes `cancelled`. Its queued jobs show exactly the abandoned shape. At job level the API cannot tell a deliberate cancellation from a runner that never started; only the run's conclusion does. All 18 first attempts with an abandoned job that were re-run by hand from 15 to 16 December concluded `failure`, so a run that concluded `cancelled` is never re-run. If GitHub ever ended an abandoned run `cancelled`, it would be left for a person; if it ever ended a deliberately cancelled run `failure`, that run would be re-run once.
 
 The summary lists each judged run, its unsuccessful jobs with conclusion, runner and step count, the decision and the reason. The workflow uses a schedule, not `workflow_run`: `tools/check_repo.py` and zizmor refuse that trigger, as for the trace reconciler ([decision 0049](../../decisions/0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md)). `gap_abandoned_runs_are_rerun_once` holds the workflow to these limits, keeps the judge's summary table in step with the workflow files, and replays recorded shapes through the judge.
+
+## How the work went
+
+`process_metrics.py` measures this repository's pull requests from the GitHub API, numbers only (issue #320). It reports, for each PR merged in a window:
+- hours from opening to merge;
+- CI runs on the branch while it was open, and re-run attempts;
+- jobs that never got a runner, by the same test as `rerun_abandoned.py`, over every attempt of each run, leaving out runs cancelled as a whole (a newer push cancels the older run, whose queued jobs look the same);
+- merge commits on the branch, which are mostly the base merged in;
+- review rounds, and hours to the first review.
+
+It also gives the median and worst of each, as Markdown: `python3 .github/site/process_metrics.py --repository OWNER/NAME [--days N] [--until ISO]`. It judges nothing, ratchets nothing, and no kernel reads it. It is the data a weekly note on the process can be written from. Its tests, `test_process_metrics.py`, run offline on recorded API shapes and are part of `tools/check_repo.py`.
 
 ## Historical start observation
 

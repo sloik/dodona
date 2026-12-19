@@ -327,6 +327,14 @@
       "runs": 0
     },
     {
+      "mode": "unoffered-protocol-version",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-manifest",
+      "why": "The manifest must name one of the protocol versions hello offered: a provider naming a version the host did not offer is refused before any run starts (issue 335).",
+      "runs": 0
+    },
+    {
       "mode": "runs-without-end",
       "run": "exited",
       "outcome": "refused",

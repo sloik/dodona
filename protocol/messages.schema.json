@@ -91,7 +91,7 @@
     },
     "tool_tree": {
       "type": "object",
-      "description": "A pinned tool tree made available to the request.",
+      "description": "A pinned tool tree made available to the request. It carries no entry point: the provider names the program path itself in the run description.",
       "required": [
         "name",
         "version",
@@ -207,18 +207,19 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "$ref": "common.schema.json#/$defs/name"
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "The definition's name, scoped by the binding that indexed it. At file granularity the name is the file path exactly."
         },
         "identity": {
           "$ref": "common.schema.json#/$defs/identity",
-          "description": "A function of content alone: never of time, location or machine (decision 0004)."
+          "description": "A function of content alone: never of time, location or machine (decision 0004). At file granularity it is copied from the claimed file's supplied identity."
         },
         "depends_on": {
           "type": "array",
           "items": {
             "$ref": "common.schema.json#/$defs/name"
           },
-          "description": "Names this definition depends on, sorted by UTF-16 code units, as the canonical encoding sorts keys. Names are scoped by the binding that indexed them. A dependency on a name indexed by another binding is not decided."
+          "description": "Names this definition depends on, sorted by UTF-16 code units, as the canonical encoding sorts keys. Names are scoped by the binding that indexed them. A dependency on a name indexed by another binding is not decided. At file granularity it is empty: no semantic dependencies are recorded."
         },
         "granularity": {
           "enum": [
@@ -226,14 +227,14 @@
             "module",
             "file"
           ],
-          "description": "The granularity actually achieved for this definition."
+          "description": "The granularity actually achieved for this definition. At file granularity there is one definition per claimed file: its name is the file path, its identity is copied from the request, depends_on is empty and files holds that one path."
         },
         "files": {
           "type": "array",
           "items": {
             "$ref": "common.schema.json#/$defs/relpath"
           },
-          "description": "Files that materialise the definition for a tool to read, sorted by UTF-16 code units, as the canonical encoding sorts keys."
+          "description": "Files that materialise the definition for a tool to read, sorted by UTF-16 code units, as the canonical encoding sorts keys. At file granularity it holds exactly the one claimed path, which is also the name."
         }
       }
     },
@@ -268,14 +269,14 @@
           "items": {
             "$ref": "common.schema.json#/$defs/name"
           },
-          "description": "Definition names, sorted."
+          "description": "The files that specify this obligation, as file paths, not definition names, sorted. Every entry must be one of the inputs paths; an entry that is not is refused as unknown-file. A definition finer than a file is named by the files that materialise it, and its name, when it must be told apart, goes in config."
         },
         "targets": {
           "type": "array",
           "items": {
             "$ref": "common.schema.json#/$defs/name"
           },
-          "description": "Definition or artifact names, sorted."
+          "description": "The files this obligation targets, as file paths, not definition names, sorted. Every entry must be one of the inputs paths; an entry that is not is refused as unknown-file. A definition finer than a file is named by the files that materialise it, and its name, when it must be told apart, goes in config."
         },
         "expect": {
           "enum": [
@@ -297,7 +298,7 @@
           "items": {
             "$ref": "common.schema.json#/$defs/relpath"
           },
-          "description": "The paths of the files a check of this obligation may read, sorted, each one of the files the request listed. The host gives a check these files and no others; a check that needs a file not listed cannot read it, which ends in an error, never a pass. It must include every path in specified_by and targets. The start request repeats this list with identities, and the whole list counts in the key even when one run stages only part of it."
+          "description": "The paths of the files a check of this obligation may read, sorted, each one of the files the request listed. The host gives a check these files and no others; a check that needs a file not listed cannot read it, which ends in an error, never a pass. It must include every path in specified_by and targets, whose entries are file paths from this list, not definition names: an entry outside it is refused as unknown-file. The start request repeats this list with identities, and the whole list counts in the key even when one run stages only part of it."
         }
       },
       "allOf": [
@@ -407,7 +408,7 @@
     },
     "run_description": {
       "type": "object",
-      "description": "What to run (decision 0007). A verifier describes a run; it never starts one.",
+      "description": "What to run (decision 0007). A verifier describes a run; it never starts one. No field names the run's working directory: it is private to that run, the provider neither chooses it nor learns where it is, and every path in the description is relative inside it.",
       "required": [
         "program",
         "args",
@@ -421,7 +422,7 @@
       "properties": {
         "program": {
           "type": "object",
-          "description": "The program to start, as a relative path inside a pinned tool tree. It may be a runtime that runs a file from another tool, named in an argument as ${tool:NAME}/PATH; both tools must be declared, given to the check and listed in the run's tools.",
+          "description": "The program to start, as a relative path inside a pinned tool tree. The entry point is not given to the provider in the check request; the provider names this path itself, from the tool it was written for. It may be a runtime that runs a file from another tool, named in an argument as ${tool:NAME}/PATH; both tools must be declared, given to the check and listed in the run's tools.",
           "required": [
             "tool",
             "path"
@@ -475,7 +476,7 @@
               }
             }
           },
-          "description": "Output files the run is expected to leave, sorted by path, relative to the run's working directory, not to cwd. A missing non-optional output is an error. A pathlike output path cannot be passed as an argument (bad-path): a declared output is neither a run input nor a tool file, so the tool writes a fixed path the provider declares here. No output may have the name of an input of the run or the check (output-overwrites-input)."
+          "description": "Output files the run is expected to leave, sorted by path, relative to the run's working directory, not to cwd. A missing non-optional output is an error. A pathlike output path cannot be passed as an argument (bad-path): a declared output is neither a run input nor a tool file, so the tool writes a fixed path the provider declares here. No output may have the name of an input of the run or the check (output-overwrites-input). The run's working directory is private to that run, so the same fixed path in another check is a different file while the tool runs. A declared file output comes back, if at all, as a file reference the report names; no host today checks that the named path is the declared one, and the shipped executors return no file outputs."
         },
         "limits": {
           "$ref": "#/$defs/run_limits"
