@@ -104,7 +104,7 @@ The protected workflow builds a static ARM64 seed and checks the archive digest 
 
 The Windows kernel job produces and uploads the provider judge logs. Each log records the checkout, measured platform, engine and suite. The counting job waits for both Windows jobs and the full Linux and macOS jobs to pass. It verifies the installed Node version against `DODONA_NODE_FIXTURE_VERSION` before reading evidence. The pull request run uploads `conformance-evidence-preview`; the protected push uploads `counted-mutation-evidence` for issue 7.
 
-The workflow downloads each named receipt and keeps each shard log in its own artifact directory for the current checkout. The [mutation evidence collector](mutation_status.py) reconstructs the receipts against the committed manifests, then stages the Node checks of the receipts and modeled defect witnesses. It uses the actual intent files and validates the policy from the protected push checkout. The Rust kernel writes the sampled evidence and both native status commands must read the same result. The kept artifact contains the source identity, run and status reports, ledger, transcript and the captured test bytes for all three checks and their planted defects. [Source and artifact controls](test_mutation_status.py). The platform jobs keep their six [named provider judge logs](provider_receipts.py). The consumer checks the source, outcomes and declared skips from all three platforms before counting criterion 2.
+The workflow downloads each named receipt and keeps each shard log in its own artifact directory for the current checkout. The [mutation evidence collector](mutation_status.py) reconstructs the receipts against the committed manifests, then stages the Node checks of the receipts and modeled defect witnesses. Each receipt counts the manifest's unit-witnessed defects beside the kit catches, with their own named witnesses (issue 253). It uses the actual intent files and validates the policy from the protected push checkout. The Rust kernel writes the sampled evidence and both native status commands must read the same result. The kept artifact contains the source identity, run and status reports, ledger, transcript and the captured test bytes for all three checks and their planted defects. [Source and artifact controls](test_mutation_status.py). The platform jobs keep their six [named provider judge logs](provider_receipts.py). The consumer checks the source, outcomes and declared skips from all three platforms before counting criterion 2.
 
 
 The full Linux and macOS jobs and the Windows kernel job publish separate
@@ -182,6 +182,17 @@ A run that a person cancels, or that a newer push to the same pull request repla
 
 The summary lists each judged run, its unsuccessful jobs with conclusion, runner and step count, the decision and the reason. The workflow uses a schedule, not `workflow_run`: `tools/check_repo.py` and zizmor refuse that trigger, as for the trace reconciler ([decision 0049](../../decisions/0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md)). `gap_abandoned_runs_are_rerun_once` holds the workflow to these limits, keeps the judge's summary table in step with the workflow files, and replays recorded shapes through the judge.
 
+## How the work went
+
+`process_metrics.py` measures this repository's pull requests from the GitHub API, numbers only (issue #320). It reports, for each PR merged in a window:
+- hours from opening to merge;
+- CI runs on the branch while it was open, and re-run attempts;
+- jobs that never got a runner, by the same test as `rerun_abandoned.py`, over every attempt of each run, leaving out runs cancelled as a whole (a newer push cancels the older run, whose queued jobs look the same);
+- merge commits on the branch, which are mostly the base merged in;
+- review rounds, and hours to the first review.
+
+It also gives the median and worst of each, as Markdown: `python3 .github/site/process_metrics.py --repository OWNER/NAME [--days N] [--until ISO]`. It judges nothing, ratchets nothing, and no kernel reads it. It is the data a weekly note on the process can be written from. Its tests, `test_process_metrics.py`, run offline on recorded API shapes and are part of `tools/check_repo.py`.
+
 ## Historical start observation
 
 Dispatch [Static checks on the project runner](../workflows/oracle-static.yml) from protected main and set `observe_historical_queue_job` to true.
@@ -190,3 +201,17 @@ The repository's observation enrollment secret contains only the ID, project and
 The probe reads the admitted unit's manager records during the job's submitted-to-completed interval. It requires a matched start and success with the same boot and manager job ID, plus an invocation ID on success. A second attempt, even if it later failed, makes the probe unresolved. The log records whether the owner and start pair matched and gives a redacted diagnostic for the stopping stage. A journal access refusal, an empty interval and an incomplete manager pair have separate diagnostics. The journal process uses the C locale for stable diagnostic text. Raw journal records and enrollment values stay private. [systemd journal field reference](https://www.freedesktop.org/software/systemd/man/257/systemd.journal-fields.html)
 
 This dispatch establishes whether the runner can read a historical observation. Live restart qualification has its own observation interval and a duplicate-start control.
+
+## Pull request check selection
+
+[Decision 0065](../../decisions/0065-select-pull-request-checks-by-input.md) proposes two routes. Each affected workflow runs [the same classifier](ci_scope.py) on a hosted Linux runner. The trusted document and metrics comparisons run independently in both cases.
+
+| Change | Repository checks | Other work |
+|---|---|---|
+| Only the root README, CONTRIBUTING, provider or decision index, numbered decision records, Markdown directly under docs/reviews or docs/research, or the metrics, static checks and gap checks guides | Once on Linux | Skip platform builds, mutation shards, evidence previews, linters and metrics self-tests |
+| Any other path, including a mixed edit, provider guide, specification, intent, tool, workflow or unknown file | Full platform suite | Existing full qualification |
+| Main push or manual run | Existing checks for that event | No reduction |
+
+A successful classifier compares both committed diffs with rename detection off. A shallow checkout, empty diff, ambiguous merge base, unexpected parent, non-regular file or executable mode selects full work. A Git error fails the job. The checks workflow also requires the document route to finish the repository checks before releasing its dependants.
+
+The required summaries use stable job names. They skip only after successful document selection. On all other routes a failed or skipped worker cannot satisfy its summary. The Linux and macOS summaries require the complete two-platform matrix. Windows still requires both completion markers. The two shard summaries still reconcile their receipts. The abandoned-run judge tracks those dependencies. A skipped summary produces no qualification evidence. See [GitHub's required check guidance](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/troubleshooting-required-status-checks).

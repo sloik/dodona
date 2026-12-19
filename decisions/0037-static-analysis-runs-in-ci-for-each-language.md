@@ -16,6 +16,8 @@ supersedes: []
 
 # 0037. Static analysis runs in CI for each language and format the repository holds
 
+[Amended by 0065](0065-select-pull-request-checks-by-input.md) for pull requests containing only designated documents. The full route keeps the existing checks.
+
 ## Context
 
 The repository holds Python (the stage-0 tools, the reference providers, the kit's helpers and the site binding), JavaScript (the second kernel), Rust (the first kernel), GitHub workflows, JSON, TOML, Markdown and TLA+. `tools/check_repo.py` already parses every JSON and TOML file, checks line endings, compiles every tool and reads the workflows for unpinned actions and unsafe triggers ([gap checks](../docs/gap-checks.md)), and `tools/check_docs.py` resolves the links in Markdown. Nothing looked at the code itself for the mistakes a linter finds without running it: a name that is never defined, an import never used, a function declared twice, a shell error in a workflow's `run:` block, or a pinned commit that does not belong to the action it names. When first run, the linters found a function the second kernel declares twice and eight unused imports, which are removed with this record.

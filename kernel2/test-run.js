@@ -1927,21 +1927,6 @@ async function stopOf(act) {
   }
 }
 
-// A copy of `file` with one change, as `planted` makes one of project-run.js.
-function plantedIn(file, needle, replacement) {
-  const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
-  assert.equal(source.split(needle).length, 2, `the needle ${needle} is in ${file} once`);
-  const damaged = source.replace(needle, replacement)
-    .replace(/require\('\.\/([^']+)'\)/g, (whole, name) => `require(${JSON.stringify(path.join(__dirname, name))})`);
-  const where = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-planted-'));
-  try {
-    fs.writeFileSync(path.join(where, file), damaged);
-    return require(path.join(where, file));
-  } finally {
-    fs.rmSync(where, { recursive: true, force: true });
-  }
-}
-
 const NO_STATUS_AFTER_TEARDOWN = 'the status command does not answer after a provider could not be confirmed gone';
 const WRITER_TEARDOWN_IS_TEARDOWN = 'a ledger writer not confirmed gone after its append refuses the run with teardown';
 const NO_RECORD_AFTER_READER_TEARDOWN = 'a run records nothing after its output reader could not be confirmed gone';
@@ -2088,41 +2073,7 @@ test('teardown: a check whose batch executor cannot be confirmed gone is not ret
 });
 
 // The planted defects of teardown at the status command and the run, one for each place
-// above, planted as test.js plants TEARDOWN_DEFECTS and for the same reason not in
-// defects.json: no kit case can make a teardown fail without a fault input in a request
-// (decision 0051), and the planter counts only a kit judge's rejection. Each must be
-// rejected by its own witness, with that witness's message, and the unchanged module must
-// pass the same witness.
-const RUN_TEARDOWN_DEFECTS = [
-  { name: 'teardown: the status command answers after a provider could not be confirmed gone', file: 'project-status.js',
-    find: '  if (!processes.confirmed(ended)) throw teardownStop(`binding ${binding.name}`, ended);\n', replace: '',
-    message: NO_STATUS_AFTER_TEARDOWN, witness: witnessStatusTeardown },
-  { name: 'teardown: a ledger writer not confirmed gone is taken for a ledger not written', file: 'project-run.js',
-    find: "  if (written.refused === 'teardown') {\n", replace: '  if (false) {\n',
-    message: WRITER_TEARDOWN_IS_TEARDOWN, witness: witnessWriterTeardown },
-  { name: 'teardown: a run records after its output reader could not be confirmed gone', file: 'project-run.js',
-    find: "        if (!processes.confirmed(ended)) throw teardownStop('the output reader', ended);\n", replace: '',
-    message: NO_RECORD_AFTER_READER_TEARDOWN, witness: witnessReaderRunTeardown },
-  { name: 'teardown: a batch executor not confirmed gone gives an error that is not marked teardown', file: 'project-run.js',
-    find: "  if (isObject(outcome) && outcome.teardown === true) return runs.map(() => ({ verdict: 'error', reason: 'teardown' }));\n",
-    replace: "  if (isObject(outcome) && outcome.teardown === true) return all('error');\n",
-    message: NO_RETRY_AFTER_TEARDOWN, witness: witnessNoRetryAfterTeardown },
-  { name: 'teardown: a retry takes a check whose batch executor could not be confirmed gone', file: 'project-run.js',
-    find: " && !endedByTeardown(end);\n", replace: ';\n',
-    message: NO_RETRY_AFTER_TEARDOWN, witness: witnessNoRetryAfterTeardown },
-  { name: 'teardown: a run with a check ended by teardown reports as if it had finished', file: 'project-run.js',
-    find: '      if (torn.length > 0) {\n', replace: '      if (false) {\n',
-    message: RUN_SAYS_TEARDOWN, witness: witnessNoRetryAfterTeardown },
-];
-
-for (const defect of RUN_TEARDOWN_DEFECTS) {
-  test(`planted: ${defect.name}`, async () => {
-    await defect.witness(require(`./${defect.file}`));
-    const damaged = plantedIn(defect.file, defect.find, defect.replace);
-    await assert.rejects(defect.witness(damaged), (error) => {
-      assert.ok(error instanceof assert.AssertionError && error.message.startsWith(defect.message),
-        `rejected by its own witness (${defect.message}), not by ${error && error.message}`);
-      return true;
-    });
-  });
-}
+// above, are listed in defects.json as `unit_defects` (issue 253), each naming the teardown
+// test above that must reject it; plant.js plants it in a copy and runs that test alone,
+// counted separately from the kit catches, since no kit case can make a teardown fail
+// without a fault input in a request (decision 0051).

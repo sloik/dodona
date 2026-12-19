@@ -14,11 +14,17 @@ Each record is a Markdown file with a header:
 | `supersedes` | Ids of decisions this one replaces |
 | `direction` | Optional. `owner` when the project owner set the direction |
 
-`accepted` means the person has decided it; how it was put to them is recorded at the end of the record. `proposed` means it is the current design and still open to challenge. [Decision 0052](0052-the-agents-building-dodona-own-it.md) is the first accepted record; how it was accepted is recorded at its end.
+`accepted` means the record was accepted as [decision 0054](0054-who-accepts-a-record-and-who-merges-over-a-review-finding.md) and [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md) describe, or by the person; how it was accepted is recorded in its Acceptance section at the end. `proposed` means it is the current design and still open to challenge. [Decision 0052](0052-the-agents-building-dodona-own-it.md) is the first accepted record; how it was accepted is recorded at its end.
 
 `direction: owner` in the header marks a proposed record whose direction, as stated in its title, was given by the project owner. The detail in the body is still a proposal.
 
-To propose a decision, add a record with status `proposed`. Only the project owner changes a status to `accepted`. Until the first public release, records may be revised in place; after it, a change of meaning is always a new record.
+To propose a decision, add a record with status `proposed`. A session apart from the record moves it to `accepted` ([0054](0054-who-accepts-a-record-and-who-merges-over-a-review-finding.md)), once one reviewer has read it at a named commit and found no blocker. The accepting session takes the first reviewer it can reach from this list ([0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md)), and says which it took and why no earlier one was available:
+
+1. a session apart from the record and from the accepting session;
+2. a fresh session the accepting session starts with the fixed [record-review brief](../records/record-review-brief.md), graded `helper`, which must find the planted contradiction in an altered copy of the record without comparing the copies; a review that misses it, or that compared the copies or a copy with the repository's file, is discarded; every attempt is listed, and the first valid review stands;
+3. none: the record stays `proposed`, and the person is asked.
+
+The Acceptance section quotes the planted sentence when the second option was used, and any change after the reviewed commit needs a fresh review. A reviewer started or briefed by the record's author is never used. A record that changes who may accept records is accepted by the person. The person can accept or overrule any record. Until the first public release, records may be revised in place; after it, a change of meaning is always a new record.
 
 After the first release, a record is never edited to change its meaning. A changed decision is a new record that supersedes the old one.
 
@@ -91,3 +97,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0058](0058-c37-binds-what-decides-the-states-comparison.md) | C37's run binds what decides the states comparison, computed, not every kernel file | accepted |
 | [0059](0059-a-model-planted-defect-may-name-the-check-it-is-for.md) | A model's planted defect may name the check it is for, if it runs under that check's constants | accepted |
 | [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md) | A record's reviewer may be a fresh session the accepting session starts, when no session apart exists | accepted |
+| [0062](0062-the-confirming-reviewers-record-the-delivery-and-the-protected-trace-states-its-clock.md) | In a project its agents own, the confirming reviewers record the delivery, and the protected trace states its clock | accepted |
+| [0063](0063-the-match-check-cap-applies-below-the-policy-floor-not-at-self.md) | The match-check cap applies below the policy floor, not at self whatever the floor | proposed, owner direction |
+| [0064](0064-qualifying-verification-technologies.md) | Qualify a verification technology for a particular claim and role | proposed |
+| [0065](0065-select-pull-request-checks-by-input.md) | Select pull request checks by the inputs that changed | proposed |

@@ -108,6 +108,12 @@
       "why": "The manifest must return the hello's echo unchanged: a provider that mangles text it is given is refused before anything is asked of it."
     },
     {
+      "mode": "unoffered-protocol-version",
+      "outcome": "error",
+      "reason": "bad-manifest",
+      "why": "The manifest must name one of the protocol versions hello offered: a provider naming a version the host did not offer is refused before anything is asked of it (issue 335)."
+    },
+    {
       "mode": "answers-with-an-error",
       "outcome": "error",
       "reason": "provider-error",

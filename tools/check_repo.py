@@ -965,6 +965,62 @@ def gap_runner_versions_agree() -> None:
                         + "): change them all together, as an update to one is easy to miss")
 
 
+FULL_ROUTE = "${{ needs.scope.outputs.route != 'docs' }}"
+SUMMARY_ROUTE = "${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}"
+
+
+def gap_pull_request_scope() -> None:
+    """A prose edit queued the entire qualification, and path filters can strand required names."""
+    for filename, workers, summaries in (
+        ("checks", ("checks", "windows_kernel", "windows_project", "planted-defects-rust-shards",
+                    "planted-defects-js-shards"), ("windows-check", "planted-defects-rust", "planted-defects-js")),
+        ("lint", ("python-and-workflows", "javascript", "rust"), ("lint-all",)),
+        ("metrics-self-test", ("self-test",), ()),
+    ):
+        workflow = pinned_workflow_reader()().load((ROOT / f".github/workflows/{filename}.yml").read_text(encoding="utf-8"))
+        jobs = workflow_jobs(workflow)
+        scope = jobs.get("scope", {})
+        if workflow.get("on", {}).get("pull_request", "missing") is not None or not scope:
+            problems.append(f"{filename}: require unfiltered pull requests and a change classifier")
+            continue
+        steps = scope.get("steps") or []
+        checkout = steps[0].get("uses", "") if steps else ""
+        expected = [
+            {"uses": checkout, "with": {"persist-credentials": False, "fetch-depth": 0}},
+            {"id": "classify", "run": "python3 -I .github/site/ci_scope.py"},
+        ]
+        if filename == "checks":
+            expected.append({"if": "steps.classify.outputs.route == 'docs'", "run": "python3 tools/check_repo.py"})
+        if ("if" in scope or "needs" in scope or "continue-on-error" in scope
+                or scope.get("outputs") != {"route": "${{ steps.classify.outputs.route }}"}
+                or steps != expected or not checkout.startswith("actions/checkout@")):
+            problems.append(f"{filename}: require complete history, shared classifier and applicable repository checks")
+        for worker in workers:
+            job = jobs.get(worker, {})
+            if job.get("needs") != "scope" or job.get("if") != FULL_ROUTE or "continue-on-error" in job:
+                problems.append(f"{filename}: {worker} may only omit documented prose changes")
+        for summary in summaries:
+            job = jobs.get(summary, {})
+            if "scope" not in job.get("needs", []) or job.get("if") != SUMMARY_ROUTE:
+                problems.append(f"{filename}: {summary} must judge every non-document run and failed scope")
+        if filename == "checks":
+            for system in ("macos", "linux"):
+                gate = jobs.get(f"require-{system}", {})
+                if (gate.get("name") != f"checks ({system})" or gate.get("needs") != ["scope", "checks"]
+                        or gate.get("if") != SUMMARY_ROUTE or "continue-on-error" in gate
+                        or gate.get("steps") != [{"name": "Require complete platform qualification",
+                            "env": {"QUALIFICATION": "${{ needs.checks.result }}"},
+                            "run": 'test "$QUALIFICATION" = success'}]):
+                    problems.append(f"checks: required {system} name must reject incomplete platform work")
+    script = ROOT / ".github/site/ci_scope.py"
+    if script.is_file():
+        result = subprocess.run([sys.executable, "-I", str(script), "--self-test"], capture_output=True, text=True)
+        if result.returncode:
+            problems.append(f"CI change selection: {result.stderr}")
+    else:
+        problems.append("missing CI change selection")
+
+
 def platform_vector_problems(jobs: dict) -> list[str]:
     """Both vector families require a completed result from each native kernel and platform."""
     platforms = (
@@ -984,8 +1040,8 @@ def platform_vector_problems(jobs: dict) -> list[str]:
                     and row.get("os", "").startswith(prefix)]
             if len(rows) != 1 or matrix.get("exclude"):
                 found.append(f"{job_id}: vectors need the {system} runner in the {part} partition")
-        if (job.get("runs-on") != "${{ matrix.os }}" or job.get("if") not in unfiltered
-                or job.get("continue-on-error") not in (None, False) or job.get("needs")):
+        if (job.get("runs-on") != "${{ matrix.os }}" or job.get("if") != FULL_ROUTE
+                or job.get("continue-on-error") not in (None, False) or job.get("needs") != "scope"):
             found.append(f"{job_id}: the vector job must run on its matrix runners and require success")
         job_steps = job.get("steps", [])
         seeds = [step for step in job_steps if step.get("id") == "build_seed"]
@@ -1053,8 +1109,8 @@ def platform_vector_problems(jobs: dict) -> list[str]:
 def provider_guide_workflow_problems(jobs: dict) -> list[str]:
     found = []
     job = jobs.get("provider-guide-evidence", {})
-    triggers = "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
-    if (job.get("if") != triggers or job.get("continue-on-error") not in (None, False) or job.get("needs")
+    triggers = "(github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs') || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+    if (job.get("if") != triggers or job.get("continue-on-error") not in (None, False) or job.get("needs") != "scope"
             or job.get("runs-on") != "ubuntu-26.04"):
         found.append("provider guide evidence must run on pull requests and protected pushes")
     steps = job.get("steps", [])
@@ -2005,7 +2061,9 @@ def lint_aggregate_problems(jobs: dict[str, dict]) -> list[str]:
     for job_id in sorted(needs - others):
         found.append(f"lint-all needs {job_id}, which is not another job")
     condition = aggregate.get("if")
-    if not isinstance(condition, str) or not re.fullmatch(r"(\$\{\{\s*always\(\)\s*\}\}|always\(\))", condition.strip()):
+    if "scope" in jobs and condition != SUMMARY_ROUTE:
+        found.append("lint-all must judge failed scope and all non-document runs")
+    elif "scope" not in jobs and (not isinstance(condition, str) or not re.fullmatch(r"(\$\{\{\s*always\(\)\s*\}\}|always\(\))", condition.strip())):
         found.append("lint-all must run with if: always() so a failed job cannot skip it")
     strategy = aggregate.get("strategy", {})
     if aggregate.get("name") != "lint" or "uses" in aggregate or not isinstance(strategy, dict) or "matrix" in strategy:
@@ -2428,7 +2486,12 @@ def rerun_judge_problems(judge) -> list[str]:
         return [{**item, **changes} if item["name"] == name else item for item in jobs]
 
     newest = lambda: 5  # noqa: E731
-    rerun = (("an abandoned macOS check", run("checks.yml"), checks_jobs, newest),
+    platform_jobs = [job("Classify changes (checks)"), job("Platform qualification (linux)"),
+                     job("Platform qualification (macos)", **gone),
+                     job("checks (linux)", "failure", failed_step="Require complete platform qualification"),
+                     job("checks (macos)", "failure", failed_step="Require complete platform qualification")]
+    rerun = (("an abandoned platform with both required summaries", run("checks.yml"), platform_jobs, newest),
+             ("an abandoned macOS check", run("checks.yml"), checks_jobs, newest),
              ("an abandoned lint leg and the lint summary it failed", run("lint.yml"), lint_jobs, newest),
              ("an abandoned Windows part and its summary", run("checks.yml", "pull_request"), windows_jobs, newest),
              ("an abandoned self-test on the newest pull request run", run("metrics-self-test.yml", "pull_request"),
@@ -2606,7 +2669,7 @@ def gap_abandoned_runs_are_rerun_once() -> None:
             ("a changed gate step", {**workflows, "lint.yml": lint.replace(
                 "- name: Require successful completion of every lint job", "- name: Require every lint job", 1)}),
             ("a summary that needs one job fewer", {**workflows, "lint.yml": lint.replace(
-                "needs: [python-and-workflows, javascript, rust]", "needs: [python-and-workflows, rust]", 1)}),
+                "needs: [scope, python-and-workflows, javascript, rust]", "needs: [scope, python-and-workflows, rust]", 1)}),
             ("an unswept macOS workflow", {**workflows, "extra.yml": "on: pull_request\npermissions: {}\njobs:\n"
                                            "  a: {runs-on: macos-26, steps: [{run: echo}]}\n"})):
         if not table_problems(texts, judge.WORKFLOWS, judge.SUMMARIES):
@@ -2783,6 +2846,113 @@ def gap_js_provider_cleanup_plant_targets_shutdown() -> None:
 def gap_rust_planted_defect_anchors_exist() -> None:
     """Every listed Rust defect needs source text its runner can replace."""
     check_planted_defect_anchors("kernel")
+
+
+def unit_plant_problems(where: str, listed, kit_names, read_source, witness_exists) -> list[str]:
+    """What is wrong with one kernel's unit-witnessed planted defects (issue 253): a second
+    list beside the kit's, each entry one text replacement whose named unit test, and no kit
+    judge, is its witness, counted separately so that C20 keeps its meaning."""
+    if not isinstance(listed, list) or not listed:
+        return [f"{where} must hold a non-empty list `unit_defects`"]
+    found = []
+    seen = set(kit_names)
+    for entry in listed:
+        if not isinstance(entry, dict):
+            found.append(f"{where}: {entry!r} is not an object")
+            continue
+        name = entry.get("name")
+        label = f"{where}: {name!r}"
+        fields = ("name", "file", "find", "replace", "unit_witness")
+        if any(not isinstance(entry.get(field), str) for field in fields) \
+                or not str(name).strip() or not entry.get("find") or not str(entry.get("unit_witness", "")).strip():
+            found.append(f"{label}: name, file, find, replace and unit_witness must be text, "
+                         "and name, find and unit_witness non-empty")
+            continue
+        if name in seen:
+            found.append(f"{label}: listed twice, or already a kit defect of that name")
+        seen.add(name)
+        file = entry["file"]
+        if pathlib.PurePosixPath(file).is_absolute() or ".." in pathlib.PurePosixPath(file).parts:
+            found.append(f"{label}: {file!r} is not a relative path inside the kernel")
+            continue
+        source = read_source(file)
+        count = 0 if source is None else source.count(entry["find"])
+        if count != 1:
+            found.append(f"{label}: its text to replace is in {file} {count} times, not once")
+        if entry["find"] == entry["replace"]:
+            found.append(f"{label}: its replacement is its own text, so nothing is planted")
+        if not witness_exists(entry["unit_witness"]):
+            found.append(f"{label}: no unit test named {entry['unit_witness']!r}")
+    return found
+
+
+def gap_unit_planted_defects_are_counted() -> None:
+    """Issue 253: a planted defect only a unit test can witness lived in its own uncounted
+    list in the kernel's tests (TEARDOWN_DEFECTS, then RUN_TEARDOWN_DEFECTS), and the first
+    kernel's teardown mappings were checked by hand in a copy. Each kernel's manifest now
+    lists them as `unit_defects`, its planter plants each and requires the named unit test
+    to reject it, and the counts are reported beside, never inside, the kit catches."""
+    for directory in ("kernel", "kernel2"):
+        manifest = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))
+        listed = manifest.get("unit_defects") if isinstance(manifest, dict) else None
+
+        def read_source(file, directory=directory):
+            try:
+                return (ROOT / directory / file).read_bytes().decode("utf-8")
+            except (OSError, UnicodeError):
+                return None
+
+        if directory == "kernel":
+            rust = "\n".join(path.read_text(encoding="utf-8")
+                             for path in sorted((ROOT / "kernel" / "src").rglob("*.rs")))
+
+            def witness_exists(witness, rust=rust):
+                return f"fn {witness.rpartition('::')[2]}(" in rust
+        else:
+            def witness_exists(witness):
+                file, _, name = witness.partition(": ")
+                text = read_source(file)
+                return bool(name) and text is not None and f"test('{name}'" in text.replace("\\'", "'")
+        kit_names = [defect["name"] for defect in manifest.get("defects", [])] \
+            if isinstance(manifest, dict) else []
+        problems.extend(unit_plant_problems(f"{directory}/defects.json", listed, kit_names,
+                                            read_source, witness_exists))
+        if isinstance(listed, list) and listed:
+            readme = (ROOT / directory / "README.md").read_text(encoding="utf-8")
+            if f"{len(listed)} unit-witnessed planted defects" not in readme:
+                problems.append(f"{directory}/README.md: must say {len(listed)} unit-witnessed "
+                                "planted defects, as its manifest lists")
+    for name in ("test.js", "test-run.js"):
+        text = (ROOT / "kernel2" / name).read_text(encoding="utf-8")
+        for uncounted in ("TEARDOWN_DEFECTS", "RUN_TEARDOWN_DEFECTS"):
+            if uncounted in text:
+                problems.append(f"kernel2/{name}: {uncounted} is an uncounted list again; "
+                                "its defects belong in kernel2/defects.json `unit_defects` (issue 253)")
+    for planter in ("kernel2/plant.js", "tools/kit_adequacy.py"):
+        text = (ROOT / planter).read_text(encoding="utf-8")
+        if "unit_defects" not in text or "unit_caught" not in text:
+            problems.append(f"{planter}: must plant `unit_defects` and count them as `unit_caught`, "
+                            "separately from the kit catches (issue 253)")
+    # The controls: each planted entry must be refused, and a sound one accepted.
+    sources = {"a": "once", "b": "x x"}
+    good = {"name": "real", "file": "a", "find": "once", "replace": "gone", "unit_witness": "w"}
+
+    def judged(*entries):
+        return unit_plant_problems("control", list(entries), ["kit one"], sources.get,
+                                   lambda witness: witness == "w")
+
+    controls = {"no list": None, "an empty list": [], "a kit defect's name": dict(good, name="kit one"),
+                "listed twice": None, "text found twice": dict(good, file="b", find="x"),
+                "text not found": dict(good, find="absent"), "nothing planted": dict(good, replace="once"),
+                "no such witness": dict(good, unit_witness="missing"),
+                "outside the kernel": dict(good, file="../a"), "no witness named": dict(good, unit_witness=" ")}
+    if judged(good):
+        problems.append("unit-witnessed defects: the check refused a well-formed entry")
+    for label, bad in controls.items():
+        entries = [good, good] if label == "listed twice" else [bad] if isinstance(bad, dict) else bad
+        if not unit_plant_problems("control", entries, ["kit one"], sources.get,
+                                   lambda witness: witness == "w"):
+            problems.append(f"unit-witnessed defects: the check accepted {label}")
 
 
 def state_dump_defect_problems(where: str, listed, read_defects, read_source) -> list[str]:
@@ -3139,10 +3309,11 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
             declared = witness if kernel == "rust" else "run_kit: " + witness
             extra = "evidence/secondary"
             extra_declared = extra if kernel == "rust" else "run_kit: " + extra
+            unit_witness = "tests::the_named_witness" if kernel == "rust" else "test.js: the named witness"
             manifest.write_text(json.dumps({"defects": [
                 {"name": "first", "witness": declared, "model_witnesses": {"model/mutant_secondary": extra_declared}},
                 {"name": "second"},
-            ]}),
+            ], "unit_defects": [{"name": "unit one", "unit_witness": unit_witness}]}),
                                 encoding="utf-8")
             downloads = root / kernel
             for index in range(2):
@@ -3151,14 +3322,21 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
             second = downloads / f"plant-{kernel}-1/shard-1.log"
             caught = json.dumps({"defect": "first", "witnesses": [declared, extra_declared]})
             other = json.dumps({"defect": "second", "witnesses": ["other"]})
+            unit_caught = json.dumps({"defect": "unit one", "witnesses": ["unit: " + unit_witness]})
             footer = {"defects": 1, "caught": 1, "unfinished": 0, "all_caught": False, "shard_count": 2,
-                      "inventory_count": 2, "shard_caught": True}
+                      "inventory_count": 2, "unit_inventory_count": 1, "unit_unfinished": 0,
+                      "shard_caught": True}
             if kernel == "javascript":
                 footer.update(finished=True, cleaned_up=True, missed=0, stale=0, broken=0,
-                              caught_provisionally=0, caught_without_mismatch=0)
-            for index, (path, row) in enumerate(((first, caught), (second, other))):
-                path.write_text(row + "\n" + json.dumps({**footer, "shard_index": index}) + "\n", encoding="utf-8")
-            if reconcile_shards(manifest, downloads, kernel, 2) != {"defects": 2, "caught": 2, "all_caught": True}:
+                              caught_provisionally=0, caught_without_mismatch=0,
+                              unit_missed=0, unit_stale=0, unit_broken=0)
+            footers = [{**footer, "shard_index": 0, "unit_defects": 1, "unit_caught": 1},
+                       {**footer, "shard_index": 1, "unit_defects": 0, "unit_caught": 0}]
+            for index, (path, row) in enumerate(((first, caught + "\n" + unit_caught), (second, other))):
+                path.write_text(row + "\n" + json.dumps(footers[index]) + "\n", encoding="utf-8")
+            if reconcile_shards(manifest, downloads, kernel, 2) != {"defects": 2, "caught": 2,
+                                                                     "unit_defects": 1, "unit_caught": 1,
+                                                                     "all_caught": True}:
                 problems.append(f"mutation receipts: {kernel} did not count both named results")
             commit = "1" * 40
             source = f"source {commit}\n".encode()
@@ -3168,10 +3346,12 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
                 log.write_bytes(source + raw)
             bound = reconcile_shards(manifest, downloads, kernel, 2, commit=commit)
             expected = {
-                "commit": commit, "kernel": kernel, "defects": 2, "caught": 2, "all_caught": True,
+                "commit": commit, "kernel": kernel, "defects": 2, "caught": 2,
+                "unit_defects": 1, "unit_caught": 1, "all_caught": True,
                 "manifest": "sha256:" + hashlib.sha256(manifest.read_bytes()).hexdigest(),
                 "shards": {log.name: "sha256:" + hashlib.sha256(log.read_bytes()).hexdigest() for log in logs},
                 "witnesses": {"first": sorted((declared, extra_declared)), "second": ["other"]},
+                "unit_witnesses": {"unit one": ["unit: " + unit_witness]},
             }
             if bound != expected:
                 problems.append(f"mutation receipts: {kernel} did not bind the exact revision and named catches")
@@ -3186,9 +3366,14 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
                 log.write_bytes(raw)
             original = original_logs[0]
             missing_secondary = json.dumps({"defect": "first", "witnesses": [declared]})
-            for bad in (other, "", missing_secondary, caught.replace(witness, "unrelated"), caught + "\n" + caught,
-                        caught.replace(witness, witness + ", not the declared case"), caught + "\nMISSED   first"):
-                first.write_text(bad + "\n" + json.dumps({**footer, "shard_index": 0}) + "\n", encoding="utf-8")
+            for bad in (other + "\n" + unit_caught, "", missing_secondary + "\n" + unit_caught,
+                        caught.replace(witness, "unrelated") + "\n" + unit_caught,
+                        caught + "\n" + caught + "\n" + unit_caught,
+                        caught.replace(witness, witness + ", not the declared case") + "\n" + unit_caught,
+                        caught + "\n" + unit_caught + "\nMISSED   first",
+                        caught, caught + "\n" + unit_caught.replace(unit_witness, "unrelated"),
+                        caught + "\n" + unit_caught + "\n" + unit_caught):
+                first.write_text(bad + "\n" + json.dumps(footers[0]) + "\n", encoding="utf-8")
                 try:
                     reconcile_shards(manifest, downloads, kernel, 2)
                 except ValueError:
@@ -3197,7 +3382,7 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
             first.write_bytes(original)
             for witnesses in (["   "], ["other", "other"]):
                 record = json.dumps({"defect": "second", "witnesses": witnesses})
-                second.write_text(record + "\n" + json.dumps({**footer, "shard_index": 1}) + "\n", encoding="utf-8")
+                second.write_text(record + "\n" + json.dumps(footers[1]) + "\n", encoding="utf-8")
                 try:
                     reconcile_shards(manifest, downloads, kernel, 2)
                 except ValueError:
@@ -3222,6 +3407,27 @@ def gap_mutation_receipt_evidence_is_current() -> None:
     result = subprocess.run([sys.executable, str(tests)], cwd=ROOT, capture_output=True, text=True)
     if result.returncode:
         problems.append("mutation evidence staging conformance failed: " + result.stderr.strip())
+
+
+def check_case_witness_problems(defects: list, cases: list) -> list[str]:
+    """Each second-kernel witness on the check-host judge, as the judge prints the case it names."""
+    import run_check_cases
+    labels = {f"{case['mode']} ({case['run']}) [{run_check_cases.case_id(case)}]" for case in cases}
+    prefix = "run_check_cases: "
+    out = []
+    for defect in defects:
+        named = [defect.get("witness")] + list((defect.get("model_witnesses") or {}).values())
+        for witness in named:
+            if isinstance(witness, str) and witness.startswith(prefix) and witness[len(prefix):] not in labels:
+                out.append(f"kernel2: {defect['name']}: witness {witness!r} names no check case as the judge prints it")
+    return out
+
+
+def gap_check_case_witnesses_name_a_printed_case() -> None:
+    """The planter matches a witness whole against the judge's printed label, mode, run and case id."""
+    defects = json.loads((ROOT / "kernel2" / "defects.json").read_text(encoding="utf-8"))["defects"]
+    cases = json.loads((ROOT / "conformance" / "provider" / "check-cases.json").read_text(encoding="utf-8"))
+    problems.extend(check_case_witness_problems(defects, cases["cases"] if isinstance(cases, dict) else cases))
 
 
 def gap_ledger_guards_have_named_witnesses() -> None:
@@ -5349,6 +5555,21 @@ def gap_native_status_lists_unshown_criteria() -> None:
                     problems.append("tools/status.py must refuse an incomplete criterion level map or a refused status")
 
 
+def gap_reader_trial_scorer_is_strict() -> None:
+    """The output-only reader trial (issue 270) could score a wrong reading as right,
+    or leak its expected answers into the reader's input, and nothing would notice."""
+    scorer = ROOT / "conformance/project/reader_trial.py"
+    for command, said in (("verify", "fixtures agree"), ("self-test", "refused every planted")):
+        got = subprocess.run([sys.executable, str(scorer), command], cwd=ROOT,
+                             capture_output=True, text=True, timeout=60)
+        if got.returncode != 0 or said not in got.stdout:
+            problems.append(f"conformance/project/reader_trial.py {command} did not pass: "
+                            f"{(got.stdout + got.stderr).strip()[:300]}")
+    inputs = (ROOT / "conformance/project/reader-trial-inputs.json").read_text(encoding="utf-8")
+    if '"may_deliver"' in inputs or '"blocker_tokens"' in inputs:
+        problems.append("the reader trial inputs hold expected answers a reader must not see")
+
+
 def gap_native_status_schema_is_exercised() -> None:
     """The schema for the native status command must be exercised against both actual kernels."""
     path = ROOT / "protocol" / "project-status.schema.json"
@@ -5597,7 +5818,7 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
         if (set(matrix) != {"include"} or len(rows) != 1
                 or (rows[0].get("system"), rows[0].get("part")) != ("windows", part)
                 or job.get("steps") != full["steps"] or job.get("timeout-minutes") != 30
-                or job.get("runs-on") != "${{ matrix.os }}" or "if" in job or "needs" in job
+                or job.get("runs-on") != "${{ matrix.os }}" or job.get("if") != FULL_ROUTE or job.get("needs") != "scope"
                 or "continue-on-error" in job
                 or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):
             errors.append(f"Windows {part} must run independently with the shared steps, limit and completion output")
@@ -5610,8 +5831,8 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
               "run": 'test "$KERNEL_RESULT" = success\ntest "$PROJECT_RESULT" = success\n'
                      'test "$KERNEL_QUALIFIED" = kernel\ntest "$PROJECT_QUALIFIED" = project\n'}]
     if (aggregate.get("name") != "checks (windows)"
-            or aggregate.get("needs") != ["windows_kernel", "windows_project"]
-            or aggregate.get("if") != "${{ always() }}" or aggregate.get("steps") != judge
+            or aggregate.get("needs") != ["scope", "windows_kernel", "windows_project"]
+            or aggregate.get("if") != SUMMARY_ROUTE or aggregate.get("steps") != judge
             or "continue-on-error" in aggregate):
         errors.append("checks (windows) must require completed success from the two Windows components")
     return errors
@@ -6887,6 +7108,64 @@ def gap_model_definition_binding_can_be_indexed() -> None:
     problems.extend(definition_index_problems())
 
 
+def gap_file_level_definitions_are_stated() -> None:
+    """File-level definitions for a non-TLC tool were deferred outside the folder (issue 274,
+    point 16): the guide gave three of the five fields and sent the reader to the model file
+    index provider for the rest, so an author with only `protocol/` and `docs/` could not tell
+    the `depends_on` and `granularity` values, that `rejected` stays empty, what the host
+    refuses, or what the fallback costs. The shipped file index already answers one definition
+    per claimed file with the path as name, the supplied identity, no dependencies,
+    `granularity` `"file"` and that one path materialising it, in path order. The guide and
+    the `definition` schema descriptions must state that whole shape, with no deferral to a
+    file outside the folder."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    definition = schema["$defs"]["definition"]["properties"]
+    descriptions = [definition[field].get("description", "")
+                    for field in ("name", "identity", "depends_on", "granularity", "files")]
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("index at file level instead", "not specific to any one tool",
+                  "needs no tool", "does not read the files",
+                  "exactly one definition per claimed file", "covering every claimed file once",
+                  "`name` is the file path exactly", "copied from the request",
+                  "`depends_on` is `[]`", '`granularity` is `"file"`',
+                  "`files` is `[path]`", "in path order", "`rejected` as `[]`",
+                  "nothing to parse", "`bad-answer`", "`definition-index-incomplete`",
+                  "identity changes whenever any byte", "no semantic dependencies")
+        found = [f"guide: does not state {phrase!r} for file-level definitions"
+                 for phrase in wanted if phrase not in text.lower()]
+        if "../providers/tlc/definition_index.py" in text:
+            found.append("guide: defers file-level definitions to a file outside the folder")
+        return found
+
+    def description_problems(texts: list[str]) -> list[str]:
+        wanted = (("at file granularity the name is the file path",),
+                  ("at file granularity it is copied",),
+                  ("at file granularity it is empty",),
+                  ("one definition per claimed file", "depends_on is empty"),
+                  ("at file granularity it holds exactly the one claimed path",))
+        return [f"schema description: does not state {phrase!r} for file-level definitions"
+                for text, phrases in zip(texts, wanted) for phrase in phrases
+                if phrase not in text.lower()]
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(descriptions))
+    # Controls: deferring outside the folder again, or dropping the granularity value or the
+    # schema recipe, must each be refused.
+    if not guide_problems(guide + "\n[File index provider](../providers/tlc/definition_index.py).\n"):
+        problems.append("file-level definitions check: a guide that defers outside the folder "
+                        "was not refused")
+    if not guide_problems(guide.replace('`granularity` is `"file"`', "`granularity` is stated")):
+        problems.append("file-level definitions check: a guide that drops the granularity "
+                        "value was not refused")
+    planted = [text.replace("one definition per claimed file", "one definition")
+               for text in descriptions]
+    if not description_problems(planted):
+        problems.append("file-level definitions check: a schema description that drops the "
+                        "one-per-file recipe was not refused")
+
+
 def gap_site_directory_outputs_are_exercised() -> None:
     """The executor once discarded a directory that the run declared and produced."""
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
@@ -7028,6 +7307,73 @@ def gap_fixed_output_paths_and_cwd_are_stated() -> None:
     if not stated(cwd.replace("bad-path", "an error"), "cwd description", ("bad-path",)):
         problems.append("fixed output paths check: a cwd description that drops bad-path "
                         "was not refused")
+
+
+def gap_run_working_directory_is_private_and_unnamed() -> None:
+    """The run's working directory has no field, and whether several checks in one session
+    would share a fixed report path was unstated (issue 274, point 2): the guide named the
+    working directory of the request and of the run without saying no message names the
+    run's, that the provider neither chooses it nor learns where it is, or that it is
+    private to that run, or that a declared file output comes back, if at all, as a
+    file reference the report names rather than under the declared fixed path. The
+    shipped executors stage only that run's inputs in a folder of that run's
+    own, so the same fixed report path is a different file in each run. The guide and the
+    `run_description` and `outputs` schema descriptions must state that."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    run = schema["$defs"]["run_description"]
+    description = run.get("description", "")
+    outputs = run["properties"]["outputs"].get("description", "")
+
+    def stated(text: str, where: str, phrases: tuple[str, ...]) -> list[str]:
+        return [f"{where}: does not state {phrase!r}" for phrase in phrases if phrase not in text.lower()]
+
+    guide_phrases = ("no field names the run's working directory",
+                     "you neither choose it nor learn where it is",
+                     "private to that run",
+                     "several checks in one session do not share it",
+                     "the same fixed `out/report.txt` is a different file in each run",
+                     "nothing an earlier run left there",
+                     "comes back, if at all, as a file reference the report names",
+                     "no host today checks that the named path is the declared one",
+                     "the shipped executors return no file outputs",
+                     "read it while answering that `run.result`",
+                     "check its identity against the report")
+    problems.extend(stated(guide, "guide", guide_phrases))
+    problems.extend(stated(description, "run_description description",
+                           ("no field names the run's working directory",
+                            "private to that run",
+                            "neither chooses it nor learns where it is")))
+    problems.extend(stated(outputs, "outputs description",
+                           ("private to that run",
+                            "a different file while the tool runs",
+                            "as a file reference the report names",
+                            "no host today checks that the named path is the declared one")))
+    # Controls: naming the directory, sharing it, or promising the declared
+    # fixed path back must be refused.
+    if not stated(guide.replace("No field names the run's working directory",
+                                "A field names the run's working directory"),
+                  "guide", guide_phrases):
+        problems.append("run working directory check: a guide that names the directory "
+                        "was not refused")
+    if not stated(guide.replace("private to that run", "shared by every run"),
+                  "guide", guide_phrases):
+        problems.append("run working directory check: a guide that shares the directory "
+                        "was not refused")
+    if not stated(guide.replace("comes back, if at all, as a file reference the report names",
+                                "comes back under the fixed relative path you declared"),
+                  "guide", guide_phrases):
+        problems.append("run working directory check: a guide that promises the declared "
+                        "fixed path was not refused")
+    if not stated(description.replace("private to that run", "shared by every run"),
+                  "run_description description", ("private to that run",)):
+        problems.append("run working directory check: a description that shares the directory "
+                        "was not refused")
+    if not stated(outputs.replace("a different file while the tool runs",
+                                  "the same file while the tool runs"),
+                  "outputs description", ("a different file while the tool runs",)):
+        problems.append("run working directory check: an outputs description that shares the "
+                        "fixed path was not refused")
 
 
 def gap_run_inputs_may_omit_only_unnamed_inputs() -> None:
@@ -8423,6 +8769,48 @@ def gap_planted_defect_not_found_is_failed() -> None:
                         "failed verdict was not refused")
 
 
+def gap_definition_names_become_files_at_check_time() -> None:
+    """Definition names versus files at check time (issue 274, point 7): the schema called
+    `specified_by` and `targets` definition names, while every host requires each entry to be
+    one of the obligation's input paths (`unknown-file` otherwise), and the check request
+    carries no definitions. A definition finer than a file therefore reaches a check only as
+    the files that materialise it. The guide and the schema descriptions must state that."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    obligation = schema["$defs"]["obligation"]["properties"]
+    descriptions = [obligation["specified_by"].get("description", ""),
+                    obligation["targets"].get("description", ""),
+                    obligation["inputs"].get("description", "")]
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("definition names do not reach the check",
+                  "every entry in `specified_by` and `targets` must be one of the obligation's `inputs` paths",
+                  "refused as `unknown-file`",
+                  "put the files that materialise it there instead",
+                  "carry the definition name in `config`")
+        return [f"guide: does not state {phrase!r} for definition names at check time"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(texts: list[str]) -> list[str]:
+        wanted = ("file paths, not definition names", "file paths, not definition names",
+                  "unknown-file")
+        return [f"schema description: does not state {phrase!r} for definition names at check time"
+                for text, phrase in zip(texts, wanted) if phrase not in text.lower()]
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(descriptions))
+    # Controls: restoring definition names in the guide or a description must be refused.
+    if not guide_problems(guide.replace("Definition names do not reach the check",
+                                        "Definition names reach the check")):
+        problems.append("definition names check: a guide that sends definition names "
+                        "to the check was not refused")
+    planted = [text.replace("file paths, not definition names", "definition names")
+               for text in descriptions]
+    if not description_problems(planted):
+        problems.append("definition names check: a schema description that calls them "
+                        "definition names was not refused")
+
+
 def gap_run_result_state_is_stated() -> None:
     """`run.result` carries no obligation (issue 274, point 9): the guide showed the report
     coming back but never said the provider must keep its own state, keyed by the start
@@ -8505,6 +8893,47 @@ def gap_cross_tool_runtime_is_stated() -> None:
     if not description_problems(planted):
         problems.append("cross-tool runtime check: a schema description that drops the "
                         "different tool was not refused")
+
+
+def gap_tool_entry_point_is_stated() -> None:
+    """A tool's entry point is never given to a provider (issue 274, point 1): the lock and
+    `tool.resolve` may carry an `entry`, but a check request's `tools` carry only name,
+    version and digest, with `root` and `listing` where the host places or lists the tree,
+    so a provider author could not tell where the program path comes from. The shipped
+    providers already name it themselves (`bin/node`, `bin/java`). The guide and the
+    tool-tree and program schema descriptions must state that."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol" / "messages.schema.json").read_text(encoding="utf-8"))
+    descriptions = [schema["$defs"]["tool_tree"].get("description", ""),
+                    schema["$defs"]["run_description"]["properties"]["program"].get("description", "")]
+
+    def guide_problems(text: str) -> list[str]:
+        wanted = ("no entry point is given to a check provider",
+                  "the request's `tools` carry name, version and digest",
+                  "not forwarded to the check",
+                  "name the program path yourself",
+                  "a `listing`, where given, names the tree's files")
+        return [f"guide: does not state {phrase!r} for a tool entry point"
+                for phrase in wanted if phrase not in text.lower()]
+
+    def description_problems(texts: list[str]) -> list[str]:
+        wanted = (("no entry point", "names the program path itself"),
+                  ("not given to the provider", "provider names"))
+        return [f"schema description: does not state {phrase!r} for a tool entry point"
+                for text, phrases in zip(texts, wanted) for phrase in phrases
+                if phrase not in text.lower()]
+
+    problems.extend(guide_problems(guide))
+    problems.extend(description_problems(descriptions))
+    # Controls: dropping the missing entry from either text must be refused.
+    if not guide_problems(guide.replace("No entry point is given to a check provider",
+                                        "The entry point is given")):
+        problems.append("tool entry point check: a guide that gives the entry point "
+                        "was not refused")
+    planted = [text.replace("no entry point", "an entry point") for text in descriptions]
+    if not description_problems(planted):
+        problems.append("tool entry point check: a schema description that gives the "
+                        "entry point was not refused")
 
 
 def gap_missing_pinned_tool_codes_are_stated() -> None:
@@ -8687,7 +9116,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
-              gap_workflows_are_safe, gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
+              gap_workflows_are_safe, gap_pull_request_scope, gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
               gap_ruff_f401_stays_enabled,
               gap_eslint_no_redeclare_stays_enabled,
               gap_eslint_uses_locked_install, gap_clippy_is_pinned_and_strict, gap_owner_rule_review_is_exact,
@@ -8724,9 +9153,11 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_site_locked_node_has_execution_controls,
                gap_executor_capture_uses_file_ref_contract, gap_captured_output_and_attachments_are_not_declared_outputs,
                gap_fixed_output_paths_and_cwd_are_stated,
+               gap_run_working_directory_is_private_and_unnamed,
                gap_run_inputs_may_omit_only_unnamed_inputs,
                gap_site_directory_outputs_are_exercised,
                gap_model_definition_binding_can_be_indexed,
+               gap_file_level_definitions_are_stated,
                gap_native_touch_report_preserves_definition_scope,
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
@@ -8736,9 +9167,10 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
-              gap_rust_planted_defect_anchors_exist, gap_state_dump_defects_are_plantable,
+              gap_rust_planted_defect_anchors_exist, gap_unit_planted_defects_are_counted,
+              gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
-              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses,
+              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
               gap_site_driver_applies_case_timeouts,
               gap_site_start_observation_counts_attempts,
               gap_site_model_requests_use_protected_policy,
@@ -8756,7 +9188,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
               gap_combined_trace_requires_provider_guide,
               gap_native_amendment_doubt_is_exercised,
-              gap_native_status_lists_unshown_criteria, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
+              gap_native_status_lists_unshown_criteria, gap_reader_trial_scorer_is_strict, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
               gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
@@ -8790,8 +9222,9 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_manifest_fields_state_their_consequences, gap_hello_edges_and_exit_codes_are_stated,
               gap_run_environment_is_stated,
               gap_node_defects_need_a_clean_copy_that_passes,
-              gap_planted_defect_not_found_is_failed, gap_run_result_state_is_stated,
-              gap_cross_tool_runtime_is_stated,
+              gap_planted_defect_not_found_is_failed,
+              gap_definition_names_become_files_at_check_time, gap_run_result_state_is_stated,
+              gap_cross_tool_runtime_is_stated, gap_tool_entry_point_is_stated,
               gap_missing_pinned_tool_codes_are_stated,
               gap_goals_and_brief_are_in_place,
               gap_planted_defect_reaches_the_tool_is_stated,
@@ -8929,7 +9362,8 @@ def kit_worker_control(argv, owned, sender):
     (copied / "planted").write_text("partial copy", encoding="utf-8")
     if argv == ["crash"]:
         os._exit(71)
-    summary = {"defects": 1, "caught": 1, "unfinished": 0, "all_caught": True}
+    summary = {"defects": 1, "caught": 1, "unfinished": 0, "unit_defects": 0, "unit_caught": 0,
+               "unit_unfinished": 0, "all_caught": True}
     sender.send((0, summary, False))
     if argv == ["duplicate"]:
         sender.send((0, summary, False))
@@ -8980,7 +9414,8 @@ class KitSupervisorTests(unittest.TestCase):
         self.assertEqual(status, 0, lines)
         self.assertEqual(remaining, ["unrelated"])
         self.assertEqual([json.loads(line) for line in lines],
-                         [{"defects": 1, "caught": 1, "unfinished": 0, "all_caught": True}])
+                         [{"defects": 1, "caught": 1, "unfinished": 0, "unit_defects": 0, "unit_caught": 0,
+                           "unit_unfinished": 0, "all_caught": True}])
 
     def test_rust_shard_retains_the_exact_witness_name(self):
         witness = "a case, with a comma"
@@ -9000,7 +9435,7 @@ class KitSupervisorTests(unittest.TestCase):
                 code = kit_adequacy.main(["--shard", "0", "1", "--witness-log", str(receipt)])
             self.assertEqual(code, 0)
             self.assertEqual(kit_adequacy.reconcile_shards(manifest, downloads, "rust", 1),
-                             {"defects": 1, "caught": 1, "all_caught": True})
+                             {"defects": 1, "caught": 1, "unit_defects": 0, "unit_caught": 0, "all_caught": True})
             record, _ = [json.loads(line) for line in receipt.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(record, {"defect": "first", "witnesses": [witness]})
 
@@ -9017,7 +9452,8 @@ class KitSupervisorTests(unittest.TestCase):
         self.assertEqual([line.split(":")[0] for line in lines], ["UNFINISHED"])
 
     def test_reader_accepts_eof_when_peeking_after_the_receipt_would_fail(self):
-        receipt = (0, {"defects": 1, "caught": 1, "unfinished": 0, "all_caught": True}, False)
+        receipt = (0, {"defects": 1, "caught": 1, "unfinished": 0, "unit_defects": 0, "unit_caught": 0,
+                       "unit_unfinished": 0, "all_caught": True}, False)
 
         class ClosedPipe:
             received = False
@@ -9489,7 +9925,73 @@ class KitAdequacyTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("PROVISIONAL untyped", output.getvalue())
         summary = json.loads(output.getvalue().splitlines()[-1])
-        self.assertEqual(summary, {"defects": 2, "caught": 1, "unfinished": 1, "all_caught": False})
+        self.assertEqual(summary, {"defects": 2, "caught": 1, "unfinished": 1, "unit_defects": 0,
+                                   "unit_caught": 0, "unit_unfinished": 0, "all_caught": False})
+
+
+    def test_a_unit_defect_is_caught_by_its_named_test_and_counted_apart(self):
+        # Issue 253: the kit count is unchanged by a unit catch; a witness that accepts
+        # the planted copy is a miss, and one that fails unchanged plants nothing.
+        for verdicts, want, unit_caught in ((["passed", "rejected", "rejected"], 0, 1),
+                                            (["passed", "passed"], 1, 0),
+                                            (["passed", "rejected", "passed"], 1, 0)):
+            with self.subTest(verdicts=verdicts), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                kernel = root / "kernel"
+                kernel.mkdir()
+                (kernel / "fixture.rs").write_text("old", encoding="utf-8")
+                listed = {"defects": [{"name": "kit one", "file": "fixture.rs", "find": "old",
+                                       "replace": "planted"}],
+                          "unit_defects": [{"name": "unit one", "file": "fixture.rs", "find": "old",
+                                            "replace": "planted",
+                                            "unit_witness": "fixture::tests::the_named_witness"}]}
+                (kernel / "defects.json").write_text(json.dumps(listed), encoding="utf-8")
+                with patch.object(kit_adequacy, "ROOT", root), \
+                        patch.object(kit_adequacy, "passes_kit",
+                                     side_effect=[(True, []), (False, ["plan/a"])]), \
+                        patch.object(kit_adequacy, "run_unit_witness", side_effect=verdicts), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    status = kit_adequacy.main()
+                self.assertEqual(status, want)
+                summary = json.loads(output.getvalue().splitlines()[-1])
+                self.assertEqual((summary["caught"], summary["unit_defects"], summary["unit_caught"]),
+                                 (1, 1, unit_caught))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            kernel = root / "kernel"
+            kernel.mkdir()
+            (kernel / "fixture.rs").write_text("old", encoding="utf-8")
+            listed = {"defects": [], "unit_defects": [{"name": "unit one", "file": "fixture.rs",
+                                                       "find": "old", "replace": "planted",
+                                                       "unit_witness": "fixture::tests::the_named_witness"}]}
+            (kernel / "defects.json").write_text(json.dumps(listed), encoding="utf-8")
+            with patch.object(kit_adequacy, "ROOT", root), \
+                    patch.object(kit_adequacy, "passes_kit", side_effect=[(True, [])]), \
+                    patch.object(kit_adequacy, "run_unit_witness", side_effect=["rejected"]), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = kit_adequacy.main()
+            self.assertEqual(status, 1)
+            self.assertIn("nothing was planted", output.getvalue())
+
+    def test_the_rust_unit_witness_reads_what_cargo_prints_for_its_command(self):
+        # The planter decides from cargo's own text, so this answers with what libtest prints for the
+        # command actually issued: under --quiet a pass is a lone dot and a failure has no "test " prefix.
+        # Issue 253's planter passed --quiet, so every witness read as unfinished and nothing was planted.
+        witness = "proc::tests::the_named_witness"
+        def cargo(args, **_kwargs):
+            quiet = "--quiet" in args or "-q" in args
+            ok = "\nrunning 1 test\n.\n" if quiet else f"\nrunning 1 test\ntest {witness} ... ok\n"
+            bad = (f"\nrunning 1 test\n{witness} --- FAILED\n" if quiet
+                   else f"\nrunning 1 test\ntest {witness} ... FAILED\n")
+            if outcome == "pass":
+                return subprocess.CompletedProcess(args, 0, ok + "\ntest result: ok. 1 passed; 0 failed; 0 ignored;"
+                                                   " 0 measured; 9 filtered out; finished in 0.01s\n", "")
+            return subprocess.CompletedProcess(args, 101, bad + "\nfailures:\n\ntest result: FAILED. 0 passed; 1 failed;"
+                                               " 0 ignored; 0 measured; 9 filtered out; finished in 0.01s\n",
+                                               "error: test failed, to rerun pass `--lib`\n")
+        for outcome, want in (("pass", "passed"), ("fail", "rejected")):
+            with self.subTest(outcome=outcome), patch.object(kit_adequacy.subprocess, "run", side_effect=cargo):
+                self.assertEqual(kit_adequacy.run_unit_witness(pathlib.Path("kernel"), witness), want)
 
     # The core-key judge ends with the same footer, its count under `vectors`; it runs after the ledger judge (issue 41).
     def key_report(self, code, rejected, unfinished=0, key="vectors"):
@@ -10759,7 +11261,7 @@ class ProviderJudgeTests(unittest.TestCase):
     def test_each_curated_mode_is_its_own_control(self):
         # The curated modes are unchanged, each judged once; a wrong outcome for one mode alone is named as that mode only.
         modes = [case["mode"] for case in self.spec["cases"]]
-        self.assertEqual((len(modes), len(set(modes))), (22, 22))
+        self.assertEqual((len(modes), len(set(modes))), (23, 23))
         for case in self.spec["cases"]:
             with self.subTest(mode=case["mode"]):
                 flipped = {"outcome": "error", "reason": "closed"} if case["outcome"] == "ok" else {"outcome": "ok"}
@@ -11018,6 +11520,19 @@ class ProviderJudgeTests(unittest.TestCase):
 
 
 class CheckHostJudgeTests(unittest.TestCase):
+    def test_a_witness_names_the_check_case_as_the_judge_prints_it(self):
+        # The planter matches a witness whole; a bare mode never equals "mode (run) [id]" (#366, issue 335).
+        import run_check_cases
+        case = {"mode": "a-mode", "run": "exited", "outcome": "refused", "reason": "bad-manifest", "runs": 0}
+        label = f"a-mode (exited) [{run_check_cases.case_id(case)}]"
+        good = [{"name": "plant", "witness": f"run_check_cases: {label}"},
+                {"name": "other judge", "witness": "run_provider_cases: a-mode"}]
+        self.assertEqual(check_case_witness_problems(good, [case]), [])
+        for bad in ({"name": "plant", "witness": "run_check_cases: a-mode"},
+                    {"name": "plant", "model_witnesses": {"m": "run_check_cases: a-mode (exited) [0000000000000000]"}}):
+            with self.subTest(bad=bad):
+                self.assertEqual(len(check_case_witness_problems([bad], [case])), 1)
+
     """The host-check judge (tools/run_check_cases.py) judges only an answer the host completed with exit 0 (issue 41).
     A host that exited other than 0 after printing a valid refusal, could not start or ran out of time, printed no
     JSON object, or left records that cannot be read is unfinished, never a match or a mismatch. A completed wrong
@@ -11120,7 +11635,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 144)
+        self.assertEqual(len(cases), 145)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
@@ -13001,6 +13516,13 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckStatesPlantedTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TlcProviderTests))
+    # The process metrics' tests live with the site binding they measure (issue #320).
+    import importlib.util
+    metrics_tests = importlib.util.spec_from_file_location("dodona_test_process_metrics",
+                                                           ROOT / ".github/site/test_process_metrics.py")
+    metrics_module = importlib.util.module_from_spec(metrics_tests)
+    metrics_tests.loader.exec_module(metrics_module)
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(metrics_module))
     result = unittest.TextTestRunner(verbosity=1).run(suite)
     for line in problems:
         print("PROBLEM", line)

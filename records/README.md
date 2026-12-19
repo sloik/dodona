@@ -25,3 +25,8 @@ Native status can judge a dated `close-deferred` act in this owner ledger. The a
 For a declared observation, run `python3 tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...`. The JSON declaration names `criterion`, `observed_at`, `actor` and `worker`. Both people have an `id` and a `session`. The command previews whether the kernel will accept this observation and asks the owner to type the intent and criterion before writing the act. A policy that requires checked evidence stays open on this declaration.
 
 The terminal previews the effective condition and limit when a retained owner grant revises a dated schedule. The recorded observation binds that grant and the original delivery. The preview and write still require the same owner ledger head.
+
+## Briefs kept here
+
+- [confirmation-brief.md](confirmation-brief.md): the fixed brief for a confirming reviewer ([decision 0053](../decisions/0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md)).
+- [record-review-brief.md](record-review-brief.md): the fixed brief for a fresh session that reviews a proposed decision record ([decision 0061](../decisions/0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md), second option).

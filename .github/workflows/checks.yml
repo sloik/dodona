@@ -18,10 +18,26 @@ concurrency:
 env:
   DODONA_NODE_FIXTURE_VERSION: '24.23.0'
 jobs:
+  scope:
+    name: Classify changes (checks)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      route: ${{ steps.classify.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: classify
+        run: python3 -I .github/site/ci_scope.py
+      - if: steps.classify.outputs.route == 'docs'
+        run: python3 tools/check_repo.py
+
   checks:
-    # The name is the system alone, not the runner's version: main's ruleset requires these
-    # checks by name, and a runner bump must not rename a required check.
-    name: checks (${{ matrix.system }})
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' }}
+    name: Platform qualification (${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
@@ -277,6 +293,8 @@ jobs:
         run: printf 'qualified=%s\n' "$PART" >> "$GITHUB_OUTPUT"
 
   windows_kernel:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' }}
     name: Windows qualification (kernel)
     strategy:
       matrix:
@@ -295,6 +313,8 @@ jobs:
     steps: *platform_steps
 
   windows_project:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' }}
     name: Windows qualification (project)
     strategy:
       matrix:
@@ -312,10 +332,35 @@ jobs:
       qualified: ${{ steps.qualification.outputs.qualified }}
     steps: *platform_steps
 
+  # Static required names survive a matrix skipped before expansion. Both require the whole matrix.
+  require-macos:
+    name: checks (macos)
+    needs: [scope, checks]
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require complete platform qualification
+        env:
+          QUALIFICATION: ${{ needs.checks.result }}
+        run: test "$QUALIFICATION" = success
+
+  require-linux:
+    name: checks (linux)
+    needs: [scope, checks]
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require complete platform qualification
+        env:
+          QUALIFICATION: ${{ needs.checks.result }}
+        run: test "$QUALIFICATION" = success
+
   windows-check:
     name: checks (windows)
-    needs: [windows_kernel, windows_project]
-    if: ${{ always() }}
+    needs: [scope, windows_kernel, windows_project]
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -335,6 +380,8 @@ jobs:
   # Every shard checks the unchanged kernel and plants a disjoint part of the
   # manifest. The matrix supplies the ordinal and total to keep the partition full.
   planted-defects-rust-shards:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' }}
     name: Rust planted defects (shard ${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -371,8 +418,8 @@ jobs:
 
   planted-defects-rust:
     name: planted defects (first kernel)
-    needs: planted-defects-rust-shards
-    if: ${{ always() }}
+    needs: [scope, planted-defects-rust-shards]
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -401,6 +448,8 @@ jobs:
           overwrite: true
 
   planted-defects-js-shards:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' }}
     name: JavaScript planted defects (shard ${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -440,8 +489,8 @@ jobs:
 
   planted-defects-js:
     name: planted defects (second kernel)
-    needs: planted-defects-js-shards
-    if: ${{ always() }}
+    needs: [scope, planted-defects-js-shards]
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -589,7 +638,8 @@ jobs:
 
   provider-guide-evidence:
     name: Count provider guide evidence
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    needs: scope
+    if: (github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
