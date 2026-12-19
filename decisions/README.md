@@ -101,3 +101,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0063](0063-the-match-check-cap-applies-below-the-policy-floor-not-at-self.md) | The match-check cap applies below the policy floor, not at self whatever the floor | proposed, owner direction |
 | [0064](0064-qualifying-verification-technologies.md) | Qualify a verification technology for a particular claim and role | proposed |
 | [0065](0065-select-pull-request-checks-by-input.md) | Select pull request checks by the inputs that changed | proposed |
+| [0066](0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md) | In a project its agents own, the session that ran a deferred criterion's trial records its observation | proposed |
