@@ -215,12 +215,24 @@ jobs:
       - name: Build the native kernel for the trace
         if: steps.discover.outputs.ready == 'true'
         run: cargo build --release --locked --manifest-path kernel/Cargo.toml
+      - name: Read the second this run started
+        id: clock
+        if: steps.discover.outputs.ready == 'true'
+        # Decision 0062: the protected trace states its clock, the second this run started as GitHub reports it,
+        # never the commit's own time, which whoever commits can set.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -q .run_started_at)
+          echo "started=$started" >> "$GITHUB_OUTPUT"
       - name: Count the protected trace in both native kernels
         if: steps.discover.outputs.ready == 'true'
         # The reconciler has established that the traced commit is a protected push to main: it was the reference line
         # when pushed, so it is its own reference policy (issue 251), never a later tip of main.
         env:
           DODONA_REFERENCE_COMMIT: ${{ steps.discover.outputs.sha }}
+          DODONA_TRACE_STARTED_AT: ${{ steps.clock.outputs.started }}
         run: |
           .venv-examples/bin/python .github/site/intent_trace_status.py --artifacts "$RUNNER_TEMP/trace-inputs" \
             --model "$RUNNER_TEMP/trace-model" --kernel kernel/target/release/dodona-kernel \

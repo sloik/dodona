@@ -5,10 +5,12 @@
 
 import copy
 import json
+import os
 from pathlib import Path
 import re
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 from unittest.mock import patch
@@ -659,7 +661,7 @@ class ReconciledProducers(unittest.TestCase):
             receipt = Path(work) / "receipt"
             receipt.mkdir()
             request = {"project": "dodona.toml", "owner_ledger": "records/owner.ledger",
-                       "ledgers": ["checks.ledger"]}
+                       "ledgers": ["checks.ledger"], "as_of": 1_797_712_625}
             trace.publish_trace_inputs(receipt, "a" * 40, {"checks.ledger": b"ledger"}, {}, binding, request)
             inputs = json.loads((receipt / "inputs.json").read_bytes())
         self.assertEqual(inputs["commit"], "a" * 40)
@@ -685,9 +687,10 @@ class ReconciledProducers(unittest.TestCase):
 class PublishedTraceInputs(unittest.TestCase):
     """Decision 0048 slice 4: the trace publishes the exact staged project it judged."""
 
-    def request(self, ledgers=("checks.ledger",)):
+    def request(self, ledgers=("checks.ledger",), **fields):
         return {"root": "/where/the/trace/ran", "project": "dodona.toml",
-                "owner_ledger": "records/owner.ledger", "ledgers": list(ledgers)}
+                "owner_ledger": "records/owner.ledger", "ledgers": list(ledgers), "as_of": 1_797_712_625,
+                **fields}
 
     def test_publishes_staged_files_ledgers_and_final_request(self):
         committed = {"dodona.toml": b'[project]\nname = "dodona"\n', "intents/1.md": b"one\n",
@@ -730,6 +733,42 @@ class PublishedTraceInputs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exactly the ledgers"):
                 trace.publish_trace_inputs(Path(work), "a" * 40, {"checks.ledger": b"ledger"}, {},
                                            {}, self.request(["checks.ledger", "other.ledger"]))
+
+    def test_refuses_a_request_that_states_no_clock(self):
+        # Decision 0062: a protected trace states its clock, so a delivery can take its time from it.
+        for clock in (None, 1.5, True, "1797712625", -1):
+            request = self.request()
+            if clock is None:
+                del request["as_of"]
+            else:
+                request["as_of"] = clock
+            with tempfile.TemporaryDirectory() as work, self.subTest(clock=clock):
+                with self.assertRaisesRegex(ValueError, "states no clock"):
+                    trace.publish_trace_inputs(Path(work), "a" * 40, {"checks.ledger": b"ledger"}, {}, {}, request)
+                self.assertFalse((Path(work) / "request.json").exists())
+
+
+class TraceClock(unittest.TestCase):
+    """Decision 0062: the trace's clock is the second its reconciler run started, as GitHub reports it."""
+
+    def test_reads_the_run_start_as_a_whole_utc_second(self):
+        clock = trace.trace_clock({trace.CLOCK: "2026-12-19T20:37:05Z"})
+        self.assertEqual(clock, 1_797_712_625)
+        self.assertEqual(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(clock)), "2026-12-19T20:37:05Z")
+
+    def test_refuses_a_missing_or_unclear_clock(self):
+        for value in (None, "", "2026-12-19T20:37:05.5Z", "2026-12-19 20:37:05Z", "2026-12-19T20:37:05+00:00",
+                      "2026-12-19T20:37:05", "2026-13-19T20:37:05Z", " 2026-12-19T20:37:05Z", "1797712625"):
+            environ = {} if value is None else {trace.CLOCK: value}
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, trace.CLOCK):
+                trace.trace_clock(environ)
+
+    def test_collect_refuses_before_reading_anything_without_a_clock(self):
+        with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {}, clear=True):
+            missing = Path(work) / "missing"
+            with self.assertRaisesRegex(ValueError, trace.CLOCK):
+                trace.collect(missing, missing, missing, Path(work) / "out", missing)
+            self.assertFalse((Path(work) / "out").exists())
 
 
 if __name__ == "__main__":
