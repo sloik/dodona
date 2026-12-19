@@ -563,7 +563,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseLine } = require('./wire');
 const hostRules = require('./host-rules');
-const { parseArguments } = require('./session');
+const { parseArguments, manifestProblem: sessionManifestProblem, ECHO: SESSION_ECHO } = require('./session');
 const { runKey, reportEnding } = require('./check');
 
 const sha = (text) => `sha256:${crypto.createHash('sha256').update(text).digest('hex')}`;
@@ -711,7 +711,7 @@ let start;
 rl.on('line', (text) => {
   const m = JSON.parse(text);
   if (m.type === 'hello') {
-    send({ type: 'manifest', echo: m.echo, manifest: { capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }] } }, mode === 'cr' ? '\\r\\n' : '\\n');
+    send({ type: 'manifest', echo: m.echo, manifest: { protocol: '0.2', capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }] } }, mode === 'cr' ? '\\r\\n' : '\\n');
   } else if (m.type === 'request' && m.capability === 'decision.index') {
     send({ type: 'result', id: m.id, capability: m.capability, body: { decisions: [] } });
   } else if (m.type === 'request' && m.body.op === 'start') {
@@ -797,10 +797,15 @@ test('the host\'s own input and a checking manifest have their shapes', () => {
     { tools: [{ name: 'c' }] }, { platform: [] }, { deadline_ms: 0 }, { deadline_ms: 1.5 }]) {
     assert.equal(hostRules.inputProblem({ ...good, ...broken }), 'bad-input', JSON.stringify(broken));
   }
-  const manifest = { capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }] };
+  const manifest = { protocol: '0.2', capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'bounded' } }], tools: [{ name: 'checker' }] };
   assert.equal(hostRules.manifestProblem(manifest), null);
   assert.equal(hostRules.manifestProblem({ ...manifest, capabilities: [{ capability: 'obligation.check' }] }), null);
-  for (const broken of [{ capabilities: {} }, { capabilities: ['obligation.check'] }, { capabilities: [{ capability: 'x' }, { capability: 'x' }] },
+  // A manifest naming a version hello did not offer is refused (issue 335),
+  // in a check and in a decision.index session alike.
+  assert.equal(sessionManifestProblem({ type: 'manifest', echo: SESSION_ECHO, manifest: { protocol: '0.2' } }), null);
+  assert.equal(sessionManifestProblem({ type: 'manifest', echo: SESSION_ECHO, manifest: { protocol: '0.3' } }), 'bad-manifest');
+  assert.equal(sessionManifestProblem({ type: 'manifest', echo: SESSION_ECHO, manifest: {} }), 'bad-manifest');
+  for (const broken of [{ protocol: '0.3' }, { protocol: undefined }, { capabilities: {} }, { capabilities: ['obligation.check'] }, { capabilities: [{ capability: 'x' }, { capability: 'x' }] },
     { capabilities: [{ capability: 'obligation.check', strength: { class: 'test', rank: 'certain' } }] },
     { capabilities: [{ capability: 'obligation.check', strength: { rank: 'bounded' } }] },
     { tools: ['checker'] }, { tools: [{ name: 'a/b' }] }, { tools: undefined }]) {

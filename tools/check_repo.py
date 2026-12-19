@@ -10902,7 +10902,7 @@ class ProviderJudgeTests(unittest.TestCase):
     def test_each_curated_mode_is_its_own_control(self):
         # The curated modes are unchanged, each judged once; a wrong outcome for one mode alone is named as that mode only.
         modes = [case["mode"] for case in self.spec["cases"]]
-        self.assertEqual((len(modes), len(set(modes))), (22, 22))
+        self.assertEqual((len(modes), len(set(modes))), (23, 23))
         for case in self.spec["cases"]:
             with self.subTest(mode=case["mode"]):
                 flipped = {"outcome": "error", "reason": "closed"} if case["outcome"] == "ok" else {"outcome": "ok"}
@@ -11263,7 +11263,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 144)
+        self.assertEqual(len(cases), 145)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.

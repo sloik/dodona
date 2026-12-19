@@ -8,6 +8,9 @@ const { checkPath } = require('./paths');
 const { caselessKey } = require('./unicode');
 const { identityOf } = require('./identity');
 
+// The one protocol version every host's `hello` offers (conformance/README.md,
+// "Session" and "Host checks"): a manifest must name it, or it is refused.
+const PROTOCOL = '0.2';
 const MAX_RUNS = 8;
 const VERDICTS = ['passed', 'failed', 'error', 'unsupported'];
 const RESTING_ON_A_RUN = ['passed', 'failed'];
@@ -76,9 +79,10 @@ function inputProblem(request) {
   return null;
 }
 
-// The manifest of a checking provider: `bad-manifest` unless it has the contract's shape.
+// The manifest of a checking provider: `bad-manifest` unless it names the protocol
+// version `hello` offered and has the contract's shape.
 function manifestProblem(manifest) {
-  if (!isObject(manifest) || !Array.isArray(manifest.capabilities)) return 'bad-manifest';
+  if (!isObject(manifest) || manifest.protocol !== PROTOCOL || !Array.isArray(manifest.capabilities)) return 'bad-manifest';
   if (!manifest.capabilities.every((entry) => isObject(entry) && isString(entry.capability))) return 'bad-manifest';
   const names = manifest.capabilities.map((entry) => entry.capability);
   if (new Set(names).size !== names.length) return 'bad-manifest';
