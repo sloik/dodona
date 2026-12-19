@@ -12,6 +12,8 @@ supersedes: []
 
 # 0053. An agent-owned project confirms through reviewers that did not build it
 
+[Amended by 0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md): every reviewer attempt is listed, the first valid review for a role stands, a refusal is answered by a change and never by another reviewer, and a discarded or unfinished reviewer is replaced in a fixed fallback order.
+
 ## Context
 
 [Decision 0028](0028-a-confirmation-is-the-owners-word-graded-like-any-act.md) records a confirmation as the owner's act. The act names the intent's owner as actor and its worker as worker. A kernel grades it `helper` because the two differ, and it counts while the policy floor for `confirm-baseline` is `helper` or below. dodona's floor is `helper`.
