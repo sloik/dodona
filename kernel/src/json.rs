@@ -467,19 +467,65 @@ mod tests {
         // Issue 210: each key was compared with every earlier one, so 80,000
         // distinct keys took about 6.5 s in a release build and about 27 s in a
         // test build. Read with a set of the keys seen, they take a small part
-        // of a second; the bound is generous for a slow machine.
-        let text = format!(
-            "{{{}}}",
-            (0..80_000)
-                .map(|n| format!(r#""k{n}":{n}"#))
-                .collect::<Vec<_>>()
-                .join(",")
+        // of a second. Issue 256: an absolute bound also fails on a slow
+        // machine with no defect, so growth is judged against the same read
+        // at an eighth of the size, on the same machine: one read of 80,000
+        // keys may take twice as long as eight reads of 10,000 (twice the
+        // linear growth, for noise), where comparing every key with every
+        // earlier one takes about eight times as long as those eight reads.
+        // The pair is repeated until one pair is within the bound or two are
+        // outside it, so one pause by the machine decides nothing and a
+        // defect is refused without a third slow pair.
+        // The absolute bound stays only as a backstop against a read that is
+        // slow at every size alike, ten times the old one.
+        let wide = |keys: usize| {
+            format!(
+                "{{{}}}",
+                (0..keys)
+                    .map(|n| format!(r#""k{n}":{n}"#))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        };
+        let read = |text: &str, keys: usize| {
+            let start = std::time::Instant::now();
+            let v = parse(text.as_bytes()).unwrap();
+            let took = start.elapsed();
+            assert_eq!(v.object().len(), keys);
+            took
+        };
+        let small_text = wide(10_000);
+        let text = wide(80_000);
+        // One pair: eight reads of the small object, then one of the large, so
+        // both sides span about the same time and a busy machine slows both.
+        let mut pair = (std::time::Duration::ZERO, std::time::Duration::MAX);
+        let mut outside = 0;
+        while outside < 2 {
+            let start = std::time::Instant::now();
+            for _ in 0..8 {
+                read(&small_text, 10_000);
+            }
+            let small = start.elapsed();
+            let large = read(&text, 80_000);
+            if large.as_secs_f64() / small.as_secs_f64()
+                < pair.1.as_secs_f64() / pair.0.as_secs_f64()
+            {
+                pair = (small, large);
+            }
+            if large < (small * 2 + std::time::Duration::from_millis(100))
+                .min(std::time::Duration::from_secs(30))
+            {
+                break;
+            }
+            outside += 1;
+        }
+        let (small, large) = pair;
+        let bound = (small * 2 + std::time::Duration::from_millis(100))
+            .min(std::time::Duration::from_secs(30));
+        assert!(
+            large < bound,
+            "eight reads of 10,000 keys took {small:?}, 80,000 took {large:?}, bound {bound:?}"
         );
-        let start = std::time::Instant::now();
-        let v = parse(text.as_bytes()).unwrap();
-        let took = start.elapsed();
-        assert_eq!(v.object().len(), 80_000);
-        assert!(took < std::time::Duration::from_secs(3), "took {took:?}");
         let repeated = format!("{},\"k0\":0}}", &text[..text.len() - 1]);
         assert_eq!(parse(repeated.as_bytes()).unwrap_err(), "duplicate-key");
     }
