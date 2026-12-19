@@ -2785,6 +2785,113 @@ def gap_rust_planted_defect_anchors_exist() -> None:
     check_planted_defect_anchors("kernel")
 
 
+def unit_plant_problems(where: str, listed, kit_names, read_source, witness_exists) -> list[str]:
+    """What is wrong with one kernel's unit-witnessed planted defects (issue 253): a second
+    list beside the kit's, each entry one text replacement whose named unit test, and no kit
+    judge, is its witness, counted separately so that C20 keeps its meaning."""
+    if not isinstance(listed, list) or not listed:
+        return [f"{where} must hold a non-empty list `unit_defects`"]
+    found = []
+    seen = set(kit_names)
+    for entry in listed:
+        if not isinstance(entry, dict):
+            found.append(f"{where}: {entry!r} is not an object")
+            continue
+        name = entry.get("name")
+        label = f"{where}: {name!r}"
+        fields = ("name", "file", "find", "replace", "unit_witness")
+        if any(not isinstance(entry.get(field), str) for field in fields) \
+                or not str(name).strip() or not entry.get("find") or not str(entry.get("unit_witness", "")).strip():
+            found.append(f"{label}: name, file, find, replace and unit_witness must be text, "
+                         "and name, find and unit_witness non-empty")
+            continue
+        if name in seen:
+            found.append(f"{label}: listed twice, or already a kit defect of that name")
+        seen.add(name)
+        file = entry["file"]
+        if pathlib.PurePosixPath(file).is_absolute() or ".." in pathlib.PurePosixPath(file).parts:
+            found.append(f"{label}: {file!r} is not a relative path inside the kernel")
+            continue
+        source = read_source(file)
+        count = 0 if source is None else source.count(entry["find"])
+        if count != 1:
+            found.append(f"{label}: its text to replace is in {file} {count} times, not once")
+        if entry["find"] == entry["replace"]:
+            found.append(f"{label}: its replacement is its own text, so nothing is planted")
+        if not witness_exists(entry["unit_witness"]):
+            found.append(f"{label}: no unit test named {entry['unit_witness']!r}")
+    return found
+
+
+def gap_unit_planted_defects_are_counted() -> None:
+    """Issue 253: a planted defect only a unit test can witness lived in its own uncounted
+    list in the kernel's tests (TEARDOWN_DEFECTS, then RUN_TEARDOWN_DEFECTS), and the first
+    kernel's teardown mappings were checked by hand in a copy. Each kernel's manifest now
+    lists them as `unit_defects`, its planter plants each and requires the named unit test
+    to reject it, and the counts are reported beside, never inside, the kit catches."""
+    for directory in ("kernel", "kernel2"):
+        manifest = json.loads((ROOT / directory / "defects.json").read_text(encoding="utf-8"))
+        listed = manifest.get("unit_defects") if isinstance(manifest, dict) else None
+
+        def read_source(file, directory=directory):
+            try:
+                return (ROOT / directory / file).read_bytes().decode("utf-8")
+            except (OSError, UnicodeError):
+                return None
+
+        if directory == "kernel":
+            rust = "\n".join(path.read_text(encoding="utf-8")
+                             for path in sorted((ROOT / "kernel" / "src").rglob("*.rs")))
+
+            def witness_exists(witness, rust=rust):
+                return f"fn {witness.rpartition('::')[2]}(" in rust
+        else:
+            def witness_exists(witness):
+                file, _, name = witness.partition(": ")
+                text = read_source(file)
+                return bool(name) and text is not None and f"test('{name}'" in text.replace("\\'", "'")
+        kit_names = [defect["name"] for defect in manifest.get("defects", [])] \
+            if isinstance(manifest, dict) else []
+        problems.extend(unit_plant_problems(f"{directory}/defects.json", listed, kit_names,
+                                            read_source, witness_exists))
+        if isinstance(listed, list) and listed:
+            readme = (ROOT / directory / "README.md").read_text(encoding="utf-8")
+            if f"{len(listed)} unit-witnessed planted defects" not in readme:
+                problems.append(f"{directory}/README.md: must say {len(listed)} unit-witnessed "
+                                "planted defects, as its manifest lists")
+    for name in ("test.js", "test-run.js"):
+        text = (ROOT / "kernel2" / name).read_text(encoding="utf-8")
+        for uncounted in ("TEARDOWN_DEFECTS", "RUN_TEARDOWN_DEFECTS"):
+            if uncounted in text:
+                problems.append(f"kernel2/{name}: {uncounted} is an uncounted list again; "
+                                "its defects belong in kernel2/defects.json `unit_defects` (issue 253)")
+    for planter in ("kernel2/plant.js", "tools/kit_adequacy.py"):
+        text = (ROOT / planter).read_text(encoding="utf-8")
+        if "unit_defects" not in text or "unit_caught" not in text:
+            problems.append(f"{planter}: must plant `unit_defects` and count them as `unit_caught`, "
+                            "separately from the kit catches (issue 253)")
+    # The controls: each planted entry must be refused, and a sound one accepted.
+    sources = {"a": "once", "b": "x x"}
+    good = {"name": "real", "file": "a", "find": "once", "replace": "gone", "unit_witness": "w"}
+
+    def judged(*entries):
+        return unit_plant_problems("control", list(entries), ["kit one"], sources.get,
+                                   lambda witness: witness == "w")
+
+    controls = {"no list": None, "an empty list": [], "a kit defect's name": dict(good, name="kit one"),
+                "listed twice": None, "text found twice": dict(good, file="b", find="x"),
+                "text not found": dict(good, find="absent"), "nothing planted": dict(good, replace="once"),
+                "no such witness": dict(good, unit_witness="missing"),
+                "outside the kernel": dict(good, file="../a"), "no witness named": dict(good, unit_witness=" ")}
+    if judged(good):
+        problems.append("unit-witnessed defects: the check refused a well-formed entry")
+    for label, bad in controls.items():
+        entries = [good, good] if label == "listed twice" else [bad] if isinstance(bad, dict) else bad
+        if not unit_plant_problems("control", entries, ["kit one"], sources.get,
+                                   lambda witness: witness == "w"):
+            problems.append(f"unit-witnessed defects: the check accepted {label}")
+
+
 def state_dump_defect_problems(where: str, listed, read_defects, read_source) -> list[str]:
     """What is wrong with a dump model's list of defects the every-state comparison must reject."""
     found: list[str] = []
@@ -3139,10 +3246,11 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
             declared = witness if kernel == "rust" else "run_kit: " + witness
             extra = "evidence/secondary"
             extra_declared = extra if kernel == "rust" else "run_kit: " + extra
+            unit_witness = "tests::the_named_witness" if kernel == "rust" else "test.js: the named witness"
             manifest.write_text(json.dumps({"defects": [
                 {"name": "first", "witness": declared, "model_witnesses": {"model/mutant_secondary": extra_declared}},
                 {"name": "second"},
-            ]}),
+            ], "unit_defects": [{"name": "unit one", "unit_witness": unit_witness}]}),
                                 encoding="utf-8")
             downloads = root / kernel
             for index in range(2):
@@ -3151,14 +3259,21 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
             second = downloads / f"plant-{kernel}-1/shard-1.log"
             caught = json.dumps({"defect": "first", "witnesses": [declared, extra_declared]})
             other = json.dumps({"defect": "second", "witnesses": ["other"]})
+            unit_caught = json.dumps({"defect": "unit one", "witnesses": ["unit: " + unit_witness]})
             footer = {"defects": 1, "caught": 1, "unfinished": 0, "all_caught": False, "shard_count": 2,
-                      "inventory_count": 2, "shard_caught": True}
+                      "inventory_count": 2, "unit_inventory_count": 1, "unit_unfinished": 0,
+                      "shard_caught": True}
             if kernel == "javascript":
                 footer.update(finished=True, cleaned_up=True, missed=0, stale=0, broken=0,
-                              caught_provisionally=0, caught_without_mismatch=0)
-            for index, (path, row) in enumerate(((first, caught), (second, other))):
-                path.write_text(row + "\n" + json.dumps({**footer, "shard_index": index}) + "\n", encoding="utf-8")
-            if reconcile_shards(manifest, downloads, kernel, 2) != {"defects": 2, "caught": 2, "all_caught": True}:
+                              caught_provisionally=0, caught_without_mismatch=0,
+                              unit_missed=0, unit_stale=0, unit_broken=0)
+            footers = [{**footer, "shard_index": 0, "unit_defects": 1, "unit_caught": 1},
+                       {**footer, "shard_index": 1, "unit_defects": 0, "unit_caught": 0}]
+            for index, (path, row) in enumerate(((first, caught + "\n" + unit_caught), (second, other))):
+                path.write_text(row + "\n" + json.dumps(footers[index]) + "\n", encoding="utf-8")
+            if reconcile_shards(manifest, downloads, kernel, 2) != {"defects": 2, "caught": 2,
+                                                                     "unit_defects": 1, "unit_caught": 1,
+                                                                     "all_caught": True}:
                 problems.append(f"mutation receipts: {kernel} did not count both named results")
             commit = "1" * 40
             source = f"source {commit}\n".encode()
@@ -3168,10 +3283,12 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
                 log.write_bytes(source + raw)
             bound = reconcile_shards(manifest, downloads, kernel, 2, commit=commit)
             expected = {
-                "commit": commit, "kernel": kernel, "defects": 2, "caught": 2, "all_caught": True,
+                "commit": commit, "kernel": kernel, "defects": 2, "caught": 2,
+                "unit_defects": 1, "unit_caught": 1, "all_caught": True,
                 "manifest": "sha256:" + hashlib.sha256(manifest.read_bytes()).hexdigest(),
                 "shards": {log.name: "sha256:" + hashlib.sha256(log.read_bytes()).hexdigest() for log in logs},
                 "witnesses": {"first": sorted((declared, extra_declared)), "second": ["other"]},
+                "unit_witnesses": {"unit one": ["unit: " + unit_witness]},
             }
             if bound != expected:
                 problems.append(f"mutation receipts: {kernel} did not bind the exact revision and named catches")
@@ -3186,9 +3303,14 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
                 log.write_bytes(raw)
             original = original_logs[0]
             missing_secondary = json.dumps({"defect": "first", "witnesses": [declared]})
-            for bad in (other, "", missing_secondary, caught.replace(witness, "unrelated"), caught + "\n" + caught,
-                        caught.replace(witness, witness + ", not the declared case"), caught + "\nMISSED   first"):
-                first.write_text(bad + "\n" + json.dumps({**footer, "shard_index": 0}) + "\n", encoding="utf-8")
+            for bad in (other + "\n" + unit_caught, "", missing_secondary + "\n" + unit_caught,
+                        caught.replace(witness, "unrelated") + "\n" + unit_caught,
+                        caught + "\n" + caught + "\n" + unit_caught,
+                        caught.replace(witness, witness + ", not the declared case") + "\n" + unit_caught,
+                        caught + "\n" + unit_caught + "\nMISSED   first",
+                        caught, caught + "\n" + unit_caught.replace(unit_witness, "unrelated"),
+                        caught + "\n" + unit_caught + "\n" + unit_caught):
+                first.write_text(bad + "\n" + json.dumps(footers[0]) + "\n", encoding="utf-8")
                 try:
                     reconcile_shards(manifest, downloads, kernel, 2)
                 except ValueError:
@@ -3197,7 +3319,7 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
             first.write_bytes(original)
             for witnesses in (["   "], ["other", "other"]):
                 record = json.dumps({"defect": "second", "witnesses": witnesses})
-                second.write_text(record + "\n" + json.dumps({**footer, "shard_index": 1}) + "\n", encoding="utf-8")
+                second.write_text(record + "\n" + json.dumps(footers[1]) + "\n", encoding="utf-8")
                 try:
                     reconcile_shards(manifest, downloads, kernel, 2)
                 except ValueError:
@@ -8736,7 +8858,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
-              gap_rust_planted_defect_anchors_exist, gap_state_dump_defects_are_plantable,
+              gap_rust_planted_defect_anchors_exist, gap_unit_planted_defects_are_counted,
+              gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses,
               gap_site_driver_applies_case_timeouts,
@@ -8929,7 +9052,8 @@ def kit_worker_control(argv, owned, sender):
     (copied / "planted").write_text("partial copy", encoding="utf-8")
     if argv == ["crash"]:
         os._exit(71)
-    summary = {"defects": 1, "caught": 1, "unfinished": 0, "all_caught": True}
+    summary = {"defects": 1, "caught": 1, "unfinished": 0, "unit_defects": 0, "unit_caught": 0,
+               "unit_unfinished": 0, "all_caught": True}
     sender.send((0, summary, False))
     if argv == ["duplicate"]:
         sender.send((0, summary, False))
@@ -8980,7 +9104,8 @@ class KitSupervisorTests(unittest.TestCase):
         self.assertEqual(status, 0, lines)
         self.assertEqual(remaining, ["unrelated"])
         self.assertEqual([json.loads(line) for line in lines],
-                         [{"defects": 1, "caught": 1, "unfinished": 0, "all_caught": True}])
+                         [{"defects": 1, "caught": 1, "unfinished": 0, "unit_defects": 0, "unit_caught": 0,
+                           "unit_unfinished": 0, "all_caught": True}])
 
     def test_rust_shard_retains_the_exact_witness_name(self):
         witness = "a case, with a comma"
@@ -9000,7 +9125,7 @@ class KitSupervisorTests(unittest.TestCase):
                 code = kit_adequacy.main(["--shard", "0", "1", "--witness-log", str(receipt)])
             self.assertEqual(code, 0)
             self.assertEqual(kit_adequacy.reconcile_shards(manifest, downloads, "rust", 1),
-                             {"defects": 1, "caught": 1, "all_caught": True})
+                             {"defects": 1, "caught": 1, "unit_defects": 0, "unit_caught": 0, "all_caught": True})
             record, _ = [json.loads(line) for line in receipt.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(record, {"defect": "first", "witnesses": [witness]})
 
@@ -9017,7 +9142,8 @@ class KitSupervisorTests(unittest.TestCase):
         self.assertEqual([line.split(":")[0] for line in lines], ["UNFINISHED"])
 
     def test_reader_accepts_eof_when_peeking_after_the_receipt_would_fail(self):
-        receipt = (0, {"defects": 1, "caught": 1, "unfinished": 0, "all_caught": True}, False)
+        receipt = (0, {"defects": 1, "caught": 1, "unfinished": 0, "unit_defects": 0, "unit_caught": 0,
+                       "unit_unfinished": 0, "all_caught": True}, False)
 
         class ClosedPipe:
             received = False
@@ -9489,7 +9615,53 @@ class KitAdequacyTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("PROVISIONAL untyped", output.getvalue())
         summary = json.loads(output.getvalue().splitlines()[-1])
-        self.assertEqual(summary, {"defects": 2, "caught": 1, "unfinished": 1, "all_caught": False})
+        self.assertEqual(summary, {"defects": 2, "caught": 1, "unfinished": 1, "unit_defects": 0,
+                                   "unit_caught": 0, "unit_unfinished": 0, "all_caught": False})
+
+
+    def test_a_unit_defect_is_caught_by_its_named_test_and_counted_apart(self):
+        # Issue 253: the kit count is unchanged by a unit catch; a witness that accepts
+        # the planted copy is a miss, and one that fails unchanged plants nothing.
+        for verdicts, want, unit_caught in ((["passed", "rejected", "rejected"], 0, 1),
+                                            (["passed", "passed"], 1, 0),
+                                            (["passed", "rejected", "passed"], 1, 0)):
+            with self.subTest(verdicts=verdicts), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                kernel = root / "kernel"
+                kernel.mkdir()
+                (kernel / "fixture.rs").write_text("old", encoding="utf-8")
+                listed = {"defects": [{"name": "kit one", "file": "fixture.rs", "find": "old",
+                                       "replace": "planted"}],
+                          "unit_defects": [{"name": "unit one", "file": "fixture.rs", "find": "old",
+                                            "replace": "planted",
+                                            "unit_witness": "fixture::tests::the_named_witness"}]}
+                (kernel / "defects.json").write_text(json.dumps(listed), encoding="utf-8")
+                with patch.object(kit_adequacy, "ROOT", root), \
+                        patch.object(kit_adequacy, "passes_kit",
+                                     side_effect=[(True, []), (False, ["plan/a"])]), \
+                        patch.object(kit_adequacy, "run_unit_witness", side_effect=verdicts), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    status = kit_adequacy.main()
+                self.assertEqual(status, want)
+                summary = json.loads(output.getvalue().splitlines()[-1])
+                self.assertEqual((summary["caught"], summary["unit_defects"], summary["unit_caught"]),
+                                 (1, 1, unit_caught))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            kernel = root / "kernel"
+            kernel.mkdir()
+            (kernel / "fixture.rs").write_text("old", encoding="utf-8")
+            listed = {"defects": [], "unit_defects": [{"name": "unit one", "file": "fixture.rs",
+                                                       "find": "old", "replace": "planted",
+                                                       "unit_witness": "fixture::tests::the_named_witness"}]}
+            (kernel / "defects.json").write_text(json.dumps(listed), encoding="utf-8")
+            with patch.object(kit_adequacy, "ROOT", root), \
+                    patch.object(kit_adequacy, "passes_kit", side_effect=[(True, [])]), \
+                    patch.object(kit_adequacy, "run_unit_witness", side_effect=["rejected"]), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                status = kit_adequacy.main()
+            self.assertEqual(status, 1)
+            self.assertIn("nothing was planted", output.getvalue())
 
     # The core-key judge ends with the same footer, its count under `vectors`; it runs after the ledger judge (issue 41).
     def key_report(self, code, rejected, unfinished=0, key="vectors"):

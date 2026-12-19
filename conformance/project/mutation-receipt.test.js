@@ -32,11 +32,23 @@ test('the checked source has a named catch for each planted defect', () => {
     assert.equal(receipt.kernel, kernel);
     assert.equal(receipt.commit, expected.commit);
     assert.equal(receipt.manifest, digest(manifest));
-    const definitions = JSON.parse(manifest).defects;
+    const listed = JSON.parse(manifest);
+    const definitions = listed.defects;
     const names = definitions.map(({ name }) => name).sort();
     assert.ok(names.length > 0 && new Set(names).size === names.length);
     assert.equal(receipt.defects, names.length);
     assert.equal(receipt.caught, names.length);
+    // The unit-witnessed defects (issue 253) are counted beside the kit's, never in it.
+    const unitDefinitions = listed.unit_defects ?? [];
+    const unitNames = unitDefinitions.map(({ name }) => name).sort();
+    assert.ok(unitNames.length > 0 && new Set([...names, ...unitNames]).size === names.length + unitNames.length);
+    assert.equal(receipt.unit_defects, unitNames.length);
+    assert.equal(receipt.unit_caught, unitNames.length);
+    assert.deepEqual(Object.keys(receipt.unit_witnesses).sort(), unitNames);
+    for (const defect of unitDefinitions) {
+      assert.deepEqual(receipt.unit_witnesses[defect.name], [`unit: ${defect.unit_witness}`],
+        `missing unit witness for ${defect.name}`);
+    }
     assert.equal(receipt.all_caught, true);
     assert.deepEqual(Object.keys(receipt.witnesses).sort(), names);
     assert.equal(Object.keys(receipt.shards).length, expected.shards);
