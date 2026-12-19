@@ -17,7 +17,23 @@ concurrency:
   group: lint-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  scope:
+    name: Classify changes (lint)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      route: ${{ steps.classify.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: classify
+        run: python3 -I .github/site/ci_scope.py
+
   python-and-workflows:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' }}
     name: lint (Python and workflows)
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -49,6 +65,8 @@ jobs:
         run: '"$RUNNER_TEMP/lint/bin/zizmor" .github/workflows'
 
   javascript:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' }}
     name: lint (JavaScript)
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -62,6 +80,8 @@ jobs:
         run: node .github/eslint/node_modules/eslint/bin/eslint.js kernel2
 
   rust:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' }}
     # The kernel has code for one system only (cfg(unix), cfg(windows)), so it is linted on each.
     name: lint (Rust, ${{ matrix.system }})
     strategy:
@@ -86,23 +106,25 @@ jobs:
         run: cargo +1.100.0 clippy --locked --all-targets --manifest-path kernel/Cargo.toml -- -D warnings
 
   # The one name main's ruleset requires (docs/static-checks.md): renaming a job or changing a matrix above
-  # never leaves a required check waiting. It runs whatever happened above, and passes only if every lint
-  # job succeeded; a job that failed, was skipped or was cancelled fails it.
+  # never leaves a required check waiting. Outside a successful docs route it runs even after failure. Every lint
+  # job must succeed on the full route.
   lint-all:
     name: lint
-    needs: [python-and-workflows, javascript, rust]
-    if: ${{ always() }}
+    needs: [scope, python-and-workflows, javascript, rust]
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Require successful completion of every lint job
         shell: bash
         env:
+          SCOPE: ${{ needs.scope.result }}
           PYTHON_AND_WORKFLOWS: ${{ needs.python-and-workflows.result }}
           JAVASCRIPT: ${{ needs.javascript.result }}
           RUST: ${{ needs.rust.result }}
         run: |
           echo "python-and-workflows: $PYTHON_AND_WORKFLOWS, javascript: $JAVASCRIPT, rust: $RUST"
+          test "$SCOPE" = success
           test "$PYTHON_AND_WORKFLOWS" = success
           test "$JAVASCRIPT" = success
           test "$RUST" = success
