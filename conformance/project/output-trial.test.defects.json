@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a model declares more trial runs than its record lists",
+    "test": "every declared trial run is recorded and scored from its answer",
+    "file": "conformance/project/output-trial.record.json",
+    "find": "\"model\": \"llama-3.2-1b-instruct\",",
+    "replace": "\"model\": \"llama-3.2-1b-instruct\", \"runs_declared\": 6,"
+  }
+]

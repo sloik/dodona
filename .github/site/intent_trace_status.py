@@ -27,6 +27,7 @@ import claim_coverage_status
 import guide_status
 import intent_schema_status
 import mutation_status
+import output_trial_status
 import self_grant_status
 import self_status
 import vector_status
@@ -79,6 +80,12 @@ MUTATION_LEDGER = "out/mutation-evidence.ledger"
 MUTATION_TRANSCRIPT = "out/mutation-evidence-trace.json"
 MUTATION_SOURCE = f"{MUTATION_ROOT}/{mutation_status.SOURCE}"
 MUTATION_CHECKS = {criterion: f"{MUTATION_ROOT}/{name}" for criterion, name in mutation_status.OBLIGATIONS.items()}
+TRIAL_PROJECT = "trace-output-trial.toml"
+TRIAL_ROOT = "out/output-trial"
+TRIAL_LEDGER = "out/output-trial.ledger"
+TRIAL_TRANSCRIPT = "out/output-trial-trace.json"
+TRIAL_SOURCE = f"{TRIAL_ROOT}/{output_trial_status.SOURCE}"
+TRIAL_CHECKS = {criterion: f"{TRIAL_ROOT}/{name}" for criterion, name in output_trial_status.OBLIGATIONS.items()}
 EXECUTOR_CODE = (".github/site/local_executor.py", ".github/site/local-executor.json")
 CAPABILITIES = ["obligation.enumerate", "obligation.check"]
 
@@ -133,6 +140,34 @@ def stage_claim_coverage(root: Path, commit: str) -> str:
     matches = [f"{CLAIM_ROOT}/{path}" for path in sorted(paths)]
     return ('\n[[binding]]\nname = "claim-coverage"\nprovider = "dodona.node-test"\n'
             f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
+
+
+def stage_output_trial(root: Path, commit: str) -> str:
+    paths = output_trial_status.stage_inputs(commit, root / TRIAL_ROOT)
+    prefix_sidecars(root, TRIAL_ROOT, output_trial_status.OBLIGATIONS)
+    matches = [f"{TRIAL_ROOT}/{path}" for path in sorted(paths)]
+    return ('\n[[binding]]\nname = "output-trial"\nprovider = "dodona.node-test"\n'
+            f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
+
+
+def require_output_trial(reference: dict, status: dict, source: bytes, commit: str, *,
+                         defects: dict[str, list[str]]) -> None:
+    """Intent 0001 criterion 3, a soft gate, counts the fresh output trial sample and nothing else."""
+    if json.loads(source)["commit"] != commit:
+        raise ValueError("the output trial manifest belongs to a different revision")
+    source_id = raw_identity(source)
+    criteria = status["judged"]["intents"]["0001"]["criteria"]
+    levels = status["report"]["intents"]["0001"]["criterion_levels"]
+    for criterion, name in TRIAL_CHECKS.items():
+        expected = reference["judged"]["obligations"].get(name, {})
+        actual = status["judged"]["obligations"].get(name, {})
+        if (not expected or actual.get("preimage") != expected.get("preimage")
+                or source_id not in preimage_targets(actual["preimage"], "output trial")
+                or status["report"]["obligations"].get(name, {}).get("status") != "passed"
+                or levels.get(criterion) != "sampled" or criteria[criterion]["gate"] != "soft"
+                or sorted(criteria[criterion]["checked_by"]) != linked(name, defects)):
+            raise ValueError("the combined trace did not reuse the exact output trial sample for intent 0001")
+    require_reused_defects(reference, status, TRIAL_CHECKS, defects, "output trial sample")
 
 
 def stage_provider_guide(root: Path, commit: str) -> str:
@@ -438,6 +473,7 @@ def collect(artifacts: Path, model: Path, kernel: Path, output: Path, producers:
         guide_binding = stage_provider_guide(root, commit)
         vector_binding = stage_platform_vectors(root, commit, artifacts)
         mutation_binding = stage_mutation_evidence(root, commit, artifacts)
+        trial_binding = stage_output_trial(root, commit)
         intents = '''
 [[binding]]
 name = "intents"
@@ -455,8 +491,12 @@ match = ["intents/[0-9]*.md"]
                                       + vector_binding + intents).encode())
         write(root / MUTATION_PROJECT, ('[project]\nname = "dodona-trace-mutation-evidence"\nconfig = "0.2"\n'
                                        + mutation_binding + intents).encode())
+        # Intent 0001 alone: its children's criteria would join its score, and none of them is judged there.
+        write(root / TRIAL_PROJECT, ('[project]\nname = "dodona-trace-output-trial"\nconfig = "0.2"\n' + trial_binding
+                                     + intents.replace('"intents/[0-9]*.md"', f'"{output_trial_status.INTENT_FILE}"'))
+              .encode())
         write(root / "dodona.toml", configuration + (bindings + claim_binding + guide_binding + vector_binding
-                                                    + mutation_binding).encode())
+                                                    + mutation_binding + trial_binding).encode())
         write(root / LEDGER, ledger)
         self_report, self_ledger = stage_protected_self_status(root, model, commit)
         # Each check's planted defects, as the sidecars staged beside the tests name them (decision 0056).
@@ -465,14 +505,16 @@ match = ["intents/[0-9]*.md"]
         guide_defects = planted_defects(root, GUIDE_CHECKS)
         vector_defects = planted_defects(root, VECTOR_CHECKS)
         mutation_defects = planted_defects(root, MUTATION_CHECKS)
+        trial_defects = planted_defects(root, TRIAL_CHECKS)
         self_defects = self_status.self_defects(root)
         require_model_rows(reference, self_report, extra={self_status.OBLIGATION, *self_defects})
 
         status = request(policy, run=False, self_status=True)
         status.update(root=str(root))
         new_samples = {*CHECKS.values(), *CLAIM_CHECKS.values(), *GUIDE_CHECKS.values(), *VECTOR_CHECKS.values(),
-                       *MUTATION_CHECKS.values()}
-        new_samples |= {name for planted in (sample_defects, claim_defects, guide_defects, vector_defects, mutation_defects)
+                       *MUTATION_CHECKS.values(), *TRIAL_CHECKS.values()}
+        new_samples |= {name for planted in (sample_defects, claim_defects, guide_defects, vector_defects, mutation_defects,
+                                                        trial_defects)
                         for names in planted.values() for name in names}
         combined_checks = new_samples | {self_status.OBLIGATION, *self_defects}
         before = answer([str(kernel.resolve()), "status"], status)
@@ -515,7 +557,14 @@ match = ["intents/[0-9]*.md"]
         record_sampled_project(root, local, kernel, mutation_receipt, "0005", MUTATION_CHECKS,
                                manifest=MUTATION_SOURCE, ledger=MUTATION_LEDGER, transcript=MUTATION_TRANSCRIPT)
 
-        status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER, MUTATION_LEDGER])
+        local.update(project=TRIAL_PROJECT, ledgers=[TRIAL_LEDGER])
+        trial_receipt = receipt / "output-trial"
+        record_sampled_project(root, local, kernel, trial_receipt, "0001", TRIAL_CHECKS,
+                               gates=output_trial_status.GATES, manifest=TRIAL_SOURCE,
+                               ledger=TRIAL_LEDGER, transcript=TRIAL_TRANSCRIPT)
+
+        status["ledgers"].extend(["checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER, MUTATION_LEDGER,
+                                  TRIAL_LEDGER])
         # Only the published request carries the clock; the fresh samples and the check before them derive as before.
         status["as_of"] = clock
         first = answer([str(kernel.resolve()), "status"], status)
@@ -536,6 +585,8 @@ match = ["intents/[0-9]*.md"]
         mutation = host.strict_load((mutation_receipt / "status.json").read_bytes(), limit=None)
         require_mutation_evidence(mutation, first, (mutation_receipt / "source.json").read_bytes(), commit,
                                   defects=mutation_defects)
+        trial = host.strict_load((trial_receipt / "status.json").read_bytes(), limit=None)
+        require_output_trial(trial, first, (trial_receipt / "source.json").read_bytes(), commit, defects=trial_defects)
         result = require_counted(root, first, defects=sample_defects)
         samples = host.strict_load((receipt / "samples/status.json").read_bytes(), limit=None)
         for name in (*CHECKS.values(), *(defect for names in sample_defects.values() for defect in names)):
@@ -550,7 +601,7 @@ match = ["intents/[0-9]*.md"]
         write(receipt / "status.json", (canonical.encode(first) + "\n").encode())
         ledgers = {path: artifact_bytes(root / path)
                    for path in (LEDGER, SELF_LEDGER, "checks.ledger", CLAIM_LEDGER, GUIDE_LEDGER, VECTOR_LEDGER,
-                                MUTATION_LEDGER)}
+                                MUTATION_LEDGER, TRIAL_LEDGER)}
         files = staged_files(root, committed, set(ledgers))
         publish_trace_inputs(receipt, commit, ledgers, files, producers_record, status)
         receipt.rename(output)
