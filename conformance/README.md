@@ -467,6 +467,11 @@ Intent 0001 criterion 3 asks whether a less capable agent can read dodona's outp
 
 The [output trial check](project/output-trial.test.js) trusts no score in the record. It requires at least five declared runs per model, exactly as many runs listed as declared, distinct seeds, each run's prompt digest equal to the recorded question and output, a weights digest and a stated reason for each model. It scores every answer afresh: an answer is exact when it is one JSON value, alone or as the single fenced block it consists of, that is a list of `intent` and `criterion` objects, or an object whose only field is such a list, naming each criterion not shown once and nothing else. It prints each model's rate, which the evidence keeps as the check's output. Its planted defect makes a model declare more runs than it lists. The check passes at any rate: the criterion is a soft gate that measures, and a repository check refuses a record whose output the kernels no longer give, so a changed reader or kernel asks for the trial to be run again.
 
+Two facts about the first trial, run on 2026-12-20, belong with it:
+
+- **The exact-answer rule was fixed after the answers were seen.** The question asks for a JSON array. One model answered with an object holding such a list under a single field, and the rule was then written to accept that form too, as the released-reader trial of December did (`docs/reviews/2026-12-06-output-only-criteria.md`). Read the recorded rates with that in mind.
+- **The soft gate is provisional.** The person said of it on 2026-12-20 (#178): "we will have to later find a nice balance; now its just guessing; this must be flexible to update later". Changing it later means amending criterion 0001/3, which gives intent 0001 a new baseline to be confirmed again.
+
 ## Recovering a stopped batch
 
 Both mutation supervisors record the current batch's name, their own process ID and the admitted worker's process ID. The worker can write to its scratch only after receiving admission.
