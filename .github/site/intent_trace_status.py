@@ -57,7 +57,9 @@ CLAIM_SOURCE = f"{CLAIM_ROOT}/{claim_coverage_status.SOURCE}"
 CLAIM_CHECKS = {criterion: f"{CLAIM_ROOT}/{name}" for criterion, name in claim_coverage_status.OBLIGATIONS.items()}
 CLAIM_CHECK = CLAIM_CHECKS["1"]
 CLAIM_DEFECTS = CLAIM_CHECKS["2"]
-PLANTED_CASES = ("*/mutant_*", "*/assumption_*", "*/unreach_*", "planner/file_costs_reruns")
+CLAIM_RUNS = CLAIM_CHECKS["3"]
+PLANTED_CASES = ("*/mutant_*", "*/unreach_*", "planner/file_costs_reruns", "executor-boundary/assumption_*")
+RUN_CASES = ("*/design*", "*/reach_*", "kernel/assumption_*", "executor-boundary/restart_design", "intent/floor_blocks_weak_grantor")
 GUIDE_PROJECT = "trace-provider-guide.toml"
 GUIDE_ROOT = "out/provider-guide"
 GUIDE_LEDGER = "out/provider-guide.ledger"
@@ -254,17 +256,20 @@ def require_claim_coverage(reference: dict, status: dict, *, defects: dict[str, 
     if sorted(criteria["1"]["checked_by"]) != linked(CLAIM_CHECK, defects):
         raise ValueError("the combined trace did not reuse the exact claim-coverage sample for criterion 1")
     require_reused_defects(reference, status, CLAIM_CHECKS, defects, "claim-coverage sample")
-    # Criterion 2 also links the planted-defect model cases. They must come from the model
-    # binding, outside the staged claim inputs, and each must have passed. The claim-defects
-    # check and its own planted defects are linked exactly once each.
-    linked_by_two = criteria["2"]["checked_by"]
-    ours = [CLAIM_DEFECTS, *defects[CLAIM_DEFECTS]]
-    models = [name for name in linked_by_two if name not in ours]
-    if (any(linked_by_two.count(name) != 1 for name in ours) or not models
-            or any(name.startswith(f"{CLAIM_ROOT}/") or not any(fnmatchcase(name, case) for case in PLANTED_CASES)
-                   or obligations.get(name, {}).get("status") != "passed" for name in models)):
-        raise ValueError("the combined trace did not credit criterion 2 with the claim-defects sample "
-                         "and only the disjoint planted-defect model cases")
+    # Criteria 2 and 3 also link model cases: the planted defects, and the runs. They must come
+    # from the model binding, outside the staged claim inputs, and each must have passed. The
+    # claim check and its own planted defects are linked exactly once each.
+    for criterion, check, cases, detail in (("2", CLAIM_DEFECTS, PLANTED_CASES, "claim-defects sample and only the "
+                                             "disjoint planted-defect model cases"),
+                                            ("3", CLAIM_RUNS, RUN_CASES, "claim-runs sample and only the "
+                                             "disjoint model run cases")):
+        linked_here = criteria[criterion]["checked_by"]
+        ours = [check, *defects[check]]
+        models = [name for name in linked_here if name not in ours]
+        if (any(linked_here.count(name) != 1 for name in ours) or not models
+                or any(name.startswith(f"{CLAIM_ROOT}/") or not any(fnmatchcase(name, case) for case in cases)
+                       or obligations.get(name, {}).get("status") != "passed" for name in models)):
+            raise ValueError(f"the combined trace did not credit criterion {criterion} with the {detail}")
 
 
 def stage_protected_self_status(root: Path, model: Path, commit: str) -> tuple[dict, bytes]:

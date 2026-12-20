@@ -582,16 +582,20 @@ class ClaimCoverageReceipt(unittest.TestCase):
     def reports(self):
         name = trace.CLAIM_CHECK
         defects = trace.CLAIM_DEFECTS
-        planted = ["kernel/mutant_key_omits_tool", "kernel/assumption_flaky_provider"]
+        runs = trace.CLAIM_RUNS
+        planted = ["kernel/mutant_key_omits_tool", "kernel/unreach_reuse"]
+        designs = ["kernel/design", "kernel/reach_reuse", "kernel/assumption_flaky_provider"]
         report = {"judged": {
             "obligations": {name: {"preimage": {"inputs": {"claim-source": "current"}}},
-                            defects: {"preimage": {"inputs": {"claim-source": "current"}}}},
+                            defects: {"preimage": {"inputs": {"claim-source": "current"}}},
+                            runs: {"preimage": {"inputs": {"claim-source": "current"}}}},
             "intents": {"0002": {"criteria": {"1": {"checked_by": [name]},
-                                              "2": {"checked_by": [*planted, defects]}}}},
+                                              "2": {"checked_by": [*planted, defects]},
+                                              "3": {"checked_by": [*designs, runs]}}}},
         }, "report": {
-            "obligations": {name: {"status": "passed"}, defects: {"status": "passed"},
-                            **{case: {"status": "passed"} for case in planted}},
-            "intents": {"0002": {"criterion_levels": {"1": "sampled", "2": "sampled"}}},
+            "obligations": {name: {"status": "passed"}, defects: {"status": "passed"}, runs: {"status": "passed"},
+                            **{case: {"status": "passed"} for case in [*planted, *designs]}},
+            "intents": {"0002": {"criterion_levels": {"1": "sampled", "2": "sampled", "3": "sampled"}}},
         }}
         plant(report, trace.CLAIM_CHECKS, "0002")
         return name, report
@@ -635,6 +639,57 @@ class ClaimCoverageReceipt(unittest.TestCase):
                 combined["judged"]["intents"]["0002"]["criteria"]["2"]["checked_by"] = linked
                 with self.assertRaisesRegex(ValueError, "disjoint planted-defect model cases"):
                     trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+
+    def test_counts_only_the_exact_claim_runs_preimage(self):
+        _, sample = self.reports()
+        _, combined = self.reports()
+        trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+        combined["judged"]["obligations"][trace.CLAIM_RUNS]["preimage"]["inputs"]["claim-source"] = "stale"
+        with self.assertRaisesRegex(ValueError, "exact claim-coverage sample for criterion 3"):
+            trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+
+    def test_refuses_unearned_claim_runs_credit(self):
+        for change in ({"status": "failed"}, {"level": "bounded"}, {"case": "failed"}):
+            with self.subTest(change=change):
+                _, sample = self.reports()
+                _, combined = self.reports()
+                if "status" in change:
+                    combined["report"]["obligations"][trace.CLAIM_RUNS]["status"] = change["status"]
+                if "level" in change:
+                    combined["report"]["intents"]["0002"]["criterion_levels"]["3"] = change["level"]
+                if "case" in change:
+                    combined["report"]["obligations"]["kernel/design"]["status"] = change["case"]
+                with self.assertRaisesRegex(ValueError, "criterion 3"):
+                    trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+
+    def test_refuses_claim_runs_credit_shared_with_the_model_binding(self):
+        staged_case = f"{trace.CLAIM_ROOT}/kernel/design"
+        own = f"{trace.CLAIM_RUNS}::defect:d"
+        for linked in ([trace.CLAIM_RUNS, own], ["kernel/mutant_key_omits_tool", trace.CLAIM_RUNS, own],
+                       [staged_case, trace.CLAIM_RUNS, own],
+                       ["kernel/design", trace.CLAIM_RUNS, trace.CLAIM_RUNS, own],
+                       ["kernel/design", trace.CLAIM_RUNS, own, own],
+                       ["kernel/design", trace.CLAIM_RUNS],
+                       ["kernel/design"]):
+            with self.subTest(linked=linked):
+                _, sample = self.reports()
+                _, combined = self.reports()
+                for name in linked:
+                    combined["report"]["obligations"].setdefault(name, {"status": "passed"})
+                combined["judged"]["intents"]["0002"]["criteria"]["3"]["checked_by"] = linked
+                with self.assertRaisesRegex(ValueError, "disjoint model run cases"):
+                    trace.require_claim_coverage(sample, combined, defects=planted(trace.CLAIM_CHECKS))
+
+    def test_claim_runs_stage_the_configurations_and_the_intent_they_read(self):
+        commit = trace.git("rev-parse", "HEAD").decode().strip()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            binding, = tomllib.loads(trace.stage_claim_coverage(root, commit))["binding"]
+            declared = set(binding["match"])
+            for path in (claim_coverage.RUNS_TEST, claim_coverage.INTENT, "spec/kernel/design.cfg",
+                         "spec/kernel/mutant_unavailable_is_pass.cfg"):
+                self.assertIn(f"{trace.CLAIM_ROOT}/{path}", declared)
+                self.assertEqual((root / trace.CLAIM_ROOT / path).read_bytes(), trace.git("show", f"{commit}:{path}"))
 
     def test_counts_only_the_exact_claim_coverage_preimage(self):
         name, sample = self.reports()

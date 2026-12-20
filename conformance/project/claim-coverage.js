@@ -137,33 +137,119 @@ function modelProperties(claim, row) {
 }
 
 const PLANTED = /^(?:mutant|assumption|unreach)_/u;
+const INTENT = 'intents/0002-kernel-design-is-checked.md';
 
-function checkClaimDefects(read) {
-  const rows = claimRows(read(CLAIMS));
-  const cases = new Map();
-  const missing = [];
-  let modeled = 0;
-  for (const [claim, row] of rows) {
-    const model = MODEL.exec(row.section);
-    if (!model) continue;
-    const directory = model[1].split('/')[0];
-    if (!cases.has(directory)) {
-      const expected = JSON.parse(read(`spec/${directory}/expected.json`));
-      assert.ok(Array.isArray(expected.cases), `spec/${directory}/expected.json: no case list`);
-      cases.set(directory, expected.cases);
-    }
-    const properties = new Set(modelProperties(claim, row));
-    // Every property the claim names needs its own planted defect: a claim resting on several
-    // properties is not shown able to fail by a defect of only one of them.
-    const planted = new Set(cases.get(directory).filter((item) => item && typeof item === 'object'
-      && typeof item.config === 'string' && PLANTED.test(item.config)).map((item) => item.of));
-    const unplanted = [...properties].filter((property) => !planted.has(property));
-    if (unplanted.length > 0) missing.push(`${claim} (${directory}: ${unplanted.join(', ')})`);
-    modeled += 1;
-  }
-  assert.ok(modeled > 0, 'the claim inventory contains no modelled claims');
-  assert.deepEqual(missing, [], `modelled claims without a planted defect of their property: ${missing.join('; ')}`);
-  return { modeled };
+function caseName(directory, item) {
+  return `${directory}/${item.config.replace(/\.cfg$/u, '')}`;
 }
 
-module.exports = { CLAIMS, SCENARIOS, checkClaimCoverage, checkClaimDefects };
+function caseList(read, directory) {
+  const expected = JSON.parse(read(`spec/${directory}/expected.json`));
+  assert.ok(Array.isArray(expected.cases), `spec/${directory}/expected.json: no case list`);
+  for (const item of expected.cases) {
+    assert.ok(item && typeof item === 'object' && typeof item.config === 'string' && typeof item.expect === 'string',
+      `spec/${directory}/expected.json: a case without config and expect`);
+  }
+  return expected.cases;
+}
+
+// A design is a configuration that must show no violation and is not a planted defect of a reachability case.
+function isDesign(item) {
+  return item.expect === 'no-violation' && !item.config.startsWith('unreach_');
+}
+
+function checksProperty(read, directory, item, property) {
+  return read(`spec/${directory}/${item.config}`).split(/\s+/u).includes(property);
+}
+
+// The planted cases the model-checker provider accepts as obligations, by the provider's own rules
+// (providers/tlc/provider.py): a mutant_ needs a design that checks the property it breaks; an unreach_
+// must show no violation and needs a reachability case of its property; a named check (`for`, decision
+// 0059) must be one of those. A case the provider rejects never runs, so it shows nothing.
+function acceptedPlanted(read, directory, cases) {
+  const accepted = [];
+  for (const item of cases) {
+    if (!PLANTED.test(item.config)) continue;
+    let guards = [];
+    if (item.config.startsWith('unreach_')) {
+      if (item.expect !== 'no-violation') continue;
+      guards = cases.filter((other) => other.config.startsWith('reach_') && other.expect === 'violation'
+        && other.of === item.of);
+    } else if (item.config.startsWith('mutant_')) {
+      guards = cases.filter((other) => isDesign(other) && checksProperty(read, directory, other, item.of));
+    } else {
+      // The provider accepts every broken-assumption case: it shows that something can happen.
+      accepted.push(item);
+      continue;
+    }
+    if ('for' in item) guards = guards.filter((other) => other.config.replace(/\.cfg$/u, '') === item.for);
+    if (guards.length > 0) accepted.push(item);
+  }
+  return accepted;
+}
+
+function modelledClaims(read) {
+  const claims = [];
+  for (const [claim, row] of claimRows(read(CLAIMS))) {
+    const model = MODEL.exec(row.section);
+    if (model) claims.push({ claim, directory: model[1].split('/')[0], properties: modelProperties(claim, row) });
+  }
+  assert.ok(claims.length > 0, 'the claim inventory contains no modelled claims');
+  return claims;
+}
+
+function checkClaimDefects(read) {
+  const patterns = criterionPatterns(read, '2');
+  const accepted = new Map();
+  const missing = [];
+  const claims = modelledClaims(read);
+  for (const { claim, directory, properties } of claims) {
+    if (!accepted.has(directory)) {
+      accepted.set(directory, acceptedPlanted(read, directory, caseList(read, directory))
+        .filter((item) => patterns.some((pattern) => pattern.test(caseName(directory, item)))));
+    }
+    // Every property the claim names needs its own planted defect, one this criterion binds and the
+    // provider accepts and so runs: a claim resting on several properties is not shown able to fail by
+    // a defect of only one of them.
+    const planted = new Set(accepted.get(directory).map((item) => item.of));
+    const unplanted = [...new Set(properties)].filter((property) => !planted.has(property));
+    if (unplanted.length > 0) missing.push(`${claim} (${directory}: ${unplanted.join(', ')})`);
+  }
+  assert.deepEqual(missing, [], `modelled claims without a planted defect of their property that the provider accepts: ${missing.join('; ')}`);
+  return { modeled: claims.length };
+}
+
+function globPattern(pattern) {
+  return new RegExp(`^${pattern.split('*').map((piece) => piece.replace(/[.+?^${}()|[\]\\]/gu, '\\$&')).join('.*')}$`, 'u');
+}
+
+// The checks intent 0002 binds to one of its criteria, read from the intent's own front matter.
+function criterionPatterns(read, id) {
+  const line = read(INTENT).split(/\r?\n/u).find((item) => item.startsWith('criteria: '));
+  assert.ok(line, `${INTENT}: no criteria`);
+  const criterion = JSON.parse(line.slice('criteria: '.length)).find((item) => item.id === id);
+  assert.ok(criterion && Array.isArray(criterion.checks) && criterion.checks.length > 0, `${INTENT}: criterion ${id} binds no checks`);
+  return criterion.checks.map(globPattern);
+}
+
+// A modelled claim's run is a model case bound to intent 0002 criterion 3 that exercises one of its
+// properties: a design that checks it, or a reachability or assumption case of it. Every property the
+// claim names needs one, so a claim checked only by a case the criterion does not bind fails here.
+function checkClaimRuns(read) {
+  const patterns = criterionPatterns(read, '3');
+  const lists = new Map();
+  const missing = [];
+  const claims = modelledClaims(read);
+  for (const { claim, directory, properties } of claims) {
+    if (!lists.has(directory)) lists.set(directory, caseList(read, directory));
+    const bound = lists.get(directory).filter((item) => patterns.some((pattern) => pattern.test(caseName(directory, item))));
+    const unrun = [...new Set(properties)].filter((property) => !bound.some((item) => (isDesign(item)
+      ? checksProperty(read, directory, item, property)
+      : /^(?:reach|assumption)_/u.test(item.config) && item.expect === 'violation' && item.of === property)));
+    if (unrun.length > 0) missing.push(`${claim} (${directory}: ${unrun.join(', ')})`);
+  }
+  assert.deepEqual(missing, [], `modelled claims without a run bound to intent 0002 criterion 3: ${missing.join('; ')}`);
+  return { modeled: claims.length };
+}
+
+module.exports = { CLAIMS, INTENT, SCENARIOS, acceptedPlanted, caseList, checkClaimCoverage, checkClaimDefects, checkClaimRuns };
