@@ -104,10 +104,14 @@ def ask(endpoint: str, model: str, text: str, seed: int) -> dict:
         return {"answer": "", "finish": f"error: {error.reason}"}
     except TimeoutError as error:
         return {"answer": "", "finish": f"error: {error}"}
-    with response:
-        answer = json.loads(response.read())
-    choice = answer["choices"][0]
-    return {"answer": choice["message"]["content"] or "", "finish": choice.get("finish_reason")}
+    try:
+        with response:
+            answer = json.loads(response.read())
+        choice = answer["choices"][0]
+        return {"answer": choice["message"]["content"] or "", "finish": choice.get("finish_reason")}
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        # A reply that is not a well-formed completion is still a sent run: incorrect, never dropped.
+        return {"answer": "", "finish": f"error: malformed reply: {type(error).__name__}"}
 
 
 def run(args: argparse.Namespace) -> int:

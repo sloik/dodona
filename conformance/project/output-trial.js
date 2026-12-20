@@ -104,10 +104,14 @@ function judge(raw) {
   }
   // Only a request the endpoint refused before it was sent is left out, and each one is listed.
   assert.ok(Array.isArray(record.not_sent), 'the record must list the requests that were never sent');
+  const leftOut = new Set();
   for (const left of record.not_sent) {
     const rate = rates.find(entry => entry.model === left.model);
     assert.ok(rate !== undefined && Number.isInteger(left.seed) && !rate.seeds.has(left.seed)
       && typeof left.reason === 'string' && left.reason.length > 0, 'a request left out must name its model, seed and reason');
+    const key = `${left.model}\u0000${left.seed}`;
+    assert.ok(!leftOut.has(key), `a request of ${left.model} is left out twice with one seed`);
+    leftOut.add(key);
   }
   return rates.map(({ model, exact, of }) => ({ model, exact, of }));
 }
