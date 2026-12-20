@@ -71,7 +71,8 @@ def readout(kernels=KERNELS) -> str:
                                    "--unshown-only"], capture_output=True, check=False)
             if done.returncode != 0:
                 raise ValueError(f"the {name} kernel's report could not be read: {done.stderr.decode()}")
-            outputs.append(done.stdout.decode("utf-8"))
+            # The reader prints text; on Windows its piped lines end in CRLF, which is not dodona's output.
+            outputs.append(done.stdout.decode("utf-8").replace("\r\n", "\n"))
     if len(set(outputs)) != 1:
         raise ValueError("the kernels' outputs for the trial's sample project differ")
     return outputs[0]
