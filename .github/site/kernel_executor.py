@@ -42,8 +42,11 @@ a job whose cases take twice their estimate still ends in time.
 - A job that did not reach the queue, or left nothing behind, gives its runs `cancelled` when another job did reach
   it; only when none did does the executor exit non-zero.
 - Measuring. The driver records how long each case took. Those seconds, over the table's other entries, are written
-  to out/kernel-runs/case-seconds.json, which has the table's own form: copying it over the table refreshes the
-  estimates. The table only decides how cases are grouped, never what a case runs or how it is judged.
+  to out/kernel-runs/case-seconds.json, which has the table's own form, with a `complete` flag beside the seconds:
+  true only when no run was cancelled and every run's seconds were recorded, so an exited run whose `.seconds`
+  cannot be read keeps its old estimate but makes the file incomplete rather than passing that estimate off as
+  measured. Copying it over the table refreshes the estimates, and is done only when `complete` is true. The table
+  only decides how cases are grouped, never what a case runs or how it is judged.
 """
 from __future__ import annotations
 
@@ -174,7 +177,8 @@ def wait_seconds(runs: list[dict], site: dict) -> float:
 
 MEASURED_ABOUT = ("Seconds each model case took, by program, working directory and arguments, as the site's batch "
                   "driver measured them (JVM start included), used by kernel_executor.py only to group cases into "
-                  "queue jobs. Refreshed by copying out/kernel-runs/case-seconds.json from a complete model run.")
+                  "queue jobs. Refreshed by copying out/kernel-runs/case-seconds.json from a complete model run, "
+                  "and only when that file's complete is true.")
 
 
 def seconds_recorded(path: pathlib.Path) -> int | None:
@@ -251,6 +255,7 @@ def main() -> int:
     kept = ROOT / KEPT
     kept.mkdir(parents=True, exist_ok=True)
     took = dict(table)
+    complete = True
     reports = []
     for item in batch["runs"]:
         key, name, run = item["run_key"], names[item["run_key"]], item["run"]
@@ -269,15 +274,19 @@ def main() -> int:
             elif outcome.removeprefix("-").isdigit():
                 report.update(end="exited", exit_status=int(outcome))
         if report["end"] == "cancelled":
+            complete = False
             captured.write_bytes(b"")
         else:
             shutil.copyfile(printed, captured)
             seconds = seconds_recorded(job["fetched"] / f"{name}.seconds")
-            if seconds is not None:
+            if seconds is None:
+                complete = False  # the old estimate stays, but is not passed off as measured
+            else:
                 took[case_key(run)] = seconds
         report["captured_output"] = {"path": captured.relative_to(ROOT).as_posix(), "identity": identity(captured)}
         reports.append({"run_key": key, "report": report})
-    (ROOT / MEASURED).write_text(json.dumps({"about": MEASURED_ABOUT, "seconds": dict(sorted(took.items()))}, indent=1) + "\n",
+    (ROOT / MEASURED).write_text(json.dumps({"about": MEASURED_ABOUT, "complete": complete,
+                                             "seconds": dict(sorted(took.items()))}, indent=1) + "\n",
                                  encoding="utf-8")
     sys.stdout.buffer.write(json.dumps({"ended": True, "reports": reports}).encode("utf-8") + b"\n")
     return 0

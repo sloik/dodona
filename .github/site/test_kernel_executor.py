@@ -51,7 +51,8 @@ for i, c in enumerate(m["cases"]):
     (out / c["name"]).parent.mkdir(parents=True, exist_ok=True)
     (out / (c["name"] + ".txt")).write_text(" ".join(c["argv"]) + "\\n")
     (out / (c["name"] + ".exit")).write_text("timed-out" if timed_out else "0")
-    (out / (c["name"] + ".seconds")).write_text("2.5")
+    if mode != "no-seconds":
+        (out / (c["name"] + ".seconds")).write_text("2.5")
 if mode not in {"no-marker", "timed-out-no-marker"}:
     (out / "complete.json").write_text(json.dumps({"cases": [c["name"] for c in m["cases"]]}))
 '''
@@ -180,9 +181,20 @@ class SplitBatch(FakeQueueProject, unittest.TestCase):
         import kernel_executor
         table = self.where / "seconds.json"
         table.write_text(json.dumps({"seconds": {"other case": 7}}), encoding="utf-8")
+
+        def kept():
+            return json.loads((self.project / "out" / "kernel-runs" / "case-seconds.json").read_text(encoding="utf-8"))
+
         self.answer("ok", case_seconds="seconds.json")
-        kept = json.loads((self.project / "out" / "kernel-runs" / "case-seconds.json").read_text(encoding="utf-8"))
-        self.assertEqual(kept["seconds"], {"other case": 7, kernel_executor.case_key(self.batch["runs"][0]["run"]): 3})
+        self.assertEqual(kept()["seconds"], {"other case": 7, kernel_executor.case_key(self.batch["runs"][0]["run"]): 3})
+        self.assertIs(kept()["complete"], False)  # the second run was cancelled, so this table is no refresh
+        self.answer("no-marker", case_seconds="seconds.json")
+        self.assertIs(kept()["complete"], False)  # no job ended well, so no run's seconds were measured
+        self.batch["runs"] = [item for item in self.batch["runs"] if not item["run_key"].endswith("2" * 64)]
+        self.answer("no-seconds", case_seconds="seconds.json")
+        self.assertIs(kept()["complete"], False)  # every run exited, but none recorded its seconds
+        self.answer("ok", case_seconds="seconds.json")
+        self.assertIs(kept()["complete"], True)  # nothing cancelled and every run's seconds recorded
 
 
 class SplitPacking(unittest.TestCase):
