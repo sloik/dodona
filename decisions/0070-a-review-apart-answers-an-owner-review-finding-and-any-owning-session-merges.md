@@ -1,7 +1,7 @@
 ---
 id: "0070"
 title: A review apart answers an owner-review finding, and any owning session may merge
-status: proposed
+status: accepted
 date: 2026-12-20
 governs:
   - docs/doc-map.toml
@@ -58,3 +58,13 @@ If the head moves, a new review is needed.
 - A change merged over owner-review findings that differ from those the linked review answered.
 - A merged review that doesn't address each owner-review finding at that commit.
 - A change merged this way over a failing check whose findings were not all owner-review findings.
+
+## Acceptance
+
+0070 is accepted as written at `833d2a46d2e746f02293a904a48815be0e2679fb`, the version proposed in #395.
+
+- **By the person, to Argo, in the person's own session, 2026-12-20.** Argo put 0070 to the person as one question, which summed up the split between the review apart that answers an owner-review finding and the session that merges, and named that commit and Muse's review. The person's answer, word for word: "Accept 0070 (Recommended)".
+
+Argo wrote 0070. Under 0054 the author cannot accept its own record, and no accepting session apart with two reviews apart was available, so this acceptance rests on the person's word. The person has said they do not read the project's details, so this acceptance does not say the record was read. The status change and this section were written by Argo at separation `self`: they record the person's answer and decide nothing.
+
+Reviews at the accepted version: Muse reviewed `833d2a46` at 2026-12-20T18:11Z (review id 6431715047) with no blockers, after an earlier review of `16e73f90` whose two points, the findings at merge time and what counts as no other failure, this version closes.
