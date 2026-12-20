@@ -1288,10 +1288,9 @@ def self_test(mutants: bool) -> int:
         for label, edit in unreadable:
             judge(f"unreadable: {label}", planted(edit), 2)
         # This row is measurable in the unmodelled section if the fence check is disabled.
-        unmodelled = "\n## Not yet modelled\n"
-        fenced_claim = unmodelled + "\n```\n| C998 | planted | not modelled |\n```\n"
         judge("unreadable: a new claim row inside a closed fenced block",
-              planted(lambda r: replace_once(r, "spec/CLAIMS.md", unmodelled, fenced_claim)), 2,
+              planted(lambda r: replace_once(r, "spec/CLAIMS.md", "\n## Not yet modelled\n",
+                                             "\n## Not yet modelled\n\n```\n| C998 | planted | not modelled |\n```\n")), 2,
               must_say="spec/CLAIMS.md: a claim row inside a fenced block")
         judge("unreadable: earlier file has the wrong format", base_root, 2, against={"format": "other", "metrics": {}})
         bad = json.loads(json.dumps(baseline))
