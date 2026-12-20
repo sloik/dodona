@@ -6950,6 +6950,50 @@ def gap_owner_delivery_uses_the_reviewed_ledger_head() -> None:
             problems.append("the owner delivery must append against the reviewed ledger head")
 
 
+REVIEWER_DELIVERY_PLANTS = {
+    "a confirmation already committed can be delivered":
+        ("    if any(confirms(entry) for entry in committed):", "    if False:"),
+    "any session's confirmation can be delivered":
+        ('    if not isinstance(actor, dict) or actor.get("session") != "reviewers:" + "+".join(reviewers):',
+         "    if False:"),
+}
+
+
+def gap_reviewers_delivery_refusals_can_fail() -> None:
+    """Decision 0062: the reviewers' delivery refuses another session's confirmation and one already committed.
+    Each refusal is shown working on the real tool and shown failing on a planted copy that drops it."""
+    import confirm
+
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "TraceDeliveryTests")
+    required = {"test_refuses_a_confirmation_other_reviewers_made",
+                "test_refuses_a_confirmation_already_committed_at_the_traced_commit",
+                "test_refuses_in_the_flow_a_confirmation_the_traced_commit_already_holds",
+                "test_refuses_a_trace_that_states_no_clock",
+                "test_records_the_delivery_at_the_trace_clock_against_the_reviewed_head"}
+    if not required <= tests:
+        problems.append("confirm.py: test the reviewers' delivery refusals (decision 0062)")
+    reviewers = ["purpose-session", "checks-session"]
+    ours = {"ticket": "t", "actor": {"id": "owner", "session": "reviewers:purpose-session+checks-session"}}
+    theirs = {"ticket": "t", "actor": {"id": "owner", "session": "terminal-1"}}
+    cases = {"a confirmation already committed can be delivered":
+             ([{"kind": "act", "body": ours}], [{"kind": "act", "body": ours}], ours),
+             "any session's confirmation can be delivered": ([{"kind": "act", "body": theirs}], [], theirs)}
+    source = (ROOT / "tools/confirm.py").read_text(encoding="utf-8")
+    for plant, (find, replace) in REVIEWER_DELIVERY_PLANTS.items():
+        entries, committed, body = cases[plant]
+        identity = confirm.canonical.identity(body)
+        if confirm.reviewers_delivery_problem(entries, committed, identity, reviewers) is None:
+            problems.append(f"confirm.py: the reviewers' delivery accepted what 0062 refuses: {plant}")
+        if source.count(find) != 1:
+            problems.append(f"confirm.py: the planted defect no longer applies: {plant}")
+            continue
+        planted = types.ModuleType("planted_confirm")
+        planted.__dict__["__file__"] = str(ROOT / "tools/confirm.py")
+        exec(compile(source.replace(find, replace), "planted_confirm", "exec"), planted.__dict__)
+        if planted.reviewers_delivery_problem(entries, committed, identity, reviewers) is not None:
+            problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
+
+
 def gap_authored_schedules_have_named_witnesses() -> None:
     """An owner grant must set a complete schedule and require a fresh observation."""
     names = {f"status: {plant}" for plant in (
@@ -9194,7 +9238,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
-               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head,
+               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
@@ -12793,6 +12837,150 @@ class StagedLockTests(unittest.TestCase):
                 self.assertFalse(self.lock.exists())
 
 
+class TraceDeliveryTests(unittest.TestCase):
+    """Decision 0062: in an agent-owned project the two confirming reviewers record the delivery from the trace
+    they judged, at the trace's clock, for their own confirmation not yet committed at the traced commit."""
+
+    REVIEWERS = ["purpose-session", "checks-session"]
+    REPORTS = ["https://example.org/purpose", "https://example.org/checks"]
+
+    def setUp(self):
+        import confirm
+
+        self.confirm = confirm
+        self.ours = {"ticket": "owner-1", "kind": "confirm-baseline", "target": "sha256:" + "b" * 64,
+                     "actor": {"id": "owner", "session": "reviewers:purpose-session+checks-session",
+                               "started_by": "worker"}}
+        self.identity = confirm.canonical.identity(self.ours)
+        self.earlier = {"kind": "act", "body": {"ticket": "earlier"}}
+
+    def problem(self, entries, committed=(), reviewers=None):
+        return self.confirm.reviewers_delivery_problem(list(entries), list(committed), self.identity,
+                                                       reviewers or self.REVIEWERS) or "accepted"
+
+    def test_accepts_the_reviewers_own_confirmation_not_yet_committed(self):
+        self.assertEqual(self.problem([self.earlier, {"kind": "act", "body": self.ours}], [self.earlier]), "accepted")
+
+    def test_refuses_a_confirmation_missing_from_this_checkout(self):
+        self.assertIn("not in this checkout's owner ledger", self.problem([self.earlier]))
+
+    def test_refuses_a_confirmation_other_reviewers_made(self):
+        entries = [{"kind": "act", "body": self.ours}]
+        self.assertIn("not made by these two confirming reviewers",
+                      self.problem(entries, reviewers=["checks-session", "purpose-session"]))
+        self.assertIn("not made by these two confirming reviewers",
+                      self.problem(entries, reviewers=["purpose-session", "another-session"]))
+        terminal = dict(self.ours, actor=dict(self.ours["actor"], session="terminal-1234"))
+        self.identity = self.confirm.canonical.identity(terminal)
+        self.assertIn("not made by these two confirming reviewers", self.problem([{"kind": "act", "body": terminal}]))
+
+    def test_refuses_a_confirmation_already_committed_at_the_traced_commit(self):
+        entries = [{"kind": "act", "body": self.ours}]
+        self.assertIn("already committed at the traced commit", self.problem(entries, entries))
+
+    def run_delivery(self, request, *, check_only=False, preview=None, committed=None):
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work).resolve()
+            ledger = root / "records/owner.ledger"
+            ledger.parent.mkdir(parents=True)
+            ledger.write_text("ledger bytes\n", encoding="utf-8")
+            trace = root / "trace"
+            trace.mkdir()
+            (trace / "status.json").write_text("{}\n", encoding="utf-8")
+            project = root / "project"
+            (project / "records").mkdir(parents=True)
+            if committed is not None:
+                # The commit's own owner ledger, as the rebuilt project has it from the archive.
+                (project / "records/owner.ledger").write_text("committed bytes\n", encoding="utf-8")
+            request = dict(request, root=str(project), owner_ledger="records/owner.ledger")
+            entries = [self.earlier, {"kind": "act", "body": self.ours}]
+            record = {"kind": "delivery", "body": {"intent": "0001", "baseline": "sha256:" + "b" * 64,
+                                                   "confirmation": self.identity, "delivered_at": request.get("as_of")}}
+            calls = []
+
+            def kernel(command, verb, payload):
+                calls.append(verb)
+                if verb == "ledger-read":
+                    read = pathlib.Path(payload["ledger"])
+                    if read == project / "records/owner.ledger" and read.read_text(encoding="utf-8") == "committed bytes\n":
+                        return {"entries": committed, "torn": False}
+                    return {"entries": entries, "torn": False}
+                if verb == "status":
+                    return {}
+                if verb == "ledger-append":
+                    self.appended = payload
+                    return {"appended": "sha256:" + "c" * 64}
+                raise AssertionError(verb)
+
+            args = argparse.Namespace(intent="0001", trace=trace, reviewers=self.REVIEWERS, reports=self.REPORTS,
+                                      kernel=["kernel"], check_only=check_only)
+            output = io.StringIO()
+            with patch.object(self.confirm, "ROOT", root), \
+                    patch.object(self.confirm, "rebuild_trace", return_value=(request, b"{}\n", "c" * 40, None)), \
+                    patch.object(self.confirm, "git_head", return_value="c" * 40), \
+                    patch.object(self.confirm.host, "kernel", side_effect=kernel), \
+                    patch.object(self.confirm, "preview_delivery",
+                                 return_value=preview or (record, {"owner": "owner"})) as previewed, \
+                    contextlib.redirect_stdout(output):
+                try:
+                    code = self.confirm.record_trace_delivery(args)
+                except self.confirm.DeliveryRefused as refused:
+                    code, _ = 1, output.write(f"refused: {refused}")
+            return code, output.getvalue(), calls, previewed
+
+    def test_records_the_delivery_at_the_trace_clock_against_the_reviewed_head(self):
+        code, output, calls, previewed = self.run_delivery({"as_of": 1_797_712_625})
+        self.assertEqual(code, 0, output)
+        self.assertEqual(previewed.call_args.args[3], 1_797_712_625)
+        self.assertEqual(calls[-1], "ledger-append")
+        self.assertEqual(self.appended["if_previous"], self.confirm.canonical.identity({"kind": "act", "body": self.ours}))
+        self.assertEqual(self.appended["body"]["delivered_at"], 1_797_712_625)
+
+    def test_refuses_in_the_flow_a_confirmation_the_traced_commit_already_holds(self):
+        # Decision 0062: a confirmation committed at the traced commit cannot be given a delivery from a trace.
+        code, output, calls, _ = self.run_delivery({"as_of": 1_797_712_625},
+                                                   committed=[self.earlier, {"kind": "act", "body": self.ours}])
+        self.assertEqual(code, 1, output)
+        self.assertIn("already committed at the traced commit", output)
+        self.assertNotIn("ledger-append", calls)
+        code, output, calls, _ = self.run_delivery({"as_of": 1_797_712_625}, committed=[self.earlier])
+        self.assertEqual(code, 0, output)
+        self.assertEqual(calls[-1], "ledger-append")
+
+    def test_check_only_records_nothing(self):
+        code, output, calls, _ = self.run_delivery({"as_of": 1_797_712_625}, check_only=True)
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("ledger-append", calls)
+
+    def test_refuses_a_trace_that_states_no_clock(self):
+        for request in ({}, {"as_of": 1.5}, {"as_of": True}):
+            with self.subTest(request=request):
+                code, output, calls, previewed = self.run_delivery(request)
+                self.assertEqual(code, 1, output)
+                self.assertIn("states no clock", output)
+                self.assertNotIn("status", calls)
+                self.assertFalse(previewed.called)
+
+    def test_refuses_a_delivery_for_a_confirmation_the_reviewers_did_not_make(self):
+        other = {"kind": "delivery", "body": {"intent": "0001", "confirmation": "sha256:" + "d" * 64,
+                                              "delivered_at": 1_797_712_625}}
+        code, output, calls, _ = self.run_delivery({"as_of": 1_797_712_625}, preview=(other, {}))
+        self.assertEqual(code, 1, output)
+        self.assertIn("not in this checkout's owner ledger", output)
+        self.assertNotIn("ledger-append", calls)
+
+    def test_main_takes_the_delivery_only_from_two_reviewers_and_a_trace(self):
+        for argv, message in ((["--deliver"], "needs --trace"),
+                              (["--deliver", "--trace", "t"], "needs --trace, --reviewers and --reports"),
+                              (["--deliver", "--trace", "t", "--reviewers", "a", "b", "--reports", "https://x/1",
+                                "https://x/2", "--delivered-at", "1"], "from the published trace alone")):
+            with self.subTest(argv=argv), patch.object(sys, "argv", ["confirm.py", "--intent", "0001", *argv,
+                                                                       "--kernel", "kernel"]), \
+                    contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+                self.confirm.main()
+            self.assertIn(message, error.getvalue())
+
+
 class TraceConfirmationTests(unittest.TestCase):
     """Decision 0048: the owner confirms from the published combined trace by rebuilding its exact
     staged project from the protected commit and the published files, never from a summary."""
@@ -13554,6 +13742,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StatusJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceDeliveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
