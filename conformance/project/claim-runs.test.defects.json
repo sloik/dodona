@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a claim's only run is a case the criterion does not bind",
+    "test": "every modelled claim has a run bound to its criterion",
+    "file": "spec/kernel/expected.json",
+    "find": "\"config\": \"reach_reuse.cfg\"",
+    "replace": "\"config\": \"reuse_reached.cfg\""
+  }
+]

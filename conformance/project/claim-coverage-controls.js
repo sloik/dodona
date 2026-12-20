@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const test = require('node:test');
-const { CLAIMS, SCENARIOS, checkClaimCoverage, checkClaimDefects } = require('./claim-coverage.js');
+const { CLAIMS, INTENT, SCENARIOS, checkClaimCoverage, checkClaimDefects, checkClaimRuns } = require('./claim-coverage.js');
 
 function read(path) {
   return readFileSync(path, 'utf8');
@@ -65,8 +65,19 @@ test('a duplicate live claim fails and a fenced example is ignored', () => {
   assert.deepEqual(checkClaimCoverage(commented), checkClaimCoverage(read));
 });
 
-function fabricated(cases, extraRows = []) {
+const TOY_DEFECTS = ['toy/mutant_*', 'toy/unreach_*', 'toy/assumption_*'];
+const TOY_RUNS = ['toy/design*', 'toy/reach_*', 'toy/assumption_*'];
+
+// A toy model: one design checking Safe and Live, unless a test gives its own; expectations default
+// to what each kind of case must show. The toy intent binds TOY_DEFECTS to criterion 2 and TOY_RUNS to 3.
+function fabricated(cases, extraRows = [],
+  { defects = TOY_DEFECTS, runs = TOY_RUNS, design = 'INVARIANT Safe\nPROPERTY Live\n' } = {}) {
+  const expect = (item) => item.expect ?? (/^(?:design|unreach_)/u.test(item.config) ? 'no-violation' : 'violation');
+  const listed = [{ config: 'design.cfg' }, ...cases].map((item) => ({ ...item, expect: expect(item) }));
+  const criteria = [{ id: '2', words: 'toy', gate: 'hard', checks: defects }, { id: '3', words: 'toy', gate: 'hard', checks: runs }];
   const files = new Map([
+    [INTENT, `---\nid: "0002"\ncriteria: ${JSON.stringify(criteria)}\n---\n`],
+    ['spec/toy/design.cfg', design],
     [CLAIMS, [
       '## Modelled in `toy/Toy.tla`',
       '',
@@ -77,8 +88,9 @@ function fabricated(cases, extraRows = []) {
       ...extraRows,
       '',
     ].join('\n')],
-    ['spec/toy/expected.json', JSON.stringify({ cases })],
+    ['spec/toy/expected.json', JSON.stringify({ cases: listed })],
   ]);
+  for (const item of cases) if (!files.has(`spec/toy/${item.config}`)) files.set(`spec/toy/${item.config}`, 'INVARIANT Other\n');
   return (path) => {
     assert.ok(files.has(path), path);
     return files.get(path);
@@ -95,9 +107,11 @@ test('a modelled claim with no planted defect of its property is refused', () =>
     /C1 \(toy: Safe\); C2/u);
 });
 
-test('a planted defect or broken assumption of each modelled property is accepted', () => {
+test('a planted defect or broken assumption of each modelled property is accepted where the criterion binds it', () => {
   const cases = [{ config: 'mutant_unsafe.cfg', of: 'Safe' }, { config: 'assumption_done.cfg', of: 'NeverDone' }];
   assert.deepEqual(checkClaimDefects(fabricated(cases)), { modeled: 2 });
+  assert.throws(() => checkClaimDefects(fabricated(cases, [], { defects: ['toy/mutant_*'] })),
+    /without a planted defect.*C2 \(toy: NeverDone\)/u);
 });
 
 test('a claim naming several properties needs a planted defect of each one', () => {
@@ -105,4 +119,40 @@ test('a claim naming several properties needs a planted defect of each one', () 
   const some = [{ config: 'mutant_unsafe.cfg', of: 'Safe' }, { config: 'assumption_done.cfg', of: 'NeverDone' }];
   assert.throws(() => checkClaimDefects(fabricated(some, both)), /without a planted defect.*C3 \(toy: Live\)/u);
   assert.deepEqual(checkClaimDefects(fabricated([...some, { config: 'mutant_dead.cfg', of: 'Live' }], both)), { modeled: 3 });
+});
+
+test('a planted defect the model provider would reject shows nothing', () => {
+  const reach = { config: 'reach_done.cfg', of: 'NeverDone' };
+  // No design checks the property the mutant breaks.
+  assert.throws(() => checkClaimDefects(fabricated([reach, { config: 'mutant_unsafe.cfg', of: 'Safe' }], [],
+    { design: 'PROPERTY Live\n' })), /without a planted defect.*C1 \(toy: Safe\)/u);
+  // It names a check the model does not have (decision 0059).
+  assert.throws(() => checkClaimDefects(fabricated([reach, { config: 'mutant_unsafe.cfg', of: 'Safe', for: 'design_absent' }])),
+    /without a planted defect.*C1 \(toy: Safe\)/u);
+  // A reachability defect that shows a violation, or that has no reachability case of its property.
+  const safe = { config: 'mutant_unsafe.cfg', of: 'Safe' };
+  assert.throws(() => checkClaimDefects(fabricated([safe, reach, { config: 'unreach_done.cfg', of: 'NeverDone', expect: 'violation' }])),
+    /without a planted defect.*C2 \(toy: NeverDone\)/u);
+  assert.throws(() => checkClaimDefects(fabricated([safe, { config: 'unreach_done.cfg', of: 'NeverDone' }])),
+    /without a planted defect.*C2 \(toy: NeverDone\)/u);
+  // The same cases, each accepted.
+  assert.deepEqual(checkClaimDefects(fabricated([reach, { config: 'mutant_unsafe.cfg', of: 'Safe', for: 'design' },
+    { config: 'unreach_done.cfg', of: 'NeverDone' }])), { modeled: 2 });
+});
+
+test('a modelled claim needs a run its criterion binds', () => {
+  const cases = [{ config: 'reach_done.cfg', of: 'NeverDone' }];
+  assert.deepEqual(checkClaimRuns(fabricated(cases)), { modeled: 2 });
+  // The only case showing NeverDone is one the criterion does not bind.
+  assert.throws(() => checkClaimRuns(fabricated([{ config: 'shown_done.cfg', of: 'NeverDone' }])),
+    /without a run bound to intent 0002 criterion 3: C2 \(toy: NeverDone\)/u);
+  assert.throws(() => checkClaimRuns(fabricated(cases, [], { runs: ['toy/reach_*'] })),
+    /without a run bound to intent 0002 criterion 3: C1 \(toy: Safe\)/u);
+  // A design that does not check the property is not its run; a broken assumption of it is.
+  assert.throws(() => checkClaimRuns(fabricated(cases, [], { design: 'PROPERTY Live\n' })), /C1 \(toy: Safe\)/u);
+  assert.deepEqual(checkClaimRuns(fabricated([...cases, { config: 'assumption_unsafe.cfg', of: 'Safe' }], [],
+    { design: 'PROPERTY Live\n' })), { modeled: 2 });
+  // A planted defect is not a run.
+  assert.throws(() => checkClaimRuns(fabricated([...cases, { config: 'mutant_unsafe.cfg', of: 'Safe' }], [],
+    { runs: [...TOY_RUNS, 'toy/mutant_*'], design: 'PROPERTY Live\n' })), /C1 \(toy: Safe\)/u);
 });

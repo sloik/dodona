@@ -5,5 +5,12 @@
     "file": "spec/kernel/expected.json",
     "find": "\"of\": \"Provenance\"",
     "replace": "\"of\": \"ProvenanceElsewhere\""
+  },
+  {
+    "name": "a claimed property's only planted defect names a check the model does not have",
+    "test": "every modelled claim names a planted defect of its property",
+    "file": "spec/kernel/expected.json",
+    "find": "\"of\": \"Provenance\"",
+    "replace": "\"of\": \"Provenance\", \"for\": \"design_absent\""
   }
 ]
