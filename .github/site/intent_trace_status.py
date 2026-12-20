@@ -360,9 +360,14 @@ def trace_clock(environ) -> int:
     if not isinstance(value, str) or not CLOCK_FORM.fullmatch(value):
         raise ValueError(f"{CLOCK} must name the second the reconciler run started, as YYYY-MM-DDTHH:MM:SSZ")
     try:
-        return calendar.timegm(time.strptime(value, "%Y-%m-%dT%H:%M:%SZ"))
+        second = calendar.timegm(time.strptime(value, "%Y-%m-%dT%H:%M:%SZ"))
     except ValueError:
         raise ValueError(f"{CLOCK} names no real second: {value}") from None
+    # strptime takes seconds 60 and 61, and timegm rolls them into the next minute: only a value that is its own
+    # second's name is that second.
+    if time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(second)) != value:
+        raise ValueError(f"{CLOCK} names no real second: {value}")
+    return second
 
 
 def states_a_clock(request: dict) -> bool:

@@ -551,6 +551,15 @@ def reviewers_delivery_problem(entries: list, committed: list, confirmation: str
     return None
 
 
+def trace_delivery_clock(request: dict) -> int:
+    """Decision 0062: a delivery takes its time from the trace's clock, the whole UTC second its `as_of` states,
+    never one an agent chooses. A trace that states none is refused."""
+    delivered = request.get("as_of")
+    if not whole_second(delivered):
+        raise DeliveryRefused("the trace states no clock: a delivery takes its time from the trace (decision 0062)")
+    return delivered
+
+
 def record_trace_delivery(args) -> int:
     """Decision 0062: the two confirming reviewers record the intent's delivery from the trace they judged.
     Its time is the trace's clock, never one an agent chooses. The entry goes to this checkout's owner ledger."""
@@ -566,9 +575,7 @@ def record_trace_delivery(args) -> int:
     head = canonical.identity(entries[-1])
     with tempfile.TemporaryDirectory(prefix="dodona-trace-delivery-") as work:
         request, published, commit, interpreter = rebuild_trace(trace, pathlib.Path(work))
-        delivered = request.get("as_of")
-        if not whole_second(delivered):
-            raise DeliveryRefused("the trace states no clock: a delivery takes its time from the trace (decision 0062)")
+        delivered = trace_delivery_clock(request)
         # The trace judged the commit's own owner ledger: reproduce that first, byte for byte.
         view = host.kernel(args.kernel, "status", request)
         if (canonical.encode(view) + "\n").encode() != published:

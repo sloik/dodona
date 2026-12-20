@@ -763,6 +763,13 @@ class TraceClock(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, trace.CLOCK):
                 trace.trace_clock(environ)
 
+    def test_refuses_a_second_that_is_not_its_own(self):
+        """A value that names no real second is refused, not rolled into another one: a leap second, Feb 30, hour 24."""
+        for value in ("2026-12-19T23:59:60Z", "2026-12-19T23:59:61Z", "2026-02-30T00:00:00Z", "2026-12-19T24:00:00Z",
+                      "2026-12-19T23:60:00Z"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, trace.CLOCK):
+                trace.trace_clock({trace.CLOCK: value})
+
     def test_collect_refuses_before_reading_anything_without_a_clock(self):
         with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {}, clear=True):
             missing = Path(work) / "missing"

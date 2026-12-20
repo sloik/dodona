@@ -13,6 +13,7 @@ import contextlib
 import copy
 import errno
 from functools import cache
+import inspect
 import io
 import hashlib
 import json
@@ -7046,6 +7047,7 @@ REVIEWER_DELIVERY_PLANTS = {
         ('    if not isinstance(actor, dict) or actor.get("session") != "reviewers:" + "+".join(reviewers):',
          "    if False:"),
 }
+REVIEWER_DELIVERY_CLOCK_PLANT = ("    if not whole_second(delivered):", "    if False:")
 
 
 def gap_reviewers_delivery_refusals_can_fail() -> None:
@@ -7081,6 +7083,26 @@ def gap_reviewers_delivery_refusals_can_fail() -> None:
         exec(compile(source.replace(find, replace), "planted_confirm", "exec"), planted.__dict__)
         if planted.reviewers_delivery_problem(entries, committed, identity, reviewers) is not None:
             problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
+    # The third refusal: a trace that states no clock. The flow must take its time from it, and nowhere else.
+    if "delivered = trace_delivery_clock(request)" not in inspect.getsource(confirm.record_trace_delivery):
+        problems.append("confirm.py: the reviewers' delivery no longer takes its time from trace_delivery_clock")
+    for request in ({}, {"as_of": 1.5}, {"as_of": True}, {"as_of": -1}):
+        try:
+            confirm.trace_delivery_clock(request)
+        except confirm.DeliveryRefused:
+            continue
+        problems.append(f"confirm.py: the reviewers' delivery accepted what 0062 refuses: a trace whose request is {request}")
+    find, replace = REVIEWER_DELIVERY_CLOCK_PLANT
+    if source.count(find) != 1:
+        problems.append("confirm.py: the planted defect no longer applies: a trace without a clock can be delivered")
+    else:
+        planted = types.ModuleType("planted_confirm")
+        planted.__dict__["__file__"] = str(ROOT / "tools/confirm.py")
+        exec(compile(source.replace(find, replace), "planted_confirm", "exec"), planted.__dict__)
+        try:
+            planted.trace_delivery_clock({})
+        except planted.DeliveryRefused:
+            problems.append("confirm.py: the planted defect did not take effect: a trace without a clock can be delivered")
 
 
 def gap_authored_schedules_have_named_witnesses() -> None:
