@@ -284,6 +284,53 @@ class ProviderGuideReceipt(unittest.TestCase):
             trace.require_provider_guide(report, report, source, validation, commit, defects=defects)
 
 
+class OutputTrialReceipt(unittest.TestCase):
+    def test_output_trial_stages_under_a_disjoint_binding(self):
+        commit = "1" * 40
+        root = Path("combined-project")
+        staged = {"conformance/project/output-trial.test.js", "evidence/output-trial-source.json"}
+        with (patch.object(trace.output_trial_status, "stage_inputs", return_value=staged) as stage,
+              patch.object(trace, "prefix_sidecars") as prefix):
+            binding, = tomllib.loads(trace.stage_output_trial(root, commit))["binding"]
+        stage.assert_called_once_with(commit, root / trace.TRIAL_ROOT)
+        prefix.assert_called_once_with(root, trace.TRIAL_ROOT, trace.output_trial_status.OBLIGATIONS)
+        self.assertEqual(binding["match"], sorted(f"{trace.TRIAL_ROOT}/{path}" for path in staged))
+
+    def test_counts_only_the_exact_soft_output_trial_preimage(self):
+        name = trace.TRIAL_CHECKS["3"]
+        commit = "1" * 40
+        source = json.dumps({"commit": commit}).encode()
+        report = {"judged": {"obligations": {name: {"preimage": {"inputs": {"targets": [trace.raw_identity(source)]}}}},
+                             "intents": {"0001": {"criteria": {"3": {"gate": "soft", "checked_by": [name]}}}}},
+                  "report": {"obligations": {name: {"status": "passed"}},
+                             "intents": {"0001": {"criterion_levels": {"3": "sampled"}}}}}
+        defects = plant(report, {"3": name}, "0001")
+        trace.require_output_trial(report, report, source, commit, defects=defects)
+        with self.assertRaisesRegex(ValueError, "different revision"):
+            trace.require_output_trial(report, report, source, "2" * 40, defects=defects)
+        with self.assertRaisesRegex(ValueError, "exact output trial sample"):
+            trace.require_output_trial(report, report, source + b"\n", commit, defects=defects)
+        hard = copy.deepcopy(report)
+        hard["judged"]["intents"]["0001"]["criteria"]["3"]["gate"] = "hard"
+        with self.assertRaisesRegex(ValueError, "exact output trial sample"):
+            trace.require_output_trial(report, hard, source, commit, defects=defects)
+        unlinked = copy.deepcopy(report)
+        unlinked["judged"]["intents"]["0001"]["criteria"]["3"]["checked_by"] = [name]
+        with self.assertRaisesRegex(ValueError, "exact output trial sample"):
+            trace.require_output_trial(report, unlinked, source, commit, defects=defects)
+        caught = copy.deepcopy(report)
+        caught["report"]["obligations"][defects[name][0]]["status"] = "failed"
+        with self.assertRaisesRegex(ValueError, "was not caught"):
+            trace.require_output_trial(report, caught, source, commit, defects=defects)
+        unsampled = copy.deepcopy(report)
+        unsampled["report"]["intents"]["0001"]["criterion_levels"]["3"] = "none"
+        with self.assertRaisesRegex(ValueError, "exact output trial sample"):
+            trace.require_output_trial(report, unsampled, source, commit, defects=defects)
+        report["report"]["obligations"][name]["status"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "exact output trial sample"):
+            trace.require_output_trial(report, report, source, commit, defects=defects)
+
+
 class PlatformVectorReceipt(unittest.TestCase):
     def reports(self, source):
         from vector_status import OBLIGATIONS
