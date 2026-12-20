@@ -3596,6 +3596,13 @@
       "find": "                        if let Some(earlier) = at.insert(key.clone(), fields.len()) {\n                            fields[earlier] = None;\n                        }",
       "replace": "                        if let Some(earlier) = fields.iter().position(|member| matches!(member, Some((seen, _)) if seen == &key)) {\n                            fields[earlier] = None;\n                        }\n                        at.insert(key.clone(), fields.len());",
       "unit_witness": "jsonread::tests::a_wide_object_is_read_in_time_that_grows_with_its_size"
+    },
+    {
+      "name": "status: a project's status builds the report after every step to keep only the last",
+      "file": "src/status.rs",
+      "find": "        if last_only && index + 1 < steps.len() {\n            continue;\n        }",
+      "replace": "        if last_only && index + 1 < steps.len() && steps.is_empty() {\n            continue;\n        }",
+      "unit_witness": "status::tests::the_last_report_grows_with_the_ledger_not_its_square"
     }
   ]
 }

@@ -745,7 +745,19 @@ fn tree_order(intents: &Value) -> (BTreeMap<&str, &str>, Vec<&str>) {
     (parents, order)
 }
 
+/// The report after the last step alone, which is all a project's status reads (step 10).
+pub fn last(v: &Value) -> Option<Value> {
+    reports(v, true).pop()
+}
+
 pub fn run(v: &Value) -> Vec<Value> {
+    reports(v, false)
+}
+
+/// The report after each step, or with `last_only` after the last step alone. Every step
+/// is applied either way, and a report reads only what the steps so far have made, never
+/// another report, so leaving the earlier reports unbuilt changes nothing in the last.
+fn reports(v: &Value, last_only: bool) -> Vec<Value> {
     let mut obligations = v.get("obligations").clone();
     let mut intents = v.get("intents").clone();
     let policy = v.get("policy");
@@ -761,7 +773,8 @@ pub fn run(v: &Value) -> Vec<Value> {
     let amendments = list(v.opt("amendments"));
     let mut ledger: Vec<(String, Value)> = Vec::new();
     let mut out = Vec::new();
-    for step in v.get("steps").array() {
+    let steps = v.get("steps").array();
+    for (index, step) in steps.iter().enumerate() {
         let a = step.get("do");
         if let Some(x) = a.opt("append") {
             if let (Some(kind), Some(body)) = (x.text("kind"), x.opt("body")) {
@@ -781,6 +794,9 @@ pub fn run(v: &Value) -> Vec<Value> {
             if let (Some(g), Some(to)) = (gate_of(&mut intents, x), to) {
                 *g = json::string(to);
             }
+        }
+        if last_only && index + 1 < steps.len() {
+            continue;
         }
         let evidence = || {
             ledger
@@ -1461,6 +1477,131 @@ mod tests {
         assert!(hard_failure(&[c("soft", "passed"), c("hard", "conflict")]));
         assert!(!hard_failure(&[c("hard", "unknown"), c("soft", "failed")]));
         assert!(!hard_failure(&[c("deferred", "failed")]));
+    }
+    /// A ledger of `entries` evidence records spread over twenty obligations, then the
+    /// closing step that names nothing, as a project's status gives the rules.
+    fn long_ledger(entries: usize) -> Value {
+        let obligations = (0..20)
+            .map(|n| format!(r#""o{n:02}":{{"preimage":{{"inputs":{{"targets":["a","b","c"]}}}}}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut steps = (0..entries)
+            .map(|n| {
+                format!(
+                    r#"{{"do":{{"append":{{"kind":"evidence","body":{{"obligation":"o{:02}","platform":"p","writer":"k","core_key":"sha256:00","preimage":{{"inputs":{{"targets":["a","b","c","d{n}"]}}}},"verdict":"passed"}}}}}}}}"#,
+                    n % 20
+                )
+            })
+            .collect::<Vec<_>>();
+        steps.push(r#"{"do":{}}"#.to_owned());
+        value(&format!(
+            r#"{{"self":{{"writer":"k","platform":"p"}},
+                "policy":{{"min_hard_gates":1,"required":["i"],"trusted_writers":[],"floors":{{"confirm-baseline":"helper"}},"attestors":{{}},"makes":[]}},
+                "obligations":{{{obligations}}},
+                "intents":{{"i":{{"owner":"o","worker":"w","children":[],"criteria":{{"c":{{"gate":"hard","checked_by":["o00"]}}}}}}}},
+                "steps":[{}]}}"#,
+            steps.join(",")
+        ))
+    }
+    #[test]
+    fn the_last_report_is_the_report_after_every_step() {
+        for entries in [0, 1, 7, 40] {
+            let v = long_ledger(entries);
+            let every = run(&v);
+            assert_eq!(
+                last(&v).map(|r| json::encode(&r)),
+                every.last().map(json::encode),
+                "{entries} entries"
+            );
+        }
+        let mut none = long_ledger(0);
+        if let Value::Object(fields) = &mut none {
+            for (name, field) in fields.iter_mut() {
+                if name == "steps" {
+                    *field = Value::Array(vec![]);
+                }
+            }
+        }
+        assert!(run(&none).is_empty() && last(&none).is_none());
+    }
+    #[test]
+    fn the_last_report_is_run_at_every_step_of_every_status_case() {
+        // The kit's status cases hold every kind of step: gates set, obligations changed,
+        // acts, deliveries, samples, amendments and clocks. For each prefix of each case,
+        // the report built after its last step alone must be the report run gives there.
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/kernel/status");
+        let mut cases = 0;
+        let mut steps_checked = 0;
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let case = json::parse(&std::fs::read(&path).unwrap()).unwrap();
+            let every = run(&case);
+            let steps = case.get("steps").array().to_vec();
+            assert_eq!(every.len(), steps.len(), "{}", path.display());
+            for (k, report) in every.iter().enumerate() {
+                let mut prefix = case.clone();
+                if let Value::Object(fields) = &mut prefix {
+                    for (name, field) in fields.iter_mut() {
+                        if name == "steps" {
+                            *field = Value::Array(steps[..=k].to_vec());
+                        }
+                    }
+                }
+                assert_eq!(
+                    last(&prefix).map(|r| json::encode(&r)),
+                    Some(json::encode(report)),
+                    "{} after step {k}",
+                    path.display()
+                );
+                steps_checked += 1;
+            }
+            cases += 1;
+        }
+        assert!(cases >= 80 && steps_checked >= 400, "{cases} cases, {steps_checked} steps");
+    }
+    #[test]
+    fn the_last_report_grows_with_the_ledger_not_its_square() {
+        // Issue: a project's status read its one report from a report built after every
+        // step, so 1,848 records took 100 s. The large ledger is eight times the small;
+        // eight reads of the small one must take as long as one read of the large.
+        let small_ledger = long_ledger(100);
+        let large_ledger = long_ledger(800);
+        let read = |v: &Value| {
+            let start = std::time::Instant::now();
+            assert!(last(v).is_some());
+            start.elapsed()
+        };
+        let mut pair = (std::time::Duration::ZERO, std::time::Duration::MAX);
+        let mut outside = 0;
+        while outside < 2 {
+            let start = std::time::Instant::now();
+            for _ in 0..8 {
+                read(&small_ledger);
+            }
+            let small = start.elapsed();
+            let large = read(&large_ledger);
+            if large.as_secs_f64() / small.as_secs_f64()
+                < pair.1.as_secs_f64() / pair.0.as_secs_f64()
+            {
+                pair = (small, large);
+            }
+            if large < (small * 2 + std::time::Duration::from_millis(100))
+                .min(std::time::Duration::from_secs(30))
+            {
+                break;
+            }
+            outside += 1;
+        }
+        let (small, large) = pair;
+        let bound = (small * 2 + std::time::Duration::from_millis(100))
+            .min(std::time::Duration::from_secs(30));
+        assert!(
+            large < bound,
+            "eight reads of 100 records took {small:?}, 800 took {large:?}, bound {bound:?}"
+        );
     }
     #[test]
     fn steps_with_nothing_to_act_on() {
