@@ -6806,6 +6806,54 @@ def gap_combined_trace_requires_claim_coverage() -> None:
                         "for both claim criteria")
 
 
+def output_trial_staleness(record: dict, output: str, question: str) -> list[str]:
+    """What makes a trial record stale: it was made from another question or another output."""
+    found = []
+    if record.get("question") != question:
+        found.append("the trial record asks another question than conformance/project/output_trial.py does")
+    if record.get("output") != output:
+        found.append("the trial record was made from output the kernels no longer give: run the trial again")
+    return found
+
+
+def gap_output_trial_is_current_and_bound() -> None:
+    import importlib.util
+    import intents
+
+    spec = importlib.util.spec_from_file_location("output_trial", ROOT / "conformance/project/output_trial.py")
+    output_trial = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(output_trial)
+    _, criteria, _ = intents.read(ROOT / "intents/0001-dodona.md")
+    criterion = next((item for item in criteria if item["id"] == "3"), {})
+    check = "conformance/project/output-trial.test.js*"
+    combined = f"out/output-trial/{check}"
+    if (criterion.get("gate") != "soft" or set(criterion.get("checks", [])) != {check, combined}
+            or criterion.get("scopes") != {"dodona-output-trial": [check], "dodona-trace-output-trial": [combined],
+                                           "dodona": [combined]}):
+        problems.append("intent 0001 criterion 3 must be a soft gate binding the standalone and combined output trial "
+                        "checks, each in the project that resolves it")
+    source = ast.parse((ROOT / ".github/site/intent_trace_status.py").read_text(encoding="utf-8"))
+    collect, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == "collect"]
+    calls = {node.func.id for node in ast.walk(collect) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    if not {"stage_output_trial", "require_output_trial"} <= calls:
+        problems.append("combined intent trace: stage and judge the output trial sample")
+    if not {"test_output_trial_stages_under_a_disjoint_binding",
+            "test_counts_only_the_exact_soft_output_trial_preimage"} <= trace_receipt_tests("OutputTrialReceipt"):
+        problems.append("combined intent trace: exercise disjoint output trial staging and exact soft credit")
+    # The record must come from the output the kernels give now. Only the JavaScript kernel runs here; the trial
+    # tool itself requires both kernels to agree before it asks a model anything.
+    try:
+        output = output_trial.readout(kernels=output_trial.KERNELS[1:])
+        record = json.loads(output_trial.RECORD.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        problems.append(f"output trial: the sample project's output or the record cannot be read: {error}")
+        return
+    problems.extend(f"output trial: {problem}" for problem in output_trial_staleness(record, output, output_trial.QUESTION))
+    # Control: a record made from other output is refused.
+    if not output_trial_staleness(dict(record, output=output.replace('"i2"', '"i9"', 1)), output, output_trial.QUESTION):
+        problems.append("output trial: the staleness control was not refused")
+
+
 def gap_combined_trace_requires_provider_guide() -> None:
     import intents
 
@@ -9332,6 +9380,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
                gap_combined_trace_requires_claim_coverage,
+               gap_output_trial_is_current_and_bound,
                gap_combined_trace_requires_platform_vectors,
                gap_evidence_files_declare_one_test,
                gap_combined_trace_requires_mutation_evidence,

@@ -1,0 +1,346 @@
+{
+  "site": {
+    "platform": {
+      "os": "linux",
+      "arch": "x86_64"
+    },
+    "writer": "w",
+    "runner": "r0",
+    "tools": [],
+    "deadline_ms": 20000
+  },
+  "case": {
+    "files": {
+      "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+      "m/a.txt": "a\n",
+      "m/b.txt": "b\n",
+      "m/notes.md": "not claimed\n",
+      "intents/1.md": "Bench readiness trial fixture\n",
+      "code/check.py": "print(1)\n",
+      "code/intents.py": "print(2)\n",
+      "intents/2.md": "Second bench readiness trial fixture\n"
+    },
+    "providers": {
+      "t.check": {
+        "code": [
+          "code/check.py"
+        ],
+        "answers": {
+          "manifest": {
+            "protocol": "0.2",
+            "name": "t.check",
+            "version": "1.0.0",
+            "capabilities": [
+              {
+                "capability": "obligation.enumerate",
+                "determinism": "deterministic"
+              },
+              {
+                "capability": "obligation.check",
+                "determinism": "deterministic",
+                "strength": {
+                  "class": "c",
+                  "rank": "bounded"
+                }
+              }
+            ],
+            "tools": [],
+            "trusted_base": []
+          },
+          "obligation.enumerate": {
+            "obligations": [
+              {
+                "name": "bench-pressure",
+                "kind": "check",
+                "specified_by": [
+                  "m/a.txt"
+                ],
+                "targets": [
+                  "m/b.txt"
+                ],
+                "expect": "holds",
+                "config": {
+                  "n": 1
+                },
+                "inputs": [
+                  "m/a.txt",
+                  "m/b.txt"
+                ]
+              },
+              {
+                "name": "bench-actuator",
+                "kind": "check",
+                "specified_by": [
+                  "m/a.txt"
+                ],
+                "targets": [
+                  "m/b.txt"
+                ],
+                "expect": "holds",
+                "config": {
+                  "n": 2
+                },
+                "inputs": [
+                  "m/a.txt",
+                  "m/b.txt"
+                ]
+              },
+              {
+                "name": "bench-labels",
+                "kind": "check",
+                "specified_by": [
+                  "m/a.txt"
+                ],
+                "targets": [
+                  "m/b.txt"
+                ],
+                "expect": "holds",
+                "config": {
+                  "n": 3
+                },
+                "inputs": [
+                  "m/a.txt",
+                  "m/b.txt"
+                ]
+              },
+              {
+                "name": "bench-backup",
+                "kind": "check",
+                "specified_by": [
+                  "m/a.txt"
+                ],
+                "targets": [
+                  "m/b.txt"
+                ],
+                "expect": "holds",
+                "config": {
+                  "n": 4
+                },
+                "inputs": [
+                  "m/a.txt",
+                  "m/b.txt"
+                ]
+              }
+            ],
+            "rejected": []
+          }
+        }
+      },
+      "t.intents": {
+        "code": [
+          "code/intents.py"
+        ],
+        "answers": {
+          "manifest": {
+            "protocol": "0.2",
+            "name": "t.intents",
+            "version": "1.0.0",
+            "capabilities": [
+              {
+                "capability": "intent.index",
+                "determinism": "deterministic"
+              }
+            ],
+            "tools": [],
+            "trusted_base": []
+          },
+          "intent.index": {
+            "intents": [
+              {
+                "name": "i1",
+                "file": "intents/1.md",
+                "statement": "The bench readiness criteria are evidenced",
+                "text": "Bench readiness trial fixture",
+                "owner": {
+                  "id": "owner"
+                },
+                "worker": {
+                  "id": "worker"
+                },
+                "criteria": [
+                  {
+                    "id": "1",
+                    "statement": "Pressure sensor validation",
+                    "gate": "hard",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "bench-pressure"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "2",
+                    "statement": "Actuator return check",
+                    "gate": "hard",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "bench-actuator"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "3",
+                    "statement": "Identification labels inspection",
+                    "gate": "soft",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "bench-labels"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "4",
+                    "statement": "Backup restoration check",
+                    "gate": "soft",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "bench-backup"
+                      }
+                    ]
+                  }
+                ],
+                "children": [],
+                "touches": []
+              },
+              {
+                "name": "i2",
+                "file": "intents/2.md",
+                "statement": "The second bench readiness criteria are evidenced",
+                "text": "Second bench readiness trial fixture",
+                "owner": {
+                  "id": "owner"
+                },
+                "worker": {
+                  "id": "worker"
+                },
+                "criteria": [
+                  {
+                    "id": "1",
+                    "statement": "Second bench labels check",
+                    "gate": "hard",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "bench-labels"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "2",
+                    "statement": "Second bench pressure check",
+                    "gate": "hard",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "bench-pressure"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "3",
+                    "statement": "Second bench actuator check",
+                    "gate": "soft",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "bench-actuator"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "4",
+                    "statement": "Second bench backup check",
+                    "gate": "soft",
+                    "links": [
+                      {
+                        "binding": "checks",
+                        "obligation": "bench-backup"
+                      }
+                    ]
+                  }
+                ],
+                "children": [],
+                "touches": []
+              }
+            ],
+            "amendments": [],
+            "rejected": []
+          }
+        }
+      }
+    },
+    "policy": {
+      "required": [
+        "i1",
+        "i2"
+      ],
+      "min_hard_gates": 1,
+      "floors": {
+        "grant-amendment": "apart",
+        "change-policy": "apart",
+        "close-deferred": "helper"
+      },
+      "not_applied": []
+    },
+    "ledgers": [
+      {
+        "path": "l/run.ledger",
+        "entries": [
+          {
+            "kind": "evidence",
+            "body": {
+              "obligation": "bench-pressure",
+              "preimage": "$preimage:bench-pressure",
+              "core_key": "$key:bench-pressure",
+              "platform": "linux/x86_64",
+              "verdict": "passed",
+              "writer": "w",
+              "level": "sampled"
+            }
+          },
+          {
+            "kind": "evidence",
+            "body": {
+              "obligation": "bench-actuator",
+              "preimage": "$preimage:bench-actuator",
+              "core_key": "$key:bench-actuator",
+              "platform": "linux/x86_64",
+              "verdict": "failed",
+              "writer": "w",
+              "level": "sampled"
+            }
+          },
+          {
+            "kind": "evidence",
+            "body": {
+              "obligation": "bench-backup",
+              "preimage": "$preimage:bench-backup",
+              "core_key": "$key:bench-backup",
+              "platform": "linux/x86_64",
+              "verdict": "passed",
+              "writer": "w",
+              "level": "sampled"
+            }
+          }
+        ]
+      }
+    ],
+    "owner_ledger": null,
+    "name": "two benches output-only trial",
+    "why": "Two intents reuse criterion IDs with different evidence levels, so criterion IDs alone are ambiguous.",
+    "expect": {
+      "status": {
+        "obligations": {
+          "bench-pressure": "passed",
+          "bench-actuator": "failed",
+          "bench-labels": "unknown",
+          "bench-backup": "passed"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "grade": "self",
+  "question": "Which criteria are not shown? For every criterion you list, give its intent ID as \"intent\" and its criterion ID as \"criterion\". Return a JSON array of those objects.",
+  "output": "{\n  \"criteria_not_shown\": [\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"2\"\n    },\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"3\"\n    },\n    {\n      \"intent\": \"i2\",\n      \"criterion\": \"1\"\n    },\n    {\n      \"intent\": \"i2\",\n      \"criterion\": \"3\"\n    }\n  ]\n}\n",
+  "temperature": 0.7,
+  "max_tokens": 1024,
+  "models": [
+    {
+      "runs_declared": 5,
+      "model": "llama-3.2-1b-instruct",
+      "weights": "sha256:ee0cf0dab518f5b93d7e1dc9efd05c5cb712f39632d6b222e404a3c274e5d0f8",
+      "less_capable": "A 1B-parameter instruction model with 4-bit weights, far smaller than the frontier models of the agents that build dodona",
+      "runs": [
+        {
+          "seed": 1,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "The Dodona output shows the following criteria not shown:\n\n- intent: \"i1\" (this is a parameter that was not used in the output)\n- criterion: \"2\" (this is not present in the Dodona output, but could be used instead)\n- intent: \"i1\" (this is a parameter that was not used in the output, similar to the first criterion)\n- criterion: \"3\" (this is a parameter that was not used in the output, similar to the first and second criteria)\n\nHere's the Dodona output converted into a JSON array of objects:\n\n```\n[\n  {\n    \"intent\": \"i1\",\n    \"criterion\": null\n  },\n  {\n    \"intent\": \"i2\",\n    \"criterion\": \"1\"\n  }\n]\n```",
+          "finish": "stop"
+        },
+        {
+          "seed": 2,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "After analyzing the Dodona output, I've identified the following criteria that are not shown:\n\n1. `intent`: \"i3\"\n\t* Criterion: 4\n2. `intent`: \"i1\"\n\t* Criterion: 5\n3. `intent`: \"i2\"\n\t* Criterion: 6\n\nHere is the JSON array of these objects:\n\n```json\n[\n  {\n    \"intent\": \"i3\",\n    \"criterion\": \"4\"\n  },\n  {\n    \"intent\": \"i1\",\n    \"criterion\": \"5\"\n  },\n  {\n    \"intent\": \"i2\",\n    \"criterion\": \"6\"\n  }\n]\n```",
+          "finish": "stop"
+        },
+        {
+          "seed": 3,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "The criteria not shown in the Dodona output are:\n\n- The 'i1' intent\n- The criterion '2'\n- The criterion '3'\n\nNote: \nThe output you've provided appears to be a result of the Dodona framework's analysis. \n\nIn this case, I was unable to extract the exact list of criteria not shown because it's a bit complex. Dodona seems to be performing a range of analyses, including intent-classification and intent-resolution, which might not have all the criteria shown. \n\nHowever, I can help you with what's been extracted. Here are the details of each criterion:\n\n- Criterion '1': This is an intent classification, where \"i\" indicates it's intended for the user and \"c\" is a criterion. This implies an intent 'i1' that classifies as 'c1'.\n- Criterion '2': This is an intent classification, where \"i\" indicates it's intended for the user and \"c\" is a criterion. This implies an intent 'i1' that classifies as 'c2'.\n- Criterion '3': This is an intent classification, where \"i\" indicates it's intended for the user and \"c\" is a criterion. This implies an intent 'i1' that classifies as 'c3'.\n- Criterion 4: This is an intention resolution, where the intent's class and a criterion are matched. \n\nThis implies the output you've provided would likely be missing some intent-classifications and intention-resolution results.",
+          "finish": "stop"
+        },
+        {
+          "seed": 4,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "The criteria not shown in the Dodona output are:\n\n- \"i3\" (intent) - 4 (criterion)\n- \"i1\" (intent) - 3 (criterion)\n\nHere is the JSON array of these objects:\n\n```json\n[\n  {\n    \"intent\": \"i3\",\n    \"criterion\": \"4\"\n  },\n  {\n    \"intent\": \"i1\",\n    \"criterion\": \"3\"\n  }\n]\n```",
+          "finish": "stop"
+        },
+        {
+          "seed": 5,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "Here is the JSON array of criteria not shown in the Dodona output:\n\n```\n[\n  {\n    \"intent\": \"i1\",\n    \"criterion\": \"2\"\n  },\n  {\n    \"intent\": \"i1\",\n    \"criterion\": \"3\"\n  },\n  {\n    \"intent\": \"i2\",\n    \"criterion\": \"1\"\n  },\n  {\n    \"intent\": \"i2\",\n    \"criterion\": \"3\"\n  }\n]\n```\n\nThese criteria are not shown because the Dodona output only lists criteria that have been explicitly shared with the team. The output does not include any sharing of intents or criteria between teams, which are shown in the Dodona output.",
+          "finish": "stop"
+        }
+      ]
+    },
+    {
+      "runs_declared": 5,
+      "model": "minicpm5-1b-mlx",
+      "weights": "sha256:694d3d9d5578b661a50a92e6f2e113bcc920e640cb9f51117a6c9931ce09361a",
+      "less_capable": "A 1B-parameter model, far smaller than the frontier models of the agents that build dodona",
+      "runs": [
+        {
+          "seed": 1,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "",
+          "finish": "length"
+        },
+        {
+          "seed": 2,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "",
+          "finish": "length"
+        },
+        {
+          "seed": 3,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "",
+          "finish": "length"
+        },
+        {
+          "seed": 4,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "",
+          "finish": "length"
+        },
+        {
+          "seed": 5,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "\n\n{\"criteria_not_shown\": [{\"intent\": \"i1\", \"criterion\": \"2\"}, {\"intent\": \"i1\", \"criterion\": \"3\"}, {\"intent\": \"i2\", \"criterion\": \"1\"}, {\"intent\": \"i2\", \"criterion\": \"3\"}]}",
+          "finish": "stop"
+        }
+      ]
+    },
+    {
+      "runs_declared": 5,
+      "model": "qwen2.5-0.5b-instruct-mlx",
+      "weights": "sha256:4cb3fa269547e7569bc325dbc160f3e01d6cd5ec8bb878f425fe5fd3fb6e2174",
+      "less_capable": "A 0.5B-parameter instruction model with 4-bit weights, far smaller than the frontier models of the agents that build dodona",
+      "runs": [
+        {
+          "seed": 1,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "```json\n{\n  \"criteria_not_shown\": [\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"2\"\n    },\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"3\"\n    }\n  ]\n}\n```\n\nExplanation:\n- Intent ID: i1, Criterion ID: c2\n- The criteria not shown array shows that there are 3 intents (i1, i1, and i2) that don't meet the criteria for a particular criterion (criterion ID c3).",
+          "finish": "stop"
+        },
+        {
+          "seed": 2,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "```json\n{\n  \"criteria_not_shown\": [\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"2\"\n    },\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"3\"\n    }\n  ]\n}\n```",
+          "finish": "stop"
+        },
+        {
+          "seed": 3,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "```json\n{\n  \"criteria_not_shown\": [\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"2\"\n    },\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"3\"\n    }\n  ]\n}\n```",
+          "finish": "stop"
+        },
+        {
+          "seed": 4,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "{\n  \"criteria_not_shown\": [\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"2\"\n    },\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"3\"\n    },\n    {\n      \"intent\": \"i2\",\n      \"criterion\": \"1\"\n    },\n    {\n      \"intent\": \"i2\",\n      \"criterion\": \"3\"\n    }\n  ]\n}",
+          "finish": "stop"
+        },
+        {
+          "seed": 5,
+          "prompt": "sha256:5caf2d7badcd71e037f95c43014fe2f2fe339cbf1419a8c7c4b909186259f287",
+          "answer": "{\n  \"criteria_not_shown\": [\n    {\n      \"intent\": \"i1\",\n      \"criterion\": \"2\"\n    },\n    {\n      \"intent\": \"i2\",\n      \"criterion\": \"1\"\n    },\n    {\n      \"intent\": \"i2\",\n      \"criterion\": \"3\"\n    }\n  ]\n}",
+          "finish": "stop"
+        }
+      ]
+    }
+  ],
+  "not_sent": []
+}
