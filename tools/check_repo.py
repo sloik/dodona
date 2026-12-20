@@ -6784,12 +6784,22 @@ def gap_combined_trace_requires_claim_coverage() -> None:
         problems.append("intent 0002 criterion 1 must bind both the standalone and combined claim-coverage checks")
     defects = next((item for item in criteria if item["id"] == "2"), {})
     check = "conformance/project/claim-defects.test.js*"
-    models = ["*/mutant_*", "*/assumption_*", "*/unreach_*", "planner/file_costs_reruns"]
+    models = ["*/mutant_*", "*/unreach_*", "planner/file_costs_reruns", "executor-boundary/assumption_*"]
     if (set(defects.get("checks", [])) != {*models, check, f"out/claim-coverage/{check}"}
             or defects.get("scopes") != {"dodona-claim-coverage": [check],
                                          "dodona-trace-claim-coverage": [f"out/claim-coverage/{check}"],
                                          "dodona": [*models, f"out/claim-coverage/{check}"]}):
         problems.append("intent 0002 criterion 2 must bind the planted-defect cases and both claim-defect checks, "
+                        "each in the project that resolves it")
+    runs = next((item for item in criteria if item["id"] == "3"), {})
+    check = "conformance/project/claim-runs.test.js*"
+    models = ["*/design*", "*/reach_*", "kernel/assumption_*", "executor-boundary/restart_design",
+              "intent/floor_blocks_weak_grantor"]
+    if (set(runs.get("checks", [])) != {*models, check, f"out/claim-coverage/{check}"}
+            or runs.get("scopes") != {"dodona-claim-coverage": [check],
+                                      "dodona-trace-claim-coverage": [f"out/claim-coverage/{check}"],
+                                      "dodona": [*models, f"out/claim-coverage/{check}"]}):
+        problems.append("intent 0002 criterion 3 must bind the run cases and both claim-run checks, "
                         "each in the project that resolves it")
     cases = trace_receipt_tests("ClaimCoverageReceipt")
     required = {
@@ -6800,10 +6810,14 @@ def gap_combined_trace_requires_claim_coverage() -> None:
         "test_counts_only_the_exact_claim_defects_preimage",
         "test_refuses_unearned_claim_defects_credit",
         "test_refuses_claim_defects_credit_shared_with_the_model_binding",
+        "test_claim_runs_stage_the_configurations_and_the_intent_they_read",
+        "test_counts_only_the_exact_claim_runs_preimage",
+        "test_refuses_unearned_claim_runs_credit",
+        "test_refuses_claim_runs_credit_shared_with_the_model_binding",
     }
     if not required <= cases:
         problems.append("combined intent trace: exercise disjoint claim inputs and exact sampled claim credit "
-                        "for both claim criteria")
+                        "for every claim criterion")
 
 
 def output_trial_staleness(record: dict, output: str, question: str) -> list[str]:
@@ -9347,6 +9361,80 @@ def gap_goals_and_brief_are_in_place() -> None:
         problems.append("goals check: a brief that drops the planted control was not refused")
 
 
+
+def gap_claim_defects_agree_with_the_model_provider() -> None:
+    """Intent 0002/2's claim-defects check counts a planted case only if the model-checker provider
+    would accept it, and so run it (issue #387, round 1). It decides that with its own copy of the
+    provider's rules. Here both decide every planted case of every claimed model, and must agree.
+    The control is a copy of the check that ignores a planted defect's named check (decision 0059),
+    on a case list where that matters: it must be found to disagree."""
+    import contextlib
+    import importlib.util
+    import shutil
+    import tempfile
+
+    spec = importlib.util.spec_from_file_location("dodona_tlc_provider_agreement", ROOT / "providers/tlc/provider.py")
+    provider = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(provider)
+    reader = ROOT / "conformance/project/claim-coverage.js"
+    claims = (ROOT / "spec/CLAIMS.md").read_text(encoding="utf-8")
+    directories = sorted(set(re.findall(r"^## Modelled in `([\w-]+)/[\w-]+\.tla`$", claims, re.M)))
+    planted = re.compile(r"(?:mutant|assumption|unreach)_")
+
+    def by_provider(root: pathlib.Path, directory: str) -> set[str]:
+        folder = f"spec/{directory}"
+        files = [{"path": path.relative_to(root).as_posix()} for path in sorted((root / folder).iterdir())]
+        with contextlib.chdir(root):
+            listed = provider.enumerate_obligations({"files": files})["obligations"]
+        return {item["name"] for item in listed if planted.match(item["config"]["config"])}
+
+    def by_check(root: pathlib.Path, directory: str, module: pathlib.Path) -> set[str]:
+        script = ("const path=require('path'),fs=require('fs');const c=require(process.argv[1]);"
+                  "const root=process.argv[2],dir=process.argv[3];"
+                  "const read=(p)=>fs.readFileSync(path.join(root,p),'utf8');"
+                  "const names=c.acceptedPlanted(read,dir,c.caseList(read,dir))"
+                  ".map((item)=>dir+'/'+item.config.replace(/\\.cfg$/u,''));"
+                  "process.stdout.write(JSON.stringify(names));")
+        done = subprocess.run(["node", "-e", script, str(module), str(root), directory],
+                              capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            raise ValueError(done.stderr.strip()[-300:])
+        return set(json.loads(done.stdout))
+
+    def disagreements(root: pathlib.Path, module: pathlib.Path, folders: list[str]) -> list[str]:
+        found = []
+        for directory in folders:
+            ours, theirs = by_check(root, directory, module), by_provider(root, directory)
+            if ours != theirs:
+                found.append(f"{directory}: the check alone accepts {sorted(ours - theirs)}, "
+                             f"the provider alone {sorted(theirs - ours)}")
+        return found
+
+    try:
+        for line in disagreements(ROOT, reader, directories):
+            problems.append(f"claim defects and the model provider disagree on which planted cases run: {line}")
+        with tempfile.TemporaryDirectory(prefix="dodona-claim-agreement-") as work:
+            root = pathlib.Path(work)
+            shutil.copytree(ROOT / "spec/kernel", root / "spec/kernel")
+            cases = root / "spec/kernel/expected.json"
+            text = cases.read_text(encoding="utf-8")
+            if text.count('"of": "Provenance"') != 1:
+                problems.append("claim agreement control: spec/kernel/expected.json no longer names Provenance once")
+                return
+            cases.write_text(text.replace('"of": "Provenance"', '"of": "Provenance", "for": "design_absent"'),
+                             encoding="utf-8")
+            source = reader.read_text(encoding="utf-8")
+            loose = source.replace("    if ('for' in item) guards = guards.filter(", "    if (false) guards = guards.filter(")
+            if loose == source:
+                problems.append("claim agreement control: the check's named-check rule was not found to remove")
+                return
+            module = root / "claim-coverage-loose.js"
+            module.write_text(loose, encoding="utf-8")
+            if not disagreements(root, module, ["kernel"]):
+                problems.append("claim agreement control: a check that ignores a defect's named check was not refused")
+    except (OSError, ValueError, KeyError) as error:
+        problems.append(f"claim agreement: could not compare the check with the model provider: {error}")
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
@@ -9379,7 +9467,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_publishes_staged_inputs,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
-               gap_combined_trace_requires_claim_coverage,
+               gap_combined_trace_requires_claim_coverage, gap_claim_defects_agree_with_the_model_provider,
                gap_output_trial_is_current_and_bound,
                gap_combined_trace_requires_platform_vectors,
                gap_evidence_files_declare_one_test,

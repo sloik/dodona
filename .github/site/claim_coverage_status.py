@@ -23,11 +23,15 @@ CLAIMS = "spec/CLAIMS.md"
 SCENARIOS = "conformance/project/claim-scenarios.json"
 TEST = "conformance/project/claim-coverage.test.js"
 DEFECTS_TEST = "conformance/project/claim-defects.test.js"
+RUNS_TEST = "conformance/project/claim-runs.test.js"
 READER = "conformance/project/claim-coverage.js"
 SOURCE = "evidence/claim-coverage-source.json"
-SIDECARS = (sidecar_of(TEST), sidecar_of(DEFECTS_TEST))
+SIDECARS = (sidecar_of(TEST), sidecar_of(DEFECTS_TEST), sidecar_of(RUNS_TEST))
 OBLIGATIONS = {"1": TEST + "::every architecture claim names a real model property or scenario",
-               "2": DEFECTS_TEST + "::every modelled claim names a planted defect of its property"}
+               "2": DEFECTS_TEST + "::every modelled claim names a planted defect of its property",
+               "3": RUNS_TEST + "::every modelled claim has a run bound to its criterion"}
+# The claim-runs check reads which model cases intent 0002 binds to its criterion 3.
+INTENT = "intents/0002-kernel-design-is-checked.md"
 MODEL_PATH = re.compile(r"spec/[^/]+/[^/]+\.tla", re.ASCII)
 CLAIMED_MODEL = re.compile(r"^## Modelled in `([\w-]+)/[\w-]+\.tla`$", re.ASCII | re.MULTILINE)
 INTENT_PATH = re.compile(r"intents/[0-9][^/]*\.md", re.ASCII)
@@ -76,9 +80,15 @@ def stage_inputs(commit: str, root: Path, *, include_project_inputs: bool = Fals
         raise ValueError("the claim scenario catalogue is missing or is not a regular Git file")
     scenarios = checkout_file(commit, SCENARIOS)
     claims = checkout_file(commit, CLAIMS) if CLAIMS in tracked else b""
-    # The planted-defect check reads the case list of every model the inventory names.
-    cases = {f"spec/{directory}/expected.json" for directory in CLAIMED_MODEL.findall(claims.decode("utf-8"))}
-    coverage = {CLAIMS, SCENARIOS, TEST, DEFECTS_TEST, READER, *models, *cases, *scenario_paths(scenarios)}
+    # The planted-defect and run checks read the case list and the configurations of every model the
+    # inventory names: which planted cases the model-checker provider accepts depends on what each
+    # design configuration checks.
+    claimed = set(CLAIMED_MODEL.findall(claims.decode("utf-8")))
+    cases = {f"spec/{directory}/expected.json" for directory in claimed}
+    configurations = {path for path in tracked if path.endswith(".cfg") and path.count("/") == 2
+                      and path.split("/")[1] in claimed and path.startswith("spec/")}
+    coverage = {CLAIMS, SCENARIOS, TEST, DEFECTS_TEST, RUNS_TEST, READER, INTENT, *models, *cases, *configurations,
+                *scenario_paths(scenarios)}
     inputs = coverage | intents | {NODE, *INTENT_CODE} if include_project_inputs else coverage
     if not inputs | set(SIDECARS) <= tracked:
         raise ValueError("claim coverage inputs are missing or are not regular Git files: "
