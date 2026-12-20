@@ -105,3 +105,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md) | A planted-defect run may cite a completed run over the same inputs | proposed |
 | [0068](0068-a-draft-pull-request-runs-no-heavy-checks.md) | A draft pull request runs no heavy checks, and its summaries fail | proposed |
 | [0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md) | A confirming review is not repeated until it gives the wanted answer | proposed |
+| [0070](0070-a-review-apart-answers-an-owner-review-finding-and-any-owning-session-merges.md) | A review apart answers an owner-review finding, and any owning session may merge | accepted |

@@ -11,6 +11,8 @@ supersedes: []
 
 # 0052. The agents building dodona own it, and merging is theirs
 
+[Amended by 0070](0070-a-review-apart-answers-an-owner-review-finding-and-any-owning-session-merges.md): a review from a session apart answers an owner-review finding at an exact commit, and any owning session, the author included, may then merge at that commit.
+
 ## Context
 
 The documents say "the project owner" in many places: the owner moves a
