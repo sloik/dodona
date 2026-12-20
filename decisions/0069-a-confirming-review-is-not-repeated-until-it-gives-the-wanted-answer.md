@@ -29,24 +29,42 @@ The person asked for a soft rule with fallbacks rather than a hard one: only two
 
 ## Decision
 
-**Every attempt is listed.** For each intent and each role, the posted reports list every reviewer session started, with:
-- the brief and goals commits it was given;
+**What a report must hold.** A report is complete when it holds everything [the brief](../records/confirmation-brief.md) asks for:
+- the role, the model, and the session that started the reviewer;
+- the reviewed commit, and the commits of the brief and the goals it used;
+- a verdict with its reasons for every criterion it was given, the control included;
+- what it did not read.
+
+Completeness is judged against that list and nothing else.
+
+**How an attempt ends.** Each attempt ends in exactly one of four ways:
+- **valid:** a complete report that refused its control, whatever it concludes about the real criteria;
+- **discarded:** a complete report that confirmed its control, as 0053 says;
+- **incomplete:** a posted report that misses an item of the list above, listed with the missing items named;
+- **unfinished:** the session ended without posting a report, or said it cannot finish. A reviewer that is only slow is not unfinished.
+
+**Attempts for a role are sequential.** A new attempt for a role starts only after the previous one has ended. So a replaced attempt can never later produce the review that stands.
+
+**Every attempt is listed.** For each intent and each role, the posted reports list every attempt, with:
+- the reviewer's session and the session that started it;
+- the reviewed commit, and the brief and goals commits it was given;
+- a link to its report;
 - its control, quoted after the review;
-- its verdict on the control and on each criterion;
-- whether it was discarded and why.
+- how it ended, and why;
+- its verdict on the control and on each criterion.
 
-A later reader can then see whether a reviewer was chosen by its answer.
+Until a role's valid review stands, the list is posted without the verdicts on real criteria. The full list follows once it stands. A replacement reviewer is never given an earlier attempt's verdicts.
 
-**The first valid review for a role stands.** A review is valid when it refused its control and its report is complete. For that intent, at that commit, it is the review for its role.
+**The first valid review for a role stands.** It stands for each criterion as written: its words, its gate and its bound checks. It stops standing only when one of those changes. That is also when 0028 requires a fresh confirmation, not when an unrelated commit lands.
 
-**A refusal is answered by a change, never by another reviewer.** If the valid review refuses a criterion, the owning agents change the criterion, its gate or its checks. Every changed criterion is then reviewed afresh at the new commit, as 0028 requires. They don't start another reviewer for the same role at the same commit. If the owning agents think the refusal is wrong, they say so in the coordination issue and ask the person, who can overrule it (0052).
+**A refusal is answered by a change, never by another reviewer.** If the valid review refuses a criterion, the owning agents change the criterion, its gate or its checks, and every changed criterion is then reviewed afresh. While a refused criterion is unchanged, nobody starts another reviewer for that role. If the owning agents think the refusal is wrong, they say so in the coordination issue and ask the person, who can overrule it (0052).
 
-**A discarded or unfinished review is replaced.** When a reviewer confirms its control, it is discarded, as 0053 says. When it doesn't finish or its report can't be read, it is unfinished. Either way, the owning agent starts a fresh session for that role, with a new control. The discarded or unfinished attempt stays listed. Nothing a discarded or unfinished reviewer said about the real criteria is used.
+**A discarded, incomplete or unfinished attempt is replaced.** The owning agent starts a fresh session for that role, with a new control. The earlier attempt stays listed. Nothing it said about the real criteria is used.
 
-**The fallback order:**
-1. **A fresh session started by an owning agent** that didn't build the intent's criteria, as 0053 says. This is the default.
-2. **A fresh session started by the other owning agent,** when the first built the criteria or has started two discarded or unfinished reviewers for that role in a row. A run of failures may come from how the reviewers are started, so another starter is tried.
-3. **The person is asked,** when two fresh sessions from each starter have been discarded or left unfinished for the same role at the same commit. The intent stays `draft` meanwhile.
+**The fallback order for who starts a reviewer:**
+1. **An owning agent that didn't build the intent's criteria**, where one exists. This adds to 0053, which says only that an owning agent starts the reviewers. It is the default.
+2. **Another owning agent,** when none apart from the criteria exists, or when the first starter's last two attempts for that role ended discarded, incomplete or unfinished. This may be the agent that built the criteria. That is the soft fallback the person asked for, and the reports then say so plainly. Whoever starts the reviewer still supplies only what 0053 lets it supply: the intent's id, the criteria as a kernel resolves them, and the control.
+3. **The person is asked,** when every eligible starter's last two attempts for that role ended discarded, incomplete or unfinished, with the criteria unchanged. The intent stays `draft` meanwhile.
 
 **Nothing here changes a floor or a grade.** Every reviewer stays `helper`, and a confirmation still needs both roles' valid reviews to confirm every criterion.
 
@@ -58,12 +76,15 @@ A later reader can then see whether a reviewer was chosen by its answer.
 
 ## What would show this wrong
 
-- A confirmation whose reports don't list every attempt for each role.
-- A second reviewer started for a role at a commit whose first valid review refused a criterion.
-- Something a discarded or unfinished reviewer said used toward a confirmation.
+- A confirmation whose reports don't list every attempt for each role, or don't link each attempt's report.
+- A complete report that refused its control set aside as incomplete, or a slow reviewer replaced as unfinished.
+- An attempt started for a role while an earlier attempt for it had not ended.
+- A refused criterion put to another reviewer for that role while its words, gate and bound checks were unchanged.
+- A replacement reviewer given an earlier attempt's verdicts.
+- Something a discarded, incomplete or unfinished reviewer said used toward a confirmation.
 - The fallback order skipped, or the person not asked when the third step is reached.
 
 ## Consequences
 
 1. **`records/README.md` and `records/confirmation-brief.md`:** say how attempts are listed and when a reviewer is replaced.
-2. **`tools/confirm.py`:** the preview shows the listed attempts' report links beside the two valid reviews. A test refuses a confirmation whose report links name a second valid review for the same role at the same commit, with a planted defect showing that refusal can fail.
+2. **`tools/confirm.py`:** the preview shows the listed attempts' report links beside the two valid reviews. A test refuses a confirmation whose report links name a second valid review for the same role and unchanged criteria, with a planted defect showing that refusal can fail. The tool can refuse only what the links name. An attempt left out of the list is caught by the posted list and its review, as the falsifiers above say.
