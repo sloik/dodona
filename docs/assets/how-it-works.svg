@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" role="img" aria-labelledby="title">
+  <title id="title">How dodona works: intent, evidence, confirming reviewers, ledger, verdict</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#7a8594"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="380" rx="18" fill="#0e2a3a"/>
+  <g font-family="system-ui, sans-serif" text-anchor="middle">
+    <g>
+      <rect x="30" y="90" width="196" height="150" rx="16" fill="#175263"/>
+      <text x="128" y="140" font-size="25" font-weight="700" fill="#ffffff">1 · Intent</text>
+      <text x="128" y="176" font-size="17" fill="#cfe6ef">plain words,</text>
+      <text x="128" y="200" font-size="17" fill="#cfe6ef">criteria, gates</text>
+    </g>
+    <g>
+      <rect x="262" y="90" width="196" height="150" rx="16" fill="#1a6b5a"/>
+      <text x="360" y="140" font-size="25" font-weight="700" fill="#ffffff">2 · Evidence</text>
+      <text x="360" y="176" font-size="17" fill="#d3f0e4">checks run,</text>
+      <text x="360" y="200" font-size="17" fill="#d3f0e4">defects planted</text>
+    </g>
+    <g>
+      <rect x="494" y="90" width="212" height="150" rx="16" fill="#7a4d16"/>
+      <text x="600" y="132" font-size="25" font-weight="700" fill="#ffffff">3 · Reviewers</text>
+      <text x="600" y="168" font-size="17" fill="#f7e3c2">fresh sessions,</text>
+      <text x="600" y="192" font-size="17" fill="#f7e3c2">sealed controls</text>
+      <text x="600" y="216" font-size="17" fill="#f7e3c2">they must refuse</text>
+    </g>
+    <g>
+      <rect x="742" y="90" width="196" height="150" rx="16" fill="#175263"/>
+      <text x="840" y="140" font-size="25" font-weight="700" fill="#ffffff">4 · Ledger</text>
+      <text x="840" y="176" font-size="17" fill="#cfe6ef">every act signed,</text>
+      <text x="840" y="200" font-size="17" fill="#cfe6ef">hash-chained</text>
+    </g>
+    <g>
+      <rect x="974" y="90" width="196" height="150" rx="16" fill="#1e9e62"/>
+      <text x="1072" y="140" font-size="25" font-weight="700" fill="#ffffff">5 · Verdict</text>
+      <text x="1072" y="176" font-size="17" fill="#e2f7ea">passed — or</text>
+      <text x="1072" y="200" font-size="17" fill="#e2f7ea">honestly unknown</text>
+    </g>
+    <g stroke="#7a8594" stroke-width="4">
+      <line x1="230" y1="165" x2="256" y2="165" marker-end="url(#arr)"/>
+      <line x1="462" y1="165" x2="488" y2="165" marker-end="url(#arr)"/>
+      <line x1="710" y1="165" x2="736" y2="165" marker-end="url(#arr)"/>
+      <line x1="942" y1="165" x2="968" y2="165" marker-end="url(#arr)"/>
+    </g>
+    <text x="600" y="300" font-size="19" fill="#ffe9a8">Nobody sets the verdict by hand. It follows from the evidence —</text>
+    <text x="600" y="330" font-size="19" fill="#ffe9a8">and a check that never ran is reported as exactly that.</text>
+  </g>
+</svg>

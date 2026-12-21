@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-labelledby="title desc">
+  <title id="title">The oak of Dodona and two agent reviewers</title>
+  <desc id="desc">A speaking oak oracle between two small robot agents, with a green verified seal.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e2a3a"/><stop offset=".62" stop-color="#175263"/><stop offset="1" stop-color="#2e7d6b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".42" r=".55">
+      <stop offset="0" stop-color="#ffe9a8" stop-opacity=".85"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="trunk" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5b3a22"/><stop offset=".5" stop-color="#8a5a33"/><stop offset="1" stop-color="#4c2f1b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="520" fill="url(#sky)"/>
+  <rect width="1200" height="520" fill="url(#glow)"/>
+  <g fill="#ffffff" opacity=".8">
+    <circle cx="90" cy="70" r="2.4"/><circle cx="210" cy="44" r="1.8"/><circle cx="1010" cy="60" r="2.4"/>
+    <circle cx="1120" cy="120" r="1.8"/><circle cx="930" cy="36" r="1.6"/><circle cx="330" cy="86" r="1.6"/>
+    <circle cx="60" cy="180" r="1.6"/><circle cx="1150" cy="220" r="2"/>
+  </g>
+  <ellipse cx="600" cy="478" rx="560" ry="46" fill="#123c33"/>
+  <ellipse cx="600" cy="466" rx="430" ry="34" fill="#1a5445"/>
+  <!-- oak -->
+  <g>
+    <path d="M560 470 C575 390 578 330 566 262 L600 210 L634 262 C622 330 625 390 640 470 Z" fill="url(#trunk)"/>
+    <path d="M585 300 C520 260 470 250 420 258 M615 300 C680 260 735 248 790 258 M600 250 C600 200 590 170 560 140 M600 250 C615 205 640 178 680 158" stroke="#6b4426" stroke-width="17" fill="none" stroke-linecap="round"/>
+    <g>
+      <circle cx="600" cy="150" r="112" fill="#2f7d4f"/>
+      <circle cx="492" cy="196" r="82" fill="#35945c"/>
+      <circle cx="712" cy="196" r="86" fill="#2a7448"/>
+      <circle cx="548" cy="104" r="70" fill="#43a866"/>
+      <circle cx="664" cy="106" r="66" fill="#3b9c60"/>
+      <circle cx="428" cy="250" r="48" fill="#2f7d4f"/>
+      <circle cx="782" cy="252" r="50" fill="#35945c"/>
+      <g fill="#57bd7d" opacity=".85">
+        <circle cx="520" cy="140" r="16"/><circle cx="640" cy="88" r="14"/><circle cx="720" cy="180" r="15"/>
+        <circle cx="462" cy="220" r="12"/><circle cx="600" cy="180" r="13"/><circle cx="770" cy="238" r="11"/>
+      </g>
+      <g fill="#d9a441">
+        <ellipse cx="500" cy="252" rx="7" ry="10"/><ellipse cx="706" cy="262" rx="7" ry="10"/>
+        <ellipse cx="612" cy="216" rx="7" ry="10"/><ellipse cx="448" cy="282" rx="6" ry="9"/>
+        <ellipse cx="762" cy="292" rx="6" ry="9"/>
+      </g>
+    </g>
+    <!-- face in the trunk -->
+    <ellipse cx="600" cy="356" rx="34" ry="44" fill="#a9743f"/>
+    <circle cx="586" cy="344" r="5" fill="#2b1a0d"/><circle cx="614" cy="344" r="5" fill="#2b1a0d"/>
+    <path d="M584 372 Q600 384 616 372" stroke="#2b1a0d" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <path d="M566 322 Q600 306 634 322" stroke="#4c2f1b" stroke-width="6" fill="none" stroke-linecap="round"/>
+  </g>
+  <!-- robot left -->
+  <g>
+    <rect x="238" y="330" width="96" height="104" rx="22" fill="#dfe9f2"/>
+    <rect x="254" y="286" width="64" height="56" rx="16" fill="#f4f8fc"/>
+    <rect x="266" y="302" width="40" height="24" rx="12" fill="#12303f"/>
+    <circle cx="278" cy="314" r="5" fill="#57e6c9"/><circle cx="294" cy="314" r="5" fill="#57e6c9"/>
+    <line x1="286" y1="286" x2="286" y2="264" stroke="#9fb6c9" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="286" cy="258" r="8" fill="#ffb84d"/>
+    <rect x="262" y="356" width="48" height="34" rx="8" fill="#175263"/>
+    <path d="M272 373 l9 9 l18 -18" stroke="#57e6c9" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M238 356 C206 372 196 396 200 420 M334 356 C362 340 380 322 388 300" stroke="#b9cbdd" stroke-width="15" fill="none" stroke-linecap="round"/>
+    <rect x="256" y="434" width="22" height="30" rx="8" fill="#9fb6c9"/><rect x="294" y="434" width="22" height="30" rx="8" fill="#9fb6c9"/>
+  </g>
+  <!-- robot right -->
+  <g>
+    <rect x="866" y="330" width="96" height="104" rx="22" fill="#f2e7df"/>
+    <rect x="882" y="286" width="64" height="56" rx="16" fill="#fcf7f4"/>
+    <rect x="894" y="302" width="40" height="24" rx="12" fill="#3f2412"/>
+    <circle cx="906" cy="314" r="5" fill="#ffb84d"/><circle cx="922" cy="314" r="5" fill="#ffb84d"/>
+    <line x1="914" y1="286" x2="914" y2="264" stroke="#c9b09f" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="914" cy="258" r="8" fill="#57e6c9"/>
+    <rect x="890" y="356" width="48" height="34" rx="8" fill="#6b4426"/>
+    <path d="M900 373 l9 9 l18 -18" stroke="#ffd98a" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M962 356 C994 372 1004 396 1000 420 M866 356 C838 340 820 322 812 300" stroke="#ddcbb9" stroke-width="15" fill="none" stroke-linecap="round"/>
+    <rect x="884" y="434" width="22" height="30" rx="8" fill="#c9b09f"/><rect x="922" y="434" width="22" height="30" rx="8" fill="#c9b09f"/>
+  </g>
+  <!-- speech leaves -->
+  <g fill="#ffe9a8" opacity=".92" font-family="Georgia, serif" font-size="30">
+    <text x="402" y="318">?</text><text x="786" y="318">?</text>
+  </g>
+  <!-- verified seal -->
+  <g transform="translate(600 452)">
+    <circle r="34" fill="#1e9e62" stroke="#d9f2e3" stroke-width="4"/>
+    <path d="M-15 0 l10 11 l21 -23" stroke="#ffffff" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
