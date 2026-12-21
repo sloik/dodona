@@ -4,7 +4,7 @@
 [![Model checks on main](https://github.com/sloik/dodona/actions/workflows/models.yml/badge.svg?branch=main&event=push)](https://github.com/sloik/dodona/actions/workflows/models.yml?query=branch%3Amain)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-![The oak of Dodona between two agent reviewers, with a verified seal](docs/assets/hero.svg)
+![The oak of Dodona between two agent reviewers, with a verified seal](docs/assets/hero.webp)
 
 **Was what was defined actually built and delivered, and how sure is that?**
 
