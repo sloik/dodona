@@ -43,12 +43,21 @@ def classify(event, base, head, merge):
         return "full"
     if git("rev-parse", "--is-shallow-repository").strip() != b"false":
         return "full"
-    if git("rev-list", "--parents", "-1", merge).decode().split() != [merge, base, head]:
+    parents = git("rev-list", "--parents", "-1", merge).decode().split()
+    if len(parents) != 3 or parents[0] != merge or parents[2] != head or not re.fullmatch("[0-9a-f]{40}", parents[1]):
         return "full"
-    bases = git("merge-base", "--all", base, head).decode().split()
+    # The merge is built on the current tip of the base branch, which may have moved past the
+    # recorded base (issue 388). That tip is the merge's first parent; the recorded base must be
+    # its ancestor, and both diffs below stay restricted to prose.
+    first = parents[1]
+    try:
+        git("merge-base", "--is-ancestor", base, first)
+    except subprocess.CalledProcessError:
+        return "full"
+    bases = git("merge-base", "--all", first, head).decode().split()
     if len(bases) != 1:
         return "full"
-    for before, after in ((bases[0], head), (base, merge)):
+    for before, after in ((bases[0], head), (first, merge)):
         if not documents(git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--raw", "-z", before, after, "--")):
             return "full"
     return "docs"
@@ -75,15 +84,24 @@ def self_test():
         if classify(event, base, head, merge) != "full":
             raise AssertionError(event)
     parents = f"{merge} {base} {head}".encode()
-    common = [b"false", parents, base.encode()]
+    common = [b"false", parents, b"", base.encode()]
+    # Issue 388: GitHub builds the merge on the current tip of main, so once main has moved past the
+    # recorded base, the merge's first parent is a descendant of base, not base itself.
+    moved = "d" * 40
+    moved_parents = f"{merge} {moved} {head}".encode()
+    moved_common = [b"false", moved_parents, b"", base.encode()]
     code = change + b"kernel/lib.rs\0"
-    for replies, expected in (
-        ([*common, readme, readme], "docs"),
-        ([*common, code, readme], "full"),
-        ([*common, readme, code], "full"),
-        ([b"true"], "full"),
-        ([b"false", b"unexpected parents"], "full"),
-        ([b"false", parents, b"two bases"], "full"),
+    for replies, expected, first in (
+        ([*common, readme, readme], "docs", base),
+        ([*common, code, readme], "full", base),
+        ([*common, readme, code], "full", base),
+        ([*moved_common, readme, readme], "docs", moved),
+        ([*moved_common, code, readme], "full", moved),
+        ([*moved_common, readme, code], "full", moved),
+        ([b"false", moved_parents, subprocess.CalledProcessError(1, "git")], "full", moved),
+        ([b"true"], "full", base),
+        ([b"false", b"unexpected parents"], "full", base),
+        ([b"false", parents, b"", b"two bases"], "full", base),
     ):
         with patch.object(sys.modules[__name__], "git", side_effect=replies) as commands:
             if classify("pull_request", base, head, merge) != expected:
@@ -91,6 +109,8 @@ def self_test():
             if expected == "docs":
                 diffs = [call.args for call in commands.call_args_list if call.args[0] == "diff"]
                 if len(diffs) != 2 or any("--no-renames" not in args or "-z" not in args for args in diffs):
+                    raise AssertionError(diffs)
+                if [(args[-3], args[-2]) for args in diffs] != [(base, head), (first, merge)]:
                     raise AssertionError(diffs)
 
 
