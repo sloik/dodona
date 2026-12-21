@@ -1,6 +1,6 @@
 # dodona in one page
 
-![The oak of Dodona between two agent reviewers, with a verified seal](assets/hero.svg)
+![The oak of Dodona between two agent reviewers, with a verified seal](assets/hero.webp)
 
 > In the myth, the Argo carried a beam of oak from Dodona in its prow. The beam could speak, and it told the crew the truth.
 
