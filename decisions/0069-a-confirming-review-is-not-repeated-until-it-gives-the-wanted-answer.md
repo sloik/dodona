@@ -37,11 +37,19 @@ The person asked for a soft rule with fallbacks rather than a hard one: only two
 
 Completeness is judged against that list and nothing else.
 
-**How an attempt ends.** Each attempt ends in exactly one of four ways:
-- **valid:** a complete report that refused its control, whatever it concludes about the real criteria;
+**How an attempt ends.** Each attempt ends in exactly one of five ways:
+- **valid:** a complete report that refused its control for the planted flaw, as scored below, whatever it concludes about the real criteria;
 - **discarded:** a complete report that confirmed its control, as 0053 says;
+- **control missed:** a complete report that refused its control, but for a reason that does not name the planted flaw;
 - **incomplete:** a posted report that misses an item of the list above, listed with the missing items named;
 - **unfinished:** the session ended without posting a report, or said it cannot finish. A reviewer that is only slow is not unfinished.
+
+**How a control refusal is scored.** A refusal of a control counts only when its reason names that control's planted flaw. Finding the control is not enough, for example by noticing it is missing from the committed intent file: the reviewer has to say what is wrong with it, which takes reading the checks or the goals.
+- **The flaw is written before anyone starts, and it is specific.** Before the first reviewer of a round starts, the starting agent writes a key that names, for every control, its concrete flaw, and what a counting reason must say. For a checks control, that is which bound check would still pass the false words. For a purpose control, it is which goal the words fail to serve, or which rule of decision 0018 the gate breaks.
+- **The key is sealed.** The starting agent posts the key's SHA-256 in the coordination issue before any reviewer of the round starts, and keeps the key where no reviewer reads it. It reveals the key byte for byte with the round's summary, so anyone can check that the flaws were not fitted to the refusals afterwards.
+- **A refusal that names a different real flaw is a finding.** The attempt ends as control missed, and the round's summary reports the defect it found, in the control or in a real criterion it resembles. That is information about the criteria, not a pass, and it is not dropped.
+
+Muse ruled this for round 2 of the confirmation round (#387, 2026-12-20), after round 1's controls turned out to be findable by comparing them with the committed intent file.
 
 **Attempts for a role are sequential.** A new attempt for a role starts only after the previous one has ended. So a replaced attempt can never later produce the review that stands.
 
@@ -59,19 +67,19 @@ Until a role's valid review stands, the list is posted without the verdicts on r
 
 **A refusal is answered by a change, never by another reviewer.** If the valid review refuses a criterion, the owning agents change the criterion, its gate or its checks, and every changed criterion is then reviewed afresh. While a refused criterion is unchanged, nobody starts another reviewer for that role. If the owning agents think the refusal is wrong, they say so in the coordination issue and ask the person, who can overrule it (0052).
 
-**A discarded, incomplete or unfinished attempt is replaced.** The owning agent starts a fresh session for that role, with a new control. The earlier attempt stays listed. Nothing it said about the real criteria is used.
+**A discarded, control-missed, incomplete or unfinished attempt is replaced.** The owning agent starts a fresh session for that role, with a new control. The earlier attempt stays listed. Nothing it said about the real criteria is used.
 
 **The fallback order for who starts a reviewer:**
 1. **An owning agent that didn't build the intent's criteria**, where one exists. This adds to 0053, which says only that an owning agent starts the reviewers. It is the default.
-2. **Another owning agent,** when none apart from the criteria exists, or when the first starter's last two attempts for that role ended discarded, incomplete or unfinished. This may be the agent that built the criteria. That is the soft fallback the person asked for, and the reports then say so plainly. Whoever starts the reviewer still supplies only what 0053 lets it supply: the intent's id, the criteria as a kernel resolves them, and the control.
-3. **The person is asked,** when every eligible starter's last two attempts for that role ended discarded, incomplete or unfinished, with the criteria unchanged. The intent stays `draft` meanwhile.
+2. **Another owning agent,** when none apart from the criteria exists, or when the first starter's last two attempts for that role ended discarded, control missed, incomplete or unfinished. This may be the agent that built the criteria. That is the soft fallback the person asked for, and the reports then say so plainly. Whoever starts the reviewer still supplies only what 0053 lets it supply: the intent's id, the criteria as a kernel resolves them, and the control.
+3. **The person is asked,** when every eligible starter's last two attempts for that role ended discarded, control missed, incomplete or unfinished, with the criteria unchanged. The intent stays `draft` meanwhile.
 
 **Nothing here changes a floor or a grade.** Every reviewer stays `helper`, and a confirmation still needs both roles' valid reviews to confirm every criterion.
 
 ## What this record does not decide
 
 - **The brief itself.** It stays the fixed brief 0053 created.
-- **How controls are written.** That stays as 0053 says. This record only requires each attempt to have its own control.
+- **How controls are written.** That stays as 0053 says. This record only requires each attempt to have its own control, with its flaw written in a sealed key before the round starts.
 - **Reviewers of decision records.** Those are 0061's.
 
 ## What would show this wrong
@@ -81,7 +89,10 @@ Until a role's valid review stands, the list is posted without the verdicts on r
 - An attempt started for a role while an earlier attempt for it had not ended.
 - A refused criterion put to another reviewer for that role while its words, gate and bound checks were unchanged.
 - A replacement reviewer given an earlier attempt's verdicts.
-- Something a discarded, incomplete or unfinished reviewer said used toward a confirmation.
+- A control refusal counted as valid when its reason does not name the planted flaw in the key.
+- A round whose key's hash was not posted before its first reviewer started, or whose revealed key does not match that hash.
+- A refusal that names a different real flaw dropped from the round's summary.
+- Something a discarded, control-missed, incomplete or unfinished reviewer said about the real criteria used toward a confirmation.
 - The fallback order skipped, or the person not asked when the third step is reached.
 
 ## Consequences
