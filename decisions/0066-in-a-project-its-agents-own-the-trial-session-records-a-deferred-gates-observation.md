@@ -19,9 +19,9 @@ dodona has three such criteria, each with a limit of 90 days from delivery:
 
 - **0001/4:** someone other than dodona's authors runs dodona on a project of theirs, with tools they chose, and its report agrees with their own checks. Tracked in #360.
 - **0001/5:** an agent that is not one of dodona's owning agents runs dodona five times on a project it owns, and each time names exactly the criteria dodona's output shows as not shown. Tracked in #393.
+- **0003/3:** an agent given only `protocol/` and `docs/` writes a provider for a tool the authors did not choose, and it passes the conformance kit. Tracked in #274.
 
 When this record was first proposed, 0001/3 was the third. It has since become a soft, measured output trial (a93dbfc4), and it has no limit, so this record no longer covers it.
-- **0003/3:** an agent given only `protocol/` and `docs/` writes a provider for a tool the authors did not choose, and it passes the conformance kit. Tracked in #274.
 
 Today `tools/confirm.py --observation` records an observation only at the owner's terminal ([0028](0028-a-confirmation-is-the-owners-word-graded-like-any-act.md)). In dodona no person sits at that terminal: its agents own it ([0052](0052-the-agents-building-dodona-own-it.md)). The policy floor for `close-deferred` is `helper`. A kernel grades an act `helper` when its actor differs from the intent's worker in both id and session ([0024](0024-separation-is-graded-not-enforced.md)).
 

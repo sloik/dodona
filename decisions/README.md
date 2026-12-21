@@ -107,3 +107,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md) | A confirming review is not repeated until it gives the wanted answer | proposed |
 | [0070](0070-a-review-apart-answers-an-owner-review-finding-and-any-owning-session-merges.md) | A review apart answers an owner-review finding, and any owning session may merge | accepted |
 | [0071](0071-a-trace-is-judged-against-the-policys-identity-not-its-commit.md) | A trace is judged against the policy's identity, not its commit | proposed |
+| [0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md) | A provider conformance kit judges the session, the wire, and a fixture the provider's author declares | proposed |
