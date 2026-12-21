@@ -5,8 +5,11 @@
 
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const path = require('node:path');
 
-const RECORD = 'conformance/project/output-trial.record.json';
+// Beside this file, not under the working directory: the combined trace stages the trial under
+// out/output-trial/ and runs it from the trace root (#398).
+const RECORD = path.join(__dirname, 'output-trial.record.json');
 const MIN_RUNS = 5;
 const DIGEST = /^sha256:[0-9a-f]{64}$/u;
 
