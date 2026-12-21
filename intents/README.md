@@ -8,16 +8,16 @@ Each intent has an owner, the worker whose work it judges, criteria, and for eac
 
 | Id | Intent | Parent | Status today (worked out by a seed kernel) |
 |---|---|---|---|
-| [0001](0001-dodona.md) | An agent can find out whether what was defined was built and delivered, and how sure that is | | draft |
-| [0002](0002-kernel-design-is-checked.md) | The kernel's rules are checked before any kernel is written | 0001 | draft |
-| [0003](0003-a-provider-can-be-written-from-the-documents.md) | Someone outside can write a provider from the documents alone | 0001 | draft |
-| [0004](0004-same-answers-on-every-platform.md) | The same project gives the same answers on every platform | 0001 | draft |
-| [0005](0005-a-kernel-can-be-judged.md) | A kernel can be judged by something that is not a kernel | 0001 | draft |
-| [0006](0006-intent-to-delivery-is-traceable.md) | The path from an intent to what was delivered can be traced and scored | 0001 | draft |
+| [0001](0001-dodona.md) | An agent can find out whether what was defined was built and delivered, and how sure that is | | delivered |
+| [0002](0002-kernel-design-is-checked.md) | The kernel's rules are checked before any kernel is written | 0001 | fulfilled |
+| [0003](0003-a-provider-can-be-written-from-the-documents.md) | Someone outside can write a provider from the documents alone | 0001 | delivered |
+| [0004](0004-same-answers-on-every-platform.md) | The same project gives the same answers on every platform | 0001 | fulfilled |
+| [0005](0005-a-kernel-can-be-judged.md) | A kernel can be judged by something that is not a kernel | 0001 | fulfilled |
+| [0006](0006-intent-to-delivery-is-traceable.md) | The path from an intent to what was delivered can be traced and scored | 0001 | fulfilled |
 
-`draft` means the owner has not confirmed the criteria and gates in a way a kernel can read. Nothing can be delivered before that. The status is no longer worked out by hand: on every change to `main` a seed kernel derives it from a ledger of real results, and the run's summary shows it ([how](../decisions/0026-the-first-host-and-status-are-stage-0-helpers.md)).
+Every intent's criteria and gates are confirmed in [`records/owner.ledger`](../records/owner.ledger), by two confirming reviewers each (decision 0053), graded `helper`. Round 1 confirmed 0003, 0004 and 0006, and round 2 confirmed 0001, 0002 and 0005 ([issue 387](https://github.com/sloik/dodona/issues/387)). `fulfilled` means every criterion is met and no deferred gate is left. `delivered` means the delivery is recorded and a deferred criterion's clock is running: 0001/4 and 0001/5 are due by 2027-03-21 and 0003/3 by 2027-03-20, or the intent becomes `overdue`. `draft` would mean the owner had not confirmed the criteria and gates in a way a kernel can read. The status is no longer worked out by hand: on every change to `main` a seed kernel derives it from a ledger of real results, and the run's summary shows it ([how](../decisions/0026-the-first-host-and-status-are-stage-0-helpers.md)).
 
-Behind `draft`, most criteria are also uncovered in the kernel's eyes. Many are checked by something that runs in CI, as their tables say, but only checks a provider offers as obligations reach the ledger, and so far that is the model checks. Each intent's criteria are kept as one line of JSON in its front matter, with the gate and the name patterns of the checks behind each, and for a deferred gate what is to be observed after delivery and within how many days; the table in the file is written from that line by `tools/intents.py --write`, and the repository checks refuse a file whose table differs or that holds anything else a reader might take for criteria.
+Each intent's criteria are kept as one line of JSON in its front matter, with the gate and the name patterns of the checks behind each, and for a deferred gate what is to be observed after delivery and within how many days; the table in the file is written from that line by `tools/intents.py --write`, and the repository checks refuse a file whose table differs or that holds anything else a reader might take for criteria.
 
 The project commands obtain intents from the Markdown provider. The provider shares its reader with `tools/intents.py`, so the command-line check and the provider apply the same rules to criteria and their displayed table. The command-line check fails when it finds no intent file at all, since then it read nothing, and its summary counts zero readable intents then, never a negative number.
 
