@@ -13956,6 +13956,41 @@ class NativeConfirmationTests(unittest.TestCase):
         self.assertIn("does not use the current policy on origin/main", output)
         self.assertEqual(calls, [])
 
+    def test_native_confirmation_accepts_the_same_policy_under_a_later_commit(self):
+        # Decision 0071: a trace names the commit it was judged at; once main has moved, the policy still counts as
+        # current when its identity is the identity of policy.toml on origin/main.
+        source = f"policy.toml at {'5' * 40} ({self.policy_digest})"
+        self.request["policy_source"] = source
+        self.view["policy_source"] = source
+        code, output, calls = self.terminal([self.view, self.view, {"appended": self.baseline}], ["0001"])
+        self.assertEqual(code, 0, output)
+        self.assertEqual([call.args[1] for call in calls], ["status", "status", "ledger-append"])
+
+    def test_native_confirmation_refuses_a_policy_that_differs_only_in_bytes(self):
+        # Decision 0071's planted defect: the same parsed policy under other bytes is another identity.
+        import policy_input
+        other = "sha256:" + "6" * 64
+        policy = {**policy_input.reduce(self.authored), "authored_identity": other}
+        identity = self.confirm.canonical.identity(policy)
+        self.request.update(policy=policy, reference_policy_identity=identity,
+                            policy_source=f"policy.toml at {'5' * 40} ({other})")
+        code, output, calls = self.terminal([], [])
+        self.assertEqual(code, 1, output)
+        self.assertIn("does not use the current policy on origin/main", output)
+        self.assertEqual(calls, [])
+
+    def test_native_confirmation_refuses_a_source_naming_another_identity(self):
+        # The case that isolates 0071's comparison (its acceptance review, note 2): the judged policy and its
+        # reference identity match origin/main, and only the identity the source names differs.
+        for source in (f"policy.toml at {self.commit} ({'sha256:' + '6' * 64})",
+                       f"policy.toml at {self.commit}", "policy.toml at main (" + self.policy_digest + ")",
+                       f"policy.toml at {self.commit} ({self.policy_digest}) ", None):
+            self.request["policy_source"] = source
+            code, output, calls = self.terminal([], [])
+            self.assertEqual(code, 1, (source, output))
+            self.assertIn("does not use the current policy on origin/main", output)
+            self.assertEqual(calls, [])
+
     def test_native_confirmation_refuses_a_request_compared_on_another_line(self):
         # Decision 0055 rule 1: a request with no line, or another line than the policy names, is doubted.
         for line in ("trunk", None):
