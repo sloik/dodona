@@ -1,7 +1,7 @@
 name: Trace reconciliation
 # The single publishing path for the protected combined trace (decision 0049, issue #180). Each tick
-# looks at protected main revisions whose Repository checks succeeded in the last 7 days, oldest
-# first, and traces the first one that has a successful Model receipt for the same SHA and no trace
+# looks at protected main revisions whose Repository checks succeeded in the last 7 days, newest
+# first, so a revision that cannot be traced never holds newer ones back (#400), and traces the first one that has a successful Model receipt for the same SHA and no trace
 # yet, whichever producer finished second. A dispatch names one revision and is held to the same
 # checks. A tick with nothing ready publishes nothing and says why in its summary.
 on:
@@ -31,7 +31,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Find the oldest protected revision ready to trace
+      - name: Find the newest protected revision ready to trace
         id: discover
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,7 +52,7 @@ jobs:
             since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
             candidates=$(gh run list -R "$R" --workflow checks.yml --branch main --event push --status success \
               --limit 300 --json headSha,createdAt \
-              -q "[.[] | select(.createdAt >= \"$since\")] | sort_by(.createdAt) | .[].headSha" | awk '!seen[$0]++')
+              -q "[.[] | select(.createdAt >= \"$since\")] | sort_by(.createdAt) | reverse | .[].headSha" | awk '!seen[$0]++')
           fi
           for sha in $candidates; do
             repository=$(gh run list -R "$R" --workflow checks.yml --branch main --event push --status success \
