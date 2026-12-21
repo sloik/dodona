@@ -3211,7 +3211,7 @@ def gap_site_executor_splits_long_batches() -> None:
             run = {"program": {"tool": "java", "path": "bin/java"}, "args": args, "inputs": [], "outputs": [],
                    "limits": {"wall_ms": 1_800_000}, "platform": host.PLATFORM, "cwd": "spec/m", "tools": []}
             described["sha256:" + f"{number + 1}" * 64] = (run, took)
-            table[" ".join(["java/bin/java", "spec/m", *args])] = took
+            table[json.dumps(["java/bin/java", "spec/m", *args])] = took
         (where / "seconds.json").write_text(json.dumps({"seconds": table}), encoding="utf-8")
         site = {"batch_command": [sys.executable, str(where / "queue.py"), "{source}", "{dest}", str(log)],
                 "executor_name": "test", "batch_timeout_seconds": 1, "native_batch_wait_floor_ms": 3_600_000,
