@@ -6868,6 +6868,41 @@ def gap_output_trial_is_current_and_bound() -> None:
         problems.append("output trial: the staleness control was not refused")
 
 
+def gap_staged_output_trial_reads_beside_itself() -> None:
+    # The combined trace stages the output trial under out/output-trial/ and runs its check from the trace
+    # root. A check that reads its record by a path relative to the working directory passes standalone and
+    # fails there, which no other check saw (#398). Stage the committed inputs the same way and run them.
+    import tempfile
+
+    site = str(ROOT / ".github/site")
+    sys.path.insert(0, site)
+    try:
+        import output_trial_status
+    finally:
+        sys.path.remove(site)
+
+    def run(drop_record: bool) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory(prefix="dodona-staged-trial-") as work:
+            root = pathlib.Path(work)
+            for path in output_trial_status.INPUTS:
+                if drop_record and path == output_trial_status.RECORD:
+                    continue
+                target = root / "out/output-trial" / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((ROOT / path).read_bytes())
+            return subprocess.run(["node", "--test", f"out/output-trial/{output_trial_status.TEST}"], cwd=root,
+                                  capture_output=True, text=True, timeout=120)
+
+    done = run(drop_record=False)
+    if done.returncode != 0:
+        tail = (done.stdout + done.stderr).strip().splitlines()[-12:]
+        problems.append("output trial: its check fails where the combined trace stages it, under out/output-trial/: "
+                        + " | ".join(tail))
+    # Control: the same staging without the record must fail, or the run above shows nothing.
+    if run(drop_record=True).returncode == 0:
+        problems.append("output trial: the staged check passed without its record; the staging control was not refused")
+
+
 def gap_combined_trace_requires_provider_guide() -> None:
     import intents
 
@@ -9469,6 +9504,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_requires_current_self_status,
                gap_combined_trace_requires_claim_coverage, gap_claim_defects_agree_with_the_model_provider,
                gap_output_trial_is_current_and_bound,
+               gap_staged_output_trial_reads_beside_itself,
                gap_combined_trace_requires_platform_vectors,
                gap_evidence_files_declare_one_test,
                gap_combined_trace_requires_mutation_evidence,
