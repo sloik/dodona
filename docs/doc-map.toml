@@ -183,7 +183,7 @@ why = "A path inside the example project of the provider guide, not in this repo
 
 [[rule]]
 id = "pitch-assets"
-code = ["docs/assets/*.svg"]
+code = ["docs/assets/*.svg", "docs/assets/hero.webp"]
 docs = ["docs/pitch.md"]
 why = "The pitch page shows these illustrations and diagrams; a changed picture must still say what the page says it says."
 
