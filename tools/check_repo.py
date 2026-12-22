@@ -8406,7 +8406,9 @@ def gap_reconciler_refuses_a_malformed_revision() -> None:
 def scheduled_trace_newest_first(run: str) -> bool:
     """Whether the scheduled sweep of the reconciler's discovery takes the newest candidate revision first."""
     lines = [line for line in run.splitlines() if "select(.createdAt >=" in line]
-    return len(lines) == 1 and "sort_by(.createdAt) | reverse | .[].headSha" in lines[0]
+    # The order jq gives must reach the loop untouched: only a dedupe that keeps the first of each may follow.
+    return len(lines) == 1 and lines[0].rstrip().endswith(
+        '| sort_by(.createdAt) | reverse | .[].headSha" | awk \'!seen[$0]++\')')
 
 
 def gap_reconciler_traces_the_newest_revision_first() -> None:
@@ -8426,10 +8428,131 @@ def gap_reconciler_traces_the_newest_revision_first() -> None:
     plants = {"sound": (sweep, True),
               "oldest first": (sweep.replace(" | reverse", ""), False),
               "unordered": (sweep.replace(" | sort_by(.createdAt) | reverse", ""), False),
-              "two sweeps": (sweep + sweep.replace(" | reverse", ""), False)}
+              "two sweeps": (sweep + sweep.replace(" | reverse", ""), False),
+              "sorted again after jq": (sweep.replace("| awk", "| sort | awk"), False),
+              "reversed again after jq": (sweep.replace("'!seen[$0]++')", "'!seen[$0]++' | tac)"), False)}
     for label, (run, expected) in plants.items():
         if scheduled_trace_newest_first(run) is not expected:
             problems.append(f"newest-first control: {label} was not judged {expected}")
+
+
+def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
+    """Whether discovery passes over a revision whose trace name another run took, instead of ending the tick, and a
+    last step that always runs still fails the run so the refusal stays visible; and whether every listing of trace
+    artifacts reads all pages."""
+    steps = workflow.get("jobs", {}).get(RECONCILE_JOB, {}).get("steps", [])
+    discover = [step for step in steps if step.get("id") == "discover"]
+    if len(discover) != 1 or not steps:
+        return False
+    run = discover[0].get("run", "")
+    start = run.find("*)")
+    end = run.find(";;", start)
+    if start < 0 or end < 0:
+        return False
+    branch = run[start:end]
+    if "exit" in branch or "taken=1" not in branch or 'echo "refused=true" >> "$GITHUB_OUTPUT"' not in branch:
+        return False
+    if not any('[ "$taken" = "1" ]' in line and "continue" in line for line in run.splitlines()):
+        return False
+    last = steps[-1]
+    condition = str(last.get("if", ""))
+    if not ("always()" in condition and "steps.discover.outputs.refused == 'true'" in condition
+            and "exit 1" in last.get("run", "")):
+        return False
+    listings = [line for step in steps for line in step.get("run", "").splitlines()
+                if "actions/artifacts?name=" in line]
+    return bool(listings) and all("--paginate" in line for line in listings)
+
+
+def gap_reconciler_sweeps_past_a_taken_trace_name() -> None:
+    """An artifact named like a revision's trace but published by another run made discovery exit 1 at once. The
+    sweep then stopped there on every tick, so one such artifact held back every other revision until it expired,
+    and the listings read only the first 100 artifacts (issue 236)."""
+    workflow = reconciliation_workflow()
+    if workflow is None:
+        return
+    if not reconciler_sweeps_past_a_taken_name(workflow):
+        problems.append("trace-reconciliation.yml: discovery must pass over a revision whose trace name another run "
+                        "took, a last step that always runs must then fail the run, and every trace artifact "
+                        "listing must read all pages (#236)")
+    branch = ('              *)\n                  note "taken"\n                  taken=1\n'
+              '                  echo "refused=true" >> "$GITHUB_OUTPUT" ;;\n')
+    sound_run = ('makers=$(gh api --paginate "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha")\n'
+                 + branch + '            if [ "$taken" = "1" ]; then continue; fi\n')
+    final = {"name": "Fail", "if": "always() && steps.discover.outputs.refused == 'true'", "run": "exit 1"}
+
+    def shaped(run: str, last: dict | None) -> dict:
+        steps = [{"id": "discover", "run": run}] + ([last] if last else [])
+        return {"jobs": {RECONCILE_JOB: {"steps": steps}}}
+
+    plants = {"sound": (shaped(sound_run, final), True),
+              "ends the tick": (shaped(sound_run.replace("taken=1\n", "taken=1\n exit 1\n"), final), False),
+              "traces the taken revision": (shaped(sound_run.replace("then continue", "then :"), final), False),
+              "no failing step": (shaped(sound_run, None), False),
+              "fails only when all went well": (shaped(sound_run, dict(final, **{"if": "steps.discover.outputs.refused == 'true'"})), False),
+              "one page": (shaped(sound_run.replace("--paginate ", ""), final), False)}
+    for label, (shape, expected) in plants.items():
+        if reconciler_sweeps_past_a_taken_name(shape) is not expected:
+            problems.append(f"taken-trace-name sweep control: {label} was not judged {expected}")
+
+
+def seed_digest_bound_outside_artifact(workflow: dict) -> bool:
+    """Whether the Model workflow's seed kernel is checked against a digest the plan job passes as a job output,
+    not against a file in the same artifact as the seed."""
+    jobs = workflow.get("jobs", {})
+    plan, models = jobs.get("plan", {}), jobs.get("models", {})
+    if plan.get("outputs", {}).get("seed-sha256") != "${{ steps.seed.outputs.sha256 }}":
+        return False
+    seed = [step for step in plan.get("steps", []) if step.get("id") == "seed"]
+    if len(seed) != 1 or 'echo "sha256=' not in seed[0].get("run", "") or "$GITHUB_OUTPUT" not in seed[0].get("run", ""):
+        return False
+    for step in plan.get("steps", []):
+        if "seed-kernel.sha256" in str(step.get("with", {}).get("path", "")):
+            return False
+    runs = [step for step in models.get("steps", []) if "tar -xf seed-kernel.tar" in step.get("run", "")]
+    if len(runs) != 1:
+        return False
+    run, env = runs[0].get("run", ""), runs[0].get("env", {})
+    check = run.find("sha256sum -c")
+    return (env.get("SEED_SHA256") == "${{ needs.plan.outputs.seed-sha256 }}" and "seed-kernel.sha256" not in run
+            and 'printf \'%s  seed-kernel.tar\\n\' "$SEED_SHA256" | sha256sum -c' in run
+            and 0 <= check < run.find("tar -xf seed-kernel.tar"))
+
+
+def gap_model_seed_digest_is_bound_outside_its_artifact() -> None:
+    """The Model workflow checked the seed kernel against a hash kept in the same artifact as the seed, which
+    catches a corrupt download but not a substituted one: whoever replaces the tar replaces its hash (issue 236)."""
+    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/models.yml").read_text(encoding="utf-8"))
+    if not seed_digest_bound_outside_artifact(workflow):
+        problems.append(".github/workflows/models.yml: check the seed kernel against a digest the plan job passes as a "
+                        "job output before unpacking it, not against a file in the seed's own artifact (#236)")
+    verify = ('mkdir -p out/seed\n          printf \'%s  seed-kernel.tar\\n\' "$SEED_SHA256" | sha256sum -c\n'
+              '          tar -xf seed-kernel.tar -C out/seed\n')
+    sound = {"jobs": {
+        "plan": {"outputs": {"seed-sha256": "${{ steps.seed.outputs.sha256 }}"},
+                 "steps": [{"id": "seed", "run": 'echo "sha256=$(x)" >> "$GITHUB_OUTPUT"'},
+                           {"with": {"path": "seed-kernel.tar\nkept"}}]},
+        "models": {"steps": [{"env": {"SEED_SHA256": "${{ needs.plan.outputs.seed-sha256 }}"}, "run": verify}]}}}
+
+    def planted(change) -> dict:
+        shape = copy.deepcopy(sound)
+        change(shape["jobs"])
+        return shape
+
+    plants = {"sound": (sound, True),
+              "hash in the artifact": (planted(lambda j: j["plan"]["steps"][1]["with"].update(
+                  path="seed-kernel.tar\nseed-kernel.sha256")), False),
+              "checked against the artifact's file": (planted(lambda j: j["models"]["steps"][0].update(
+                  run=verify.replace("printf '%s  seed-kernel.tar\\n' \"$SEED_SHA256\" | sha256sum -c",
+                                     "sha256sum -c seed-kernel.sha256"))), False),
+              "no job output": (planted(lambda j: j["plan"].pop("outputs")), False),
+              "checked after unpacking": (planted(lambda j: j["models"]["steps"][0].update(
+                  run="tar -xf seed-kernel.tar -C out/seed\n" + verify.replace("          tar -xf seed-kernel.tar -C out/seed\n", ""))), False),
+              "digest not from the plan job": (planted(lambda j: j["models"]["steps"][0]["env"].update(
+                  SEED_SHA256="${{ env.SEED }}")), False)}
+    for label, (shape, expected) in plants.items():
+        if seed_digest_bound_outside_artifact(shape) is not expected:
+            problems.append(f"seed digest control: {label} was not judged {expected}")
 
 
 def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
@@ -9638,6 +9761,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_workflow_installs_are_hash_locked,
               gap_reconciler_refuses_a_malformed_revision,
               gap_reconciler_traces_the_newest_revision_first,
+              gap_reconciler_sweeps_past_a_taken_trace_name,
+              gap_model_seed_digest_is_bound_outside_its_artifact,
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_status_judge_sees_a_provider_left_running,

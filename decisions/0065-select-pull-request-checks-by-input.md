@@ -16,9 +16,9 @@ amends:
 
 # 0065. Select pull request checks by the inputs that changed
 
-[Amended by 0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md) for the planted-defect shards: a run may cite a completed run over the same inputs, on pull requests and on pushes to main.
+[Amended by 0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md) for the planted-defect shards, once that record is accepted and built: a run may cite a completed run over the same inputs, on pull requests and on pushes to main.
 
-[Amended by 0068](0068-a-draft-pull-request-runs-no-heavy-checks.md) for draft pull requests: a draft's required summaries fail on either route.
+[Amended by 0068](0068-a-draft-pull-request-runs-no-heavy-checks.md) for draft pull requests, once that record is accepted and built: a draft's required summaries fail on either route.
 
 ## Context
 

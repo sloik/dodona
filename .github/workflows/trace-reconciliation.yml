@@ -63,8 +63,9 @@ jobs:
             fi
             # Artifact names are shared by every run; only the protected reconciler's counts (#197).
             published=0
+            taken=0
             # An assignment stops the step under set -e if the listing fails; a for-list would not.
-            makers=$(gh api "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha&per_page=100" \
+            makers=$(gh api --paginate "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha&per_page=100" \
               -q '.artifacts[].workflow_run.id')
             for run in $makers; do
               maker=$(gh api "repos/$R/actions/runs/$run" -q '[.path, .event, .head_branch, .repository.full_name,
@@ -74,10 +75,14 @@ jobs:
                 ".github/workflows/trace-reconciliation.yml workflow_dispatch main $R $R completed success")
                   published=1 ;;
                 *)
-                  note "- \`$sha\`: run $run published an artifact named like its trace but is not the protected reconciler ($maker); refusing."
-                  exit 1 ;;
+                  # Refuse this revision but sweep on, so one taken name never holds the others back (#236);
+                  # the last step fails the run, so the refusal stays visible.
+                  note "- \`$sha\`: run $run published an artifact named like its trace but is not the protected reconciler ($maker); refusing this revision."
+                  taken=1
+                  echo "refused=true" >> "$GITHUB_OUTPUT" ;;
               esac
             done
+            if [ "$taken" = "1" ]; then continue; fi
             if [ "$published" = "1" ]; then
               note "- \`$sha\`: a trace is already published or expired; not traced again."
               continue
@@ -122,7 +127,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MODEL_RUN" -q "$record" > "$RUNNER_TEMP/model-run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REPOSITORY_RUN" -q "$record" > "$RUNNER_TEMP/repository-run.json"
           list_traces() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=intent-trace-evidence-$SHA&per_page=100" \
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=intent-trace-evidence-$SHA&per_page=100" \
               -q '.artifacts[] | [.name, .expired, .workflow_run.id] | @tsv' |
             while IFS=$'\t' read -r name expired run; do
               gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq --arg name "$name" --argjson expired "$expired" \
@@ -246,7 +251,7 @@ jobs:
         run: |
           set -euo pipefail
           list_traces() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=intent-trace-evidence-$SHA&per_page=100" \
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=intent-trace-evidence-$SHA&per_page=100" \
               -q '.artifacts[] | [.name, .expired, .workflow_run.id] | @tsv' |
             while IFS=$'\t' read -r name expired run; do
               gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq --arg name "$name" --argjson expired "$expired" \
@@ -262,3 +267,8 @@ jobs:
           name: intent-trace-evidence-${{ steps.discover.outputs.sha }}
           path: out/intent-trace
           if-no-files-found: error
+      - name: Fail when a revision's trace name was taken by another run
+        if: always() && steps.discover.outputs.refused == 'true'
+        run: |
+          echo "::error::An artifact named like a revision's trace was published by a run that is not the protected reconciler; that revision was refused and is listed in the summary."
+          exit 1

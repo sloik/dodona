@@ -4,9 +4,11 @@
 [![Model checks on main](https://github.com/sloik/dodona/actions/workflows/models.yml/badge.svg?branch=main&event=push)](https://github.com/sloik/dodona/actions/workflows/models.yml?query=branch%3Amain)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
+![The oak of Dodona between two agent reviewers, with a glowing check mark](docs/assets/hero.webp)
+
 **Was what was defined actually built and delivered, and how sure is that?**
 
-dodona is a tool an AI agent can ask that question, so nobody has to take the agent's word for it. It is built for agents, including less capable ones.
+dodona is a tool an AI agent can ask that question, so nobody has to take the agent's word for it. It is built for agents, including less capable ones. New here? Start with [dodona in one page](docs/pitch.md) — the pitch, the pictures, and the honest caveats.
 
 > In the myth, the Argo carried a beam of oak from Dodona in its prow. The beam could speak, and it told the crew the truth.
 
