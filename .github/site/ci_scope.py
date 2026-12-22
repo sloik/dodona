@@ -64,15 +64,19 @@ def classify(event, base, head, merge):
 
 
 def route(event, pull, merge):
-    """`draft` comes before `docs` (decision 0068): a draft's summaries fail, even when its change is only prose."""
-    if event == "pull_request" and pull.get("draft") is True:
-        return "draft"
+    """`draft` comes before `docs` (decision 0068): a draft's summaries fail, even when its change is only prose.
+    Without a plain yes or no there is no route: this job fails, and so does every summary."""
+    if event == "pull_request":
+        if pull.get("draft") is True:
+            return "draft"
+        if pull.get("draft") is not False:
+            raise ValueError("the event does not say whether this pull request is a draft")
     return classify(event, pull.get("base", {}).get("sha", ""), pull.get("head", {}).get("sha", ""), merge)
 
 
 MESSAGES = {
     "docs": "Documentation only. Full qualification is outside this change. No platform or mutation evidence produced.",
-    "draft": "Draft pull request. Only the repository checks run, and the required summaries fail until it is marked ready.",
+    "draft": "Draft pull request. Only the repository checks run, and the required summaries fail. Marking it ready starts the run it needs.",
     "full": "Full qualification selected.",
 }
 
@@ -129,12 +133,18 @@ def self_test():
     pull = {"base": {"sha": base}, "head": {"sha": head}}
     for event, draft, expected in (
         ("pull_request", True, "draft"),  # before the prose route, which would let its summaries skip
-        ("pull_request", False, "docs"), ("pull_request", None, "docs"), ("pull_request", "true", "docs"),
-        ("push", True, "full"), ("workflow_dispatch", True, "full"),
+        ("pull_request", False, "docs"),
+        # A run that cannot say whether it is a draft gets no route, so its summaries fail.
+        ("pull_request", None, None), ("pull_request", "true", None), ("pull_request", "false", None), ("pull_request", 0, None),
+        ("push", True, "full"), ("push", None, "full"), ("workflow_dispatch", True, "full"),
     ):
         with patch.object(sys.modules[__name__], "git", side_effect=[*common, readme, readme]):
-            if route(event, {**pull, "draft": draft}, merge) != expected:
-                raise AssertionError((event, draft))
+            try:
+                chosen = route(event, {**pull, "draft": draft}, merge)
+            except ValueError:
+                chosen = None
+            if chosen != expected:
+                raise AssertionError((event, draft, chosen))
     if set(MESSAGES) != {"docs", "draft", "full"}:
         raise AssertionError(MESSAGES)
 

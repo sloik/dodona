@@ -6,7 +6,7 @@ name: Repository checks
 on:
   push:
     branches: [main]
-  # Marking a draft ready starts the full run it skipped (decision 0068).
+  # Marking a draft ready starts the run its change needs (decision 0068).
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
@@ -345,7 +345,12 @@ jobs:
       - name: Refuse a draft pull request
         if: needs.scope.outputs.route == 'draft'
         run: |
-          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review to start them.'
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
           exit 1
       - name: Require complete platform qualification
         env:
@@ -362,7 +367,12 @@ jobs:
       - name: Refuse a draft pull request
         if: needs.scope.outputs.route == 'draft'
         run: |
-          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review to start them.'
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
           exit 1
       - name: Require complete platform qualification
         env:
@@ -379,7 +389,12 @@ jobs:
       - name: Refuse a draft pull request
         if: needs.scope.outputs.route == 'draft'
         run: |
-          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review to start them.'
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
           exit 1
       - name: Require both Windows components to finish successfully
         shell: bash
@@ -443,7 +458,12 @@ jobs:
       - name: Refuse a draft pull request
         if: needs.scope.outputs.route == 'draft'
         run: |
-          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review to start them.'
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
           exit 1
       - name: Require successful completion of every Rust shard
         env:
@@ -519,7 +539,12 @@ jobs:
       - name: Refuse a draft pull request
         if: needs.scope.outputs.route == 'draft'
         run: |
-          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review to start them.'
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
           exit 1
       - name: Require successful completion of every JavaScript shard
         env:

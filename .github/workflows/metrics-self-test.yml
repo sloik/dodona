@@ -6,7 +6,7 @@ name: Metrics tool self-test
 on:
   push:
     branches: [main]
-  # Marking a draft ready starts the full run it skipped (decision 0068).
+  # Marking a draft ready starts the run its change needs (decision 0068).
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
