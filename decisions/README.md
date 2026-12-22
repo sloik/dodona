@@ -12,6 +12,7 @@ Each record is a Markdown file with a header:
 | `status` | `proposed`, `accepted`, `superseded` or `rejected` |
 | `governs` | What the decision constrains. Repository paths for now; definition identities once an index exists |
 | `supersedes` | Ids of decisions this one replaces |
+| `amends` | Optional. Ids of decisions this one changes in part; each of them carries a note that says so |
 | `direction` | Optional. `owner` when the project owner set the direction |
 
 `accepted` means the record was accepted as [decision 0054](0054-who-accepts-a-record-and-who-merges-over-a-review-finding.md) and [decision 0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md) describe, or by the person; how it was accepted is recorded in its Acceptance section at the end. `proposed` means it is the current design and still open to challenge. [Decision 0052](0052-the-agents-building-dodona-own-it.md) is the first accepted record; how it was accepted is recorded at its end.
