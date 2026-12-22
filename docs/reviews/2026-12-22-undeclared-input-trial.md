@@ -255,6 +255,13 @@ These follow from the rows. They are a proposal and change no rule.
 hosts that face a misbehaving provider. It has none that judges a provider's own
 declaration.
 
+[Decision 0072](../../decisions/0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md),
+proposed at this revision and accepted on `main` while this report was written, describes a
+kit for providers. It leaves this case out on purpose: "The kit does not look for files a
+provider reads and does not declare, and its report says so." Adding the case would
+therefore need a later decision. Part 3 of that kit goes through `check`, which reuses
+nothing. This case also needs the core key, which `run` and `status` give.
+
 ```json
 {
   "name": "a provider that leaves out a file its check reads",
