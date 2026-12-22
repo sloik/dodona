@@ -1349,7 +1349,17 @@ async function endRealTree(processes, settleMs = 5000) {
   // A process that was ended may stay listed until its parent, or the system in its place, has read its end.
   const until = performance.now() + settleMs;
   while ([child.pid, below].some(isRunning) && performance.now() < until) await processes.pause(50);
-  return { report, took, running: [child.pid, below].filter(isRunning) };
+  const running = [child.pid, below].filter(isRunning);
+  // Ended here without the code under test: a tree left running would keep this test's
+  // own process waiting, and the run would show a time limit and not the failure.
+  for (const pid of running) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
+  }
+  return { report, took, running };
 }
 
 // What is wrong with a real teardown, or null. A table that took the whole bound to read is
@@ -1382,7 +1392,6 @@ test('teardown: the real tree\'s judge refuses a tree left running and a table t
   // The real thing: a system that ends nothing and says that nothing is left.
   const lazy = { ...quietTable(), endTree: () => {}, kill: () => {} };
   const ended = await underSystem(lazy, () => endRealTree(processes, 100));
-  for (const pid of ended.running) quietTable().kill(pid);
   assert.match(realTeardownProblem(ended, bound), /still running after the teardown: 2 of 2/);
 });
 
