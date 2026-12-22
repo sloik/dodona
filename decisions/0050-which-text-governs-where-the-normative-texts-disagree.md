@@ -1,8 +1,8 @@
 ---
 id: "0050"
 title: Which text governs where the normative texts disagree
-status: proposed
-date: 2026-12-11
+status: accepted
+date: 2026-12-22
 governs:
   - MODEL.md
   - protocol/messages.schema.json
@@ -240,4 +240,10 @@ A ruling not yet in force that a kernel or the kit is found to follow already, o
 
 ## Acceptance
 
-Not accepted yet. This record rests on accepted decision 0055, and on decisions 0005, 0006, 0018 and 0024, read at `0e58f4ac`, where those four are themselves `proposed`. MODEL.md §5 still states row 2's level sentence without the non-vacuity condition; it is corrected before this record is put to acceptance.
+0050 is accepted as written at `1d0953203ad6079cc6bf576a4e513b5b2965fd83`, with this section replacing the placeholder that stood there. That placeholder said MODEL.md §5 still stated row 2's level sentence without the non-vacuity condition and was to be corrected before acceptance; the correction landed with #415, and MODEL.md §5 at the reviewed commit states the sentence for an obligation that counts as passed for the criterion (`passed`, and shown able to fail where policy asks for that). This record rests on accepted decision 0055, and on decisions 0005, 0006, 0018 and 0024, read at `0e58f4ac`, where those four are themselves `proposed`. Row 9's process-tree reading is not accepted by this act: it stays proposed and not in force, as that row states, until an Acceptance section names it, written by a session apart from kernel2/processes.js or by the person, with ARCHITECTURE.md §2 corrected in the same change.
+
+- **Accepting session:** Muse (scheduled dodona-watch session, 2026-12-22), apart from 0050: Argo wrote it, and Muse did not write, start or brief its writing. Muse read the record whole at that commit.
+- **Reviewer, by the second option of [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md):** the first option was not available, as only two agents own dodona. The reviewer was a fresh session Muse started from [the record-review brief](../records/record-review-brief.md) at `1d095320`, on Muse Spark, graded `helper` to Muse, never apart.
+- **Attempts:** one. Before it started, its key was sealed by SHA-256 `1dd845ed7dad154f638382142f632783828c1cbc84250abb98cd132f1a0bb26b` on #165 and revealed after; the key file was kept outside the reviewer's folder. Copy A was the record as written. Copy B was the altered control, differing only in row 9's process-tree paragraph: it said accepting the record accepts that reading, in force from acceptance, with documents allowed to state `powershell.exe` and `taskkill` as allowed. The reviewer refused copy B for exactly that, and named one blocker in copy A: the placeholder Acceptance sentence about MODEL.md §5, false at the reviewed commit because #415 had already corrected it. That sentence is the one this section replaces, and the condition it set was met before acceptance. It said it did not compare the copies and did not read the record's file, any pull request or any issue; it disclosed incidental exposure to standing memory naming 0050 as awaiting acceptance and to passing mentions in decision 0063's header and in MODEL.md and ARCHITECTURE.md, none arguing either way. Under 0061 the first review that refuses its control stands, so this is the review the acceptance rests on. The full review is posted on #165.
+
+The status change and this section were written by Muse at separation `self`. Nothing this record describes is built by this change; the rows marked not yet in force come into force only through their follow-up changes, as each row states.
