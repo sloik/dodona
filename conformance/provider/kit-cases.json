@@ -1,0 +1,521 @@
+{
+  "about": "What tools/run_provider_kit.py must say of planted_provider.py in each mode. `breaks` is every rule the kit must report as broken, with its reason, and nothing else may be reported; `exit` is the kit's exit status. `kernels`, where given, are the modes of planted_kernel.py that stand in for the two seed kernels; both are `reference` otherwise. `hello_ms` and `request_ms` are the deadlines the kit announces and keeps.",
+  "hello_ms": 5000,
+  "request_ms": 1500,
+  "cases": [
+    {
+      "mode": "well-behaved",
+      "breaks": [],
+      "exit": 0,
+      "why": "The control: a verifier that keeps every rule must be accepted, or the other cases prove nothing."
+    },
+    {
+      "mode": "well-behaved-indexer",
+      "breaks": [],
+      "exit": 0,
+      "why": "A second control: it offers decision.index, so a kernel's session must end ok, not provider-error."
+    },
+    {
+      "mode": "well-behaved-and-noisy-on-standard-error",
+      "breaks": [],
+      "exit": 0,
+      "why": "Standard error is for logs: megabytes on it break no rule and must not block the kit."
+    },
+    {
+      "mode": "well-behaved-but-leaves-a-process-behind",
+      "breaks": [],
+      "exit": 0,
+      "why": "No rule of parts 1 and 2 speaks of processes left behind, so this is accepted; the kit must still end the one left, which holds the provider's output open."
+    },
+    {
+      "mode": "never-answers-hello",
+      "breaks": [
+        [
+          "manifest",
+          "deadline"
+        ]
+      ],
+      "exit": 1,
+      "why": "hello is answered with a manifest in time."
+    },
+    {
+      "mode": "exits-instead-of-a-manifest",
+      "breaks": [
+        [
+          "manifest",
+          "closed"
+        ]
+      ],
+      "exit": 1,
+      "why": "A version it speaks was offered, so leaving without a manifest is no answer."
+    },
+    {
+      "mode": "answers-hello-with-an-error",
+      "breaks": [
+        [
+          "manifest",
+          "not-a-manifest"
+        ]
+      ],
+      "exit": 1,
+      "why": "The answer to hello is a manifest, not another message."
+    },
+    {
+      "mode": "manifest-without-a-required-field",
+      "breaks": [
+        [
+          "manifest",
+          "not-schema-valid"
+        ]
+      ],
+      "exit": 1,
+      "why": "The manifest fits its schema."
+    },
+    {
+      "mode": "two-manifests",
+      "breaks": [
+        [
+          "manifest",
+          "second-manifest"
+        ]
+      ],
+      "exit": 1,
+      "why": "hello is answered with one manifest."
+    },
+    {
+      "mode": "wrong-echo",
+      "breaks": [
+        [
+          "echo",
+          "changed"
+        ]
+      ],
+      "exit": 1,
+      "why": "The echo comes back unchanged."
+    },
+    {
+      "mode": "names-a-version-not-offered",
+      "breaks": [
+        [
+          "offered-version",
+          "not-offered"
+        ]
+      ],
+      "exit": 1,
+      "why": "The manifest names a version hello offered."
+    },
+    {
+      "mode": "answers-a-version-it-does-not-speak",
+      "breaks": [
+        [
+          "no-common-version",
+          "answered"
+        ]
+      ],
+      "exit": 1,
+      "why": "Offered no version it speaks, a provider sends nothing."
+    },
+    {
+      "mode": "stays-when-it-speaks-no-offered-version",
+      "breaks": [
+        [
+          "no-common-version",
+          "still-running"
+        ]
+      ],
+      "exit": 1,
+      "why": "Offered no version it speaks, a provider exits."
+    },
+    {
+      "mode": "starts-with-a-banner",
+      "breaks": [
+        [
+          "only-messages",
+          "malformed"
+        ]
+      ],
+      "exit": 1,
+      "why": "A line of text on standard output is not a message."
+    },
+    {
+      "mode": "starts-with-json-that-is-no-message",
+      "breaks": [
+        [
+          "only-messages",
+          "not-a-message"
+        ]
+      ],
+      "exit": 1,
+      "why": "JSON that is none of the protocol's messages is not a message."
+    },
+    {
+      "mode": "byte-order-mark",
+      "breaks": [
+        [
+          "only-messages",
+          "framing"
+        ]
+      ],
+      "exit": 1,
+      "why": "A byte-order mark is a protocol error."
+    },
+    {
+      "mode": "carriage-return",
+      "breaks": [
+        [
+          "only-messages",
+          "framing"
+        ]
+      ],
+      "exit": 1,
+      "why": "A line ends with a line feed alone."
+    },
+    {
+      "mode": "bytes-that-are-not-utf-8",
+      "breaks": [
+        [
+          "only-messages",
+          "encoding"
+        ]
+      ],
+      "exit": 1,
+      "why": "Messages are UTF-8."
+    },
+    {
+      "mode": "repeats-a-key",
+      "breaks": [
+        [
+          "only-messages",
+          "duplicate-key"
+        ]
+      ],
+      "exit": 1,
+      "why": "Messages are read as strictly as the canonical encoding."
+    },
+    {
+      "mode": "gives-a-fraction",
+      "breaks": [
+        [
+          "only-messages",
+          "not-an-integer"
+        ]
+      ],
+      "exit": 1,
+      "why": "Numbers are integers."
+    },
+    {
+      "mode": "nests-too-deep",
+      "breaks": [
+        [
+          "only-messages",
+          "too-deep"
+        ]
+      ],
+      "exit": 1,
+      "why": "A message nests at most 64 levels."
+    },
+    {
+      "mode": "answers-with-a-request",
+      "breaks": [
+        [
+          "only-messages",
+          "not-a-providers-message"
+        ]
+      ],
+      "exit": 1,
+      "why": "A request is the kernel's to send: a provider never speaks first."
+    },
+    {
+      "mode": "leaves-half-a-line",
+      "breaks": [
+        [
+          "only-messages",
+          "unended-line"
+        ]
+      ],
+      "exit": 1,
+      "why": "What is written last is a whole line too."
+    },
+    {
+      "mode": "ignores-the-line-limit",
+      "breaks": [
+        [
+          "line-limit",
+          "too-long"
+        ]
+      ],
+      "exit": 1,
+      "why": "The limit is the one hello announced, not the usual one: an answer that does not fit is an error."
+    },
+    {
+      "mode": "ignores-shutdown",
+      "breaks": [
+        [
+          "exit-after-shutdown",
+          "still-running"
+        ]
+      ],
+      "exit": 1,
+      "why": "After shutdown a provider exits within the grace period."
+    },
+    {
+      "mode": "fails-on-shutdown",
+      "breaks": [
+        [
+          "exit-after-shutdown",
+          "status-1"
+        ]
+      ],
+      "exit": 1,
+      "why": "After shutdown a provider exits with status 0."
+    },
+    {
+      "mode": "talks-after-shutdown",
+      "breaks": [
+        [
+          "exit-after-shutdown",
+          "said-more"
+        ]
+      ],
+      "exit": 1,
+      "why": "After shutdown a provider sends nothing more."
+    },
+    {
+      "mode": "ignores-its-input-closing",
+      "breaks": [
+        [
+          "exit-after-close",
+          "still-running"
+        ]
+      ],
+      "exit": 1,
+      "why": "When its input closes a provider exits within the grace period."
+    },
+    {
+      "mode": "fails-when-its-input-closes",
+      "breaks": [
+        [
+          "exit-after-close",
+          "status-1"
+        ]
+      ],
+      "exit": 1,
+      "why": "When its input closes a provider exits with status 0."
+    },
+    {
+      "mode": "talks-after-its-input-closed",
+      "breaks": [
+        [
+          "exit-after-close",
+          "said-more"
+        ]
+      ],
+      "exit": 1,
+      "why": "When its input closes a provider sends nothing more."
+    },
+    {
+      "mode": "check-without-enumerate",
+      "breaks": [
+        [
+          "enumerate-too",
+          "missing"
+        ]
+      ],
+      "exit": 1,
+      "why": "Offering obligation.check needs obligation.enumerate."
+    },
+    {
+      "mode": "build-without-enumerate",
+      "breaks": [
+        [
+          "enumerate-too",
+          "missing"
+        ]
+      ],
+      "exit": 1,
+      "why": "Offering artifact.build needs obligation.enumerate."
+    },
+    {
+      "mode": "conformance-without-enumerate",
+      "breaks": [
+        [
+          "enumerate-too",
+          "missing"
+        ]
+      ],
+      "exit": 1,
+      "why": "Offering conformance.check needs obligation.enumerate."
+    },
+    {
+      "mode": "result-with-an-unknown-field",
+      "breaks": [
+        [
+          "answer",
+          "not-schema-valid"
+        ]
+      ],
+      "exit": 1,
+      "why": "A result fits the schema of its capability."
+    },
+    {
+      "mode": "error-with-an-unknown-code",
+      "breaks": [
+        [
+          "answer",
+          "not-schema-valid"
+        ]
+      ],
+      "exit": 1,
+      "why": "An error's code is one of the schema's closed list."
+    },
+    {
+      "mode": "answers-another-capability",
+      "breaks": [
+        [
+          "answer",
+          "wrong-capability"
+        ]
+      ],
+      "exit": 1,
+      "why": "A result is for the capability that was asked for."
+    },
+    {
+      "mode": "two-answers",
+      "breaks": [
+        [
+          "answer",
+          "answered-twice"
+        ]
+      ],
+      "exit": 1,
+      "why": "A request gets one answer."
+    },
+    {
+      "mode": "exits-instead-of-answering",
+      "breaks": [
+        [
+          "answer",
+          "closed"
+        ]
+      ],
+      "exit": 1,
+      "why": "A provider that cannot answer sends an error; exiting is no answer."
+    },
+    {
+      "mode": "exits-on-a-run-result",
+      "breaks": [
+        [
+          "answer",
+          "closed"
+        ]
+      ],
+      "exit": 1,
+      "why": "A provider that asked for a run is asked again with its report, and answers that too."
+    },
+    {
+      "mode": "wrong-id",
+      "breaks": [
+        [
+          "same-id",
+          "wrong-id"
+        ]
+      ],
+      "exit": 1,
+      "why": "The answer carries the id of the request, not a count of the provider's own."
+    },
+    {
+      "mode": "never-answers-a-request",
+      "breaks": [
+        [
+          "in-time",
+          "deadline"
+        ]
+      ],
+      "exit": 1,
+      "why": "A request is answered within its deadline_ms."
+    },
+    {
+      "mode": "answers-late",
+      "breaks": [
+        [
+          "in-time",
+          "deadline"
+        ]
+      ],
+      "exit": 1,
+      "why": "A right answer after its deadline is too late."
+    },
+    {
+      "mode": "unsupported-called-internal",
+      "breaks": [
+        [
+          "unsupported",
+          "another-code"
+        ]
+      ],
+      "exit": 1,
+      "why": "A capability the manifest does not offer is refused with the code unsupported."
+    },
+    {
+      "mode": "result-for-what-it-does-not-offer",
+      "breaks": [
+        [
+          "unsupported",
+          "answered"
+        ]
+      ],
+      "exit": 1,
+      "why": "A capability the manifest does not offer gets an error, not a result."
+    },
+    {
+      "mode": "reads-one-spelling-of-json",
+      "breaks": [
+        [
+          "kernels",
+          "closed"
+        ]
+      ],
+      "exit": 1,
+      "why": "It reads the kit's own spelling of JSON and not the reference host's: only a session another host holds can show that."
+    },
+    {
+      "mode": "well-behaved",
+      "kernels": [
+        "reference",
+        "crashes"
+      ],
+      "breaks": [],
+      "exit": 2,
+      "why": "A kernel that gives no answer has judged nothing: one kernel is not a pass, and the provider broke no rule."
+    },
+    {
+      "mode": "well-behaved",
+      "kernels": [
+        "cannot-confirm-its-teardown",
+        "cannot-confirm-its-teardown"
+      ],
+      "breaks": [],
+      "exit": 2,
+      "why": "teardown names a fault on the host's side: it says nothing of the provider and is not a pass."
+    },
+    {
+      "mode": "well-behaved",
+      "kernels": [
+        "reference",
+        "accepts-everything"
+      ],
+      "breaks": [],
+      "exit": 2,
+      "why": "Two kernels that disagree are a finding about a kernel, not the provider's failure and not a pass."
+    },
+    {
+      "mode": "well-behaved",
+      "kernels": [
+        "reference"
+      ],
+      "breaks": [],
+      "exit": 2,
+      "why": "A session through only one kernel is not a pass."
+    }
+  ]
+}
