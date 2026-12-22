@@ -293,10 +293,14 @@ def native_confirmation_policy(request: dict) -> dict:
     if reference["commit"] is None:
         raise DeliveryRefused("confirmation needs the policy on origin/main")
     policy = {**policy_input.reduce(authored), "authored_identity": reference["identity"]}
-    source = f"policy.toml at {reference['commit']} ({reference['identity']})"
     identity = canonical.identity(policy)
+    # Decision 0071: the source names the commit the trace was judged at and the identity of the policy bytes there.
+    # The commit is provenance; the identity must be the identity of policy.toml on origin/main now.
+    named = re.fullmatch(r"policy\.toml at [0-9a-f]{40} \((sha256:[0-9a-f]{64})\)", source) \
+        if isinstance(source := request.get("policy_source"), str) else None
     if (canonical.identity(request.get("policy")) != identity
-            or request.get("reference_policy_identity") != identity or request.get("policy_source") != source):
+            or request.get("reference_policy_identity") != identity
+            or named is None or named.group(1) != reference["identity"]):
         raise DeliveryRefused("the native request does not use the current policy on origin/main")
     # Decision 0055 rule 1: the request names the line it read the reference policy from, and it is the line the
     # policy names; otherwise the kernels doubt the comparison and nothing should be confirmed against it.
