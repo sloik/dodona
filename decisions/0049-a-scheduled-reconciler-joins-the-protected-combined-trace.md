@@ -56,6 +56,13 @@ in progress, and publishes the artifact under the SHA-named
 `intent-trace-evidence-<sha>`. A waiting or idle tick publishes nothing
 and explains why in its summary.
 
+Not every revision gets a trace. The Model workflow serialises its runs in one
+concurrency group, and GitHub keeps only one waiting run per group, so a
+waiting run is cancelled when a newer push arrives while another run is in
+progress. Its revision has no Model receipt, and the reconciler never finds it
+ready. That is accepted: delivery reads the newest trace, and a revision that
+matters can be traced by dispatch once its producers are rerun.
+
 The sweep took the oldest eligible revision first until issue 400. A revision
 whose own kernel could not finish `status` within the step's limit was then
 tried, and failed, on every tick, and no newer revision was traced for days.
