@@ -14,7 +14,7 @@ supersedes: []
 
 # 0049. A scheduled reconciler joins the protected combined trace
 
-[Amended by 0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md), once that record is accepted and built: a `main` push's run may carry a verified citation of an earlier `main` run's planted-defect receipts, which the reconciler accepts as that commit's own.
+[Amended by 0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md), once that record is accepted and built: a `main` push's run may carry a verified citation of an earlier `main` run's planted-defect receipts, which the reconciler accepts as that commit's evidence, shown as cited.
 
 ## Context
 
