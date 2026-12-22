@@ -460,21 +460,20 @@ A kernel's `session` command, like the reference `tools/provider_host.py`, holds
 
 ### Judging your provider
 
-The provider kit judges a provider rather than a host ([decision 0072](../decisions/0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md), proposed). Build the first kernel and have Node on your path for the second, then give the kit the command that starts your provider:
+The provider kit judges a provider rather than a host ([decision 0072](../decisions/0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md), proposed). Give it the command that starts your provider. It needs Python and no kernel:
 
 ```text
-cargo build --release --locked --manifest-path kernel/Cargo.toml
 python tools/run_provider_kit.py -- python my_provider.py
 ```
 
 The kit starts your provider many times, each time in a private folder that is not the one you are in. It makes an argument that names a file absolute first; nothing else in the command may depend on the folder. `--deadline-ms N` sets the time it announces for `hello` and for every request, 10 seconds unless you say otherwise. It has three parts:
 
 - **The session** and **the wire** are the rules in the table. They are about how your provider talks, not whether it is right.
-- **A declared fixture**, a small project you ship with the verdict a correct provider gives for each obligation, is not built yet. The report says `"fixture": "not-built"` and `"passes_the_kit": false` until it is, so today no provider passes the whole kit, and a result with parts 1 and 2 `passed` must be reported as just that.
+- **A declared fixture**, a small project you ship with the verdict a correct provider gives for each obligation, is not built yet. The report says `"fixture": "not-built"` and `"passes_the_kit": false` until it is, so today no provider passes the kit. A result with parts 1 and 2 `passed` is reported in the kit's own words: `session and wire judged; answers not judged`.
 
 | Rule | Part | What it requires |
 |---|---|---|
-| `manifest` | session | `hello` is answered in time with one `manifest` that fits its schema, and never with a second |
+| `manifest` | session | `hello` is answered in time with one `manifest` that fits its schema, and never with a second. One session spells its messages with the keys in another order: read them as JSON, not as text |
 | `echo` | session | The echo comes back unchanged |
 | `offered-version` | session | The manifest names a version `hello` offered |
 | `no-common-version` | session | Offered only versions you do not speak, you write nothing and exit before the deadline, with any status. Read `protocol` in `hello`; do not answer with your own version regardless |
@@ -487,13 +486,14 @@ The kit starts your provider many times, each time in a private folder that is n
 | `same-id` | wire | The answer carries the request's `id`. The kit's ids are not a count from 1 |
 | `in-time` | wire | The answer comes within the request's `deadline_ms` |
 | `unsupported` | wire | A request for a capability your manifest does not offer gets an `error` with the code `unsupported` |
-| `kernels` | both | Each seed kernel's `session` ends as the kit's own exchange of the same request did |
 
 The kit asks for every capability of the protocol, whether you offer it or not. Its requests are well-formed, name small text files that exist in the folder, and mean nothing to your tool: an `error` such as `invalid-request` is a good answer, and so is a `result` that lists nothing. If you answer a check with `next`, the kit runs nothing; it sends back the report of a run that exited with status 1 and printed nothing, and you must answer that too.
 
-Each rule ends `held`, `BROKEN` with the reason, or `NOT RUN`. The exit status is 0 when every rule held, 1 when your provider broke one, and 2 when it broke none but something was not run, such as a kernel that is not built. A line starting `KIT DEFECT` is the kit's fault and says nothing about your provider; please report it.
+Each rule ends `held`, `BROKEN` with the reason, or `NOT RUN`. The exit status is 0 when every rule held, 1 when your provider broke one, and 2 when it broke none but something was not run. A line starting `KIT DEFECT` is the kit's fault and says nothing about your provider; please report it.
 
-The kit does not judge whether your verdicts, obligations or identities are right, whether the runs you describe would be accepted ([Rules for checks that need tools](#rules-for-checks-that-need-tools)), or whether a kernel can use your provider in a project. One difference to know of: a manifest without `tools` fits the schema and passes here, but a check refuses it (`bad-manifest`), so always give the list, empty if you need none.
+The last line is the result, as JSON. Beside the rules it names the kit's commit, the protocol version, the platform, and your provider: the name and version of its manifest and the digest of each file its command names. Keep it whole when you record a run. It names no kernel, fixture or tool, because those belong to the part that is not built.
+
+The kit does not look for files a provider reads and does not declare, so a pass of a rule says nothing about that. It does not judge whether your verdicts, obligations or identities are right, whether the runs you describe would be accepted ([Rules for checks that need tools](#rules-for-checks-that-need-tools)), or whether a kernel can use your provider in a project. One difference to know of: a manifest without `tools` fits the schema and passes here, but a check refuses it (`bad-manifest`), so always give the list, empty if you need none.
 
 ### Other checks
 

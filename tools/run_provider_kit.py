@@ -3,19 +3,20 @@
     python tools/run_provider_kit.py [--deadline-ms N] -- <provider command>
     python tools/run_provider_kit.py --self-test
 
-The other judges of the conformance kit judge a kernel or a host. This one judges a provider: it is the host, and
-holds sessions with the provider as docs/writing-a-provider.md describes them. RULES lists what it judges.
+The other judges of the conformance kit judge a kernel or a host. This one judges a provider. It runs both parts with
+its own driver, which speaks the protocol to the provider directly as docs/writing-a-provider.md describes it: a
+kernel's `session` command offers one version and sends one fixed request, so it cannot. RULES lists what is judged.
 
-- Session: one session ended by `shutdown`, one ended by closing the provider's input, and one whose `hello` offers
-  only a version nobody speaks.
+- Session: one session ended by `shutdown`, one ended by closing the provider's input, in which the kit spells its
+  messages another way, and one whose `hello` offers only a version nobody speaks.
 - Wire: a request for every capability of the protocol, so those the manifest does not offer are asked for too, then
   the offered ones again under a line limit so small that an answer may not fit.
-- Kernels: each seed kernel's `session` command holds its one session with the provider. That command sends one
-  fixed request and reports one outcome, so it can show only that the kernel reads what the kit read. Every other
-  rule needs a host that can offer another version, close the input, or see an exit status: the kit itself.
 
-Part 3 of the decision, the fixture a provider's author declares, is not built. So no provider passes the whole kit
-yet: the report says `"fixture": "not-built"` and `"passes_the_kit": false` whatever the other two parts say.
+Part 3 of the decision, the fixture a provider's author declares, is not built, and it is the part that goes through
+the kernels. So no provider passes the kit yet: whatever parts 1 and 2 say, the result says `"passes_the_kit": false`
+and `session and wire judged; answers not judged`, or less if a rule was not run. The result also names the kit's
+commit, the protocol version, the platform and the provider with the digest of each file its command names. It says
+that no kernel, fixture or tool is named, and that files a provider reads and does not declare were not looked for.
 
 Every message the kit sends is first validated against protocol/messages.schema.json. One that does not fit is a
 defect of the kit: it is reported as that, is never sent, and says nothing about the provider.
@@ -25,12 +26,12 @@ command that names a file is made absolute first; nothing else about the command
 every process in the provider's process group (on Unix) or job (on Windows) is ended before the next begins.
 
 Each rule ends `held`, `BROKEN` or `NOT RUN`, and only `held` is a pass. The exit status is 0 if every rule of parts
-1 and 2 held through both kernels, 1 if the provider broke a rule, and 2 if it broke none but a rule was not run, or
+1 and 2 held, 1 if the provider broke a rule, and 2 if it broke none but a rule was not run, or
 if the kit itself is at fault.
 
 `--self-test` judges the kit with conformance/provider/planted_provider.py: each case of kit-cases.json names every
-rule that must be reported broken, with its reason, and every rule that must be reported not run, and no process of the provider may be left
-running. It needs no kernel: planted_kernel.py stands in for both.
+rule that must be reported broken, with its reason, and every rule that must be reported not run. The result must name
+what was judged with what, and no process of the provider may be left running.
 """
 from __future__ import annotations
 
@@ -41,6 +42,7 @@ import hashlib
 import json
 import os
 import pathlib
+import platform
 import queue
 import re
 import secrets
@@ -61,27 +63,26 @@ WINDOWS = sys.platform == "win32"
 PROTOCOL, NOBODYS = "0.2", "9999.0"  # the version the kernels offer, and one no provider speaks
 MAX_LINE = 1 << 20  # what a kernel announces unless told otherwise
 LEAST_LINE = 1024  # the smallest limit the schema lets a hello announce
-GRACE_SECONDS = 1.0  # how long a host waits after shutdown (docs/writing-a-provider.md, "The session")
+GRACE_SECONDS = 1.0  # the one second the guide gives (docs/writing-a-provider.md, "The session")
 PLATFORM = {"os": "linux", "arch": "x86_64"}  # named in requests only: nothing is run
 NEEDS_ENUMERATE = ("obligation.check", "artifact.build", "conformance.check")
 UNREAD = "is not read by this check"
 SESSION, WIRE, FIXTURE = "session", "wire", "fixture"
-# Every rule, the parts it belongs to, and what it says. A part passes when all of its rules held.
+# Every rule, the part it belongs to, and what it says. A part passes when all of its rules held.
 RULES = {
-    "manifest": ((SESSION,), "answers hello with one schema-valid manifest, in time"),
-    "echo": ((SESSION,), "returns the echo unchanged"),
-    "offered-version": ((SESSION,), "names a protocol version hello offered"),
-    "no-common-version": ((SESSION,), "offered no version it speaks, exits without answering"),
-    "only-messages": ((SESSION,), "writes nothing to standard output that is not a message of its own to send"),
-    "line-limit": ((SESSION,), "writes no line longer than max_line_bytes"),
-    "exit-after-shutdown": ((SESSION,), "after shutdown says nothing more and exits with status 0 within the grace period"),
-    "exit-after-close": ((SESSION,), "after its input closes says nothing more and exits with status 0 within the grace period"),
-    "enumerate-too": ((SESSION,), "offers obligation.enumerate if it offers a check, a build or a conformance check"),
-    "answer": ((WIRE,), "answers every request once, with a schema-valid error or result for the capability asked"),
-    "same-id": ((WIRE,), "answers under the id of the request"),
-    "in-time": ((WIRE,), "answers within deadline_ms"),
-    "unsupported": ((WIRE,), "refuses a capability it does not offer with the code unsupported"),
-    "kernels": ((SESSION, WIRE), "each seed kernel's session reads it as the kit did"),
+    "manifest": (SESSION, "answers hello with one schema-valid manifest, in time"),
+    "echo": (SESSION, "returns the echo unchanged"),
+    "offered-version": (SESSION, "names a protocol version hello offered"),
+    "no-common-version": (SESSION, "offered no version it speaks, exits without answering"),
+    "only-messages": (SESSION, "writes nothing to standard output that is not a message of its own to send"),
+    "line-limit": (SESSION, "writes no line longer than max_line_bytes"),
+    "exit-after-shutdown": (SESSION, "after shutdown says nothing more and exits with status 0 within one second"),
+    "exit-after-close": (SESSION, "after its input closes says nothing more and exits with status 0 within one second"),
+    "enumerate-too": (SESSION, "offers obligation.enumerate if it offers a check, a build or a conformance check"),
+    "answer": (WIRE, "answers every request once, with a schema-valid error or result for the capability asked"),
+    "same-id": (WIRE, "answers under the id of the request"),
+    "in-time": (WIRE, "answers within deadline_ms"),
+    "unsupported": (WIRE, "refuses a capability it does not offer with the code unsupported"),
 }
 
 
@@ -93,6 +94,7 @@ class Report:
         self.held: set[str] = set()
         self.missed: dict[str, str] = {}
         self.defects: list[str] = []
+        self.named: dict = {"name": None, "version": None}  # as its manifest gives them, once one was read
 
     def state(self, rule: str) -> str:
         if any(broken == rule for broken, _ in self.broken):
@@ -103,9 +105,18 @@ class Report:
         """Each part's verdict. Part 3 is not built; when it is, its verdict replaces the constant here."""
         found = {}
         for part in (SESSION, WIRE):
-            states = {self.state(rule) for rule, (parts, _) in RULES.items() if part in parts}
+            states = {self.state(rule) for rule, (of, _) in RULES.items() if of == part}
             found[part] = "failed" if "BROKEN" in states else "not-run" if "NOT RUN" in states or self.defects else "passed"
         return {**found, FIXTURE: "not-built"}
+
+    def judged(self) -> str:
+        """What this report judged, in one sentence. The answers wait for part 3. A part with a rule that was not run
+        counts as judged only if another of its rules was broken, for then its verdict is known."""
+        parts = self.parts()
+        done = [part for part in (SESSION, WIRE) if parts[part] != "not-run"]
+        rest = [part for part in (SESSION, WIRE) if parts[part] == "not-run"] + ["answers"]
+        said = [" and ".join(done) + " judged"] if done else []
+        return "; ".join(said + [", ".join(rest[:-2] + [" and ".join(rest[-2:])]) + " not judged"])
 
     def exit_status(self) -> int:
         if self.defects:
@@ -241,8 +252,8 @@ class Conversation(host.Session):
     """One session the kit holds with the provider. The writing, framing and strict reading are host.Session's; its
     opening is not used, because it offers one version, announces one limit and validates nothing."""
 
-    def __init__(self, provider: list[str], folder: str, max_line: int, hello_ms: int):
-        self.max_line, self.hello_ms = max_line, hello_ms
+    def __init__(self, provider: list[str], folder: str, max_line: int, hello_ms: int, reordered: bool = False):
+        self.max_line, self.hello_ms, self.reordered = max_line, hello_ms, reordered
         self.lines = Lines()
         self.transcript: list = []
         self.writer = None
@@ -254,7 +265,7 @@ class Conversation(host.Session):
         try:
             self.tree = provider_host.Tree(provider, cwd=folder)
         except OSError as err:
-            raise CouldNotRun(f"the provider could not be started: {type(err).__name__}: {err}") from err
+            raise CouldNotRun(f"the provider could not be started: {type(err).__name__}: {err.strerror}") from err
         self.readers = [threading.Thread(target=provider_host.read_lines, args=(self.tree.proc.stdout, max_line, self.lines), daemon=True),
                         threading.Thread(target=provider_host.drain, args=(self.tree.proc.stderr, 65536, log), daemon=True)]
         for reader in self.readers:
@@ -297,6 +308,8 @@ class Conversation(host.Session):
             raise KitDefect(f"the kit's own {message['type']} is longer than the limit it announced")
         self.deadline_s = deadline_ms / 1000
         self.until = time.monotonic() + self.deadline_s
+        if self.reordered:  # the same message to any reader of JSON, with the keys in another order
+            message = json.loads(json.dumps(message, sort_keys=True))
         try:
             self.send(message)
         except host.Refused as err:
@@ -447,13 +460,12 @@ def observed_identity(data: bytes) -> str:
 class Judge:
     """Every session held with one provider, and what each showed."""
 
-    def __init__(self, provider: list[str], kernels: dict[str, list[str]], hello_ms: int, request_ms: int, folder: str):
-        self.provider, self.kernels, self.folder = provider, kernels, folder
+    def __init__(self, provider: list[str], hello_ms: int, request_ms: int, folder: str):
+        self.provider, self.folder = provider, folder
         self.hello_ms, self.request_ms = hello_ms, request_ms
         self.report = Report()
         self.manifest: dict | None = None
         self.manifest_bytes = 0
-        self.probe = ""  # how it answered the one request a kernel's session sends
         self.files = [self.place(f"kit/file-{number:02}.txt", f"file {number}\n") for number in range(64)]
         self.output = self.place("kit/captured.log", "")
 
@@ -463,8 +475,8 @@ class Judge:
         target.write_bytes(text.encode("utf-8"))
         return {"path": path, "identity": observed_identity(text.encode("utf-8"))}
 
-    def talk(self, max_line: int = MAX_LINE) -> Conversation:
-        return Conversation(self.provider, self.folder, max_line, self.hello_ms)
+    def talk(self, max_line: int = MAX_LINE, reordered: bool = False) -> Conversation:
+        return Conversation(self.provider, self.folder, max_line, self.hello_ms, reordered)
 
     def step(self, rules: list[str], work) -> None:
         """One piece of the judging. The rules it judges are held only if it came to its end, and then only where it
@@ -501,7 +513,6 @@ class Judge:
         self.step(["exit-after-close"], self.closed_input)
         self.step(["answer", "same-id", "in-time", "unsupported", "only-messages"], self.every_capability)
         self.step(["line-limit"], self.under_a_small_limit)
-        self.step(["kernels"], self.through_the_kernels)
         return self.report
 
     def offered(self) -> list[str]:
@@ -513,17 +524,23 @@ class Judge:
     def whole_session(self) -> None:
         with self.talk() as talk:
             self.manifest = talk.open()
+            self.report.named = {name: self.manifest[name] for name in ("name", "version")}
             self.manifest_bytes = talk.lines.longest
             needing = [name for name in NEEDS_ENUMERATE if name in self.offered()]
             if needing and "obligation.enumerate" not in self.offered():
                 self.broke(Broken("enumerate-too", "missing", f"it offers {', '.join(needing)} and not obligation.enumerate"))
-            asked = observing.session_request(self.request_ms)
-            self.probe = talk.request(asked["capability"], asked["body"], self.request_ms, asked["capability"] in self.offered())["type"]
+            self.ask_as_a_kernel(talk)
             self.broke(*talk.leave("exit-after-shutdown"))
 
+    def ask_as_a_kernel(self, talk: Conversation) -> None:
+        """The one request a kernel's session sends."""
+        asked = observing.session_request(self.request_ms)
+        talk.request(asked["capability"], asked["body"], self.request_ms, asked["capability"] in self.offered())
+
     def closed_input(self) -> None:
-        with self.talk() as talk:
+        with self.talk(reordered=True) as talk:
             talk.open()
+            self.ask_as_a_kernel(talk)
             self.broke(*talk.leave("exit-after-close"))
 
     def no_common_version(self) -> None:
@@ -582,63 +599,79 @@ class Judge:
         if offered and talk.max_line == MAX_LINE and message["type"] == "result" and "next" in message["body"]:
             talk.request(capability, run_result(message["id"], message["body"]["next"], self.output), self.request_ms, offered)
 
-    def through_the_kernels(self) -> None:
-        wanted = "ok" if self.probe == "result" else "provider-error" if self.probe else None
-        if wanted is None:
-            raise CouldNotRun("the provider did not answer a kernel's request when the kit sent it")
-        if len(self.kernels) < 2:
-            raise CouldNotRun(f"{len(self.kernels)} kernel(s) given: a provider passes only through both seed kernels")
-        said, silent = {}, []
-        for name, command in self.kernels.items():
-            try:
-                said[name] = self.through(command)
-            except CouldNotRun as err:
-                silent.append(f"{name}: {err}")
-        differs = [name for name, outcome in said.items() if outcome != wanted]
-        if silent:
-            raise CouldNotRun("; ".join(silent) + "".join(f"; {name} said {said[name]}" for name in said))
-        if len(differs) == len(said):
-            raise Broken("kernels", said[differs[0]], f"the kit's own session gives {wanted}, the kernels' give {said}")
-        if differs:
-            raise CouldNotRun(f"the kernels disagree, which is a finding about a kernel: {said}, expected {wanted}")
 
-    def through(self, kernel: list[str]) -> str:
-        """`ok`, or the reason the kernel's session gave (conformance/README.md, "Session")."""
-        command = [*kernel, "session", "--deadline-ms", str(self.hello_ms), "--max-line", str(MAX_LINE), "--max-log", "65536",
-                   "--", *self.provider]
-        allowed = self.hello_ms / 1000 + observing.CONFIRM_BOUND_SECONDS + 20
-        try:
-            done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, cwd=self.folder, timeout=allowed)
-            if done.returncode != 0:
-                raise CouldNotRun(f"its session exited with {done.returncode}, so it gave no answer")
-            answer = observing.read_answer(done.stdout)
-        except (OSError, subprocess.TimeoutExpired, observing.Unobserved) as err:
-            raise CouldNotRun(f"{type(err).__name__}: {err}") from err
-        outcome = "ok" if answer["outcome"] == "ok" else str(answer.get("reason"))
-        if outcome in ("teardown", "could-not-start"):  # a fault on the host's side, by the contract
-            raise CouldNotRun(f"its session ended in {outcome}")
-        return outcome
-
-
-def judge(provider: list[str], kernels: dict[str, list[str]], hello_ms: int, request_ms: int) -> Report:
+def judge(provider: list[str], hello_ms: int, request_ms: int) -> Report:
     try:
         with tempfile.TemporaryDirectory(prefix="dodona-provider-kit-", ignore_cleanup_errors=True) as folder:
-            return Judge(provider, kernels, hello_ms, request_ms, folder).run()
+            return Judge(provider, hello_ms, request_ms, folder).run()
     except OSError as err:
         report = Report()
-        report.defects.append(f"no folder could be made for the provider: {err}")
+        report.defects.append(f"no folder could be made for the provider: {err.strerror}")
         return report
 
 
-def seed_kernels() -> dict[str, list[str]]:
-    """The two seed kernels, where their own instructions build them."""
-    return {"kernel": [str(ROOT / "kernel" / "target" / "release" / ("dodona-kernel.exe" if WINDOWS else "dodona-kernel"))],
-            "kernel2": ["node", str(ROOT / "kernel2" / "dodona-kernel2.js")]}
+def kit_revision() -> dict:
+    """The commit this kit is from, and whether its files differ from that commit. None where git cannot say."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(ROOT), *args], env=env, check=True, capture_output=True, text=True, timeout=30).stdout.strip()
+
+    try:
+        if git("rev-parse", "--show-prefix"):  # a copy inside some other repository, whose commit says nothing of it
+            return {"commit": None, "changed": None}
+        return {"commit": git("rev-parse", "--verify", "HEAD"),
+                "changed": bool(git("status", "--porcelain", "--", "tools", "protocol", "conformance"))}
+    except (OSError, subprocess.SubprocessError):
+        return {"commit": None, "changed": None}
+
+
+def this_platform() -> dict:
+    """The platform the provider ran on, in the protocol's words where it has them."""
+    system, machine = platform.system().lower(), platform.machine().lower()
+    return {"os": {"darwin": "macos"}.get(system, system), "arch": {"arm64": "aarch64", "amd64": "x86_64"}.get(machine, machine)}
+
+
+def provider_files(command: list[str]) -> dict:
+    """The command and the digest of every file it names, by name only: a folder says where somebody works."""
+    files = [word for word in command if os.path.isfile(word)]
+    return {"command": [os.path.basename(word) if word in files or os.path.isabs(word) else word for word in command],
+            "files": [{"file": os.path.basename(word), "identity": observed_identity(pathlib.Path(word).read_bytes())} for word in files]}
+
+
+def result(provider: dict, report: Report) -> dict:
+    """What a record of this run must say (decision 0072): what was judged, with what, and what was not."""
+    parts = report.parts()
+    states = [report.state(rule) for rule in RULES]
+    return {"judged": report.judged(), "passes_the_kit": all(verdict == "passed" for verdict in parts.values()), "parts": parts,
+            "provider": {**report.named, **provider}, "protocol": PROTOCOL, "platform": this_platform(), "kit": kit_revision(),
+            "not_named": {name: "belongs to part 3, which is not built" for name in ("kernels", "fixture", "tools")},
+            "undeclared_inputs": "not looked for",
+            "rules": len(RULES), "held": states.count("held"), "broken": [list(pair) for pair in report.broken],
+            "not_run": [rule for rule in RULES if report.state(rule) == "NOT RUN"], "kit_defects": len(report.defects)}
 
 
 def from_anywhere(command: list[str]) -> list[str]:
     """The command with every argument that names a file made absolute, as it is started in another folder."""
     return [os.path.abspath(word) if os.path.isfile(word) else word for word in command]
+
+
+def result_problems(said: dict, case: dict) -> list[str]:
+    """Where the result of a planted case says too much, or leaves out what a record of it needs."""
+    found = []
+    if said["passes_the_kit"] is not False or said["parts"][FIXTURE] != "not-built":
+        found.append("the result says a provider passes the kit while part 3 is not built")
+    if "judged" in case and said["judged"] != case["judged"]:
+        found.append(f"the result says {said['judged']!r}, expected {case['judged']!r}")
+    planted = {"file": "planted_provider.py", "identity": observed_identity((PLANTS / "planted_provider.py").read_bytes())}
+    if planted not in said["provider"]["files"]:
+        found.append(f"the result does not identify the provider's file: {said['provider']}")
+    if case["exit"] == 0 and (said["provider"]["name"], said["provider"]["version"]) != ("planted", "0"):
+        found.append(f"the result does not name the provider: {said['provider']}")
+    text = json.dumps(said)
+    if any(json.dumps(str(folder))[1:-1] in text for folder in (PLANTS, pathlib.Path(sys.executable).parent)):
+        found.append("the result says where the files lie")
+    return found
 
 
 def planted_case(case: dict, hello_ms: int, request_ms: int, tmp: pathlib.Path) -> tuple[list[str], list[str]]:
@@ -647,14 +680,13 @@ def planted_case(case: dict, hello_ms: int, request_ms: int, tmp: pathlib.Path) 
     pidfile = tmp / "pids"
     wrong: list[str] = []
     env = {"DODONA_TEST_PIDFILE": str(pidfile), **observing.fixture_env(tmp, nonce)}
-    stand_ins = {f"stand-in {place}": [sys.executable, str(PLANTS / "planted_kernel.py"), mode]
-                 for place, mode in enumerate(case.get("kernels", ["reference", "reference"]), start=1)}
+    command = [sys.executable, str(PLANTS / "planted_provider.py"), case["mode"]]
 
     def work():
         before = {name: os.environ.get(name) for name in env}
         os.environ.update(env)
         try:
-            report = judge([sys.executable, str(PLANTS / "planted_provider.py"), case["mode"]], stand_ins, hello_ms, request_ms)
+            report = judge(command, hello_ms, request_ms)
         finally:
             for name, value in before.items():
                 if value is None:
@@ -671,6 +703,7 @@ def planted_case(case: dict, hello_ms: int, request_ms: int, tmp: pathlib.Path) 
             wrong.append(f"reported not run: {unrun}, expected {case.get('not_run', [])}")
         if report.exit_status() != case["exit"]:
             wrong.append(f"exit status {report.exit_status()}, expected {case['exit']} {report.missed}")
+        wrong.extend(result_problems(result(provider_files(command), report), case))
         deadline = time.monotonic() + observing.OBSERVE_SECONDS
         return observing.read_pids(pidfile), deadline
 
@@ -686,7 +719,7 @@ def self_test() -> int:
     rejected: list[str] = []
     unfinished = 0
     for case in spec["cases"]:
-        name = " ".join([case["mode"], *case.get("kernels", [])])
+        name = case["mode"]
         with tempfile.TemporaryDirectory(prefix="dodona-provider-kit-case-", ignore_cleanup_errors=True) as tmp:
             wrong, unseen = planted_case(case, spec["hello_ms"], spec["request_ms"], pathlib.Path(tmp))
         if unseen:
@@ -704,8 +737,8 @@ def self_test() -> int:
     return 2 if unfinished or not total else 1 if rejected else 0
 
 
-def tell(provider: list[str], report: Report) -> None:
-    for rule, (parts, words) in RULES.items():
+def tell(provider: dict, report: Report) -> None:
+    for rule, (_, words) in RULES.items():
         state = report.state(rule)
         print(f"{state:8} {rule}: {words}")
         for (broken, reason), detail in report.broken.items():
@@ -715,13 +748,9 @@ def tell(provider: list[str], report: Report) -> None:
             print(f"           {report.missed.get(rule, 'nothing exercised it')}")
     for defect in report.defects:
         print(f"KIT DEFECT {defect}")
-    parts = report.parts()
-    states = [report.state(rule) for rule in RULES]
-    print(json.dumps({"provider": provider, "rules": len(RULES), "held": states.count("held"),
-                      "broken": [list(pair) for pair in report.broken],
-                      "not_run": [rule for rule in RULES if report.state(rule) == "NOT RUN"],
-                      "kit_defects": len(report.defects), "parts": parts,
-                      "passes_the_kit": all(verdict == "passed" for verdict in parts.values())}))
+    said = result(provider, report)
+    print(said["judged"] + ("" if said["passes_the_kit"] else ". This is not a pass of the kit: part 3 is not built."))
+    print(json.dumps(said))
 
 
 def main() -> int:
@@ -738,8 +767,9 @@ def main() -> int:
     if args.self_test or not command or args.deadline_ms < 1:
         print(__doc__)
         return 2
-    report = judge(from_anywhere(command), seed_kernels(), args.deadline_ms, args.deadline_ms)
-    tell(command, report)
+    provider = provider_files(command)  # what is about to be judged, before it runs
+    report = judge(from_anywhere(command), args.deadline_ms, args.deadline_ms)
+    tell(provider, report)
     return report.exit_status()
 
 

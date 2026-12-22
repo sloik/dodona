@@ -8968,6 +8968,8 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
     found = []
     if not cases or (cases[0]["mode"], cases[0]["breaks"], cases[0]["exit"]) != ("well-behaved", [], 0):
         found.append("the first case must be the well-behaved control, accepted")
+    elif cases[0].get("judged") != "session and wire judged; answers not judged":
+        found.append("the well-behaved control must require the result to say that the answers were not judged")
     shown = {rule for case in cases for rule, _ in case["breaks"]}
     for rule in sorted(set(run_provider_kit.RULES) - shown):
         found.append(f"no planted provider breaks the rule {rule}, so nothing shows that the kit can reject for it")
@@ -8976,9 +8978,9 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
     for case in cases:
         if case["mode"] != "well-behaved" and f'"{case["mode"]}"' not in planted:
             found.append(f"the mode {case['mode']} is not in the planted provider, so its case runs the control")
-        if case["exit"] != (1 if case["breaks"] else 0) and "kernels" not in case:
+        if case["exit"] != (1 if case["breaks"] else 0):
             found.append(f"the mode {case['mode']} expects exit status {case['exit']}")
-    names = [(case["mode"], *case.get("kernels", [])) for case in cases]
+    names = [case["mode"] for case in cases]
     if len(names) != len(set(names)):
         found.append("a case is listed twice")
     if not re.search(r"^        run: \$\{\{ matrix\.python \}\} tools/run_provider_kit\.py --self-test$", workflow, re.M):
@@ -8989,6 +8991,12 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
     for name, text in (("docs/writing-a-provider.md", guide), ("conformance/README.md", readme)):
         if '`"fixture": "not-built"`' not in text:
             found.append(f"{name} does not say that part 3 of the provider kit is not built")
+        if "`session and wire judged; answers not judged`" not in text:
+            found.append(f"{name} does not give the words a result of the provider kit is reported in")
+        if "does not look for files a provider reads and does not declare" not in text:
+            found.append(f"{name} does not say that the provider kit looks for no undeclared input")
+    if run_provider_kit.GRACE_SECONDS != 1 or "up to one second after `shutdown`" not in guide:
+        found.append("the provider kit and the guide give a provider different times to exit")
     return found
 
 
@@ -9006,13 +9014,17 @@ def gap_provider_kit_shows_every_rule() -> None:
     problems.extend(f"provider kit: {found}" for found in provider_kit_problems(cases, planted, workflow, guide, readme))
     for what, changed in {
             "a rule with no planted provider": ([c for c in cases if ["echo", "changed"] not in c["breaks"]], planted, workflow, guide, readme),
-            "a case for a rule the kit lacks": (cases + [{"mode": "wrong-id", "kernels": [], "breaks": [["no-such", "x"]], "exit": 1}],
+            "a case for a rule the kit lacks": (cases + [{"mode": "wrong-id", "breaks": [["no-such", "x"]], "exit": 1}],
                                                 planted, workflow, guide, readme),
             "a mode the provider lacks": (cases, planted.replace('"wrong-echo"', '"other"'), workflow, guide, readme),
             "a missing control": (cases[1:], planted, workflow, guide, readme),
             "a workflow that does not run the cases": (cases, planted, workflow.replace("run_provider_kit.py --self-test", "run_provider_kit.py"), guide, readme),
             "a guide without a rule": (cases, planted, workflow, guide.replace("| `no-common-version` |", "| |"), readme),
             "a document that hides part 3": (cases, planted, workflow, guide, readme.replace("not-built", "passed")),
+            "a control that lets a result say more": ([{**cases[0], "judged": "passed"}, *cases[1:]], planted, workflow, guide, readme),
+            "a guide that says a polite provider passes": (cases, planted, workflow, guide.replace("answers not judged", "passed"), readme),
+            "a document silent on undeclared inputs": (cases, planted, workflow, guide, readme.replace("does not look for files", "looks for files")),
+            "a guide that gives another time to exit": (cases, planted, workflow, guide.replace("up to one second after", "some time after"), readme),
     }.items():
         if not provider_kit_problems(*changed):
             problems.append(f"provider kit check: {what} was not noticed")
@@ -9021,9 +9033,17 @@ def gap_provider_kit_shows_every_rule() -> None:
     report = kit.Report()
     if report.exit_status() != 2 or "passed" in report.parts().values():
         problems.append("provider kit: a report of nothing exercised must be unfinished")
+    if report.judged() != "session, wire and answers not judged":
+        problems.append(f"provider kit: a report of nothing exercised says {report.judged()!r}")
     report.held.update(kit.RULES)
     if report.exit_status() != 0 or report.parts() != {"session": "passed", "wire": "passed", "fixture": "not-built"}:
         problems.append("provider kit: with every rule held, parts 1 and 2 pass and part 3 is not built")
+    said = kit.result({"command": [], "files": []}, report)
+    if said["passes_the_kit"] is not False or said["judged"] != "session and wire judged; answers not judged":
+        problems.append(f"provider kit: with every rule held its result must not be a pass: {said}")
+    lacking = {"provider", "protocol", "platform", "kit", "parts"} - {name for name, value in said.items() if value}
+    if lacking or set(said["not_named"]) != {"kernels", "fixture", "tools"} or said["undeclared_inputs"] != "not looked for":
+        problems.append(f"provider kit: its result must name what was judged with what, and what was not (decision 0072): {said}")
 
     # The schema reader: no message of the guide is refused, and what Python would let through is.
     strict = 0
@@ -9052,11 +9072,11 @@ def gap_provider_kit_shows_every_rule() -> None:
     real = kit.ask_body
     provider = [sys.executable, str(ROOT / "conformance" / "provider" / "planted_provider.py")]
     with patch.object(kit, "ask_body", side_effect=lambda name, *rest: {} if name == "intent.index" else real(name, *rest)):
-        report = kit.judge(provider, {}, 30000, 30000)
+        report = kit.judge(provider, 30000, 30000)
     if report.broken or report.exit_status() != 2 or not any("the kit's own request for intent.index" in d for d in report.defects):
         problems.append(f"provider kit: a request of its own that breaks the schema must be its own defect: {report.defects} {report.broken}")
     with patch.object(kit.Conversation, "unasked", side_effect=RuntimeError("the kit broke")):
-        report = kit.judge(provider, {}, 30000, 30000)
+        report = kit.judge(provider, 30000, 30000)
     if report.broken or report.exit_status() != 2 or not report.defects:
         problems.append(f"provider kit: a failure of the kit itself must be its own defect: {report.defects} {report.broken}")
 

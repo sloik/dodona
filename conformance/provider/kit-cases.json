@@ -1,5 +1,5 @@
 {
-  "about": "What tools/run_provider_kit.py must say of planted_provider.py in each mode. `breaks` is every rule the kit must report as broken, with its reason, and nothing else may be reported; `not_run`, where given, is every rule the kit must report as not run, because the session ended before it was shown, and no other rule may be; `exit` is the kit's exit status. `kernels`, where given, are the modes of planted_kernel.py that stand in for the two seed kernels; both are `reference` otherwise. `hello_ms` and `request_ms` are the deadlines the kit announces and keeps.",
+  "about": "What tools/run_provider_kit.py must say of planted_provider.py in each mode. `breaks` is every rule the kit must report as broken, with its reason, and nothing else may be reported; `not_run`, where given, is every rule the kit must report as not run, because the session ended before it was shown, and no other rule may be; `exit` is the kit's exit status. `judged`, where given, is the sentence the result must use for what was judged; whatever the case, the result must say that the provider does not pass the kit and name what was judged with what. `hello_ms` and `request_ms` are the deadlines the kit announces and keeps.",
   "hello_ms": 5000,
   "request_ms": 1500,
   "cases": [
@@ -7,13 +7,15 @@
       "mode": "well-behaved",
       "breaks": [],
       "exit": 0,
+      "judged": "session and wire judged; answers not judged",
       "why": "The control: a verifier that keeps every rule must be accepted, or the other cases prove nothing."
     },
     {
       "mode": "well-behaved-indexer",
       "breaks": [],
       "exit": 0,
-      "why": "A second control: it offers decision.index, so a kernel's session must end ok, not provider-error."
+      "judged": "session and wire judged; answers not judged",
+      "why": "A second control: it offers decision.index, which part 3 will not judge either, so its result says no more than a verifier's."
     },
     {
       "mode": "well-behaved-and-noisy-on-standard-error",
@@ -46,10 +48,10 @@
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
+      "judged": "session judged; wire and answers not judged",
       "why": "hello is answered with a manifest in time."
     },
     {
@@ -71,8 +73,7 @@
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
       "why": "A version it speaks was offered, so leaving without a manifest is no answer."
@@ -96,8 +97,7 @@
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
       "why": "The answer to hello is a manifest, not another message."
@@ -121,8 +121,7 @@
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
       "why": "The manifest fits its schema."
@@ -140,12 +139,12 @@
         "offered-version",
         "line-limit",
         "exit-after-shutdown",
+        "exit-after-close",
         "enumerate-too",
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
       "why": "hello is answered with one manifest."
@@ -169,8 +168,7 @@
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
       "why": "The echo comes back unchanged."
@@ -194,8 +192,7 @@
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
       "why": "The manifest names a version hello offered."
@@ -241,8 +238,7 @@
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
       "why": "A line of text on standard output is not a message."
@@ -266,8 +262,7 @@
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
       "why": "JSON that is none of the protocol's messages is not a message."
@@ -291,8 +286,7 @@
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
       "why": "A byte-order mark is a protocol error."
@@ -316,8 +310,7 @@
         "answer",
         "same-id",
         "in-time",
-        "unsupported",
-        "kernels"
+        "unsupported"
       ],
       "exit": 1,
       "why": "A line ends with a line feed alone."
@@ -441,6 +434,17 @@
       "why": "After shutdown a provider exits within the grace period."
     },
     {
+      "mode": "exits-late-after-shutdown",
+      "breaks": [
+        [
+          "exit-after-shutdown",
+          "still-running"
+        ]
+      ],
+      "exit": 1,
+      "why": "The guide gives one second: a provider that exits two seconds after shutdown is late."
+    },
+    {
       "mode": "fails-on-shutdown",
       "breaks": [
         [
@@ -472,6 +476,17 @@
       ],
       "exit": 1,
       "why": "When its input closes a provider exits within the grace period."
+    },
+    {
+      "mode": "exits-late-after-its-input-closed",
+      "breaks": [
+        [
+          "exit-after-close",
+          "still-running"
+        ]
+      ],
+      "exit": 1,
+      "why": "The one second holds after the input closes too."
     },
     {
       "mode": "fails-when-its-input-closes",
@@ -637,6 +652,7 @@
         "in-time"
       ],
       "exit": 1,
+      "judged": "wire judged; session and answers not judged",
       "why": "The answer carries the id of the request, not a count of the provider's own."
     },
     {
@@ -684,11 +700,11 @@
         "echo",
         "offered-version",
         "exit-after-shutdown",
+        "exit-after-close",
         "enumerate-too",
         "answer",
         "same-id",
-        "in-time",
-        "kernels"
+        "in-time"
       ],
       "exit": 1,
       "why": "A capability the manifest does not offer is refused with the code unsupported."
@@ -713,63 +729,15 @@
       "mode": "reads-one-spelling-of-json",
       "breaks": [
         [
-          "kernels",
+          "manifest",
           "closed"
         ]
       ],
+      "not_run": [
+        "exit-after-close"
+      ],
       "exit": 1,
-      "why": "It reads the kit's own spelling of JSON and not the reference host's: only a session another host holds can show that."
-    },
-    {
-      "mode": "well-behaved",
-      "kernels": [
-        "reference",
-        "crashes"
-      ],
-      "breaks": [],
-      "not_run": [
-        "kernels"
-      ],
-      "exit": 2,
-      "why": "A kernel that gives no answer has judged nothing: one kernel is not a pass, and the provider broke no rule."
-    },
-    {
-      "mode": "well-behaved",
-      "kernels": [
-        "cannot-confirm-its-teardown",
-        "cannot-confirm-its-teardown"
-      ],
-      "breaks": [],
-      "not_run": [
-        "kernels"
-      ],
-      "exit": 2,
-      "why": "teardown names a fault on the host's side: it says nothing of the provider and is not a pass."
-    },
-    {
-      "mode": "well-behaved",
-      "kernels": [
-        "reference",
-        "accepts-everything"
-      ],
-      "breaks": [],
-      "not_run": [
-        "kernels"
-      ],
-      "exit": 2,
-      "why": "Two kernels that disagree are a finding about a kernel, not the provider's failure and not a pass."
-    },
-    {
-      "mode": "well-behaved",
-      "kernels": [
-        "reference"
-      ],
-      "breaks": [],
-      "not_run": [
-        "kernels"
-      ],
-      "exit": 2,
-      "why": "A session through only one kernel is not a pass."
+      "why": "It reads one spelling of JSON and not another with the same meaning, so the kit's session that spells its messages the other way gets no manifest."
     }
   ]
 }

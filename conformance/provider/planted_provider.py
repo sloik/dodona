@@ -143,6 +143,8 @@ def end(closed: bool) -> None:
         put(line({"type": "error", "id": "late", "code": "internal"}))
     if MODE == ("ignores-its-input-closing" if closed else "ignores-shutdown"):
         wait()
+    if MODE == ("exits-late-after-its-input-closed" if closed else "exits-late-after-shutdown"):
+        time.sleep(2)  # the guide gives one second
     if MODE == ("fails-when-its-input-closes" if closed else "fails-on-shutdown"):
         sys.exit(1)
     sys.exit(0)
