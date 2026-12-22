@@ -954,8 +954,13 @@ UNSAFE_WORKFLOW_EDITS = [
 ]
 
 
-def self_test(mutants: bool) -> int:
-    """Plant changes in copies of the sources and require each to be judged as stated, through the CLI."""
+class FirstFailure(Exception):
+    """A judgement was wrong, and the caller asked for no more than that."""
+
+
+def self_test(mutants: bool, first_failure: bool = False) -> int:
+    """Plant changes in copies of the sources and require each to be judged as stated, through the CLI. With
+    `first_failure`, stop at the first one judged wrong: that already fails the self-test, and the rest cannot undo it."""
     results: list[tuple[str, bool, str]] = []
     skipped: list[str] = []
     me = pathlib.Path(__file__).resolve()
@@ -965,6 +970,9 @@ def self_test(mutants: bool) -> int:
         results.append((label, ok, detail))
         # Each judgement as it is made, so a run stopped by a time limit still shows how far it got.
         print(_ascii(f"[{time.monotonic() - started:7.1f}s] {'ok  ' if ok else 'FAIL'}  {label}"), flush=True)
+        if first_failure and not ok:
+            print(f"stopped at the first failure: {len(results) - 1} of {len(results)} planted changes judged as expected")
+            raise FirstFailure
 
     with tempfile.TemporaryDirectory(prefix="dodona-metrics-") as tmp:
         tmpdir = pathlib.Path(tmp)
@@ -1013,6 +1021,18 @@ def self_test(mutants: bool) -> int:
         shown = sorted(n for n, m in baseline["metrics"].items() if not m["ratchet"])
         record("the ratcheted metrics are exactly the expected ones", set(ratcheted) == EXPECTED_RATCHETED,
                f"missing {sorted(EXPECTED_RATCHETED - set(ratcheted))}, unexpected {sorted(set(ratcheted) - EXPECTED_RATCHETED)}")
+
+        # The gate workflow: safe as it is, and each unsafe edit noticed. It reads one file and starts nothing, so it
+        # comes first: a fault in the guard is then caught in a second.
+        wf_path = ROOT / GATE_WORKFLOW
+        wf = wf_path.read_text(encoding="utf-8").replace("\r\n", "\n") if wf_path.is_file() else ""
+        record("the gate workflow passes its guard", bool(wf) and not workflow_problems(wf), "; ".join(workflow_problems(wf)) if wf else "missing")
+        # The bootstrap commit is written in the workflow only; the edits take it from there.
+        sha = (re.findall(r"^\s+BOOTSTRAP_BEFORE:\s*(\S+)\s*$", wf, flags=re.M) or ["(none)"])[0]
+        for old, new in UNSAFE_WORKFLOW_EDITS:
+            old, new = old.replace("{BOOTSTRAP}", sha), new.replace("{BOOTSTRAP}", sha)
+            ok = old in wf and bool(workflow_problems(wf.replace(old, new, 1)))
+            record(f"the workflow guard notices {new.strip()[:70]!r}", ok, "cannot plant" if old not in wf else "not noticed")
 
         def judge(label: str, root: pathlib.Path, expect: int, messages: str = "", against: dict | None = None,
                   must_say: str | None = None, fails: str | None = None, markdown: bool = False) -> None:
@@ -1472,17 +1492,6 @@ def self_test(mutants: bool) -> int:
             record(f"git: {label} named with line breaks forges no line",
                    not any(l.startswith(("Result:", "::")) for l in lines), out)
 
-        # The gate workflow: safe as it is, and each unsafe edit noticed.
-        wf_path = ROOT / GATE_WORKFLOW
-        wf = wf_path.read_text(encoding="utf-8").replace("\r\n", "\n") if wf_path.is_file() else ""
-        record("the gate workflow passes its guard", bool(wf) and not workflow_problems(wf), "; ".join(workflow_problems(wf)) if wf else "missing")
-        # The bootstrap commit is written in the workflow only; the edits take it from there.
-        sha = (re.findall(r"^\s+BOOTSTRAP_BEFORE:\s*(\S+)\s*$", wf, flags=re.M) or ["(none)"])[0]
-        for old, new in UNSAFE_WORKFLOW_EDITS:
-            old, new = old.replace("{BOOTSTRAP}", sha), new.replace("{BOOTSTRAP}", sha)
-            ok = old in wf and bool(workflow_problems(wf.replace(old, new, 1)))
-            record(f"the workflow guard notices {new.strip()[:70]!r}", ok, "cannot plant" if old not in wf else "not noticed")
-
         # Faults planted in this tool must each make its self-test fail.
         if mutants:
             source = me.read_text(encoding="utf-8")
@@ -1507,7 +1516,7 @@ def self_test(mutants: bool) -> int:
                 jobs.append((label, root / "tools/metrics.py"))
             # Recorded as each finishes, so a run stopped by a time limit still shows the mutants judged so far.
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-                pending = {pool.submit(cli, "self-test", "--no-mutants", tool=tool): label for label, tool in jobs}
+                pending = {pool.submit(cli, "self-test", "--no-mutants", "--first-failure", tool=tool): label for label, tool in jobs}
                 for finished in concurrent.futures.as_completed(pending):
                     label, (code, out) = pending[finished], finished.result()
                     # Caught means the self-test judged and failed (1), not that the mutated tool crashed (2).
@@ -1542,13 +1551,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--commit", metavar="SHA", help="the commit measured, recorded in --json output")
     parser.add_argument("--root", metavar="DIR", default=str(ROOT), help="the folder to measure")
     parser.add_argument("--no-mutants", action="store_true", help="with self-test: do not plant faults in this tool")
+    parser.add_argument("--first-failure", action="store_true", help="with self-test: stop at the first planted change judged wrong")
     args = parser.parse_args(argv)
 
     if args.mode == "self-test":
         # A self-test that stops on its own error has judged nothing: that is 2, never 1, so a fault that
         # only breaks the tool is not counted as caught.
         try:
-            return self_test(not args.no_mutants)
+            return self_test(not args.no_mutants, args.first_failure)
+        except FirstFailure:
+            return 1
         except SystemExit as stop:
             if isinstance(stop.code, int):
                 raise
