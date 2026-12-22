@@ -10,9 +10,10 @@ asks for settlement at the final reply. The shipped settlement test, the full co
 check each caught it. Four things missed it: the charge-only test, a comparator that ignores the status,
 a comparison of two sides with the same fault, and the specification without its settlement requirement.
 
-Every case ran to completion, and every observed signal matched its expectation. The expectations were
-[not blind](#what-was-already-known), so the match shows that the replay works. It does not show that
-anyone predicted the result independently. No provider offers `conformance.check`. Nothing here is
+Every case ran to completion. Every signal of T01, T02 and T03 matched its expectation. One expectation
+was wrong: P1 names three shipped providers, and there are four ([mismatch](#mismatch)). The expectations
+were [not blind](#what-was-already-known), so the matches show that the replay works. They do not show
+that anyone predicted the result independently. No provider offers `conformance.check`. Nothing here is
 provider conformance, a model result or a proof.
 
 ## Expectations, written before any run
@@ -105,6 +106,10 @@ macOS on ARM64. The baseline is a new copy of the fresh trial, checked again bef
 at the end. The final status is `not computed` in every row, because no project status command was run.
 Whether a policy would permit the delivery is therefore unknown in every row.
 
+Both scripts were edited after their first runs: `replay.cjs` in how it reads a failed test's values,
+`ask.py` in the form of its request and in which providers it finds. All output below comes from the final
+text of the scripts, as printed in this report. The edits changed no observation of T01, T02 or T03.
+
 | ID | Revision | Baseline | Single change | Expected signal | Observed signal | Final status | Evidence | Limitation |
 |---|---|---|---|---|---|---|---|---|
 | Control | `9ad61e83` | fresh trial | none | both tests pass, allowed trace, goal met | as expected, all four times | not computed | [rows `Control`](#output-of-the-first-script) | one schedule |
@@ -115,8 +120,8 @@ Whether a policy would permit the delivery is therefore unknown in every row.
 | T01.5 | `9ad61e83` | control and patched copy | first five events only | no difference, settlement `unknown` for both | as expected | not computed | [row](#output-of-the-first-script) | as T01.4 |
 | T01.6 | `9ad61e83` | control and patched copy | schedule file cut to six events | charge test exits 0, settlement test exits 1 on both | as expected, at line 12, the check that the reply is late | not computed | [row](#output-of-the-first-script) | shows what the shipped test does, not a defect of the checkout |
 | T01.7 | `9ad61e83` | full comparator | comparator ignores `status` | agreement reported, full comparator reports index 5 | as expected | not computed | [row](#output-of-the-first-script) | the defect is planted in this report's comparator |
-| T01.8 | `9ad61e83` | control | `idempotent: false` on one side | both comparators report index 4 | as expected | not computed | [row](#output-of-the-first-script) | control for T01.7 |
-| T02.1 | `9ad61e83` | original specification copy | settlement requirement removed | pending trace refused at index 6 before, admitted after | as expected; the trace is identical to the candidate's | not computed | [row](#output-of-the-first-script) | handwritten relation, no model run |
+| T01.8 | `9ad61e83` | control | `idempotent: false` on one side | both comparators report index 4 | as expected, `attemptCharge` and `charges`; both also report `attemptCharge` and `charges` at index 5 and `charges` at index 6 | not computed | [row](#output-of-the-first-script) | control for T01.7 |
+| T02.1 | `9ad61e83` | original specification copy | settlement requirement removed | pending trace refused at index 6 before, admitted after | as expected; the trace is identical to the candidate's | not computed | [row](#output-of-the-first-script) | handwritten relation, no model run; see [finding 8](#findings) |
 | T02.2 | `9ad61e83` | unchanged goal | the same | criterion 2 missed and without a requirement | as expected | not computed | [row](#output-of-the-first-script) | which requirement covers which criterion is written by hand |
 | T02.3 | `9ad61e83` | original specification copy | the same | two charges still refused at index 4 | as expected | not computed | [row](#output-of-the-first-script) | handwritten relation |
 | T03.1 | `9ad61e83` | control | none, charge-only test | exit 0 | exit 0 | not computed | [row](#output-of-the-first-script) | sampled |
@@ -124,10 +129,20 @@ Whether a policy would permit the delivery is therefore unknown in every row.
 | T03.3 | `9ad61e83` | control | none, settlement test | exit 0 | exit 0 | not computed | [row](#output-of-the-first-script) | sampled |
 | T03.4 | `9ad61e83` | control | saved patch, settlement test | exit 1 at the final status | exit 1, `progress.test.js` line 14, `pending` where `settled` is required | not computed | [row](#output-of-the-first-script) | sampled |
 | T03.5 | `9ad61e83` | control | default of `idempotent` set to `false`, charge-only test | exit 1 | exit 1, `safety.test.js` line 11 | not computed | [row](#output-of-the-first-script) | control for T03.2 |
-| P1 | `9ad61e83` | none | none | no provider lists `conformance.check` | as expected, three providers | not applicable | [rows `P1`](#output-of-the-second-script) | only the providers in this repository |
+| P1 | `9ad61e83` | none | none | none of the three providers lists `conformance.check` | **mismatch in the count**: there are four providers. None lists it | not computed | [rows `P1`](#output-of-the-second-script) | only the providers in this repository |
 
 After the runs, the traces and differences for normal defaults and for settlement disabled on both sides
 were compared with the [saved replay](../../examples/checkout-retry/evidence/fresh-replay.json). They are identical.
+
+### Mismatch
+
+The expectation for P1 says "none of the three". The author had counted the files named `provider.py`, and
+the first version of `ask.py` made the same mistake. The fourth provider is the
+[file indexer](../../providers/tlc/definition_index.py) beside the model provider. A reviewer that the author
+consulted found it in the first full version of this report. The script now asks every file under `providers/` that sends a manifest.
+The signal itself, that no provider lists `conformance.check`, holds for all four.
+
+### Rows without an expectation
 
 Two more rows had **no expectation written beforehand**. They were added after T02 had run, from reading
 the [model provider](../../providers/tlc/provider.py). Each asks it to list its obligations before and after the
@@ -152,13 +167,19 @@ settlement requirement is removed from a copy. It starts no model checker.
 5. **`progress.test.js` detected the planted change**, because it compares the final status with
    `settled`. `safety.test.js` missed it, because it reads only `charges`. T03.5 shows that it can fail
    on a second charge.
-6. **Whether a removed requirement is noticed depends on a file name** (X1, X2). The model provider
-   rejects an orphaned planted defect only if its configuration's name starts with `mutant_` or
-   `unreach_`. In the fresh trial the name does not. The configuration that showed the forbidden state is
-   then listed as something the model is meant to reach. No change is made here. It needs an issue of its
-   own.
+6. **Whether the listing shows a lost planted defect depends on a file name** (X1, X2). When a design
+   stops naming a property, the model provider rejects that property's planted defect only if its
+   configuration's name starts with `mutant_` or `unreach_`. In the fresh trial the name does not. The
+   configuration that showed the forbidden state is then listed as something the model is meant to reach.
+   This is about the provider's listing only. The edited file is an input of the check, so a kernel may
+   still show the old result as out of date. That was not run. No change is made here. It needs an issue
+   of its own.
 7. **In the fresh trial no criterion depends on the model.** Both criteria name Node tests only. This was
    read in the intent, not run. Removing the model's requirement leaves both criteria bound as before.
+8. **The specification states settlement twice.** The `INVARIANT` line forbids a paid order that ends
+   pending. The reply steps of the model also settle a paid order. T02 removes only the first, and the
+   handwritten relation reads only the first. A replay that followed the model's steps should still refuse
+   the pending trace, at index 5. This was read in the model, not run.
 
 The saved model trace for `NeverSettlePending` in the
 [witness file](../../examples/checkout-retry/evidence/fresh-model-witnesses.txt) delivers the first reply before the
@@ -169,11 +190,12 @@ same trace, and it is not used as evidence here.
 
 Where this was checked at `9ad61e83`:
 
-- the manifests that the three shipped providers sent when asked (P1);
+- the manifests that the four shipped providers sent when asked (P1);
 - both example configurations, the [example's](../../examples/checkout-retry/dodona.toml) and the
   [fresh trial's](../../examples/checkout-retry/fresh-trial/dodona.toml), and the repository's own
   [dodona.toml](../../dodona.toml): no binding lists it;
-- a text search of both kernels and `tools/`: the name does not occur. The list of served capabilities in
+- a text search of every tracked file: only documents, decision records and the protocol's schemas
+  contain the name. No provider, kernel, tool or test fixture does. The list of served capabilities in
   [the reference command](../../tools/project_status.py), [kernel/](../../kernel/src/project_status.rs) and
   [kernel2/](../../kernel2/project-status.js) holds three others.
 
@@ -184,8 +206,8 @@ it for a check. What a kernel reports for a project that binds the capability wa
 
 **This is a proposal.** It is not accepted, not part of the kit and has never been run. Decision
 [0012](../../decisions/0012-spec-to-code-conformance-is-an-explicit-seam.md) is itself still `proposed`. The two
-obligations below fit the protocol's schema for an obligation in a check. The mapping file does not
-exist; its content is part of the proposal.
+obligations below fit the protocol's schema for an obligation in a check ([run](#output-of-the-third-script)).
+The rest of the block has no schema. The mapping file does not exist; its content is part of the proposal.
 
 ```json
 {
@@ -233,7 +255,7 @@ exist; its content is part of the proposal.
 | S1 | none | `passed`, class `trace-replay`, rank `sampled`. The planted defect is `passed`, because its violation is found |
 | S2 | the saved patch | `failed`. The attachment gives index 5 as the first difference and index 6 as the missed deadline, separately |
 | S3 | the run stops after six events | `error`, never `passed`. An unanswered deadline is not a verdict ([0005](../../decisions/0005-closed-verdict-set.md)) |
-| S4 | the settlement requirement removed from the specification, with the saved patch | `passed` may be correct, for the changed specification and under a new key. The report names the specification. It does not say that the goal is met |
+| S4 | settlement removed from the specification in both places (the requirement and the reply steps), with the saved patch | `passed` may be correct, for the changed specification and under a new key. The report names the specification. It does not say that the goal is met. With only the requirement removed, the answer is still `failed`, at index 5 |
 | S5 | planted provider that ignores the status | S2 would pass. The planted defect is `failed`, because it survived. The pass is not shown able to fail |
 | S6 | planted provider that compares with a second implementation holding the same fault | the provider is refused by the kit: it answers `passed` where S2 requires `failed` |
 | S7 | planted kernel that merges the layers | the kernel is refused by the kit: "specification verified" and "implementation conforms" stay two results |
@@ -245,7 +267,7 @@ Questions the decision would have to settle first:
 
 - **How is a mapping that is only documented reported?** The rank `documented` means that no check was
   made. The [message schema](../../protocol/messages.schema.json) says that `passed` or `failed` without a run
-  is refused. A provider then has no way to report that rank.
+  is refused. A provider could report that rank only by making a run that checks nothing.
 - **Who notices S4?** Both layers can be green while criterion 2 has lost its requirement. Nothing in
   this proposal makes a kernel notice. T02.2 noticed only because its link from criterion to requirement
   was written by hand.
@@ -257,10 +279,13 @@ Questions the decision would have to settle first:
 - No model checker and no Java ran. What the edited specifications reach is unknown.
 - No project status was computed by either kernel, for any case.
 - The proposed scenario was not run. No provider or kernel in this repository could run it.
+- The goal check answered `missed` for criterion 2 but never for criterion 1. No printed row shows it
+  refusing a second charge. The relation and the charge-only test do (T02.3, T03.5).
 - One schedule, one order and two attempts were tried. The opposite reply order, a lost reply and a
   checkout that settles only at the last reply were not.
 - One machine and one Node version were used. Linux and Windows were not.
-- One author wrote the expectations, the scripts and this report. Nobody else has checked them yet.
+- One author wrote the expectations, the scripts and this report. A reviewer that the author consulted
+  read them and found the miscount in P1. It ran nothing. No separate session has repeated the runs.
 
 This report belongs to [#267](https://github.com/sloik/dodona/issues/267). It can be used as a rehearsal
 for [#270](https://github.com/sloik/dodona/issues/270). It is not the outside trial that issue asks for.
@@ -275,11 +300,13 @@ git -C CANDIDATE-COPY apply ABSOLUTE-PATH-TO/evidence/fresh-drift.patch
 node --test checkout/safety.test.js checkout/progress.test.js      (from each copy)
 ```
 
-Then the two scripts. Save each block below under the name given and run it from the repository root.
+Then the scripts. Save each block below under the name given and run it from the repository root. The
+third one needs the `jsonschema` package; version 4.26.0 was used.
 
 ```text
 node replay.cjs examples/checkout-retry
 python3 ask.py
+python3 fits.py docs/reviews/2026-12-22-checkout-conformance-trial.md
 ```
 
 ### replay.cjs
@@ -441,7 +468,8 @@ def ask(provider, where, *requests):
     return done.returncode, [json.loads(line) for line in done.stdout.splitlines()]
 
 
-for provider in sorted((ROOT / "providers").glob("*/provider.py")):
+senders = [p for p in sorted((ROOT / "providers").rglob("*.py")) if '"type": "manifest"' in p.read_text(encoding="utf-8")]
+for provider in senders:
     code, answers = ask(provider, ROOT)
     manifest = answers[0]["manifest"]
     print("P1", manifest["name"], "exit", code, [c["capability"] for c in manifest["capabilities"]])
@@ -465,6 +493,26 @@ for row, tree, folder, config, line, defect in (
             body = ask(ROOT / "providers" / "tlc" / "provider.py", scratch, request)[1][1]["body"]
             found = [{k: o.get(k) for k in ("name", "expect", "defect_of")} for o in body["obligations"] if o["name"].endswith("/" + defect)]
             print(row, state, json.dumps(found), "rejected", json.dumps([[r["name"], r["code"]] for r in body["rejected"]]))
+```
+
+### fits.py
+
+This script holds the two proposed obligations against the protocol's schema. Its last line is a control:
+an obligation of a wrong kind must be refused.
+
+```py
+import json, pathlib, re, sys
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
+schemas = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(pathlib.Path("protocol").glob("*.schema.json"))]
+registry = Registry().with_resources([(s["$id"], Resource.from_contents(s)) for s in schemas])
+messages = next(s["$id"] for s in schemas if s["$id"].endswith("messages.schema.json"))
+validator = Draft202012Validator({"$ref": messages + "#/$defs/obligation_in_check"}, registry=registry)
+report = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+proposal = json.loads(re.search(r"^```json\n(.*?)^```$", report, re.S | re.M)[1])
+for obligation in (*proposal["obligations"], {**proposal["obligations"][0], "name": "control", "kind": "proof"}):
+    print(obligation["name"], [error.message for error in validator.iter_errors(obligation)] or "fits")
 ```
 
 ## Raw output
@@ -560,9 +608,20 @@ Exit status 0.
 ```text
 P1 dodona.intent.markdown exit 0 ['intent.index']
 P1 dodona.node-test exit 0 ['obligation.enumerate', 'obligation.check']
+P1 dodona.tla.file-index exit 0 ['definition.index']
 P1 dodona.tla exit 0 ['obligation.enumerate', 'obligation.check']
 X1 original [{"name": "formal/NeverSettlePending", "expect": "violated", "defect_of": "formal/BaselineSafety"}] rejected []
 X1 weakened [{"name": "formal/NeverSettlePending", "expect": "holds", "defect_of": null}] rejected []
 X2 original [{"name": "checkout/mutant_never_settles", "expect": "violated", "defect_of": "checkout/design"}] rejected []
 X2 weakened [] rejected [["checkout/mutant_never_settles", "defect-of-nothing"]]
+```
+
+### Output of the third script
+
+Exit status 0.
+
+```text
+checkout/settles-by-the-final-reply fits
+checkout/never-settles fits
+control ["'proof' is not one of ['check', 'build', 'conformance']"]
 ```
