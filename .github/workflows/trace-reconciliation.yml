@@ -1,8 +1,10 @@
 name: Trace reconciliation
 # The single publishing path for the protected combined trace (decision 0049, issue #180). Each tick
 # looks at protected main revisions whose Repository checks succeeded in the last 7 days, newest
-# first, so a revision that cannot be traced never holds newer ones back (#400), and traces the first one that has a successful Model receipt for the same SHA and no trace
-# yet, whichever producer finished second. A dispatch names one revision and is held to the same
+# first, so a revision that cannot be traced never holds newer ones back (#400). Of those with a
+# successful Model receipt for the same SHA and no trace yet, whichever producer finished second, it
+# traces the one tried the fewest times, the newest of them first, so a revision whose trace failed
+# does not hold older ones back either (#236). A dispatch names one revision and is held to the same
 # checks. A tick with nothing ready publishes nothing and says why in its summary.
 on:
   schedule:
@@ -31,7 +33,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Find the newest protected revision ready to trace
+      - name: Find the protected revision to trace
         id: discover
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,6 +56,8 @@ jobs:
               --limit 300 --json headSha,createdAt \
               -q "[.[] | select(.createdAt >= \"$since\")] | sort_by(.createdAt) | reverse | .[].headSha" | awk '!seen[$0]++')
           fi
+          best=''
+          best_tried=0
           for sha in $candidates; do
             repository=$(gh run list -R "$R" --workflow checks.yml --branch main --event push --status success \
               --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId // empty')
@@ -97,17 +101,57 @@ jobs:
               note "- \`$sha\`: waiting for a successful Model receipt."
               continue
             fi
+            # A failed trace publishes nothing, but each attempt leaves a marker before it starts (#236). Only the
+            # protected reconciler's markers count, whether that run then failed, was cancelled or lost its machine.
+            tried=0
+            attempts=$(gh api --paginate "repos/$R/actions/artifacts?name=intent-trace-attempt-$sha&per_page=100" \
+              -q '.artifacts[].workflow_run.id')
+            for run in $attempts; do
+              maker=$(gh api "repos/$R/actions/runs/$run" -q '[.path, .event, .head_branch, .repository.full_name,
+                .head_repository.full_name] | join(" ")')
+              case "$maker" in
+                ".github/workflows/trace-reconciliation.yml schedule main $R $R" | \
+                ".github/workflows/trace-reconciliation.yml workflow_dispatch main $R $R") tried=$((tried + 1)) ;;
+                *) ;; # another run's marker
+              esac
+            done
+            note "- \`$sha\`: ready, tried $tried times before. Repository run $repository, Model run $model."
+            # Newest first, so of revisions tried equally often the newest stays the choice.
+            if [ -z "$best" ] || [ "$tried" -lt "$best_tried" ]; then
+              best="$sha"
+              best_tried="$tried"
+              best_repository="$repository"
+              best_model="$model"
+            fi
+            if [ "$best_tried" = "0" ]; then break; fi
+          done
+          if [ -n "$best" ]; then
             {
               echo "ready=true"
-              echo "sha=$sha"
-              echo "repository-run-id=$repository"
-              echo "model-run-id=$model"
+              echo "sha=$best"
+              echo "repository-run-id=$best_repository"
+              echo "model-run-id=$best_model"
             } >> "$GITHUB_OUTPUT"
-            note "- \`$sha\`: ready. Repository run $repository, Model run $model."
+            note "Tracing \`$best\`."
             exit 0
-          done
+          fi
           echo "ready=false" >> "$GITHUB_OUTPUT"
           note "No protected revision is ready to trace on this tick; nothing published."
+      - name: Write the marker of this attempt
+        if: steps.discover.outputs.ready == 'true'
+        env:
+          SHA: ${{ steps.discover.outputs.sha }}
+        run: printf '{"sha":"%s","run":"%s"}\n' "$SHA" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/trace-attempt.json"
+      # Uploaded before anything can fail on this revision, so the next sweep knows it was tried (#236). The sweep
+      # looks 7 days back, so a marker is needed no longer than that; a re-run replaces its own.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          name: intent-trace-attempt-${{ steps.discover.outputs.sha }}
+          path: ${{ runner.temp }}/trace-attempt.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.discover.outputs.ready == 'true'
         with:

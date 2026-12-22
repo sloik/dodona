@@ -53,9 +53,9 @@ Stage 4, and the parts of the design no kernel has yet: a resolver in a kernel, 
 
 ### Research questions outside the delivery sequence
 
-[What does a proof cover?](docs/reviews/2026-12-19-proof-scope.md) The [reporting plan](https://github.com/sloik/dodona/issues/369) asks how an agent can tell which assumptions changed and whether a proof reaches the delivered executable. This work can proceed with examples alone.
+[What does a proof cover?](docs/reviews/2026-12-19-proof-scope.md) The [proposed report design](docs/research/proof-evidence-design.md) shows how an agent could tell which assumptions changed and whether a proof reaches the delivered executable. It is a proposal: no protocol, kernel or rule has changed.
 
-The [technology comparison](docs/research/verification-technologies.md) considers proof receipts and verified compilation paths. Two experiments are parked behind the [same maturity criteria](https://github.com/sloik/dodona/issues/367). Could Rattle or a maintained successor supply proof evidence through a provider? Could it also [implement a future kernel](https://github.com/sloik/dodona/issues/368)? Neither experiment blocks delivery or commits stage 4 to a language.
+The [technology comparison](docs/research/verification-technologies.md) considers proof receipts and verified compilation paths. Two studies look closer: [what an Anneal receipt says](docs/research/anneal-receipts.md) and [which compilation paths are verified](docs/research/verified-compilation-paths.md). Two experiments are parked behind the [same maturity criteria](https://github.com/sloik/dodona/issues/367). Could Rattle or a maintained successor supply proof evidence through a provider? Could it also [implement a future kernel](https://github.com/sloik/dodona/issues/368)? Neither experiment blocks delivery or commits stage 4 to a language.
 
 ## The chain dodona watches
 

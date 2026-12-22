@@ -224,7 +224,7 @@ The same rule is part of the product: an obligation can carry planted defects, a
 
 ## 11. Open questions
 
-The [delivery review](docs/reviews/2026-12-13-delivery-trials.md) proposes experiments for these questions, including how to detect missing provider inputs and how to tell whether a check covers the intended behaviour. It records no new rules or results.
+The [delivery review](docs/reviews/2026-12-13-delivery-trials.md) proposes experiments for these questions, including how to detect missing provider inputs and how to tell whether a check covers the intended behaviour. It records no new rules or results. Four trials from it have run: [an input the provider did not list](docs/reviews/2026-12-22-undeclared-input-trial.md), [tools that differ per platform](docs/reviews/2026-12-22-toolchain-comparison-trial.md), [replaying a judgment](docs/reviews/2026-12-22-replay-trial.md) and [a delivery checked against its model](docs/reviews/2026-12-22-checkout-conformance-trial.md). They change no rule.
 
 - How identities are bound to something a working agent cannot create, which the top separation level needs.
 - How much of a plain-words criterion a formal statement covers, and who judges that.
