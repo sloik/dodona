@@ -89,7 +89,7 @@ One entry for each link of each criterion a proof stands behind. The words are t
 4. **A build is not a proof.** A run with proofs off ends without a verdict on the statement. A provider that answers `passed` for it is wrong, and the kit's planted defect is a provider that does.
 5. **A local contract is not the model.** Proving a contract fills the link from the contract to the code. That the contract says what the model says is a separate `conformance` obligation ([decision 0012](../../decisions/0012-spec-to-code-conformance-is-an-explicit-seam.md)). Until it passes, the link from specification to code shows `asserted` at most. This is the case [#322](https://github.com/sloik/dodona/issues/322) asks for, and [the checkout trial](https://github.com/sloik/dodona/issues/269) shows it with tests in place of a proof.
 6. **The delivered bytes are compared by identity.** The link from code to what runs is shown only when what was delivered is what the evidence is about. A build record says where bytes came from. It does not carry a proof across the compiler; that takes a check of the executable or evidence that the build preserves behaviour.
-7. **Progress is its own criterion.** When an intent needs an answer to come, a theorem that allows stopping without one does not meet it. A theorem that states that an answer always comes does. One observed run is `sampled (1 of 1)`.
+7. **Progress is its own criterion.** When an intent needs an answer to come, a theorem that allows stopping without one does not meet it. A theorem that states that an answer always comes does, when at least one proof of it that gets credit says so. One observed run is `sampled (1 of 1)`.
 
 ## Proposed scenarios
 
@@ -151,7 +151,14 @@ A scenario kind `proof`: each case gives what stands now, the policy and the rec
   "records": ["proof", "mapping"], "expect": {"withheld": {"progress": "never-run"}}},
  {"name": "the theorem says that an answer always comes",
   "why": "Then the same proof is the evidence of progress.",
-  "records": [["proof", {"always_answers": true}], "mapping"], "expect": {"withheld": {}}}
+  "records": [["proof", {"always_answers": true}], "mapping"], "expect": {"withheld": {}}},
+ {"name": "only a refused proof says that an answer comes",
+  "why": "The policy gives that proof no credit, so its promise counts for nothing either.",
+  "policy": {"allowed": ["choice"]}, "records": ["proof", ["proof", {"assumptions": ["assumed-lemma", "choice"], "always_answers": true}], "mapping"],
+  "expect": {"withheld": {"progress": "never-run"}, "assumptions": ["choice"], "changed": ["assumptions"]}},
+ {"name": "a later proof does not say that an answer comes",
+  "why": "Both proofs get credit. The later one takes nothing away from the earlier one.",
+  "records": [["proof", {"always_answers": true}], "proof", "mapping"], "expect": {"withheld": {}, "changed": []}}
 ]
 ```
 
@@ -160,21 +167,23 @@ Each planted defect is one mistake a kernel or a provider could make. A case mus
 | Planted defect | Caught by |
 |---|---|
 | `missing-is-empty`: an unstated set is read as empty | nobody stated the assumptions |
-| `any-assumption-will-do`: the policy's list is not applied | nobody stated the assumptions; the policy no longer allows the axiom; one of two proofs uses an axiom the policy refuses |
-| `every-record-in-the-union`: a record without credit still adds its assumptions | one of two proofs uses an axiom the policy refuses |
+| `any-assumption-will-do`: the policy's list is not applied | nobody stated the assumptions; the policy no longer allows the axiom; one of two proofs uses an axiom the policy refuses; only a refused proof says that an answer comes |
+| `every-record-in-the-union`: a record without credit still adds its assumptions | one of two proofs uses an axiom the policy refuses; only a refused proof says that an answer comes |
 | `config-left-out-of-the-key`: a cached pass outlives the setting | the prover may use one more axiom |
 | `credit-the-text-on-disk`: the late text gets the credit | the specification was edited during the run |
 | `a-build-is-a-proof`: proofs off counts as proved | the compiler ran with proofs off |
 | `a-build-covers-the-bytes`: a proof is carried through a compiler | a foreign call ends the proof early |
 | `bytes-not-compared`: the delivered identity is not looked at | a foreign call ends the proof early; the delivered binary was swapped |
 | `a-proof-is-conformance`: a local contract counts for the model | the contract is proved and tied to nothing; the mapping to the model is wrong |
-| `a-proof-is-progress`: a right answer counts as an answer | the theorem allows stopping without an answer |
-| `changes-not-reported`: the comparison with the last record is left out | the five cases that expect a change |
+| `a-proof-is-progress`: a right answer counts as an answer | the theorem allows stopping without an answer; only a refused proof says that an answer comes |
+| `progress-from-a-refused-proof`: a proof without credit still promises an answer | only a refused proof says that an answer comes |
+| `only-the-last-proof-counts`: an earlier credited promise is forgotten | a later proof does not say that an answer comes |
+| `changes-not-reported`: the comparison with the last record is left out | the six cases that expect a change |
 
 <details>
 <summary>The judge used for this table</summary>
 
-A handwritten reading of the rules, not a kernel and not a model. Save the cases as `cases.json` and this as `judge.py`, then run `python3 judge.py cases.json`. On 2026-12-22 all 16 cases came out as expected with no defect, and each of the eleven defects failed at least one case, as the table says.
+A handwritten reading of the rules, not a kernel and not a model. Save the cases as `cases.json` and this as `judge.py`, then run `python3 judge.py cases.json`. On 2026-12-22 all 18 cases came out as expected with no defect, and each of the 13 defects failed at least one case, as the table says. The last two cases came from a review: the first version of this judge looked only at the newest proof, credited or not, and failed both.
 
 ```python
 import json, sys
@@ -187,7 +196,8 @@ RECORDS = {
     "mapping": {"kind": "mapping", "statement": "contract v1", "model": "model v1", "verdict": "passed"},
     "progress": {"kind": "progress", "subject": "program", "verdict": "passed"}}
 DEFECTS = ["missing-is-empty", "any-assumption-will-do", "every-record-in-the-union", "config-left-out-of-the-key", "credit-the-text-on-disk", "a-build-is-a-proof",
-           "a-build-covers-the-bytes", "bytes-not-compared", "a-proof-is-conformance", "a-proof-is-progress", "changes-not-reported"]
+           "a-build-covers-the-bytes", "bytes-not-compared", "a-proof-is-conformance", "a-proof-is-progress", "progress-from-a-refused-proof",
+           "only-the-last-proof-counts", "changes-not-reported"]
 
 def judge(case, defect=None):
     now, policy = {**NOW, **case.get("now", {})}, {**POLICY, **case.get("policy", {})}
@@ -212,7 +222,8 @@ def judge(case, defect=None):
         links["contract"] = "not-checked"
     elif links["contract"] == "shown" and not any(map(allowed, current)):
         links["contract"] = "assumptions-not-stated" if stated(current[-1]) is None else "assumption-not-allowed"
-    if links["contract"] == "shown" and (current[-1]["always_answers"] or defect == "a-proof-is-progress"):
+    promising = current if defect == "progress-from-a-refused-proof" else credited[-1:] if defect == "only-the-last-proof-counts" else credited
+    if links["contract"] == "shown" and (any(r["always_answers"] for r in promising) or defect == "a-proof-is-progress"):
         links["progress"] = "shown"
     if links["contract"] == "shown" and defect == "a-proof-is-conformance":
         links["model"] = "shown"
