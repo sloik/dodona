@@ -7,7 +7,9 @@ name: Static analysis
 on:
   push:
     branches: [main]
+  # Marking a draft ready starts the full run it skipped (decision 0068).
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,7 +35,7 @@ jobs:
 
   python-and-workflows:
     needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' }}
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     name: lint (Python and workflows)
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -66,7 +68,7 @@ jobs:
 
   javascript:
     needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' }}
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     name: lint (JavaScript)
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -81,7 +83,7 @@ jobs:
 
   rust:
     needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' }}
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     # The kernel has code for one system only (cfg(unix), cfg(windows)), so it is linted on each.
     name: lint (Rust, ${{ matrix.system }})
     strategy:
@@ -115,6 +117,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      - name: Refuse a draft pull request
+        if: needs.scope.outputs.route == 'draft'
+        run: |
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review to start them.'
+          exit 1
       - name: Require successful completion of every lint job
         shell: bash
         env:

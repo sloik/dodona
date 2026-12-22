@@ -29,6 +29,8 @@ Contributors can join an effort, take a nearby slice, or post an alternative. Li
 
 With the GitHub CLI, read comments with `gh issue view 4 --comments`, find open PRs with `gh pr list --state open`, and post a notice from a file with `gh issue comment 4 --body-file notice.md`.
 
+Open a pull request as a draft while you still expect to push to it, and mark it ready once it is complete and its local checks pass. A draft runs only the repository checks, and its required checks fail on purpose until it is marked ready ([decision 0068](decisions/0068-a-draft-pull-request-runs-no-heavy-checks.md)).
+
 ## Rules
 
 1. Open an issue to discuss before large changes.
