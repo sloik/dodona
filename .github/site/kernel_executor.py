@@ -115,7 +115,8 @@ def tools_ran(run: dict, pinned: dict, measured: dict, versions: dict) -> list[d
 def case_key(run: dict) -> str:
     """What names a case in the table of seconds: its program, working directory and arguments, as the run describes
     them (before this site's files are put in), so that the key does not change when its inputs do."""
-    return " ".join([f"{run['program']['tool']}/{run['program']['path']}", run.get("cwd", "."), *run.get("args", [])])
+    # A JSON list, not a space join: ["a b"] and ["a", "b"] are different cases and must not share a key (issue 327).
+    return json.dumps([f"{run['program']['tool']}/{run['program']['path']}", run.get("cwd", "."), *run.get("args", [])])
 
 
 def known_seconds(site: dict, site_file: pathlib.Path) -> dict[str, float]:

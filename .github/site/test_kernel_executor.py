@@ -213,11 +213,20 @@ class SplitPacking(unittest.TestCase):
         import kernel_executor
         run = {"program": {"tool": "java", "path": "bin/java"}, "cwd": "spec/m", "args": ["a.tla"], "limits": {"wall_ms": 200_000}}
         key = kernel_executor.case_key(run)
-        self.assertEqual(key, "java/bin/java spec/m a.tla")
+        self.assertEqual(key, '["java/bin/java", "spec/m", "a.tla"]')
         self.assertEqual(kernel_executor.estimate(run, {}), kernel_executor.UNKNOWN_CASE_SECONDS)
         self.assertEqual(kernel_executor.estimate(run, {key: 120}), 120)
         self.assertEqual(kernel_executor.estimate(run, {key: 900}), 200)  # never above the run's own limit
         self.assertEqual(kernel_executor.estimate(run, {key: 0}), 1)
+
+    def test_cases_whose_arguments_differ_only_in_spacing_get_different_keys(self):
+        import kernel_executor
+        base = {"program": {"tool": "java", "path": "bin/java"}, "cwd": "spec/m"}
+        one = kernel_executor.case_key({**base, "args": ["a b"]})
+        two = kernel_executor.case_key({**base, "args": ["a", "b"]})
+        moved = kernel_executor.case_key({**base, "cwd": "spec/m a", "args": ["b"]})
+        self.assertNotEqual(one, two)
+        self.assertNotEqual(two, moved)
 
     def test_the_site_table_is_read(self):
         import kernel_executor
