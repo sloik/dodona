@@ -15,8 +15,8 @@
     <text x="676" y="104" font-size="25" font-weight="700" fill="#d9f2e3">With dodona</text>
     <g font-size="19" fill="#cfe9da" font-family="ui-monospace, monospace">
       <text x="676" y="152">delivered · hard gates passed</text>
-      <text x="676" y="188">shown: bounded (weakest link)</text>
-      <text x="676" y="224">separation: helper</text>
+      <text x="676" y="188">shown: sampled; none where deferred</text>
+      <text x="676" y="224">separation: self (weakest act)</text>
       <text x="676" y="260">deferred: 3, due 2027-03</text>
     </g>
     <text x="676" y="322" font-size="19" font-weight="700" fill="#57e6a9">You read the verdict — and its grade.</text>

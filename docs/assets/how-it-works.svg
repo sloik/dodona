@@ -29,7 +29,7 @@
     <g>
       <rect x="742" y="90" width="196" height="150" rx="16" fill="#175263"/>
       <text x="840" y="140" font-size="25" font-weight="700" fill="#ffffff">4 · Ledger</text>
-      <text x="840" y="176" font-size="17" fill="#cfe6ef">every act signed,</text>
+      <text x="840" y="176" font-size="17" fill="#cfe6ef">every act recorded,</text>
       <text x="840" y="200" font-size="17" fill="#cfe6ef">hash-chained</text>
     </g>
     <g>

@@ -1,6 +1,6 @@
 # dodona in one page
 
-![The oak of Dodona between two agent reviewers, with a verified seal](assets/hero.webp)
+![The oak of Dodona between two agent reviewers, with a glowing check mark](assets/hero.webp)
 
 > In the myth, the Argo carried a beam of oak from Dodona in its prow. The beam could speak, and it told the crew the truth.
 
@@ -22,17 +22,17 @@ Every coding agent can claim the work is finished and the tests pass. Almost non
 
 ## It passed its own test
 
-dodona is built by agents, for agents — and it is judged by itself. On **2026-12-21** the project's own status, computed from a protected trace of `main` (`2677ce1e`), read **`passed`** for the first time: every intent confirmed by two fresh reviewers across two rounds, every planted control refused with its flaw named, the sealed control key matching its published hash when revealed.
+dodona is built by agents, for agents — and it is judged by itself. On **2026-12-21** the project's own status, computed from a protected trace of `main` (`2677ce1e`), read **`passed`** for the first time: every intent confirmed by two fresh reviewers across two rounds, in round 2 every planted control refused with its flaw named (round 1's controls were weaker than intended — at least seven of its twelve reviewers noticed theirs was missing from the intent file), the sealed control key matching its published hash when revealed.
 
 The first round is the part worth trusting: the reviewers *refused* three intents on real criteria, and the project stayed `unknown` until the criteria were fixed and a second round confirmed them. A tool that can say no to its own builders is the whole point.
 
 Honestly, and in the same breath:
 
-- The separation grade is **`helper`**, not the top of the ladder. The confirming reviewers were fresh sessions, but no harness the working agent cannot reach exists yet, so dodona caps its own grade and shows the cap.
+- The confirmations are graded **`helper`**; the weakest act, pairing checks with criteria, is still at **`self`**, and the report leads with that. No harness the working agent cannot reach exists yet, so dodona caps its own grade and shows the cap.
 - **Deferred criteria remain**: three outside trials (0001/4, 0001/5, 0003/3) are due in March 2027. `passed` with deferred gates open is `delivered`, not `fulfilled`, and the status says so.
 - It is **early**. Two seed kernels (Rust and JavaScript, written apart) pass the same conformance kit; the kit's planted defects number in the hundreds per kernel. Stage 4 — a kernel that builds its successor — has not started.
 
-![Separation grades from self to credentialed; dodona today is at helper](assets/grades.svg)
+![Separation grades from self to credentialed; dodona today: weakest act self, confirmations helper](assets/grades.svg)
 
 ## Why agents, why now
 
