@@ -4519,6 +4519,54 @@ def gap_provider_documents_state_the_strength_ceiling() -> None:
         problems.append("the strength ceiling check missed a final_check description "
                         "with no no-strength consequence")
 
+def error_answer_problems(guide: str, readme: str, schema: dict, check_cases: list, run_cases: list) -> list[str]:
+    """What an `error` answer to a check costs, as the kit judges it, and what the documents say of it."""
+    found = []
+    if not any(case.get("mode") == "provider-error" and case.get("outcome") == "refused" for case in check_cases):
+        found.append("conformance/provider/check-cases.json: no case refuses a check answered with an error message")
+    if not any("broken by provider-error" in case.get("name", "") for case in run_cases):
+        found.append("conformance/project/run-cases.json: no case refuses a run whose provider answered with an error message")
+    code = schema["$defs"]["error"]["properties"]["code"].get("description", "")
+    wanted = {"docs/writing-a-provider.md": (guide, (
+                  "An `error` message is not a verdict", "`provider-error`", "answer `final` with the verdict `unsupported`",
+                  "A tool you were not given")),
+              "protocol/README.md": (readme, ("a check in flight in it is `refused`, with no verdict",)),
+              "protocol/messages.schema.json, error code": (code, ("no code gives a check a verdict",))}
+    unwanted = ("tells the kernel what to record", "ends in `error`. An answer after", "gets verdict `error`",
+                "is logged and dropped", "give the corresponding outcomes", "session can go on", "send an `error` message (below) rather than")
+    for name, (text, phrases) in wanted.items():
+        found.extend(f"{name}: does not state {phrase!r}" for phrase in phrases if phrase not in text)
+        found.extend(f"{name}: still states {phrase!r}, which no host does" for phrase in unwanted if phrase in text)
+    return found
+
+
+def gap_documents_state_what_an_error_answer_costs() -> None:
+    """The guide told a provider to answer a check it cannot decide with an `error` message, whose code would become
+    the verdict. Every host refuses the check instead, and a project run refuses the whole run (issue 274, point 10)."""
+    guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
+    readme = (ROOT / "protocol/README.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol/messages.schema.json").read_text(encoding="utf-8"))
+    checks = json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]
+    runs = json.loads((ROOT / "conformance/project/run-cases.json").read_text(encoding="utf-8"))["cases"]
+    problems.extend(error_answer_problems(guide, readme, schema, checks, runs))
+    old = json.loads(json.dumps(schema))
+    old["$defs"]["error"]["properties"]["code"]["description"] = \
+        "For a check, unsupported and unavailable give the corresponding outcomes."
+    controls = {
+        "a guide that makes the code a verdict": (guide + "Its code tells the kernel what to record.", readme, schema, checks, runs),
+        "a guide whose session goes on after an error": (guide + "and the session can go on", readme, schema, checks, runs),
+        "a guide silent on a missing tool": (guide.replace("A tool you were not given", ""), readme, schema, checks, runs),
+        "a protocol that gives a broken session a verdict": (
+            guide, readme.replace("a check in flight in it is `refused`, with no verdict", "any check gets verdict `error`"),
+            schema, checks, runs),
+        "a schema that gives the code an outcome": (guide, readme, old, checks, runs),
+        "a kit with no such check": (guide, readme, schema, [], runs),
+        "a kit with no such run": (guide, readme, schema, checks, [])}
+    for name, given in controls.items():
+        if len(error_answer_problems(*given)) <= len(error_answer_problems(guide, readme, schema, checks, runs)):
+            problems.append(f"the error answer check accepted {name}")
+
+
 def manifest_field_problems(guide: str, configuration: str, schema: dict) -> list[str]:
     """The documents must state what the manifest fields do today (issue 274, point 12).
 
@@ -9998,6 +10046,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_wire_documents_state_one_sort_order,
               gap_reason_codes_are_registered,
               gap_provider_documents_state_the_strength_ceiling,
+              gap_documents_state_what_an_error_answer_costs,
               gap_manifest_fields_state_their_consequences, gap_hello_edges_and_exit_codes_are_stated,
               gap_run_environment_is_stated,
               gap_node_defects_need_a_clean_copy_that_passes,
