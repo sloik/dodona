@@ -240,4 +240,4 @@ A ruling not yet in force that a kernel or the kit is found to follow already, o
 
 ## Acceptance
 
-Not accepted yet. This record rests on accepted decision 0055, and on decisions 0005, 0006, 0018 and 0024, read at `0e58f4ac`, where those four are themselves `proposed`. MODEL.md §5 still states row 2's level sentence without the non-vacuity condition; it is corrected before this record is put to acceptance.
+Not accepted yet. This record rests on accepted decision 0055, and on decisions 0005, 0006, 0018 and 0024, read at `0e58f4ac`, where those four are themselves `proposed`. MODEL.md §5 states row 2's level sentence with the non-vacuity condition; #415 corrected it.
