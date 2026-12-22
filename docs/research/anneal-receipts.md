@@ -66,7 +66,7 @@ Today a host [accepts both `trusted_base` lists and drops them](../writing-a-pro
 
 ### Unmapped fields, for #369
 
-These have no dedicated place in dodona's draft record. They are listed here for [#369](https://github.com/sloik/dodona/issues/369); nothing was posted there.
+These have no dedicated place in dodona's draft record. They were reported to [#369](https://github.com/sloik/dodona/issues/369), and [its design](proof-evidence-design.md) says where each would go.
 
 1. The exact claim: theorem name, claim shapes, and the function it is about.
 2. What was in scope and left out: selected and unselected items.

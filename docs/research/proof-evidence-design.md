@@ -75,7 +75,7 @@ One entry for each link of each criterion a proof stands behind. The words are t
 | `method`, `rank` | The provider's word and the kernel's rank | `strength` |
 | `checker` | Provider and tool identities with versions, the `config` identity, and which proof checkers accepted or were skipped | The preimage; the list of checkers is new |
 | `assumptions` | `{"stated": true, "items": [...]}` or `{"stated": false}`. Each item says who states it: kernel, provider manifest or record | `trusted_base`, which hosts drop today |
-| `stops_at` | Where the statement ends: foreign calls with the contract assumed for each, and whether the theorem allows no answer, and any other gap the tool names | New. A provider that cannot tell leaves it out, and the report says `not stated` |
+| `stops_at` | Where the statement ends: foreign calls with the contract assumed for each, whether the theorem allows no answer, items the tool was told to leave out, and any other gap it names | New. A provider that cannot tell leaves it out, and the report says `not stated` |
 | `changed` | What differs from the previous record of the same obligation: `statement`, `subject`, `config`, `checker`, and assumptions added or removed | Worked out by the kernel from two records |
 | `reason` | Why a link is not shown, when it is not | Worked out by the kernel |
 
@@ -266,13 +266,14 @@ A policy that does not ask for a link still sees its reason in the report. Withh
 | What it leaves open | A list of gaps, some machine-readable | Nothing | Nothing | `stops_at` |
 | Who checked | Names of the checkers that passed and were skipped; no version | Nothing | Provider, tools, executor | `checker`, with versions and digests |
 | What a person must judge | Prose, and the specification itself | Who agreed that the check tests the criterion | Nothing | Unchanged: the act and its separation |
+| Passed under a relaxed rule | A list of taint reasons | Nothing | Nothing | An entry in `assumptions`: the relaxed rule is something the pass rests on, so `changed` shows it and a policy can refuse it |
 | Cannot be found in the example | Compiler and checker versions, the captured program, the proof | | | Shown as `not stated`, never left out silently |
 
 **The same program with one more trusted assumption.** A receipt lists the new axiom, and Anneal's own comparison ranks it as the most serious kind of change. The project report today prints the same line for both results. The draft record could hold the list, but nothing compares two records. Under this design the pass stays a pass of its own claim, `changed` names the assumption, and a policy that does not allow it withholds delivery with `assumption-not-allowed`.
 
 **The shipped bytes.** In both results they are unproved. The current receipt writer says so itself, under "source-to-deployed-binary correspondence". This design shows the same thing as `not-what-was-checked`, unless the delivered file is the one the evidence is about.
 
-**A checker's success is not a review.** The study gives a function that returns the wrong half of a slice and, by reading, still meets its published contract. A second proof checker would accept it too, because it shares the statement. So the report keeps two lines apart: `checker` says which programs accepted the proof, and `separation` says who judged that the statement is the right one. More checkers never raise the second.
+**A checker's success is not a review.** The study gives a function that splits a slice and always returns an empty second half. By reading, it still meets its published contract. A second proof checker would accept it too, because it shares the statement. So the report keeps two lines apart: `checker` says which programs accepted the proof, and `separation` says who judged that the statement is the right one. More checkers never raise the second.
 
 Taken from the receipt: assumptions as a list of names, missing apart from empty, and open gaps beside the claim. Left out: one summary word for the whole result, free prose as the only form of an assumption, and any of the tool's own vocabulary in the kernel.
 
