@@ -8404,7 +8404,9 @@ def gap_reconciler_refuses_a_malformed_revision() -> None:
 def scheduled_trace_newest_first(run: str) -> bool:
     """Whether the scheduled sweep of the reconciler's discovery takes the newest candidate revision first."""
     lines = [line for line in run.splitlines() if "select(.createdAt >=" in line]
-    return len(lines) == 1 and "sort_by(.createdAt) | reverse | .[].headSha" in lines[0]
+    # The order jq gives must reach the loop untouched: only a dedupe that keeps the first of each may follow.
+    return len(lines) == 1 and lines[0].rstrip().endswith(
+        '| sort_by(.createdAt) | reverse | .[].headSha" | awk \'!seen[$0]++\')')
 
 
 def gap_reconciler_traces_the_newest_revision_first() -> None:
@@ -8424,7 +8426,9 @@ def gap_reconciler_traces_the_newest_revision_first() -> None:
     plants = {"sound": (sweep, True),
               "oldest first": (sweep.replace(" | reverse", ""), False),
               "unordered": (sweep.replace(" | sort_by(.createdAt) | reverse", ""), False),
-              "two sweeps": (sweep + sweep.replace(" | reverse", ""), False)}
+              "two sweeps": (sweep + sweep.replace(" | reverse", ""), False),
+              "sorted again after jq": (sweep.replace("| awk", "| sort | awk"), False),
+              "reversed again after jq": (sweep.replace("'!seen[$0]++')", "'!seen[$0]++' | tac)"), False)}
     for label, (run, expected) in plants.items():
         if scheduled_trace_newest_first(run) is not expected:
             problems.append(f"newest-first control: {label} was not judged {expected}")

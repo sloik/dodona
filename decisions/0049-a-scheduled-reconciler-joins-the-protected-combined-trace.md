@@ -56,6 +56,12 @@ in progress, and publishes the artifact under the SHA-named
 `intent-trace-evidence-<sha>`. A waiting or idle tick publishes nothing
 and explains why in its summary.
 
+Newest first has a cost: a failed trace publishes nothing, so an untraceable
+revision is picked again on every tick once everything newer is traced, and
+an older revision behind it is not reached by the schedule. Such a revision
+is traced by dispatch; a tick that passes over a revision whose trace already
+failed is still open in issue 236.
+
 A revision whose trace name was taken by an artifact from another run is
 refused, and the sweep goes on to the next revision; the run still ends
 failed, so the refusal is seen. Until issue 236 the refusal ended the tick at
