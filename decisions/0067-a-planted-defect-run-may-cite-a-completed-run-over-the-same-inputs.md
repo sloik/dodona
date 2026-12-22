@@ -40,32 +40,23 @@ Three facts shape the rule:
 
 ### The input set
 
-**The universe is every file the repository tracks.** Each tracked file is either in the shard input set, or shown not read by the derivation below. Nothing is left unclassified.
+**The shards run in a tree that holds only their declared inputs.** One committed list names every file and directory the shards may read. A shard job copies exactly those tracked files from the commit under test into an empty directory, removes the checkout and its `.git`, and runs the planted-defect runner there. The source commit is read before the checkout is removed.
 
-**The set starts from named roots:**
-- the shard and summary jobs of `checks.yml`;
-- `tools/kit_adequacy.py` and `kernel2/plant.js`;
-- every tool named in either `JUDGES` list, and every other file either one starts as a subprocess;
-- both kernels, `kernel/` and `kernel2/`, whole, with both defect manifests;
-- the whole of `conformance/`;
-- the toolchain pins, lockfiles and hash-locked requirement lists any shard job installs from.
+**A forgotten input is then missing, not merely unlisted.** A shard that needs it fails, or behaves the same whatever the file holds. Either way a file outside the list can't change a shard's result, so nothing has to prove that it isn't read.
 
-**It grows by references, and any doubt widens it, as in [decision 0058](0058-c37-binds-what-decides-the-states-comparison.md):**
-- a file in the set adds every file it imports or requires;
-- it adds every file it names by a path literal, and every file in a directory it names;
-- a module it names by module name adds that module;
-- a path built at run time, a non-literal `require` or import, or a glob adds the whole directory tree it starts from;
-- a file the derivation can't parse is in the set, and so is every file in its directory.
+**The list names whole directories where the shards read by directory:** `kernel/`, `kernel2/` and `conformance/`, with both defect manifests. It names single files elsewhere: the judge tools, the modules they import, the provider files and the project files they read. It also names `checks.yml` itself, whole.
 
-**Only files outside the set may differ.** A file outside the set that a shard does read is the risk this rule exists to prevent: its change would leave the digest the same while the shards' behaviour changes. The guard below is what catches that.
+**The digest covers both the list and its contents:** the sorted paths of every file copied, with the content and mode of each. A file added under a listed directory changes the digest, and so does a change to the list.
 
-**The digest covers both the set and its contents.** It covers the sorted list of paths in the set and the content of each. So a file added to the set changes the digest even when no old file changed.
-
-**It also covers the toolchain identity, not only the pins.**
+**It also covers the toolchain identity, not only the pins:**
 - the runner image name and version GitHub reports (`ImageOS`, `ImageVersion`);
 - the versions of Rust, Node and Python that the shard jobs actually ran, as each reports them.
 
 A run on a different image or toolchain never matches.
+
+**Why not derive the list from the code.** This record first said so: start from named roots, follow every import, path literal and named directory, and widen on any doubt. That was measured on 2026-12-22, before anything was built. A tool that names `tools` as a directory brings in `tools/check_repo.py`, which names nearly everything else. The set came to 3,066 of 3,071 tracked files, and 1 of the 77 pushes to `main` since 2026-12-14 left it unchanged. The rule was safe and saved nothing.
+
+A declared list of 407 files left 52 of the same 77 pushes unchanged. That is an upper limit on what could be cited, because it ignores image and toolchain changes. In a tree with 406 of those files (all but `checks.yml`), nine of the second kernel's thirteen judges gave the same counts as in the full checkout. The first version of that tree lacked two judge tools, and both of those judges failed at once because of it, which is the behaviour this rule relies on. These are `self` measurements with a prototype on one machine. The other four judges, the first kernel, the unit witnesses and a complete shard were not run this way.
 
 ### Citing a run
 
@@ -95,12 +86,15 @@ It then downloads that run's shard logs and receipts and reconciles them again, 
 ### The guard
 
 The rule is checked before anything relies on it:
-- **A guard in `tools/check_repo.py`** computes the set and fails when a root is missing from it. Its planted controls each remove one thing and must fail:
-  - a judge tool from each `JUDGES` list, such as `tools/run_status_cases.py`;
-  - a module a judge imports, such as `tools/canonical.py`;
-  - a data file under `conformance/` a judge reads;
-  - a non-literal `require` that must widen to its directory.
+- **A guard in `tools/check_repo.py`** requires every shard job to build its tree from the list and to remove the checkout before the runner starts. Its planted controls each change one thing and must fail:
+  - a shard job that runs in the checkout;
+  - a shard job that keeps `.git`;
+  - a listed path that no longer exists;
+  - a digest computed from anything but the files copied.
+- **A shard run with one input withheld must not succeed.** The unchanged kernel's judges are run in a tree without one judge tool, one module a judge imports (`tools/canonical.py`) and one data file under `conformance/`, each in turn.
 - **The reconciler gets a planted defect:** a cited receipt with a different digest, or from a run that isn't a successful `main` push of `checks.yml`, must be refused.
+
+**A missing file must not pass quietly.** A judge that skips a case because a file is absent would report fewer cases, not a failure. The shards don't compare a judge's number of cases with a known total, so nothing would notice. So the first run in the declared tree is compared, count by count, with a full-checkout run of the same commit before any citation is allowed, and again whenever an entry leaves the list.
 
 ## What this record does not decide
 
@@ -112,7 +106,9 @@ The rule is checked before anything relies on it:
 ## What would show this wrong
 
 - A planted defect that a cited run did not catch, while a fresh run of the same commit catches it. The set would then miss an input.
-- The guard staying green with a judge tool, a module a judge imports, or a data file a judge reads left out of the set.
+- A shard succeeding with a judge tool, a module a judge imports, or a data file a judge reads left out of the list.
+- A shard that reads a file from outside its tree, through `.git`, the runner's checkout or the network.
+- A judge reporting fewer cases in the declared tree than in the full checkout of the same commit.
 - A summary passing with no shard run and no verified citation.
 - A citation that can't be checked again after the cited run's own artifacts expire.
 - Shard runner-minutes on `main` not falling after this lands, measured with `tools/metrics.py` over the same span as #380.
@@ -121,9 +117,9 @@ The rule is checked before anything relies on it:
 
 1. **Evidence format:** shard logs and receipts gain the input digest next to `source <commit>`. `kit_adequacy.py --reconcile`, `kernel2/plant.js` and `mutation_status.py` accept a cited receipt only with a matching digest and a citation record. Tests first, each with a planted defect.
 2. **`checks.yml`:**
-   - a job computes the set and the digest;
+   - each shard job builds its tree from the list, and a job computes the digest;
    - a citation job with `actions: read` looks up and verifies a candidate;
    - the shard jobs run only without a verified citation;
    - the summaries fail closed as above.
-3. **The trace reconciler:** it accepts a verified citation as the `main` commit's receipt. The confirmation round needs a stable reconciler, so this part lands only after the round's freeze commit, not before.
-4. **`docs/gap-checks.md`:** gains the input-set guard and its planted controls.
+3. **The trace reconciler:** it accepts a verified citation as the `main` commit's receipt. This part waited for the confirmation round, which ended on 2026-12-21.
+4. **`docs/gap-checks.md`:** gains the declared-inputs guard and its planted controls.
