@@ -10,7 +10,7 @@ what a file states is true: a claim marked checked is counted as marked checked.
     python tools/metrics.py --base REV --head REV [--repo DIR] [--markdown]       # the change; 1 if an item went
     python tools/metrics.py --compare FILE [--messages FILE]                       # against an earlier --json
     python tools/metrics.py workflow-check FILE                                    # 1 if the gate workflow is unsafe
-    python tools/metrics.py self-test [--no-mutants]                               # each planted change judged right
+    python tools/metrics.py self-test [--no-mutants] [--first-failure]             # each planted change judged right
 
 A ratcheted metric is a set of identities (scenario names, claim ids, defect names, ...),
 or a count where the items have none. Taking any identity away fails, even if another was
