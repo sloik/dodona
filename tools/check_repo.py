@@ -8430,6 +8430,65 @@ def gap_reconciler_traces_the_newest_revision_first() -> None:
             problems.append(f"newest-first control: {label} was not judged {expected}")
 
 
+def seed_digest_bound_outside_artifact(workflow: dict) -> bool:
+    """Whether the Model workflow's seed kernel is checked against a digest the plan job passes as a job output,
+    not against a file in the same artifact as the seed."""
+    jobs = workflow.get("jobs", {})
+    plan, models = jobs.get("plan", {}), jobs.get("models", {})
+    if plan.get("outputs", {}).get("seed-sha256") != "${{ steps.seed.outputs.sha256 }}":
+        return False
+    seed = [step for step in plan.get("steps", []) if step.get("id") == "seed"]
+    if len(seed) != 1 or 'echo "sha256=' not in seed[0].get("run", "") or "$GITHUB_OUTPUT" not in seed[0].get("run", ""):
+        return False
+    for step in plan.get("steps", []):
+        if "seed-kernel.sha256" in str(step.get("with", {}).get("path", "")):
+            return False
+    runs = [step for step in models.get("steps", []) if "tar -xf seed-kernel.tar" in step.get("run", "")]
+    if len(runs) != 1:
+        return False
+    run, env = runs[0].get("run", ""), runs[0].get("env", {})
+    check = run.find("sha256sum -c")
+    return (env.get("SEED_SHA256") == "${{ needs.plan.outputs.seed-sha256 }}" and "seed-kernel.sha256" not in run
+            and 'printf \'%s  seed-kernel.tar\\n\' "$SEED_SHA256" | sha256sum -c' in run
+            and 0 <= check < run.find("tar -xf seed-kernel.tar"))
+
+
+def gap_model_seed_digest_is_bound_outside_its_artifact() -> None:
+    """The Model workflow checked the seed kernel against a hash kept in the same artifact as the seed, which
+    catches a corrupt download but not a substituted one: whoever replaces the tar replaces its hash (issue 236)."""
+    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/models.yml").read_text(encoding="utf-8"))
+    if not seed_digest_bound_outside_artifact(workflow):
+        problems.append(".github/workflows/models.yml: check the seed kernel against a digest the plan job passes as a "
+                        "job output before unpacking it, not against a file in the seed's own artifact (#236)")
+    verify = ('mkdir -p out/seed\n          printf \'%s  seed-kernel.tar\\n\' "$SEED_SHA256" | sha256sum -c\n'
+              '          tar -xf seed-kernel.tar -C out/seed\n')
+    sound = {"jobs": {
+        "plan": {"outputs": {"seed-sha256": "${{ steps.seed.outputs.sha256 }}"},
+                 "steps": [{"id": "seed", "run": 'echo "sha256=$(x)" >> "$GITHUB_OUTPUT"'},
+                           {"with": {"path": "seed-kernel.tar\nkept"}}]},
+        "models": {"steps": [{"env": {"SEED_SHA256": "${{ needs.plan.outputs.seed-sha256 }}"}, "run": verify}]}}}
+
+    def planted(change) -> dict:
+        shape = copy.deepcopy(sound)
+        change(shape["jobs"])
+        return shape
+
+    plants = {"sound": (sound, True),
+              "hash in the artifact": (planted(lambda j: j["plan"]["steps"][1]["with"].update(
+                  path="seed-kernel.tar\nseed-kernel.sha256")), False),
+              "checked against the artifact's file": (planted(lambda j: j["models"]["steps"][0].update(
+                  run=verify.replace("printf '%s  seed-kernel.tar\\n' \"$SEED_SHA256\" | sha256sum -c",
+                                     "sha256sum -c seed-kernel.sha256"))), False),
+              "no job output": (planted(lambda j: j["plan"].pop("outputs")), False),
+              "checked after unpacking": (planted(lambda j: j["models"]["steps"][0].update(
+                  run="tar -xf seed-kernel.tar -C out/seed\n" + verify.replace("          tar -xf seed-kernel.tar -C out/seed\n", ""))), False),
+              "digest not from the plan job": (planted(lambda j: j["models"]["steps"][0]["env"].update(
+                  SEED_SHA256="${{ env.SEED }}")), False)}
+    for label, (shape, expected) in plants.items():
+        if seed_digest_bound_outside_artifact(shape) is not expected:
+            problems.append(f"seed digest control: {label} was not judged {expected}")
+
+
 def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
     """A `match` pattern with many stars made the reference matcher try every split of every star, so a file name of
     45 letters against thirteen stars and no match never finished (issue 208). The reference matcher must answer that
@@ -9591,6 +9650,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_workflow_installs_are_hash_locked,
               gap_reconciler_refuses_a_malformed_revision,
               gap_reconciler_traces_the_newest_revision_first,
+              gap_model_seed_digest_is_bound_outside_its_artifact,
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_status_judge_sees_a_provider_left_running,
