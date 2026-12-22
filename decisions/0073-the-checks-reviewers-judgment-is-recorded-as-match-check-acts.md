@@ -37,7 +37,7 @@ Three facts shape the rule:
 
 **One act is written for each pairing the report says tests its criterion.** The act is of kind `match-check` with result `agreed`. Its target is the pairing's identity. Its actor is the intent's owner, with the checks reviewer's session, and its worker is the intent's worker, as in a confirmation. A kernel grades it `helper`. No act is written for a pairing the report leaves out, doubts or refuses. It stays at `self`, and the report leads with that, unless an act from an earlier review still counts for it; the last refusal below is for that case.
 
-**`tools/confirm.py` writes the acts from a file the reviewer makes,** listing each pairing by criterion and obligation. The reviewer makes the file after its report is posted and the key is revealed, and leaves the control criteria out. The verdicts in it are those of the posted report. The tool refuses the whole file when:
+**`tools/confirm.py` writes the acts from a file the reviewer makes,** listing each pairing by criterion and obligation. The reviewer makes the file after its report is posted and the key is revealed, and leaves the control criteria out. It lists only the pairings the posted report says test their criterion; one the report refuses, doubts or leaves out is not in it, and the file has no field for a verdict. The tool refuses the whole file when:
 
 - a pairing does not resolve in the project at the commit under review;
 - a pairing is listed twice, or the same reviewer session already has an act for it;

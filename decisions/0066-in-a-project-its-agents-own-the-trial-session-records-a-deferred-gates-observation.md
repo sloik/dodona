@@ -11,7 +11,7 @@ supersedes: []
 
 # 0066. In a project its agents own, the session that ran a deferred criterion's trial records its observation
 
-[Amended by 0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md), once that record is accepted: for 0003/3 a second session's report on the fixture comes before the observation.
+[Amended by 0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md), once that record is accepted: for 0003/3 a second session reports on the fixture, and the provider must judge a change its author did not declare, before the observation is recorded.
 
 ## Context
 

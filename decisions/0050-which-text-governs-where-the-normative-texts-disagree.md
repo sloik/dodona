@@ -237,3 +237,7 @@ Three more disagreements were found while drafting this record. They are not amo
 ## What would show this wrong
 
 A ruling not yet in force that a kernel or the kit is found to follow already, or one in force that they do not follow. A ruled row whose kit scenario or kernel source, read again, does not say what this record says. A row ruled for the kit in which the kit lets something count as passed, met, fulfilled or delivered that the corrected prose refuses. A row that a later scenario settles against the reading given here, while the prose this record changed already says the opposite. A rule 5 deviation other than the `.git` skip found in a kernel and not recorded.
+
+## Acceptance
+
+Not accepted yet. This record rests on accepted decision 0055, and on decisions 0005, 0006, 0018 and 0024, read at `0e58f4ac`, where those four are themselves `proposed`. MODEL.md §5 still states row 2's level sentence without the non-vacuity condition; it is corrected before this record is put to acceptance.

@@ -77,13 +77,14 @@ A declared list of 407 files left 52 of the same 77 pushes unchanged. That is an
 
 Citations never chain, because a candidate must have run its own shards. A pull request's run is never a candidate, because a pull request can change the workflow that vouches for it.
 
-**A miss withdraws the digest.** No run is cited for a digest while a push or manual run on `main`, in any attempt, finished a shard over that digest and reported a planted defect as MISSED or MISLABELLED. The shards then run on every push until an input changes. A shard that was cancelled, timed out, lost its runner, reported only UNFINISHED work or failed outside the planting is not a miss. So that a miss can be found, every shard job keeps its closing summary with the digest and the attempt, whether it passes or fails, under a name the shard-log patterns do not match. If the lookup for misses cannot finish, the shards run. A miss older than the host keeps artifacts cannot be found; that is a known limit.
+**A miss withdraws the digest.** No run is cited for a digest while a push or manual run on `main`, in any attempt, finished a shard over that digest and reported a planted defect as MISSED or MISLABELLED. The shards then run on every push until an input changes. A shard that was cancelled, timed out, lost its runner, reported only UNFINISHED work or failed outside the planting is not a miss. So that a miss can be found, every shard job keeps its closing summary with the digest and the attempt, whether it passes or fails, under a name the shard-log patterns do not match. If the lookup for misses cannot finish, the shards run. A miss in a pull request's run does not withdraw the digest, for the reason such a run is never a candidate: the pull request can change what reports it. It is a finding to look into on `main`, where a manual run settles it. Two known limits: a miss older than the host keeps artifacts cannot be found, and one that finishes after the lookup does not undo a citation already made, but stops the next one.
 
 **The citing workflow verifies the cited run itself.** A citation job, the only job given `actions: read`, checks:
 - the run is this repository's `checks.yml`;
 - it ran on a push to `main`;
 - it concluded `success`, with both shard sets and both summaries successful;
-- its head commit is the one recorded.
+- its head commit is the one recorded;
+- no completed miss is on record for the digest, looked up last, just before it cites.
 
 It then downloads that run's shard logs and receipts and reconciles them again, requiring the same digest. The digest is compared first. A candidate that cannot be found or downloaded, has expired, carries no digest or a different one, or does not reconcile is not cited: the shards run, and the job says why. Shards are never skipped without a verified citation.
 
