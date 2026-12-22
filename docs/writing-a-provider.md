@@ -479,7 +479,7 @@ The kit starts your provider many times, each time in a private folder that is n
 | `offered-version` | session | The manifest names a version `hello` offered |
 | `no-common-version` | session | Offered only versions you do not speak, you write nothing and exit before the deadline, with any status. Read `protocol` in `hello`; do not answer with your own version regardless |
 | `only-messages` | session | Every byte on standard output belongs to a whole message a provider may send: a `manifest`, a `result` or an `error`. No banner, no log line, no carriage return, no byte-order mark, no repeated key, no fraction, no nesting deeper than 64 levels |
-| `line-limit` | session | No line is longer than the `max_line_bytes` that `hello` announced. The kit announces a small one, twice the length of your manifest or 1024 bytes if that is more. Your manifest fits; when an answer would not, send an `error` instead |
+| `line-limit` | session | No line is longer than the `max_line_bytes` that `hello` announced. The kit announces a small one, twice the length of your manifest or 1024 bytes if that is more. Your manifest fits. Neither this guide nor the protocol says what to do when an answer would not; an `error`, which is short, is what we advise, and the kit accepts it |
 | `exit-after-shutdown` | session | After `shutdown` you send nothing more and exit with status 0 within one second |
 | `exit-after-close` | session | The same when your input closes without a `shutdown` |
 | `enumerate-too` | session | If you offer `obligation.check`, `artifact.build` or `conformance.check`, you offer `obligation.enumerate` |
