@@ -100,6 +100,9 @@ jobs:
       - name: Judge the reference host with the misbehaving provider
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/reference-session.log reference session -- ${{ matrix.python }} tools/run_provider_cases.py -- ${{ matrix.python }} tools/provider_host.py
+      - name: Judge the provider kit with a provider that breaks one rule at a time (decision 0072)
+        if: ${{ matrix.part != 'project' }}
+        run: ${{ matrix.python }} tools/run_provider_kit.py --self-test
       - name: Judge the stage-0 host with a checker that breaks one rule at a time
         if: ${{ matrix.part != 'project' }}
         run: ${{ matrix.python }} .github/site/provider_receipts.py out/provider-evidence/reference-check.log reference check -- ${{ matrix.python }} tools/run_check_cases.py -- ${{ matrix.python }} tools/host.py check

@@ -47,9 +47,11 @@ import run_kit  # noqa: E402
 import run_ledger_cases  # noqa: E402
 import run_path_vectors  # noqa: E402
 import run_provider_cases  # noqa: E402
+import run_provider_kit  # noqa: E402
 import run_run_cases  # noqa: E402
 import run_status_cases  # noqa: E402
 import run_vectors  # noqa: E402
+schema_errors = run_provider_kit.schema_errors  # the one reader of the message schemas without the jsonschema package
 
 problems: list[str] = []
 
@@ -8919,79 +8921,6 @@ def gap_deferred_clock_doubt_follows_the_schedule_state() -> None:
                 problems.append(f"{directory}/defects.json: no planted defect of the deferred clock doubt names {case!r}")
 
 
-def schema_errors(value, shape: dict, schemas: dict, here: str) -> list[str]:
-    """Where `value` breaks `shape`, for the keywords the message schemas use (the jsonschema package is not needed
-    here). A keyword this reader does not know is itself an error, so a schema that grows one is not passed unread."""
-    known = {"$ref", "type", "const", "enum", "required", "properties", "patternProperties", "additionalProperties",
-             "items", "minItems", "uniqueItems", "minProperties", "minLength", "maxLength", "minimum", "pattern",
-             "allOf", "oneOf", "anyOf", "not", "if", "then", "else", "description", "title", "default", "$schema",
-             "$id", "$defs", "$comment", "examples"}
-    errors = [f"the schema keyword {key} is not read by this check" for key in shape if key not in known]
-    if "$ref" in shape:
-        file, _, pointer = shape["$ref"].partition("#")
-        file = file or here
-        target = schemas[file]
-        for part in [part for part in pointer.split("/") if part]:
-            target = target[part]
-        errors += schema_errors(value, target, schemas, file)
-    number = isinstance(value, (int, float)) and not isinstance(value, bool)
-    kinds = {"object": isinstance(value, dict), "array": isinstance(value, list), "string": isinstance(value, str),
-             "boolean": isinstance(value, bool), "null": value is None, "number": number,
-             "integer": number and float(value).is_integer()}
-    if "type" in shape:
-        wanted = shape["type"] if isinstance(shape["type"], list) else [shape["type"]]
-        if not any(kinds[kind] for kind in wanted):
-            return errors + [f"{value!r} is not of type {shape['type']}"]
-    if "const" in shape and value != shape["const"]:
-        errors.append(f"{value!r} is not {shape['const']!r}")
-    if "enum" in shape and value not in shape["enum"]:
-        errors.append(f"{value!r} is not one of the listed values")
-    if isinstance(value, str):
-        if len(value) < shape.get("minLength", 0) or len(value) > shape.get("maxLength", len(value)):
-            errors.append(f"{value!r} has a length outside the schema's bounds")
-        if "pattern" in shape and not re.search(shape["pattern"], value):
-            errors.append(f"{value!r} does not match the schema's pattern")
-    if number and "minimum" in shape and value < shape["minimum"]:
-        errors.append(f"{value!r} is below the minimum")
-    if isinstance(value, dict):
-        errors += [f"'{key}' is a required property" for key in shape.get("required", []) if key not in value]
-        if len(value) < shape.get("minProperties", 0):
-            errors.append("the object has too few properties")
-        properties, patterned = shape.get("properties", {}), shape.get("patternProperties", {})
-        for key, item in value.items():
-            matched = [pattern for pattern in patterned if re.search(pattern, key)]
-            for pattern in matched:
-                errors += [f"{key}: {e}" for e in schema_errors(item, patterned[pattern], schemas, here)]
-            if key in properties:
-                errors += [f"{key}: {e}" for e in schema_errors(item, properties[key], schemas, here)]
-            elif not matched and shape.get("additionalProperties") is False:
-                errors.append(f"'{key}' is not allowed")
-            elif not matched and isinstance(shape.get("additionalProperties"), dict):
-                errors += [f"{key}: {e}" for e in schema_errors(item, shape["additionalProperties"], schemas, here)]
-    if isinstance(value, list):
-        if len(value) < shape.get("minItems", 0):
-            errors.append("the list has too few items")
-        if shape.get("uniqueItems") and len({json.dumps(item, sort_keys=True) for item in value}) != len(value):
-            errors.append("the list repeats an item")
-        if "items" in shape:
-            for place, item in enumerate(value):
-                errors += [f"{place}: {e}" for e in schema_errors(item, shape["items"], schemas, here)]
-    if "if" in shape:
-        chosen = "then" if not schema_errors(value, shape["if"], schemas, here) else "else"
-        errors += schema_errors(value, shape.get(chosen, {}), schemas, here)
-    if "not" in shape and not schema_errors(value, shape["not"], schemas, here):
-        errors.append("it matches a shape the schema forbids")
-    for branch in shape.get("allOf", []):
-        errors += schema_errors(value, branch, schemas, here)
-    if "oneOf" in shape:
-        found = [schema_errors(value, branch, schemas, here) for branch in shape["oneOf"]]
-        if sum(not e for e in found) != 1:
-            errors.append("it matches no single branch: " + "; ".join(min(found, key=len)))
-    if "anyOf" in shape and all(schema_errors(value, branch, schemas, here) for branch in shape["anyOf"]):
-        errors.append("it matches no branch")
-    return errors
-
-
 def gap_session_probe_fits_the_message_schema() -> None:
     """The one request a session sends was a `decision.index` request without `binding`, a message the schema forbids,
     in the contract, the judge, the reference host and both kernels alike (issue 275). The request the session text
@@ -9032,6 +8961,104 @@ def gap_session_probe_fits_the_message_schema() -> None:
         if not schema_errors({**planted, "body": body}, schemas["messages.schema.json"], schemas,
                              "messages.schema.json"):
             problems.append(f"session probe check: a request body with {change} was not refused")
+
+
+def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide: str, readme: str) -> list[str]:
+    """What would let a rule of the provider kit go unshown, unrun or untold (decision 0072)."""
+    found = []
+    if not cases or (cases[0]["mode"], cases[0]["breaks"], cases[0]["exit"]) != ("well-behaved", [], 0):
+        found.append("the first case must be the well-behaved control, accepted")
+    shown = {rule for case in cases for rule, _ in case["breaks"]}
+    for rule in sorted(set(run_provider_kit.RULES) - shown):
+        found.append(f"no planted provider breaks the rule {rule}, so nothing shows that the kit can reject for it")
+    for rule in sorted(shown - set(run_provider_kit.RULES)):
+        found.append(f"a case expects the rule {rule}, which the kit does not have")
+    for case in cases:
+        if case["mode"] != "well-behaved" and f'"{case["mode"]}"' not in planted:
+            found.append(f"the mode {case['mode']} is not in the planted provider, so its case runs the control")
+        if case["exit"] != (1 if case["breaks"] else 0) and "kernels" not in case:
+            found.append(f"the mode {case['mode']} expects exit status {case['exit']}")
+    names = [(case["mode"], *case.get("kernels", [])) for case in cases]
+    if len(names) != len(set(names)):
+        found.append("a case is listed twice")
+    if not re.search(r"^        run: \$\{\{ matrix\.python \}\} tools/run_provider_kit\.py --self-test$", workflow, re.M):
+        found.append(".github/workflows/checks.yml does not run the kit's own cases")
+    for rule in run_provider_kit.RULES:
+        if f"\n| `{rule}` | " not in guide:
+            found.append(f"docs/writing-a-provider.md has no row saying what the kit's rule {rule} requires")
+    for name, text in (("docs/writing-a-provider.md", guide), ("conformance/README.md", readme)):
+        if '`"fixture": "not-built"`' not in text:
+            found.append(f"{name} does not say that part 3 of the provider kit is not built")
+    return found
+
+
+def gap_provider_kit_shows_every_rule() -> None:
+    """The kit judged hosts only, so nothing could say that a provider keeps the protocol (decision 0072). Every rule
+    of the provider kit needs a planted provider that breaks it, the kit's own cases must run in CI, the guide must
+    state each rule, both documents must say that part 3 is not built, and a mistake of the kit must never be told as the provider's: its requests fit the schema,
+    one that does not is a defect of the kit, and its schema reader finds nothing wrong with the guide's messages."""
+    kit = run_provider_kit
+    cases = json.loads((ROOT / "conformance" / "provider" / "kit-cases.json").read_text(encoding="utf-8"))["cases"]
+    planted = (ROOT / "conformance" / "provider" / "planted_provider.py").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    readme = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    problems.extend(f"provider kit: {found}" for found in provider_kit_problems(cases, planted, workflow, guide, readme))
+    for what, changed in {
+            "a rule with no planted provider": ([c for c in cases if ["echo", "changed"] not in c["breaks"]], planted, workflow, guide, readme),
+            "a case for a rule the kit lacks": (cases + [{"mode": "wrong-id", "kernels": [], "breaks": [["no-such", "x"]], "exit": 1}],
+                                                planted, workflow, guide, readme),
+            "a mode the provider lacks": (cases, planted.replace('"wrong-echo"', '"other"'), workflow, guide, readme),
+            "a missing control": (cases[1:], planted, workflow, guide, readme),
+            "a workflow that does not run the cases": (cases, planted, workflow.replace("run_provider_kit.py --self-test", "run_provider_kit.py"), guide, readme),
+            "a guide without a rule": (cases, planted, workflow, guide.replace("| `no-common-version` |", "| |"), readme),
+            "a document that hides part 3": (cases, planted, workflow, guide, readme.replace("not-built", "passed")),
+    }.items():
+        if not provider_kit_problems(*changed):
+            problems.append(f"provider kit check: {what} was not noticed")
+
+    # The report: a rule nothing exercised is not held, and with part 3 not built no provider passes the kit.
+    report = kit.Report()
+    if report.exit_status() != 2 or "passed" in report.parts().values():
+        problems.append("provider kit: a report of nothing exercised must be unfinished")
+    report.held.update(kit.RULES)
+    if report.exit_status() != 0 or report.parts() != {"session": "passed", "wire": "passed", "fixture": "not-built"}:
+        problems.append("provider kit: with every rule held, parts 1 and 2 pass and part 3 is not built")
+
+    # The schema reader: no message of the guide is refused, and what Python would let through is.
+    strict = 0
+    for block in re.findall(r"^```json\n(.*?)^```$", guide, re.M | re.S):
+        for text in block.splitlines():
+            message = json.loads(text)
+            strict += 1
+            for wrong in kit.misfits(message):
+                problems.append(f"provider kit: a message of the guide is refused: {message['type']}: {wrong}")
+    if not strict:
+        problems.append("provider kit: no message was read from the guide")
+    schemas = kit.schemas()
+    for what, value, shape in (("a name ending in a line feed", "sha256:" + "0" * 64 + "\n", {"$ref": "common.schema.json#/$defs/identity"}),
+                               ("1 for true", 1, {"const": True}), ("true for 1", True, {"enum": [1]})):
+        if not schema_errors(value, shape, schemas, "messages.schema.json"):
+            problems.append(f"provider kit: its schema reader accepts {what}")
+
+    # The kit's own requests: one for every capability, each fitting the schema; and one that does not fit is a defect
+    # of the kit, in a run with a provider that keeps every rule.
+    ref = {"path": "kit/a.txt", "identity": "sha256:" + "0" * 64}
+    capabilities = schemas["common.schema.json"]["$defs"]["capability"]["enum"]
+    for capability in capabilities:
+        asked = {"type": "request", "id": "kit-1", "deadline_ms": 1, "capability": capability,
+                 "body": kit.ask_body(capability, [ref, {**ref, "path": "kit/b.txt"}], ["a-tool"])}
+        problems.extend(f"provider kit: its own request for {capability} does not fit the schema: {wrong}" for wrong in kit.misfits(asked))
+    real = kit.ask_body
+    provider = [sys.executable, str(ROOT / "conformance" / "provider" / "planted_provider.py")]
+    with patch.object(kit, "ask_body", side_effect=lambda name, *rest: {} if name == "intent.index" else real(name, *rest)):
+        report = kit.judge(provider, {}, 30000, 30000)
+    if report.broken or report.exit_status() != 2 or not any("the kit's own request for intent.index" in d for d in report.defects):
+        problems.append(f"provider kit: a request of its own that breaks the schema must be its own defect: {report.defects} {report.broken}")
+    with patch.object(kit.Conversation, "unasked", side_effect=RuntimeError("the kit broke")):
+        report = kit.judge(provider, {}, 30000, 30000)
+    if report.broken or report.exit_status() != 2 or not report.defects:
+        problems.append(f"provider kit: a failure of the kit itself must be its own defect: {report.defects} {report.broken}")
 
 
 def gap_planted_defect_not_found_is_failed() -> None:
@@ -9513,7 +9540,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
+              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
