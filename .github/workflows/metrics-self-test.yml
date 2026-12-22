@@ -6,7 +6,9 @@ name: Metrics tool self-test
 on:
   push:
     branches: [main]
+  # Marking a draft ready starts the run its change needs (decision 0068).
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 concurrency:
@@ -30,7 +32,7 @@ jobs:
 
   self-test:
     needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' }}
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     strategy:
       fail-fast: false
       matrix:

@@ -6,7 +6,9 @@ name: Repository checks
 on:
   push:
     branches: [main]
+  # Marking a draft ready starts the run its change needs (decision 0068).
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,12 +33,12 @@ jobs:
           fetch-depth: 0
       - id: classify
         run: python3 -I .github/site/ci_scope.py
-      - if: steps.classify.outputs.route == 'docs'
+      - if: steps.classify.outputs.route == 'docs' || steps.classify.outputs.route == 'draft'
         run: python3 tools/check_repo.py
 
   checks:
     needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' }}
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     name: Platform qualification (${{ matrix.system }})
     strategy:
       fail-fast: false
@@ -294,7 +296,7 @@ jobs:
 
   windows_kernel:
     needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' }}
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     name: Windows qualification (kernel)
     strategy:
       matrix:
@@ -314,7 +316,7 @@ jobs:
 
   windows_project:
     needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' }}
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     name: Windows qualification (project)
     strategy:
       matrix:
@@ -340,6 +342,16 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      - name: Refuse a draft pull request
+        if: needs.scope.outputs.route == 'draft'
+        run: |
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
+          exit 1
       - name: Require complete platform qualification
         env:
           QUALIFICATION: ${{ needs.checks.result }}
@@ -352,6 +364,16 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      - name: Refuse a draft pull request
+        if: needs.scope.outputs.route == 'draft'
+        run: |
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
+          exit 1
       - name: Require complete platform qualification
         env:
           QUALIFICATION: ${{ needs.checks.result }}
@@ -364,6 +386,16 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      - name: Refuse a draft pull request
+        if: needs.scope.outputs.route == 'draft'
+        run: |
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
+          exit 1
       - name: Require both Windows components to finish successfully
         shell: bash
         env:
@@ -381,7 +413,7 @@ jobs:
   # manifest. The matrix supplies the ordinal and total to keep the partition full.
   planted-defects-rust-shards:
     needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' }}
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     name: Rust planted defects (shard ${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -423,6 +455,16 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      - name: Refuse a draft pull request
+        if: needs.scope.outputs.route == 'draft'
+        run: |
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
+          exit 1
       - name: Require successful completion of every Rust shard
         env:
           SHARDS_RESULT: ${{ needs.planted-defects-rust-shards.result }}
@@ -449,7 +491,7 @@ jobs:
 
   planted-defects-js-shards:
     needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' }}
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     name: JavaScript planted defects (shard ${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -494,6 +536,16 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      - name: Refuse a draft pull request
+        if: needs.scope.outputs.route == 'draft'
+        run: |
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
+          exit 1
       - name: Require successful completion of every JavaScript shard
         env:
           SHARDS_RESULT: ${{ needs.planted-defects-js-shards.result }}
@@ -648,7 +700,7 @@ jobs:
   provider-guide-evidence:
     name: Count provider guide evidence
     needs: scope
-    if: (github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: (github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
