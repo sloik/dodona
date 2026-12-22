@@ -7,7 +7,7 @@ A provider is a separate program ([decision 0003](../decisions/0003-providers-ar
 ## Framing
 
 - UTF-8, one message per line, delimited by a single line-feed byte. A carriage return before it is a protocol error, as is a byte-order mark.
-- A maximum line length, announced by the kernel in `hello`.
+- A maximum line length, announced by the kernel in `hello` as `max_line_bytes`, counted in encoded bytes without the line-feed. A provider checks a line's length before writing it and never prints a longer one: an answer that would not fit becomes a short `error` with the request's `id` and code `internal`, its `detail` saying the answer exceeds `max_line_bytes` (an `error` too long for its own `detail` is shortened the same way, keeping its code), and a manifest that would not fit, having no request `id` to answer under, is not sent at all — the provider exits without answering, as it does when no offered version is one it speaks.
 - Standard error is drained continuously, capped in size, stored as a log attachment and never interpreted.
 - Bulk data, such as tool trees, build outputs and blobs, never travels in a message. It is passed as files in a working directory private to the run.
 - The opening exchange includes an echo test with non-ASCII and control characters, so an encoding fault ends the session before any work is done.
@@ -15,7 +15,7 @@ A provider is a separate program ([decision 0003](../decisions/0003-providers-ar
 ## Session
 
 1. The kernel sends `hello` with the protocol versions it speaks and its limits.
-2. The provider answers with its [manifest](provider-manifest.schema.json).
+2. The provider answers with its [manifest](provider-manifest.schema.json), naming one of the versions `hello` offered; offered no version it speaks, it exits without answering.
 3. The kernel sends requests, each with an `id` and a deadline. The provider answers each with a result or an error carrying the same `id`. The kernel drives; the provider never initiates.
 4. The kernel sends `shutdown`, or closes the stream and terminates the provider's whole process tree.
    When a write times out, the Python reference host stops the provider tree and waits for the pending write before closing the input stream.

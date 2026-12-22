@@ -37,7 +37,7 @@ If you offer `obligation.check`, `artifact.build` or `conformance.check`, you mu
 
 Rules of the road, all from [the protocol README](../protocol/README.md):
 
-- One JSON message per line, UTF-8, ended by a single line-feed. No carriage return, no byte-order mark. Never print a line longer than `max_line_bytes` from `hello`.
+- One JSON message per line, UTF-8, ended by a single line-feed. No carriage return, no byte-order mark. Never print a line longer than `max_line_bytes` from `hello`, counted in encoded bytes without the line-feed: check a line's length before writing it. An answer that would not fit is not printed at all; send instead a short `error` with the request's `id` and code `internal`, saying in `detail` that the answer exceeds `max_line_bytes`, so the kernel records `error` for that request and the session can go on. The same check covers an `error` whose `detail` would make it too long: shorten it to that same short `error`, keeping its code. A manifest that would not fit has no request `id` to answer under, so exit without answering, as when no offered version is one you speak; and if even the short `error` would not fit, exit without answering rather than print the long line.
 - Standard error is for your logs. It is kept, capped, and never read as a message.
 - Do not put anything on standard output that is not a message.
 - A message that fails validation ends the session, and any check in progress ends in `error`. An answer after its deadline is logged and dropped.
