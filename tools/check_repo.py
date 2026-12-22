@@ -7225,6 +7225,7 @@ def gap_match_acts_refusals_can_fail() -> None:
                 "test_refuses_a_file_with_anything_but_an_intent_and_its_pairings",
                 "test_a_failure_part_way_through_writes_nothing",
                 "test_a_ledger_changed_or_locked_meanwhile_is_left_alone",
+                "test_a_lock_the_system_denies_while_it_is_being_removed_counts_as_held",
                 "test_planted_defect_an_act_for_a_pairing_the_file_does_not_list_is_refused",
                 "test_planted_defect_without_the_kernels_reading_the_unlisted_act_is_written",
                 "test_planted_defect_without_the_refusal_about_earlier_acts_the_intent_is_confirmed_again"}
@@ -9583,7 +9584,10 @@ def gap_goals_and_brief_are_in_place() -> None:
                   "tools/confirm.py --intent ID --trace DIR --reviewers",
                   # Decision 0073: a verdict on each pairing, planted pairings among them, and the acts recorded.
                   "**planted pairings**", "give each one a verdict", "never by name alone",
-                  "tools/confirm.py --intent ID --trace DIR --matches FILE --checks-reviewer")
+                  "tools/confirm.py --intent ID --trace DIR --matches FILE --checks-reviewer",
+                  # What to do when a planted pairing was missed, and when only the pairings are judged.
+                  "write no file and do not use `--matches`", "**If you judge only the pairings**",
+                  "records no act either while an earlier act counts")
         return [f"records/confirmation-brief.md: does not state {phrase!r}"
                 for phrase in wanted if phrase not in text]
 
@@ -9612,6 +9616,8 @@ def gap_goals_and_brief_are_in_place() -> None:
         problems.append("goals check: a brief that drops the planted control was not refused")
     if brief and not brief_problems(brief.replace("**planted pairings**", "other checks")):
         problems.append("goals check: a brief that drops the planted pairings was not refused")
+    if brief and not brief_problems(brief.replace("write no file and do not use `--matches`", "say so")):
+        problems.append("goals check: a brief that lets a missed planted pairing be recorded was not refused")
 
 
 
@@ -14241,6 +14247,15 @@ class MatchActTests(unittest.TestCase):
         with self.assertRaisesRegex(self.confirm.DeliveryRefused, "locked"):
             replace(self.ledger, reviewed, self.file)
         self.assertTrue(lock.exists(), "another writer's lock is not removed")
+
+    def test_a_lock_the_system_denies_while_it_is_being_removed_counts_as_held(self):
+        # protocol/ledger.md, step 1: some systems answer with a permission error instead of "already exists".
+        self.recorded(*self.both())
+        reviewed = self.ledger.read_bytes()
+        with patch.object(self.confirm.os, "open", side_effect=PermissionError(13, "denied")):
+            with self.assertRaisesRegex(self.confirm.DeliveryRefused, "locked"):
+                self.confirm.replace_ledger(self.ledger, reviewed, self.file)
+        self.assertEqual(self.ledger.read_bytes(), reviewed)
 
     # Planted defects: the first copy writes an act the file does not list and is stopped by the kernel's own
     # reading of the copy; the second also drops that reading, and the act is written, so the reading is what stops it.

@@ -542,7 +542,7 @@ def replace_ledger(ledger: pathlib.Path, reviewed: bytes | None, copy: pathlib.P
     lock = ledger.with_name(ledger.name + ".lock")
     try:
         os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-    except FileExistsError:
+    except (FileExistsError, PermissionError):  # some systems deny the lock while another writer is removing it
         raise DeliveryRefused("the owner ledger is locked by another writer; nothing was recorded") from None
     try:
         if (ledger.read_bytes() if ledger.exists() else None) != reviewed:
