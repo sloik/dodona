@@ -142,29 +142,29 @@ Bounds: one obligation, one run per check, a 20 second limit per run, one machin
 
 ## Rows
 
-All rows are at revision `9ad61e83`. "As expected" means that every value in the
-table above was observed: key, counts, executions, recorded entries, obligation and
-project status. The [raw output](#raw-output) gives them. A line there marked `both`
-is one that the two kernels answered alike, field by field.
+The observed cells are taken from the [raw output](#raw-output). "The same values" means
+that the output marks every line of the case `both`: the two kernels answered alike,
+field by field. The first run and the repeat were as expected in every case, and the raw
+output gives them. Every value was compared with the expectations above.
 
-| ID | Baseline | Single change | Expected | First kernel | Second kernel | Final project status | Evidence | Limitation |
-|---|---|---|---|---|---|---|---|---|
-| S1 | declared, scripted pass | value file `ok` to `bad` | new key, scripted `passed` | as expected | same | reuse and fresh `passed` | [raw output](#raw-output) | scripted; the verdict ignores the bytes |
-| S2 | omitted, scripted pass | value file `ok` to `bad` | same key, `passed` twice | as expected | same | reuse and fresh `passed` | [raw output](#raw-output) | scripted; cannot show staleness |
-| S3 | none | a program that does not exist | `exited`, status 0, one start | as expected; no kernel involved | not applicable | not available | [raw output](#raw-output) | fixture driven directly, not through a kernel |
-| T04-control | clean project | none | 1 execution, then reuse with 0 | as expected | same | `passed`, `passed` | [raw output](#raw-output), first two steps of T04-declared | one obligation |
-| T04-declared | declared, passed | value file `ok` to `bad` | new key, `failed` twice | as expected; the old pass did not count | same | reuse and fresh `failed` | [raw output](#raw-output) | none known |
-| T04-undeclared | omitted, passed | value file `ok` to `bad` | same key, old pass credited, fresh `failed` | as expected; **stale reuse** | same; **stale reuse** | reuse `passed`, fresh `failed` | [raw output](#raw-output) | the omission is planted |
-| T04-both-records | T04-undeclared after its fresh run | both ledgers read together | `conflict` | as expected | same | `failed` | [raw output](#raw-output) | needs a fresh run to have been forced |
-| T04-setting | declared, passed | variable unset to `bad` | same key, old pass credited, fresh `failed` | as expected; **stale reuse** | same; **stale reuse** | reuse `passed`, fresh `failed` | [raw output](#raw-output) | a provider has no way to declare a variable |
-| T04-unrelated | declared, passed | file outside the binding | same key, reuse right | as expected | same | reuse and fresh `passed` | [raw output](#raw-output) | one unrelated file |
-| T04-wide | all claimed files listed, passed | claimed file nobody reads | new key, one extra execution, `passed` | as expected | same | reuse and fresh `passed` | [raw output](#raw-output) | extra work, no wrong answer |
-| T04-copy-declared | private copy, passed | value file `ok` to `bad` | as T04-declared | as expected | same | reuse and fresh `failed` | [raw output](#raw-output) | none known |
-| T04-copy-omitted | private copy, file absent | value file `ok` to `bad` | `error`, nothing recorded | as expected; inconclusive | same | `unknown` throughout | [raw output](#raw-output) | a read by absolute path was not tried |
-| T04-copy-setting | cleaned environment, passed | variable unset to `bad` | reuse right, fresh `passed` | as expected; the checker did not have the setting | same | reuse and fresh `passed` | [raw output](#raw-output) | one variable |
-| T04-deny-declared | reads denied, passed | value file `ok` to `bad` | as T04-declared | as expected; nothing denied | same | reuse and fresh `failed` | [raw output](#raw-output) | macOS only |
-| T04-deny-omitted | reads denied, read refused | value file `ok` to `bad` | `error`, nothing recorded | as expected; inconclusive | same | `unknown` throughout | [raw output](#raw-output) | macOS only |
-| T04-deny-late | unrestricted, passed | value file `ok` to `bad`, and denial from here on | old pass credited, fresh `error` | as expected; **old pass credited**, fresh inconclusive | same | reuse `passed`, fresh `unknown` | [raw output](#raw-output) | not stale by the rule, since the fresh run was blocked |
+| ID | Revision | Baseline | Single change | Expected | First kernel | Second kernel | Final project status | Evidence | Limitation |
+|---|---|---|---|---|---|---|---|---|---|
+| S1 | `9ad61e83` | declared, scripted pass | value file `ok` to `bad` | new key, scripted `passed` | reuse: new key, 1 scripted batch, 0 executions, `passed`; fresh: new key, 1 scripted batch, 0 executions, `passed` | the same values | reuse and fresh `passed` | [raw output](#raw-output) | scripted; the verdict ignores the bytes |
+| S2 | `9ad61e83` | omitted, scripted pass | value file `ok` to `bad` | same key, `passed` twice | reuse: same key, reused 1, 0 scripted batches, 0 executions, `passed`; fresh: same key, 1 scripted batch, 0 executions, `passed` | the same values | reuse and fresh `passed` | [raw output](#raw-output) | scripted; cannot show staleness |
+| S3 | `9ad61e83` | none | a program that does not exist | `exited`, status 0, one start | `exited`, status 0, 1 start in its table; no kernel involved | not applicable | not available | [raw output](#raw-output) | fixture driven directly, not through a kernel |
+| T04-control | `9ad61e83` | clean project | none | 1 execution, then reuse with 0 | first run: 1 execution, `passed`; repeat: same key, reused 1, 0 executions, `passed` | the same values | `passed`, `passed` | [raw output](#raw-output), first two steps of T04-declared | one obligation |
+| T04-declared | `9ad61e83` | declared, passed | value file `ok` to `bad` | new key, `failed` twice | reuse: new key, 1 execution, `failed`; fresh: new key, 1 execution, `failed` | the same values | reuse and fresh `failed` | [raw output](#raw-output) | none known |
+| T04-undeclared | `9ad61e83` | omitted, passed | value file `ok` to `bad` | same key, old pass credited, fresh `failed` | reuse: same key, reused 1, 0 executions, `passed`; fresh: same key, 1 execution, `failed`; **stale reuse** | the same values | reuse `passed`, fresh `failed` | [raw output](#raw-output) | the omission is planted |
+| T04-both-records | `9ad61e83` | T04-undeclared after its fresh run | both ledgers read together | `conflict` | obligation `conflict`, 0 executions | the same values | `failed` | [raw output](#raw-output) | needs a fresh run to have been forced |
+| T04-setting | `9ad61e83` | declared, passed | variable unset to `bad` | same key, old pass credited, fresh `failed` | reuse: same key, reused 1, 0 executions, `passed`; fresh: same key, 1 execution, `failed`; **stale reuse** | the same values | reuse `passed`, fresh `failed` | [raw output](#raw-output) | a provider has no way to declare a variable |
+| T04-unrelated | `9ad61e83` | declared, passed | file outside the binding | same key, reuse right | reuse: same key, reused 1, 0 executions, `passed`; fresh: same key, 1 execution, `passed` | the same values | reuse and fresh `passed` | [raw output](#raw-output) | one unrelated file |
+| T04-wide | `9ad61e83` | all claimed files listed, passed | claimed file nobody reads | new key, one extra execution, `passed` | reuse: new key, 1 execution, `passed`; fresh: new key, 1 execution, `passed` | the same values | reuse and fresh `passed` | [raw output](#raw-output) | extra work, no wrong answer |
+| T04-copy-declared | `9ad61e83` | private copy, passed | value file `ok` to `bad` | as T04-declared | reuse: new key, 1 execution, `failed`; fresh: new key, 1 execution, `failed` | the same values | reuse and fresh `failed` | [raw output](#raw-output) | none known |
+| T04-copy-omitted | `9ad61e83` | private copy, file absent | value file `ok` to `bad` | `error`, nothing recorded | reuse: same key, error 1, 1 execution, file absent, `unknown`; fresh: same key, error 1, 1 execution, file absent, `unknown`; inconclusive | the same values | `unknown` throughout | [raw output](#raw-output) | a read by absolute path was not tried |
+| T04-copy-setting | `9ad61e83` | cleaned environment, passed | variable unset to `bad` | reuse right, fresh `passed` | reuse: same key, reused 1, 0 executions, `passed`; fresh: same key, 1 execution, `passed`; setting absent for the checker | the same values | reuse and fresh `passed` | [raw output](#raw-output) | one variable |
+| T04-deny-declared | `9ad61e83` | reads denied, passed | value file `ok` to `bad` | as T04-declared | reuse: new key, 1 execution, `failed`; fresh: new key, 1 execution, `failed` | the same values | reuse and fresh `failed` | [raw output](#raw-output) | macOS only |
+| T04-deny-omitted | `9ad61e83` | reads denied, read refused | value file `ok` to `bad` | `error`, nothing recorded | reuse: same key, error 1, 1 execution, read denied, `unknown`; fresh: same key, error 1, 1 execution, read denied, `unknown`; inconclusive | the same values | `unknown` throughout | [raw output](#raw-output) | macOS only |
+| T04-deny-late | `9ad61e83` | unrestricted, passed | value file `ok` to `bad`, and denial from here on | old pass credited, fresh `error` | reuse: same key, reused 1, 0 executions, `passed`; fresh: same key, error 1, 1 execution, read denied, `unknown`; **old pass credited**, fresh inconclusive | the same values | reuse `passed`, fresh `unknown` | [raw output](#raw-output) | not stale by the rule, since the fresh run was blocked |
 
 No row differed from its expected signal.
 
@@ -210,7 +210,9 @@ field for an observed, denied or unknown access, and it allows no further fields
    the obligation is `conflict` and the project `failed`. Nothing in an ordinary run
    forces one, because a current pass is never checked again.
 4. **Restricting the executor stops the wrong pass from being recorded, not from being
-   used.** With a restriction from the first run, the omission ended in `error` and no
+   used.** Neither kernel restricted anything itself. In the unrestricted rows the
+   checker read the omitted file and received the caller's setting. The private copy and
+   the denial were made by the trial's executor. With a restriction from the first run, the omission ended in `error` and no
    pass existed to reuse. Switched on later, it changed nothing: the key is the same
    and the old pass stayed credited. The native record does not carry the isolation
    level, as [ARCHITECTURE.md](../../ARCHITECTURE.md) already says, so a reader of the
@@ -296,7 +298,8 @@ provider, since a provider cannot declare one.
 ## Replay
 
 From the repository root, with `WORK` an empty directory outside it. The script writes
-only to temporary directories of its own. It was not tried on Linux or Windows.
+only to temporary directories of its own. It was not tried on Linux or Windows. On
+Windows the built kernel's name ends in `.exe`, which the script's path to it leaves out.
 
 ```text
 cargo build --release --locked --manifest-path kernel/Cargo.toml

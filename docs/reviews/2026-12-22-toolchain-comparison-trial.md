@@ -92,7 +92,9 @@ rewritten to make two core keys equal.
 The real rows start a small Python checker as a process. The approved tool file,
 `sha256:af88db65…`, fails when an input holds `bad`. The replaced tool file,
 `sha256:14c75fb9…`, passes everything. One file stands for the tool. A real lock pins a
-tool's whole tree.
+tool's whole tree. The provider of these rows is the kit's scripted one, set to read its
+verdict from the exit status. The trial's executor starts the tool file itself, whatever
+program path the run names.
 
 Bounds: two obligations per project, one run per check, a 10 second limit per run, one
 machine (macOS on aarch64), Python 3.15.2, Node 26.10.0, one sequence per case and
@@ -100,31 +102,33 @@ kernel.
 
 ## Rows
 
-All rows are at revision `9ad61e83`. "As expected" means that every value in the
-table above was observed. A line in the [raw output](#raw-output) marked `both` is one
-that the two kernels answered alike, field by field.
+The observed cells are taken from the [raw output](#raw-output). Two verdicts with a
+stroke between them are those of the two obligations. "Records" are the evidence entries
+in the ledger afterwards. "The same values" means that the output marks every line of the
+case `both`: the two kernels answered alike, field by field. Every value was compared with
+the expectations above.
 
-| ID | Kind | Baseline | Single change | Expected | First kernel | Second kernel | Final project status | Evidence | Limitation |
-|---|---|---|---|---|---|---|---|---|---|
-| K0 | synthetic | P | none | published key | as expected; 30 of 30 vectors matched | same; 30 of 30 | not available | [raw output](#raw-output) | keys only |
-| T05-key | synthetic | P with DA | lock and preimage to DB | the published second key | as expected | same | not available | [raw output](#raw-output) | shows no enforcement |
-| T05-status | synthetic | a passed record for P | preimage to DB | `unknown` until a record under the new key | as expected | same | not available | [raw output](#raw-output) | the scenario runs no tool |
-| T05-executor-digest | synthetic | empty ledger | reported digest | `error`, no credit | as expected: `error` 2, `refused` 0, nothing recorded | same | `unknown` | [raw output](#raw-output) | the executor is scripted |
-| T05-provider-digest | synthetic | empty ledger | digest in the run | refused before the executor starts | as expected: `refused` 2, no batch | same | `unknown` | [raw output](#raw-output) | `run` gives the count, not the reason |
-| T05-digest-after-pass | synthetic | both passed | reported digest | reused, mismatch not seen | as expected: reused 2, no batch | same | `passed` | [raw output](#raw-output) | the credited pass is one for the approved digest |
-| T05-approved | synthetic | both passed | approved digest | new keys, no credit, checked again | as expected | same | `unknown`, then `passed` after the new run | [raw output](#raw-output) | the executor is scripted |
-| T05-real-control | **real** | empty ledger | none | 2 executions, `passed` | as expected | same | `passed` | [raw output](#raw-output) | one platform |
-| T05-real-replaced | **real** | empty ledger, lock fixed | tool file | `error`, no credit | as expected: 2 executions, nothing recorded | same | `unknown` | [raw output](#raw-output) | the replaced tool did run before its result was refused |
-| T05-real-approved | **real** | ledger of the control | approved digest | new keys, 2 new executions | as expected; the old passes stay in the ledger, not credited | same | `passed` | [raw output](#raw-output) | approval here is the site's input, not an act |
-| T05-real-echo | **real** | empty ledger, lock fixed, one input `bad` | tool file, with an executor that copies the digest | credited | as expected; **wrong credit** | same; **wrong credit** | `passed`; the approved tool gives `failed` | [raw output](#raw-output) | the change reaches one of the two obligations |
-| T08-disagree | synthetic, control | the kit's file | none | `differs` | as expected, all three steps | same | not available | [raw output](#raw-output) | made-up keys |
-| T08-agree | synthetic, control | key of P with DA | a third platform asks | `agrees`, one stand-in | as expected | same | not available | [raw output](#raw-output) | the provider's claim is assumed |
-| T08-pass-pass | synthetic | DA and DB under one lock entry | both pass | both `unknown`, no stand-in | as expected | same | not available | [raw output](#raw-output) | labels for platforms |
-| T08-pass-fail | synthetic | the same, separate history | one passes, one fails | both `unknown` | as expected; **missed comparison** | same; **missed comparison** | not available | [raw output](#raw-output) | labels for platforms |
-| T08-source | synthetic, control | T08-pass-fail | target | both `unknown`, not paired | as expected | same | not available | [raw output](#raw-output) | same answer as T08-pass-fail |
-| T08-bounds | synthetic, control | T08-pass-fail | configuration | both `unknown`, not paired | as expected | same | not available | [raw output](#raw-output) | same answer as T08-pass-fail |
-| T08-project | synthetic | one project and ledger, DA and DB | first platform passes, second fails | no sign of the other platform | as expected; **missed comparison** | same; **missed comparison** | `passed` on the first, `failed` on the second | [raw output](#raw-output) | scripted verdicts |
-| T08-project-one-digest | synthetic, control | the same with DA on both | first platform passes, second fails | the same two answers | as expected | same | `passed` on the first, `failed` on the second | [raw output](#raw-output) | scripted verdicts |
+| ID | Revision | Kind | Baseline | Single change | Expected | First kernel | Second kernel | Final project status | Evidence | Limitation |
+|---|---|---|---|---|---|---|---|---|---|---|
+| K0 | `9ad61e83` | synthetic | P | none | published key | `f899a61a…`, the published key; 30 of 30 vectors matched | the same values | not available | [raw output](#raw-output) | keys only |
+| T05-key | `9ad61e83` | synthetic | P with DA | lock and preimage to DB | the published second key | `49fb5cb5…`, the published second key | the same values | not available | [raw output](#raw-output) | shows no enforcement |
+| T05-status | `9ad61e83` | synthetic | a passed record for P | preimage to DB | `unknown` until a record under the new key | `passed`, `unknown`, `unknown`, `passed`; 0 rejected | the same values | not available | [raw output](#raw-output) | the scenario runs no tool |
+| T05-executor-digest | `9ad61e83` | synthetic | empty ledger | reported digest | `error`, no credit | run: checked 2, error 2, 1 scripted batch, `unknown`/`unknown`, 0 records | the same values | `unknown` | [raw output](#raw-output) | the executor is scripted |
+| T05-provider-digest | `9ad61e83` | synthetic | empty ledger | digest in the run | refused before the executor starts | run: checked 2, refused 2, 0 scripted batches, `unknown`/`unknown`, 0 records | the same values | `unknown` | [raw output](#raw-output) | `run` gives the count, not the reason |
+| T05-digest-after-pass | `9ad61e83` | synthetic | both passed | reported digest | reused, mismatch not seen | run: same keys, reused 2, 0 scripted batches, `passed`/`passed`, 2 records | the same values | `passed` | [raw output](#raw-output) | the credited pass is one for the approved digest |
+| T05-approved | `9ad61e83` | synthetic | both passed | approved digest | new keys, no credit, checked again | status: new keys, `unknown`/`unknown`, 2 records; run: new keys, checked 2, passed 2, 1 scripted batch, `passed`/`passed`, 4 records | the same values | `unknown`, then `passed` after the new run | [raw output](#raw-output) | the executor is scripted |
+| T05-real-control | `9ad61e83` | **real** | empty ledger | none | 2 executions, `passed` | run: checked 2, passed 2, 2 executions, `passed`/`passed`, 2 records | the same values | `passed` | [raw output](#raw-output) | one platform |
+| T05-real-replaced | `9ad61e83` | **real** | empty ledger, lock fixed | tool file | `error`, no credit | run: checked 2, error 2, 2 executions, `unknown`/`unknown`, 0 records | the same values | `unknown` | [raw output](#raw-output) | the replaced tool did run before its result was refused |
+| T05-real-approved | `9ad61e83` | **real** | ledger of the control | approved digest | new keys, 2 new executions | run: new keys, checked 2, passed 2, 2 executions, `passed`/`passed`, 4 records | the same values | `passed` | [raw output](#raw-output) | approval here is the site's input, not an act |
+| T05-real-echo | `9ad61e83` | **real** | empty ledger, lock fixed, one input `bad` | tool file, with an executor that copies the digest | credited | run: checked 2, passed 2, 2 executions, `passed`/`passed`, 2 records; the approved tool on the same input: run: checked 2, passed 1, failed 1, 2 executions, `failed`/`passed`, 2 records; **wrong credit** | the same values | `passed`; the approved tool gives `failed` | [raw output](#raw-output) | the change reaches one of the two obligations |
+| T08-disagree | `9ad61e83` | synthetic, control | the kit's file | none | `differs` | `k1` `differs`, `k2` `unknown`; 0 stood in; all 3 steps as written | the same values | not available | [raw output](#raw-output) | made-up keys |
+| T08-agree | `9ad61e83` | synthetic, control | key of P with DA | a third platform asks | `agrees`, one stand-in | reproducibility `agrees`; 1 stood in | the same values | not available | [raw output](#raw-output) | the provider's claim is assumed |
+| T08-pass-pass | `9ad61e83` | synthetic | DA and DB under one lock entry | both pass | both `unknown`, no stand-in | reproducibility `unknown` and `unknown`; 0 stood in | the same values | not available | [raw output](#raw-output) | labels for platforms |
+| T08-pass-fail | `9ad61e83` | synthetic | the same, separate history | one passes, one fails | both `unknown` | reproducibility `unknown` and `unknown`; 0 stood in; **missed comparison** | the same values | not available | [raw output](#raw-output) | labels for platforms |
+| T08-source | `9ad61e83` | synthetic, control | T08-pass-fail | target | both `unknown`, not paired | reproducibility `unknown` and `unknown`; 0 stood in | the same values | not available | [raw output](#raw-output) | same answer as T08-pass-fail |
+| T08-bounds | `9ad61e83` | synthetic, control | T08-pass-fail | configuration | both `unknown`, not paired | reproducibility `unknown` and `unknown`; 0 stood in | the same values | not available | [raw output](#raw-output) | same answer as T08-pass-fail |
+| T08-project | `9ad61e83` | synthetic | one project and ledger, DA and DB | first platform passes, second fails | no sign of the other platform | different keys on the two; status on the first `passed`, on the second `failed`; other platform named only in `judged`; **missed comparison** | the same values | `passed` on the first, `failed` on the second | [raw output](#raw-output) | scripted verdicts |
+| T08-project-one-digest | `9ad61e83` | synthetic, control | the same with DA on both | first platform passes, second fails | the same two answers | same keys on the two; status on the first `passed`, on the second `failed`; other platform named only in `judged` | the same values | `passed` on the first, `failed` on the second | [raw output](#raw-output) | scripted verdicts |
 
 No row differed from its expected signal.
 
@@ -228,7 +232,8 @@ change under `tools/`, `conformance/` or to any other text. That is left to the 
 ## Replay
 
 From the repository root, with `WORK` an empty directory outside it. The script writes
-only to temporary directories of its own. It was not tried on Linux or Windows.
+only to temporary directories of its own. It was not tried on Linux or Windows. On
+Windows the built kernel's name ends in `.exe`, which the script's path to it leaves out.
 
 ```text
 cargo build --release --locked --manifest-path kernel/Cargo.toml
