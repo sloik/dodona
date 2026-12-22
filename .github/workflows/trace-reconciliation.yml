@@ -79,9 +79,10 @@ jobs:
                 ".github/workflows/trace-reconciliation.yml workflow_dispatch main $R $R completed success")
                   published=1 ;;
                 *)
-                  # Refuse this revision but sweep on, so one taken name never holds the others back (#236);
-                  # the last step fails the run, so the refusal stays visible.
+                  # Refuse this revision but sweep on, so one taken name never holds the others back (#236). The
+                  # refusal is a warning on every run, and the last step fails a run that published nothing (#433).
                   note "- \`$sha\`: run $run published an artifact named like its trace but is not the protected reconciler ($maker); refusing this revision."
+                  echo "::warning::Revision $sha was refused: run $run, which is not the protected reconciler, took its trace name."
                   taken=1
                   echo "refused=true" >> "$GITHUB_OUTPUT" ;;
               esac
@@ -306,13 +307,16 @@ jobs:
           list_traces "$RUNNER_TEMP/trace-artifacts-now.json"
           python3 .github/site/reconcile_trace.py check-trace --sha "$SHA" --trace-artifacts "$RUNNER_TEMP/trace-artifacts-now.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: publish
         if: steps.discover.outputs.ready == 'true'
         with:
           name: intent-trace-evidence-${{ steps.discover.outputs.sha }}
           path: out/intent-trace
           if-no-files-found: error
+      # Only a successful run's trace counts, so a run that published one must not fail over another revision's
+      # name: the next sweep would refuse the good trace too (#433). The next run that publishes nothing fails.
       - name: Fail when a revision's trace name was taken by another run
-        if: always() && steps.discover.outputs.refused == 'true'
+        if: always() && steps.discover.outputs.refused == 'true' && steps.publish.outcome != 'success'
         run: |
           echo "::error::An artifact named like a revision's trace was published by a run that is not the protected reconciler; that revision was refused and is listed in the summary."
           exit 1

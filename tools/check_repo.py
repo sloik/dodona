@@ -8539,10 +8539,15 @@ def gap_reconciler_traces_the_newest_revision_first() -> None:
             problems.append(f"newest-first control: {label} was not judged {expected}")
 
 
+TRACE_ARTIFACT_NAME = "intent-trace-evidence-${{ steps.discover.outputs.sha }}"
+REFUSAL_TERMS = ("always()", "steps.discover.outputs.refused == 'true'", "steps.publish.outcome != 'success'")
+REFUSAL_IF = " && ".join(REFUSAL_TERMS)
+
+
 def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
-    """Whether discovery passes over a revision whose trace name another run took, instead of ending the tick, and a
-    last step that always runs still fails the run so the refusal stays visible; and whether every listing of trace
-    artifacts reads all pages."""
+    """Whether discovery passes over a revision whose trace name another run took, with a warning, instead of ending
+    the tick; whether a last step that always runs then fails the run unless this run published a trace; and whether
+    every listing of trace artifacts reads all pages."""
     steps = workflow.get("jobs", {}).get(RECONCILE_JOB, {}).get("steps", [])
     discover = [step for step in steps if step.get("id") == "discover"]
     if len(discover) != 1 or not steps:
@@ -8555,12 +8560,15 @@ def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
     branch = run[start:end]
     if "exit" in branch or "taken=1" not in branch or 'echo "refused=true" >> "$GITHUB_OUTPUT"' not in branch:
         return False
+    if 'echo "::warning::' not in branch:
+        return False
     if not any('[ "$taken" = "1" ]' in line and "continue" in line for line in run.splitlines()):
         return False
     last = steps[-1]
-    condition = str(last.get("if", ""))
-    if not ("always()" in condition and "steps.discover.outputs.refused == 'true'" in condition
-            and "exit 1" in last.get("run", "")):
+    if not (last.get("if") == REFUSAL_IF and "exit 1" in last.get("run", "")):
+        return False
+    published = [step for step in steps if step.get("id") == "publish"]
+    if len(published) != 1 or published[0].get("with", {}).get("name") != TRACE_ARTIFACT_NAME:
         return False
     listings = [line for step in steps for line in step.get("run", "").splitlines()
                 if "actions/artifacts?name=" in line]
@@ -8570,44 +8578,66 @@ def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
 def gap_reconciler_sweeps_past_a_taken_trace_name() -> None:
     """An artifact named like a revision's trace but published by another run made discovery exit 1 at once. The
     sweep then stopped there on every tick, so one such artifact held back every other revision until it expired,
-    and the listings read only the first 100 artifacts (issue 236)."""
+    and the listings read only the first 100 artifacts (issue 236).
+
+    Discovery then swept on, but the run that refused one name ended failed even when it had published another
+    revision's trace. Only a successful run's trace counts, so the next sweep refused that good trace too (issue 433)."""
     workflow = reconciliation_workflow()
     if workflow is None:
         return
     if not reconciler_sweeps_past_a_taken_name(workflow):
         problems.append("trace-reconciliation.yml: discovery must pass over a revision whose trace name another run "
-                        "took, a last step that always runs must then fail the run, and every trace artifact "
-                        "listing must read all pages (#236)")
+                        "took and warn of it, a last step that always runs must then fail the run unless it published "
+                        "a trace, and every trace artifact listing must read all pages (#236, #433)")
     branch = ('              *)\n                  note "taken"\n                  taken=1\n'
+              '                  echo "::warning::taken"\n'
               '                  echo "refused=true" >> "$GITHUB_OUTPUT" ;;\n')
     sound_run = ('makers=$(gh api --paginate "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha")\n'
                  + branch + '            if [ "$taken" = "1" ]; then continue; fi\n')
-    final = {"name": "Fail", "if": "always() && steps.discover.outputs.refused == 'true'", "run": "exit 1"}
+    final = {"name": "Fail", "if": REFUSAL_IF, "run": "exit 1"}
+    upload = {"id": "publish", "with": {"name": TRACE_ARTIFACT_NAME}}
+    marker = {"id": "publish", "with": {"name": ATTEMPT_ARTIFACT_PREFIX + DISCOVERED_SHA}}
 
-    def shaped(run: str, last: dict | None) -> dict:
-        steps = [{"id": "discover", "run": run}] + ([last] if last else [])
+    def shaped(run: str, last: dict | None, publish: dict = upload) -> dict:
+        steps = [{"id": "discover", "run": run}, publish] + ([last] if last else [])
         return {"jobs": {RECONCILE_JOB: {"steps": steps}}}
 
     plants = {"sound": (shaped(sound_run, final), True),
               "ends the tick": (shaped(sound_run.replace("taken=1\n", "taken=1\n exit 1\n"), final), False),
               "traces the taken revision": (shaped(sound_run.replace("then continue", "then :"), final), False),
               "no failing step": (shaped(sound_run, None), False),
-              "fails only when all went well": (shaped(sound_run, dict(final, **{"if": "steps.discover.outputs.refused == 'true'"})), False),
+              "fails only when all went well": (shaped(sound_run, dict(final, **{"if": " && ".join(REFUSAL_TERMS[1:])})), False),
+              "fails after publishing too": (shaped(sound_run, dict(final, **{"if": " && ".join(REFUSAL_TERMS[:2])})), False),
+              "asks about another upload": (shaped(sound_run, final, marker), False),
+              "refuses without a warning": (shaped(sound_run.replace("::warning::", ""), final), False),
               "one page": (shaped(sound_run.replace("--paginate ", ""), final), False)}
     for label, (shape, expected) in plants.items():
         if reconciler_sweeps_past_a_taken_name(shape) is not expected:
             problems.append(f"taken-trace-name sweep control: {label} was not judged {expected}")
+    # The discovery text is bash for a Linux runner; it is run wherever this check has a POSIX bash.
+    if os.name != "posix" or shutil.which("bash") is None:
+        return
+    steps = workflow["jobs"].get(RECONCILE_JOB, {}).get("steps", [])
+    for wrong in successive_sweeps_misjudge(steps):
+        problems.append(f"trace-reconciliation.yml: sweeps in a row, {wrong} (#433)")
+    always, never = " && ".join(REFUSAL_TERMS[:2]), "false"
+    for label, condition, reason in (("a publishing run that ends failed", always, "a good trace"),
+                                     ("a refusal that never fails a run", never, "a tick that published nothing")):
+        planted = steps[:-1] + [dict(steps[-1], **{"if": condition})] if steps else []
+        if not any(wrong.startswith(reason) for wrong in successive_sweeps_misjudge(planted)):
+            problems.append(f"successive sweeps control: {label} was not noticed")
 
 
 # The maker of an artifact as discovery reads it: path, event, branch, both repositories, status, conclusion.
 RECONCILER_MAKER = (RECONCILIATION_WORKFLOW, "schedule", "main", "sloik/dodona", "sloik/dodona")
 
 
-def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published: tuple = (), no_model: tuple = (),
-                        requested: str = "") -> str | None:
-    """Run the reconciler's discovery text in bash against a scripted GitHub and return the revision it picks.
+def discovery_outputs(run: str, attempts: dict[str, list[tuple]], *, traces: dict[str, list[tuple]] | None = None,
+                      no_model: tuple = (), requested: str = "") -> dict[str, str]:
+    """Run the reconciler's discovery text in bash against a scripted GitHub and return the outputs it writes.
 
-    `attempts` maps each candidate revision, newest first, to the makers of its attempt markers. `gh` and `date` are
+    `attempts` maps each candidate revision, newest first, to the makers of its attempt markers, and `traces` maps a
+    revision to the makers of the artifacts named like its trace. `gh` and `date` are
     shell functions put before the text, so nothing outside this process is asked. The order `gh run list` gives is
     judged by `scheduled_trace_newest_first`; here it is the order of `attempts`."""
     makers: dict[int, tuple] = {}
@@ -8619,8 +8649,7 @@ def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published
         return " ".join(str(first + index) for index in range(len(records)))
 
     for sha, records in attempts.items():
-        traces = [RECONCILER_MAKER + ("completed", "success")] if sha in published else []
-        answers += [(f'*"name=intent-trace-evidence-{sha}&"*', ids(traces)),
+        answers += [(f'*"name=intent-trace-evidence-{sha}&"*', ids((traces or {}).get(sha, []))),
                     (f'*"name={ATTEMPT_ARTIFACT_PREFIX}{sha}&"*', ids(records)),
                     (f'*"--workflow models.yml"*"--commit {sha}"*', "" if sha in no_model else "7"),
                     (f'*"--workflow checks.yml"*"--commit {sha}"*', "8")]
@@ -8642,8 +8671,56 @@ def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published
         ended = subprocess.run(["bash", "-c", prelude + run], env=environment, capture_output=True, text=True, timeout=60)
         if ended.returncode != 0:
             raise ValueError(f"discovery ended with {ended.returncode}: {ended.stderr.strip()[-300:]}")
-        lines = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+        return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+
+
+def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published: tuple = (), no_model: tuple = (),
+                        requested: str = "") -> str | None:
+    """The revision a discovery text picks, or None when it finds none ready."""
+    traces = {sha: [RECONCILER_MAKER + ("completed", "success")] for sha in published}
+    lines = discovery_outputs(run, attempts, traces=traces, no_model=no_model, requested=requested)
     return lines.get("sha") if lines.get("ready") == "true" else None
+
+
+def tick_conclusion(steps: list[dict], outputs: dict[str, str], *, traced: bool = True) -> str:
+    """How a run of these steps ends after discovery wrote `outputs`: `traced` says whether tracing went well.
+
+    The last step's condition is read term by term; a term this does not know is an error, never a guess."""
+    ready = outputs.get("ready") == "true"
+    uploads = any(step.get("id") == "publish" and step.get("with", {}).get("name") == TRACE_ARTIFACT_NAME for step in steps)
+    published = ready and traced and uploads
+    known = {"always()": True, "false": False, REFUSAL_TERMS[1]: outputs.get("refused") == "true",
+             REFUSAL_TERMS[2]: not published}
+    terms = [term.strip() for term in str(steps[-1].get("if", "")).split("&&")]
+    if any(term not in known for term in terms):
+        raise ValueError(f"the last step's condition is not understood: {steps[-1].get('if')!r}")
+    refuses = all(known[term] for term in terms) and "exit 1" in steps[-1].get("run", "")
+    return "failure" if refuses or (ready and not traced) else "success"
+
+
+def successive_sweeps_misjudge(steps: list[dict]) -> list[str]:
+    """What goes wrong when one sweep refuses a taken name and publishes, and the next reads what it left."""
+    taken, first, second = "a" * 40, "b" * 40, "c" * 40
+    foreign = (".github/workflows/checks.yml", "pull_request", "topic") + RECONCILER_MAKER[3:] + ("completed", "success")
+    run = next((step.get("run", "") for step in steps if step.get("id") == "discover"), "")
+    wrong = []
+    try:
+        one = discovery_outputs(run, {taken: [], first: [], second: []}, traces={taken: [foreign]})
+        if (one.get("sha"), one.get("refused")) != (first, "true"):
+            wrong.append("the first sweep did not refuse the taken name and trace the next revision")
+        # The trace is judged by how the run that made it ended, so that end is worked out and not written here.
+        ended = RECONCILER_MAKER + ("completed", tick_conclusion(steps, one))
+        two = discovery_outputs(run, {first: [ended[:5]], second: []}, traces={first: [ended]})
+        if two.get("sha") != second or "refused" in two:
+            wrong.append("a good trace was refused because its run had also refused another revision")
+        idle = discovery_outputs(run, {taken: []}, traces={taken: [foreign]})
+        if tick_conclusion(steps, idle) != "failure":
+            wrong.append("a tick that published nothing and refused a taken name ended green")
+        if tick_conclusion(steps, one, traced=False) != "failure":
+            wrong.append("a tick whose trace failed ended green")
+    except (ValueError, IndexError, subprocess.TimeoutExpired) as error:
+        wrong.append(str(error))
+    return wrong
 
 
 def discovery_misjudges(run: str) -> list[str]:
