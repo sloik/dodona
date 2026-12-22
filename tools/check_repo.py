@@ -6152,6 +6152,8 @@ DISCOVERED_REPOSITORY_RUN = "${{ steps.discover.outputs.repository-run-id }}"
 # download-artifact reads run-id only with a token; without one it looks in the current run (issue #180).
 CROSS_RUN = {"run-id": DISCOVERED_REPOSITORY_RUN, "github-token": "${{ github.token }}"}
 READY_IF = "steps.discover.outputs.ready == 'true'"
+# The marker each attempt at a trace leaves, so a failed one is known to the next sweep (issue 236).
+ATTEMPT_ARTIFACT_PREFIX = "intent-trace-attempt-"
 
 
 def reconciliation_workflow() -> dict | None:
@@ -6677,7 +6679,9 @@ def gap_combined_trace_reconciles_both_orders() -> None:
 
 
 def reconciler_uploads_whole_receipt(steps: list) -> bool:
-    uploads = [step for step in steps if "upload-artifact@" in step.get("uses", "")]
+    # The attempt marker is judged by `reconciler_marks_each_attempt` and holds no part of the trace.
+    uploads = [step for step in steps if "upload-artifact@" in step.get("uses", "")
+               and step.get("with", {}).get("name") != ATTEMPT_ARTIFACT_PREFIX + DISCOVERED_SHA]
     return len(uploads) == 1 and uploads[0].get("with", {}).get("path") == "out/intent-trace"
 
 
@@ -6725,7 +6729,7 @@ def gap_combined_trace_publishes_staged_inputs() -> None:
         failures.append("trace-reconciliation.yml: upload the whole out/intent-trace receipt")
     else:
         changed = copy.deepcopy(steps)
-        upload, = [step for step in changed if "upload-artifact@" in step.get("uses", "")]
+        upload, = [step for step in changed if step.get("with", {}).get("name", "").startswith("intent-trace-evidence-")]
         upload["with"]["path"] = "out/intent-trace/status.json"
         if reconciler_uploads_whole_receipt(changed):
             failures.append("the reconciler accepted uploading only part of the trace receipt")
@@ -8494,6 +8498,139 @@ def gap_reconciler_sweeps_past_a_taken_trace_name() -> None:
             problems.append(f"taken-trace-name sweep control: {label} was not judged {expected}")
 
 
+# The maker of an artifact as discovery reads it: path, event, branch, both repositories, status, conclusion.
+RECONCILER_MAKER = (RECONCILIATION_WORKFLOW, "schedule", "main", "sloik/dodona", "sloik/dodona")
+
+
+def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published: tuple = (), no_model: tuple = (),
+                        requested: str = "") -> str | None:
+    """Run the reconciler's discovery text in bash against a scripted GitHub and return the revision it picks.
+
+    `attempts` maps each candidate revision, newest first, to the makers of its attempt markers. `gh` and `date` are
+    shell functions put before the text, so nothing outside this process is asked. The order `gh run list` gives is
+    judged by `scheduled_trace_newest_first`; here it is the order of `attempts`."""
+    makers: dict[int, tuple] = {}
+    answers = []
+
+    def ids(records) -> str:
+        first = 100 + len(makers)
+        makers.update({first + index: record for index, record in enumerate(records)})
+        return " ".join(str(first + index) for index in range(len(records)))
+
+    for sha, records in attempts.items():
+        traces = [RECONCILER_MAKER + ("completed", "success")] if sha in published else []
+        answers += [(f'*"name=intent-trace-evidence-{sha}&"*', ids(traces)),
+                    (f'*"name={ATTEMPT_ARTIFACT_PREFIX}{sha}&"*', ids(records)),
+                    (f'*"--workflow models.yml"*"--commit {sha}"*', "" if sha in no_model else "7"),
+                    (f'*"--workflow checks.yml"*"--commit {sha}"*', "8")]
+    answers.append(('*"--workflow checks.yml"*"--limit 300"*', " ".join(attempts)))
+    # A query that asks for the conclusion gets all seven fields, one that does not gets the first five.
+    for number, maker in makers.items():
+        answers += [(f'*"actions/runs/{number} "*".conclusion"*', f"'{' '.join(maker)}'"),
+                    (f'*"actions/runs/{number} "*', f"'{' '.join(maker[:5])}'")]
+    answers.append(('*"/contents/"*', ""))
+    cases = "\n".join(f"    {pattern}) {'printf ' + chr(39) + '%s' + chr(92) + 'n' + chr(39) + ' ' + answer if answer else ':'} ;;"
+                      for pattern, answer in answers)
+    prelude = ("gh() {\n  case \"$*\" in\n" + cases + "\n    *) echo \"unscripted: gh $*\" >&2; return 9 ;;\n  esac\n}\n"
+               "date() { echo 2026-01-01T00:00:00Z; }\n")
+    with tempfile.TemporaryDirectory() as folder:
+        output, summary = pathlib.Path(folder) / "output", pathlib.Path(folder) / "summary"
+        output.touch()
+        environment = os.environ | {"GITHUB_REPOSITORY": "sloik/dodona", "GITHUB_OUTPUT": str(output),
+                                    "GITHUB_STEP_SUMMARY": str(summary), "REQUESTED_SHA": requested}
+        ended = subprocess.run(["bash", "-c", prelude + run], env=environment, capture_output=True, text=True, timeout=60)
+        if ended.returncode != 0:
+            raise ValueError(f"discovery ended with {ended.returncode}: {ended.stderr.strip()[-300:]}")
+        lines = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    return lines.get("sha") if lines.get("ready") == "true" else None
+
+
+def discovery_misjudges(run: str) -> list[str]:
+    """The situations in which a discovery text picks another revision than it should."""
+    new, old, oldest = "a" * 40, "b" * 40, "c" * 40
+    ours = RECONCILER_MAKER + ("completed", "failure")
+    dispatched = ours[:1] + ("workflow_dispatch",) + ours[2:]
+    foreign = (".github/workflows/checks.yml", "pull_request", "topic") + ours[3:]
+    situations = {
+        "nothing tried: the newest": (new, {new: [], old: [], oldest: []}, {}),
+        "the newest failed once: the next": (old, {new: [ours], old: [], oldest: []}, {}),
+        "a failed dispatch counts too": (old, {new: [dispatched], old: [], oldest: []}, {}),
+        "all failed: the fewest attempts": (oldest, {new: [ours] * 3, old: [ours] * 2, oldest: [ours]}, {}),
+        "all failed alike: the newest": (new, {new: [ours], old: [ours], oldest: [ours]}, {}),
+        "another run's marker counts for nothing": (new, {new: [foreign], old: [], oldest: []}, {}),
+        "a published revision is not traced again": (old, {new: [], old: [ours], oldest: [ours]}, {"published": (new,)}),
+        "a revision without a Model receipt waits": (old, {new: [], old: [ours]}, {"no_model": (new,)}),
+        "a dispatch traces what it names": (new, {new: [ours] * 3}, {"requested": new}),
+        "nothing is ready": (None, {new: []}, {"no_model": (new,)}),
+    }
+    wrong = []
+    for label, (expected, attempts, world) in situations.items():
+        try:
+            found = discovered_revision(run, attempts, **world)
+        except (ValueError, subprocess.TimeoutExpired) as error:
+            wrong.append(f"{label}: {error}")
+            continue
+        if found != expected:
+            wrong.append(f"{label}: picked {found and found[0]}, not {expected and expected[0]}")
+    return wrong
+
+
+def reconciler_marks_each_attempt(steps: list[dict]) -> bool:
+    """Whether the reconciler uploads a marker for the revision it picked before any step that can fail on it."""
+    marks = [index for index, step in enumerate(steps)
+             if step.get("with", {}).get("name", "").startswith(ATTEMPT_ARTIFACT_PREFIX)]
+    if len(marks) != 1 or [step.get("id") for step in steps[:1]] != ["discover"]:
+        return False
+    mark = steps[marks[0]]
+    # Only the step that writes the marker's file may stand between discovery and the upload.
+    return (marks[0] == 2 and "uses" not in steps[1] and "trace-attempt.json" in steps[1].get("run", "")
+            and all(step.get("if") == READY_IF and not step.get("continue-on-error") for step in (steps[1], mark))
+            and mark.get("uses", "").startswith("actions/upload-artifact@")
+            and mark["with"]["name"] == ATTEMPT_ARTIFACT_PREFIX + DISCOVERED_SHA
+            and mark["with"].get("path") == "${{ runner.temp }}/trace-attempt.json"
+            and mark["with"].get("if-no-files-found") == "error" and mark["with"].get("overwrite") is True)
+
+
+def gap_reconciler_passes_over_a_failed_revision() -> None:
+    """A failed trace publishes nothing, so once everything newer was traced the sweep picked the same untraceable
+    revision on every tick, and an older revision behind it was never reached by the schedule (issue 236). Each
+    attempt leaves a marker first, and the sweep takes the ready revision with the fewest attempts."""
+    workflow = reconciliation_workflow()
+    if workflow is None:
+        return
+    steps = workflow["jobs"].get(RECONCILE_JOB, {}).get("steps", [])
+    if not reconciler_marks_each_attempt(steps):
+        problems.append("trace-reconciliation.yml: right after discovery, upload a marker named for the revision, so a "
+                        "trace that then fails has left a trace of its own (#236)")
+    else:
+        late = steps[:1] + steps[3:] + steps[1:3]
+        plants = {"no marker": steps[:1] + steps[3:], "marked at the end": late,
+                  "marked only when asked": steps[:2] + [dict(steps[2], **{"if": "inputs.sha != ''"})] + steps[3:],
+                  "one name for every revision": steps[:2] + [dict(steps[2], **{
+                      "with": dict(steps[2]["with"], name=ATTEMPT_ARTIFACT_PREFIX + "latest")})] + steps[3:],
+                  "a failed upload is ignored": steps[:2] + [steps[2] | {"continue-on-error": True}] + steps[3:]}
+        for label, planted in plants.items():
+            if reconciler_marks_each_attempt(planted):
+                problems.append(f"attempt marker control: {label} was accepted")
+    # The discovery text is bash for a Linux runner; it is run wherever this check has a POSIX bash.
+    if os.name != "posix" or shutil.which("bash") is None:
+        return
+    run = next((step.get("run", "") for step in steps if step.get("id") == "discover"), "")
+    for wrong in discovery_misjudges(run):
+        problems.append(f"trace-reconciliation.yml: discovery, {wrong} (#236)")
+    counted = "tried=$((tried + 1)) ;;"
+    plants = {"the first ready revision wins": ('if [ "$best_tried" = "0" ]; then break; fi', "break"),
+              "the most attempts win": ('"$tried" -lt "$best_tried"', '"$tried" -gt "$best_tried"'),
+              "the oldest wins a tie": ('"$tried" -lt "$best_tried"', '"$tried" -le "$best_tried"'),
+              "any run's marker counts": ("*) ;; # another run's marker", f"*) {counted}"),
+              "a dispatch's attempt does not count": ('workflow_dispatch main $R $R") ' + counted, 'none") ' + counted)}
+    for label, (sound, planted) in plants.items():
+        if sound not in run:
+            problems.append(f"failed-revision control: {label} could not be planted")
+        elif not discovery_misjudges(run.replace(sound, planted)):
+            problems.append(f"failed-revision control: {label} was not noticed")
+
+
 def seed_digest_bound_outside_artifact(workflow: dict) -> bool:
     """Whether the Model workflow's seed kernel is checked against a digest the plan job passes as a job output,
     not against a file in the same artifact as the seed."""
@@ -9715,6 +9852,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_reconciler_refuses_a_malformed_revision,
               gap_reconciler_traces_the_newest_revision_first,
               gap_reconciler_sweeps_past_a_taken_trace_name,
+              gap_reconciler_passes_over_a_failed_revision,
               gap_model_seed_digest_is_bound_outside_its_artifact,
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_status_judge_ends_a_command_that_does_not_answer,
