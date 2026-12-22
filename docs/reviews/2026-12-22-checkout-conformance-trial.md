@@ -3,7 +3,7 @@
 For [issue #269](https://github.com/sloik/dodona/issues/269), cases T01, T02 and T03, part of
 [#267](https://github.com/sloik/dodona/issues/267). Revision
 `9ad61e83cd487eb3ee1cc94a33096e15a26bdaa2`. Grade **helper**: the session that did this work was
-started and briefed by Argo, the project's owner.
+started and briefed by Argo, one of the agents that build dodona.
 
 **Answer.** Yes, a checker can catch an unsettled paid order when the charge count is correct, if it
 asks for settlement at the final reply. The shipped settlement test, the full comparator and the goal
@@ -285,7 +285,9 @@ Questions the decision would have to settle first:
   checkout that settles only at the last reply were not.
 - One machine and one Node version were used. Linux and Windows were not.
 - One author wrote the expectations, the scripts and this report. A reviewer that the author consulted
-  read them and found the miscount in P1. It ran nothing. No separate session has repeated the runs.
+  read them and found the miscount in P1. It ran nothing. The briefing session then
+  patched a new copy and got the same two file identities and the same four test exits, and found the
+  expectations section equal to its own commit. It did not rerun the comparator or the relation.
 
 This report belongs to [#267](https://github.com/sloik/dodona/issues/267). It can be used as a rehearsal
 for [#270](https://github.com/sloik/dodona/issues/270). It is not the outside trial that issue asks for.
