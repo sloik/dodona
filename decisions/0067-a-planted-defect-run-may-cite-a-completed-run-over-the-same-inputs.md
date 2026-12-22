@@ -42,9 +42,11 @@ Three facts shape the rule:
 
 **The shards run in a tree that holds only their declared inputs.** One committed list names every file and directory the shards may read. A shard job copies exactly those tracked files from the commit under test into an empty directory, removes the checkout and its `.git`, and runs the planted-defect runner there. The source commit is read before the checkout is removed.
 
-**A forgotten input is then missing, not merely unlisted.** A shard that needs it fails, or behaves the same whatever the file holds. Either way a file outside the list can't change a shard's result, so nothing has to prove that it isn't read.
+**A forgotten input is then missing, not merely unlisted.** A shard that needs it fails, or behaves the same whatever the file holds. Either way a tracked file outside the list can't change a shard's result, so nothing has to prove that it isn't read.
 
-**The list names whole directories where the shards read by directory:** `kernel/`, `kernel2/` and `conformance/`, with both defect manifests. It names single files elsewhere: the judge tools, the modules they import, the provider files and the project files they read. It also names `checks.yml` itself, whole.
+**The tree is not the whole environment.** Removing the checkout does not stop a read by absolute path, from the home folder or over the network. The code that runs is itself in the digest, so a deliberate read of that kind is visible in review; an accidental one, by an installed tool, is not prevented. The tree holds files only, so a directory that is empty in a checkout is absent here, and git does not track one either.
+
+**The list names whole directories where the shards read by directory:** `kernel/`, `kernel2/` and `conformance/`, with both defect manifests. It names single files elsewhere: the judge tools, the modules they import, the provider files and the project files they read. It also names `checks.yml` itself, whole, and every file a shard job installs from, such as a lockfile or a hash-locked requirement list. A shard job that installs from a file outside the list fails the guard below.
 
 **The digest covers both the list and its contents:** the sorted paths of every file copied, with the content and mode of each. A file added under a listed directory changes the digest, and so does a change to the list.
 
@@ -90,11 +92,18 @@ The rule is checked before anything relies on it:
   - a shard job that runs in the checkout;
   - a shard job that keeps `.git`;
   - a listed path that no longer exists;
+  - a shard job that installs from a file the list does not name;
+  - a summary that does not compare the judges' reports with a full checkout;
   - a digest computed from anything but the files copied.
 - **A shard run with one input withheld must not succeed.** The unchanged kernel's judges are run in a tree without one judge tool, one module a judge imports (`tools/canonical.py`) and one data file under `conformance/`, each in turn.
 - **The reconciler gets a planted defect:** a cited receipt with a different digest, or from a run that isn't a successful `main` push of `checks.yml`, must be refused.
 
-**A missing file must not pass quietly.** A judge that skips a case because a file is absent would report fewer cases, not a failure. The shards don't compare a judge's number of cases with a known total, so nothing would notice. So the first run in the declared tree is compared, count by count, with a full-checkout run of the same commit before any citation is allowed, and again whenever an entry leaves the list.
+**A missing file must not pass quietly, whichever change made it matter.** A judge that skips a case because a file is absent would report fewer cases, not a failure. The shards don't compare a judge's number of cases with a known total, so nothing would notice. The file can start to matter through a change to a judge as easily as through a change to the list. So every shard run that is not a citation is compared:
+- each shard set records what every judge reported for the unchanged kernel in the declared tree: its counts, and the names of its cases where the judge prints them;
+- the summary job runs the same judges once on the unchanged kernel in a full checkout of the same commit;
+- any difference fails the summary, so that run can never be cited.
+
+A new digest always means a new shard run, so no digest is cited before it has been compared. The comparison costs one pass of the judges, not one for each defect. Where a judge prints only counts, one case skipped and another repeated would still match; that is a known limit.
 
 ## What this record does not decide
 
