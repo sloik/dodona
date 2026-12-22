@@ -360,32 +360,32 @@ def gap_readme_counts() -> None:
 
 def gap_documents_give_a_decisions_present_status() -> None:
     """Three documents went on calling decision 0072 proposed after it was accepted. Where a document links a
-    decision and gives its status, as `([decision](link), proposed)` or "That ruling is proposed" shortly after the link,
-    the status must be the record's own. Decisions and dated reviews say what was true when they were written."""
+    decision and gives its status directly after the link, as `([decision](link), proposed)`, the status must be the
+    record's own. A sentence such as "that ruling is proposed" is not judged: one ruling of an accepted record can
+    still be open. Decisions and dated reviews say what was true when they were written."""
     link = r"\]\((?:\.\./)*decisions/(\d{4})-[^)\s]*\)"
     status = r"`?(proposed|accepted|superseded|rejected)\b"
-    stated = re.compile(link + r"(?:, " + status + r"|(?:(?!\]\()[^\n]){0,300}?\b(?:[Tt]hat|[Tt]his|[Tt]he) "
-                        r"(?:ruling|decision|record) is (?:still )?" + status + ")")
+    stated = re.compile(link + ", " + status)
     held = {}
     for path in sorted((ROOT / "decisions").glob("[0-9]*.md")):
         found = re.search(r"^status:\s*(\S+)", path.read_text(encoding="utf-8"), re.M)
         held[path.name[:4]] = found.group(1) if found else "nothing"
 
     def wrong(name: str, text: str, statuses: dict[str, str]) -> list[str]:
-        return [f"{name}: calls decision {match.group(1)} {match.group(2) or match.group(3)}; its record says "
+        return [f"{name}: calls decision {match.group(1)} {match.group(2)}; its record says "
                 f"{statuses.get(match.group(1), 'nothing')}" for match in stated.finditer(text)
-                if (match.group(2) or match.group(3)) != statuses.get(match.group(1))]
+                if match.group(2) != statuses.get(match.group(1))]
 
     for name in tracked_files() or []:
         if name.endswith(".md") and not name.startswith(("decisions/", "docs/reviews/", "spec/runs/")):
             problems.extend(wrong(name, (ROOT / name).read_text(encoding="utf-8"), held))
-    sound = ("([decision 0001](../decisions/0001-a.md), proposed) [0002](decisions/0002-b.md), row 9, proposes a rule. "
-             "That ruling is proposed. By [0002](decisions/0002-b.md) a path is accepted on every platform or on none.")
-    if wrong("control", sound, {"0001": "proposed", "0002": "proposed"}):
+    sound = ("([decision 0001](../decisions/0001-a.md), proposed) By [0002](decisions/0002-b.md), accepted, a path is "
+             "accepted on every platform or on none. [0002](decisions/0002-b.md), row 9: that ruling is proposed.")
+    if wrong("control", sound, {"0001": "proposed", "0002": "accepted"}):
         problems.append("decision status check: a document that gives the present status was refused")
-    for moved in ("0001", "0002"):
-        if len(wrong("control", sound, {"0001": "proposed", "0002": "proposed", moved: "accepted"})) != 1:
-            problems.append(f"decision status check: a status left behind when {moved} was accepted was not refused")
+    for moved in ({"0001": "accepted"}, {"0002": "superseded"}):
+        if len(wrong("control", sound, {"0001": "proposed", "0002": "accepted", **moved})) != 1:
+            problems.append(f"decision status check: a status left behind was not refused: {moved}")
 
 
 def gap_metrics_gap_registration_fixture() -> None:
