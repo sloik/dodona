@@ -8430,6 +8430,66 @@ def gap_reconciler_traces_the_newest_revision_first() -> None:
             problems.append(f"newest-first control: {label} was not judged {expected}")
 
 
+def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
+    """Whether discovery passes over a revision whose trace name another run took, instead of ending the tick, and a
+    last step that always runs still fails the run so the refusal stays visible; and whether every listing of trace
+    artifacts reads all pages."""
+    steps = workflow.get("jobs", {}).get(RECONCILE_JOB, {}).get("steps", [])
+    discover = [step for step in steps if step.get("id") == "discover"]
+    if len(discover) != 1 or not steps:
+        return False
+    run = discover[0].get("run", "")
+    start = run.find("*)")
+    end = run.find(";;", start)
+    if start < 0 or end < 0:
+        return False
+    branch = run[start:end]
+    if "exit" in branch or "taken=1" not in branch or 'echo "refused=true" >> "$GITHUB_OUTPUT"' not in branch:
+        return False
+    if not any('[ "$taken" = "1" ]' in line and "continue" in line for line in run.splitlines()):
+        return False
+    last = steps[-1]
+    condition = str(last.get("if", ""))
+    if not ("always()" in condition and "steps.discover.outputs.refused == 'true'" in condition
+            and "exit 1" in last.get("run", "")):
+        return False
+    listings = [line for step in steps for line in step.get("run", "").splitlines()
+                if "actions/artifacts?name=" in line]
+    return bool(listings) and all("--paginate" in line for line in listings)
+
+
+def gap_reconciler_sweeps_past_a_taken_trace_name() -> None:
+    """An artifact named like a revision's trace but published by another run made discovery exit 1 at once. The
+    sweep then stopped there on every tick, so one such artifact held back every other revision until it expired,
+    and the listings read only the first 100 artifacts (issue 236)."""
+    workflow = reconciliation_workflow()
+    if workflow is None:
+        return
+    if not reconciler_sweeps_past_a_taken_name(workflow):
+        problems.append("trace-reconciliation.yml: discovery must pass over a revision whose trace name another run "
+                        "took, a last step that always runs must then fail the run, and every trace artifact "
+                        "listing must read all pages (#236)")
+    branch = ('              *)\n                  note "taken"\n                  taken=1\n'
+              '                  echo "refused=true" >> "$GITHUB_OUTPUT" ;;\n')
+    sound_run = ('makers=$(gh api --paginate "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha")\n'
+                 + branch + '            if [ "$taken" = "1" ]; then continue; fi\n')
+    final = {"name": "Fail", "if": "always() && steps.discover.outputs.refused == 'true'", "run": "exit 1"}
+
+    def shaped(run: str, last: dict | None) -> dict:
+        steps = [{"id": "discover", "run": run}] + ([last] if last else [])
+        return {"jobs": {RECONCILE_JOB: {"steps": steps}}}
+
+    plants = {"sound": (shaped(sound_run, final), True),
+              "ends the tick": (shaped(sound_run.replace("taken=1\n", "taken=1\n exit 1\n"), final), False),
+              "traces the taken revision": (shaped(sound_run.replace("then continue", "then :"), final), False),
+              "no failing step": (shaped(sound_run, None), False),
+              "fails only when all went well": (shaped(sound_run, dict(final, **{"if": "steps.discover.outputs.refused == 'true'"})), False),
+              "one page": (shaped(sound_run.replace("--paginate ", ""), final), False)}
+    for label, (shape, expected) in plants.items():
+        if reconciler_sweeps_past_a_taken_name(shape) is not expected:
+            problems.append(f"taken-trace-name sweep control: {label} was not judged {expected}")
+
+
 def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
     """A `match` pattern with many stars made the reference matcher try every split of every star, so a file name of
     45 letters against thirteen stars and no match never finished (issue 208). The reference matcher must answer that
@@ -9591,6 +9651,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_workflow_installs_are_hash_locked,
               gap_reconciler_refuses_a_malformed_revision,
               gap_reconciler_traces_the_newest_revision_first,
+              gap_reconciler_sweeps_past_a_taken_trace_name,
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_status_judge_sees_a_provider_left_running,

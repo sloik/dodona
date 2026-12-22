@@ -56,6 +56,11 @@ in progress, and publishes the artifact under the SHA-named
 `intent-trace-evidence-<sha>`. A waiting or idle tick publishes nothing
 and explains why in its summary.
 
+A revision whose trace name was taken by an artifact from another run is
+refused, and the sweep goes on to the next revision; the run still ends
+failed, so the refusal is seen. Until issue 236 the refusal ended the tick at
+once, and one such artifact held back every other revision until it expired.
+
 The sweep took the oldest eligible revision first until issue 400. A revision
 whose own kernel could not finish `status` within the step's limit was then
 tried, and failed, on every tick, and no newer revision was traced for days.
