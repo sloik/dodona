@@ -460,7 +460,7 @@ A kernel's `session` command, like the reference `tools/provider_host.py`, holds
 
 ### Judging your provider
 
-The provider kit judges a provider rather than a host ([decision 0072](../decisions/0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md), proposed). Give it the command that starts your provider. It needs Python and no kernel:
+The provider kit judges a provider rather than a host ([decision 0072](../decisions/0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md)). Give it the command that starts your provider. It needs Python and no kernel:
 
 ```text
 python tools/run_provider_kit.py -- python my_provider.py
