@@ -14,6 +14,8 @@ amends:
 
 # 0069. A confirming review is not repeated until it gives the wanted answer
 
+[Amended by 0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md), once that record is accepted: a fresh checks reviewer may judge the pairings of criteria whose review stands; it replaces no standing review.
+
 ## Context
 
 [Decision 0053](0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md) has an owning agent start two fresh sessions, a purpose reviewer and a checks reviewer, to confirm an intent's criteria. A review that confirms its planted control is discarded.

@@ -14,7 +14,7 @@ supersedes: []
 
 [Amended by 0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md): every reviewer attempt is listed, the first valid review for a role stands, a refusal is answered by a change and never by another reviewer, and a discarded or unfinished reviewer is replaced in a fixed fallback order.
 
-[Amended by 0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md), once that record is accepted: the checks reviewer's verdict on each pairing of a criterion with a check is recorded as a `match-check` act.
+[Amended by 0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md), once that record is accepted: the checks reviewer's verdict on each pairing of a criterion with a check is recorded as a `match-check` act, and an intent is not confirmed again while an earlier such act counts for a pairing the new review does not support.
 
 ## Context
 
