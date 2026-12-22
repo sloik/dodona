@@ -2335,7 +2335,7 @@
             "unknown-handle",
             "internal"
           ],
-          "description": "For a check, unsupported and unavailable give the corresponding outcomes. For an executor, submission-conflict and unknown-handle refuse the request without claiming terminal loss. Unavailable leaves an accepted submission unresolved."
+          "description": "For a check, no code gives a check a verdict: the host refuses the check as provider-error, and a provider that cannot decide a check answers a final instead. For an executor, submission-conflict and unknown-handle refuse the request without claiming terminal loss. Unavailable leaves an accepted submission unresolved."
         },
         "detail": {
           "type": "string",

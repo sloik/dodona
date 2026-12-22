@@ -20,7 +20,7 @@ A provider is a separate program ([decision 0003](../decisions/0003-providers-ar
 4. The kernel sends `shutdown`, or closes the stream and terminates the provider's whole process tree.
    When a write times out, the Python reference host stops the provider tree and waits for the pending write before closing the input stream.
 
-A message that fails validation, a missing required field, or a mismatched `id` ends the session; any check in flight in it gets verdict `error`. An answer that arrives after its deadline is logged and dropped. A recorded enumeration result retains each obligation's declared `inputs` as sent. The stage-0 host copies the obligation before separating those paths from its internal representation and supplying the matching file references to a check.
+A message that fails validation, a missing required field, or a mismatched `id` ends the session, and so do an answer that arrives after its deadline and an `error` message in place of an answer; a check in flight in it is `refused`, with no verdict, and a project run is refused whole. A provider that cannot decide a check says so in a `final`. A recorded enumeration result retains each obligation's declared `inputs` as sent. The stage-0 host copies the obligation before separating those paths from its internal representation and supplying the matching file references to a check.
 
 ## Capabilities
 
@@ -87,7 +87,7 @@ Written beside the schemas: the [canonical encoding](canonical-encoding.md), the
 
 ## Rules a schema cannot express
 
-Validating a message against its schema is a first filter. The kernel also holds to these, and a breach ends the check or the session in `error`:
+Validating a message against its schema is a first filter. The kernel also holds to these. A breach refuses the check or ends the session, with no verdict and with the reason the [conformance kit](../conformance/README.md#host-checks-rules-a-schema-cannot-express) names:
 
 - **Wire parsing is as strict as the canonical encoding.** A message with a repeated key, a number that is not an integer, a lone surrogate, or nesting deeper than 64 levels is refused.
 - **Every path passes the [path check](path-check.md)**, not only the pattern in the schema. A program path must lie inside the tool tree it names. The same holds for the starting directory of a run and for the path part of a `${tool:NAME}/PATH` argument.
