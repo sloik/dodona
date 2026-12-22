@@ -32,16 +32,20 @@ Three facts shape the rule:
 
 **A family of cases may be judged together, never by name alone.** The reviewer may give one verdict for all the cases of one model when it has read the model and its list of expected outcomes, and has compared that list with the cases bound to the criterion. The report names the family, the number of cases and the file compared. A case the comparison leaves over is judged on its own.
 
+**The reviewer must also refuse a planted pairing.** The control criterion of 0053 shows that a reviewer can refuse a criterion. It says nothing about pairings: a reviewer could refuse it and agree every real pairing unread. So the checks given for at least one real criterion include one that plainly does not test it: a real obligation of the project, bound to another criterion. The reviewer is told that such pairings may be there, not how many or where. A report that says a planted pairing tests its criterion, or refuses it without naming what the check misses, supports no `match-check` act at all. Whether it still supports the confirmation is decided by 0053 and 0069, as now. The planted pairings are sealed and revealed the way 0069 has the control criteria sealed.
+
 **One act is written for each pairing the report says tests its criterion.** The act is of kind `match-check` with result `agreed`. Its target is the pairing's identity. Its actor is the intent's owner, with the checks reviewer's session, and its worker is the intent's worker, as in a confirmation. A kernel grades it `helper`. No act is written for a pairing the report leaves out, doubts or refuses: it stays at `self`, and the report leads with that.
 
 **`tools/confirm.py` writes the acts from a file the reviewer makes,** listing each pairing by criterion and obligation. It refuses the whole file when:
 
 - a pairing does not resolve in the project at the commit under review;
-- a pairing is listed twice;
+- a pairing is listed twice, or the same reviewer session already has an act for it;
 - no report link or no reviewer session is given;
 - the intent has no confirmation that counts, unless the acts are recorded together with one.
 
 It prints how many pairings the intent has, how many the file covers, and every pairing it leaves at `self`, before it writes anything.
+
+**A second act for a pairing, from a later review, is intended.** Each confirmation has a new checks reviewer, and the ledger keeps who judged what and when. The status counts the highest act for a pairing, so a repeat changes no grade.
 
 **A pairing is judged again whenever its intent is confirmed again.** The target does not hold the criterion's words, so an act would otherwise go on counting for words its reviewer never read. An intent whose words, gates or bound checks change falls back to `draft` until a new confirmation, and 0053 gives every confirmation a new checks reviewer. A reviewer that finds an earlier act no longer true says so in its report, and **the intent is not confirmed while that act counts**: the check is bound under another name, or the criterion gets another key, so that the old pairing no longer exists.
 
@@ -51,7 +55,7 @@ It prints how many pairings the intent has, how many the file covers, and every 
 
 ## What this does not show
 
-- **That a check still does what its reviewer read.** Neither a confirmation nor a `match-check` binds the bytes of a test. A test emptied after the review keeps its act. The planted defects each check must catch are what notice that, and binding the pairing to the check's content would change the kit's contract in both kernels.
+- **That a check still does what its reviewer read.** Issue 416 lists "an act that survives a change to the check or to the criterion's words" as something that would show this wrong. This record accepts the first half and does not claim to prevent it, so an emptied test whose act still counts is a known limit and not a refutation. The second half it does prevent, through the new confirmation that changed words need. Neither a confirmation nor a `match-check` binds the bytes of a test. A test emptied after the review keeps its act. The planted defects each check must catch are what notice that, and binding the pairing to the check's content would change the kit's contract in both kernels.
 - **Anything above `helper`.** The reviewers are started by an owning agent, and nothing can attest yet.
 
 ## Alternatives considered
@@ -65,12 +69,14 @@ It prints how many pairings the intent has, how many the file covers, and every 
 - An act for a pairing whose report does not say that the check tests the criterion.
 - An act for a family whose report names no file it was compared with.
 - An intent confirmed while an act that its own checks reviewer found untrue still counts.
+- An act that rests on a report whose reviewer agreed a planted pairing.
+- An act that still counts for words changed since its reviewer read them, in an intent that is confirmed.
 - A pairing graded above `helper` by an act recorded this way.
 - The status showing `helper` for `match-check` while one of the intent's pairings has no act.
 
 ## Consequences
 
-1. **`records/confirmation-brief.md`:** the checks reviewer's role covers soft criteria with bound checks, asks for a verdict on each pairing, and says how a family is judged.
+1. **`records/confirmation-brief.md`:** the checks reviewer's role covers soft criteria with bound checks, asks for a verdict on each pairing, says that planted pairings may be among them, and says how a family is judged.
 2. **`tools/confirm.py`:** the option that writes the acts. Its tests come first: each refusal above, a file that leaves a pairing out, and a planted copy that writes an act for a pairing the file does not list.
 3. **`records/README.md`:** how to run it.
 4. **The six reviews,** their reports on issue 416, and one change that commits the ledger.
