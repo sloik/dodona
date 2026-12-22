@@ -247,6 +247,9 @@ script ran twice. The first version did not print which fields of a report name 
 other platform. That was added and everything ran again. Every outcome was the same in
 both runs, for both kernels. The raw output is from the second.
 
+The briefing session then ran the script once more, on the same machine, and got the same 33
+lines. It read the rows against the issue and did not write a second script.
+
 ### Replay script
 
 ```python

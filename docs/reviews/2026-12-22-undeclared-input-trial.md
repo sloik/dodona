@@ -322,6 +322,9 @@ check reads as a Markdown link. Each was changed and everything ran again. Every
 but the keys was the same in all three runs, for both kernels. The raw output is from the
 third.
 
+The briefing session then ran the script once more, on the same machine, and got the same 70
+lines. It read the rows against the issue and did not write a second script.
+
 ### Replay script
 
 ```python
