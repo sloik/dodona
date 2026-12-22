@@ -182,6 +182,12 @@ path = "tools/widthcheck"
 why = "A path inside the example project of the provider guide, not in this repository."
 
 [[rule]]
+id = "pitch-assets"
+code = ["docs/assets/*.svg", "docs/assets/hero.webp"]
+docs = ["docs/pitch.md"]
+why = "The pitch page shows these illustrations and diagrams; a changed picture must still say what the page says it says."
+
+[[rule]]
 id = "checkout-retry-example"
 code = ["examples/checkout-retry/**"]
 docs = ["examples/checkout-retry/README.md", "providers/README.md"]

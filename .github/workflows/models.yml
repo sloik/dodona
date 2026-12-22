@@ -29,6 +29,10 @@ jobs:
     if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main' && vars.MODEL_RUNNER == 'ready'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    # The seed's digest travels as a job output, not in the artifact beside it: whoever could replace the
+    # tar could replace a hash kept with it (#236).
+    outputs:
+      seed-sha256: ${{ steps.seed.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,13 +54,14 @@ jobs:
             rm -rf kept && mkdir -p kept
           fi
       - name: Build the static seed kernel for the project runner
+        id: seed
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
         run: |
           rustup target add aarch64-unknown-linux-musl
           cargo build --release --locked --target aarch64-unknown-linux-musl --manifest-path kernel/Cargo.toml
           tar -cf seed-kernel.tar -C kernel/target/aarch64-unknown-linux-musl/release dodona-kernel
-          sha256sum seed-kernel.tar > seed-kernel.sha256
+          echo "sha256=$(sha256sum seed-kernel.tar | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Prepare the protected policy and the state-dump plan
         run: |
           python3 -m venv .venv-examples
@@ -70,7 +75,6 @@ jobs:
             plan.json
             policy.json
             seed-kernel.tar
-            seed-kernel.sha256
             kept
           if-no-files-found: error
 
@@ -98,9 +102,10 @@ jobs:
         # The pushed commit is on the reference line, so it is its own reference policy (issue 251).
         env:
           DODONA_REFERENCE_COMMIT: ${{ github.sha }}
+          SEED_SHA256: ${{ needs.plan.outputs.seed-sha256 }}
         run: |
           mkdir -p out/seed
-          sha256sum -c seed-kernel.sha256
+          printf '%s  seed-kernel.tar\n' "$SEED_SHA256" | sha256sum -c
           tar -xf seed-kernel.tar -C out/seed
           if [ -f kept/dodona.ledger ]; then cp kept/dodona.ledger out/dodona.ledger; fi
           python3 .github/site/model_request.py run "$GITHUB_SHA" policy.json > out/model-request.json

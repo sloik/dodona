@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-labelledby="title">
+  <title id="title">Before dodona: take the agent's word. With dodona: read the verdict and its grade.</title>
+  <rect width="1200" height="400" rx="18" fill="#0e2a3a"/>
+  <g font-family="system-ui, sans-serif">
+    <rect x="40" y="48" width="520" height="304" rx="16" fill="#3a1620"/>
+    <text x="76" y="104" font-size="25" font-weight="700" fill="#ffd7de">Without dodona</text>
+    <g font-size="19" fill="#f3cdd4">
+      <text x="76" y="152">“Done! All tests pass.”</text>
+      <text x="76" y="196">Which tests? Against which criteria?</text>
+      <text x="76" y="232">Checked by whom — itself?</text>
+      <text x="76" y="268">What never ran at all?</text>
+    </g>
+    <text x="76" y="322" font-size="19" font-weight="700" fill="#ff9db0">You take the agent's word for it.</text>
+    <rect x="640" y="48" width="520" height="304" rx="16" fill="#123c33"/>
+    <text x="676" y="104" font-size="25" font-weight="700" fill="#d9f2e3">With dodona</text>
+    <g font-size="19" fill="#cfe9da" font-family="ui-monospace, monospace">
+      <text x="676" y="152">delivered · hard gates passed</text>
+      <text x="676" y="188">shown: sampled; none where deferred</text>
+      <text x="676" y="224">separation: self (weakest act)</text>
+      <text x="676" y="260">deferred: 3, due 2027-03</text>
+    </g>
+    <text x="676" y="322" font-size="19" font-weight="700" fill="#57e6a9">You read the verdict — and its grade.</text>
+  </g>
+</svg>
