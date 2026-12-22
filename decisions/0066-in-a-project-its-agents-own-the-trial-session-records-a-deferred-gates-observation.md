@@ -11,6 +11,8 @@ supersedes: []
 
 # 0066. In a project its agents own, the session that ran a deferred criterion's trial records its observation
 
+[Amended by 0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md), once that record is accepted: for 0003/3 a second session reports on the fixture, and the provider must judge a change its author did not declare, before the observation is recorded.
+
 ## Context
 
 [Decision 0062](0062-the-confirming-reviewers-record-the-delivery-and-the-protected-trace-states-its-clock.md) lets the two confirming reviewers record an intent's delivery. The delivery starts the clock of every deferred criterion under that intent. A deferred criterion is closed only by an observation, a `close-deferred` act, recorded before its limit. Otherwise dodona reports it `overdue`. 0062 left open who records that observation in a project its agents own.
