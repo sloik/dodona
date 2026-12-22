@@ -29,8 +29,8 @@ Each rule ends `held`, `BROKEN` or `NOT RUN`, and only `held` is a pass. The exi
 if the kit itself is at fault.
 
 `--self-test` judges the kit with conformance/provider/planted_provider.py: each case of kit-cases.json names every
-rule that must be reported broken, with its reason, and no process of the provider may be left running. It needs no
-kernel: planted_kernel.py stands in for both.
+rule that must be reported broken, with its reason, and every rule that must be reported not run, and no process of the provider may be left
+running. It needs no kernel: planted_kernel.py stands in for both.
 """
 from __future__ import annotations
 
@@ -554,17 +554,23 @@ class Judge:
 
     def converse(self, capabilities: list[str], max_line: int) -> None:
         """Ask for each capability in turn, in one session as long as the provider keeps the rules, and in a new one
-        for the rest when it breaks one."""
+        for the rest when it breaks one. An exchange that ends early shows nothing about the rules it had yet to
+        judge, whatever the other exchanges showed: those are not run, never held."""
         todo = list(capabilities)
         while todo:
             with self.talk(max_line) as talk:
                 talk.open()
                 try:
                     while todo:
-                        self.exchange(talk, todo.pop(0))
+                        asked = todo.pop(0)
+                        self.exchange(talk, asked)
                     self.broke(*talk.leave("exit-after-shutdown"))
                 except Broken as err:
                     self.broke(err)
+                    # The small limit is announced to judge the lines' length; the rest is judged without it.
+                    unshown = ["line-limit"] if max_line < MAX_LINE else ["answer", "same-id", "in-time"]
+                    for rule in unshown + ([] if asked in self.offered() else ["unsupported"]):
+                        self.report.missed.setdefault(rule, f"the exchange for {asked} ended first ({err})")
 
     def exchange(self, talk: Conversation, capability: str) -> None:
         count = 2
@@ -660,6 +666,9 @@ def planted_case(case: dict, hello_ms: int, request_ms: int, tmp: pathlib.Path) 
         found, wanted = sorted(map(list, report.broken)), sorted(case["breaks"])
         if found != wanted:
             wrong.append(f"reported broken: {found}, expected {wanted} {list(report.broken.values())}")
+        unrun = [rule for rule in RULES if report.state(rule) == "NOT RUN"]
+        if unrun != case.get("not_run", []):
+            wrong.append(f"reported not run: {unrun}, expected {case.get('not_run', [])}")
         if report.exit_status() != case["exit"]:
             wrong.append(f"exit status {report.exit_status()}, expected {case['exit']} {report.missed}")
         deadline = time.monotonic() + observing.OBSERVE_SECONDS

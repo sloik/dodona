@@ -1,5 +1,5 @@
 {
-  "about": "What tools/run_provider_kit.py must say of planted_provider.py in each mode. `breaks` is every rule the kit must report as broken, with its reason, and nothing else may be reported; `exit` is the kit's exit status. `kernels`, where given, are the modes of planted_kernel.py that stand in for the two seed kernels; both are `reference` otherwise. `hello_ms` and `request_ms` are the deadlines the kit announces and keeps.",
+  "about": "What tools/run_provider_kit.py must say of planted_provider.py in each mode. `breaks` is every rule the kit must report as broken, with its reason, and nothing else may be reported; `not_run`, where given, is every rule the kit must report as not run, because the session ended before it was shown, and no other rule may be; `exit` is the kit's exit status. `kernels`, where given, are the modes of planted_kernel.py that stand in for the two seed kernels; both are `reference` otherwise. `hello_ms` and `request_ms` are the deadlines the kit announces and keeps.",
   "hello_ms": 5000,
   "request_ms": 1500,
   "cases": [
@@ -35,6 +35,20 @@
           "deadline"
         ]
       ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
+      ],
       "exit": 1,
       "why": "hello is answered with a manifest in time."
     },
@@ -45,6 +59,20 @@
           "manifest",
           "closed"
         ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
       ],
       "exit": 1,
       "why": "A version it speaks was offered, so leaving without a manifest is no answer."
@@ -57,6 +85,20 @@
           "not-a-manifest"
         ]
       ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
+      ],
       "exit": 1,
       "why": "The answer to hello is a manifest, not another message."
     },
@@ -67,6 +109,20 @@
           "manifest",
           "not-schema-valid"
         ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
       ],
       "exit": 1,
       "why": "The manifest fits its schema."
@@ -79,6 +135,18 @@
           "second-manifest"
         ]
       ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "line-limit",
+        "exit-after-shutdown",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
+      ],
       "exit": 1,
       "why": "hello is answered with one manifest."
     },
@@ -90,6 +158,20 @@
           "changed"
         ]
       ],
+      "not_run": [
+        "manifest",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
+      ],
       "exit": 1,
       "why": "The echo comes back unchanged."
     },
@@ -100,6 +182,20 @@
           "offered-version",
           "not-offered"
         ]
+      ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
       ],
       "exit": 1,
       "why": "The manifest names a version hello offered."
@@ -134,6 +230,20 @@
           "malformed"
         ]
       ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "offered-version",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
+      ],
       "exit": 1,
       "why": "A line of text on standard output is not a message."
     },
@@ -144,6 +254,20 @@
           "only-messages",
           "not-a-message"
         ]
+      ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "offered-version",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
       ],
       "exit": 1,
       "why": "JSON that is none of the protocol's messages is not a message."
@@ -156,6 +280,20 @@
           "framing"
         ]
       ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "offered-version",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
+      ],
       "exit": 1,
       "why": "A byte-order mark is a protocol error."
     },
@@ -166,6 +304,20 @@
           "only-messages",
           "framing"
         ]
+      ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "offered-version",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported",
+        "kernels"
       ],
       "exit": 1,
       "why": "A line ends with a line feed alone."
@@ -178,6 +330,12 @@
           "encoding"
         ]
       ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id",
+        "in-time"
+      ],
       "exit": 1,
       "why": "Messages are UTF-8."
     },
@@ -188,6 +346,12 @@
           "only-messages",
           "duplicate-key"
         ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id",
+        "in-time"
       ],
       "exit": 1,
       "why": "Messages are read as strictly as the canonical encoding."
@@ -200,6 +364,12 @@
           "not-an-integer"
         ]
       ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id",
+        "in-time"
+      ],
       "exit": 1,
       "why": "Numbers are integers."
     },
@@ -211,6 +381,12 @@
           "too-deep"
         ]
       ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id",
+        "in-time"
+      ],
       "exit": 1,
       "why": "A message nests at most 64 levels."
     },
@@ -221,6 +397,12 @@
           "only-messages",
           "not-a-providers-message"
         ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id",
+        "in-time"
       ],
       "exit": 1,
       "why": "A request is the kernel's to send: a provider never speaks first."
@@ -354,6 +536,11 @@
           "not-schema-valid"
         ]
       ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
       "exit": 1,
       "why": "A result fits the schema of its capability."
     },
@@ -364,6 +551,11 @@
           "answer",
           "not-schema-valid"
         ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
       ],
       "exit": 1,
       "why": "An error's code is one of the schema's closed list."
@@ -376,6 +568,11 @@
           "wrong-capability"
         ]
       ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
       "exit": 1,
       "why": "A result is for the capability that was asked for."
     },
@@ -386,6 +583,11 @@
           "answer",
           "answered-twice"
         ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
       ],
       "exit": 1,
       "why": "A request gets one answer."
@@ -398,6 +600,11 @@
           "closed"
         ]
       ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
       "exit": 1,
       "why": "A provider that cannot answer sends an error; exiting is no answer."
     },
@@ -408,6 +615,10 @@
           "answer",
           "closed"
         ]
+      ],
+      "not_run": [
+        "same-id",
+        "in-time"
       ],
       "exit": 1,
       "why": "A provider that asked for a run is asked again with its report, and answers that too."
@@ -420,6 +631,11 @@
           "wrong-id"
         ]
       ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "in-time"
+      ],
       "exit": 1,
       "why": "The answer carries the id of the request, not a count of the provider's own."
     },
@@ -430,6 +646,11 @@
           "in-time",
           "deadline"
         ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id"
       ],
       "exit": 1,
       "why": "A request is answered within its deadline_ms."
@@ -442,6 +663,11 @@
           "deadline"
         ]
       ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id"
+      ],
       "exit": 1,
       "why": "A right answer after its deadline is too late."
     },
@@ -453,6 +679,17 @@
           "another-code"
         ]
       ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "offered-version",
+        "exit-after-shutdown",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "kernels"
+      ],
       "exit": 1,
       "why": "A capability the manifest does not offer is refused with the code unsupported."
     },
@@ -463,6 +700,11 @@
           "unsupported",
           "answered"
         ]
+      ],
+      "not_run": [
+        "answer",
+        "same-id",
+        "in-time"
       ],
       "exit": 1,
       "why": "A capability the manifest does not offer gets an error, not a result."
@@ -485,6 +727,9 @@
         "crashes"
       ],
       "breaks": [],
+      "not_run": [
+        "kernels"
+      ],
       "exit": 2,
       "why": "A kernel that gives no answer has judged nothing: one kernel is not a pass, and the provider broke no rule."
     },
@@ -495,6 +740,9 @@
         "cannot-confirm-its-teardown"
       ],
       "breaks": [],
+      "not_run": [
+        "kernels"
+      ],
       "exit": 2,
       "why": "teardown names a fault on the host's side: it says nothing of the provider and is not a pass."
     },
@@ -505,6 +753,9 @@
         "accepts-everything"
       ],
       "breaks": [],
+      "not_run": [
+        "kernels"
+      ],
       "exit": 2,
       "why": "Two kernels that disagree are a finding about a kernel, not the provider's failure and not a pass."
     },
@@ -514,6 +765,9 @@
         "reference"
       ],
       "breaks": [],
+      "not_run": [
+        "kernels"
+      ],
       "exit": 2,
       "why": "A session through only one kernel is not a pass."
     }
