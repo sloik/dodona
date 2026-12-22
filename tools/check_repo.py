@@ -7392,6 +7392,138 @@ def gap_model_definition_binding_can_be_indexed() -> None:
     problems.extend(definition_index_problems())
 
 
+def gap_shipped_providers_keep_the_session_rules() -> None:
+    """The four shipped providers answered a hello offering no version they speak, and
+    two printed answers longer than max_line_bytes (issue 418). Each must exit without
+    answering when hello offers no version it speaks, check a line against
+    max_line_bytes before writing it, and answer a request whose answer would not fit
+    with a short error (code internal) under the request's id, then go on serving.
+    The guide and the protocol must say what to send, since no document did. A planted
+    provider that always answers, at any length, must be refused by the same judge."""
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    protocol = (ROOT / "protocol" / "README.md").read_text(encoding="utf-8")
+    for where, text in (("guide", guide), ("protocol", protocol)):
+        if "an answer that would not fit" not in text.lower() or "max_line_bytes" not in text:
+            problems.append(f"{where}: does not say what a provider sends when an answer "
+                            "would not fit max_line_bytes")
+    if "an answer that would not fit" in guide.lower().replace(
+            "an answer that would not fit", "a long answer"):
+        problems.append("session-rules check: a guide that drops the too-long answer "
+                        "rule was not refused")
+
+    ident = "sha256:" + "0" * 64
+    requests = {
+        "providers/intents/provider.py": {"capability": "intent.index", "body": {
+            "binding": "intents", "obligations": [],
+            "files": [{"path": "intents/0001-probe.md", "identity": ident}]}},
+        "providers/node-test/provider.py": {"capability": "obligation.enumerate", "body": {
+            "binding": "tests", "definitions": [],
+            "files": [{"path": "a.test.js", "identity": ident}] + [
+                {"path": f"lib/file-{n:02d}.js", "identity": ident} for n in range(40)]}},
+        "providers/tlc/provider.py": {"capability": "obligation.enumerate", "body": {
+            "binding": "models", "definitions": [],
+            "files": [{"path": "model/expected.json", "identity": ident},
+                      {"path": "model/M.tla", "identity": ident}] + [
+                {"path": f"model/c{n}.cfg", "identity": ident} for n in range(30)]}},
+        "providers/tlc/definition_index.py": {"capability": "definition.index", "body": {
+            "binding": "models",
+            "files": [{"path": f"model/file-{n:02d}.tla", "identity": ident}
+                      for n in range(20)]}},
+    }
+
+    def session(program: pathlib.Path, work: pathlib.Path, sent: list[dict]):
+        run = subprocess.run([sys.executable, str(program)], cwd=work, timeout=15,
+                             input="".join(json.dumps(m) + "\n" for m in sent).encode(),
+                             capture_output=True)
+        lines = run.stdout.splitlines()
+        return run.returncode, lines, [json.loads(line) for line in lines]
+
+    def judge(program: pathlib.Path, work: pathlib.Path, request: dict) -> list[str]:
+        found = []
+        hello = lambda offered: {"type": "hello", "protocol": offered, "echo": "x",
+                                 "limits": {"max_line_bytes": 1024, "deadline_ms": 10000}}
+        code, lines, _ = session(program, work, [hello(["9.9"]), {"type": "shutdown"}])
+        if lines or code != 0:
+            found.append(f"{program.name}: a hello offering no version it speaks got "
+                         f"{len(lines)} line(s) and exit {code}, not a silent exit")
+        sent = [hello(["9.9", "0.2"]),
+                {"type": "request", "id": "1", "deadline_ms": 10000, **request},
+                {"type": "request", "id": "2", "deadline_ms": 10000,
+                 "capability": "nope", "body": {}},
+                {"type": "shutdown"}]
+        code, lines, answers = session(program, work, sent)
+        if code != 0 or len(answers) != 3:
+            found.append(f"{program.name}: the session did not answer manifest, the "
+                         f"too-long request and one more request (exit {code}, "
+                         f"{len(answers)} lines)")
+            return found
+        if any(len(line) > 1024 for line in lines):
+            found.append(f"{program.name}: printed a line longer than max_line_bytes "
+                         f"({max(len(line) for line in lines)} > 1024)")
+        manifest, refused, after = answers
+        if manifest.get("type") != "manifest" \
+                or manifest.get("manifest", {}).get("protocol") != "0.2":
+            found.append(f"{program.name}: a hello offering 0.2 among others got no "
+                         "manifest naming 0.2")
+        if refused.get("type") != "error" or refused.get("id") != "1" \
+                or refused.get("code") != "internal" \
+                or "max_line_bytes" not in str(refused.get("detail", "")):
+            found.append(f"{program.name}: an answer that would not fit got "
+                         f"{refused.get('type')}/{refused.get('code')}, not a short "
+                         "internal error under the request's id")
+        if after.get("type") != "error" or after.get("id") != "2" \
+                or after.get("code") != "unsupported":
+            found.append(f"{program.name}: the session did not go on after the "
+                         "too-long answer")
+        return found
+
+    with tempfile.TemporaryDirectory(prefix="dodona-provider-session-") as work:
+        root = pathlib.Path(work)
+        (root / "intents").mkdir()
+        criterion = [{"id": "1", "words": "w", "gate": "hard", "checks": ["x"]}]
+        table = ("<!-- criteria: written by tools/intents.py from the front matter; "
+                 "do not edit -->\n| # | Criterion | Gate | Checked by | Observed "
+                 "after delivery |\n|---|---|---|---|---|\n"
+                 "| 1 | w | hard | checks named `x` |  |\n<!-- end of criteria -->\n")
+        (root / "intents" / "0001-probe.md").write_text(
+            '---\nid: "0001"\ntitle: Sample\nowner: owner\nworker: worker\ncriteria: '
+            + json.dumps(criterion) + "\n---\n\n# Sample\n\n" + "word " * 400
+            + "\n\n## Criteria\n\n" + table, encoding="utf-8")
+        (root / "a.test.js").write_text("test('t', () => {});\n", encoding="utf-8")
+        (root / "model").mkdir()
+        (root / "model" / "M.tla").write_text("---- MODULE M ----\n====\n",
+                                             encoding="utf-8")
+        for n in range(30):
+            (root / "model" / f"c{n}.cfg").write_text("", encoding="utf-8")
+        (root / "model" / "expected.json").write_text(json.dumps({
+            "model": "M", "arguments": [],
+            "cases": [{"config": f"c{n}.cfg", "expect": "no-violation"}
+                      for n in range(30)]}), encoding="utf-8")
+        for name, request in requests.items():
+            try:
+                problems.extend(f"{name}: {found.split(': ', 1)[-1]}"
+                                for found in judge(ROOT / name, root, request))
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                problems.append(f"{name}: the session check did not complete: {error}")
+        # Control: a provider that answers any hello, at any length, must be refused.
+        planted = root / "planted.py"
+        planted.write_text(
+            "import json, sys\n"
+            "for line in sys.stdin:\n"
+            "    message = json.loads(line)\n"
+            "    if message.get('type') == 'hello':\n"
+            "        print(json.dumps({'type': 'manifest', 'echo': message.get('echo'),\n"
+            "                          'manifest': {'protocol': '0.2'}}), flush=True)\n"
+            "    elif message.get('type') == 'request':\n"
+            "        print(json.dumps({'type': 'result', 'id': message['id'],\n"
+            "                          'capability': message.get('capability'),\n"
+            "                          'body': {'pad': 'x' * 2000}}), flush=True)\n",
+            encoding="utf-8")
+        if not judge(planted, root, requests["providers/tlc/definition_index.py"]):
+            problems.append("session-rules check: a provider that answers any hello "
+                            "at any length was not refused")
+
+
 def gap_file_level_definitions_are_stated() -> None:
     """File-level definitions for a non-TLC tool were deferred outside the folder (issue 274,
     point 16): the guide gave three of the five fields and sent the reader to the model file
@@ -9546,6 +9678,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_run_inputs_may_omit_only_unnamed_inputs,
                gap_site_directory_outputs_are_exercised,
                gap_model_definition_binding_can_be_indexed,
+               gap_shipped_providers_keep_the_session_rules,
                gap_file_level_definitions_are_stated,
                gap_native_touch_report_preserves_definition_scope,
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
