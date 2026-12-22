@@ -32,7 +32,7 @@ The function splits a byte slice in two without a bounds check: [`split_at_unche
 | Unsupported cases | [Four gaps](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/tools/anneal-statement/tests/fixtures/zerocopy_split_at/receipt.json#L158-L163) that the claim leaves open | A list of refused constructs. Upstream [refuses them before a proof](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/docs/alpha.md#L199-L212) and documents them in prose |
 | Checker identity | [`kernelsPassed: ["lean4"]`](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/tools/anneal-statement/tests/fixtures/zerocopy_split_at/receipt.json#L108-L117), audit mode `strict`, replay done | Version or digest of the checker, and the version of Anneal: no field found for a run with the pinned toolchain |
 
-I compared digests by hand. The published source, specification and stub capture match the receipt. The request, capture program and model digests are repeated digits (`1111…`, `2222…`, `3333…`), so they identify nothing.
+I compared digests by hand. The published source, specification and stub capture match the receipt. The digests of the request, the capture tool's binary and the model are repeated digits (`1111…`, `2222…`, `3333…`), so they identify nothing.
 
 Two differences from a real receipt matter:
 
@@ -77,7 +77,7 @@ These have no dedicated place in dodona's draft record. They are listed here for
 7. Compilation settings that a person can read. A digest shows that something changed, and does not show what.
 8. Taint: a result that passed under a relaxed rule.
 
-Neither side has a field that names the governing model. The draft's `inputs.mapping` names files that connect implementation to specification. It is the nearest thing, and no kernel writes it.
+I found no receipt field that names a governing model. In dodona, an obligation can list the model as an input, under `specified_by`, and the core key then depends on it. Nothing labels that input as the model, and nothing reports it when it is left out. The draft's `inputs.mapping` names files that connect implementation to specification, and no kernel writes it.
 
 ## Two hypothetical changes
 
@@ -112,10 +112,10 @@ This is an illustration, made by reading. Nothing was run.
 The example's [postcondition](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/tools/anneal-statement/tests/fixtures/zerocopy_split_at/Spec.lean#L19-L25) receives the returned value `r` and never uses it. It says that caller memory is unchanged, and that `mid` plus `len - mid` equals `len`. The second part already follows from the precondition `mid ≤ len`. Now change the body:
 
 ```rust
-(<[u8]>::get_unchecked(self, ..mid), <[u8]>::get_unchecked(self, ..mid))
+(<[u8]>::get_unchecked(self, ..mid), <[u8]>::get_unchecked(self, mid..mid))
 ```
 
-The second half is wrong: it repeats the first. The framework [also requires a valid returned value](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/trusted/lean/Trusted/Framework.lean#L265-L268): [right type, inside caller memory, initialised, and no overlapping mutable borrows](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/trusted/lean/Trusted/Framework/Instances.lean#L232-L255). Two equal shared slices appear to meet all of that. I found nothing else that ties the result to the arguments. By this reading a proof could succeed, and the receipt would show the same claim, the same axioms and no warning. Only the source and capture digests would differ.
+The second half is wrong: it is always empty. The framework [also requires a valid returned value](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/trusted/lean/Trusted/Framework.lean#L265-L268): [right type, inside caller memory, initialised, and no overlapping mutable borrows](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/trusted/lean/Trusted/Framework/Instances.lean#L232-L255). A shared first half and an empty shared slice appear to meet all of that. I found nothing else that ties the result to the arguments. By this reading a proof could succeed, and the receipt would show the same claim, the same axioms and no warning. Only the source and capture digests would differ.
 
 What each reader would see:
 
@@ -144,7 +144,7 @@ Upstream does not hide this. Its threat model says that judging whether a specif
 
 The first three rows share the statement, the capture step and the semantics. A mistake in any of these passes all three, and `inspect` only reads what they wrote. Upstream [says the same](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/docs/how-anneal-earns-trust.md#L53-L62). More proof checkers reduce one risk and leave that one untouched. The last two rows cover it. In dodona's terms, a reviewer that the author started and briefed is `helper`, not independent ([decision 0024](../../decisions/0024-separation-is-graded-not-enforced.md)).
 
-A receipt is also about one capture profile. A production build [can compile a different program](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/docs/trust-model.md#L660-L666). The link to the shipped file belongs to [#224](https://github.com/sloik/dodona/issues/224).
+A receipt is also about one capture profile. A production build [can compile a different program](https://github.com/google/anneal/blob/b48680f96e7e18eeb8599077df5e528f2752927a/docs/trust-model.md#L660-L666). dodona cannot close that link today either: its [build obligations are not built](../../MODEL.md).
 
 ## Recommendations
 
