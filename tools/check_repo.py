@@ -8401,6 +8401,35 @@ def gap_reconciler_refuses_a_malformed_revision() -> None:
     for label, (run, expected) in plants.items():
         if malformed_revision_fails(run) is not expected:
             problems.append(f"malformed revision control: {label} was not judged {expected}")
+def scheduled_trace_newest_first(run: str) -> bool:
+    """Whether the scheduled sweep of the reconciler's discovery takes the newest candidate revision first."""
+    lines = [line for line in run.splitlines() if "select(.createdAt >=" in line]
+    return len(lines) == 1 and "sort_by(.createdAt) | reverse | .[].headSha" in lines[0]
+
+
+def gap_reconciler_traces_the_newest_revision_first() -> None:
+    """The scheduled reconciler traced the oldest untraced revision of the last 7 days first. A revision whose trace
+    could never finish (its own kernel's status took over 120 s) then held every newer revision back on every tick
+    for days, and each trace delivery needed was started by hand (issue 400)."""
+    workflow = reconciliation_workflow()
+    if workflow is None:
+        return
+    steps = workflow["jobs"].get(RECONCILE_JOB, {}).get("steps", [])
+    discover = [step for step in steps if step.get("id") == "discover"]
+    if len(discover) != 1 or not scheduled_trace_newest_first(discover[0].get("run", "")):
+        problems.append("trace-reconciliation.yml: the scheduled sweep must trace the newest eligible revision first, "
+                        "so a revision that cannot be traced never holds newer ones back (#400)")
+    sweep = ('-q "[.[] | select(.createdAt >= \\"$since\\")] | sort_by(.createdAt) | reverse | .[].headSha" '
+             "| awk '!seen[$0]++')\n")
+    plants = {"sound": (sweep, True),
+              "oldest first": (sweep.replace(" | reverse", ""), False),
+              "unordered": (sweep.replace(" | sort_by(.createdAt) | reverse", ""), False),
+              "two sweeps": (sweep + sweep.replace(" | reverse", ""), False)}
+    for label, (run, expected) in plants.items():
+        if scheduled_trace_newest_first(run) is not expected:
+            problems.append(f"newest-first control: {label} was not judged {expected}")
+
+
 def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
     """A `match` pattern with many stars made the reference matcher try every split of every star, so a file name of
     45 letters against thirteen stars and no match never finished (issue 208). The reference matcher must answer that
@@ -9561,6 +9590,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_other_judges_compare_by_type,
               gap_workflow_installs_are_hash_locked,
               gap_reconciler_refuses_a_malformed_revision,
+              gap_reconciler_traces_the_newest_revision_first,
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_status_judge_sees_a_provider_left_running,
