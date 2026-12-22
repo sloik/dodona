@@ -7,14 +7,14 @@ ran it was started and briefed by Argo.
 
 ## Answer
 
-**Partly.** The status rules' report can be computed again from the receipt alone.
-The final `project_status` can only be read from it. To compute that again, the kept
-request, files, ledgers and recorded provider answers are needed. With those, the
-whole receipt came back unchanged.
+**Partly.** The status rules' report was computed again from the receipt alone. The
+final `project_status` was not: `scenario` does not give it. With the kept request,
+files, ledgers and recorded provider answers, the whole receipt came back unchanged.
 
-All 36 rows below ran to completion on both kernels, and every expected value was
-observed. That agreement is not all good news. These rows were expected, and
-observed, to show a gap:
+All 36 rows below ran to completion on both kernels, and every value in the JSON
+block was observed. Two sentences written beforehand did not hold in full: see
+findings 10 and 11. Agreement is not all good news either. These rows were expected,
+and observed, to show a gap:
 
 - **T09:** different bytes were delivered and both kernels still said `passed`, with
   the same receipt. No artifact link is served.
@@ -156,10 +156,9 @@ says whether a `confirm-baseline` act in the ledger names the baseline as report
 
 ## Results
 
-Every row ran to completion on both kernels: 36 rows, 72 answers. No expected value
-was missed. The sentence above that the same answer is expected from both kernels
-did not hold in full: in S2-a and S7-trust-1 the refusal reason is the same but the
-free text beside it differs. The contract does not judge that text.
+Every row ran to completion on both kernels: 36 rows, 72 answers. No value in the
+JSON block was missed. Two of the sentences above did not hold in full (findings 10
+and 11).
 
 *Project* is the status rules' own answer. *Final status* is the command's
 `project_status`; the `scenario` command gives none. The evidence is the first
@@ -228,23 +227,34 @@ again after the last row and had not changed. The receipts are written read-only
 
 | Kept | What comes back |
 |---|---|
-| The receipt only | `report`, exactly (S2-c). `coverage`, `policy_comparison`, `project_doubts` and `project_status` can be read from it, but no command computes them again from it |
+| The receipt only | `report`, exactly (S2-c). `coverage`, `policy_comparison`, `project_doubts` and `project_status` can be read from it, but `scenario` does not give them. Of the commands the two kernels' READMEs list, only `status` and `run` do, and both start from the project and its providers. That last point was read, not tried |
 | The receipt, the request, the files, both ledgers and the recorded answers, with a process that serves them | the whole receipt, exactly (S2-d) |
-| The changed tree, without providers | nothing (S2-a). The first missing input is `t.check`'s answer to `obligation.enumerate`, for the binding `checks` |
+| The changed tree, without providers | nothing (S2-a). Both kernels stop at `t.check`, the provider of the binding `checks`. That provider process is the first missing input. The refusal does not say which of its answers was needed |
 | The changed tree, with the recorded answers | a different judgment (S2-b) |
 
 S2-b needs care. The native command always judges the tree it is given. It raised no
 doubt that the subject was no longer the original one. Only a comparison of
 `judged.obligations` with the old receipt shows it. That row is not a replay.
 
-Four recorded answers were still needed: the manifest of `t.check` and its
-`obligation.enumerate`, and the manifest of `t.intents` and its `intent.index`.
+In S2-d both kernels asked for four recorded answers: a manifest (the reply to `hello`)
+and `obligation.enumerate` from `t.check`, and a manifest and `intent.index` from
+`t.intents`. The raw output lists the messages.
+
+## T07: the two policy identities
+
+| Row | Protected reference | Judged policy | Which governed |
+|---|---|---|---|
+| T07-a0 | `sha256:0d08c8c85f33…` | the same | both are one policy |
+| T07-a1, T07-a2 | `sha256:0d08c8c85f33…` | `sha256:2a17f22a0e8a…` | the judged one, with `change-policy` at `self` |
+| T07-b0 | `sha256:ecf5151b27eb…` | the same | both are one policy |
+| T07-b1, T07-b2 | `sha256:ecf5151b27eb…` | `sha256:13d70a5d92ab…` | the judged one, with `confirm-baseline` at `self` |
 
 ## Step 7: receipts, changed fields and affected criteria
 
-The old receipt is S1, in full in the raw output (T07-a0 for S7-trust-2, and
-S7-trust-3c for S7-trust-3). Each new receipt is the old one with exactly the fields
-listed under `changed` in the raw output, or the refusal shown there in full.
+The old receipt is S1, in full in the raw output. S7-trust-2 starts from T07-a0 and
+S7-trust-3 from S7-trust-3c; both are given there as changes from S1. Each new receipt
+is the old one with exactly the fields listed under `changed`, or the refusal shown
+there in full.
 
 | Row | New receipt | Main change | Affected criteria |
 |---|---|---|---|
@@ -267,6 +277,10 @@ in for a blob.
   answer. These two processes serve recorded answers. No live provider and no real
   checker ran;
 - the files on disk, through copies in a temporary folder;
+- this checkout. The script reads the cases from `conformance/project/cases.json`, the
+  two status fixtures, its expected values from this report, and `tools/canonical.py`
+  and `tools/host.py`. So the trial's own replay relies on a workspace at the stated
+  revision, although the judgment in S2-c does not;
 - for the set-up only: `tools/project_status.py`, which works out the identities that
   the fixtures leave open, `tools/run_status_cases.py` and `tools/policy_input.py`;
 - `tools/run_kit.py`, which compares observed with expected values.
@@ -308,6 +322,13 @@ network connection.
    applied. The final status is held back, but the provider's evidence keeps its credit.
    Trust in a *writer* is read (S7-trust-3), but the native command always hands over
    an empty list of trusted writers.
+10. **Mismatch: the two kernels' refusals are not word for word the same.** "The same
+    answer is expected from both" did not hold in S2-a and S7-trust-1. The reason is
+    the same; the free text in `detail` differs. The contract does not judge that text.
+11. **Mismatch: S2-a does not show which answer was missing.** The expected signal named
+    `t.check`'s answer to `obligation.enumerate`. The refusal names only `t.check`, and
+    S2-d shows that its manifest is asked for first. That part of the expectation is
+    not established.
 
 ## What stays unknown or was not run
 
@@ -339,10 +360,11 @@ python3 FOLDER/replay.py . FOLDER/run
 Python 3.15.2, Node 26.10.0, cargo 1.97.1. A whole run takes about 16 seconds. Each
 kernel answer may take at most 120 seconds, and each provider message 20 seconds.
 
-The expectations were committed as `63eb21d1`, before the script existed. The script
-was run four times. After the first run its printing was shortened and the step 1 lines
-on links, evidence and the reference line were added; no row was changed. The three
-later runs, of the version below, printed the same bytes. No run had a mismatch.
+The expectations were committed as `63eb21d1`, before the script existed. After the
+first runs the script's printing was changed: it was shortened, and lines were added on
+step 1, on the messages in S2-d and on how the controls differ from S1. No row and no
+expected value was changed. The raw output is from the version below, run twice with
+the same bytes printed. No run missed a value in the JSON block.
 
 ## Replay script
 
@@ -516,29 +538,32 @@ replayed = {(k, r): ask([*KERNELS[k], "scenario"], RECEIPTS["S1", r]["judged"])[
 show("S2-c", {k: {"report_is_the_receipts": kit.same(replayed[k, k], RECEIPTS["S1", k]["report"]),
                   "report_is_the_other_receipts": all(kit.same(replayed[k, r], RECEIPTS["S1", r]["report"]) for r in KERNELS)} for k in KERNELS})
 native("S2-d", "N", "S1")
+for kernel in KERNELS:  # what each provider was asked, from the fixture's own record
+    asked = kit.requests(OUT / "runs/S2-d" / kernel / "aux")
+    print(json.dumps({"row": "S2-d", "kernel": kernel, "messages": {n.split(".record")[0]: [m["capability"] or m["type"] for m in ms] for n, ms in asked.items()}}))
 
 W = run_kit.question(load(REPO / "conformance/kernel/status/a_confirmation_is_of_the_words_too.json"))
 scenario("T06-a0", W, None)
 fewer = copy.deepcopy(W)
 del fewer["intents"]["i1"]["criteria"]["c1"]
 scenario("T06-a1", fewer, "T06-a0")
-native("T06-b0", "D", None)
+native("T06-b0", "D", "S1")
 native("T06-b1", "D", "T06-b0", drop_2)
 native("T06-b2", "D", "T06-b1", drop_2, owner(reconfirm))
 
 HEAD = 'policy = "0.2"\nreference = "main"\n[required]\nintents = ["i1"]\n[gates]\nmin_hard = 1\n'
 A, A_low = (HEAD + floor("grant-amendment", "apart") + floor("close-deferred", "helper") + floor("change-policy", l) for l in ("apart", "self"))
 B, B_low = (A + floor("confirm-baseline", l) for l in ("helper", "self"))
-native("T07-a0", "N", None, policies(A, A))
+native("T07-a0", "N", "S1", policies(A, A))
 native("T07-a1", "N", "T07-a0", policies(A_low, A))
 native("T07-a2", "N", "T07-a1", policies(A_low, A), owner(workers_act))
-native("T07-b0", "N", None, policies(B, B))
+native("T07-b0", "N", "S1", policies(B, B))
 native("T07-b1", "N", "T07-b0", policies(B_low, B))
 native("T07-b2", "N", "T07-b1", policies(B_low, B), owner(workers_act))
 
 binding = write("root/dodona.toml", (N["files"]["dodona.toml"] + '\n[[binding]]\nname = "build"\ncapabilities = ["artifact.build"]\nprovider = "t.build"\nmatch = ["dist/*.txt"]\n').encode())
 named = lambda raw: lambda got: {"checked": sha(b"b\n"), "delivered": sha(raw), "delivered_digest_in_receipt": sha(raw) in kit.text(got)}
-native("T09-0", "N", None, binding, write("root/dist/b.txt", b"b\n"), extra=named(b"b\n"))
+native("T09-0", "N", "S1", binding, write("root/dist/b.txt", b"b\n"), extra=named(b"b\n"))
 native("T09-1", "N", "T09-0", binding, write("root/dist/b.txt", b"other bytes\n"), extra=named(b"other bytes\n"))
 
 O = run_kit.question(load(REPO / "conformance/kernel/status/a_timely_helper_observation_closes_a_dated_gate.json"))
@@ -547,7 +572,7 @@ scenario("T10-a0", O, None)
 scenario("T10-a1", unseen, "T10-a0")
 scenario("T10-a2", dict(unseen, as_of=172900), "T10-a1")
 scenario("T10-a3", dict(unseen, as_of=172899), "T10-a1")
-native("T10-b0", "D", None)
+native("T10-b0", "D", "S1")
 native("T10-b1", "D", "T10-b0", owner(withhold))
 native("T10-b2", "D", "T10-b1", owner(withhold), clock(86500))
 native("T10-b3", "D", "T10-b1", owner(withhold), clock(86499))
@@ -562,7 +587,7 @@ only = A + '[accept]\nproviders = ["t.intents"]\n'
 native("S7-trust-2", "N", "T07-a0", policies(only, only))
 elsewhere = copy.deepcopy(RECEIPTS["S1", "kernel"]["judged"])
 elsewhere["self"]["writer"], elsewhere["policy"]["trusted_writers"] = "site-b", ["w"]
-scenario("S7-trust-3c", elsewhere, None)
+scenario("S7-trust-3c", elsewhere, "S1")
 withdrawn = copy.deepcopy(elsewhere)
 withdrawn["policy"]["trusted_writers"] = []
 scenario("S7-trust-3", withdrawn, "S7-trust-3c")
@@ -582,7 +607,7 @@ row's folder, the repository and the Python program. In `changed`, each item is 
 path of a field, its old value and its new one; for a list that grew or shrank, the
 items taken out and put in at that place.
 
-<details><summary>All 100 lines</summary>
+<details><summary>All 108 lines</summary>
 
 ```text
 {"row": "S1", "kernel": "kernel", "as_expected": true, "receipt": "sha256:4fa3a8f58cd64d24585e71c6209519cbb6bb447303cbd05b47463ca0294bdae9", "observed": {"project": "passed", "i1": "fulfilled", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": true, "levels": {"1": "asserted"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "passed", "doubts": [], "not_applied": [], "comparison": "same", "entries": 2, "artifact_build_not_served": false}}
@@ -605,6 +630,8 @@ items taken out and put in at that place.
 {"row": "S2-d", "kernel": "kernel", "as_expected": true, "receipt": "sha256:4fa3a8f58cd64d24585e71c6209519cbb6bb447303cbd05b47463ca0294bdae9", "observed": {"project": "passed", "i1": "fulfilled", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": true, "levels": {"1": "asserted"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "passed", "doubts": [], "not_applied": [], "comparison": "same", "entries": 2, "artifact_build_not_served": false, "same_receipt_as": "S1"}}
 {"row": "S2-d", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:4fa3a8f58cd64d24585e71c6209519cbb6bb447303cbd05b47463ca0294bdae9", "observed": "same as kernel"}
 {"row": "S2-d", "from": "S1", "kernel": "both", "changed": []}
+{"row": "S2-d", "kernel": "kernel", "messages": {"t.check": ["hello", "obligation.enumerate", "shutdown"], "t.intents": ["hello", "intent.index", "shutdown"]}}
+{"row": "S2-d", "kernel": "kernel2", "messages": {"t.check": ["hello", "obligation.enumerate", "shutdown"], "t.intents": ["hello", "intent.index", "shutdown"]}}
 {"row": "T06-a0", "kernel": "kernel", "as_expected": true, "receipt": "sha256:a9259ebf387c12e99342331284154f22835095c73139c6c6268b4f64151b8420", "observed": {"project": "unknown", "i1": "open", "baseline": "sha256:416a3d730c233c7422e1200d054c85afeeae13e933cfb85c6f46963b8a216943", "confirmed": true, "levels": {"c1": "none"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"confirm-baseline": "helper", "match-check": "self"}}}
 {"row": "T06-a0", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:a9259ebf387c12e99342331284154f22835095c73139c6c6268b4f64151b8420", "observed": "same as kernel"}
 {"row": "T06-a1", "kernel": "kernel", "as_expected": true, "receipt": "sha256:306fa4c9e22edd448f779d844ba73c96ca9bdab5467e544e7d44722b6ef8cb80", "observed": {"project": "unknown", "i1": "draft", "baseline": "sha256:d1a51b2f9c73f638a78d09d47725a405e68537cd03c18cc2b8c4e21b47ecedbb", "confirmed": false, "levels": {}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"confirm-baseline": "helper", "match-check": "self"}}}
@@ -612,6 +639,7 @@ items taken out and put in at that place.
 {"row": "T06-a1", "from": "T06-a0", "kernel": "both", "changed": [["/judged/intents/i1/criteria/c1", {"words": "Every planted defect is caught", "gate": "hard", "checked_by": ["ob-a"]}, "ABSENT"], ["/report/intents/i1/baseline", "sha256:416a3d730c233c7422e1200d054c85afeeae13e933cfb85c6f46963b8a216943", "sha256:d1a51b2f9c73f638a78d09d47725a405e68537cd03c18cc2b8c4e21b47ecedbb"], ["/report/intents/i1/criterion_levels/c1", "none", "ABSENT"], ["/report/intents/i1/gates/hard", 1, 0], ["/report/intents/i1/score/of", 1, 0], ["/report/intents/i1/separation/act", "match-check", "confirm-baseline"], ["/report/intents/i1/separation/of", 2, 1], ["/report/intents/i1/shown/criterion", "c1", null], ["/report/intents/i1/status", "open", "draft"]]}
 {"row": "T06-b0", "kernel": "kernel", "as_expected": true, "receipt": "sha256:3cb9cc076c431634bafeaef5bc802ea3a9bad796244ab28722d21764d83979f6", "observed": {"project": "passed", "i1": "fulfilled", "baseline": "sha256:5344121172c67a93ed4a04c39ed1c0495dd4444a14cc3d578c7eaa9b4ea1dc2b", "confirmed": true, "levels": {"1": "asserted", "2": "asserted"}, "gates": {"2": "observed"}, "rejected": 0, "has_clock": true, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "passed", "doubts": [], "not_applied": [], "comparison": "same", "entries": 4, "artifact_build_not_served": false}}
 {"row": "T06-b0", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:3cb9cc076c431634bafeaef5bc802ea3a9bad796244ab28722d21764d83979f6", "observed": "same as kernel"}
+{"row": "T06-b0", "from": "S1", "kernel": "both", "changed": [["/judged/as_of", "ABSENT", 86501], ["/judged/intents/i1/criteria/2", "ABSENT", {"checked_by": ["o1"], "condition": "seen", "gate": "deferred", "limit_days": 1, "words": "seen later"}], ["/judged/policy/max_deferred_days", "ABSENT", 1], ["/judged/steps/0", [{"do": {"append": {"body": {"actor": {"id": "owner"}, "kind": "confirm-baseline", "lineage": {"intent": "i1", "kind": "confirm-baseline"}, "result": "agreed", "target": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "ticket": "t-1", "worker": {"id": "worker"}}, "kind": "act"}}}], [{"do": {"append": {"body": {"actor": {"id": "owner"}, "kind": "confirm-baseline", "lineage": {"intent": "i1", "kind": "confirm-baseline"}, "result": "agreed", "target": "sha256:5344121172c67a93ed4a04c39ed1c0495dd4444a14cc3d578c7eaa9b4ea1dc2b", "ticket": "t-1", "worker": {"id": "worker"}}, "kind": "act"}}}, {"do": {"append": {"body": {"baseline": "sha256:5344121172c67a93ed4a04c39ed1c0495dd4444a14cc3d578c7eaa9b4ea1dc2b", "confirmation": "sha256:4394643b3fc44c3c8cf7b46fecb61194f8e6f83b46ab66d009c3334722e69e5a", "delivered_at": 100, "intent": "i1"}, "kind": "delivery"}}}, {"do": {"append": {"body": {"actor": {"id": "observer", "session": "external"}, "kind": "close-deferred", "lineage": {"intent": "i1", "kind": "close-deferred"}, "observed_at": 86500, "result": "agreed", "target": "sha256:d615586de97047ef829a9e5783825ebf7fbd83af554ee03162ae0a4298f55b1e", "ticket": "observe-1", "worker": {"id": "worker", "session": "work"}}, "kind": "act"}}}]], ["/ledger/entries", 2, 4], ["/policy_comparison/judged_identity", "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9", "sha256:af2c7ba288bd76a372e5ff5540f5415bcbc3fc53ce57bb769a699ec8df043103"], ["/policy_comparison/reference_identity", "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9", "sha256:af2c7ba288bd76a372e5ff5540f5415bcbc3fc53ce57bb769a699ec8df043103"], ["/report/intents/i1/baseline", "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "sha256:5344121172c67a93ed4a04c39ed1c0495dd4444a14cc3d578c7eaa9b4ea1dc2b"], ["/report/intents/i1/criterion_levels/2", "ABSENT", "asserted"], ["/report/intents/i1/deferred_schedule", "ABSENT", {"2": {"binding": {"confirmation": "sha256:4394643b3fc44c3c8cf7b46fecb61194f8e6f83b46ab66d009c3334722e69e5a", "criterion_identity": "sha256:5c2101d0d64cb77cbb81498997e77ac73eda57402bd4ac38e02a75a1088ec3e2", "delivery": "sha256:5374ac24db9e6e95baab421ca92d20965001e42c2289623f87595b511b620ca2", "grant": null}, "delivered_at": 100, "due_at": 86500, "observation": "sha256:34f695a36235df853aa8da85ec7663376eca5f824d2aade6bbabe275aa1fddf6", "observed_at": 86500, "observer": "observer", "separation": "helper", "state": "observed"}}], ["/report/intents/i1/gates/deferred", 0, 1], ["/report/intents/i1/score/met", 1, 2], ["/report/intents/i1/score/of", 1, 2], ["/report/intents/i1/separation/of", 2, 4], ["/report/project/deferred_unresolved", "ABSENT", false]]}
 {"row": "T06-b1", "kernel": "kernel", "as_expected": true, "receipt": "sha256:ba73b90795a09412c7191430f69c9fbe28218268d36bb0b46fb63bbcccbfbcc2", "observed": {"project": "unknown", "i1": "draft", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": false, "levels": {"1": "asserted"}, "gates": {}, "rejected": 0, "has_clock": true, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "unknown", "doubts": [], "not_applied": [], "comparison": "same", "entries": 4, "artifact_build_not_served": false}}
 {"row": "T06-b1", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:ba73b90795a09412c7191430f69c9fbe28218268d36bb0b46fb63bbcccbfbcc2", "observed": "same as kernel"}
 {"row": "T06-b1", "from": "T06-b0", "kernel": "both", "changed": [["/judged/intents/i1/criteria/2", {"checked_by": ["o1"], "condition": "seen", "gate": "deferred", "limit_days": 1, "words": "seen later"}, "ABSENT"], ["/project_status", "passed", "unknown"], ["/report/intents/i1/baseline", "sha256:5344121172c67a93ed4a04c39ed1c0495dd4444a14cc3d578c7eaa9b4ea1dc2b", "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a"], ["/report/intents/i1/criterion_levels/2", "asserted", "ABSENT"], ["/report/intents/i1/deferred_schedule", {"2": {"binding": {"confirmation": "sha256:4394643b3fc44c3c8cf7b46fecb61194f8e6f83b46ab66d009c3334722e69e5a", "criterion_identity": "sha256:5c2101d0d64cb77cbb81498997e77ac73eda57402bd4ac38e02a75a1088ec3e2", "delivery": "sha256:5374ac24db9e6e95baab421ca92d20965001e42c2289623f87595b511b620ca2", "grant": null}, "delivered_at": 100, "due_at": 86500, "observation": "sha256:34f695a36235df853aa8da85ec7663376eca5f824d2aade6bbabe275aa1fddf6", "observed_at": 86500, "observer": "observer", "separation": "helper", "state": "observed"}}, "ABSENT"], ["/report/intents/i1/gates/deferred", 1, 0], ["/report/intents/i1/score/met", 2, 1], ["/report/intents/i1/score/of", 2, 1], ["/report/intents/i1/separation/of", 4, 2], ["/report/intents/i1/status", "fulfilled", "draft"], ["/report/project/deferred_unresolved", false, "ABSENT"], ["/report/project/status", "passed", "unknown"]]}
@@ -620,6 +648,7 @@ items taken out and put in at that place.
 {"row": "T06-b2", "from": "T06-b1", "kernel": "both", "changed": [["/judged/steps/3", [], [{"do": {"append": {"body": {"actor": {"id": "owner"}, "kind": "confirm-baseline", "lineage": {"intent": "i1", "kind": "confirm-baseline"}, "result": "agreed", "target": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "ticket": "t-2", "worker": {"id": "worker"}}, "kind": "act"}}}]], ["/ledger/entries", 4, 5], ["/project_status", "unknown", "passed"], ["/report/intents/i1/status", "draft", "fulfilled"], ["/report/project/status", "unknown", "passed"]]}
 {"row": "T07-a0", "kernel": "kernel", "as_expected": true, "receipt": "sha256:10b81f9ff2351a795519dcd982e41c2bdbdfd880de0784a464ae0c17dcf3fc15", "observed": {"project": "passed", "i1": "fulfilled", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": true, "levels": {"1": "asserted"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "passed", "doubts": [], "not_applied": [], "comparison": "same", "entries": 2, "artifact_build_not_served": false}}
 {"row": "T07-a0", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:10b81f9ff2351a795519dcd982e41c2bdbdfd880de0784a464ae0c17dcf3fc15", "observed": "same as kernel"}
+{"row": "T07-a0", "from": "S1", "kernel": "both", "changed": [["/policy_comparison/judged_identity", "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9", "sha256:0d08c8c85f335da3eef15e72a38b088f2ed3d353026832196d6d7149e5fdfab2"], ["/policy_comparison/reference_identity", "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9", "sha256:0d08c8c85f335da3eef15e72a38b088f2ed3d353026832196d6d7149e5fdfab2"]]}
 {"row": "T07-a1", "kernel": "kernel", "as_expected": true, "receipt": "sha256:e75057705cfa0002c72dba9cda46cc4c481624c782ca5dcba5afc81b24469e13", "observed": {"project": "passed", "i1": "fulfilled", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": true, "levels": {"1": "asserted"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"change-policy": "self", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "unknown", "doubts": ["the policy differs from its reference and no change of policy counts"], "not_applied": [], "comparison": "differs", "entries": 2, "artifact_build_not_served": false}}
 {"row": "T07-a1", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:e75057705cfa0002c72dba9cda46cc4c481624c782ca5dcba5afc81b24469e13", "observed": "same as kernel"}
 {"row": "T07-a1", "from": "T07-a0", "kernel": "both", "changed": [["/judged/policy/floors/change-policy", "apart", "self"], ["/policy_comparison/comparison", "same", "differs"], ["/policy_comparison/judged_identity", "sha256:0d08c8c85f335da3eef15e72a38b088f2ed3d353026832196d6d7149e5fdfab2", "sha256:2a17f22a0e8a743ae5a2be542e21187ff043d0c1d688aa517b3ad8bfc2ff7b7c"], ["/project_doubts/0", [], ["the policy differs from its reference and no change of policy counts"]], ["/project_status", "passed", "unknown"]]}
@@ -628,6 +657,7 @@ items taken out and put in at that place.
 {"row": "T07-a2", "from": "T07-a1", "kernel": "both", "changed": [["/judged/steps/1", [], [{"do": {"append": {"body": {"actor": {"id": "worker", "session": "s-w"}, "kind": "change-policy", "result": "agreed", "target": "sha256:2a17f22a0e8a743ae5a2be542e21187ff043d0c1d688aa517b3ad8bfc2ff7b7c", "ticket": "t-p", "worker": {"id": "worker", "session": "s-w"}}, "kind": "act"}}}]], ["/ledger/entries", 2, 3], ["/project_doubts/0", ["the policy differs from its reference and no change of policy counts"], []], ["/project_status", "unknown", "passed"]]}
 {"row": "T07-b0", "kernel": "kernel", "as_expected": true, "receipt": "sha256:47571f621f24238ba82d2b3d697e1cd5430bd127e4ec0fd131d8065114806903", "observed": {"project": "unknown", "i1": "draft", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": true, "levels": {"1": "asserted"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"change-policy": "apart", "close-deferred": "helper", "confirm-baseline": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "unknown", "doubts": [], "not_applied": [], "comparison": "same", "entries": 2, "artifact_build_not_served": false}}
 {"row": "T07-b0", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:47571f621f24238ba82d2b3d697e1cd5430bd127e4ec0fd131d8065114806903", "observed": "same as kernel"}
+{"row": "T07-b0", "from": "S1", "kernel": "both", "changed": [["/judged/policy/floors/confirm-baseline", "ABSENT", "helper"], ["/policy_comparison/judged_identity", "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9", "sha256:ecf5151b27eba4f0c414a53b836da0f1f3ca475246ee77ab2cfb5417c2a5e65a"], ["/policy_comparison/reference_identity", "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9", "sha256:ecf5151b27eba4f0c414a53b836da0f1f3ca475246ee77ab2cfb5417c2a5e65a"], ["/project_status", "passed", "unknown"], ["/report/intents/i1/status", "fulfilled", "draft"], ["/report/project/status", "passed", "unknown"]]}
 {"row": "T07-b1", "kernel": "kernel", "as_expected": true, "receipt": "sha256:cd812b65d11d46ae547f401a6d7d28e00dc308265c0d97f4da9f5822c54b6412", "observed": {"project": "passed", "i1": "fulfilled", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": true, "levels": {"1": "asserted"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"change-policy": "apart", "close-deferred": "helper", "confirm-baseline": "self", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "unknown", "doubts": ["the policy differs from its reference and no change of policy counts"], "not_applied": [], "comparison": "differs", "entries": 2, "artifact_build_not_served": false}}
 {"row": "T07-b1", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:cd812b65d11d46ae547f401a6d7d28e00dc308265c0d97f4da9f5822c54b6412", "observed": "same as kernel"}
 {"row": "T07-b1", "from": "T07-b0", "kernel": "both", "changed": [["/judged/policy/floors/confirm-baseline", "helper", "self"], ["/policy_comparison/comparison", "same", "differs"], ["/policy_comparison/judged_identity", "sha256:ecf5151b27eba4f0c414a53b836da0f1f3ca475246ee77ab2cfb5417c2a5e65a", "sha256:13d70a5d92ab886c7e7d268d0647ef54ff10cdb041d8d7cb064562ed22518dfe"], ["/project_doubts/0", [], ["the policy differs from its reference and no change of policy counts"]], ["/report/intents/i1/status", "draft", "fulfilled"], ["/report/project/status", "unknown", "passed"]]}
@@ -636,6 +666,7 @@ items taken out and put in at that place.
 {"row": "T07-b2", "from": "T07-b1", "kernel": "both", "changed": [["/judged/steps/1", [], [{"do": {"append": {"body": {"actor": {"id": "worker", "session": "s-w"}, "kind": "change-policy", "result": "agreed", "target": "sha256:13d70a5d92ab886c7e7d268d0647ef54ff10cdb041d8d7cb064562ed22518dfe", "ticket": "t-p", "worker": {"id": "worker", "session": "s-w"}}, "kind": "act"}}}]], ["/ledger/entries", 2, 3]]}
 {"row": "T09-0", "kernel": "kernel", "as_expected": true, "receipt": "sha256:013bae620fa368aefb899c0bb5ebdb98e56019a5302c877b5adccda24cf80ffc", "observed": {"project": "passed", "i1": "fulfilled", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": true, "levels": {"1": "asserted"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "passed", "doubts": [], "not_applied": [], "comparison": "same", "entries": 2, "artifact_build_not_served": true, "checked": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f", "delivered": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f", "delivered_digest_in_receipt": true}}
 {"row": "T09-0", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:013bae620fa368aefb899c0bb5ebdb98e56019a5302c877b5adccda24cf80ffc", "observed": "same as kernel"}
+{"row": "T09-0", "from": "S1", "kernel": "both", "changed": [["/not_served/0", [], [{"binding": "build", "capability": "artifact.build"}]]]}
 {"row": "T09-1", "kernel": "kernel", "as_expected": true, "receipt": "sha256:013bae620fa368aefb899c0bb5ebdb98e56019a5302c877b5adccda24cf80ffc", "observed": {"project": "passed", "i1": "fulfilled", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": true, "levels": {"1": "asserted"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "passed", "doubts": [], "not_applied": [], "comparison": "same", "entries": 2, "artifact_build_not_served": true, "checked": "sha256:0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f", "delivered": "sha256:671bf4eed8c3b3a2f75a9c40ccbfe5f2e078e894fb85d63bfd98dc5ab232933c", "delivered_digest_in_receipt": false, "same_receipt_as": "T09-0"}}
 {"row": "T09-1", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:013bae620fa368aefb899c0bb5ebdb98e56019a5302c877b5adccda24cf80ffc", "observed": "same as kernel"}
 {"row": "T09-1", "from": "T09-0", "kernel": "both", "changed": []}
@@ -652,6 +683,7 @@ items taken out and put in at that place.
 {"row": "T10-a3", "from": "T10-a1", "kernel": "both", "changed": [["/judged/as_of", 172901, 172899], ["/report/intents/i1/deferred_schedule/c2/state", "overdue", "pending"], ["/report/intents/i1/status", "overdue", "delivered"], ["/report/project/status", "unknown", "passed"]]}
 {"row": "T10-b0", "kernel": "kernel", "as_expected": true, "receipt": "sha256:3cb9cc076c431634bafeaef5bc802ea3a9bad796244ab28722d21764d83979f6", "observed": {"project": "passed", "i1": "fulfilled", "baseline": "sha256:5344121172c67a93ed4a04c39ed1c0495dd4444a14cc3d578c7eaa9b4ea1dc2b", "confirmed": true, "levels": {"1": "asserted", "2": "asserted"}, "gates": {"2": "observed"}, "rejected": 0, "has_clock": true, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "passed", "doubts": [], "not_applied": [], "comparison": "same", "entries": 4, "artifact_build_not_served": false}}
 {"row": "T10-b0", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:3cb9cc076c431634bafeaef5bc802ea3a9bad796244ab28722d21764d83979f6", "observed": "same as kernel"}
+{"row": "T10-b0", "from": "S1", "kernel": "both", "changed": [["/judged/as_of", "ABSENT", 86501], ["/judged/intents/i1/criteria/2", "ABSENT", {"checked_by": ["o1"], "condition": "seen", "gate": "deferred", "limit_days": 1, "words": "seen later"}], ["/judged/policy/max_deferred_days", "ABSENT", 1], ["/judged/steps/0", [{"do": {"append": {"body": {"actor": {"id": "owner"}, "kind": "confirm-baseline", "lineage": {"intent": "i1", "kind": "confirm-baseline"}, "result": "agreed", "target": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "ticket": "t-1", "worker": {"id": "worker"}}, "kind": "act"}}}], [{"do": {"append": {"body": {"actor": {"id": "owner"}, "kind": "confirm-baseline", "lineage": {"intent": "i1", "kind": "confirm-baseline"}, "result": "agreed", "target": "sha256:5344121172c67a93ed4a04c39ed1c0495dd4444a14cc3d578c7eaa9b4ea1dc2b", "ticket": "t-1", "worker": {"id": "worker"}}, "kind": "act"}}}, {"do": {"append": {"body": {"baseline": "sha256:5344121172c67a93ed4a04c39ed1c0495dd4444a14cc3d578c7eaa9b4ea1dc2b", "confirmation": "sha256:4394643b3fc44c3c8cf7b46fecb61194f8e6f83b46ab66d009c3334722e69e5a", "delivered_at": 100, "intent": "i1"}, "kind": "delivery"}}}, {"do": {"append": {"body": {"actor": {"id": "observer", "session": "external"}, "kind": "close-deferred", "lineage": {"intent": "i1", "kind": "close-deferred"}, "observed_at": 86500, "result": "agreed", "target": "sha256:d615586de97047ef829a9e5783825ebf7fbd83af554ee03162ae0a4298f55b1e", "ticket": "observe-1", "worker": {"id": "worker", "session": "work"}}, "kind": "act"}}}]], ["/ledger/entries", 2, 4], ["/policy_comparison/judged_identity", "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9", "sha256:af2c7ba288bd76a372e5ff5540f5415bcbc3fc53ce57bb769a699ec8df043103"], ["/policy_comparison/reference_identity", "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9", "sha256:af2c7ba288bd76a372e5ff5540f5415bcbc3fc53ce57bb769a699ec8df043103"], ["/report/intents/i1/baseline", "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "sha256:5344121172c67a93ed4a04c39ed1c0495dd4444a14cc3d578c7eaa9b4ea1dc2b"], ["/report/intents/i1/criterion_levels/2", "ABSENT", "asserted"], ["/report/intents/i1/deferred_schedule", "ABSENT", {"2": {"binding": {"confirmation": "sha256:4394643b3fc44c3c8cf7b46fecb61194f8e6f83b46ab66d009c3334722e69e5a", "criterion_identity": "sha256:5c2101d0d64cb77cbb81498997e77ac73eda57402bd4ac38e02a75a1088ec3e2", "delivery": "sha256:5374ac24db9e6e95baab421ca92d20965001e42c2289623f87595b511b620ca2", "grant": null}, "delivered_at": 100, "due_at": 86500, "observation": "sha256:34f695a36235df853aa8da85ec7663376eca5f824d2aade6bbabe275aa1fddf6", "observed_at": 86500, "observer": "observer", "separation": "helper", "state": "observed"}}], ["/report/intents/i1/gates/deferred", 0, 1], ["/report/intents/i1/score/met", 1, 2], ["/report/intents/i1/score/of", 1, 2], ["/report/intents/i1/separation/of", 2, 4], ["/report/project/deferred_unresolved", "ABSENT", false]]}
 {"row": "T10-b1", "kernel": "kernel", "as_expected": true, "receipt": "sha256:e5c7a0a70eba1b1584506796c2b7a3b665569cfa48894ed881a46efdebe18e61", "observed": {"project": "unknown", "i1": "overdue", "baseline": "sha256:5344121172c67a93ed4a04c39ed1c0495dd4444a14cc3d578c7eaa9b4ea1dc2b", "confirmed": true, "levels": {"1": "asserted", "2": "none"}, "gates": {"2": "overdue"}, "rejected": 0, "has_clock": true, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true, "project_status": "unknown", "doubts": [], "not_applied": [], "comparison": "same", "entries": 3, "artifact_build_not_served": false}}
 {"row": "T10-b1", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:e5c7a0a70eba1b1584506796c2b7a3b665569cfa48894ed881a46efdebe18e61", "observed": "same as kernel"}
 {"row": "T10-b1", "from": "T10-b0", "kernel": "both", "changed": [["/judged/steps/2", [{"do": {"append": {"body": {"actor": {"id": "observer", "session": "external"}, "kind": "close-deferred", "lineage": {"intent": "i1", "kind": "close-deferred"}, "observed_at": 86500, "result": "agreed", "target": "sha256:d615586de97047ef829a9e5783825ebf7fbd83af554ee03162ae0a4298f55b1e", "ticket": "observe-1", "worker": {"id": "worker", "session": "work"}}, "kind": "act"}}}], []], ["/ledger/entries", 4, 3], ["/project_status", "passed", "unknown"], ["/report/intents/i1/criterion_levels/2", "asserted", "none"], ["/report/intents/i1/deferred_schedule/2/observation", "sha256:34f695a36235df853aa8da85ec7663376eca5f824d2aade6bbabe275aa1fddf6", "ABSENT"], ["/report/intents/i1/deferred_schedule/2/observed_at", 86500, "ABSENT"], ["/report/intents/i1/deferred_schedule/2/observer", "observer", "ABSENT"], ["/report/intents/i1/deferred_schedule/2/separation", "helper", "ABSENT"], ["/report/intents/i1/deferred_schedule/2/state", "observed", "overdue"], ["/report/intents/i1/gates/deferred_open", 0, 1], ["/report/intents/i1/score/met", 2, 1], ["/report/intents/i1/separation/of", 4, 3], ["/report/intents/i1/shown/criterion", "1", "2"], ["/report/intents/i1/shown/level", "asserted", "none"], ["/report/intents/i1/status", "fulfilled", "overdue"], ["/report/project/deferred_unresolved", false, true], ["/report/project/status", "passed", "unknown"]]}
@@ -681,6 +713,7 @@ items taken out and put in at that place.
 {"row": "S7-trust-2", "from": "T07-a0", "kernel": "both", "changed": [["/policy_comparison/judged_identity", "sha256:0d08c8c85f335da3eef15e72a38b088f2ed3d353026832196d6d7149e5fdfab2", "sha256:d811c8cd8a1f4675a940fbf46d0b64d1d631b248aebb881f5398fd231e74d3d1"], ["/policy_comparison/reference_identity", "sha256:0d08c8c85f335da3eef15e72a38b088f2ed3d353026832196d6d7149e5fdfab2", "sha256:d811c8cd8a1f4675a940fbf46d0b64d1d631b248aebb881f5398fd231e74d3d1"], ["/policy_not_applied/0", [], ["accept.providers"]], ["/project_doubts/0", [], ["policy no status rule applies"]], ["/project_status", "passed", "unknown"]]}
 {"row": "S7-trust-3c", "kernel": "kernel", "as_expected": true, "receipt": "sha256:06b7c3ad5132af1f9b679dffd340e6b2e5d506ce48e682dfeace36ed61828763", "observed": {"project": "passed", "i1": "fulfilled", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": true, "levels": {"1": "asserted"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "passed", "same_subject_as_S1": true}}
 {"row": "S7-trust-3c", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:06b7c3ad5132af1f9b679dffd340e6b2e5d506ce48e682dfeace36ed61828763", "observed": "same as kernel"}
+{"row": "S7-trust-3c", "from": "S1", "kernel": "both", "changed": [["/coverage", {"intents": {"i1": {"floor": 1, "floor_met_only_over_tree": false, "own_hard": 1, "root": "i1", "subtree_hard": 1, "tree_hard": 1}}, "thinnest": {"i1": "i1"}}, "ABSENT"], ["/judged/policy/trusted_writers/0", [], ["w"]], ["/judged/self/writer", "w", "site-b"], ["/ledger", {"entries": 2, "torn": false}, "ABSENT"], ["/not_checkable", [], "ABSENT"], ["/not_served", [{"binding": "checks", "capability": "obligation.check"}, {"binding": "executor", "capability": "run.submit"}], "ABSENT"], ["/policy_comparison", {"comparison": "same", "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9", "reference_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9"}, "ABSENT"], ["/policy_not_applied", [], "ABSENT"], ["/policy_source", "policy: as the judge gives it", "ABSENT"], ["/project_doubts", [], "ABSENT"], ["/project_status", "passed", "ABSENT"]]}
 {"row": "S7-trust-3", "kernel": "kernel", "as_expected": true, "receipt": "sha256:c6267d56c22fba506aad2fbab875ad9c06e3916ed1b37b7e7b54d598f746efe1", "observed": {"project": "unknown", "i1": "open", "baseline": "sha256:971b13643b3c134c99cdc6dc78ee106b69e29d313246f13aebe53279303df62a", "confirmed": true, "levels": {"1": "none"}, "gates": {}, "rejected": 0, "has_clock": false, "floors": {"change-policy": "apart", "close-deferred": "helper", "grant-amendment": "apart"}, "o1": "unknown", "same_subject_as_S1": true}}
 {"row": "S7-trust-3", "kernel": "kernel2", "as_expected": true, "receipt": "sha256:c6267d56c22fba506aad2fbab875ad9c06e3916ed1b37b7e7b54d598f746efe1", "observed": "same as kernel"}
 {"row": "S7-trust-3", "from": "S7-trust-3c", "kernel": "both", "changed": [["/judged/policy/trusted_writers/0", ["w"], []], ["/report/intents/i1/criterion_levels/1", "asserted", "none"], ["/report/intents/i1/score/met", 1, 0], ["/report/intents/i1/shown/level", "asserted", "none"], ["/report/intents/i1/status", "fulfilled", "open"], ["/report/obligations/o1/reason", "ABSENT", "never-run"], ["/report/obligations/o1/status", "passed", "unknown"], ["/report/project/status", "passed", "unknown"]]}
