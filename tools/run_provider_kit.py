@@ -1,6 +1,7 @@
 """Judge a provider on the session and the wire (decision 0072, parts 1 and 2). Stage-0 helper (decision 0023).
 
     python tools/run_provider_kit.py [--deadline-ms N] -- <provider command>
+    python tools/run_provider_kit.py --shipped
     python tools/run_provider_kit.py --self-test
 
 The other judges of the conformance kit judge a kernel or a host. This one judges a provider. It runs both parts with
@@ -28,6 +29,9 @@ every process in the provider's process group (on Unix) or job (on Windows) is e
 Each rule ends `held`, `BROKEN` or `NOT RUN`, and only `held` is a pass. The exit status is 0 if every rule of parts
 1 and 2 held, 1 if the provider broke a rule, and 2 if it broke none but a rule was not run, or
 if the kit itself is at fault.
+
+`--shipped` judges every provider program in providers/, each as above, and its exit status is the worst: 1 if any broke
+a rule, else 2 if any was not judged whole or none was found.
 
 `--self-test` judges the kit with conformance/provider/planted_provider.py: each case of kit-cases.json names every
 rule that must be reported broken, with its reason, and every rule that must be reported not run. The result must name
@@ -753,18 +757,41 @@ def tell(provider: dict, report: Report) -> None:
     print(json.dumps(said))
 
 
+def shipped(folder: pathlib.Path = ROOT / "providers") -> list[list[str]]:
+    """The command of every provider program in `folder`: found by the manifest it sends, so that a new one is judged
+    without being listed anywhere."""
+    return [[sys.executable, str(path)] for path in sorted(folder.glob("*/*.py"))
+            if not path.name.startswith("test_") and '"type": "manifest"' in path.read_text(encoding="utf-8")]
+
+
+def judge_each(commands: list[list[str]], deadline_ms: int) -> int:
+    """Judge every provider and say what each broke. Neither one that broke a rule nor one not judged is hidden by the next."""
+    ends = []
+    for command in commands:
+        provider = provider_files(command)
+        print(f"== {'/'.join(pathlib.Path(command[1]).parts[-2:])}")
+        report = judge(from_anywhere(command), deadline_ms, deadline_ms)
+        tell(provider, report)
+        ends.append(report.exit_status())
+    print(json.dumps({"providers": len(ends), "held_every_rule": ends.count(0), "broke_a_rule": ends.count(1), "not_judged_whole": ends.count(2)}))
+    return 1 if 1 in ends else 2 if 2 in ends or not ends else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--deadline-ms", type=int, default=10000)
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--shipped", action="store_true")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    if args.self_test and not command:
+    if args.self_test and not command and not args.shipped:
         return self_test()
-    if args.self_test or not command or args.deadline_ms < 1:
+    if args.shipped and not command and not args.self_test and args.deadline_ms >= 1:
+        return judge_each(shipped(), args.deadline_ms)
+    if args.self_test or args.shipped or not command or args.deadline_ms < 1:
         print(__doc__)
         return 2
     provider = provider_files(command)  # what is about to be judged, before it runs

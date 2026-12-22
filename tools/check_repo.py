@@ -7540,12 +7540,14 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
             "            sys.exit(0)\n"
             "    elif message.get('type') == 'request':\n"
             "        send({'type': 'error', 'id': message.get('id'),"
-            " 'code': 'unsupported', 'detail': 'no'})\n")
+            " 'code': 'internal' if DEFECT == 'wrong-next-answer' else 'unsupported',"
+            " 'detail': 'no'})\n")
         for defect, rule in (("answers-any-hello", "silent-exit"),
                              ("wrong-manifest", "manifest"),
                              ("long-line", "line-length"),
                              ("wrong-answer", "short-error"),
-                             ("stops-after", "session-shape")):
+                             ("stops-after", "session-shape"),
+                             ("wrong-next-answer", "session-continues")):
             planted = root / f"planted-{defect}.py"
             planted.write_text(f"DEFECT = {defect!r}\n" + template, encoding="utf-8")
             rules = [found for found, _message in
@@ -9268,6 +9270,8 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
         found.append("a case is listed twice")
     if not re.search(r"^        run: \$\{\{ matrix\.python \}\} tools/run_provider_kit\.py --self-test$", workflow, re.M):
         found.append(".github/workflows/checks.yml does not run the kit's own cases")
+    if not re.search(r"^        run: \$\{\{ matrix\.python \}\} tools/run_provider_kit\.py --shipped$", workflow, re.M):
+        found.append(".github/workflows/checks.yml does not judge the shipped providers with the kit")
     for rule in run_provider_kit.RULES:
         if f"\n| `{rule}` | " not in guide:
             found.append(f"docs/writing-a-provider.md has no row saying what the kit's rule {rule} requires")
@@ -9302,6 +9306,7 @@ def gap_provider_kit_shows_every_rule() -> None:
             "a mode the provider lacks": (cases, planted.replace('"wrong-echo"', '"other"'), workflow, guide, readme),
             "a missing control": (cases[1:], planted, workflow, guide, readme),
             "a workflow that does not run the cases": (cases, planted, workflow.replace("run_provider_kit.py --self-test", "run_provider_kit.py"), guide, readme),
+            "a workflow that does not judge the shipped providers": (cases, planted, workflow.replace("run_provider_kit.py --shipped", "run_provider_kit.py"), guide, readme),
             "a guide without a rule": (cases, planted, workflow, guide.replace("| `no-common-version` |", "| |"), readme),
             "a document that hides part 3": (cases, planted, workflow, guide, readme.replace("not-built", "passed")),
             "a control that lets a result say more": ([{**cases[0], "judged": "passed"}, *cases[1:]], planted, workflow, guide, readme),
@@ -9327,6 +9332,18 @@ def gap_provider_kit_shows_every_rule() -> None:
     lacking = {"provider", "protocol", "platform", "kit", "parts"} - {name for name, value in said.items() if value}
     if lacking or set(said["not_named"]) != {"kernels", "fixture", "tools"} or said["undeclared_inputs"] != "not looked for":
         problems.append(f"provider kit: its result must name what was judged with what, and what was not (decision 0072): {said}")
+
+    # The run on the shipped providers: each is found, and none that breaks a rule is hidden by one that keeps them all.
+    unfound = {path.name for path in (ROOT / "providers").iterdir() if path.is_dir()} - {pathlib.Path(command[-1]).parent.name for command in kit.shipped()}
+    if unfound:
+        problems.append(f"provider kit: --shipped finds no provider in providers/{', providers/'.join(sorted(unfound))}")
+    keeps = [sys.executable, str(ROOT / "conformance" / "provider" / "planted_provider.py")]
+    for what, commands, wanted in (("a provider that breaks a rule, before one that holds them all", [[*keeps, "wrong-echo"], keeps], 1),
+                                   ("a provider that holds every rule", [keeps], 0), ("no provider at all", [], 2)):
+        with contextlib.redirect_stdout(io.StringIO()):
+            ended = kit.judge_each(commands, 30000)
+        if ended != wanted:
+            problems.append(f"provider kit: --shipped ended with {ended} for {what}, not {wanted}")
 
     # The schema reader: no message of the guide is refused, and what Python would let through is.
     strict = 0
