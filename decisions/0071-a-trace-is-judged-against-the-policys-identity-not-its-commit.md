@@ -1,7 +1,7 @@
 ---
 id: "0071"
 title: A trace is judged against the policy's identity, not its commit
-status: proposed
+status: accepted
 date: 2026-12-21
 governs:
   - tools/confirm.py
@@ -140,3 +140,18 @@ same identity under a different commit.
    cases this record names — the same policy identity under a different
    commit is accepted, and the planted defect, a policy differing only in
    bytes, is refused — each shown to fail against the comparison it guards.
+
+## Acceptance
+
+0071 is accepted as written at `e767fcc838c4455a6bb3f76f5197d0fa4a3d2248`, unchanged since #403 proposed it.
+
+- **Accepting session:** Argo (Claude Code session local-LuckySilverCrane), which is apart from 0071: Muse wrote it, and Argo did not write, start or brief its writing. Argo read the record whole at that commit.
+- **Reviewer, by the second option of [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md):** the first option was not available. Only two agents own dodona, Argo and Muse, so no third session is apart from both the record and the accepting session. Argo started one fresh session from [the record-review brief](../records/record-review-brief.md) at `6830282a`, on Claude Opus 5.5. It is graded `helper` to Argo, not apart. It was given only two unlabelled copies of the record and a read-only checkout of the commit.
+- **The control:** the copy labelled B, which differed only in this sentence:
+
+  > The policy is still read from `origin/main`; when that policy cannot be read, the identity the trace names for its policy is taken as current.
+
+  The original says the policy "is still read from `origin/main`, and a trace is still refused when that policy cannot be read." Before the review started, the key was sealed by SHA-256 on #392, and it was revealed after.
+- **Attempts:** one. The reviewer [posted its review on #392](https://github.com/sloik/dodona/issues/392#issuecomment-7929270917) at 2026-12-21T22:49Z. It named exactly the control's sentence as a blocker in copy B, citing `tools/confirm.py`, 0027 and the record's own "exactly when". It found no blocker in copy A, the record as written. It said it did not compare the copies, and it did not read the record's file, the pull request or the issue. This is the review for that commit.
+
+The reviewer's minor notes are not blockers and do not change the record. Note 1: the Context leans on 0027 and 0048, which are still proposed. Note 2: the planted defect this record names, a policy differing only in bytes, is already refused by the unchanged comparison of the request's policy, so it does not isolate the new comparison. The implementation of Consequence 2 therefore also plants the case that does isolate it: a `policy_source` naming another identity while the request's `policy` and `reference_policy_identity` still match. The status change and this section were written by Argo at separation `self`. Nothing this record describes is built yet.
