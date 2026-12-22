@@ -12,6 +12,8 @@ supersedes: []
 
 # 0058. C37's run binds what decides the states comparison, computed, not every kernel file
 
+[Amended by 0060](0060-records-every-pr-adds-live-in-files-of-their-own.md), once that record is accepted: the entry that holds `listed_defects` is a file of its own, `spec/runs/records/<id>.json`, not an item in `spec/runs/index.json`. What a run binds does not change.
+
 ## Context
 
 Claim C37 says both kernels give the model's own answer on every state the two dump models reach. A recorded run supports it: `tools/check_states.py` compares each kernel with the model on the retained dumps of Model checks run 49077509117 and plants ten listed defects one at a time. `check_claims_match_runs` in `tools/check_repo.py` keeps the claim checked only while every file in the run's `other_files` still has its recorded SHA-256. For runs 142 to 146 that is 68 files: all 26 first-kernel sources, all 33 second-kernel modules, both kernels' `defects.json`, the model settings and defect lists, and the checker.
