@@ -7398,16 +7398,20 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
     answering when hello offers no version it speaks, check a line against
     max_line_bytes before writing it, and answer a request whose answer would not fit
     with a short error (code internal) under the request's id, then go on serving.
-    The guide and the protocol must say what to send, since no document did. A planted
-    provider that always answers, at any length, must be refused by the same judge."""
+    The guide and the protocol must say what to send, since no document did. One planted provider per rule, wrong in that one way only, must draw
+    that rule's finding from the same judge and no other."""
+    def judge_text(where: str, text: str) -> list[str]:
+        if "an answer that would not fit" not in text.lower() or "max_line_bytes" not in text:
+            return [f"{where}: does not say what a provider sends when an answer "
+                    "would not fit max_line_bytes"]
+        return []
+
     guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
     protocol = (ROOT / "protocol" / "README.md").read_text(encoding="utf-8")
     for where, text in (("guide", guide), ("protocol", protocol)):
-        if "an answer that would not fit" not in text.lower() or "max_line_bytes" not in text:
-            problems.append(f"{where}: does not say what a provider sends when an answer "
-                            "would not fit max_line_bytes")
-    if "an answer that would not fit" in guide.lower().replace(
-            "an answer that would not fit", "a long answer"):
+        problems.extend(judge_text(where, text))
+    dropped = guide.lower().replace("an answer that would not fit", "a long answer")
+    if not judge_text("guide", dropped):
         problems.append("session-rules check: a guide that drops the too-long answer "
                         "rule was not refused")
 
@@ -7438,14 +7442,15 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
         lines = run.stdout.splitlines()
         return run.returncode, lines, [json.loads(line) for line in lines]
 
-    def judge(program: pathlib.Path, work: pathlib.Path, request: dict) -> list[str]:
+    def judge(program: pathlib.Path, work: pathlib.Path, request: dict) -> list[tuple[str, str]]:
         found = []
         hello = lambda offered: {"type": "hello", "protocol": offered, "echo": "x",
                                  "limits": {"max_line_bytes": 1024, "deadline_ms": 10000}}
         code, lines, _ = session(program, work, [hello(["9.9"]), {"type": "shutdown"}])
         if lines or code != 0:
-            found.append(f"{program.name}: a hello offering no version it speaks got "
-                         f"{len(lines)} line(s) and exit {code}, not a silent exit")
+            found.append(("silent-exit",
+                          f"a hello offering no version it speaks got {len(lines)} "
+                          f"line(s) and exit {code}, not a silent exit"))
         sent = [hello(["9.9", "0.2"]),
                 {"type": "request", "id": "1", "deadline_ms": 10000, **request},
                 {"type": "request", "id": "2", "deadline_ms": 10000,
@@ -7453,28 +7458,30 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
                 {"type": "shutdown"}]
         code, lines, answers = session(program, work, sent)
         if code != 0 or len(answers) != 3:
-            found.append(f"{program.name}: the session did not answer manifest, the "
-                         f"too-long request and one more request (exit {code}, "
-                         f"{len(answers)} lines)")
+            found.append(("session-shape",
+                          f"the session did not answer manifest, the too-long request "
+                          f"and one more request (exit {code}, {len(answers)} lines)"))
             return found
         if any(len(line) > 1024 for line in lines):
-            found.append(f"{program.name}: printed a line longer than max_line_bytes "
-                         f"({max(len(line) for line in lines)} > 1024)")
+            found.append(("line-length",
+                          f"printed a line longer than max_line_bytes "
+                          f"({max(len(line) for line in lines)} > 1024)"))
         manifest, refused, after = answers
         if manifest.get("type") != "manifest" \
                 or manifest.get("manifest", {}).get("protocol") != "0.2":
-            found.append(f"{program.name}: a hello offering 0.2 among others got no "
-                         "manifest naming 0.2")
+            found.append(("manifest",
+                          "a hello offering 0.2 among others got no manifest naming 0.2"))
         if refused.get("type") != "error" or refused.get("id") != "1" \
                 or refused.get("code") != "internal" \
                 or "max_line_bytes" not in str(refused.get("detail", "")):
-            found.append(f"{program.name}: an answer that would not fit got "
-                         f"{refused.get('type')}/{refused.get('code')}, not a short "
-                         "internal error under the request's id")
+            found.append(("short-error",
+                          f"an answer that would not fit got {refused.get('type')}/"
+                          f"{refused.get('code')} under id {refused.get('id')}, not a "
+                          "short internal error under the request's id"))
         if after.get("type") != "error" or after.get("id") != "2" \
                 or after.get("code") != "unsupported":
-            found.append(f"{program.name}: the session did not go on after the "
-                         "too-long answer")
+            found.append(("session-continues",
+                          "the session did not go on after the too-long answer"))
         return found
 
     with tempfile.TemporaryDirectory(prefix="dodona-provider-session-") as work:
@@ -7501,28 +7508,49 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
                       for n in range(30)]}), encoding="utf-8")
         for name, request in requests.items():
             try:
-                problems.extend(f"{name}: {found.split(': ', 1)[-1]}"
-                                for found in judge(ROOT / name, root, request))
+                problems.extend(f"{name}: {message}"
+                                for _rule, message in judge(ROOT / name, root, request))
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 problems.append(f"{name}: the session check did not complete: {error}")
-        # Control: a provider that answers any hello, at any length, must be refused.
-        planted = root / "planted.py"
-        planted.write_text(
+        # Controls: one planted provider per rule, wrong in that one way only, and
+        # the finding must name that rule -- a provider breaking two rules at once
+        # would still be refused if either rule were lost.
+        template = (
             "import json, sys\n"
+            "def send(message):\n"
+            "    print(json.dumps(message), flush=True)\n"
             "for line in sys.stdin:\n"
             "    message = json.loads(line)\n"
             "    if message.get('type') == 'hello':\n"
-            "        print(json.dumps({'type': 'manifest', 'echo': message.get('echo'),\n"
-            "                          'manifest': {'protocol': '0.2'}}), flush=True)\n"
+            "        if '0.2' not in message.get('protocol', [])"
+            " and DEFECT != 'answers-any-hello':\n"
+            "            sys.exit(0)\n"
+            "        send({'type': 'manifest', 'echo': message.get('echo'), 'manifest':"
+            " {'protocol': '9.9' if DEFECT == 'wrong-manifest' else '0.2'}})\n"
+            "    elif message.get('type') == 'request' and message.get('id') == '1':\n"
+            "        detail = 'answer exceeds max_line_bytes'\n"
+            "        if DEFECT == 'long-line':\n"
+            "            detail += ' ' + 'x' * 2000\n"
+            "        send({'type': 'error',"
+            " 'id': '9' if DEFECT == 'wrong-answer' else '1',"
+            " 'code': 'internal', 'detail': detail})\n"
+            "        if DEFECT == 'stops-after':\n"
+            "            sys.exit(0)\n"
             "    elif message.get('type') == 'request':\n"
-            "        print(json.dumps({'type': 'result', 'id': message['id'],\n"
-            "                          'capability': message.get('capability'),\n"
-            "                          'body': {'pad': 'x' * 2000}}), flush=True)\n",
-            encoding="utf-8")
-        if not judge(planted, root, requests["providers/tlc/definition_index.py"]):
-            problems.append("session-rules check: a provider that answers any hello "
-                            "at any length was not refused")
-
+            "        send({'type': 'error', 'id': message.get('id'),"
+            " 'code': 'unsupported', 'detail': 'no'})\n")
+        for defect, rule in (("answers-any-hello", "silent-exit"),
+                             ("wrong-manifest", "manifest"),
+                             ("long-line", "line-length"),
+                             ("wrong-answer", "short-error"),
+                             ("stops-after", "session-shape")):
+            planted = root / f"planted-{defect}.py"
+            planted.write_text(f"DEFECT = {defect!r}\n" + template, encoding="utf-8")
+            rules = [found for found, _message in
+                     judge(planted, root, requests["providers/tlc/definition_index.py"])]
+            if rules != [rule]:
+                problems.append(f"session-rules check: a provider wrong only by "
+                                f"{defect} drew findings {rules}, not [{rule!r}] alone")
 
 def gap_file_level_definitions_are_stated() -> None:
     """File-level definitions for a non-TLC tool were deferred outside the folder (issue 274,
