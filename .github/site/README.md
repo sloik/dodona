@@ -207,13 +207,16 @@ This dispatch establishes whether the runner can read a historical observation. 
 
 ## Pull request check selection
 
-[Decision 0065](../../decisions/0065-select-pull-request-checks-by-input.md) proposes two routes. Each affected workflow runs [the same classifier](ci_scope.py) on a hosted Linux runner. The trusted document and metrics comparisons run independently in both cases.
+[Decision 0065](../../decisions/0065-select-pull-request-checks-by-input.md) proposes two routes, and [decision 0068](../../decisions/0068-a-draft-pull-request-runs-no-heavy-checks.md) a third for drafts, which is decided first. Each affected workflow runs [the same classifier](ci_scope.py) on a hosted Linux runner. The trusted document and metrics comparisons run independently in both cases.
 
 | Change | Repository checks | Other work |
 |---|---|---|
 | Only the root README, CONTRIBUTING, provider or decision index, numbered decision records, Markdown directly under docs/reviews or docs/research, or the metrics, static checks and gap checks guides | Once on Linux | Skip platform builds, mutation shards, evidence previews, linters and metrics self-tests |
 | Any other path, including a mixed edit, provider guide, specification, intent, tool, workflow or unknown file | Full platform suite | Existing full qualification |
+| Any change, while the pull request is a draft | Once on Linux | Skip the same work as the prose route. The required summaries run and fail, naming the draft, so a draft can never look qualified. Marking it ready for review starts the run its change needs |
 | Main push or manual run | Existing checks for that event | No reduction |
+
+A draft's failed summaries belong to that run and are not re-run: a re-run reads the same event and fails again. When the classifier cannot tell whether a pull request is a draft, it fails, and so do the summaries. Converting a ready pull request back to a draft starts no run, so results from while it was ready stay visible, green ones included, until the next push.
 
 A successful classifier compares both committed diffs with rename detection off. The merge commit is built on the current tip of the base branch, so the classifier takes that tip from the merge's first parent, requires the pull request's recorded base to be its ancestor, and compares merge-base to head and first parent to merge; a recorded base that is not an ancestor selects full work. A shallow checkout, empty diff, ambiguous merge base, unexpected parent, non-regular file or executable mode selects full work. A Git error fails the job. The checks workflow also requires the document route to finish the repository checks before releasing its dependants.
 

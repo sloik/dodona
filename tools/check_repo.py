@@ -1052,8 +1052,104 @@ def gap_runner_versions_agree() -> None:
                         + "): change them all together, as an update to one is easy to miss")
 
 
-FULL_ROUTE = "${{ needs.scope.outputs.route != 'docs' }}"
+FULL_ROUTE = "${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}"
 SUMMARY_ROUTE = "${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}"
+
+
+# The first two steps of every required summary (decision 0068). A draft fails the first, on either route, and is told
+# what to do. The second fails a run whose classifier succeeded without saying that this is no draft.
+DRAFT_STEP = {
+    "name": "Refuse a draft pull request",
+    "if": "needs.scope.outputs.route == 'draft'",
+    "run": "echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the "
+           "run it needs. Do not re-run this one, it would fail again.'\nexit 1\n",
+}
+UNKNOWN_DRAFT_STEP = {
+    "name": "Refuse a run that does not say whether it is a draft",
+    "if": "needs.scope.result == 'success' && needs.scope.outputs.route != 'full'",
+    "run": "echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'\nexit 1\n",
+}
+REFUSAL_STEPS = [DRAFT_STEP, UNKNOWN_DRAFT_STEP]
+EVIDENCE_ROUTE = ("(github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route "
+                  "!= 'draft') || (github.event_name == 'push' && github.ref == 'refs/heads/main')")
+PULL_REQUEST_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
+DRAFT_WORKFLOWS = {
+    "checks": (("checks", "windows_kernel", "windows_project", "planted-defects-rust-shards", "planted-defects-js-shards"),
+               ("require-macos", "require-linux", "windows-check", "planted-defects-rust", "planted-defects-js")),
+    "lint": (("python-and-workflows", "javascript", "rust"), ("lint-all",)),
+    "metrics-self-test": (("self-test",), ()),
+}
+
+
+def draft_route_problems(filename: str, workflow: dict) -> list[str]:
+    """A draft pull request starts no heavy check, its required summaries fail and never skip, and marking it ready
+    starts the run its change needs (decision 0068)."""
+    workers, summaries = DRAFT_WORKFLOWS[filename]
+    jobs = workflow_jobs(workflow)
+    found = []
+    trigger = (workflow.get("on") or {}).get("pull_request")
+    if trigger != {"types": PULL_REQUEST_TYPES}:
+        found.append(f"list the pull request events {', '.join(PULL_REQUEST_TYPES)}, or marking a draft ready starts no run")
+    for worker in workers:
+        if jobs.get(worker, {}).get("if") != FULL_ROUTE:
+            found.append(f"{worker} must not run on a draft pull request")
+    for summary in summaries:
+        job = jobs.get(summary, {})
+        if job.get("if") != SUMMARY_ROUTE or "continue-on-error" in job or (job.get("steps") or [])[:2] != REFUSAL_STEPS:
+            found.append(f"{summary} must first refuse a draft pull request, naming it, and a run that names no route")
+    for job_id, job in jobs.items():
+        name = job.get("name", "").strip() or job_id
+        if job_id not in summaries and any(could_claim_check(name, required) for required in REQUIRED_CHECK_NAMES):
+            found.append(f"{job_id} takes a required name with no summary that fails on a draft")
+        if job_id in ("scope", *workers, *summaries):
+            continue
+        # Any other job must wait, without a status function, for one that a draft skips or fails, or name the route.
+        condition, needs = str(job.get("if", "")), job.get("needs") or []
+        waits = {needs} if isinstance(needs, str) else set(needs)
+        held = waits & {*workers, *summaries} and not re.search(r"\b(?:always|failure|cancelled)\s*\(", condition)
+        if not held and not (condition == EVIDENCE_ROUTE and "scope" in waits):
+            found.append(f"{job_id} must not start on a draft pull request")
+    return found
+
+
+def gap_draft_pull_requests_run_no_heavy_checks() -> None:
+    """Each push to a pull request still being written started about 1,000 runner-minutes, and GitHub counts a required
+    check that was skipped as passed (decision 0068)."""
+    loaded = {}
+    for filename in DRAFT_WORKFLOWS:
+        text = (ROOT / f".github/workflows/{filename}.yml").read_text(encoding="utf-8")
+        loaded[filename] = pinned_workflow_reader()().load(text)
+        problems.extend(f"{filename}.yml: {error}" for error in draft_route_problems(filename, loaded[filename]))
+    if any(draft_route_problems(filename, workflow) for filename, workflow in loaded.items()):
+        return
+
+    def planted(filename: str, change) -> list[str]:
+        workflow = copy.deepcopy(loaded[filename])
+        change(workflow)
+        return draft_route_problems(filename, workflow)
+
+    for filename, (workers, summaries) in DRAFT_WORKFLOWS.items():
+        plants = {f"the {kind} event left out": (lambda w, kind=kind: w["on"]["pull_request"]["types"].remove(kind))
+                  for kind in PULL_REQUEST_TYPES}
+        plants["the default events"] = lambda w: w["on"].update(pull_request=None)
+        for worker in workers:
+            plants[f"{worker} running on a draft"] = lambda w, job=worker: w["jobs"][job].update(
+                {"if": "${{ needs.scope.outputs.route != 'docs' }}"})
+        for summary in summaries:
+            plants[f"{summary} without the draft step"] = lambda w, job=summary: w["jobs"][job]["steps"].pop(0)
+            plants[f"{summary} passing when the classifier names no route"] = (
+                lambda w, job=summary: w["jobs"][job]["steps"].pop(1))
+            plants[f"{summary} skipped on a draft"] = lambda w, job=summary: w["jobs"][job].update({"if": FULL_ROUTE})
+            plants[f"{summary} passing on a draft"] = lambda w, job=summary: w["jobs"][job]["steps"][0].update(
+                run="echo draft\n")
+            plants[f"{summary} ignoring its failure"] = lambda w, job=summary: w["jobs"][job].update({"continue-on-error": True})
+        for job_id in workflow_jobs(loaded[filename]).keys() - {"scope", *workers, *summaries}:
+            plants[f"{job_id} starting on a draft"] = lambda w, job=job_id: w["jobs"][job].update({"if": "always()"})
+        plants["another heavy job"] = lambda w: w["jobs"].update(planted={"needs": "scope", "runs-on": "ubuntu-26.04"})
+        plants["a required name with no summary"] = lambda w: w["jobs"].update(planted={"name": min(REQUIRED_CHECK_NAMES)})
+        for label, change in plants.items():
+            if not planted(filename, change):
+                problems.append(f"{filename}.yml: the draft pull request guard does not notice {label}")
 
 
 def gap_pull_request_scope() -> None:
@@ -1067,7 +1163,7 @@ def gap_pull_request_scope() -> None:
         workflow = pinned_workflow_reader()().load((ROOT / f".github/workflows/{filename}.yml").read_text(encoding="utf-8"))
         jobs = workflow_jobs(workflow)
         scope = jobs.get("scope", {})
-        if workflow.get("on", {}).get("pull_request", "missing") is not None or not scope:
+        if set(workflow.get("on", {}).get("pull_request") or {}) != {"types"} or not scope:
             problems.append(f"{filename}: require unfiltered pull requests and a change classifier")
             continue
         steps = scope.get("steps") or []
@@ -1077,7 +1173,8 @@ def gap_pull_request_scope() -> None:
             {"id": "classify", "run": "python3 -I .github/site/ci_scope.py"},
         ]
         if filename == "checks":
-            expected.append({"if": "steps.classify.outputs.route == 'docs'", "run": "python3 tools/check_repo.py"})
+            expected.append({"if": "steps.classify.outputs.route == 'docs' || steps.classify.outputs.route == 'draft'",
+                             "run": "python3 tools/check_repo.py"})
         if ("if" in scope or "needs" in scope or "continue-on-error" in scope
                 or scope.get("outputs") != {"route": "${{ steps.classify.outputs.route }}"}
                 or steps != expected or not checkout.startswith("actions/checkout@")):
@@ -1085,7 +1182,7 @@ def gap_pull_request_scope() -> None:
         for worker in workers:
             job = jobs.get(worker, {})
             if job.get("needs") != "scope" or job.get("if") != FULL_ROUTE or "continue-on-error" in job:
-                problems.append(f"{filename}: {worker} may only omit documented prose changes")
+                problems.append(f"{filename}: {worker} may only omit documented prose changes and drafts")
         for summary in summaries:
             job = jobs.get(summary, {})
             if "scope" not in job.get("needs", []) or job.get("if") != SUMMARY_ROUTE:
@@ -1095,7 +1192,7 @@ def gap_pull_request_scope() -> None:
                 gate = jobs.get(f"require-{system}", {})
                 if (gate.get("name") != f"checks ({system})" or gate.get("needs") != ["scope", "checks"]
                         or gate.get("if") != SUMMARY_ROUTE or "continue-on-error" in gate
-                        or gate.get("steps") != [{"name": "Require complete platform qualification",
+                        or gate.get("steps") != [*REFUSAL_STEPS, {"name": "Require complete platform qualification",
                             "env": {"QUALIFICATION": "${{ needs.checks.result }}"},
                             "run": 'test "$QUALIFICATION" = success'}]):
                     problems.append(f"checks: required {system} name must reject incomplete platform work")
@@ -1196,8 +1293,7 @@ def platform_vector_problems(jobs: dict) -> list[str]:
 def provider_guide_workflow_problems(jobs: dict) -> list[str]:
     found = []
     job = jobs.get("provider-guide-evidence", {})
-    triggers = "(github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs') || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
-    if (job.get("if") != triggers or job.get("continue-on-error") not in (None, False) or job.get("needs") != "scope"
+    if (job.get("if") != EVIDENCE_ROUTE or job.get("continue-on-error") not in (None, False) or job.get("needs") != "scope"
             or job.get("runs-on") != "ubuntu-26.04"):
         found.append("provider guide evidence must run on pull requests and protected pushes")
     steps = job.get("steps", [])
@@ -2088,6 +2184,8 @@ def could_claim_check(name: str, expected: str) -> bool:
 def lint_result_step_problems(steps, needs: set[str]) -> list[str]:
     """Check the Bash step that turns every needed job's result into the required verdict."""
     missing_step = ["lint-all must have one unconditional Bash step with result bindings and a run block"]
+    if isinstance(steps, list) and steps[:2] == REFUSAL_STEPS:
+        steps = steps[2:]  # they can only fail the job; gap_draft_pull_requests_run_no_heavy_checks requires them
     if not isinstance(steps, list) or len(steps) != 1 or not isinstance(steps[0], dict):
         return missing_step
     step = steps[0]
@@ -2527,7 +2625,7 @@ def rerun_summary_table(workflows: dict[str, str]) -> tuple[set[str], dict[str, 
             needs = [needs] if isinstance(needs, str) else needs
             if not needs or "always()" not in str(job.get("if", "")):
                 continue
-            steps = job.get("steps") or [{}]
+            steps = [step for step in job.get("steps") or [] if step not in REFUSAL_STEPS] or [{}]
             # A name GitHub completes from the matrix is matched by the text before its first expression.
             summaries[job.get("name", job_id)] = {
                 "gate": steps[0].get("name"),
@@ -2610,6 +2708,9 @@ def rerun_judge_problems(judge) -> list[str]:
               replaced(lint_jobs, "lint (JavaScript)", conclusion="skipped", runner_name=None, runner_id=None, steps=[]), newest),
              ("a summary named in another workflow", run("checks.yml"),
               checks_jobs + [job("lint", "failure", failed_step=lint_gate)], newest),
+             ("a draft pull request, whose summaries refuse it", run("checks.yml", "pull_request"),
+              [job("Classify changes (checks)"), job("Platform qualification (${{ matrix.system }})", "skipped", runner=None),
+               job("checks (macos)", **gone), job("checks (linux)", "failure", failed_step=DRAFT_STEP["name"])], newest),
              ("a run of a closed or forked pull request", {**run("metrics-self-test.yml", "pull_request"), "pull_requests": []},
               metrics_jobs, newest),
              ("a pull request run superseded by a newer run", run("metrics-self-test.yml", "pull_request"), metrics_jobs, lambda: 6))
@@ -5914,7 +6015,7 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
                 or "continue-on-error" in job
                 or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):
             errors.append(f"Windows {part} must run independently with the shared steps, limit and completion output")
-    judge = [{"name": "Require both Windows components to finish successfully",
+    judge = [*REFUSAL_STEPS, {"name": "Require both Windows components to finish successfully",
               "shell": "bash",
               "env": {"KERNEL_RESULT": "${{ needs.windows_kernel.result }}",
                       "PROJECT_RESULT": "${{ needs.windows_project.result }}",
@@ -9850,7 +9951,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
-              gap_workflows_are_safe, gap_pull_request_scope, gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
+              gap_workflows_are_safe, gap_pull_request_scope, gap_draft_pull_requests_run_no_heavy_checks,
+              gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
               gap_ruff_f401_stays_enabled,
               gap_eslint_no_redeclare_stays_enabled,
               gap_eslint_uses_locked_install, gap_clippy_is_pinned_and_strict, gap_owner_rule_review_is_exact,

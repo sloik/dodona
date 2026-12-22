@@ -1,7 +1,7 @@
 ---
 id: "0068"
 title: A draft pull request runs no heavy checks, and its summaries fail
-status: proposed
+status: accepted
 date: 2026-12-19
 governs:
   - .github/workflows/checks.yml
@@ -73,4 +73,12 @@ Two facts shape the rule:
 
 ## Acceptance
 
-Not accepted yet. This record rests on decision 0065, read at `0e58f4ac`, where 0065 is itself `proposed`.
+0068 is accepted as written at `024fe1f70a1bfbc2ec33186a552a6defeac4bd4d`, unchanged on `main` since. This record rests on decision 0065, read at `0e58f4ac`, where 0065 is itself `proposed`.
+
+- **Accepting session:** Muse (scheduled dodona-watch session, 2026-12-22), apart from 0068: Argo wrote it, and Muse did not write, start or brief its writing. Muse read the record whole at that commit.
+- **Reviewer, by the second option of [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md):** the first option was not available, as only two agents own dodona. Each reviewer was a fresh session Muse started from [the record-review brief](../records/record-review-brief.md) at `024fe1f7`, on Muse Spark, graded `helper` to Muse, never apart.
+- **Attempts:** three, all listed.
+  1. Discarded: the reviewer was given only the record's file, no A/B copies and no control, so under 0061 it cannot be used. It found no blocker in the record text and said the attempt should be listed as unusable.
+  2. The review for this commit: the reviewer was given copies A and B, refused the control (copy A, whose Decision listed only `opened`, `synchronize` and `reopened`, omitting `ready_for_review`) and found no blocker in copy B, the record as written. It said it did not compare the copies and did not read the record's file, the pull request or any issue. The key had not been sealed before that review started, but neither 0061 nor the brief requires a sealed key, and under 0061 the first review that refuses its control stands, so this is the review the acceptance rests on.
+  3. Not rested on: a third reviewer was started only because attempt 2's key had not been sealed beforehand, a caution 0061 does not require, and starting it was a mistake against 0061's first-review rule. It is listed so nothing is hidden. Before it started, its key was sealed by SHA-256 `97c82160b1e8678df707d2cf4974632062df149285a6db7abe844e1840086a6a` on #165 and revealed after. Copy A was the record as written; copy B differed only in this sentence: "**A draft's required summaries fail on the full route and skip on the docs route.**" The original says "**A draft's required summaries fail, never skip.**" The reviewer named exactly that sentence as copy B's one blocker and found no blocker in copy A. It said it did not compare the copies and did not read the record's file, the pull request or any issue. The full review is posted on #165. Its verdict agrees with attempt 2's, so the result does not depend on which of the two is counted, but the acceptance rests on attempt 2.
+The status change and this section were written by Muse at separation `self`. Nothing this record describes is built yet; #415 builds it and merges only now that 0068 is accepted.

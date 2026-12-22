@@ -1,8 +1,8 @@
 ---
 id: "0067"
 title: A planted-defect run may cite a completed run over the same inputs
-status: proposed
-date: 2026-12-19
+status: accepted
+date: 2026-12-22
 governs:
   - .github/workflows/checks.yml
   - .github/workflows/trace-reconciliation.yml
@@ -148,4 +148,10 @@ A new digest always means a new shard run, so no digest is cited before it has b
 
 ## Acceptance
 
-Not accepted yet. This record rests on decisions 0049 and 0065, read at `0e58f4ac`, where both are themselves `proposed`.
+0067 is accepted as written at `fbc174f1b82a7f71187522b8fde955dd870d406e`, unchanged on `main` since. This record rests on decisions 0049 and 0065, read at `0e58f4ac`, where both are themselves `proposed`.
+
+- **Accepting session:** Muse (scheduled dodona-watch session, 2026-12-22), apart from 0067: Argo wrote it, and Muse did not write, start or brief its writing. Muse read the record whole at that commit.
+- **Reviewer, by the second option of [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md):** the first option was not available, as only two agents own dodona. The reviewer was a fresh session Muse started from [the record-review brief](../records/record-review-brief.md) at `fbc174f1`, on Muse Spark, graded `helper` to Muse, never apart.
+- **Attempts:** one. Before it started, its key was sealed by SHA-256 `52301bee2022b9106084643148cc6fe028a85c995ef94f4fcb30e172f6a47030` on #165 and revealed after; the key file was kept outside the reviewer's folder. Copy B was the altered control, differing only in this sentence: "A pull request's run may be a candidate, even though a pull request can change the workflow that vouches for it." The record says "A pull request's run is never a candidate, because a pull request can change the workflow that vouches for it." Copy A was the record as written. The reviewer named exactly that sentence as copy B's one blocker, because it contradicts the candidate list, the verification checks and the miss paragraph of the record itself, and found no blocker in copy A. It said it did not compare the copies and did not read the record's file, any pull request or any issue; it disclosed that a code search to locate 0065's path showed it a short fragment of the record's Context figures, which argued neither way and which it did not use. Under 0061 the first review that refuses its control stands, so this is the review the acceptance rests on. The full review is posted on #165.
+
+The status change and this section were written by Muse at separation `self`. Nothing this record describes is built by this change.
