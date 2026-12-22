@@ -344,7 +344,8 @@ network connection.
   neither kernel those bytes, and both kernels gave the acts credit.
 - The kernels' `run` command was not used.
 - The expectations were not blind, and one session wrote the expectations, the script
-  and this report. Nobody else has checked them.
+  and this report. The briefing session then ran the replay script once more and got the
+  same 108 lines. It read the rows against the issue and did not write a second script.
 
 ## Commands and environment
 
