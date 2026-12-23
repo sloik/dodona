@@ -97,10 +97,12 @@ A rerun never replaces a record. It adds one, and disagreement becomes `conflict
 
 | Status | Rule |
 |---|---|
-| `passed` | Policy requires at least one obligation, and every required obligation is `passed` on every platform it is required on, at or above the required evidence class, non-vacuity and isolation |
-| `failed` | At least one required obligation is `failed` or `conflict` |
+| `passed` | Policy requires something, every intent it requires is `delivered` or `fulfilled`, and none of the reasons for `failed` holds. Every obligation behind a hard criterion of a required intent is then `passed` on every platform it is required on, at or above the required evidence class, non-vacuity and isolation |
+| `failed` | At least one obligation behind a hard or a deferred criterion of a required intent is `failed` or `conflict` |
 | `unknown` | Otherwise, with the list of obligations that are not yet decided |
 | `nothing-required` | Policy requires no obligation. Never shown as a pass |
+
+A required intent counts here with all its descendants. The obligation's own status decides, also when an observation has closed the deferred criterion it is behind. A failure behind a soft criterion lowers the intent's score and level and does not change the project's status. A soft or deferred obligation that has not run holds nothing back ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md) row 1).
 
 The result also names the policy identity it was judged against, and whether that policy differs from the reference policy ([decision 0014](decisions/0014-policy-is-separate-from-configuration.md)).
 
@@ -120,7 +122,7 @@ This is the layer that answers the question dodona exists for: *was what was def
 | Soft | No; lowers stated assurance | Before delivery |
 | Deferred | No; blocks *fulfilled* | After delivery, by a stated limit, typically on a live system |
 
-Policy sets the floor that an owner's choices cannot go below without it showing: the minimum number or share of hard gates, the longest limit a deferred gate may have, the minimum number of runs and agreement for a check on something that varies, and the least separation at which each kind of act takes effect. A deferred gate is closed by an observation, graded for separation like any other act.
+Policy sets the floor that an owner's choices cannot go below without it showing: the minimum number or share of hard gates, the longest limit a deferred gate may have, the minimum number of runs and agreement for a check on something that varies, and the least separation at which each kind of act takes effect. A deferred gate is closed only by an observation that meets its schedule, graded for separation like any other act. No check closes it. One that states no condition, no limit or neither has no schedule an observation can meet: it stays open and reports the schedule state `invalid_schedule` ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md) row 10).
 
 **Intent status**, always derived:
 

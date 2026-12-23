@@ -483,11 +483,13 @@ def status() -> None:
     sep1 = {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 3}
     scenario("nothing_confirmed_is_a_draft", "C29", "Checks can pass and the intent is still a draft until its owner confirms it. Nothing is reported as passing.",
              [(evidence("ob-a", A), {"obligations": {"ob-a": P, "ob-b": U}, "intents": {"i1": {"status": "draft", "gates": {"hard": 1, "soft": 0, "deferred": 1, "deferred_open": 1}, "score": {"met": 1, "of": 2}, "separation": sep0, "baseline": baseline(intent)}}, "project": {"status": "unknown"}, "rejected": 0}),
-              (evidence("ob-b", B), {"intents": {"i1": {"status": "draft", "score": {"met": 2, "of": 2}}}, "project": {"status": "unknown"}})])
-    scenario("confirmed_and_shown_is_delivered_then_fulfilled", "C32", "Confirmed by its owner, with the hard gate passing, the intent is delivered; when the deferred gate closes it is fulfilled. The count of separate acts is out of the acts there must be, and the missing ones count as self.",
+              (evidence("ob-b", B), {"intents": {"i1": {"status": "draft", "score": {"met": 1, "of": 2}}}, "project": {"status": "unknown"}})])
+    timeless = {"c2": {"state": "invalid_schedule", "due_at": None}}
+    scenario("an_untimed_deferred_gate_is_not_closed_by_a_check", "C23", "Confirmed by its owner, with the hard gate passing, the intent is delivered. Its deferred criterion states neither what is to be observed nor a limit, so it has no schedule an observation could meet, and its own passing check does not close it: the intent is never fulfilled, and the project says that a deferred gate is unresolved. The count of separate acts is out of the acts there must be, and the missing ones count as self.",
              [(act_c, {"intents": {"i1": {"status": "open", "separation": sep1}}, "project": {"status": "unknown"}}),
-              (evidence("ob-a", A), {"intents": {"i1": {"status": "delivered", "gates": {"deferred_open": 1}, "score": {"met": 1, "of": 2}}}, "project": {"status": "passed"}}),
-              (evidence("ob-b", B), {"intents": {"i1": {"status": "fulfilled", "gates": {"deferred_open": 0}, "score": {"met": 2, "of": 2}}}, "project": {"status": "passed"}})])
+              (evidence("ob-a", A), {"intents": {"i1": {"status": "delivered", "gates": {"deferred_open": 1}, "score": {"met": 1, "of": 2}, "deferred_schedule": timeless}}, "project": {"status": "passed", "deferred_unresolved": True}}),
+              (evidence("ob-b", B), {"obligations": {"ob-b": P}, "intents": {"i1": {"status": "delivered", "gates": {"deferred_open": 1}, "score": {"met": 1, "of": 2}, "criterion_levels": {"c2": "none"}, "deferred_schedule": timeless}},
+                                     "project": {"status": "passed", "deferred_unresolved": True}})])
     own = dict(intent, owner="worker-1")
     scenario("the_worker_cannot_confirm_its_own_intent", "C25", "Where the owner of the intent is also the worker, the confirmation is at self, below the floor, and the intent stays a draft.",
              [({"append": {"kind": "act", "body": confirm("i1", own)}}, {"intents": {"i1": {"status": "draft"}}}),
@@ -536,11 +538,36 @@ def status() -> None:
               (evidence("ob-a", A, writer="kernel-c", verdict="failed"), {"obligations": {"ob-a": P}}),
               (evidence("ob-a", A, writer="kernel-b", verdict="failed"), {"obligations": {"ob-a": {"status": "conflict"}}})],
              pol=dict(policy, trusted_writers=["kernel-b"]))
-    scenario("a_failing_hard_gate_fails_the_project", "C32", "A failure or a conflict behind a hard gate of a required intent makes the project failed, not merely unknown. A failure behind a deferred gate does not.",
+    scenario("a_failing_hard_gate_fails_the_project", "C32", "A failure or a conflict behind a hard gate of a required intent makes the project failed, not merely unknown.",
              [(act_c, {"project": {"status": "unknown"}}),
-              (evidence("ob-b", B, verdict="failed"), {"intents": {"i1": {"status": "open"}}, "project": {"status": "unknown"}}),
               (evidence("ob-a", A, verdict="failed"), {"intents": {"i1": {"status": "open"}}, "project": {"status": "failed"}}),
               (evidence("ob-a", A), {"obligations": {"ob-a": {"status": "conflict"}}, "intents": {"i1": {"status": "open"}}, "project": {"status": "failed"}})])
+    scenario("a_failing_deferred_gate_fails_the_project", "C32", "Decision 0050 row 1: a failure or a conflict behind a deferred gate of a required intent makes the project failed, before the intent is delivered and after. The intent itself is not held back by it. A deferred check that has not run holds nothing back.",
+             [(act_c, {"project": {"status": "unknown"}}),
+              (evidence("ob-b", B, verdict="failed"), {"intents": {"i1": {"status": "open"}}, "project": {"status": "failed"}}),
+              (evidence("ob-a", A), {"intents": {"i1": {"status": "delivered", "gates": {"deferred_open": 1}}}, "project": {"status": "failed"}}),
+              (evidence("ob-b", B), {"obligations": {"ob-b": {"status": "conflict"}}, "intents": {"i1": {"status": "delivered"}}, "project": {"status": "failed"}}),
+              ({"change": {"obligation": "ob-b", "preimage": preimage("code b2")}}, {"obligations": {"ob-b": U}, "intents": {"i1": {"status": "delivered"}}, "project": {"status": "passed", "deferred_unresolved": True}})])
+    softened = {**intent, "criteria": {**intent["criteria"], "c2": {"gate": "soft", "checked_by": ["ob-b"]}}}
+    act_soft = {"append": {"kind": "act", "body": confirm("i1", softened)}}
+    scenario("a_failing_soft_gate_leaves_the_project_passed", "C32", "Decision 0050 row 1: a failure or a conflict behind a soft gate shows in the score and does not change the project's status.",
+             [(act_soft, {"intents": {"i1": {"status": "open"}}, "project": {"status": "unknown"}}),
+              (evidence("ob-a", A), {"intents": {"i1": {"status": "fulfilled", "score": {"met": 1, "of": 2}}}, "project": {"status": "passed"}}),
+              (evidence("ob-b", B, verdict="failed"), {"obligations": {"ob-b": F}, "intents": {"i1": {"status": "fulfilled", "score": {"met": 1, "of": 2}}}, "project": {"status": "passed"}}),
+              (evidence("ob-b", B), {"obligations": {"ob-b": {"status": "conflict"}}, "intents": {"i1": {"status": "fulfilled", "score": {"met": 1, "of": 2}}}, "project": {"status": "passed"}})],
+             intents={"i1": softened})
+    alone = {**intent, "criteria": {"c1": intent["criteria"]["c1"]}}
+    scenario("a_failing_deferred_gate_nobody_requires_fails_nothing", "C32", "Decision 0050 row 1 reads the required subtrees only: a failed deferred check of an intent that policy does not require leaves the project passed.",
+             [({"append": {"kind": "act", "body": confirm("i1", alone)}}, {"project": {"status": "unknown"}}),
+              ({"append": {"kind": "act", "body": confirm("i2", intent)}}, {"project": {"status": "unknown"}}),
+              (evidence("ob-a", A), {"intents": {"i1": {"status": "fulfilled"}, "i2": {"status": "delivered"}}, "project": {"status": "passed"}}),
+              (evidence("ob-b", B, verdict="failed"), {"obligations": {"ob-b": F}, "intents": {"i1": {"status": "fulfilled"}, "i2": {"status": "delivered"}}, "project": {"status": "passed"}})],
+             intents={"i1": alone, "i2": intent})
+    loose = {**intent, "criteria": {**intent["criteria"], "c2": {"gate": "deferred", "checked_by": []}}}
+    scenario("a_deferred_gate_with_no_schedule_and_no_check_is_uncovered", "C30", "A deferred criterion that states no schedule and that no obligation checks has nothing behind it: the intent is uncovered, not delivered, and the project is not passed.",
+             [({"append": {"kind": "act", "body": confirm("i1", loose)}}, {"intents": {"i1": {"status": "uncovered"}}, "project": {"status": "unknown"}}),
+              (evidence("ob-a", A), {"intents": {"i1": {"status": "uncovered", "gates": {"deferred_open": 1}, "score": {"met": 1, "of": 2}}}, "project": {"status": "unknown"}})],
+             intents={"i1": loose})
     scenario("nothing_required_is_never_a_pass", "C32", "A project whose policy requires nothing is reported as requiring nothing, whatever has been delivered.",
              [(act_c, {"project": {"status": "nothing-required"}}),
               (evidence("ob-a", A), {"intents": {"i1": {"status": "delivered"}}, "project": {"status": "nothing-required"}})],
@@ -877,12 +904,12 @@ def status() -> None:
     soft_bare = {"owner": "owner-1", "worker": "worker-1", "children": [], "criteria": {"c1": {"gate": "hard", "checked_by": ["ob-a"]}, "c2": {"gate": "soft", "checked_by": []}}}
     mixed = {"owner": "owner-1", "worker": "worker-1", "children": [],
              "criteria": {"c1": {"gate": "hard", "checked_by": ["ob-a"]}, "c2": {"gate": "deferred", "checked_by": ["ob-b"]}, "c3": {"gate": "soft", "checked_by": ["ob-a"]}}}
-    scenario("uncovered_comes_first_and_soft_criteria_are_scored", "C30", "Uncovered is reported before unguarded, and for a criterion of any gate. Soft criteria are in the score. A failed deferred check leaves the intent delivered and the project passed.",
+    scenario("uncovered_comes_first_and_soft_criteria_are_scored", "C30", "Uncovered is reported before unguarded, and for a criterion of any gate. Soft criteria are in the score. A failed deferred check leaves the intent delivered and makes the project failed.",
              [(added(confirm("i1", only_soft)), {"intents": {"i1": {"status": "uncovered", "gates": {"hard": 0, "soft": 1, "deferred": 0, "deferred_open": 0}, "score": {"met": 0, "of": 1}}}}),
               (added(confirm("i2", soft_bare)), {"intents": {"i2": {"status": "uncovered"}}}),
               (added(confirm("i3", mixed)), {"intents": {"i3": {"status": "open"}}}),
               (evidence("ob-a", A), {"intents": {"i3": {"status": "delivered", "score": {"met": 2, "of": 3}}, "i2": {"status": "uncovered", "score": {"met": 1, "of": 2}}}, "project": {"status": "passed"}}),
-              (evidence("ob-b", B, verdict="failed"), {"intents": {"i3": {"status": "delivered", "gates": {"hard": 1, "soft": 1, "deferred": 1, "deferred_open": 1}, "score": {"met": 2, "of": 3}}}, "project": {"status": "passed"}})],
+              (evidence("ob-b", B, verdict="failed"), {"intents": {"i3": {"status": "delivered", "gates": {"hard": 1, "soft": 1, "deferred": 1, "deferred_open": 1}, "score": {"met": 2, "of": 3}}}, "project": {"status": "failed"}})],
              intents={"i1": only_soft, "i2": soft_bare, "i3": mixed}, pol=dict(policy, required=["i3"]))
     still = {"obligations": {"ob-a": P, "ob-b": U}, "intents": {"i1": {"status": "draft", "gates": {"hard": 1, "soft": 0, "deferred": 1, "deferred_open": 1}, "score": {"met": 1, "of": 2}, "separation": sep0}},
              "project": {"status": "unknown"}, "rejected": 0}
@@ -891,8 +918,9 @@ def status() -> None:
               ({"change": {"obligation": "ob-z", "preimage": B}}, still),
               ({"set_gate": {"intent": "i9", "criterion": "c1", "to": "soft"}}, still),
               ({"set_gate": {"intent": "i1", "criterion": "c9", "to": "hard"}}, still)])
+    # A check cannot close a deferred criterion, so the second one here is soft.
     scenario("a_pairing_below_the_match_check_floor_caps_its_criterion", "C36", "Decision 0055 rule 3: a criterion with any pairing whose best agreed match-check act is below the policy floor shows at most asserted; a pairing with no act is at self. Declared match-checks at helper do not lift the cap under a floor of apart; a vouched one does, criterion by criterion.",
-             [(act_c, i1(separation=sep("self", "match-check", 0))),
+             [(act_soft, i1(separation=sep("self", "match-check", 0))),
               (evidence("ob-a", A, level="bounded"), shown("none", "c2", "asserted", "none")),
               (evidence("ob-b", B, level="bounded"), shown("asserted", "c1", "asserted", "asserted")),
               (mcheck("c1", signed=False), shown("asserted", "c1", "asserted", "asserted")),
@@ -901,19 +929,20 @@ def status() -> None:
                                                                 "separation": sep("helper", "confirm-baseline", 0)}}}),
               (mcheck("c1"), shown("asserted", "c2", "bounded", "asserted")),
               (mcheck("c2"), shown("bounded", "c1", "bounded", "bounded"))],
-             pol=dict(policy, floors={"confirm-baseline": "helper", "match-check": "apart"}))
+             intents={"i1": softened}, pol=dict(policy, floors={"confirm-baseline": "helper", "match-check": "apart"}))
     scenario("a_pairing_at_self_is_capped_only_below_the_floor", "C36", "Decision 0063, ruling issue 250: the cap applies below the policy match-check floor, not at self whatever the floor. With the floor at self, a passed bounded check with no match-check act shows bounded, and the pairing is still reported at self in separation; a project that wants the wider cap sets the floor at helper or above, as the scenario above shows at apart.",
-             [(act_c, i1(separation=sep("self", "match-check", 0))),
+             [(act_soft, i1(separation=sep("self", "match-check", 0))),
               (evidence("ob-a", A, level="bounded"), shown("none", "c2", "bounded", "none")),
               (evidence("ob-b", B, level="bounded"), {"intents": {"i1": {"shown": {"level": "bounded", "criterion": "c1"},
                                                                 "criterion_levels": {"c1": "bounded", "c2": "bounded"},
-                                                                "separation": sep("self", "match-check", 0)}}})])
+                                                                "separation": sep("self", "match-check", 0)}}})],
+             intents={"i1": softened})
     # Decision 0055 rule 4: non_vacuous is worked out from the obligations whose defect_of
     # names an obligation, and with the minimum on a passed check counts for a criterion
     # only when it is shown. The planted defect itself is not asked for defects of its own.
     nv_intent = {"owner": "owner-1", "worker": "worker-1", "children": [],
                  "criteria": {"c1": {"gate": "hard", "checked_by": ["ob-a"]},
-                              "c2": {"gate": "deferred", "checked_by": ["ob-b"]},
+                              "c2": {"gate": "soft", "checked_by": ["ob-b"]},
                               "c3": {"gate": "soft", "checked_by": ["ob-defect"]}}}
     nv_obligations = {"ob-a": {"preimage": A}, "ob-b": {"preimage": B},
                       "ob-defect": {"preimage": C, "defect_of": "ob-a"}}
@@ -928,7 +957,7 @@ def status() -> None:
         return expect
 
     scenario("a_passed_check_not_shown_able_to_fail_holds_its_criterion", "C19",
-             "Decision 0055 rule 4, minimum on: ob-a has a planted defect that has not passed, so it is not-shown and its passed record does not meet the hard criterion; ob-b has none planted, which is not shown either, so the deferred criterion is not met. The defect obligation is not asked for defects of its own: passed, it meets the soft criterion that names it. When the defect passes under its current inputs ob-a is shown and the intent is delivered, with the deferred criterion still held back.",
+             "Decision 0055 rule 4, minimum on: ob-a has a planted defect that has not passed, so it is not-shown and its passed record does not meet the hard criterion; ob-b has none planted, which is not shown either, so the soft criterion it checks is not met. The defect obligation is not asked for defects of its own: passed, it meets the soft criterion that names it. When the defect passes under its current inputs ob-a is shown and the intent is delivered, with the deferred criterion still held back.",
              [(act_nv, nv("open", 0, "unknown",
                           {"ob-a": dict(U, non_vacuous="not-shown"), "ob-b": dict(U, non_vacuous="none-planted"),
                            "ob-defect": U})),
@@ -943,7 +972,7 @@ def status() -> None:
               ({"change": {"obligation": "ob-defect", "preimage": preimage("code c2")}},
                nv("open", 0, "unknown", {"ob-defect": U})),
               (evidence("ob-defect", preimage("code c2")),
-               nv("delivered", 2, "passed",
+               nv("fulfilled", 2, "passed",
                   {"ob-a": {"status": "passed", "non_vacuous": "shown"},
                    "ob-b": {"status": "passed", "non_vacuous": "none-planted"}, "ob-defect": P},
                   {"c1": "bounded", "c2": "none", "c3": "asserted"}))],
@@ -955,7 +984,7 @@ def status() -> None:
                           {"ob-a": dict(U, non_vacuous="not-shown"), "ob-b": dict(U, non_vacuous="none-planted"),
                            "ob-defect": U})),
               (evidence("ob-a", A, level="bounded"),
-               nv("delivered", 1, "passed", {"ob-a": {"status": "passed", "non_vacuous": "not-shown"}},
+               nv("fulfilled", 1, "passed", {"ob-a": {"status": "passed", "non_vacuous": "not-shown"}},
                   {"c1": "bounded", "c2": "none", "c3": "none"})),
               (evidence("ob-b", B, level="bounded"),
                nv("fulfilled", 2, "passed", {"ob-b": {"status": "passed", "non_vacuous": "none-planted"}})),

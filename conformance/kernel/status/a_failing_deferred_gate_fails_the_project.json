@@ -1,9 +1,9 @@
 {
   "kind": "status",
-  "name": "confirmed_and_shown_is_delivered_then_fulfilled",
+  "name": "a_failing_deferred_gate_fails_the_project",
   "claim": "C32",
   "covers": [],
-  "why": "Confirmed by its owner, with the hard gate passing, the intent is delivered; when the deferred gate closes it is fulfilled. The count of separate acts is out of the acts there must be, and the missing ones count as self.",
+  "why": "Decision 0050 row 1: a failure or a conflict behind a deferred gate of a required intent makes the project failed, before the intent is delivered and after. The intent itself is not held back by it. A deferred check that has not run holds nothing back.",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
@@ -155,19 +155,61 @@
         }
       },
       "expect": {
+        "project": {
+          "status": "unknown"
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "ob-b",
+            "preimage": {
+              "obligation": "sha256:042a022299a9ace7de8d960a2ec8533d627b4b2c375629cf05de0df8894cd907",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:5cdc5e62e9ab46c230bc591c0e9c56de6e2c40300fee21b5b9d352380e7ed4e1"
+                ],
+                "closure": [
+                  "sha256:5cdc5e62e9ab46c230bc591c0e9c56de6e2c40300fee21b5b9d352380e7ed4e1",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:f0dc7b3f1125bfd8a67b700c269d0864262c26f3d62871ca612f740d15afd47f",
+            "platform": "p1",
+            "verdict": "failed",
+            "writer": "kernel-a"
+          }
+        }
+      },
+      "expect": {
         "intents": {
           "i1": {
-            "status": "open",
-            "separation": {
-              "weakest": "self",
-              "act": "match-check",
-              "apart_or_better": 0,
-              "of": 3
-            }
+            "status": "open"
           }
         },
         "project": {
-          "status": "unknown"
+          "status": "failed"
         }
       }
     },
@@ -219,15 +261,11 @@
             "status": "delivered",
             "gates": {
               "deferred_open": 1
-            },
-            "score": {
-              "met": 1,
-              "of": 2
             }
           }
         },
         "project": {
-          "status": "passed"
+          "status": "failed"
         }
       }
     },
@@ -274,20 +312,71 @@
         }
       },
       "expect": {
+        "obligations": {
+          "ob-b": {
+            "status": "conflict"
+          }
+        },
         "intents": {
           "i1": {
-            "status": "fulfilled",
-            "gates": {
-              "deferred_open": 0
-            },
-            "score": {
-              "met": 2,
-              "of": 2
-            }
+            "status": "delivered"
           }
         },
         "project": {
-          "status": "passed"
+          "status": "failed"
+        }
+      }
+    },
+    {
+      "do": {
+        "change": {
+          "obligation": "ob-b",
+          "preimage": {
+            "obligation": "sha256:042a022299a9ace7de8d960a2ec8533d627b4b2c375629cf05de0df8894cd907",
+            "kind": "check",
+            "inputs": {
+              "specified_by": [
+                "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+              ],
+              "targets": [
+                "sha256:42a44158aa6d28747ef95b1581236111e4cf52305dc0e21b8f787913443bf630"
+              ],
+              "closure": [
+                "sha256:42a44158aa6d28747ef95b1581236111e4cf52305dc0e21b8f787913443bf630",
+                "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+              ],
+              "tools": [
+                {
+                  "name": "checker",
+                  "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                }
+              ],
+              "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+              "expect": "holds"
+            },
+            "provider": {
+              "name": "example.checker",
+              "version": "1.0.0",
+              "protocol": "0.2"
+            }
+          }
+        }
+      },
+      "expect": {
+        "obligations": {
+          "ob-b": {
+            "status": "unknown",
+            "reason": "never-run"
+          }
+        },
+        "intents": {
+          "i1": {
+            "status": "delivered"
+          }
+        },
+        "project": {
+          "status": "passed",
+          "deferred_unresolved": true
         }
       }
     }

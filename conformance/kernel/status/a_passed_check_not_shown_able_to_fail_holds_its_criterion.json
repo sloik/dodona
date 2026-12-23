@@ -3,7 +3,7 @@
   "name": "a_passed_check_not_shown_able_to_fail_holds_its_criterion",
   "claim": "C19",
   "covers": [],
-  "why": "Decision 0055 rule 4, minimum on: ob-a has a planted defect that has not passed, so it is not-shown and its passed record does not meet the hard criterion; ob-b has none planted, which is not shown either, so the deferred criterion is not met. The defect obligation is not asked for defects of its own: passed, it meets the soft criterion that names it. When the defect passes under its current inputs ob-a is shown and the intent is delivered, with the deferred criterion still held back.",
+  "why": "Decision 0055 rule 4, minimum on: ob-a has a planted defect that has not passed, so it is not-shown and its passed record does not meet the hard criterion; ob-b has none planted, which is not shown either, so the soft criterion it checks is not met. The defect obligation is not asked for defects of its own: passed, it meets the soft criterion that names it. When the defect passes under its current inputs ob-a is shown and the intent is delivered, with the deferred criterion still held back.",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
@@ -141,7 +141,7 @@
           ]
         },
         "c2": {
-          "gate": "deferred",
+          "gate": "soft",
           "checked_by": [
             "ob-b"
           ]
@@ -163,7 +163,7 @@
           "body": {
             "ticket": "t-1",
             "kind": "confirm-baseline",
-            "target": "sha256:40bdbb06a2489b5d39ad0a5ec46608dd4cc3473d999d61501bd568f0db4fffb9",
+            "target": "sha256:f4afea7af53c07c87785a3b395a12a1affadf595b83b13eeb196556cafb304c7",
             "lineage": {
               "intent": "i1",
               "kind": "confirm-baseline"
@@ -537,7 +537,7 @@
         },
         "intents": {
           "i1": {
-            "status": "delivered",
+            "status": "fulfilled",
             "score": {
               "met": 2,
               "of": 3
