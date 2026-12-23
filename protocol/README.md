@@ -7,7 +7,7 @@ A provider is a separate program ([decision 0003](../decisions/0003-providers-ar
 ## Framing
 
 - UTF-8, one message per line, delimited by a single line-feed byte. A carriage return before it is a protocol error, as is a byte-order mark.
-- A maximum line length, announced by the kernel in `hello` as `max_line_bytes`, counted in encoded bytes without the line-feed. A provider checks a line's length before writing it and never prints a longer one: an answer that would not fit becomes a short `error` with the request's `id` and code `internal`, its `detail` saying the answer exceeds `max_line_bytes` (an `error` too long for its own `detail` is shortened the same way, keeping its code), and a manifest that would not fit, having no request `id` to answer under, is not sent at all — the provider exits without answering, as it does when no offered version is one it speaks.
+- A maximum line length, announced by the kernel in `hello` as `max_line_bytes`, counted in encoded bytes without the line-feed. A provider checks a line's length before writing it and never prints a longer one: an answer that would not fit becomes a short `error` with the request's `id` and code `internal`, its `detail` saying the answer exceeds `max_line_bytes`, which ends the session like any other `error` and says why in the log (an `error` too long for its own `detail` is shortened the same way, keeping its code), and a manifest that would not fit, having no request `id` to answer under, is not sent at all — the provider exits without answering, as it does when no offered version is one it speaks.
 - Standard error is drained continuously, capped in size, stored as a log attachment and never interpreted.
 - Bulk data, such as tool trees, build outputs and blobs, never travels in a message. It is passed as files in a working directory private to the run.
 - The opening exchange includes an echo test with non-ASCII and control characters, so an encoding fault ends the session before any work is done.
@@ -20,7 +20,7 @@ A provider is a separate program ([decision 0003](../decisions/0003-providers-ar
 4. The kernel sends `shutdown`, or closes the stream and terminates the provider's whole process tree.
    When a write times out, the Python reference host stops the provider tree and waits for the pending write before closing the input stream.
 
-A message that fails validation, a missing required field, or a mismatched `id` ends the session; any check in flight in it gets verdict `error`. An answer that arrives after its deadline is logged and dropped. A recorded enumeration result retains each obligation's declared `inputs` as sent. The stage-0 host copies the obligation before separating those paths from its internal representation and supplying the matching file references to a check.
+A message that fails validation, a missing required field, or a mismatched `id` ends the session, and so do an answer that arrives after its deadline and an `error` message in place of an answer; a check in flight in it is `refused`, with no verdict, and a project run is refused whole. A provider that cannot decide a check says so in a `final`. A recorded enumeration result retains each obligation's declared `inputs` as sent. The stage-0 host copies the obligation before separating those paths from its internal representation and supplying the matching file references to a check.
 
 ## Capabilities
 
@@ -87,7 +87,7 @@ Written beside the schemas: the [canonical encoding](canonical-encoding.md), the
 
 ## Rules a schema cannot express
 
-Validating a message against its schema is a first filter. The kernel also holds to these, and a breach ends the check or the session in `error`:
+Validating a message against its schema is a first filter. The kernel also holds to these. A breach refuses the check or ends the session, with no verdict and with the reason the [conformance kit](../conformance/README.md#host-checks-rules-a-schema-cannot-express) names:
 
 - **Wire parsing is as strict as the canonical encoding.** A message with a repeated key, a number that is not an integer, a lone surrogate, or nesting deeper than 64 levels is refused.
 - **Every path passes the [path check](path-check.md)**, not only the pattern in the schema. A program path must lie inside the tool tree it names. The same holds for the starting directory of a run and for the path part of a `${tool:NAME}/PATH` argument.

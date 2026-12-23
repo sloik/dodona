@@ -756,18 +756,25 @@ test('a host failure is reported with its status and stderr, not as a JSON error
     { outcome: 'ok' });
 });
 
+const sessionArguments = (mode) => ['--deadline-ms', '5000', '--max-line', '65536', '--max-log', '100', '--',
+  process.execPath, '-e', PROVIDER, mode];
+
+// The tests below judge what a session and a check answer, with real providers and
+// executors. On Windows a right answer also needs the process table to be read within the
+// confirm bound, and a hosted machine once took longer than that and turned the first of
+// them red (issue 334). So they confirm against a table that can be read (`quietTable`), the
+// real one has a test of its own ("teardown: a real tree is ended"), and what an unreadable
+// one does to an answer is judged by the teardown tests.
 function hostSession(mode) {
-  const run = spawnSync(process.execPath, [KERNEL, 'session', '--deadline-ms', '5000', '--max-line', '65536', '--max-log', '100', '--',
-    process.execPath, '-e', PROVIDER, mode], { encoding: 'utf8' });
-  return hostAnswer(run);
+  return underSystem(quietTable(), () => require('./session').runSession(sessionArguments(mode)));
 }
 
-test('a session with a provider that keeps the protocol is ok, and one carriage return ends it', () => {
-  assert.deepEqual(hostSession('well'), { outcome: 'ok', log_bytes: 0, log_truncated: false });
-  assert.equal(hostSession('cr').reason, 'framing');
+test('a session with a provider that keeps the protocol is ok, and one carriage return ends it', async () => {
+  assert.deepEqual(await hostSession('well'), { outcome: 'ok', log_bytes: 0, log_truncated: false });
+  assert.equal((await hostSession('cr')).reason, 'framing');
 });
 
-function hostCheck(exitStatus, changes = {}) {
+async function hostCheck(exitStatus, changes = {}, answer = (asked) => underSystem(quietTable(), () => require('./check').runCheck(asked))) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-check-'));
   try {
     fs.writeFileSync(path.join(root, 'a.txt'), 'a\n');
@@ -776,17 +783,31 @@ function hostCheck(exitStatus, changes = {}) {
       obligation: { binding: 'b', name: 'o', kind: 'check', specified_by: ['a.txt'], targets: ['a.txt'], expect: 'holds', config: {} },
       inputs: [A], tools: [{ name: 'checker', version: '1', digest: `sha256:${'c'.repeat(64)}` }], platform: PLATFORM, deadline_ms: 5000, ...changes,
     };
-    const run = spawnSync(process.execPath, [KERNEL, 'check'], { input: JSON.stringify(asked), encoding: 'utf8' });
-    return hostAnswer(run);
+    return await answer(asked);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
 
-test('a check is taken through the provider and the executor to the provider\'s verdict', () => {
-  assert.deepEqual(hostCheck(0), { outcome: 'verdict', verdict: 'passed' });
-  assert.deepEqual(hostCheck(1), { outcome: 'verdict', verdict: 'failed' });
-  assert.deepEqual(hostCheck(0, { inputs: [] }), { outcome: 'refused', reason: 'unknown-file' });
+test('a check is taken through the provider and the executor to the provider\'s verdict', async () => {
+  assert.deepEqual(await hostCheck(0), { outcome: 'verdict', verdict: 'passed' });
+  assert.deepEqual(await hostCheck(1), { outcome: 'verdict', verdict: 'failed' });
+  assert.deepEqual(await hostCheck(0, { inputs: [] }), { outcome: 'refused', reason: 'unknown-file' });
+});
+
+test('the session and check commands give the answers of the functions behind them', async () => {
+  const session = (mode) => hostAnswer(spawnSync(process.execPath, [KERNEL, 'session', ...sessionArguments(mode)], { encoding: 'utf8' }));
+  const check = (exitStatus, changes) => hostCheck(exitStatus, changes,
+    (asked) => hostAnswer(spawnSync(process.execPath, [KERNEL, 'check'], { input: JSON.stringify(asked), encoding: 'utf8' })));
+  // These answers stand whatever becomes of the teardown.
+  assert.equal(session('cr').reason, 'framing');
+  assert.deepEqual(await check(0, { inputs: [] }), { outcome: 'refused', reason: 'unknown-file' });
+  // These also need the teardown confirmed. A command reads the real table and takes no
+  // stand-in, so on Windows they are left to the provider and check judges.
+  if (process.platform === 'win32') return;
+  assert.deepEqual(session('well'), { outcome: 'ok', log_bytes: 0, log_truncated: false });
+  assert.deepEqual(await check(0), { outcome: 'verdict', verdict: 'passed' });
+  assert.deepEqual(await check(1), { outcome: 'verdict', verdict: 'failed' });
 });
 
 test('the host\'s own input and a checking manifest have their shapes', () => {
@@ -1055,9 +1076,9 @@ test('teardown: a chain whose middle process has gone before the table is read',
   assert.equal(late.world.has(12), true, 'reading first loses the grandchild');
 });
 
-// A system that ends real processes as Unix does, and whose table can never be read: the
-// session and check below start real providers and executors, and none is left running.
-function unreadableTable(why = 'not-read') {
+// A system that ends real processes as Unix does and reads its table with `readTable`: the
+// sessions and checks put under it start real providers and executors, and none is left running.
+function standIn(readTable) {
   const ending = (pid) => {
     for (const target of [-pid, pid]) {
       try {
@@ -1070,11 +1091,31 @@ function unreadableTable(why = 'not-read') {
   return {
     endTree: ending,
     kill: ending,
-    readTable: () => ({ failure: why, detail: `the scripted table is ${why}` }),
+    readTable,
     now: () => performance.now(),
     pause: async () => {},
     fileTimeNow: () => require('./processes').fileTimeNow(),
   };
+}
+
+// A table that can never be read.
+function unreadableTable(why = 'not-read') {
+  return standIn(() => ({ failure: why, detail: `the scripted table is ${why}` }));
+}
+
+// A table with nothing in it that was started from here: every teardown is confirmed at its first read.
+function quietTable() {
+  return standIn(() => ({ table: [{ pid: 4, parent: 0, created: 0n }] }));
+}
+
+// What `run` gives with `system` in place of the one endTree confirms against.
+async function underSystem(system, run) {
+  const restore = require('./processes').useSystem(system);
+  try {
+    return await run();
+  } finally {
+    restore();
+  }
 }
 
 async function sessionWith(runSession, providerArgs, deadline = '5000') {
@@ -1106,7 +1147,7 @@ test('teardown: a session that was ok answers teardown when its table cannot be 
     restore();
   }
   // With a table that can be read, the same session is ok.
-  assert.equal((await sessionWith(runSession, [PROVIDER, 'well'])).outcome, 'ok');
+  assert.equal((await underSystem(quietTable(), () => sessionWith(runSession, [PROVIDER, 'well']))).outcome, 'ok');
 });
 
 test('teardown: a check whose verdict was reached is not passed after a teardown that cannot be confirmed', async () => {
@@ -1120,7 +1161,7 @@ test('teardown: a check whose verdict was reached is not passed after a teardown
       obligation: { binding: 'b', name: 'o', kind: 'check', specified_by: ['a.txt'], targets: ['a.txt'], expect: 'holds', config: {} },
       inputs: [A], tools: [{ name: 'checker', version: '1', digest: `sha256:${'c'.repeat(64)}` }], platform: PLATFORM, deadline_ms: 5000,
     });
-    assert.deepEqual(await runCheck(asked()), { outcome: 'verdict', verdict: 'passed' }, 'the control: with a table, passed');
+    assert.deepEqual(await underSystem(quietTable(), () => runCheck(asked())), { outcome: 'verdict', verdict: 'passed' }, 'the control: with a table, passed');
     const restore = processes.useSystem(unreadableTable('exit-status'));
     try {
       assert.deepEqual(await runCheck(asked()), { outcome: 'verdict', verdict: 'error', reason: 'teardown' });
@@ -1265,7 +1306,7 @@ async function witnessSessionExecutorTeardown(module) {
   const asked = { root: os.tmpdir(), executor: [process.execPath, '-e', SESSION_EXECUTOR, store], submission_executor: store, site: { deadline_ms: 5000 } };
   const journal = { read: () => [], append: async () => {} };
   const ended = { answer: { ended: true, reports: [] } };
-  assert.deepEqual(await module.executeResumable(asked, { runs: [] }, journal, null), ended, 'the control: confirmed, answered');
+  assert.deepEqual(await underSystem(quietTable(), () => module.executeResumable(asked, { runs: [] }, journal, null)), ended, 'the control: confirmed, answered');
   const restore = processes.useSystem(unreadableTable());
   let answer;
   try {
@@ -1278,6 +1319,80 @@ async function witnessSessionExecutorTeardown(module) {
 
 test('teardown: an executor on the session transport not confirmed gone gives its batch teardown, whatever it answered', async () => {
   await witnessSessionExecutorTeardown(require('./resumable-executor'));
+});
+
+// A real process and one it started, both waiting for nothing, ended by `endTree`: its
+// report, how long it took, and which of the two still run.
+const WAITING = 'setInterval(() => {}, 1000)';
+const STARTS_ONE = `const below = require('node:child_process').spawn(process.execPath, ['-e', '${WAITING}'], { stdio: 'ignore' });
+process.stdout.write(below.pid + '\\n');
+${WAITING};`;
+
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code !== 'ESRCH';
+  }
+}
+
+async function endRealTree(processes, settleMs = 5000) {
+  const child = processes.start([process.execPath, '-e', STARTS_ONE], process.cwd());
+  const below = await new Promise((resolve, reject) => {
+    child.stdout.once('data', (data) => resolve(Number(String(data).trim())));
+    child.once('exit', () => reject(new Error('the process ended before it said what it started')));
+  });
+  const began = performance.now();
+  const report = await processes.endTree(child);
+  const took = Math.round(performance.now() - began);
+  // A process that was ended may stay listed until its parent, or the system in its place, has read its end.
+  const until = performance.now() + settleMs;
+  while ([child.pid, below].some(isRunning) && performance.now() < until) await processes.pause(50);
+  const running = [child.pid, below].filter(isRunning);
+  // Ended here without the code under test: a tree left running would keep this test's
+  // own process waiting, and the run would show a time limit and not the failure.
+  for (const pid of running) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
+  }
+  return { report, took, running };
+}
+
+// What is wrong with a real teardown, or null. A table that took the whole bound to read is
+// the one failure to confirm that is no defect: decision 0051 asks for exactly that answer.
+function realTeardownProblem({ report, took, running }, bound) {
+  if (running.length > 0) return `still running after the teardown: ${running.length} of 2`;
+  if (report.confirmed) return null;
+  const slow = ['not-read', 'out-of-time'].includes(report.why) && took >= bound - 100;
+  return slow ? null : `both are gone, but after ${took} ms the answer was ${report.why}: ${report.detail}`;
+}
+
+test('teardown: a real tree is ended, and confirmed unless reading the real table takes the whole bound', async (t) => {
+  const processes = require('./processes');
+  const ended = await endRealTree(processes);
+  // Shown on every run: the first measurements of what decision 0051 calls a guess.
+  t.diagnostic(`real teardown on ${process.platform}: ${ended.report.confirmed ? 'confirmed' : ended.report.why} after ${ended.took} ms`);
+  assert.equal(realTeardownProblem(ended, processes.CONFIRM_BOUND_MS), null);
+});
+
+test('teardown: the real tree\'s judge refuses a tree left running and a table that fails at once', async () => {
+  const processes = require('./processes');
+  const bound = processes.CONFIRM_BOUND_MS;
+  const answer = (why, took, running = []) => ({ report: { confirmed: why === null, why, detail: '' }, took, running });
+  assert.equal(realTeardownProblem(answer(null, 300), bound), null);
+  assert.equal(realTeardownProblem(answer('not-read', bound), bound), null);
+  assert.match(realTeardownProblem(answer('not-read', 300), bound), /not-read/);
+  assert.match(realTeardownProblem(answer('exit-status', bound), bound), /exit-status/);
+  assert.match(realTeardownProblem(answer('survived', bound), bound), /survived/);
+  assert.match(realTeardownProblem(answer(null, 300, [5]), bound), /still running/);
+  // The real thing: a system that ends nothing and says that nothing is left.
+  const lazy = { ...quietTable(), endTree: () => {}, kill: () => {} };
+  const ended = await underSystem(lazy, () => endRealTree(processes, 100));
+  assert.match(realTeardownProblem(ended, bound), /still running after the teardown: 2 of 2/);
 });
 
 // The planted defects of teardown are listed in defects.json as `unit_defects` (issue 253):

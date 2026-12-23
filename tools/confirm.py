@@ -52,12 +52,29 @@ committed:
 Its time is the trace's clock, the `as_of` the published request states, never
 one an agent chooses. It refuses a trace without a clock, a confirmation the
 two reviewers did not make, and one already committed at the traced commit.
+
+The checks reviewer's judgment that a check tests its criterion is recorded as
+match-check acts (decision 0073), from a file that reviewer makes after its
+report is posted:
+
+    {"intent": "ID", "pairings": [{"criterion": "1", "obligation": "NAME"}, ...]}
+
+It lists only the pairings the posted report says test their criterion. Add
+--matches FILE to the confirmation command above, and the confirmation and its
+acts are written together or not at all. For an intent already confirmed:
+
+    python tools/confirm.py --intent ID --trace DIR --matches FILE --checks-reviewer SESSION
+        --checks-report REPORT [--check-only] --kernel CMD...
+
+This tool cannot read the report: that the file says no more than the report
+does is for whoever reviews the change that commits the ledger.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import io
+import os
 import subprocess
 import tarfile
 import tempfile
@@ -101,6 +118,28 @@ def reviewer_problem(sessions: list[str] | None, reports: list[str] | None) -> s
         return "each report must be a link to where it was posted"
     if reports[0] == reports[1]:
         return "each reviewer posts its own report"
+    return None
+
+
+def matches_arguments_problem(args) -> str | None:
+    """Why the command line cannot record match-check acts (decision 0073)."""
+    alone = (args.checks_reviewer, args.checks_report)
+    if args.matches is None:
+        return "--checks-reviewer and --checks-report go with --matches" if any(part is not None for part in alone) else None
+    if args.trace is None:
+        return "--matches records from the published trace: it needs --trace"
+    if args.deliver:
+        return "--deliver records a delivery alone: run it after --matches"
+    both = args.reviewers is not None and args.reports is not None
+    if both == (None not in alone) or (both and any(part is not None for part in alone)):
+        return ("--matches needs the checks reviewer's session and report: either --reviewers and --reports, "
+                "or --checks-reviewer and --checks-report")
+    if both:
+        return None
+    if not REVIEWER_SESSION.fullmatch(alone[0]) or alone[0] == "not-recorded":
+        return "the checks reviewer's session must be one plain name"
+    if not alone[1].startswith("https://") or any(ch.isspace() for ch in alone[1]):
+        return "the checks report must be a link to where it was posted"
     return None
 
 
@@ -319,6 +358,12 @@ def scope_sets(scopes) -> dict | None:
 
 def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
                          identity: tuple[str, str]) -> tuple[dict, dict]:
+    return judged_confirmation(intent_id, kernel, request, identity)[1:]
+
+
+def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
+                        identity: tuple[str, str]) -> tuple[dict, dict, dict]:
+    """The kernel's own view of the project, with the confirmation it would take and what the reviewer is shown."""
     comparison = native_confirmation_policy(request)
     view = host.kernel(kernel, "status", request)
     if (not isinstance(view, dict) or view.get("policy_comparison") != comparison
@@ -357,7 +402,178 @@ def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
                "criteria": criteria, "children": intent.get("children", []), "status": report["status"]}
     if scoped:
         details["scopes"] = scoped
-    return entry, details
+    return view, entry, details
+
+
+# Decision 0073: the checks reviewer's judgment that a check tests its criterion, one match-check act a pairing.
+
+Pairing = tuple[str, str]
+PAIRINGS_ASKED_TOGETHER = 20
+
+
+def named(pairing: Pairing) -> str:
+    return f"criterion {pairing[0]}, {pairing[1]}"
+
+
+def read_pairings(path: pathlib.Path, intent_id: str) -> list[Pairing]:
+    """The pairings the checks reviewer lists. The file has no field for a verdict, so any other field is refused:
+    a row marked `refused` would otherwise become an agreed act."""
+    listed = host.strict_load(path.read_bytes())
+    if not isinstance(listed, dict) or set(listed) != {"intent", "pairings"} or not isinstance(listed["pairings"], list):
+        raise DeliveryRefused("the pairings file must hold exactly an intent and a list of pairings")
+    if listed["intent"] != intent_id:
+        raise DeliveryRefused(f"the pairings file is for intent {listed['intent']}, not {intent_id}")
+    if not listed["pairings"]:
+        raise DeliveryRefused("the pairings file lists no pairing")
+    for item in listed["pairings"]:
+        if (not isinstance(item, dict) or set(item) != {"criterion", "obligation"}
+                or not all(isinstance(part, str) and part for part in item.values())):
+            raise DeliveryRefused("each entry of the pairings file must hold exactly a criterion and an obligation, both text")
+    return [(item["criterion"], item["obligation"]) for item in listed["pairings"]]
+
+
+def intent_pairings(intent: dict) -> list[Pairing]:
+    return [(name, obligation) for name, criterion in sorted(intent["criteria"].items()) for obligation in criterion["checked_by"]]
+
+
+def pairing_target(intent_id: str, criterion: str, obligation: str) -> str:
+    return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation})
+
+
+def match_act(intent_id: str, intent: dict, pairing: Pairing, session: str) -> dict:
+    return {"kind": "act", "body": {
+        "ticket": "match-" + secrets.token_hex(8), "kind": "match-check", "target": pairing_target(intent_id, *pairing),
+        "lineage": {"intent": intent_id, "criterion": pairing[0], "kind": "match-check"}, "result": "agreed",
+        "actor": {"id": intent["owner"], "session": session, "started_by": intent["worker"]},
+        "worker": {"id": intent["worker"], "session": "not-recorded"}}}
+
+
+def match_checks(steps: list) -> list[dict]:
+    """The match-check acts among a scenario's steps, whoever made them and whatever their lineage says."""
+    appended = [step.get("do", {}).get("append") for step in steps]
+    return [entry["body"] for entry in appended if isinstance(entry, dict) and entry.get("kind") == "act"
+            and isinstance(entry.get("body"), dict) and entry["body"].get("kind") == "match-check"]
+
+
+def level_together(kernel: list[str], judged: dict, intent_id: str, pairings: list[Pairing]) -> str:
+    """What a kernel grades the weakest of these pairings: `self`, `helper`, or `apart` if any is higher than helper.
+
+    A status shows only the weakest act of a whole intent. So the kernel is asked about the intent with these pairings
+    alone, the match-check acts, and a confirmation at `helper`, which then cannot be what holds the answer down."""
+    intent = judged["intents"][intent_id]
+    criteria: dict = {}
+    for criterion, obligation in pairings:
+        criteria.setdefault(criterion, {"gate": "hard", "words": "", "checked_by": []})["checked_by"].append(obligation)
+    alone = {"owner": intent["owner"], "worker": intent["worker"], "children": [], "criteria": criteria}
+    targets = {pairing_target(intent_id, *pairing) for pairing in pairings}
+    asked = {**judged, "policy": {**judged["policy"], "required": [intent_id]}, "obligations": {}, "intents": {intent_id: alone},
+             "steps": [{"do": {"append": {"kind": "act", "body": body}}} for body in match_checks(judged["steps"])
+                       if body.get("target") in targets]}
+    first = host.kernel(kernel, "scenario", asked)["results"][-1]["intents"][intent_id]
+    confirmed = with_reviewers(record(intent_id, intent, first["baseline"]), [], [])
+    asked["steps"] = [*asked["steps"], {"do": {"append": {"kind": "act", "body": confirmed}}}]
+    separation = host.kernel(kernel, "scenario", asked)["results"][-1]["intents"][intent_id]["separation"]
+    if separation["of"] != len(pairings) + 1:
+        raise DeliveryRefused("the kernel did not judge the pairings it was asked about")
+    if separation["weakest"] == "self":
+        return "self"
+    return "helper" if separation["apart_or_better"] == 0 else "apart"
+
+
+def pairing_levels(kernel: list[str], judged: dict, intent_id: str) -> dict[Pairing, str]:
+    """The level a kernel gives each pairing of the intent. One no match-check act names by its target is at `self`."""
+    pairings = intent_pairings(judged["intents"][intent_id])
+    targets = {act["target"] for act in match_checks(judged["steps"]) if isinstance(act.get("target"), str)}
+    levels = dict.fromkeys(pairings, "self")
+    held = [pairing for pairing in pairings if pairing_target(intent_id, *pairing) in targets]
+    # A kernel judges the intent anew after every act, so it is asked about a few pairings at a time, and about
+    # each one alone only where a group is not all at `helper`.
+    for start in range(0, len(held), PAIRINGS_ASKED_TOGETHER):
+        group = held[start:start + PAIRINGS_ASKED_TOGETHER]
+        if level_together(kernel, judged, intent_id, group) == "helper":
+            levels.update(dict.fromkeys(group, "helper"))
+        else:
+            levels.update({pairing: level_together(kernel, judged, intent_id, [pairing]) for pairing in group})
+    return levels
+
+
+def earlier_acts_problem(levels: dict[Pairing, str], listed: list[Pairing]) -> str | None:
+    """An act does not bind the criterion's words, so it would go on counting for words its reviewer never read."""
+    left = [pairing for pairing, level in levels.items() if level != "self" and pairing not in listed]
+    if left:
+        return ("an act already counts for a pairing this review does not say tests its criterion: "
+                + "; ".join(named(pairing) for pairing in left) + "; change the check or the words, or unbind the check")
+    return None
+
+
+def matches_problem(intent_id: str, levels: dict[Pairing, str], listed: list[Pairing], acts: list[dict],
+                    session: str, confirmed: bool) -> str | None:
+    """Why the checks reviewer's file cannot be recorded. One bad pairing refuses the whole file."""
+    unresolved = [pairing for pairing in listed if pairing not in levels]
+    if unresolved:
+        return f"a pairing does not resolve in the project: {named(unresolved[0])}"
+    twice = [pairing for pairing in listed if listed.count(pairing) > 1]
+    if twice:
+        return f"a pairing is listed twice: {named(twice[0])}"
+    mine = {act.get("target") for act in acts if isinstance(act.get("actor"), dict) and act["actor"].get("session") == session
+            and isinstance(act.get("target"), str)}
+    again = [pairing for pairing in listed if pairing_target(intent_id, *pairing) in mine]
+    if again:
+        return f"reviewer session {session} already has an act for {named(again[0])}"
+    if not confirmed:
+        return f"intent {intent_id} has no confirmation that counts"
+    return earlier_acts_problem(levels, listed)
+
+
+def is_confirmed(kernel: list[str], judged: dict, intent_id: str) -> bool:
+    """A kernel calls an intent `draft` exactly while no confirmation of it counts. Only confirmations bear on that,
+    so the kernel is given those alone: it judges the project anew after every step, and a ledger holds thousands."""
+    steps = [step for step in judged["steps"] if isinstance(entry := step.get("do", {}).get("append"), dict)
+             and entry.get("kind") == "act" and isinstance(entry.get("body"), dict)
+             and entry["body"].get("kind") == "confirm-baseline"]
+    if not steps:
+        return False
+    answer = host.kernel(kernel, "scenario", {**judged, "steps": steps})
+    return answer["results"][-1]["intents"][intent_id]["status"] != "draft"
+
+
+def replace_ledger(ledger: pathlib.Path, reviewed: bytes | None, copy: pathlib.Path) -> None:
+    """Put the finished copy in the ledger's place, holding the lock every kernel takes to append (protocol/ledger.md)."""
+    lock = ledger.with_name(ledger.name + ".lock")
+    try:
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except (FileExistsError, PermissionError):  # some systems deny the lock while another writer is removing it
+        raise DeliveryRefused("the owner ledger is locked by another writer; nothing was recorded") from None
+    try:
+        if (ledger.read_bytes() if ledger.exists() else None) != reviewed:
+            raise DeliveryRefused("the owner ledger changed during review")
+        os.replace(copy, ledger)
+    finally:
+        lock.unlink()
+
+
+def record_all(kernel: list[str], ledger: pathlib.Path, reviewed: bytes | None, entries: list[dict], judge) -> list[str]:
+    """Every entry or none. They are appended to a copy, a kernel reads the copy back and `judge` judges what it read,
+    and the copy then replaces the ledger once, if the ledger is still the one that was reviewed."""
+    with tempfile.TemporaryDirectory(prefix=".owner-ledger-", dir=ledger.parent) as work:
+        copy = pathlib.Path(work) / ledger.name
+        if reviewed is not None:
+            copy.write_bytes(reviewed)
+        before = ledger_entries(kernel, copy) if reviewed is not None else []
+        head, written = canonical.identity(before[-1]) if before else None, []
+        for entry in entries:
+            answer = host.kernel(kernel, "ledger-append", {"ledger": str(copy), "wait_ms": 5000, "if_previous": head, **entry})
+            if "appended" not in answer:
+                raise DeliveryRefused(f"the kernel refused to write an entry, so none was recorded: {answer}")
+            head = answer["appended"]
+            written.append(head)
+        after = ledger_entries(kernel, copy)
+        read = [{"kind": entry["kind"], "body": entry["body"]} for entry in after[len(before):]]
+        if after[:len(before)] != before or read != entries:
+            raise DeliveryRefused("the ledger read back is not what was written; nothing was recorded")
+        judge(read)
+        replace_ledger(ledger, reviewed, copy)
+    return written
 
 
 def git_head() -> str:
@@ -468,6 +684,7 @@ def local_interpreter(request: dict) -> tuple[dict, str | None]:
 def record_trace_confirmation_at_terminal(args) -> int:
     """Confirm from the published combined trace. The entry goes to this checkout's records/owner.ledger."""
     reviewers, reports = args.reviewers, args.reports
+    listed = read_pairings(args.matches, args.intent) if args.matches is not None else None
     identity = reviewer_identity(reviewers) if reviewers else confirmation_identity()
     trace = args.trace.resolve(strict=True)
     before = trace_snapshot(trace)
@@ -475,6 +692,7 @@ def record_trace_confirmation_at_terminal(args) -> int:
     if not ledger.parent.is_dir() or (ledger.exists() and (ledger.is_symlink() or not ledger.is_file())):
         raise DeliveryRefused("recording needs a regular owner ledger reached without links")
     head = delivery_ledger_head(args.kernel, ledger, allow_first=True)
+    reviewed = ledger.read_bytes() if ledger.exists() else None
     with tempfile.TemporaryDirectory(prefix="dodona-trace-review-") as work:
         request, published, commit, interpreter = rebuild_trace(trace, pathlib.Path(work))
         if interpreter:
@@ -491,9 +709,24 @@ def record_trace_confirmation_at_terminal(args) -> int:
             mirror.write_bytes(ledger.read_bytes())
         elif mirror.exists():
             mirror.unlink()
-        entry, details = preview_confirmation(args.intent, args.kernel, request, identity)
+        view, entry, details = judged_confirmation(args.intent, args.kernel, request, identity)
     if reviewers:
         entry = dict(entry, body=with_reviewers(entry["body"], reviewers, reports))
+    if reviewers or listed is not None:
+        # Decision 0073: an act that already counts and that this review does not support stops both of them.
+        judged = view["judged"]
+        levels = pairing_levels(args.kernel, judged, args.intent)
+        if listed is None:
+            problem = earlier_acts_problem(levels, [])
+        else:
+            session = reviewers[1] if reviewers else args.checks_reviewer
+            confirmed = reviewers is not None or is_confirmed(args.kernel, judged, args.intent)
+            problem = matches_problem(args.intent, levels, listed, match_checks(judged["steps"]), session, confirmed)
+        if problem is not None:
+            raise DeliveryRefused(problem)
+    if listed is not None:
+        return record_matches(args, trace, before, ledger, reviewed, commit, judged, levels, listed, session,
+                              [entry] if reviewers else [], details)
     replaced = {"as_traced": interpreter, "here": sys.executable} if interpreter else None
     shown = {"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace),
                                                     "provider_interpreter": replaced},
@@ -523,6 +756,49 @@ def record_trace_confirmation_at_terminal(args) -> int:
     if "appended" not in answer:
         raise DeliveryRefused(f"the kernel refused to write the confirmation: {answer}")
     print(f"Recorded {answer['appended']} in {ledger}. Review and commit the owner ledger.")
+    return 0
+
+
+def record_matches(args, trace: pathlib.Path, before: dict, ledger: pathlib.Path, reviewed: bytes | None, commit: str,
+                   judged: dict, levels: dict[Pairing, str], listed: list[Pairing], session: str,
+                   confirmation: list[dict], details: dict) -> int:
+    """Decision 0073: write the match-check acts of one reviewer's file, with the confirmation if it comes with one."""
+    intent = judged["intents"][args.intent]
+    entries = [*confirmation, *[match_act(args.intent, intent, pairing, session) for pairing in listed]]
+    reports = args.reports[1] if args.reviewers else args.checks_report
+    shown = {"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace)}, "scope": details,
+             "checks_review": {"session": session, "report": reports}, "pending_entries": entries}
+    if args.reviewers:
+        shown["reviews"] = reviews_shown(args.reviewers, args.reports)
+    print(json.dumps(shown, indent=2, ensure_ascii=True))
+    print(f"the intent has {len(levels)} pairings; the file covers {len(listed)}")
+    for pairing in levels:
+        if pairing not in listed:
+            print(f"stays at self: {named(pairing)}")
+    if args.check_only:
+        print("check only: the trace reproduces and the preview is complete; nothing was recorded")
+        return 0
+    if confirmation and (problem := reviewed_entry_problem(confirmation[0]["body"], args.reviewers, args.reports)) is not None:
+        raise DeliveryRefused(problem)
+
+    def judge(read: list[dict]) -> None:
+        """What a kernel makes of the entries as written: each listed pairing at least `helper`, no other moved."""
+        after = {**judged, "steps": [*judged["steps"], *[{"do": {"append": entry}} for entry in read]]}
+        if not is_confirmed(args.kernel, after, args.intent):
+            raise DeliveryRefused(f"intent {args.intent} has no confirmation that counts")
+        graded = pairing_levels(args.kernel, after, args.intent)
+        expected = {pairing: "helper" if pairing in listed and level == "self" else level for pairing, level in levels.items()}
+        if graded != expected:
+            wrong = next(pairing for pairing in expected if graded.get(pairing) != expected[pairing])
+            raise DeliveryRefused(f"the acts would not count as reviewed: a kernel grades {named(wrong)} "
+                                  f"{graded.get(wrong)}, not {expected[wrong]}; nothing was recorded")
+        if trace_snapshot(trace) != before:
+            raise DeliveryRefused("the published trace changed during review")
+        if git_head() != commit:
+            raise DeliveryRefused("this checkout moved off the traced commit during review")
+
+    written = record_all(args.kernel, ledger, reviewed, entries, judge)
+    print(f"Recorded {len(written)} entries in {ledger}, the last {written[-1]}. Commit it in a change that links the report.")
     return 0
 
 
@@ -688,8 +964,15 @@ def main() -> int:
                     help="decision 0053: links to the two reports the reviewers posted")
     ap.add_argument("--deliver", action="store_true",
                     help="decision 0062: the two confirming reviewers record the delivery at the trace's clock")
+    ap.add_argument("--matches", type=pathlib.Path, metavar="FILE",
+                    help="decision 0073: the pairings the checks reviewer's posted report says test their criterion")
+    ap.add_argument("--checks-reviewer", metavar="SESSION",
+                    help="decision 0073: the checks reviewer's session, when the intent is already confirmed")
+    ap.add_argument("--checks-report", metavar="REPORT", help="decision 0073: the link to the report it posted")
     ap.add_argument("--kernel", nargs=argparse.REMAINDER, required=True)
     args = ap.parse_args()
+    if (problem := matches_arguments_problem(args)) is not None:
+        ap.error(problem)
     if args.deliver and args.trace is None:
         ap.error("--deliver records the reviewers' delivery from the published trace: it needs --trace")
     if args.deliver and args.reviewers is None:
@@ -704,7 +987,7 @@ def main() -> int:
         if (args.native_request is not None or args.delivered_at is not None or args.observation is not None
                 or args.policy_ref is not None or args.as_of is not None or args.ledger != OWNER_LEDGER):
             ap.error("--trace confirms from the published trace alone")
-        if not args.check_only and args.reviewers is None and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        if not args.check_only and args.reviewers is None and args.matches is None and not (sys.stdin.isatty() and sys.stdout.isatty()):
             print("refused: an owner record is reviewed at a terminal, or recorded by two confirming reviewers "
                   "(--reviewers and --reports, decision 0053)")
             return 2
