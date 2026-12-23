@@ -7364,6 +7364,69 @@ MATCH_ACT_PLANTS = {
 }
 
 
+ATTEMPT_PLANTS = {
+    "a second valid review of an unchanged criterion": ("    if second is not None:", "    if False:"),
+    "a review the list leaves out": ("    if unlisted:", "    if False:"),
+}
+
+
+def gap_a_second_valid_review_is_refused() -> None:
+    """Decision 0069: a confirming review is not repeated until it gives the wanted answer. The recording tool
+    refuses a list of attempts that names a second valid review for one role and an unchanged criterion. Each
+    refusal is shown working on the real tool and shown failing on a planted copy that drops it, and the two
+    reviews the rule allows are shown to pass."""
+    import confirm
+
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "AttemptListTests")
+    required = {"test_the_preview_shows_every_listed_attempt_beside_the_two_reviews",
+                "test_refuses_a_second_valid_review_of_an_unchanged_criterion",
+                "test_a_changed_criterion_may_be_reviewed_again",
+                "test_a_review_of_the_pairings_alone_is_no_second_review",
+                "test_refuses_a_list_without_one_of_the_two_reviews",
+                "test_refuses_a_list_of_another_shape",
+                "test_planted_defect_without_the_refusal_a_second_review_is_recorded"}
+    if not required <= tests:
+        problems.append(f"confirm.py: test the list of attempts (decision 0069): {sorted(required - tests)}")
+    if not hasattr(confirm, "attempts_problem"):
+        problems.append("confirm.py: nothing refuses a second valid review for the same role (decision 0069)")
+        return
+    now, old = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+    sessions, reports = ["p", "c2"], ["https://example.invalid/p", "https://example.invalid/c2"]
+
+    def attempt(role: str, session: str, written: str, ended: str = "valid") -> dict:
+        return {"role": role, "session": session, "report": f"https://example.invalid/{session}", "ended": ended,
+                "judged": {"1": written}}
+
+    both = [attempt("purpose", "p", now), attempt("checks", "c2", now)]
+    allowed = {"no other attempt": both,
+               "an earlier review of words since changed": [*both, attempt("checks", "c1", old)],
+               "an earlier attempt that was discarded": [*both, attempt("checks", "c1", now, "discarded")],
+               "a review of the pairings alone": [*both, attempt("pairings", "c1", now)]}
+    for name, listed in allowed.items():
+        if (problem := confirm.attempts_problem(listed, {"1": now}, sessions, reports)) is not None:
+            problems.append(f"confirm.py: a list 0069 allows was refused ({name}): {problem}")
+    refused = {"a second valid review of an unchanged criterion": [*both, attempt("checks", "c1", now)],
+               "a review the list leaves out": both[:1]}
+    source = (ROOT / "tools/confirm.py").read_text(encoding="utf-8")
+    for plant, (find, replace) in ATTEMPT_PLANTS.items():
+        if confirm.attempts_problem(refused[plant], {"1": now}, sessions, reports) is None:
+            problems.append(f"confirm.py: a list of attempts was accepted with {plant}")
+        if source.count(find) != 1:
+            problems.append(f"confirm.py: the planted defect no longer applies: {plant}")
+            continue
+        planted = types.ModuleType("planted_confirm")
+        planted.__dict__["__file__"] = str(ROOT / "tools/confirm.py")
+        exec(compile(source.replace(find, replace), "planted_confirm", "exec"), planted.__dict__)
+        if planted.attempts_problem(refused[plant], {"1": now}, sessions, reports) is not None:
+            problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
+    stated = {"records/README.md": ("--attempts FILE", "**The first valid review for a role stands**",
+                                    "never by another reviewer", "cannot tell whether the list is complete"),
+              "records/confirmation-brief.md": ("--attempts FILE", "say what is wrong with it", "not given an earlier attempt's verdicts")}
+    for name, phrases in stated.items():
+        text = (ROOT / name).read_text(encoding="utf-8")
+        problems.extend(f"{name}: does not state {phrase!r} (decision 0069)" for phrase in phrases if phrase not in text)
+
+
 def gap_match_acts_refusals_can_fail() -> None:
     """Decision 0073: the checks reviewer's file becomes match-check acts, one for each pairing it lists.
     Each refusal is shown working on the real tool and shown failing on a planted copy that drops it."""
@@ -10342,6 +10405,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_cross_tool_runtime_is_stated, gap_tool_entry_point_is_stated,
               gap_missing_pinned_tool_codes_are_stated,
               gap_goals_and_brief_are_in_place, gap_match_acts_refusals_can_fail,
+              gap_a_second_valid_review_is_refused,
               gap_planted_defect_reaches_the_tool_is_stated,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
@@ -14807,6 +14871,123 @@ class MatchActTests(unittest.TestCase):
         self.recorded(*self.both("local-Later"), pairings=[self.ONE])
 
 
+class AttemptListTests(unittest.TestCase):
+    """Decision 0069: the first valid review for a role stands, for each criterion as written. The list of attempts
+    goes through the whole command here, with a real kernel writing the confirmation."""
+
+    REVIEWERS, REPORTS = MatchActTests.REVIEWERS, MatchActTests.REPORTS
+    ONE, TWO, THREE = MatchActTests.ONE, MatchActTests.TWO, MatchActTests.THREE
+    write_inputs, setUp, publish, judge = (MatchActTests.write_inputs, MatchActTests.setUp, MatchActTests.publish,
+                                           MatchActTests.judge)
+    run_tool, both, alone, acts = MatchActTests.run_tool, MatchActTests.both, MatchActTests.alone, MatchActTests.acts
+    refused, recorded, plant = MatchActTests.refused, MatchActTests.recorded, MatchActTests.plant
+
+    def as_written(self, name, **changed):
+        criterion = {**self.criteria[name], **changed}
+        return self.confirm.canonical.identity({"words": criterion["words"], "gate": criterion["gate"],
+                                                "checked_by": sorted(criterion["checked_by"])})
+
+    def attempt(self, role, session, judged=None, ended="valid", report=""):
+        return {"role": role, "session": session, "ended": ended,
+                "report": f"https://example.invalid/reports/{session}" if report == "" else report,
+                "judged": {name: self.as_written(name) for name in self.criteria} if judged is None else judged}
+
+    def named(self, judged=None):
+        return [self.attempt("purpose", self.REVIEWERS[0], judged, report=self.REPORTS[0]),
+                self.attempt("checks", self.REVIEWERS[1], judged, report=self.REPORTS[1])]
+
+    def listing(self, *others, named=None, body=None):
+        path = self.root / "attempts.json"
+        listed = {"intent": "0001", "attempts": [*others, *(self.named() if named is None else named)]}
+        path.write_text(json.dumps(listed if body is None else body), encoding="utf-8")
+        return ("--attempts", str(path))
+
+    def test_the_preview_shows_every_listed_attempt_beside_the_two_reviews(self):
+        others = [self.attempt("checks", "local-First", ended="discarded"),
+                  self.attempt("purpose", "local-Second", ended="unfinished", report=None)]
+        output = self.recorded(*self.both(), *self.listing(*others))
+        shown = json.loads(output[output.index("{"):output.rindex("\n}") + 2])
+        self.assertEqual([item["session"] for item in shown["reviews"]], self.REVIEWERS)
+        self.assertEqual(shown["attempts"], [*others, *self.named()])
+        self.assertEqual(shown["criteria_as_written"], {name: self.as_written(name) for name in self.criteria})
+        self.assertEqual([act["kind"] for act in self.acts()], ["confirm-baseline"])
+
+    def test_the_list_also_goes_with_a_file_of_pairings(self):
+        first = self.attempt("checks", "local-First", ended="incomplete")
+        output = self.recorded(*self.both(), *self.listing(first), pairings=[self.ONE])
+        self.assertIn("local-First", output)
+        self.assertEqual([act["kind"] for act in self.acts()], ["confirm-baseline", "match-check"])
+
+    def test_without_a_list_the_command_says_what_the_reports_must_show(self):
+        self.assertIn("no list of attempts was given", self.recorded(*self.both()))
+
+    def test_refuses_a_second_valid_review_of_an_unchanged_criterion(self):
+        for role in ("purpose", "checks"):
+            with self.subTest(role=role):
+                output = self.refused("second valid review", *self.both(), *self.listing(self.attempt(role, "local-First")))
+                self.assertIn("https://example.invalid/reports/local-First", output)
+
+    def test_refuses_it_with_a_file_of_pairings_too(self):
+        self.refused("second valid review", *self.both(), *self.listing(self.attempt("checks", "local-First")),
+                     pairings=[self.ONE])
+
+    def test_a_changed_criterion_may_be_reviewed_again(self):
+        # The first checks review stands for criterion 1. Criterion 2 was refused, then its words changed, and a
+        # fresh reviewer judged criterion 2 alone.
+        first = self.attempt("checks", "local-First", {"1": self.as_written("1"), "2": self.as_written("2", words="older")})
+        named = [self.named()[0], self.attempt("checks", self.REVIEWERS[1], {"2": self.as_written("2")}, report=self.REPORTS[1])]
+        self.recorded(*self.both(), *self.listing(first, named=named))
+        self.assertEqual(len(self.acts()), 1)
+
+    def test_a_changed_gate_or_check_is_a_change_too(self):
+        for change in ({"gate": "deferred"}, {"checked_by": [self.THREE[1], "tests/b::four"]}):
+            with self.subTest(change=change):
+                first = self.attempt("checks", "local-First", {"2": self.as_written("2", **change)})
+                code, output = self.run_tool(*self.both(), *self.listing(first), "--check-only")
+                self.assertEqual(code, 0, output)
+
+    def test_a_review_of_the_pairings_alone_is_no_second_review(self):
+        self.recorded(*self.both(), *self.listing(self.attempt("pairings", "local-Pairs")))
+
+    def test_names_each_criterion_no_listed_review_judged_as_written(self):
+        named = [self.named()[0], self.attempt("checks", self.REVIEWERS[1], {"1": self.as_written("1")}, report=self.REPORTS[1])]
+        output = self.recorded(*self.both(), *self.listing(named=named))
+        self.assertIn("no listed checks review judged criterion 2 as it is written now", output)
+        self.assertNotIn("no listed purpose review", output)
+
+    def test_refuses_a_list_without_one_of_the_two_reviews(self):
+        self.refused("does not name", *self.both(), *self.listing(named=self.named()[:1]))
+        discarded = [self.named()[0], dict(self.named()[1], ended="discarded")]
+        self.refused("does not name", *self.both(), *self.listing(named=discarded))
+        elsewhere = [self.named()[0], dict(self.named()[1], report="https://example.invalid/reports/other")]
+        self.refused("does not name", *self.both(), *self.listing(named=elsewhere))
+
+    def test_refuses_a_list_of_another_shape(self):
+        sound = {"intent": "0001", "attempts": self.named()}
+        one, two = self.named()
+        wrong = [dict(sound, intent="0002"), dict(sound, verdict="confirm"), {"intent": "0001"},
+                 dict(sound, attempts={}), dict(sound, attempts=[one, dict(two, note="x")]),
+                 dict(sound, attempts=[one, dict(two, role="owner")]), dict(sound, attempts=[one, dict(two, ended="failed")]),
+                 dict(sound, attempts=[one, dict(two, report="reports/2")]), dict(sound, attempts=[one, dict(two, report=None)]),
+                 dict(sound, attempts=[one, dict(two, judged={})]), dict(sound, attempts=[one, dict(two, judged={"1": "one"})]),
+                 dict(sound, attempts=[one, dict(two, session=one["session"])]),
+                 dict(sound, attempts=[one, dict(two, report=one["report"])])]
+        for number, body in enumerate(wrong):
+            with self.subTest(number=number):
+                self.refused("list of attempts", *self.both(), *self.listing(body=body))
+
+    def test_the_list_goes_with_a_confirmation_by_reviewers_only(self):
+        self.recorded(*self.both())
+        self.refused("--attempts goes with", *self.alone(), *self.listing(), pairings=[self.ONE])
+        self.refused("--attempts goes with", *self.both(), "--deliver", *self.listing())
+        self.refused("--attempts goes with", *self.listing())
+
+    def test_planted_defect_without_the_refusal_a_second_review_is_recorded(self):
+        self.plant(("    if second is not None:", "    if False:"))
+        self.recorded(*self.both(), *self.listing(self.attempt("checks", "local-First")))
+        self.assertEqual(len(self.acts()), 1)
+
+
 class NativeConfirmationTests(unittest.TestCase):
     def setUp(self):
         import confirm
@@ -15087,6 +15268,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StatusJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MatchActTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AttemptListTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceDeliveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))

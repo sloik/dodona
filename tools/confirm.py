@@ -31,7 +31,7 @@ as one of two confirming reviewers, with --trace, naming both reviewers'
 sessions and their posted reports:
 
     python tools/confirm.py --intent ID --trace DIR --reviewers PURPOSE_SESSION CHECKS_SESSION
-        --reports PURPOSE_REPORT CHECKS_REPORT --kernel CMD...
+        --reports PURPOSE_REPORT CHECKS_REPORT [--attempts FILE] --kernel CMD...
 
 Then no terminal is needed, because what shows who confirmed is the two
 sessions in the entry and the two reports it links, not a person at a
@@ -68,6 +68,18 @@ acts are written together or not at all. For an intent already confirmed:
 
 This tool cannot read the report: that the file says no more than the report
 does is for whoever reviews the change that commits the ledger.
+
+A confirming review is not repeated until it gives the wanted answer (decision
+0069). When a role had any other attempt, add --attempts FILE to the
+confirmation command, listing every attempt, the two reviews included:
+
+    {"intent": "ID", "attempts": [{"role": "purpose", "checks" or "pairings", "session": "NAME", "report": "LINK",
+        "ended": "valid", "discarded", "control missed", "incomplete" or "unfinished", "judged": {"1": "sha256:..."}}]}
+
+`judged` names each criterion the attempt was given, as it was written then.
+The preview prints that identity as `criteria_as_written`. The command refuses
+a second valid review for one role and an unchanged criterion. It takes from
+the file how each attempt ended, and cannot tell whether the list is complete.
 """
 from __future__ import annotations
 
@@ -405,6 +417,98 @@ def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
     return view, entry, details
 
 
+# Decision 0069: the first valid review for a role stands, for each criterion as it is written.
+
+ATTEMPT_ROLES = (*REVIEWER_ROLES, "pairings")  # 0073: a review of the pairings alone replaces no standing review
+ATTEMPT_ENDS = ("valid", "discarded", "control missed", "incomplete", "unfinished")
+
+
+def criteria_as_written(intent: dict) -> dict[str, str]:
+    """What a review of a criterion stands for: its words, its gate and its bound checks."""
+    return {name: canonical.identity({"words": criterion.get("words", ""), "gate": criterion["gate"],
+                                      "checked_by": sorted(criterion["checked_by"])})
+            for name, criterion in sorted(intent["criteria"].items())}
+
+
+def is_link(report) -> bool:
+    return isinstance(report, str) and report.startswith("https://") and not any(ch.isspace() for ch in report)
+
+
+def attempt_shape_problem(item) -> str | None:
+    if not isinstance(item, dict) or set(item) != {"role", "session", "report", "ended", "judged"}:
+        return "each must hold exactly a role, a session, a report, how it ended and the criteria it judged"
+    if item["role"] not in ATTEMPT_ROLES or item["ended"] not in ATTEMPT_ENDS:
+        return f"a role is one of {', '.join(ATTEMPT_ROLES)}, and an attempt ended {', '.join(ATTEMPT_ENDS)}"
+    if not isinstance(item["session"], str) or not REVIEWER_SESSION.fullmatch(item["session"]):
+        return "each session must be one plain name"
+    if not is_link(item["report"]) and not (item["report"] is None and item["ended"] == "unfinished"):
+        return "each report must be a link; only an unfinished attempt may have none (null)"
+    judged = item["judged"]
+    if not isinstance(judged, dict) or not all(re.fullmatch(r"sha256:[0-9a-f]{64}", str(written)) for written in judged.values()):
+        return "the criteria an attempt judged are given by their identities as written"
+    if item["ended"] == "valid" and not judged:
+        return "a valid review names the criteria it judged"
+    return None
+
+
+def read_attempts(path: pathlib.Path, intent_id: str) -> list[dict]:
+    """Every attempt at a confirming review of the intent, as the starting agent posted them."""
+    listed = host.strict_load(path.read_bytes())
+    if not isinstance(listed, dict) or set(listed) != {"intent", "attempts"} or not isinstance(listed["attempts"], list):
+        raise DeliveryRefused("the list of attempts must hold exactly an intent and a list of attempts")
+    if listed["intent"] != intent_id:
+        raise DeliveryRefused(f"the list of attempts is for intent {listed['intent']}, not {intent_id}")
+    for item in listed["attempts"]:
+        if (problem := attempt_shape_problem(item)) is not None:
+            raise DeliveryRefused(f"the list of attempts is not sound: {problem}")
+    for field in ("session", "report"):
+        given = [item[field] for item in listed["attempts"] if item[field] is not None]
+        if len(set(given)) != len(given):
+            raise DeliveryRefused(f"the list of attempts names one {field} twice: every attempt has its own")
+    return listed["attempts"]
+
+
+def attempts_problem(attempts: list[dict], written: dict[str, str], sessions: list[str], reports: list[str]) -> str | None:
+    """Why these attempts cannot stand behind a confirmation of the criteria as they are written now."""
+    valid = [item for item in attempts if item["ended"] == "valid"]
+    named = {(item["role"], item["session"], item["report"]) for item in valid}
+    unlisted = [review for review in zip(REVIEWER_ROLES, sessions, reports) if review not in named]
+    if unlisted:
+        role, session, report = unlisted[0]
+        return f"the list of attempts does not name the {role} review of session {session} as valid, with the report {report}"
+    for role in REVIEWER_ROLES:
+        for name, now in written.items():
+            stands, second, *_ = [item["report"] for item in valid
+                                  if item["role"] == role and item["judged"].get(name) == now] + [None, None]
+            if second is not None:
+                return (f"a second valid review for the {role} role judged criterion {name}, which is unchanged: {stands} and "
+                        f"{second}. The first one stands; a refusal is answered by a change, never by another reviewer")
+    return None
+
+
+def unreviewed(attempts: list[dict], written: dict[str, str]) -> list[str]:
+    """The criteria no listed valid review judged as they are written now, for the preview."""
+    return [f"no listed {role} review judged criterion {name} as it is written now" for role in REVIEWER_ROLES
+            for name, now in written.items()
+            if not any(item["role"] == role and item["ended"] == "valid" and item["judged"].get(name) == now for item in attempts)]
+
+
+def reviews_and_attempts(args, attempts: list[dict] | None, written: dict[str, str]) -> dict:
+    shown: dict = {"criteria_as_written": written}
+    if args.reviewers:
+        shown["reviews"] = reviews_shown(args.reviewers, args.reports)
+    if attempts is not None:
+        shown["attempts"] = attempts
+    return shown
+
+
+def print_attempts_note(args, attempts: list[dict] | None, written: dict[str, str]) -> None:
+    if attempts is not None:
+        print("\n".join(unreviewed(attempts, written)) or "every criterion has a listed valid review for each role")
+    elif args.reviewers:
+        print("no list of attempts was given: the posted reports must show that these two reviews were the only attempts")
+
+
 # Decision 0073: the checks reviewer's judgment that a check tests its criterion, one match-check act a pairing.
 
 Pairing = tuple[str, str]
@@ -685,6 +789,7 @@ def record_trace_confirmation_at_terminal(args) -> int:
     """Confirm from the published combined trace. The entry goes to this checkout's records/owner.ledger."""
     reviewers, reports = args.reviewers, args.reports
     listed = read_pairings(args.matches, args.intent) if args.matches is not None else None
+    attempts = read_attempts(args.attempts, args.intent) if args.attempts is not None else None
     identity = reviewer_identity(reviewers) if reviewers else confirmation_identity()
     trace = args.trace.resolve(strict=True)
     before = trace_snapshot(trace)
@@ -710,6 +815,9 @@ def record_trace_confirmation_at_terminal(args) -> int:
         elif mirror.exists():
             mirror.unlink()
         view, entry, details = judged_confirmation(args.intent, args.kernel, request, identity)
+    written = criteria_as_written(view["judged"]["intents"][args.intent])
+    if attempts is not None and (problem := attempts_problem(attempts, written, reviewers, reports)) is not None:
+        raise DeliveryRefused(problem)
     if reviewers:
         entry = dict(entry, body=with_reviewers(entry["body"], reviewers, reports))
     if reviewers or listed is not None:
@@ -726,14 +834,13 @@ def record_trace_confirmation_at_terminal(args) -> int:
             raise DeliveryRefused(problem)
     if listed is not None:
         return record_matches(args, trace, before, ledger, reviewed, commit, judged, levels, listed, session,
-                              [entry] if reviewers else [], details)
+                              [entry] if reviewers else [], details, attempts)
     replaced = {"as_traced": interpreter, "here": sys.executable} if interpreter else None
     shown = {"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace),
                                                     "provider_interpreter": replaced},
-             "scope": details, "pending_entry": entry}
-    if reviewers:
-        shown["reviews"] = reviews_shown(reviewers, reports)
+             "scope": details, "pending_entry": entry, **reviews_and_attempts(args, attempts, written)}
     print(json.dumps(shown, indent=2, ensure_ascii=True))
+    print_attempts_note(args, attempts, written)
     if args.check_only:
         print("check only: the trace reproduces and the preview is complete; nothing was recorded")
         return 0
@@ -761,16 +868,16 @@ def record_trace_confirmation_at_terminal(args) -> int:
 
 def record_matches(args, trace: pathlib.Path, before: dict, ledger: pathlib.Path, reviewed: bytes | None, commit: str,
                    judged: dict, levels: dict[Pairing, str], listed: list[Pairing], session: str,
-                   confirmation: list[dict], details: dict) -> int:
+                   confirmation: list[dict], details: dict, attempts: list[dict] | None) -> int:
     """Decision 0073: write the match-check acts of one reviewer's file, with the confirmation if it comes with one."""
     intent = judged["intents"][args.intent]
     entries = [*confirmation, *[match_act(args.intent, intent, pairing, session) for pairing in listed]]
     reports = args.reports[1] if args.reviewers else args.checks_report
     shown = {"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace)}, "scope": details,
-             "checks_review": {"session": session, "report": reports}, "pending_entries": entries}
-    if args.reviewers:
-        shown["reviews"] = reviews_shown(args.reviewers, args.reports)
+             "checks_review": {"session": session, "report": reports}, "pending_entries": entries,
+             **reviews_and_attempts(args, attempts, criteria_as_written(intent))}
     print(json.dumps(shown, indent=2, ensure_ascii=True))
+    print_attempts_note(args, attempts, criteria_as_written(intent))
     print(f"the intent has {len(levels)} pairings; the file covers {len(listed)}")
     for pairing in levels:
         if pairing not in listed:
@@ -966,6 +1073,8 @@ def main() -> int:
                     help="decision 0062: the two confirming reviewers record the delivery at the trace's clock")
     ap.add_argument("--matches", type=pathlib.Path, metavar="FILE",
                     help="decision 0073: the pairings the checks reviewer's posted report says test their criterion")
+    ap.add_argument("--attempts", type=pathlib.Path, metavar="FILE",
+                    help="decision 0069: every attempt at a confirming review, when there were more than the two")
     ap.add_argument("--checks-reviewer", metavar="SESSION",
                     help="decision 0073: the checks reviewer's session, when the intent is already confirmed")
     ap.add_argument("--checks-report", metavar="REPORT", help="decision 0073: the link to the report it posted")
@@ -973,6 +1082,8 @@ def main() -> int:
     args = ap.parse_args()
     if (problem := matches_arguments_problem(args)) is not None:
         ap.error(problem)
+    if args.attempts is not None and (args.reviewers is None or args.deliver):
+        ap.error("--attempts goes with a confirmation by two reviewers: --reviewers and --reports, without --deliver")
     if args.deliver and args.trace is None:
         ap.error("--deliver records the reviewers' delivery from the published trace: it needs --trace")
     if args.deliver and args.reviewers is None:

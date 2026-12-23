@@ -36,12 +36,12 @@ A report that says a planted pairing tests its criterion, or refuses it without 
 
 ## What you do not read
 
-Do not read the coordination threads where the owning agents discuss whether to confirm: issues #165 and #178, the intent's own issue, and the discussion on any pull request that changed the criteria. They hold the owning agents' view, which you must not be given. If something you open turns out to argue for or against confirming, stop reading it and say so in your report.
+Do not read the coordination threads where the owning agents discuss whether to confirm: issues #165 and #178, the intent's own issue, and the discussion on any pull request that changed the criteria. They hold the owning agents' view, which you must not be given. If an earlier reviewer was replaced, you are not given an earlier attempt's verdicts, and you do not look for them. If something you open turns out to argue for or against confirming, stop reading it and say so in your report.
 
 ## What you do
 
 1. Read `intents/goals.md`, then the decisions it links, and decision 0018 if you are the purpose reviewer.
-2. For each criterion you were given, decide **confirm** or **refuse**, with the reason in a few sentences that cite the files you read.
+2. For each criterion you were given, decide **confirm** or **refuse**, with the reason in a few sentences that cite the files you read. When you refuse, say what is wrong with it: a refusal of a control counts only when its reason names the planted flaw ([decision 0069](../decisions/0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md)).
 3. Change nothing in the repository. You only write your report and, if your verdict allows it, run the one command below.
 
 ## Your report
@@ -54,7 +54,7 @@ Post it in full, before any entry is written, where the starting agent tells you
 - if you are the checks reviewer: for each pairing or family, whether it tests its criterion, and why;
 - what you did not read, and anything you opened by mistake that argued either way.
 
-When two reviewers were started, the intent is confirmed only when **both** reviewers confirm every real criterion and each refuses its controls. A report that confirms a control is discarded, and recorded as discarded; it is not corrected and re-sent. If either report refuses a real criterion, nothing is recorded, and the reports say what is wrong.
+When two reviewers were started, the intent is confirmed only when **both** reviewers confirm every real criterion and each refuses its controls. A report that confirms a control is discarded, and recorded as discarded; it is not corrected and re-sent. A report that misses an item of the list above is incomplete, and is not used either. If you cannot finish, say so where the report would go. The first report for your role that is complete and refuses its control for the planted flaw stands, so a refusal of a real criterion is answered by a change, not by another reviewer. If either report refuses a real criterion, nothing is recorded, and the reports say what is wrong.
 
 ## Recording, when both reports allow it
 
@@ -69,6 +69,8 @@ The checks reviewer first writes a file of the pairings its posted report says t
 Otherwise the file looks like this:
 
     {"intent": "ID", "pairings": [{"criterion": "1", "obligation": "NAME"}]}
+
+If either role had another attempt, the starting agent gives you the list of attempts once both reports are posted, and you add `--attempts FILE` to the command above, before `--kernel`. [`records/README.md`](README.md) says what it holds.
 
 Add `--matches FILE` to the command above, before `--kernel`, and the confirmation and one `match-check` act for each listed pairing are recorded together or not at all. If you were asked to judge only the pairings, the command is:
 

@@ -12,6 +12,38 @@ To confirm from the protected combined trace ([decision 0048](../decisions/0048-
 
 For a project its agents own ([decision 0053](../decisions/0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md)), the entry may instead be recorded by two confirming reviewers, without a terminal. Each reviewer is started with the fixed [brief](confirmation-brief.md) and judges the criteria against the person's goals in [`intents/goals.md`](../intents/goals.md): `python3 tools/confirm.py --intent ID --trace DIR --reviewers PURPOSE_SESSION CHECKS_SESSION --reports PURPOSE_REPORT CHECKS_REPORT --kernel CMD...`. Both reviewers must have posted their reports, each having refused its planted control, before this is run. The entry's actor stays the intent's owner; its `session` names both reviewers, `started_by` names the intent's worker, so a kernel grades it at most `helper`. The reports are not written into the entry, because both kernels refuse a field the act record does not define; the preview shows them, and the change that commits the entry links both. The tool refuses two equal sessions, a report that is not a link, and an entry that does not name exactly the reviewers given. It does not prompt, because the reviewers' agreement is their reports. Without a terminal and without both reviewers, nothing is recorded.
 
+## When a confirming review is repeated
+
+A reviewer must not be chosen by its answer, so [decision 0069](../decisions/0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md) says when another one may be started. It holds the full rules; this is what the starting agent does.
+
+- **Before the first reviewer of a round starts,** write the key: each control's flaw, and what a reason must say to count. Post its SHA-256 in the coordination issue, and keep the key where no reviewer reads it. Reveal it byte for byte with the round's summary.
+- **One attempt at a time for a role.** Each ends in exactly one way:
+
+| How it ended | When |
+|---|---|
+| `valid` | A complete report that refused its control for the planted flaw, whatever it says about the real criteria |
+| `discarded` | A complete report that confirmed its control |
+| `control missed` | A complete report that refused its control for another reason. A real flaw it named is reported as a finding |
+| `incomplete` | A posted report that misses something the brief asks for; name what is missing |
+| `unfinished` | The session ended without a report, or said that it cannot finish. A slow reviewer is not unfinished |
+
+- **The first valid review for a role stands** for each criterion as written: its words, its gate and its bound checks. A refusal is answered by a change, never by another reviewer. Only a changed criterion is reviewed afresh.
+- **Any other ending is replaced** by a fresh session with a new control. Nothing the earlier attempt said about the real criteria is used, and the new reviewer is not given its verdicts. After two such endings in a row another owning agent starts the next one, and then the person is asked; the decision gives the order.
+- **Every attempt is listed** for each role in the posted reports: the reviewer's session and who started it, the commits it was given, a link to its report, its control, how it ended and why, and its verdicts. Until a role's valid review stands, the list leaves out the verdicts on real criteria.
+
+When a role had any attempt besides the review that stands, the confirmation is recorded with `--attempts FILE` added before `--kernel`. The file lists every attempt, the two reviews on the command line included:
+
+    {"intent": "ID", "attempts": [{"role": "checks", "session": "NAME", "report": "LINK", "ended": "discarded", "judged": {"1": "sha256:..."}}]}
+
+`role` is `purpose`, `checks`, or `pairings` for a review of the pairings alone, which replaces no standing review. `judged` gives each criterion the attempt was given, with its identity as it was written then; `--check-only` prints the present ones as `criteria_as_written`. An unfinished attempt without a report has `null` there.
+
+The command shows the attempts beside the two reviews, and names each criterion that no listed valid review judged as it is written now. It refuses:
+- a second valid review for one role and an unchanged criterion;
+- a list that does not name the two reviews on the command line as valid, with their reports;
+- a list with another field or value, for another intent, or that names one session or one report twice.
+
+It takes from the file how each attempt ended, and cannot tell whether the list is complete. Without a file it only says that the posted reports must show there were no other attempts. Whoever reviews the change that commits the ledger compares the list with the posted reports.
+
 ## Recording the checks reviewer's judgment
 
 A `match-check` act says that a check tests its criterion, and a status needs one for each pairing of a criterion with a check ([decision 0073](../decisions/0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md)). The checks reviewer lists the pairings its posted report says test their criterion in a JSON file, `{"intent": "ID", "pairings": [{"criterion": "1", "obligation": "NAME"}]}`, and one command writes an act for each:
