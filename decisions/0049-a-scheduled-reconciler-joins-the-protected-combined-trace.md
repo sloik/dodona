@@ -69,9 +69,12 @@ leaves the 7-day window. A dispatch traces the revision it names, however
 often that was tried.
 
 A revision whose trace name was taken by an artifact from another run is
-refused, and the sweep goes on to the next revision; the run still ends
-failed, so the refusal is seen. Until issue 236 the refusal ended the tick at
-once, and one such artifact held back every other revision until it expired.
+refused, and the sweep goes on to the next revision. Every run that refuses
+one warns of it, and a run that published no trace then ends failed, so the
+refusal is seen. A run that did publish a trace ends successful: only a
+successful run's trace counts, so until issue 433 the next sweep refused that
+good trace as well. Until issue 236 the refusal ended the tick at once, and
+one such artifact held back every other revision until it expired.
 
 Not every revision gets a trace. The Model workflow serialises its runs in one
 concurrency group, and GitHub keeps only one waiting run per group, so a
@@ -101,5 +104,7 @@ only after a new push or a rerun of the producers. A trace binds a
 producer from another revision, workflow or event, or a failed or
 cancelled producer. Two overlapping ticks publish the same SHA twice, or
 a second tick silently changes the inputs of an already published trace.
+A published trace is refused because its run also refused another revision,
+or a taken name is refused on tick after tick with no run ending failed.
 A waiting tick publishes an empty or unrelated artifact. The reconciler
 cancels a run in progress and leaves a revision half traced.
