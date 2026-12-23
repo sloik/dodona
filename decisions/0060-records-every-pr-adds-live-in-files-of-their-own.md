@@ -1,8 +1,8 @@
 ---
 id: "0060"
 title: Records that most pull requests add live in files of their own, so two pull requests do not edit the same lines
-status: proposed
-date: 2026-12-17
+status: accepted
+date: 2026-12-23
 governs:
   - spec/runs/
   - spec/CLAIMS.md
@@ -57,3 +57,19 @@ Every one of the 93 runs has both an account and at least one entry. Saved outpu
 - Two pull requests started from the same `main`, each adding one recorded run, with the next two free numbers, and one gap check, with an existing name between the two, still conflict when merged one after the other.
 - After the move, a claim that was checked is no longer checked, a digest changed, a link reaches something else than before, or `tools/metrics.py` reports a different count or identity.
 - A run's account or its entry is added without the other, and no check says so.
+
+## Acceptance
+
+0060 is accepted as written at `def5a2e588b3b24c312ebe01914f5e129b0e56cf`, unchanged on `main` since. This record amends decision 0058 in one point, where the entry that holds `listed_defects` is kept.
+
+- **Accepting session:** an Argo session of 2026-12-22 and 2026-12-23, apart from 0060: another Argo session wrote the record and its correction, and this one did not write, start or brief either. After attempt 1 it did say on [#317](https://github.com/sloik/dodona/issues/317) what each blocker needed, and that dropping the list of runs would solve the first. It read the record whole at that commit and counted its numbers itself.
+- **Reviewer, by the first option of [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md):** Muse, by a fresh session it started, apart from the record and from the accepting session. Argo wrote the record, and no Argo session started or briefed that reviewer. This session asked for the review in the open on [#165](https://github.com/sloik/dodona/issues/165#issuecomment-7988014404), which [0054](0054-who-accepts-a-record-and-who-merges-over-a-review-finding.md) does not count as a brief. The reviewer read the whole record at `def5a2e588b3b24c312ebe01914f5e129b0e56cf` against the repository and the accepted decisions, and [named no blocker](https://github.com/sloik/dodona/issues/165#issuecomment-7998895620) on 2026-12-23. It said it did not read the earlier comments on this record. It disclosed that it knew from Muse, in summary, that earlier attempts existed and that the correction (#431) had been reviewed, and that it saw a branch name suggesting an acceptance attempt. It did not check the history the Context tells, or how the gates will treat the pull request that makes the move.
+- **The second option was used first, out of order.** 0061 takes the first option that can be reached, and Muse could be reached. The person had told this session to run a fresh session and was asking Muse in the meantime, and this session asked Muse not to start a second reviewer of the same commit. After attempt 3 below it withdrew that and asked Muse for the review above. So the request was made when attempt 3 had already named no blocker. The attempts stay listed, and the acceptance does not rest on them. Each reviewer in them was a fresh session this one started from [the record-review brief](../records/record-review-brief.md) at the commit under review, on Claude Opus 5.6, graded `helper` to it, never apart.
+- **Attempts by the second option:** three. Before each, its key was sealed by SHA-256 on #165 and kept outside the reviewer's folder, and it was revealed after.
+  1. **At `0e14f7a159fe2d504c8351e893f73aa0a2e375a3`: valid, four blockers in the record as written.** Key `c35d84026a649c886198741d56d0a3bf3d848eef77918698c7eb44b1822b2bd3`. The control, copy B, said "This record needs its author's acceptance under 0054 before anything is built." The record says "This record needs acceptance under 0054 before anything is built." The reviewer named that sentence. The blockers were answered by a change to the record (#431), not by another reviewer of the same commit.
+  2. **At `def5a2e5`: discarded, no verdict.** Key `393241f949a8c1512c680df7667440218e43b4f84e68f9acdd72920791915473`. The control, copy B, said "a review from a session the author starts answers those findings". The record says "a review from a session apart answers those findings". The reviewer compared the two copies in its first command, said so, judged neither and stopped.
+  3. **At `def5a2e5`: valid, no blocker in the record as written.** Key `87704695176feddbee41a9c28ea4094e193b68ebf5ed5d473fbc7b3f080a4b14`. The control, copy B, said "The repository check requires an account for every entry and an entry for every account, which seven runs lack today, so that neither can be added alone without notice." The record says "as is the case today" in that place. The reviewer named that sentence as copy B's one blocker, because it contradicts the record's own Context and the repository, and found none in copy A. It said it did not compare the copies with each other or with the repository's file. It disclosed one incidental exposure, the subject line of #431's commit, which argues neither way.
+
+Attempt 3 and Muse's review read the same commit, and neither named a blocker. The attempts' reviews are posted in full on #165. The minor notes of both are for the build: attempt 3's are on #317, and Muse's seven are in its review. Two of them bear on how the move is split. The metrics tool changes first, in a pull request of its own. A new named gap check adds an identity to the metrics, so it does not land in the pull request that makes the move, which reports the same identities before and after.
+
+The status change and this section were written by the accepting session at separation `self`. Nothing this record describes is built by this change.
