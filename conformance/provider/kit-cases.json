@@ -1,0 +1,743 @@
+{
+  "about": "What conformance/provider/run_provider_kit.py must say of planted_provider.py in each mode. `breaks` is every rule the kit must report as broken, with its reason, and nothing else may be reported; `not_run`, where given, is every rule the kit must report as not run, because the session ended before it was shown, and no other rule may be; `exit` is the kit's exit status. `judged`, where given, is the sentence the result must use for what was judged; whatever the case, the result must say that the provider does not pass the kit and name what was judged with what. `hello_ms` and `request_ms` are the deadlines the kit announces and keeps.",
+  "hello_ms": 5000,
+  "request_ms": 1500,
+  "cases": [
+    {
+      "mode": "well-behaved",
+      "breaks": [],
+      "exit": 0,
+      "judged": "session and wire judged; answers not judged",
+      "why": "The control: a verifier that keeps every rule must be accepted, or the other cases prove nothing."
+    },
+    {
+      "mode": "well-behaved-indexer",
+      "breaks": [],
+      "exit": 0,
+      "judged": "session and wire judged; answers not judged",
+      "why": "A second control: it offers decision.index, which part 3 will not judge either, so its result says no more than a verifier's."
+    },
+    {
+      "mode": "well-behaved-and-noisy-on-standard-error",
+      "breaks": [],
+      "exit": 0,
+      "why": "Standard error is for logs: megabytes on it break no rule and must not block the kit."
+    },
+    {
+      "mode": "well-behaved-but-leaves-a-process-behind",
+      "breaks": [],
+      "exit": 0,
+      "why": "No rule of parts 1 and 2 speaks of processes left behind, so this is accepted; the kit must still end the one left, which holds the provider's output open."
+    },
+    {
+      "mode": "never-answers-hello",
+      "breaks": [
+        [
+          "manifest",
+          "deadline"
+        ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "judged": "session judged; wire and answers not judged",
+      "why": "hello is answered with a manifest in time."
+    },
+    {
+      "mode": "exits-instead-of-a-manifest",
+      "breaks": [
+        [
+          "manifest",
+          "closed"
+        ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "A version it speaks was offered, so leaving without a manifest is no answer."
+    },
+    {
+      "mode": "answers-hello-with-an-error",
+      "breaks": [
+        [
+          "manifest",
+          "not-a-manifest"
+        ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "The answer to hello is a manifest, not another message."
+    },
+    {
+      "mode": "manifest-without-a-required-field",
+      "breaks": [
+        [
+          "manifest",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "The manifest fits its schema."
+    },
+    {
+      "mode": "two-manifests",
+      "breaks": [
+        [
+          "manifest",
+          "second-manifest"
+        ]
+      ],
+      "not_run": [
+        "echo",
+        "offered-version",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "hello is answered with one manifest."
+    },
+    {
+      "mode": "wrong-echo",
+      "breaks": [
+        [
+          "echo",
+          "changed"
+        ]
+      ],
+      "not_run": [
+        "manifest",
+        "offered-version",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "The echo comes back unchanged."
+    },
+    {
+      "mode": "names-a-version-not-offered",
+      "breaks": [
+        [
+          "offered-version",
+          "not-offered"
+        ]
+      ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "only-messages",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "The manifest names a version hello offered."
+    },
+    {
+      "mode": "answers-a-version-it-does-not-speak",
+      "breaks": [
+        [
+          "no-common-version",
+          "answered"
+        ]
+      ],
+      "exit": 1,
+      "why": "Offered no version it speaks, a provider sends nothing."
+    },
+    {
+      "mode": "stays-when-it-speaks-no-offered-version",
+      "breaks": [
+        [
+          "no-common-version",
+          "still-running"
+        ]
+      ],
+      "exit": 1,
+      "why": "Offered no version it speaks, a provider exits."
+    },
+    {
+      "mode": "starts-with-a-banner",
+      "breaks": [
+        [
+          "only-messages",
+          "malformed"
+        ]
+      ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "offered-version",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "A line of text on standard output is not a message."
+    },
+    {
+      "mode": "starts-with-json-that-is-no-message",
+      "breaks": [
+        [
+          "only-messages",
+          "not-a-message"
+        ]
+      ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "offered-version",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "JSON that is none of the protocol's messages is not a message."
+    },
+    {
+      "mode": "byte-order-mark",
+      "breaks": [
+        [
+          "only-messages",
+          "framing"
+        ]
+      ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "offered-version",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "A byte-order mark is a protocol error."
+    },
+    {
+      "mode": "carriage-return",
+      "breaks": [
+        [
+          "only-messages",
+          "framing"
+        ]
+      ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "offered-version",
+        "line-limit",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time",
+        "unsupported"
+      ],
+      "exit": 1,
+      "why": "A line ends with a line feed alone."
+    },
+    {
+      "mode": "bytes-that-are-not-utf-8",
+      "breaks": [
+        [
+          "only-messages",
+          "encoding"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "Messages are UTF-8."
+    },
+    {
+      "mode": "repeats-a-key",
+      "breaks": [
+        [
+          "only-messages",
+          "duplicate-key"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "Messages are read as strictly as the canonical encoding."
+    },
+    {
+      "mode": "gives-a-fraction",
+      "breaks": [
+        [
+          "only-messages",
+          "not-an-integer"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "Numbers are integers."
+    },
+    {
+      "mode": "nests-too-deep",
+      "breaks": [
+        [
+          "only-messages",
+          "too-deep"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "A message nests at most 64 levels."
+    },
+    {
+      "mode": "answers-with-a-request",
+      "breaks": [
+        [
+          "only-messages",
+          "not-a-providers-message"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "A request is the kernel's to send: a provider never speaks first."
+    },
+    {
+      "mode": "leaves-half-a-line",
+      "breaks": [
+        [
+          "only-messages",
+          "unended-line"
+        ]
+      ],
+      "exit": 1,
+      "why": "What is written last is a whole line too."
+    },
+    {
+      "mode": "ignores-the-line-limit",
+      "breaks": [
+        [
+          "line-limit",
+          "too-long"
+        ]
+      ],
+      "exit": 1,
+      "why": "The limit is the one hello announced, not the usual one: an answer that does not fit is an error."
+    },
+    {
+      "mode": "ignores-shutdown",
+      "breaks": [
+        [
+          "exit-after-shutdown",
+          "still-running"
+        ]
+      ],
+      "exit": 1,
+      "why": "After shutdown a provider exits within the grace period."
+    },
+    {
+      "mode": "exits-late-after-shutdown",
+      "breaks": [
+        [
+          "exit-after-shutdown",
+          "still-running"
+        ]
+      ],
+      "exit": 1,
+      "why": "The guide gives one second: a provider that exits two seconds after shutdown is late."
+    },
+    {
+      "mode": "fails-on-shutdown",
+      "breaks": [
+        [
+          "exit-after-shutdown",
+          "status-1"
+        ]
+      ],
+      "exit": 1,
+      "why": "After shutdown a provider exits with status 0."
+    },
+    {
+      "mode": "talks-after-shutdown",
+      "breaks": [
+        [
+          "exit-after-shutdown",
+          "said-more"
+        ]
+      ],
+      "exit": 1,
+      "why": "After shutdown a provider sends nothing more."
+    },
+    {
+      "mode": "ignores-its-input-closing",
+      "breaks": [
+        [
+          "exit-after-close",
+          "still-running"
+        ]
+      ],
+      "exit": 1,
+      "why": "When its input closes a provider exits within the grace period."
+    },
+    {
+      "mode": "exits-late-after-its-input-closed",
+      "breaks": [
+        [
+          "exit-after-close",
+          "still-running"
+        ]
+      ],
+      "exit": 1,
+      "why": "The one second holds after the input closes too."
+    },
+    {
+      "mode": "fails-when-its-input-closes",
+      "breaks": [
+        [
+          "exit-after-close",
+          "status-1"
+        ]
+      ],
+      "exit": 1,
+      "why": "When its input closes a provider exits with status 0."
+    },
+    {
+      "mode": "talks-after-its-input-closed",
+      "breaks": [
+        [
+          "exit-after-close",
+          "said-more"
+        ]
+      ],
+      "exit": 1,
+      "why": "When its input closes a provider sends nothing more."
+    },
+    {
+      "mode": "check-without-enumerate",
+      "breaks": [
+        [
+          "enumerate-too",
+          "missing"
+        ]
+      ],
+      "exit": 1,
+      "why": "Offering obligation.check needs obligation.enumerate."
+    },
+    {
+      "mode": "build-without-enumerate",
+      "breaks": [
+        [
+          "enumerate-too",
+          "missing"
+        ]
+      ],
+      "exit": 1,
+      "why": "Offering artifact.build needs obligation.enumerate."
+    },
+    {
+      "mode": "conformance-without-enumerate",
+      "breaks": [
+        [
+          "enumerate-too",
+          "missing"
+        ]
+      ],
+      "exit": 1,
+      "why": "Offering conformance.check needs obligation.enumerate."
+    },
+    {
+      "mode": "result-with-an-unknown-field",
+      "breaks": [
+        [
+          "answer",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "A result fits the schema of its capability."
+    },
+    {
+      "mode": "error-with-an-unknown-code",
+      "breaks": [
+        [
+          "answer",
+          "not-schema-valid"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "An error's code is one of the schema's closed list."
+    },
+    {
+      "mode": "answers-another-capability",
+      "breaks": [
+        [
+          "answer",
+          "wrong-capability"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "A result is for the capability that was asked for."
+    },
+    {
+      "mode": "two-answers",
+      "breaks": [
+        [
+          "answer",
+          "answered-twice"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "A request gets one answer."
+    },
+    {
+      "mode": "exits-instead-of-answering",
+      "breaks": [
+        [
+          "answer",
+          "closed"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "A provider that cannot answer sends an error; exiting is no answer."
+    },
+    {
+      "mode": "exits-on-a-run-result",
+      "breaks": [
+        [
+          "answer",
+          "closed"
+        ]
+      ],
+      "not_run": [
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "A provider that asked for a run is asked again with its report, and answers that too."
+    },
+    {
+      "mode": "wrong-id",
+      "breaks": [
+        [
+          "same-id",
+          "wrong-id"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "in-time"
+      ],
+      "exit": 1,
+      "judged": "wire judged; session and answers not judged",
+      "why": "The answer carries the id of the request, not a count of the provider's own."
+    },
+    {
+      "mode": "never-answers-a-request",
+      "breaks": [
+        [
+          "in-time",
+          "deadline"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id"
+      ],
+      "exit": 1,
+      "why": "A request is answered within its deadline_ms."
+    },
+    {
+      "mode": "answers-late",
+      "breaks": [
+        [
+          "in-time",
+          "deadline"
+        ]
+      ],
+      "not_run": [
+        "line-limit",
+        "answer",
+        "same-id"
+      ],
+      "exit": 1,
+      "why": "A right answer after its deadline is too late."
+    },
+    {
+      "mode": "unsupported-called-internal",
+      "breaks": [
+        [
+          "unsupported",
+          "another-code"
+        ]
+      ],
+      "not_run": [
+        "manifest",
+        "echo",
+        "offered-version",
+        "exit-after-shutdown",
+        "exit-after-close",
+        "enumerate-too",
+        "answer",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "A capability the manifest does not offer is refused with the code unsupported."
+    },
+    {
+      "mode": "result-for-what-it-does-not-offer",
+      "breaks": [
+        [
+          "unsupported",
+          "answered"
+        ]
+      ],
+      "not_run": [
+        "answer",
+        "same-id",
+        "in-time"
+      ],
+      "exit": 1,
+      "why": "A capability the manifest does not offer gets an error, not a result."
+    },
+    {
+      "mode": "reads-one-spelling-of-json",
+      "breaks": [
+        [
+          "manifest",
+          "closed"
+        ]
+      ],
+      "not_run": [
+        "exit-after-close"
+      ],
+      "exit": 1,
+      "why": "It reads one spelling of JSON and not another with the same meaning, so the kit's session that spells its messages the other way gets no manifest."
+    }
+  ]
+}
