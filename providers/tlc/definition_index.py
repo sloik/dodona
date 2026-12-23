@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from provider import PROTOCOL, read, send
+from provider import PROTOCOL, accept_hello, read, send
 
 NAME = "dodona.tla.file-index"
 VERSION = "0.1.0"
@@ -36,8 +36,10 @@ def definitions(files: list[dict]) -> list[dict]:
 
 def main() -> int:
     hello = read()
-    if not isinstance(hello, dict) or hello.get("type") != "hello":
+    if not hello:
         return 1
+    if not accept_hello(hello):
+        return 0  # no version in common, or no line limit stated: exit without answering
     send({"type": "manifest", "echo": hello.get("echo", ""), "manifest": {
         "protocol": PROTOCOL, "name": NAME, "version": VERSION,
         "capabilities": [{"capability": CAPABILITY, "determinism": "deterministic"}],
