@@ -1826,7 +1826,7 @@
             "max_line_bytes": {
               "type": "integer",
               "minimum": 1024,
-              "description": "A longer line ends the session."
+              "description": "The longest line, in encoded bytes without the line-feed, that either side may print; a longer line ends the session. A provider checks a line before writing it: an answer that would not fit becomes a short error with the request id and code internal, and a manifest that would not fit is not sent at all."
             },
             "deadline_ms": {
               "type": "integer",
@@ -2335,7 +2335,7 @@
             "unknown-handle",
             "internal"
           ],
-          "description": "For a check, unsupported and unavailable give the corresponding outcomes. For an executor, submission-conflict and unknown-handle refuse the request without claiming terminal loss. Unavailable leaves an accepted submission unresolved."
+          "description": "Internal is also the code for an answer that would exceed max_line_bytes from hello, sent as a short error under the request id instead of the answer. For a check, unsupported and unavailable give the corresponding outcomes. For an executor, submission-conflict and unknown-handle refuse the request without claiming terminal loss. Unavailable leaves an accepted submission unresolved."
         },
         "detail": {
           "type": "string",

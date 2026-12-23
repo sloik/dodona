@@ -27,7 +27,7 @@ To show that this comparison can fail, `tools/check_states.py --planted KERNEL:N
 
 ## Indexing the model files
 
-The model definition binding uses [a file-level provider](../providers/tlc/definition_index.py). Each claimed file gives one definition named by its path with the content identity already measured by the kernel. This provider works on the references in the request and omits semantic dependencies. The checker that produces evidence is bound separately. [Provider guide](../docs/writing-a-provider.md#example-definitionindex).
+The model definition binding uses [a file-level provider](../providers/tlc/definition_index.py). Each claimed file gives one definition named by its path with the content identity already measured by the kernel. This provider works on the references in the request and omits semantic dependencies. The checker that produces evidence is bound separately. Like the other shipped providers, both the file index and the model checker provider exit without answering when `hello` offers no protocol version they speak, and check every line against `max_line_bytes` from `hello` before writing it: an answer that would not fit becomes a short `error` with code `internal` under the request's `id`, never a longer line. [Provider guide](../docs/writing-a-provider.md#example-definitionindex).
 
 ## Running a model
 
