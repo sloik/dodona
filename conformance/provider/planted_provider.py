@@ -2,7 +2,7 @@
 
     python planted_provider.py [<mode>]
 
-`tools/run_provider_kit.py` judges a provider (decision 0072); this one judges the kit. In the modes that start
+`conformance/provider/run_provider_kit.py` judges a provider (decision 0072); this one judges the kit. In the modes that start
 with `well-behaved` it keeps every rule and must be accepted. In every other mode it breaks one rule and must be
 rejected for that rule: `kit-cases.json` lists the modes with the rule and the reason each must be rejected for.
 

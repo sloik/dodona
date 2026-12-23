@@ -466,7 +466,7 @@ A kernel's `session` command, like the reference `tools/provider_host.py`, holds
 The provider kit judges a provider rather than a host ([decision 0072](../decisions/0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md)). Give it the command that starts your provider. It needs Python and no kernel:
 
 ```text
-python tools/run_provider_kit.py -- python my_provider.py
+python conformance/provider/run_provider_kit.py -- python my_provider.py
 ```
 
 The kit starts your provider many times, each time in a private folder that is not the one you are in. It makes an argument that names a file absolute first; nothing else in the command may depend on the folder. `--deadline-ms N` sets the time it announces for `hello` and for every request, 10 seconds unless you say otherwise. It has three parts:
