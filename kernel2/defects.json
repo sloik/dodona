@@ -3793,6 +3793,20 @@
       "find": "      if (torn.length > 0) {\n",
       "replace": "      if (false) {\n",
       "unit_witness": "test-run.js: teardown: a check whose batch executor cannot be confirmed gone is not retried; the run records the rest and refuses with teardown"
+    },
+    {
+      "name": "ledger: a lock refused while it is being removed answers not-writable",
+      "file": "ledger-file.js",
+      "find": "    if (!held && Date.now() >= deadline) held = takesANewFile(lockPath, io);\n",
+      "replace": "",
+      "unit_witness": "test.js: ledger: a lock that is refused and unseen is held when its folder takes another file"
+    },
+    {
+      "name": "ledger: asking whether the folder takes a file leaves the file behind",
+      "file": "ledger-file.js",
+      "find": "    releaseLock(descriptor, probe);\n",
+      "replace": "    fs.closeSync(descriptor);\n",
+      "unit_witness": "test.js: ledger: a lock that is refused and unseen is held when its folder takes another file"
     }
   ]
 }

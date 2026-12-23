@@ -11169,8 +11169,9 @@ class FakeWriter:
 class LedgerJudgeTests(unittest.TestCase):
     """The ledger judge names a completed wrong answer, and never reports a run that did not finish as one (issue 41)."""
 
-    # 118 checks, and the unwritable-folder check where this system can set it up (issue 209).
-    CHECKS = 118 + run_ledger_cases.sealing_works()
+    # 118 checks, the unwritable-folder check where this system can set it up (issue 209), and the check of a lock
+    # being removed, which only Windows can hold in that state (issue 255).
+    CHECKS = 118 + run_ledger_cases.sealing_works() + (sys.platform == "win32")
 
     @staticmethod
     def kernel(stdout=b"{}", code=0):
@@ -11267,12 +11268,14 @@ class LedgerJudgeTests(unittest.TestCase):
         name = "an append in a folder that cannot be written is not-writable"
         with patch.object(run_ledger_cases, "seal", return_value="this system cannot take write permission away"):
             code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
-        self.assertEqual((report["checks"], report["unfinished"], report.get("skipped")), (118, 0, [name]))
+        windows = sys.platform == "win32"
+        elsewhere = [] if windows else [run_ledger_cases.BEING_REMOVED]
+        self.assertEqual((report["checks"], report["unfinished"], report.get("skipped")), (118 + windows, 0, [name, *elsewhere]))
         self.assertNotIn(name, report["rejected"])
         self.assertEqual(code, 1)
         with patch.object(run_ledger_cases, "seal", return_value=None):
             _, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
-        self.assertEqual((report["checks"], report.get("skipped")), (119, []))
+        self.assertEqual((report["checks"], report.get("skipped")), (119 + windows, elsewhere))
 
     def test_two_writers_require_object_bodies(self):
         wrong = {"torn": False, "entries": [{"body": [w, n]} for w in range(2) for n in range(20)]}

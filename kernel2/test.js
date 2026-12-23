@@ -1194,6 +1194,27 @@ process.stdin.on('end', () => {
   if (mode !== 'busy') send({ type: 'committed' });
 });`;
 
+// Issue 255: on Windows a lock being removed refuses its name and cannot be seen. Whether the folder
+// takes another file tells that apart from a folder that cannot be written.
+test('ledger: a lock that is refused and unseen is held when its folder takes another file', () => {
+  const { takeLock } = require('./ledger-file');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kernel2-unseen-'));
+  const lock = path.join(root, 'run.ledger.lock');
+  const refusing = (which) => ({
+    openSync: (file, flag) => {
+      if (which(file)) throw Object.assign(new Error('refused'), { code: 'EPERM' });
+      return fs.openSync(file, flag);
+    },
+  });
+  try {
+    assert.deepEqual(takeLock(lock, 0, refusing((file) => file === lock)), { refused: 'locked' });
+    assert.deepEqual(fs.readdirSync(root), [], 'nothing is left behind');
+    assert.deepEqual(takeLock(lock, 0, refusing(() => true)), { refused: 'not-writable' });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('teardown: a ledger writer\'s refusal stands; teardown replaces only an append it confirmed', async () => {
   const processes = require('./processes');
   const { appendRecoverable } = require('./ledger-file');
