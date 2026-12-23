@@ -106,8 +106,9 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0066](0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md) | In a project its agents own, the session that ran a deferred criterion's trial records its observation | proposed |
 | [0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md) | A planted-defect run may cite a completed run over the same inputs | accepted |
 | [0068](0068-a-draft-pull-request-runs-no-heavy-checks.md) | A draft pull request runs no heavy checks, and its summaries fail | accepted |
-| [0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md) | A confirming review is not repeated until it gives the wanted answer | proposed |
+| [0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md) | A confirming review is not repeated until it gives the wanted answer | accepted |
 | [0070](0070-a-review-apart-answers-an-owner-review-finding-and-any-owning-session-merges.md) | A review apart answers an owner-review finding, and any owning session may merge | accepted |
 | [0071](0071-a-trace-is-judged-against-the-policys-identity-not-its-commit.md) | A trace is judged against the policy's identity, not its commit | accepted |
 | [0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md) | A provider conformance kit judges the session, the wire, and a fixture the provider's author declares | accepted |
 | [0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md) | The checks reviewer's judgment is recorded as match-check acts | accepted |
+| [0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md) | A change of policy is approved under the policy it changes | proposed |

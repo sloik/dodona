@@ -1,0 +1,77 @@
+---
+id: "0074"
+title: A change of policy is approved under the policy it changes
+status: proposed
+date: 2026-12-23
+governs:
+  - conformance/README.md
+  - protocol/README.md
+  - MODEL.md
+supersedes: []
+amends:
+  - "0055"
+---
+
+# 0074. A change of policy is approved under the policy it changes
+
+## Context
+
+[Decision 0055](0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md) rule 2 asks for an approving act when the policy a status is judged under differs from the reference policy. The act is of kind `change-policy`, its target is the judged policy's identity, and it counts at or above "the floor". The kit's contract reads that as the floor of the **judged** policy, the one that holds the change ([conformance/README.md](../conformance/README.md), item 10 of the project doubts).
+
+So a change can lower the bar for its own approval. In a trial, a policy lowered its `change-policy` floor from `apart` to `self`. The worker then approved it alone, and both kernels reported the project as `passed`. With the floor left at `apart`, the same kind of act did not count ([issue 430](https://github.com/sloik/dodona/issues/430); graded `helper`). The report still said that the policy differs from its reference, and writing the act needs access to the owner's ledger.
+
+Both kernels follow the contract, so this is a fault in the rule. A kernel also could not do better with what it is given: a request names the reference policy by its identity only, and an identity does not say what the floor was.
+
+## Decision
+
+**An act that approves a change of policy is judged by the reference policy, the one in force before the change.** The floor it must reach is the reference policy's `change-policy` floor. Whatever else a policy may say about who can approve, such as which attestors are trusted, is read from the reference policy too when such an act is graded. Nothing in the judged policy takes part. Everything else about the status is still judged under the policy handed over, as 0055 says.
+
+**The site hands over the reference policy itself.** Beside `reference_policy_identity`, the request carries `reference_policy`: the reference policy in the form the judged policy is handed over in, from the same read of the reference line. A kernel works out its identity and stops with `bad-input` when that is not the `reference_policy_identity` in the request, when no such identity is given, or when the policy does not have the shape a judged policy must have. A site therefore cannot name one reference and hand over the floor of another by mistake.
+
+**What happens in each case:**
+
+| Case | Result |
+|---|---|
+| The two policies are the same | Nothing is asked, as now |
+| They differ, and an act reaches the reference's floor | The change counts, as now |
+| They differ, and an act reaches only the judged policy's floor | It does not count. The doubt `the policy differs from its reference and no change of policy counts` stays |
+| They differ, and the request holds no `reference_policy` | No act can count, because the floor is unknown. The same doubt stays |
+| The reference states no `change-policy` floor | The floor is `apart`, the default of [decision 0024](0024-separation-is-graded-not-enforced.md) |
+| The reference is missing or cannot be read | 0055 rule 1's doubt, as now. This includes a project's first policy, until it is on the reference line |
+
+**A change that raises the floor needs only the reference's floor.** The stricter floor applies from the moment the new policy is the reference. Asking for the higher of the two would let a proposal set the terms of its own approval, which is the fault this record removes, only in the other direction.
+
+**The default for a reference without a floor holds from this record on.** [Decision 0050](0050-which-text-governs-where-the-normative-texts-disagree.md) proposes the same default for every floor a judged policy leaves out. This record does not wait for it and does not decide it.
+
+## What this does not show
+
+- **That the reference line is protected.** Whoever can change that line can change the policy without any act, as 0055 says. The site protects it.
+- **That the owner's ledger is protected.** An act is graded by what it declares. Someone who can write the ledger can still declare an act at `helper`, so a reference floor of `helper` or below stops less than one of `apart`.
+- **That an approval is used once.** The act names the policy it approves and not the policy it replaces. When the reference line has moved on, an old approval still counts for a change back to that older policy, if it reaches the present reference's floor. That was so before this record and needs a rule of its own.
+- **That a weaker policy is harmless before it is approved.** The intents are still judged under it, and only the project's status is held back.
+
+## Alternatives considered
+
+- **The stricter of the two floors.** It also closes the hole, but a change that raises the floor above what anyone can reach could then never be approved.
+- **Only the floor in the request, not the whole policy.** It is smaller. A kernel could not check it against the reference's identity, though, and any later field about who may approve would need another field in the request.
+- **Refuse every policy that lowers the floor.** A project may have a good reason to lower it. What matters is that the reason is approved under the old bar.
+- **Leave it.** The report does show the difference, but its status says `passed`, and that is what gets acted on.
+
+## What would show this wrong
+
+- A project reported as `passed` whose policy differs from its reference, where no approving act reaches the reference's floor.
+- A field of the judged policy that changes whether the act approving that policy counts.
+- A request whose `reference_policy` does not match its `reference_policy_identity`, judged without an error.
+- A site that sends the judged policy as its own reference on a commit that is not on the reference line.
+- A change that raises the floor and is refused although its act reaches the reference's floor.
+
+## Consequences
+
+Nothing below is built. Until it is, both kernels and the kit follow 0055 rule 2 as it stands. The cases come first and are seen to fail.
+
+1. **The kit:** the contract's request shape and item 10, `tools/project_status.py`, and a native case for each row of the table and for each `bad-input`. The trial's case, a floor lowered from `apart` to `self` and approved at `self`, is the first.
+2. **Both kernels,** each with planted defects: one reads the judged policy's floor, one takes the stricter of the two, one treats a missing `reference_policy` as `self`, one reads a missing floor as `self`, and one skips the identity check.
+3. **This repository's site** sends `reference_policy`. The check that every status request names its reference line also asks for it, so that a builder that forgets it is noticed.
+4. **[MODEL.md](../MODEL.md) §5 and [protocol/README.md](../protocol/README.md)** say which policy's floor counts.
+
+This project's own status does not change: its floor is `apart` in both places, and nothing can attest `apart` yet.
