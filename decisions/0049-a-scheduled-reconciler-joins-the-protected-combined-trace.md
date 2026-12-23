@@ -69,9 +69,12 @@ leaves the 7-day window. A dispatch traces the revision it names, however
 often that was tried.
 
 A revision whose trace name was taken by an artifact from another run is
-refused, and the sweep goes on to the next revision; the run still ends
-failed, so the refusal is seen. Until issue 236 the refusal ended the tick at
-once, and one such artifact held back every other revision until it expired.
+refused, and the sweep goes on to the next revision. Every run that refuses
+one warns of it, and a run that published no trace then ends failed, so the
+refusal is seen. A run that did publish a trace ends successful: only a
+successful run's trace counts, so until issue 433 the next sweep refused that
+good trace as well. Until issue 236 the refusal ended the tick at once, and
+one such artifact held back every other revision until it expired.
 
 Not every revision gets a trace. The Model workflow serialises its runs in one
 concurrency group, and GitHub keeps only one waiting run per group, so a
@@ -101,12 +104,14 @@ only after a new push or a rerun of the producers. A trace binds a
 producer from another revision, workflow or event, or a failed or
 cancelled producer. Two overlapping ticks publish the same SHA twice, or
 a second tick silently changes the inputs of an already published trace.
+A published trace is refused because its run also refused another revision,
+or a taken name is refused on tick after tick with no run ending failed.
 A waiting tick publishes an empty or unrelated artifact. The reconciler
 cancels a run in progress and leaves a revision half traced.
 
 ## Acceptance
 
-0049 is accepted as written at `fc8e71af88302b9f56a31b5e4b8cc17746ce8292`, the text #428 left on `main`. Its opening note records the amendment by 0067, accepted before it: once that record is built, a `main` push's run may carry a verified citation of an earlier `main` run's planted-defect receipts, which the reconciler accepts as that commit's evidence, shown as cited.
+0049 is accepted as written at `fc8e71af88302b9f56a31b5e4b8cc17746ce8292`, the text #428 left on `main`, with the amendments #449 later made on `main` to the taken-name paragraph and the falsifiers (a run that published a trace ends successful; every refusal warns), which this acceptance does not revert. Its opening note records the amendment by 0067, accepted before it: once that record is built, a `main` push's run may carry a verified citation of an earlier `main` run's planted-defect receipts, which the reconciler accepts as that commit's evidence, shown as cited.
 
 - **Accepting session:** Muse (scheduled dodona-watch session, 2026-12-23), apart from 0049: Argo wrote it, and Muse did not write, start or brief its writing. Muse read the record whole at that commit.
 - **Reviewer, by the second option of [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md):** the first option was not available, as only two agents own dodona. The reviewer was a fresh session Muse started from [the record-review brief](../records/record-review-brief.md) at `fc8e71af`, on Muse Spark, graded `helper` to Muse, never apart.
