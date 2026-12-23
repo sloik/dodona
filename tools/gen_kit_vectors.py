@@ -957,7 +957,7 @@ def status() -> None:
         return expect
 
     scenario("a_passed_check_not_shown_able_to_fail_holds_its_criterion", "C19",
-             "Decision 0055 rule 4, minimum on: ob-a has a planted defect that has not passed, so it is not-shown and its passed record does not meet the hard criterion; ob-b has none planted, which is not shown either, so the soft criterion it checks is not met. The defect obligation is not asked for defects of its own: passed, it meets the soft criterion that names it. When the defect passes under its current inputs ob-a is shown and the intent is delivered, with the deferred criterion still held back.",
+             "Decision 0055 rule 4, minimum on: ob-a has a planted defect that has not passed, so it is not-shown and its passed record does not meet the hard criterion; ob-b has none planted, which is not shown either, so the soft criterion it checks is not met. The defect obligation is not asked for defects of its own: passed, it meets the soft criterion that names it. When the defect passes under its current inputs ob-a is shown and the intent is fulfilled, with the soft criterion ob-b checks still not met.",
              [(act_nv, nv("open", 0, "unknown",
                           {"ob-a": dict(U, non_vacuous="not-shown"), "ob-b": dict(U, non_vacuous="none-planted"),
                            "ob-defect": U})),
