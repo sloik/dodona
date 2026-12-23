@@ -429,8 +429,10 @@ BEING_REMOVED = "an append whose lock another writer is just removing is locked,
 @contextlib.contextmanager
 def being_removed(path: pathlib.Path):
     """Hold a new file at `path` in the state Windows gives a file that is marked for removal and still open: its name
-    is taken, creating it fails with a permission error, and it cannot be seen (issue 255). Gives None once this judge
-    has seen exactly that, otherwise why it cannot be set up here. The file is gone when this ends."""
+    is taken, creating it fails with a permission error, and many ways of looking do not find it (issue 255). Gives None
+    once creating it has failed in that way for this judge, otherwise why it cannot be set up here. Whether it can be
+    seen is not asked: this judge's own way of looking finds it where a kernel's may not. The file is gone when this
+    ends."""
     if sys.platform != "win32":
         yield "only Windows keeps the name of a file that is being removed"
         return
@@ -454,7 +456,7 @@ def being_removed(path: pathlib.Path):
             path.open("x").close()
             shown = "this system lets a file be created again while it is being removed"
         except PermissionError:
-            shown = "this system shows a file that is being removed" if path.exists() else None
+            shown = None
         except FileExistsError:
             shown = "this system says that a file being removed exists"
         yield shown

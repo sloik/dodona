@@ -396,9 +396,7 @@ pub fn append_kinds_if<'a>(
         fs::create_dir_all(folder).map_err(|e| failed("cannot make the ledger's folder", e))?;
     }
     let mut held = false;
-    let Some(_lock) =
-        lock(path, wait, &mut held, &create_new).map_err(NotWritten::Failed)?
-    else {
+    let Some(_lock) = lock(path, wait, &mut held, &create_new).map_err(NotWritten::Failed)? else {
         return Err(match held {
             true => NotWritten::Locked,
             false => NotWritten::Failed("the ledger's folder cannot be written".into()),
@@ -808,7 +806,10 @@ mod tests {
             "nothing is left behind"
         );
         let mut held = false;
-        assert!(matches!(lock(&path, Duration::ZERO, &mut held, &|_| denied()), Ok(None)));
+        assert!(matches!(
+            lock(&path, Duration::ZERO, &mut held, &|_| denied()),
+            Ok(None)
+        ));
         assert!(!held, "the folder takes no file at all");
         let _ = fs::remove_dir_all(&dir);
     }
