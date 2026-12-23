@@ -41,7 +41,8 @@ combined trace. The collector leaves `checks.yml`; the reconciler sweeps
 protected main revisions from successful `checks.yml` push runs of the
 last 7 days, newest eligible first, one revision per tick, and traces a
 revision once both producers succeeded for its exact SHA, in either
-order. A `workflow_dispatch` with a required SHA is held to the same
+order. Of the revisions that are ready it takes the one tried the fewest
+times, and the newest of those. A `workflow_dispatch` with a required SHA is held to the same
 source checks.
 
 The reconciler binds both producer run identities, the checkout revision
@@ -56,11 +57,16 @@ in progress, and publishes the artifact under the SHA-named
 `intent-trace-evidence-<sha>`. A waiting or idle tick publishes nothing
 and explains why in its summary.
 
-Newest first has a cost: a failed trace publishes nothing, so an untraceable
-revision is picked again on every tick once everything newer is traced, and
-an older revision behind it is not reached by the schedule. Such a revision
-is traced by dispatch; a tick that passes over a revision whose trace already
-failed is still open in issue 236.
+A failed trace publishes nothing, so newest first alone picked an untraceable
+revision again on every tick once everything newer was traced, and the
+schedule never reached an older revision behind it. Since issue 236 each
+attempt first uploads a small marker, `intent-trace-attempt-<sha>`, and the
+next sweep counts the markers the protected reconciler made. A revision that
+failed goes behind every ready revision tried less often, and it is tried
+again when none is left. There is no limit on the attempts: a revision that
+can never be traced costs a failed run on each otherwise idle tick, until it
+leaves the 7-day window. A dispatch traces the revision it names, however
+often that was tried.
 
 A revision whose trace name was taken by an artifact from another run is
 refused, and the sweep goes on to the next revision; the run still ends
@@ -78,14 +84,17 @@ The sweep took the oldest eligible revision first until issue 400. A revision
 whose own kernel could not finish `status` within the step's limit was then
 tried, and failed, on every tick, and no newer revision was traced for days.
 Newest first means a new revision on `main` is traced on the next tick once
-both producers succeed. An older revision that failed is tried again only on a
-tick where nothing newer is waiting. Delivery reads the newest trace, so that
+both producers succeed. A revision that failed is tried again only on a tick
+where nothing tried less often is ready. Delivery reads the newest trace, so that
 is the one that must not wait.
 
 ## What would show this wrong
 
 A new protected revision with both producers succeeded is not traced on the
 next tick because an older revision is tried first.
+
+A ready revision that was never tried waits while the schedule tries another
+one again, or an artifact another run made changes the order.
 
 A revision whose Model finished second never gets a trace, or gets one
 only after a new push or a rerun of the producers. A trace binds a
