@@ -1,5 +1,5 @@
 {
-  "about": "What tools/run_provider_kit.py must say of planted_provider.py in each mode. `breaks` is every rule the kit must report as broken, with its reason, and nothing else may be reported; `not_run`, where given, is every rule the kit must report as not run, because the session ended before it was shown, and no other rule may be; `exit` is the kit's exit status. `judged`, where given, is the sentence the result must use for what was judged; whatever the case, the result must say that the provider does not pass the kit and name what was judged with what. `hello_ms` and `request_ms` are the deadlines the kit announces and keeps.",
+  "about": "What conformance/provider/run_provider_kit.py must say of planted_provider.py in each mode. `breaks` is every rule the kit must report as broken, with its reason, and nothing else may be reported; `not_run`, where given, is every rule the kit must report as not run, because the session ended before it was shown, and no other rule may be; `exit` is the kit's exit status. `judged`, where given, is the sentence the result must use for what was judged; whatever the case, the result must say that the provider does not pass the kit and name what was judged with what. `hello_ms` and `request_ms` are the deadlines the kit announces and keeps.",
   "hello_ms": 5000,
   "request_ms": 1500,
   "cases": [

@@ -73,7 +73,7 @@ why = "What the harness signs and how a kernel grades it is in the kit's Acts sc
 [[rule]]
 id = "kit-judges"
 code = ["tools/run_kit.py", "tools/run_vectors.py", "tools/run_path_vectors.py", "tools/run_key_vectors.py",
-        "tools/run_ledger_cases.py", "tools/run_input_cases.py", "tools/run_provider_cases.py", "tools/run_provider_kit.py",
+        "tools/run_ledger_cases.py", "tools/run_input_cases.py", "tools/run_provider_cases.py",
         "tools/run_check_cases.py", "tools/run_status_cases.py", "tools/run_run_cases.py",
         "tools/kernel_differential.py", "tools/path_differential.py",
         "tools/kit_adequacy.py", "tools/recover_plant_batches.py"]

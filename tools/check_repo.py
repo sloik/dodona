@@ -33,6 +33,7 @@ from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.append(str(ROOT / "conformance" / "provider"))  # the provider kit, beside its cases
 import check_models  # noqa: E402
 import check_states  # noqa: E402
 import kit_adequacy  # noqa: E402
@@ -9646,9 +9647,9 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
     names = [case["mode"] for case in cases]
     if len(names) != len(set(names)):
         found.append("a case is listed twice")
-    if not re.search(r"^        run: \$\{\{ matrix\.python \}\} tools/run_provider_kit\.py --self-test$", workflow, re.M):
+    if not re.search(r"^        run: \$\{\{ matrix\.python \}\} conformance/provider/run_provider_kit\.py --self-test$", workflow, re.M):
         found.append(".github/workflows/checks.yml does not run the kit's own cases")
-    if not re.search(r"^        run: \$\{\{ matrix\.python \}\} tools/run_provider_kit\.py --shipped$", workflow, re.M):
+    if not re.search(r"^        run: \$\{\{ matrix\.python \}\} conformance/provider/run_provider_kit\.py --shipped$", workflow, re.M):
         found.append(".github/workflows/checks.yml does not judge the shipped providers with the kit")
     for rule in run_provider_kit.RULES:
         if f"\n| `{rule}` | " not in guide:

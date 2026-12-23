@@ -1,8 +1,8 @@
 """Judge a provider on the session and the wire (decision 0072, parts 1 and 2). Stage-0 helper (decision 0023).
 
-    python tools/run_provider_kit.py [--deadline-ms N] -- <provider command>
-    python tools/run_provider_kit.py --shipped
-    python tools/run_provider_kit.py --self-test
+    python conformance/provider/run_provider_kit.py [--deadline-ms N] -- <provider command>
+    python conformance/provider/run_provider_kit.py --shipped
+    python conformance/provider/run_provider_kit.py --self-test
 
 The other judges of the conformance kit judge a kernel or a host. This one judges a provider. It runs both parts with
 its own driver, which speaks the protocol to the provider directly as docs/writing-a-provider.md describes it: a
@@ -56,12 +56,12 @@ import tempfile
 import threading
 import time
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
 import host  # noqa: E402
 import provider_host  # noqa: E402
 import run_provider_cases as observing  # noqa: E402  the session's one request, a host's answer, and the fixture's stop
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
 PLANTS = ROOT / "conformance" / "provider"
 WINDOWS = sys.platform == "win32"
 PROTOCOL, NOBODYS = "0.2", "9999.0"  # the version the kernels offer, and one no provider speaks
