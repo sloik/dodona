@@ -1516,6 +1516,37 @@ def gap_every_property_has_a_defect() -> None:
                 problems.append(f"{expected.parent.name}: no clean design configuration checks {case.get('of')!r} for {case['config']}")
 
 
+def orphaned_defects(root: pathlib.Path) -> list[str]:
+    """The cases that must show a violation, are not named as a reachability case, and break nothing a design checks."""
+    found = []
+    for expected in sorted(root.glob("spec/*/expected.json")):
+        cases = json.loads(expected.read_text(encoding="utf-8"))["cases"]
+        checked = {prop for case in cases if case["expect"] == "no-violation" and not case["config"].startswith("unreach_")
+                   for prop in checked_properties((expected.parent / case["config"]).read_text(encoding="utf-8"))}
+        for case in cases:
+            if case["expect"] != "no-violation" and not case["config"].startswith("reach_") and case.get("of") not in checked:
+                found.append(f"{expected.parent.name}: {case['config']} breaks {case.get('of')!r}, which no design "
+                             "configuration checks; a case that shows something can happen is named reach_")
+    return found
+
+
+def gap_a_defect_guards_something_whatever_its_name() -> None:
+    """Issue 425: only a mutant_ or unreach_ name kept a planted defect from turning into an ordinary check unseen."""
+    problems.extend(orphaned_defects(ROOT))
+    for name, checked, orphan in (("assumption_lost", "Safe", False), ("assumption_lost", "Other", True),
+                                  ("costs_more", "Other", True), ("mutant_a", "Other", True), ("reach_x", "Other", False)):
+        with tempfile.TemporaryDirectory() as work:
+            folder = pathlib.Path(work, "spec", "control")
+            folder.mkdir(parents=True)
+            (folder / "design.cfg").write_text(f"INVARIANT {checked}\n", encoding="utf-8")
+            (folder / f"{name}.cfg").write_text("INVARIANT Safe\n", encoding="utf-8")
+            (folder / "expected.json").write_text(json.dumps({"cases": [
+                {"config": "design.cfg", "expect": "no-violation"},
+                {"config": f"{name}.cfg", "expect": "violation", "of": "Safe"}]}), encoding="utf-8")
+            if bool(orphaned_defects(pathlib.Path(work))) != orphan:
+                problems.append(f"the orphaned-defect check judged {name} wrongly when the design checks {checked}")
+
+
 def cfg_constants(cfg: str) -> dict[str, str]:
     """The constants a model checker configuration assigns, each to its whole value as written: `N = 2` and
     `Gate <- Def` are kept apart by their operator, and a value such as `{"a", "b"}` is kept whole."""
@@ -10268,6 +10299,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planted_defect_reaches_the_tool_is_stated,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
+              gap_a_defect_guards_something_whatever_its_name,
               gap_a_claim_needs_every_run_it_cites,
               gap_c37_run_binds_what_decides_states,
               gap_wall_ms_choice_is_stated,
@@ -13408,6 +13440,48 @@ class TlcProviderTests(unittest.TestCase):
                 self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
                                  [(name, "defect-of-nothing")])
                 self.assertNotIn(name, {item["name"] for item in result["obligations"]})
+
+    # Issue 425: a planted defect with a name of its own says so with `planted`.
+    free_cfgs = {"Base.cfg": "INVARIANT Safe\n", "Broken.cfg": "INVARIANT Safe\n", "Shown.cfg": "INVARIANT NeverX\n"}
+
+    def free(self, planted: dict, cfgs: dict | None = None, **changed) -> dict:
+        return self.enumerate({**self.free_cfgs, **(cfgs or {})}, [
+            {"config": "Base.cfg", "expect": "no-violation", "expect_exit": 0},
+            {"config": "Broken.cfg", "expect": "violation", "expect_exit": 12, "of": "Safe", **planted, **changed},
+            {"config": "Shown.cfg", "expect": "violation", "expect_exit": 12, "of": "NeverX"}])
+
+    def test_a_defect_that_says_it_is_planted_is_credited_whatever_its_name(self):
+        for planted in ({"planted": True}, {}):
+            with self.subTest(planted=planted):
+                result = self.free(planted)
+                self.assertEqual(result["rejected"], [])
+                by_name = {item["name"]: item for item in result["obligations"]}
+                self.assertEqual(by_name["m/Broken"]["defect_of"], "m/Base")
+                self.assertEqual(by_name["m/Broken"]["expect"], "violated")
+                # What the run is asked to show does not change with the word.
+                self.assertNotIn("planted", by_name["m/Broken"]["config"]["case"])
+                self.assertEqual(by_name["m/Shown"]["expect"], "holds")
+
+    def test_a_defect_that_says_it_is_planted_and_guards_nothing_is_refused(self):
+        # The design no longer checks the property, so the defect is a defect of nothing.
+        result = self.free({"planted": True}, {"Base.cfg": "INVARIANT Other\n"})
+        self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
+                         [("m/Broken", "defect-of-nothing")])
+        self.assertNotIn("m/Broken", {item["name"] for item in result["obligations"]})
+
+    def test_a_planted_word_the_provider_cannot_follow_is_refused(self):
+        for planted, changed, why in (
+                ({"planted": False}, {}, "a denial, which its credit would contradict"),
+                ({"planted": "yes"}, {}, "a word that is not true"),
+                ({"planted": 1}, {}, "a number"),
+                ({"planted": None}, {}, "nothing"),
+                ({"planted": True}, {"expect": "no-violation", "expect_exit": 0}, "a defect that must break nothing")):
+            with self.subTest(why=why):
+                result = self.free(planted, **changed)
+                self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
+                                 [("m/Broken", "planted-not-understood")])
+                self.assertNotIn("m/Broken", {item["name"] for item in result["obligations"]})
+                self.assertIn("m/Base", {item["name"] for item in result["obligations"]})
 
 
 class JudgeTests(unittest.TestCase):
