@@ -461,6 +461,45 @@ gets the same name:
 
 A kernel's `session` command, like the reference `tools/provider_host.py`, holds one session with your provider ([conformance kit, "Session"](../conformance/README.md#session)). After your manifest it always sends the same single request, `{"type":"request","id":"1","deadline_ms":D,"capability":"decision.index","body":{"binding":"decisions","files":[]}}` with D the deadline it was given, and it answers `ok` only when you return a `result` for `decision.index`. A provider that does not offer `decision.index`, such as a pure verifier, rightly answers that request with the error code `unsupported`, and the session then ends `{"outcome": "error", "reason": "provider-error"}`: that outcome says the probe was not served, not that your provider broke a session rule.
 
+### Judging your provider
+
+The provider kit judges a provider rather than a host ([decision 0072](../decisions/0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md)). Give it the command that starts your provider. It needs Python and no kernel:
+
+```text
+python conformance/provider/run_provider_kit.py -- python my_provider.py
+```
+
+The kit starts your provider many times, each time in a private folder that is not the one you are in. It makes an argument that names a file absolute first; nothing else in the command may depend on the folder. `--deadline-ms N` sets the time it announces for `hello` and for every request, 10 seconds unless you say otherwise. It has three parts:
+
+- **The session** and **the wire** are the rules in the table. They are about how your provider talks, not whether it is right.
+- **A declared fixture**, a small project you ship with the verdict a correct provider gives for each obligation, is not built yet. The report says `"fixture": "not-built"` and `"passes_the_kit": false` until it is, so today no provider passes the kit. A result with parts 1 and 2 `passed` is reported in the kit's own words: `session and wire judged; answers not judged`.
+
+| Rule | Part | What it requires |
+|---|---|---|
+| `manifest` | session | `hello` is answered in time with one `manifest` that fits its schema, and never with a second. One session spells its messages with the keys in another order: read them as JSON, not as text |
+| `echo` | session | The echo comes back unchanged |
+| `offered-version` | session | The manifest names a version `hello` offered |
+| `no-common-version` | session | Offered only versions you do not speak, you write nothing and exit before the deadline, with any status. Read `protocol` in `hello`; do not answer with your own version regardless |
+| `only-messages` | session | Every byte on standard output belongs to a whole message a provider may send: a `manifest`, a `result` or an `error`. No banner, no log line, no carriage return, no byte-order mark, no repeated key, no fraction, no nesting deeper than 64 levels |
+| `line-limit` | session | No line is longer than the `max_line_bytes` that `hello` announced. The kit announces a small one, twice the length of your manifest or 1024 bytes if that is more. Your manifest fits. When an answer would not, send the short `error` described in [the session](#the-session). The kit judges the length of the line you send, not the code of that `error` |
+| `exit-after-shutdown` | session | After `shutdown` you send nothing more and exit with status 0 within one second |
+| `exit-after-close` | session | The same when your input closes without a `shutdown` |
+| `enumerate-too` | session | If you offer `obligation.check`, `artifact.build` or `conformance.check`, you offer `obligation.enumerate` |
+| `answer` | wire | Every request gets one answer: a `result` for the capability asked, or an `error`, that fits the schema. Exiting is no answer |
+| `same-id` | wire | The answer carries the request's `id`. The kit's ids are not a count from 1 |
+| `in-time` | wire | The answer comes within the request's `deadline_ms` |
+| `unsupported` | wire | A request for a capability your manifest does not offer gets an `error` with the code `unsupported` |
+
+The kit asks for every capability of the protocol, whether you offer it or not. Its requests are well-formed, name small text files that exist in the folder, and mean nothing to your tool: an `error` such as `invalid-request` is a good answer, and so is a `result` that lists nothing. If you answer a check with `next`, the kit runs nothing; it sends back the report of a run that exited with status 1 and printed nothing, and you must answer that too.
+
+Each rule ends `held`, `BROKEN` with the reason, or `NOT RUN`. The exit status is 0 when every rule held, 1 when your provider broke one, and 2 when it broke none but something was not run. A line starting `KIT DEFECT` is the kit's fault and says nothing about your provider; please report it.
+
+The last line is the result, as JSON. Beside the rules it names the kit's commit, the protocol version, the platform, and your provider: the name and version of its manifest and the digest of each file its command names. Keep it whole when you record a run. It names no kernel, fixture or tool, because those belong to the part that is not built.
+
+The kit does not look for files a provider reads and does not declare, so a pass of a rule says nothing about that. It does not judge whether your verdicts, obligations or identities are right, whether the runs you describe would be accepted ([Rules for checks that need tools](#rules-for-checks-that-need-tools)), or whether a kernel can use your provider in a project. One difference to know of: a manifest without `tools` fits the schema and passes here, but a check refuses it (`bad-manifest`), so always give the list, empty if you need none.
+
+### Other checks
+
 Use the [canonical encoding](../protocol/canonical-encoding.md) and
 [path check](../protocol/path-check.md) vectors for identities and paths.
 The [conformance kit](../conformance/README.md) describes the native project
