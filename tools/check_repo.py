@@ -1547,6 +1547,32 @@ def gap_a_defect_guards_something_whatever_its_name() -> None:
                 problems.append(f"the orphaned-defect check judged {name} wrongly when the design checks {checked}")
 
 
+UNDECLARED_KIT = re.compile(r"\bkit\b[^.;,]*\b(?:perturbs|looks? for|finds?|detects?)\b", re.I)
+
+
+def undeclared_input_claims(model: str, guide: str) -> list[str]:
+    """While the guide says a kit that looks for undeclared inputs is future work, the model may not say one does."""
+    if "remains future work" not in " ".join(guide.split()):
+        return []
+    return [f"MODEL.md says a kit looks for undeclared inputs, and docs/writing-a-provider.md says that is future work: {part}"
+            for sentence in re.split(r"(?<=\.)\s", model) if "undeclared input" in sentence.lower()
+            for part in [" ".join(sentence.split())] if UNDECLARED_KIT.search(part)]
+
+
+def gap_the_model_claims_no_kit_for_undeclared_inputs() -> None:
+    """Issue 426: MODEL.md said the kit perturbs a provider's environment; no case does, and the guide said so."""
+    problems.extend(undeclared_input_claims((ROOT / "MODEL.md").read_text(encoding="utf-8"),
+                                            (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")))
+    old = "The conformance kit perturbs a provider's environment to look for undeclared inputs, and more."
+    later = "A kit that looks for them\nremains future work."
+    if not undeclared_input_claims(old, later):
+        problems.append("the undeclared-input check missed the sentence it was written for")
+    if undeclared_input_claims(old, "The kit has a case for them."):
+        problems.append("the undeclared-input check refused the sentence once the guide says the kit exists")
+    if undeclared_input_claims("Nothing looks for undeclared inputs today.", later):
+        problems.append("the undeclared-input check refused a sentence that says nothing looks for them")
+
+
 def cfg_constants(cfg: str) -> dict[str, str]:
     """The constants a model checker configuration assigns, each to its whole value as written: `N = 2` and
     `Gate <- Def` are kept apart by their operator, and a value such as `{"a", "b"}` is kept whole."""
@@ -10300,6 +10326,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
               gap_a_defect_guards_something_whatever_its_name,
+              gap_the_model_claims_no_kit_for_undeclared_inputs,
               gap_a_claim_needs_every_run_it_cites,
               gap_c37_run_binds_what_decides_states,
               gap_wall_ms_choice_is_stated,

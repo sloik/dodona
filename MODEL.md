@@ -234,7 +234,7 @@ Declared by each provider in its manifest, for example: the model checker is cor
 
 Reported per record, for example: this proof used these axioms; this run was not isolated.
 
-Assumptions 1, 2 and 5 are not left as pure trust. The conformance kit perturbs a provider's environment to look for undeclared inputs, the executor's report is compared with the lock, and a second platform or a second run can expose a wrong verdict as a conflict. None of that removes the assumption; it makes violations more likely to be seen.
+Assumptions 1, 2 and 5 are not left as pure trust. The executor's report is compared with the lock, and a second run under the same key can expose a wrong verdict as a conflict. A second platform can do the same only when both give the check the same key. None of that removes the assumption; it makes violations more likely to be seen. Nothing looks for undeclared inputs today: when a check reads a file or an environment variable its provider did not list, a change to it changes no key, and an old pass is used again ([issue 426](https://github.com/sloik/dodona/issues/426)).
 
 ## 7. Agent interface
 
