@@ -7421,6 +7421,69 @@ MATCH_ACT_PLANTS = {
 }
 
 
+ATTEMPT_PLANTS = {
+    "a second valid review of an unchanged criterion": ("    if second is not None:", "    if False:"),
+    "a review the list leaves out": ("    if unlisted:", "    if False:"),
+}
+
+
+def gap_a_second_valid_review_is_refused() -> None:
+    """Decision 0069: a confirming review is not repeated until it gives the wanted answer. The recording tool
+    refuses a list of attempts that names a second valid review for one role and an unchanged criterion. Each
+    refusal is shown working on the real tool and shown failing on a planted copy that drops it, and the two
+    reviews the rule allows are shown to pass."""
+    import confirm
+
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "AttemptListTests")
+    required = {"test_the_preview_shows_every_listed_attempt_beside_the_two_reviews",
+                "test_refuses_a_second_valid_review_of_an_unchanged_criterion",
+                "test_a_changed_criterion_may_be_reviewed_again",
+                "test_a_review_of_the_pairings_alone_is_no_second_review",
+                "test_refuses_a_list_without_one_of_the_two_reviews",
+                "test_refuses_a_list_of_another_shape",
+                "test_planted_defect_without_the_refusal_a_second_review_is_recorded"}
+    if not required <= tests:
+        problems.append(f"confirm.py: test the list of attempts (decision 0069): {sorted(required - tests)}")
+    if not hasattr(confirm, "attempts_problem"):
+        problems.append("confirm.py: nothing refuses a second valid review for the same role (decision 0069)")
+        return
+    now, old = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+    sessions, reports = ["p", "c2"], ["https://example.invalid/p", "https://example.invalid/c2"]
+
+    def attempt(role: str, session: str, written: str, ended: str = "valid") -> dict:
+        return {"role": role, "session": session, "report": f"https://example.invalid/{session}", "ended": ended,
+                "judged": {"1": written}}
+
+    both = [attempt("purpose", "p", now), attempt("checks", "c2", now)]
+    allowed = {"no other attempt": both,
+               "an earlier review of words since changed": [*both, attempt("checks", "c1", old)],
+               "an earlier attempt that was discarded": [*both, attempt("checks", "c1", now, "discarded")],
+               "a review of the pairings alone": [*both, attempt("pairings", "c1", now)]}
+    for name, listed in allowed.items():
+        if (problem := confirm.attempts_problem(listed, {"1": now}, sessions, reports)) is not None:
+            problems.append(f"confirm.py: a list 0069 allows was refused ({name}): {problem}")
+    refused = {"a second valid review of an unchanged criterion": [*both, attempt("checks", "c1", now)],
+               "a review the list leaves out": both[:1]}
+    source = (ROOT / "tools/confirm.py").read_text(encoding="utf-8")
+    for plant, (find, replace) in ATTEMPT_PLANTS.items():
+        if confirm.attempts_problem(refused[plant], {"1": now}, sessions, reports) is None:
+            problems.append(f"confirm.py: a list of attempts was accepted with {plant}")
+        if source.count(find) != 1:
+            problems.append(f"confirm.py: the planted defect no longer applies: {plant}")
+            continue
+        planted = types.ModuleType("planted_confirm")
+        planted.__dict__["__file__"] = str(ROOT / "tools/confirm.py")
+        exec(compile(source.replace(find, replace), "planted_confirm", "exec"), planted.__dict__)
+        if planted.attempts_problem(refused[plant], {"1": now}, sessions, reports) is not None:
+            problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
+    stated = {"records/README.md": ("--attempts FILE", "**The first valid review for a role stands**",
+                                    "never by another reviewer", "cannot tell whether the list is complete"),
+              "records/confirmation-brief.md": ("--attempts FILE", "say what is wrong with it", "not given an earlier attempt's verdicts")}
+    for name, phrases in stated.items():
+        text = (ROOT / name).read_text(encoding="utf-8")
+        problems.extend(f"{name}: does not state {phrase!r} (decision 0069)" for phrase in phrases if phrase not in text)
+
+
 def gap_match_acts_refusals_can_fail() -> None:
     """Decision 0073: the checks reviewer's file becomes match-check acts, one for each pairing it lists.
     Each refusal is shown working on the real tool and shown failing on a planted copy that drops it."""
@@ -8866,10 +8929,15 @@ def gap_reconciler_traces_the_newest_revision_first() -> None:
             problems.append(f"newest-first control: {label} was not judged {expected}")
 
 
+TRACE_ARTIFACT_NAME = "intent-trace-evidence-${{ steps.discover.outputs.sha }}"
+REFUSAL_TERMS = ("always()", "steps.discover.outputs.refused == 'true'", "steps.publish.outcome != 'success'")
+REFUSAL_IF = " && ".join(REFUSAL_TERMS)
+
+
 def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
-    """Whether discovery passes over a revision whose trace name another run took, instead of ending the tick, and a
-    last step that always runs still fails the run so the refusal stays visible; and whether every listing of trace
-    artifacts reads all pages."""
+    """Whether discovery passes over a revision whose trace name another run took, with a warning, instead of ending
+    the tick; whether a last step that always runs then fails the run unless this run published a trace; and whether
+    every listing of trace artifacts reads all pages."""
     steps = workflow.get("jobs", {}).get(RECONCILE_JOB, {}).get("steps", [])
     discover = [step for step in steps if step.get("id") == "discover"]
     if len(discover) != 1 or not steps:
@@ -8882,12 +8950,15 @@ def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
     branch = run[start:end]
     if "exit" in branch or "taken=1" not in branch or 'echo "refused=true" >> "$GITHUB_OUTPUT"' not in branch:
         return False
+    if 'echo "::warning::' not in branch:
+        return False
     if not any('[ "$taken" = "1" ]' in line and "continue" in line for line in run.splitlines()):
         return False
     last = steps[-1]
-    condition = str(last.get("if", ""))
-    if not ("always()" in condition and "steps.discover.outputs.refused == 'true'" in condition
-            and "exit 1" in last.get("run", "")):
+    if not (last.get("if") == REFUSAL_IF and "exit 1" in last.get("run", "")):
+        return False
+    published = [step for step in steps if step.get("id") == "publish"]
+    if len(published) != 1 or published[0].get("with", {}).get("name") != TRACE_ARTIFACT_NAME:
         return False
     listings = [line for step in steps for line in step.get("run", "").splitlines()
                 if "actions/artifacts?name=" in line]
@@ -8897,44 +8968,66 @@ def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
 def gap_reconciler_sweeps_past_a_taken_trace_name() -> None:
     """An artifact named like a revision's trace but published by another run made discovery exit 1 at once. The
     sweep then stopped there on every tick, so one such artifact held back every other revision until it expired,
-    and the listings read only the first 100 artifacts (issue 236)."""
+    and the listings read only the first 100 artifacts (issue 236).
+
+    Discovery then swept on, but the run that refused one name ended failed even when it had published another
+    revision's trace. Only a successful run's trace counts, so the next sweep refused that good trace too (issue 433)."""
     workflow = reconciliation_workflow()
     if workflow is None:
         return
     if not reconciler_sweeps_past_a_taken_name(workflow):
         problems.append("trace-reconciliation.yml: discovery must pass over a revision whose trace name another run "
-                        "took, a last step that always runs must then fail the run, and every trace artifact "
-                        "listing must read all pages (#236)")
+                        "took and warn of it, a last step that always runs must then fail the run unless it published "
+                        "a trace, and every trace artifact listing must read all pages (#236, #433)")
     branch = ('              *)\n                  note "taken"\n                  taken=1\n'
+              '                  echo "::warning::taken"\n'
               '                  echo "refused=true" >> "$GITHUB_OUTPUT" ;;\n')
     sound_run = ('makers=$(gh api --paginate "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha")\n'
                  + branch + '            if [ "$taken" = "1" ]; then continue; fi\n')
-    final = {"name": "Fail", "if": "always() && steps.discover.outputs.refused == 'true'", "run": "exit 1"}
+    final = {"name": "Fail", "if": REFUSAL_IF, "run": "exit 1"}
+    upload = {"id": "publish", "with": {"name": TRACE_ARTIFACT_NAME}}
+    marker = {"id": "publish", "with": {"name": ATTEMPT_ARTIFACT_PREFIX + DISCOVERED_SHA}}
 
-    def shaped(run: str, last: dict | None) -> dict:
-        steps = [{"id": "discover", "run": run}] + ([last] if last else [])
+    def shaped(run: str, last: dict | None, publish: dict = upload) -> dict:
+        steps = [{"id": "discover", "run": run}, publish] + ([last] if last else [])
         return {"jobs": {RECONCILE_JOB: {"steps": steps}}}
 
     plants = {"sound": (shaped(sound_run, final), True),
               "ends the tick": (shaped(sound_run.replace("taken=1\n", "taken=1\n exit 1\n"), final), False),
               "traces the taken revision": (shaped(sound_run.replace("then continue", "then :"), final), False),
               "no failing step": (shaped(sound_run, None), False),
-              "fails only when all went well": (shaped(sound_run, dict(final, **{"if": "steps.discover.outputs.refused == 'true'"})), False),
+              "fails only when all went well": (shaped(sound_run, dict(final, **{"if": " && ".join(REFUSAL_TERMS[1:])})), False),
+              "fails after publishing too": (shaped(sound_run, dict(final, **{"if": " && ".join(REFUSAL_TERMS[:2])})), False),
+              "asks about another upload": (shaped(sound_run, final, marker), False),
+              "refuses without a warning": (shaped(sound_run.replace("::warning::", ""), final), False),
               "one page": (shaped(sound_run.replace("--paginate ", ""), final), False)}
     for label, (shape, expected) in plants.items():
         if reconciler_sweeps_past_a_taken_name(shape) is not expected:
             problems.append(f"taken-trace-name sweep control: {label} was not judged {expected}")
+    # The discovery text is bash for a Linux runner; it is run wherever this check has a POSIX bash.
+    if os.name != "posix" or shutil.which("bash") is None:
+        return
+    steps = workflow["jobs"].get(RECONCILE_JOB, {}).get("steps", [])
+    for wrong in successive_sweeps_misjudge(steps):
+        problems.append(f"trace-reconciliation.yml: sweeps in a row, {wrong} (#433)")
+    always, never = " && ".join(REFUSAL_TERMS[:2]), "false"
+    for label, condition, reason in (("a publishing run that ends failed", always, "a good trace"),
+                                     ("a refusal that never fails a run", never, "a tick that published nothing")):
+        planted = steps[:-1] + [dict(steps[-1], **{"if": condition})] if steps else []
+        if not any(wrong.startswith(reason) for wrong in successive_sweeps_misjudge(planted)):
+            problems.append(f"successive sweeps control: {label} was not noticed")
 
 
 # The maker of an artifact as discovery reads it: path, event, branch, both repositories, status, conclusion.
 RECONCILER_MAKER = (RECONCILIATION_WORKFLOW, "schedule", "main", "sloik/dodona", "sloik/dodona")
 
 
-def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published: tuple = (), no_model: tuple = (),
-                        requested: str = "") -> str | None:
-    """Run the reconciler's discovery text in bash against a scripted GitHub and return the revision it picks.
+def discovery_outputs(run: str, attempts: dict[str, list[tuple]], *, traces: dict[str, list[tuple]] | None = None,
+                      no_model: tuple = (), requested: str = "") -> dict[str, str]:
+    """Run the reconciler's discovery text in bash against a scripted GitHub and return the outputs it writes.
 
-    `attempts` maps each candidate revision, newest first, to the makers of its attempt markers. `gh` and `date` are
+    `attempts` maps each candidate revision, newest first, to the makers of its attempt markers, and `traces` maps a
+    revision to the makers of the artifacts named like its trace. `gh` and `date` are
     shell functions put before the text, so nothing outside this process is asked. The order `gh run list` gives is
     judged by `scheduled_trace_newest_first`; here it is the order of `attempts`."""
     makers: dict[int, tuple] = {}
@@ -8946,8 +9039,7 @@ def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published
         return " ".join(str(first + index) for index in range(len(records)))
 
     for sha, records in attempts.items():
-        traces = [RECONCILER_MAKER + ("completed", "success")] if sha in published else []
-        answers += [(f'*"name=intent-trace-evidence-{sha}&"*', ids(traces)),
+        answers += [(f'*"name=intent-trace-evidence-{sha}&"*', ids((traces or {}).get(sha, []))),
                     (f'*"name={ATTEMPT_ARTIFACT_PREFIX}{sha}&"*', ids(records)),
                     (f'*"--workflow models.yml"*"--commit {sha}"*', "" if sha in no_model else "7"),
                     (f'*"--workflow checks.yml"*"--commit {sha}"*', "8")]
@@ -8969,8 +9061,56 @@ def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published
         ended = subprocess.run(["bash", "-c", prelude + run], env=environment, capture_output=True, text=True, timeout=60)
         if ended.returncode != 0:
             raise ValueError(f"discovery ended with {ended.returncode}: {ended.stderr.strip()[-300:]}")
-        lines = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+        return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+
+
+def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published: tuple = (), no_model: tuple = (),
+                        requested: str = "") -> str | None:
+    """The revision a discovery text picks, or None when it finds none ready."""
+    traces = {sha: [RECONCILER_MAKER + ("completed", "success")] for sha in published}
+    lines = discovery_outputs(run, attempts, traces=traces, no_model=no_model, requested=requested)
     return lines.get("sha") if lines.get("ready") == "true" else None
+
+
+def tick_conclusion(steps: list[dict], outputs: dict[str, str], *, traced: bool = True) -> str:
+    """How a run of these steps ends after discovery wrote `outputs`: `traced` says whether tracing went well.
+
+    The last step's condition is read term by term; a term this does not know is an error, never a guess."""
+    ready = outputs.get("ready") == "true"
+    uploads = any(step.get("id") == "publish" and step.get("with", {}).get("name") == TRACE_ARTIFACT_NAME for step in steps)
+    published = ready and traced and uploads
+    known = {"always()": True, "false": False, REFUSAL_TERMS[1]: outputs.get("refused") == "true",
+             REFUSAL_TERMS[2]: not published}
+    terms = [term.strip() for term in str(steps[-1].get("if", "")).split("&&")]
+    if any(term not in known for term in terms):
+        raise ValueError(f"the last step's condition is not understood: {steps[-1].get('if')!r}")
+    refuses = all(known[term] for term in terms) and "exit 1" in steps[-1].get("run", "")
+    return "failure" if refuses or (ready and not traced) else "success"
+
+
+def successive_sweeps_misjudge(steps: list[dict]) -> list[str]:
+    """What goes wrong when one sweep refuses a taken name and publishes, and the next reads what it left."""
+    taken, first, second = "a" * 40, "b" * 40, "c" * 40
+    foreign = (".github/workflows/checks.yml", "pull_request", "topic") + RECONCILER_MAKER[3:] + ("completed", "success")
+    run = next((step.get("run", "") for step in steps if step.get("id") == "discover"), "")
+    wrong = []
+    try:
+        one = discovery_outputs(run, {taken: [], first: [], second: []}, traces={taken: [foreign]})
+        if (one.get("sha"), one.get("refused")) != (first, "true"):
+            wrong.append("the first sweep did not refuse the taken name and trace the next revision")
+        # The trace is judged by how the run that made it ended, so that end is worked out and not written here.
+        ended = RECONCILER_MAKER + ("completed", tick_conclusion(steps, one))
+        two = discovery_outputs(run, {first: [ended[:5]], second: []}, traces={first: [ended]})
+        if two.get("sha") != second or "refused" in two:
+            wrong.append("a good trace was refused because its run had also refused another revision")
+        idle = discovery_outputs(run, {taken: []}, traces={taken: [foreign]})
+        if tick_conclusion(steps, idle) != "failure":
+            wrong.append("a tick that published nothing and refused a taken name ended green")
+        if tick_conclusion(steps, one, traced=False) != "failure":
+            wrong.append("a tick whose trace failed ended green")
+    except (ValueError, IndexError, subprocess.TimeoutExpired) as error:
+        wrong.append(str(error))
+    return wrong
 
 
 def discovery_misjudges(run: str) -> list[str]:
@@ -10322,6 +10462,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_cross_tool_runtime_is_stated, gap_tool_entry_point_is_stated,
               gap_missing_pinned_tool_codes_are_stated,
               gap_goals_and_brief_are_in_place, gap_match_acts_refusals_can_fail,
+              gap_a_second_valid_review_is_refused,
               gap_planted_defect_reaches_the_tool_is_stated,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
@@ -14831,6 +14972,123 @@ class MatchActTests(unittest.TestCase):
         self.recorded(*self.both("local-Later"), pairings=[self.ONE])
 
 
+class AttemptListTests(unittest.TestCase):
+    """Decision 0069: the first valid review for a role stands, for each criterion as written. The list of attempts
+    goes through the whole command here, with a real kernel writing the confirmation."""
+
+    REVIEWERS, REPORTS = MatchActTests.REVIEWERS, MatchActTests.REPORTS
+    ONE, TWO, THREE = MatchActTests.ONE, MatchActTests.TWO, MatchActTests.THREE
+    write_inputs, setUp, publish, judge = (MatchActTests.write_inputs, MatchActTests.setUp, MatchActTests.publish,
+                                           MatchActTests.judge)
+    run_tool, both, alone, acts = MatchActTests.run_tool, MatchActTests.both, MatchActTests.alone, MatchActTests.acts
+    refused, recorded, plant = MatchActTests.refused, MatchActTests.recorded, MatchActTests.plant
+
+    def as_written(self, name, **changed):
+        criterion = {**self.criteria[name], **changed}
+        return self.confirm.canonical.identity({"words": criterion["words"], "gate": criterion["gate"],
+                                                "checked_by": sorted(criterion["checked_by"])})
+
+    def attempt(self, role, session, judged=None, ended="valid", report=""):
+        return {"role": role, "session": session, "ended": ended,
+                "report": f"https://example.invalid/reports/{session}" if report == "" else report,
+                "judged": {name: self.as_written(name) for name in self.criteria} if judged is None else judged}
+
+    def named(self, judged=None):
+        return [self.attempt("purpose", self.REVIEWERS[0], judged, report=self.REPORTS[0]),
+                self.attempt("checks", self.REVIEWERS[1], judged, report=self.REPORTS[1])]
+
+    def listing(self, *others, named=None, body=None):
+        path = self.root / "attempts.json"
+        listed = {"intent": "0001", "attempts": [*others, *(self.named() if named is None else named)]}
+        path.write_text(json.dumps(listed if body is None else body), encoding="utf-8")
+        return ("--attempts", str(path))
+
+    def test_the_preview_shows_every_listed_attempt_beside_the_two_reviews(self):
+        others = [self.attempt("checks", "local-First", ended="discarded"),
+                  self.attempt("purpose", "local-Second", ended="unfinished", report=None)]
+        output = self.recorded(*self.both(), *self.listing(*others))
+        shown = json.loads(output[output.index("{"):output.rindex("\n}") + 2])
+        self.assertEqual([item["session"] for item in shown["reviews"]], self.REVIEWERS)
+        self.assertEqual(shown["attempts"], [*others, *self.named()])
+        self.assertEqual(shown["criteria_as_written"], {name: self.as_written(name) for name in self.criteria})
+        self.assertEqual([act["kind"] for act in self.acts()], ["confirm-baseline"])
+
+    def test_the_list_also_goes_with_a_file_of_pairings(self):
+        first = self.attempt("checks", "local-First", ended="incomplete")
+        output = self.recorded(*self.both(), *self.listing(first), pairings=[self.ONE])
+        self.assertIn("local-First", output)
+        self.assertEqual([act["kind"] for act in self.acts()], ["confirm-baseline", "match-check"])
+
+    def test_without_a_list_the_command_says_what_the_reports_must_show(self):
+        self.assertIn("no list of attempts was given", self.recorded(*self.both()))
+
+    def test_refuses_a_second_valid_review_of_an_unchanged_criterion(self):
+        for role in ("purpose", "checks"):
+            with self.subTest(role=role):
+                output = self.refused("second valid review", *self.both(), *self.listing(self.attempt(role, "local-First")))
+                self.assertIn("https://example.invalid/reports/local-First", output)
+
+    def test_refuses_it_with_a_file_of_pairings_too(self):
+        self.refused("second valid review", *self.both(), *self.listing(self.attempt("checks", "local-First")),
+                     pairings=[self.ONE])
+
+    def test_a_changed_criterion_may_be_reviewed_again(self):
+        # The first checks review stands for criterion 1. Criterion 2 was refused, then its words changed, and a
+        # fresh reviewer judged criterion 2 alone.
+        first = self.attempt("checks", "local-First", {"1": self.as_written("1"), "2": self.as_written("2", words="older")})
+        named = [self.named()[0], self.attempt("checks", self.REVIEWERS[1], {"2": self.as_written("2")}, report=self.REPORTS[1])]
+        self.recorded(*self.both(), *self.listing(first, named=named))
+        self.assertEqual(len(self.acts()), 1)
+
+    def test_a_changed_gate_or_check_is_a_change_too(self):
+        for change in ({"gate": "deferred"}, {"checked_by": [self.THREE[1], "tests/b::four"]}):
+            with self.subTest(change=change):
+                first = self.attempt("checks", "local-First", {"2": self.as_written("2", **change)})
+                code, output = self.run_tool(*self.both(), *self.listing(first), "--check-only")
+                self.assertEqual(code, 0, output)
+
+    def test_a_review_of_the_pairings_alone_is_no_second_review(self):
+        self.recorded(*self.both(), *self.listing(self.attempt("pairings", "local-Pairs")))
+
+    def test_names_each_criterion_no_listed_review_judged_as_written(self):
+        named = [self.named()[0], self.attempt("checks", self.REVIEWERS[1], {"1": self.as_written("1")}, report=self.REPORTS[1])]
+        output = self.recorded(*self.both(), *self.listing(named=named))
+        self.assertIn("no listed checks review judged criterion 2 as it is written now", output)
+        self.assertNotIn("no listed purpose review", output)
+
+    def test_refuses_a_list_without_one_of_the_two_reviews(self):
+        self.refused("does not name", *self.both(), *self.listing(named=self.named()[:1]))
+        discarded = [self.named()[0], dict(self.named()[1], ended="discarded")]
+        self.refused("does not name", *self.both(), *self.listing(named=discarded))
+        elsewhere = [self.named()[0], dict(self.named()[1], report="https://example.invalid/reports/other")]
+        self.refused("does not name", *self.both(), *self.listing(named=elsewhere))
+
+    def test_refuses_a_list_of_another_shape(self):
+        sound = {"intent": "0001", "attempts": self.named()}
+        one, two = self.named()
+        wrong = [dict(sound, intent="0002"), dict(sound, verdict="confirm"), {"intent": "0001"},
+                 dict(sound, attempts={}), dict(sound, attempts=[one, dict(two, note="x")]),
+                 dict(sound, attempts=[one, dict(two, role="owner")]), dict(sound, attempts=[one, dict(two, ended="failed")]),
+                 dict(sound, attempts=[one, dict(two, report="reports/2")]), dict(sound, attempts=[one, dict(two, report=None)]),
+                 dict(sound, attempts=[one, dict(two, judged={})]), dict(sound, attempts=[one, dict(two, judged={"1": "one"})]),
+                 dict(sound, attempts=[one, dict(two, session=one["session"])]),
+                 dict(sound, attempts=[one, dict(two, report=one["report"])])]
+        for number, body in enumerate(wrong):
+            with self.subTest(number=number):
+                self.refused("list of attempts", *self.both(), *self.listing(body=body))
+
+    def test_the_list_goes_with_a_confirmation_by_reviewers_only(self):
+        self.recorded(*self.both())
+        self.refused("--attempts goes with", *self.alone(), *self.listing(), pairings=[self.ONE])
+        self.refused("--attempts goes with", *self.both(), "--deliver", *self.listing())
+        self.refused("--attempts goes with", *self.listing())
+
+    def test_planted_defect_without_the_refusal_a_second_review_is_recorded(self):
+        self.plant(("    if second is not None:", "    if False:"))
+        self.recorded(*self.both(), *self.listing(self.attempt("checks", "local-First")))
+        self.assertEqual(len(self.acts()), 1)
+
+
 class NativeConfirmationTests(unittest.TestCase):
     def setUp(self):
         import confirm
@@ -15111,6 +15369,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StatusJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MatchActTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AttemptListTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceDeliveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
