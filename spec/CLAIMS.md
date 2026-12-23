@@ -1684,7 +1684,7 @@ It binds what decision 0058 computes: the 54 files the `states` path depends on,
 
 ### Run 158 — every retained state again, after a failed deferred check fails the project
 
-2026-12-23. The same comparison as runs 142 to 157, on the same retained dumps (Model checks run 49077509117; archive and member digests verified against run 157's provenance), rerun by Argo (`self`) after `kernel/src/status.rs` and `kernel2/status.js` gained rows 1 and 10 of [decision 0050](../decisions/0050-which-text-governs-where-the-normative-texts-disagree.md). Both rows are about a project's status and about what closes a deferred criterion in it; the dump models hold neither, so this run shows that what the models do cover has not changed. None of the ten listed defects changed.
+2026-12-23. The same comparison as runs 142 to 157, on the same retained dumps (Model checks run 49077509117; archive and member digests verified against run 157's provenance), rerun by Argo (`self`) after `kernel/src/status.rs` and `kernel2/status.js` gained rows 1 and 10 of [decision 0050](../decisions/0050-which-text-governs-where-the-normative-texts-disagree.md). Row 1 is about a project's status and row 10 about the schedule of a deferred criterion. The dump models have no project and no schedule, so this run does not judge the two rows. It shows that what the models do cover has not changed. None of the ten listed defects changed.
 
 Both unchanged kernels agreed with the model on every state of both models: 71,744 in the evidence model and 78,894 in the intent model, with 0 differences. All ten listed planted defects were caught, by this many differing states:
 - **first kernel:** 15,104, 11,349, 404, 34,020 and 4,860;
