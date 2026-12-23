@@ -3014,8 +3014,8 @@
       "model_case": "(varying declaration)",
       "witness": "run_kit: status/a_varying_gate_does_not_count_an_ordinary_pass",
       "file": "status.js",
-      "find": "if (needsSample(criterion, obligation)) {\n        const { verdict } = samples[obligation];",
-      "replace": "if (false) {\n        const { verdict } = samples[obligation];"
+      "find": "if (!needsSample(criterion, obligation)) return statusOf(obligations, obligation);",
+      "replace": "return statusOf(obligations, obligation);"
     },
     {
       "name": "status: the baseline omits the varying declaration",
@@ -3134,8 +3134,8 @@
       "witness": "run_kit: status/a_current_deferred_schedule_stays_open_after_ordinary_evidence",
       "model_case": null,
       "file": "status.js",
-      "find": "    const states = liveSchedule ? [observed ? 'passed' : 'unknown'] : criterion.checked_by.map((obligation) => {",
-      "replace": "    const states = liveSchedule ? (observed ? ['passed'] : criterion.checked_by.map((obligation) => statusOf(obligations, obligation))) : criterion.checked_by.map((obligation) => {"
+      "find": "const states = liveSchedule && (hasSchedule(criterion) || verdicts.length > 0) ? [observed ? 'passed' : 'unknown']",
+      "replace": "const states = liveSchedule && observed ? ['passed']"
     },
     {
       "name": "status: a deferred deadline is overdue at equality",
@@ -3642,8 +3642,8 @@
       "witness": "run_kit: status/a_passed_check_not_shown_able_to_fail_holds_its_criterion",
       "model_case": null,
       "file": "status.js",
-      "find": "return heldBack(obligation, state) ? 'unknown' : state;",
-      "replace": "return state;"
+      "find": "(heldBack(criterion.checked_by[i], verdict) ? 'unknown' : verdict)",
+      "replace": "(heldBack(criterion.checked_by[i], verdict) ? 'passed' : verdict)"
     },
     {
       "name": "status: a policy compared on another line than it names is not a doubt",
@@ -3732,6 +3732,62 @@
       "file": "session.js",
       "find": "    || message.manifest.protocol !== PROTOCOL) return 'bad-manifest';",
       "replace": ") return 'bad-manifest';"
+    },
+    {
+      "name": "status: a failed check behind a deferred gate leaves the project passed",
+      "witness": "run_kit: status/a_failing_deferred_gate_fails_the_project",
+      "model_case": null,
+      "file": "status.js",
+      "find": "(c.gate === 'hard' || c.gate === 'deferred') && c.failing",
+      "replace": "c.gate === 'hard' && c.failing"
+    },
+    {
+      "name": "status: a failed check behind a soft gate fails the project",
+      "witness": "run_kit: status/a_failing_soft_gate_leaves_the_project_passed",
+      "model_case": null,
+      "file": "status.js",
+      "find": "(c.gate === 'hard' || c.gate === 'deferred') && c.failing",
+      "replace": "c.failing"
+    },
+    {
+      "name": "status: a deferred check that has not run fails the project",
+      "witness": "run_kit: status/a_failing_deferred_gate_fails_the_project",
+      "model_case": null,
+      "file": "status.js",
+      "find": "verdicts.some((verdict) => verdict === 'failed' || verdict === 'conflict')",
+      "replace": "verdicts.some((verdict) => verdict === 'failed' || verdict === 'conflict' || (liveSchedule && verdict === 'unknown'))"
+    },
+    {
+      "name": "status: an open observation hides the failed check behind it",
+      "witness": "run_kit: status/a_failed_check_behind_a_dated_deferred_gate_fails_the_project",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const failing = verdicts.some(",
+      "replace": "const failing = !hasSchedule(criterion) && verdicts.some("
+    },
+    {
+      "name": "status: a failed deferred check of an intent nobody requires fails the project",
+      "witness": "run_kit: status/a_failing_deferred_gate_nobody_requires_fails_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "policy.required.some((id) => Object.hasOwn(reports, id) && reports[id].failed)",
+      "replace": "Object.values(reports).some((item) => item.failed)"
+    },
+    {
+      "name": "status: a check closes a deferred criterion that states no schedule",
+      "witness": "run_kit: status/an_untimed_deferred_gate_is_not_closed_by_a_check",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return criterion.gate === 'deferred';",
+      "replace": "return criterion.gate === 'deferred' && hasSchedule(criterion);"
+    },
+    {
+      "name": "status: a deferred criterion that states no schedule and has no check counts as covered",
+      "witness": "run_kit: status/a_deferred_gate_with_no_schedule_and_no_check_is_uncovered",
+      "model_case": null,
+      "file": "status.js",
+      "find": "liveSchedule && (hasSchedule(criterion) || verdicts.length > 0) ?",
+      "replace": "liveSchedule ?"
     }
   ],
   "unit_defects": [

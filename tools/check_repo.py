@@ -260,6 +260,36 @@ def gap_a_claim_needs_every_run_it_cites() -> None:
         problems.append("the claim check refused a claim every run of its cited number supports")
 
 
+def note_version_problems(note: str, versions: str) -> list[str]:
+    """The tool versions a run's note names that its own tool-versions.txt does not hold."""
+    prefix = {"Rust": "rustc ", "Node": "v", "Python": "Python "}
+    held = versions.splitlines()
+    return [f"{tool} {number}" for tool, number in re.findall(r"\b(Rust|Node|Python) v?(\d+\.\d+\.\d+)", note)
+            if not any(re.match(re.escape(prefix[tool] + number) + r"(?:\s|$)", line) for line in held)]
+
+
+def gap_a_run_note_names_the_versions_it_recorded() -> None:
+    """Run 158's note was copied from run 157's and named its Node and Python; the run had recorded others."""
+    index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
+    judged = 0
+    for run in index["runs"]:
+        kept = ROOT / "spec" / "runs" / run["outputs"] / "tool-versions.txt"
+        if not kept.is_file():
+            continue
+        judged += 1
+        for wrong in note_version_problems(run.get("note", ""), kept.read_text(encoding="utf-8")):
+            problems.append(f"spec/runs/index.json: the note of {run['id']} names {wrong}, which its "
+                            "tool-versions.txt does not record")
+    if not judged:
+        problems.append("the run-note check found no run with a tool-versions.txt")
+    versions = "rustc 1.2.3 (abc 2026-01-01)\nv24.1.0\nPython 3.12.15\n"
+    if note_version_problems("with Rust 1.2.3, Node v24.1.0 and Python 3.12.15.", versions):
+        problems.append("the run-note check refuses a note that names the recorded versions")
+    planted = note_version_problems("with Rust 1.2.4, Node v3.12.15 and Python 3.12.1.", versions)
+    if planted != ["Rust 1.2.4", "Node 3.12.15", "Python 3.12.1"]:
+        problems.append("the run-note check misses a note that names versions the run did not record")
+
+
 def run_files_current(run: dict, root: pathlib.Path = ROOT) -> bool:
     """Whether every file a run was recorded against still has its recorded hash, and each planted defect
     its `listed_defects` binds still has the content recorded (decision 0058, item 3)."""
@@ -4519,6 +4549,54 @@ def gap_provider_documents_state_the_strength_ceiling() -> None:
         problems.append("the strength ceiling check missed a final_check description "
                         "with no no-strength consequence")
 
+def error_answer_problems(guide: str, readme: str, schema: dict, check_cases: list, run_cases: list) -> list[str]:
+    """What an `error` answer to a check costs, as the kit judges it, and what the documents say of it."""
+    found = []
+    if not any(case.get("mode") == "provider-error" and case.get("outcome") == "refused" for case in check_cases):
+        found.append("conformance/provider/check-cases.json: no case refuses a check answered with an error message")
+    if not any("broken by provider-error" in case.get("name", "") for case in run_cases):
+        found.append("conformance/project/run-cases.json: no case refuses a run whose provider answered with an error message")
+    code = schema["$defs"]["error"]["properties"]["code"].get("description", "")
+    wanted = {"docs/writing-a-provider.md": (guide, (
+                  "An `error` message is not a verdict", "`provider-error`", "answer `final` with the verdict `unsupported`",
+                  "A tool you were not given")),
+              "protocol/README.md": (readme, ("a check in flight in it is `refused`, with no verdict",)),
+              "protocol/messages.schema.json, error code": (code, ("no code gives a check a verdict",))}
+    unwanted = ("tells the kernel what to record", "ends in `error`. An answer after", "gets verdict `error`",
+                "is logged and dropped", "give the corresponding outcomes", "session can go on", "send an `error` message (below) rather than")
+    for name, (text, phrases) in wanted.items():
+        found.extend(f"{name}: does not state {phrase!r}" for phrase in phrases if phrase not in text)
+        found.extend(f"{name}: still states {phrase!r}, which no host does" for phrase in unwanted if phrase in text)
+    return found
+
+
+def gap_documents_state_what_an_error_answer_costs() -> None:
+    """The guide told a provider to answer a check it cannot decide with an `error` message, whose code would become
+    the verdict. Every host refuses the check instead, and a project run refuses the whole run (issue 274, point 10)."""
+    guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
+    readme = (ROOT / "protocol/README.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "protocol/messages.schema.json").read_text(encoding="utf-8"))
+    checks = json.loads((ROOT / "conformance/provider/check-cases.json").read_text(encoding="utf-8"))["cases"]
+    runs = json.loads((ROOT / "conformance/project/run-cases.json").read_text(encoding="utf-8"))["cases"]
+    problems.extend(error_answer_problems(guide, readme, schema, checks, runs))
+    old = json.loads(json.dumps(schema))
+    old["$defs"]["error"]["properties"]["code"]["description"] = \
+        "For a check, unsupported and unavailable give the corresponding outcomes."
+    controls = {
+        "a guide that makes the code a verdict": (guide + "Its code tells the kernel what to record.", readme, schema, checks, runs),
+        "a guide whose session goes on after an error": (guide + "and the session can go on", readme, schema, checks, runs),
+        "a guide silent on a missing tool": (guide.replace("A tool you were not given", ""), readme, schema, checks, runs),
+        "a protocol that gives a broken session a verdict": (
+            guide, readme.replace("a check in flight in it is `refused`, with no verdict", "any check gets verdict `error`"),
+            schema, checks, runs),
+        "a schema that gives the code an outcome": (guide, readme, old, checks, runs),
+        "a kit with no such check": (guide, readme, schema, [], runs),
+        "a kit with no such run": (guide, readme, schema, checks, [])}
+    for name, given in controls.items():
+        if len(error_answer_problems(*given)) <= len(error_answer_problems(guide, readme, schema, checks, runs)):
+            problems.append(f"the error answer check accepted {name}")
+
+
 def manifest_field_problems(guide: str, configuration: str, schema: dict) -> list[str]:
     """The documents must state what the manifest fields do today (issue 274, point 12).
 
@@ -7307,6 +7385,68 @@ def gap_reviewers_delivery_refusals_can_fail() -> None:
             problems.append("confirm.py: the planted defect did not take effect: a trace without a clock can be delivered")
 
 
+MATCH_ACT_PLANTS = {
+    "a pairing that does not resolve": ("    if unresolved:", "    if False:"),
+    "a pairing listed twice": ("    if twice:", "    if False:"),
+    "a session that already has an act for the pairing": ("    if again:", "    if False:"),
+    "an intent without a confirmation that counts": ("    if not confirmed:", "    if False:"),
+    "an earlier act for a pairing the file leaves out": ("    if left:", "    if False:"),
+}
+
+
+def gap_match_acts_refusals_can_fail() -> None:
+    """Decision 0073: the checks reviewer's file becomes match-check acts, one for each pairing it lists.
+    Each refusal is shown working on the real tool and shown failing on a planted copy that drops it."""
+    import confirm
+
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "MatchActTests")
+    required = {"test_a_confirmation_and_its_acts_are_recorded_together_and_a_kernel_counts_them",
+                "test_a_pairing_the_file_leaves_out_stays_at_self_and_is_named_before_the_write",
+                "test_refuses_without_a_session_or_a_report",
+                "test_refuses_a_file_that_leaves_out_a_pairing_an_earlier_act_counts_for",
+                "test_an_earlier_act_is_found_by_its_target_and_not_by_its_lineage",
+                "test_refuses_a_file_with_anything_but_an_intent_and_its_pairings",
+                "test_a_failure_part_way_through_writes_nothing",
+                "test_a_ledger_changed_or_locked_meanwhile_is_left_alone",
+                "test_a_lock_the_system_denies_while_it_is_being_removed_counts_as_held",
+                "test_planted_defect_an_act_for_a_pairing_the_file_does_not_list_is_refused",
+                "test_planted_defect_without_the_kernels_reading_the_unlisted_act_is_written",
+                "test_planted_defect_without_the_refusal_about_earlier_acts_the_intent_is_confirmed_again"}
+    if not required <= tests:
+        problems.append(f"confirm.py: test the recording of match-check acts (decision 0073): {sorted(required - tests)}")
+    if not hasattr(confirm, "matches_problem"):
+        problems.append("confirm.py: nothing records the checks reviewer's match-check acts (decision 0073)")
+        return
+    # The target both kernels already count, not one this check works out for itself.
+    case = json.loads((ROOT / "conformance/kernel/status/a_match_check_is_found_by_its_target_alone.json").read_text(encoding="utf-8"))
+    counted = case["steps"][1]["do"]["append"]["body"]["target"]
+    if confirm.pairing_target("i1", "c1", "ob-a") != counted:
+        problems.append("confirm.py: a match-check act's target is not the one the conformance kit's kernels count")
+    one, two = ("1", "tests/a::one"), ("1", "tests/a::two")
+    none = {one: "self", two: "self"}
+    earlier = [{"target": confirm.pairing_target("0001", *one), "actor": {"session": "checks-session"}}]
+    cases = {"a pairing that does not resolve": (none, [("9", one[1])], [], True),
+             "a pairing listed twice": (none, [one, one], [], True),
+             "a session that already has an act for the pairing": ({**none, one: "helper"}, [one], earlier, True),
+             "an intent without a confirmation that counts": (none, [one], [], False),
+             "an earlier act for a pairing the file leaves out": ({**none, two: "helper"}, [one], [], True)}
+    if confirm.matches_problem("0001", none, [one, two], [], "checks-session", True) is not None:
+        problems.append("confirm.py: a sound file of pairings was refused")
+    source = (ROOT / "tools/confirm.py").read_text(encoding="utf-8")
+    for plant, (find, replace) in MATCH_ACT_PLANTS.items():
+        levels, listed, acts, confirmed = cases[plant]
+        if confirm.matches_problem("0001", levels, listed, acts, "checks-session", confirmed) is None:
+            problems.append(f"confirm.py: the match-check acts were accepted for what 0073 refuses: {plant}")
+        if source.count(find) != 1:
+            problems.append(f"confirm.py: the planted defect no longer applies: {plant}")
+            continue
+        planted = types.ModuleType("planted_confirm")
+        planted.__dict__["__file__"] = str(ROOT / "tools/confirm.py")
+        exec(compile(source.replace(find, replace), "planted_confirm", "exec"), planted.__dict__)
+        if planted.matches_problem("0001", levels, listed, acts, "checks-session", confirmed) is not None:
+            problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
+
+
 def gap_authored_schedules_have_named_witnesses() -> None:
     """An owner grant must set a complete schedule and require a fresh observation."""
     names = {f"status: {plant}" for plant in (
@@ -8699,10 +8839,15 @@ def gap_reconciler_traces_the_newest_revision_first() -> None:
             problems.append(f"newest-first control: {label} was not judged {expected}")
 
 
+TRACE_ARTIFACT_NAME = "intent-trace-evidence-${{ steps.discover.outputs.sha }}"
+REFUSAL_TERMS = ("always()", "steps.discover.outputs.refused == 'true'", "steps.publish.outcome != 'success'")
+REFUSAL_IF = " && ".join(REFUSAL_TERMS)
+
+
 def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
-    """Whether discovery passes over a revision whose trace name another run took, instead of ending the tick, and a
-    last step that always runs still fails the run so the refusal stays visible; and whether every listing of trace
-    artifacts reads all pages."""
+    """Whether discovery passes over a revision whose trace name another run took, with a warning, instead of ending
+    the tick; whether a last step that always runs then fails the run unless this run published a trace; and whether
+    every listing of trace artifacts reads all pages."""
     steps = workflow.get("jobs", {}).get(RECONCILE_JOB, {}).get("steps", [])
     discover = [step for step in steps if step.get("id") == "discover"]
     if len(discover) != 1 or not steps:
@@ -8715,12 +8860,15 @@ def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
     branch = run[start:end]
     if "exit" in branch or "taken=1" not in branch or 'echo "refused=true" >> "$GITHUB_OUTPUT"' not in branch:
         return False
+    if 'echo "::warning::' not in branch:
+        return False
     if not any('[ "$taken" = "1" ]' in line and "continue" in line for line in run.splitlines()):
         return False
     last = steps[-1]
-    condition = str(last.get("if", ""))
-    if not ("always()" in condition and "steps.discover.outputs.refused == 'true'" in condition
-            and "exit 1" in last.get("run", "")):
+    if not (last.get("if") == REFUSAL_IF and "exit 1" in last.get("run", "")):
+        return False
+    published = [step for step in steps if step.get("id") == "publish"]
+    if len(published) != 1 or published[0].get("with", {}).get("name") != TRACE_ARTIFACT_NAME:
         return False
     listings = [line for step in steps for line in step.get("run", "").splitlines()
                 if "actions/artifacts?name=" in line]
@@ -8730,44 +8878,66 @@ def reconciler_sweeps_past_a_taken_name(workflow: dict) -> bool:
 def gap_reconciler_sweeps_past_a_taken_trace_name() -> None:
     """An artifact named like a revision's trace but published by another run made discovery exit 1 at once. The
     sweep then stopped there on every tick, so one such artifact held back every other revision until it expired,
-    and the listings read only the first 100 artifacts (issue 236)."""
+    and the listings read only the first 100 artifacts (issue 236).
+
+    Discovery then swept on, but the run that refused one name ended failed even when it had published another
+    revision's trace. Only a successful run's trace counts, so the next sweep refused that good trace too (issue 433)."""
     workflow = reconciliation_workflow()
     if workflow is None:
         return
     if not reconciler_sweeps_past_a_taken_name(workflow):
         problems.append("trace-reconciliation.yml: discovery must pass over a revision whose trace name another run "
-                        "took, a last step that always runs must then fail the run, and every trace artifact "
-                        "listing must read all pages (#236)")
+                        "took and warn of it, a last step that always runs must then fail the run unless it published "
+                        "a trace, and every trace artifact listing must read all pages (#236, #433)")
     branch = ('              *)\n                  note "taken"\n                  taken=1\n'
+              '                  echo "::warning::taken"\n'
               '                  echo "refused=true" >> "$GITHUB_OUTPUT" ;;\n')
     sound_run = ('makers=$(gh api --paginate "repos/$R/actions/artifacts?name=intent-trace-evidence-$sha")\n'
                  + branch + '            if [ "$taken" = "1" ]; then continue; fi\n')
-    final = {"name": "Fail", "if": "always() && steps.discover.outputs.refused == 'true'", "run": "exit 1"}
+    final = {"name": "Fail", "if": REFUSAL_IF, "run": "exit 1"}
+    upload = {"id": "publish", "with": {"name": TRACE_ARTIFACT_NAME}}
+    marker = {"id": "publish", "with": {"name": ATTEMPT_ARTIFACT_PREFIX + DISCOVERED_SHA}}
 
-    def shaped(run: str, last: dict | None) -> dict:
-        steps = [{"id": "discover", "run": run}] + ([last] if last else [])
+    def shaped(run: str, last: dict | None, publish: dict = upload) -> dict:
+        steps = [{"id": "discover", "run": run}, publish] + ([last] if last else [])
         return {"jobs": {RECONCILE_JOB: {"steps": steps}}}
 
     plants = {"sound": (shaped(sound_run, final), True),
               "ends the tick": (shaped(sound_run.replace("taken=1\n", "taken=1\n exit 1\n"), final), False),
               "traces the taken revision": (shaped(sound_run.replace("then continue", "then :"), final), False),
               "no failing step": (shaped(sound_run, None), False),
-              "fails only when all went well": (shaped(sound_run, dict(final, **{"if": "steps.discover.outputs.refused == 'true'"})), False),
+              "fails only when all went well": (shaped(sound_run, dict(final, **{"if": " && ".join(REFUSAL_TERMS[1:])})), False),
+              "fails after publishing too": (shaped(sound_run, dict(final, **{"if": " && ".join(REFUSAL_TERMS[:2])})), False),
+              "asks about another upload": (shaped(sound_run, final, marker), False),
+              "refuses without a warning": (shaped(sound_run.replace("::warning::", ""), final), False),
               "one page": (shaped(sound_run.replace("--paginate ", ""), final), False)}
     for label, (shape, expected) in plants.items():
         if reconciler_sweeps_past_a_taken_name(shape) is not expected:
             problems.append(f"taken-trace-name sweep control: {label} was not judged {expected}")
+    # The discovery text is bash for a Linux runner; it is run wherever this check has a POSIX bash.
+    if os.name != "posix" or shutil.which("bash") is None:
+        return
+    steps = workflow["jobs"].get(RECONCILE_JOB, {}).get("steps", [])
+    for wrong in successive_sweeps_misjudge(steps):
+        problems.append(f"trace-reconciliation.yml: sweeps in a row, {wrong} (#433)")
+    always, never = " && ".join(REFUSAL_TERMS[:2]), "false"
+    for label, condition, reason in (("a publishing run that ends failed", always, "a good trace"),
+                                     ("a refusal that never fails a run", never, "a tick that published nothing")):
+        planted = steps[:-1] + [dict(steps[-1], **{"if": condition})] if steps else []
+        if not any(wrong.startswith(reason) for wrong in successive_sweeps_misjudge(planted)):
+            problems.append(f"successive sweeps control: {label} was not noticed")
 
 
 # The maker of an artifact as discovery reads it: path, event, branch, both repositories, status, conclusion.
 RECONCILER_MAKER = (RECONCILIATION_WORKFLOW, "schedule", "main", "sloik/dodona", "sloik/dodona")
 
 
-def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published: tuple = (), no_model: tuple = (),
-                        requested: str = "") -> str | None:
-    """Run the reconciler's discovery text in bash against a scripted GitHub and return the revision it picks.
+def discovery_outputs(run: str, attempts: dict[str, list[tuple]], *, traces: dict[str, list[tuple]] | None = None,
+                      no_model: tuple = (), requested: str = "") -> dict[str, str]:
+    """Run the reconciler's discovery text in bash against a scripted GitHub and return the outputs it writes.
 
-    `attempts` maps each candidate revision, newest first, to the makers of its attempt markers. `gh` and `date` are
+    `attempts` maps each candidate revision, newest first, to the makers of its attempt markers, and `traces` maps a
+    revision to the makers of the artifacts named like its trace. `gh` and `date` are
     shell functions put before the text, so nothing outside this process is asked. The order `gh run list` gives is
     judged by `scheduled_trace_newest_first`; here it is the order of `attempts`."""
     makers: dict[int, tuple] = {}
@@ -8779,8 +8949,7 @@ def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published
         return " ".join(str(first + index) for index in range(len(records)))
 
     for sha, records in attempts.items():
-        traces = [RECONCILER_MAKER + ("completed", "success")] if sha in published else []
-        answers += [(f'*"name=intent-trace-evidence-{sha}&"*', ids(traces)),
+        answers += [(f'*"name=intent-trace-evidence-{sha}&"*', ids((traces or {}).get(sha, []))),
                     (f'*"name={ATTEMPT_ARTIFACT_PREFIX}{sha}&"*', ids(records)),
                     (f'*"--workflow models.yml"*"--commit {sha}"*', "" if sha in no_model else "7"),
                     (f'*"--workflow checks.yml"*"--commit {sha}"*', "8")]
@@ -8802,8 +8971,56 @@ def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published
         ended = subprocess.run(["bash", "-c", prelude + run], env=environment, capture_output=True, text=True, timeout=60)
         if ended.returncode != 0:
             raise ValueError(f"discovery ended with {ended.returncode}: {ended.stderr.strip()[-300:]}")
-        lines = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+        return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+
+
+def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published: tuple = (), no_model: tuple = (),
+                        requested: str = "") -> str | None:
+    """The revision a discovery text picks, or None when it finds none ready."""
+    traces = {sha: [RECONCILER_MAKER + ("completed", "success")] for sha in published}
+    lines = discovery_outputs(run, attempts, traces=traces, no_model=no_model, requested=requested)
     return lines.get("sha") if lines.get("ready") == "true" else None
+
+
+def tick_conclusion(steps: list[dict], outputs: dict[str, str], *, traced: bool = True) -> str:
+    """How a run of these steps ends after discovery wrote `outputs`: `traced` says whether tracing went well.
+
+    The last step's condition is read term by term; a term this does not know is an error, never a guess."""
+    ready = outputs.get("ready") == "true"
+    uploads = any(step.get("id") == "publish" and step.get("with", {}).get("name") == TRACE_ARTIFACT_NAME for step in steps)
+    published = ready and traced and uploads
+    known = {"always()": True, "false": False, REFUSAL_TERMS[1]: outputs.get("refused") == "true",
+             REFUSAL_TERMS[2]: not published}
+    terms = [term.strip() for term in str(steps[-1].get("if", "")).split("&&")]
+    if any(term not in known for term in terms):
+        raise ValueError(f"the last step's condition is not understood: {steps[-1].get('if')!r}")
+    refuses = all(known[term] for term in terms) and "exit 1" in steps[-1].get("run", "")
+    return "failure" if refuses or (ready and not traced) else "success"
+
+
+def successive_sweeps_misjudge(steps: list[dict]) -> list[str]:
+    """What goes wrong when one sweep refuses a taken name and publishes, and the next reads what it left."""
+    taken, first, second = "a" * 40, "b" * 40, "c" * 40
+    foreign = (".github/workflows/checks.yml", "pull_request", "topic") + RECONCILER_MAKER[3:] + ("completed", "success")
+    run = next((step.get("run", "") for step in steps if step.get("id") == "discover"), "")
+    wrong = []
+    try:
+        one = discovery_outputs(run, {taken: [], first: [], second: []}, traces={taken: [foreign]})
+        if (one.get("sha"), one.get("refused")) != (first, "true"):
+            wrong.append("the first sweep did not refuse the taken name and trace the next revision")
+        # The trace is judged by how the run that made it ended, so that end is worked out and not written here.
+        ended = RECONCILER_MAKER + ("completed", tick_conclusion(steps, one))
+        two = discovery_outputs(run, {first: [ended[:5]], second: []}, traces={first: [ended]})
+        if two.get("sha") != second or "refused" in two:
+            wrong.append("a good trace was refused because its run had also refused another revision")
+        idle = discovery_outputs(run, {taken: []}, traces={taken: [foreign]})
+        if tick_conclusion(steps, idle) != "failure":
+            wrong.append("a tick that published nothing and refused a taken name ended green")
+        if tick_conclusion(steps, one, traced=False) != "failure":
+            wrong.append("a tick whose trace failed ended green")
+    except (ValueError, IndexError, subprocess.TimeoutExpired) as error:
+        wrong.append(str(error))
+    return wrong
 
 
 def discovery_misjudges(run: str) -> list[str]:
@@ -9917,7 +10134,13 @@ def gap_goals_and_brief_are_in_place() -> None:
     def brief_problems(text: str) -> list[str]:
         wanted = ("intents/goals.md", "**Purpose reviewer.**", "**Checks reviewer.**", "**control**",
                   "You are not told which criterion is a control",
-                  "tools/confirm.py --intent ID --trace DIR --reviewers")
+                  "tools/confirm.py --intent ID --trace DIR --reviewers",
+                  # Decision 0073: a verdict on each pairing, planted pairings among them, and the acts recorded.
+                  "**planted pairings**", "give each one a verdict", "never by name alone",
+                  "tools/confirm.py --intent ID --trace DIR --matches FILE --checks-reviewer",
+                  # What to do when a planted pairing was missed, and when only the pairings are judged.
+                  "write no file and do not use `--matches`", "**If you judge only the pairings**",
+                  "records no act either while an earlier act counts")
         return [f"records/confirmation-brief.md: does not state {phrase!r}"
                 for phrase in wanted if phrase not in text]
 
@@ -9944,6 +10167,10 @@ def gap_goals_and_brief_are_in_place() -> None:
             problems.append("goals check: a goal without quoted words was not refused")
     if brief and not brief_problems(brief.replace("**control**", "**example**")):
         problems.append("goals check: a brief that drops the planted control was not refused")
+    if brief and not brief_problems(brief.replace("**planted pairings**", "other checks")):
+        problems.append("goals check: a brief that drops the planted pairings was not refused")
+    if brief and not brief_problems(brief.replace("write no file and do not use `--matches`", "say so")):
+        problems.append("goals check: a brief that lets a missed planted pairing be recorded was not refused")
 
 
 
@@ -10182,6 +10409,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_wire_documents_state_one_sort_order,
               gap_reason_codes_are_registered,
               gap_provider_documents_state_the_strength_ceiling,
+              gap_documents_state_what_an_error_answer_costs,
               gap_manifest_fields_state_their_consequences, gap_hello_edges_and_exit_codes_are_stated,
               gap_run_environment_is_stated,
               gap_node_defects_need_a_clean_copy_that_passes,
@@ -10189,11 +10417,11 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_definition_names_become_files_at_check_time, gap_run_result_state_is_stated,
               gap_cross_tool_runtime_is_stated, gap_tool_entry_point_is_stated,
               gap_missing_pinned_tool_codes_are_stated,
-              gap_goals_and_brief_are_in_place,
+              gap_goals_and_brief_are_in_place, gap_match_acts_refusals_can_fail,
               gap_planted_defect_reaches_the_tool_is_stated,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
-              gap_a_claim_needs_every_run_it_cites,
+              gap_a_claim_needs_every_run_it_cites, gap_a_run_note_names_the_versions_it_recorded,
               gap_c37_run_binds_what_decides_states,
               gap_wall_ms_choice_is_stated,
               gap_site_executor_splits_long_batches]
@@ -14384,6 +14612,277 @@ class CheckStatesPlantedTests(unittest.TestCase):
         self.assertIs(summary["caught"], False)
 
 
+class MatchActTests(unittest.TestCase):
+    """Decision 0073: the checks reviewer's judgment is recorded as match-check acts. A real kernel grades and
+    writes here; only the project's native status is stood in for, by the same kernel's own scenario."""
+
+    REVIEWERS = ["local-PurposeReviewer", "local-ChecksReviewer"]
+    REPORTS = ["https://example.invalid/reports/purpose", "https://example.invalid/reports/checks"]
+    ONE, TWO, THREE = ("1", "tests/a::one"), ("1", "tests/a::two"), ("2", "tests/b::three")
+    write_inputs = TraceConfirmationTests.write_inputs
+
+    def setUp(self):
+        TraceConfirmationTests.setUp(self)
+        self.real_kernel = self.confirm.host.kernel
+        self.command = ["node", str(ROOT / "kernel2/dodona-kernel2.js")]
+        self.written = [{"id": "1", "checks": ["tests/a::*"]}, {"id": "2", "checks": ["tests/b::*"]}]
+        self.criteria = {"1": {"gate": "hard", "words": "one", "checked_by": [self.ONE[1], self.TWO[1]]},
+                         "2": {"gate": "soft", "words": "two", "checked_by": [self.THREE[1]]}}
+        self.policy = {"min_hard_gates": 1, "required": ["0001"], "trusted_writers": [], "attestors": {}, "makes": [],
+                       "floors": {"confirm-baseline": "helper", "match-check": "self"}}
+        self.publish()
+        self.file = self.root / "pairings.json"
+
+    def publish(self):
+        view = self.judge(self.root / "no-ledger")
+        (self.trace / "status.json").write_bytes((self.confirm.canonical.encode(view) + "\n").encode())
+
+    def judge(self, ledger):
+        entries = self.real_kernel(self.command, "ledger-read", {"ledger": str(ledger)})["entries"] if ledger.exists() else []
+        steps = [{"do": {"append": {"kind": entry["kind"], "body": entry["body"]}}} for entry in entries]
+        judged = {"kind": "status", "name": "project", "self": {"writer": "ci", "platform": "p1"}, "policy": self.policy,
+                  "obligations": {}, "steps": steps or [{"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}],
+                  "intents": {"0001": {"owner": "owner", "worker": "worker", "children": [], "criteria": self.criteria}}}
+        report = self.real_kernel(self.command, "scenario", judged)["results"][-1]
+        return dict(self.view, judged=judged, report=report)
+
+    def run_tool(self, *argv, pairings=None, intent="0001", body=None):
+        if pairings is not None or body is not None:
+            listed = {"intent": intent, "pairings": [{"criterion": c, "obligation": o} for c, o in pairings or ()]}
+            self.file.write_text(json.dumps(listed if body is None else body), encoding="utf-8")
+            argv = (*argv, "--matches", str(self.file))
+
+        def kernel(command, verb, request):
+            self.verbs.append(verb)
+            if verb == "status":
+                return self.judge(pathlib.Path(request["root"]) / "records/owner.ledger")
+            return self.real_kernel(self.command, verb, request)
+
+        self.verbs = []
+        full = ["confirm.py", "--intent", "0001", "--trace", str(self.trace), *argv, "--kernel", "kernel"]
+        selection = (self.authored, "protected policy", {"reference": {"commit": "4" * 40, "identity": self.policy_digest}})
+        output = io.StringIO()
+        with patch.object(self.confirm, "ROOT", self.root), patch.object(sys, "argv", full), \
+                patch.object(sys.stdin, "isatty", return_value=False), \
+                patch.object(self.confirm.status, "policy_selection", return_value=selection), \
+                patch.object(self.confirm.status, "written_criteria", return_value=self.written), \
+                patch.object(self.confirm, "git_head", return_value=self.commit), \
+                patch.object(self.confirm, "on_protected_main", return_value=True), \
+                patch.object(self.confirm, "git_archive", return_value=self.archive), \
+                patch.object(self.confirm.host, "kernel", side_effect=kernel), \
+                patch("builtins.input", side_effect=EOFError("no terminal")), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            try:
+                code = self.confirm.main()
+            except SystemExit as stopped:
+                code = stopped.code
+        return code, output.getvalue()
+
+    def both(self, session="local-ChecksReviewer"):
+        return ("--reviewers", self.REVIEWERS[0], session, "--reports", *self.REPORTS)
+
+    def alone(self, session="local-LaterReviewer"):
+        return ("--checks-reviewer", session, "--checks-report", self.REPORTS[1])
+
+    def acts(self):
+        if not self.ledger.exists():
+            return []
+        entries = self.real_kernel(self.command, "ledger-read", {"ledger": str(self.ledger)})["entries"]
+        return [entry["body"] for entry in entries]
+
+    def target(self, pairing):
+        return self.confirm.canonical.identity({"intent": "0001", "criterion": pairing[0], "obligation": pairing[1]})
+
+    def refused(self, reason, *argv, **given):
+        before = self.ledger.read_bytes() if self.ledger.exists() else None
+        code, output = self.run_tool(*argv, **given)
+        self.assertNotEqual(code, 0, output)
+        self.assertIn(reason, output)
+        self.assertEqual(self.ledger.read_bytes() if self.ledger.exists() else None, before, "a refusal writes nothing")
+        self.assertEqual([path.name for path in self.ledger.parent.iterdir()], ["owner.ledger"] if before else [])
+        return output
+
+    def recorded(self, *argv, **given):
+        code, output = self.run_tool(*argv, **given)
+        self.assertEqual(code, 0, output)
+        return output
+
+    def plant(self, *changes):
+        source = (ROOT / "tools/confirm.py").read_text(encoding="utf-8")
+        for find, replace in changes:
+            self.assertEqual(source.count(find), 1, f"the planted defect no longer applies: {find}")
+            source = source.replace(find, replace)
+        planted = types.ModuleType("planted_confirm")
+        planted.__dict__["__file__"] = str(ROOT / "tools/confirm.py")
+        exec(compile(source, "planted_confirm", "exec"), planted.__dict__)
+        self.confirm = planted
+
+    def test_a_confirmation_and_its_acts_are_recorded_together_and_a_kernel_counts_them(self):
+        output = self.recorded(*self.both(), pairings=[self.ONE, self.TWO, self.THREE])
+        confirmation, *acts = self.acts()
+        self.assertEqual(confirmation["kind"], "confirm-baseline")
+        self.assertEqual([act["target"] for act in acts], [self.target(p) for p in (self.ONE, self.TWO, self.THREE)])
+        for act in acts:
+            self.assertEqual((act["kind"], act["result"]), ("match-check", "agreed"))
+            self.assertEqual(act["actor"], {"id": "owner", "session": "local-ChecksReviewer", "started_by": "worker"})
+            self.assertEqual(act["worker"], {"id": "worker", "session": "not-recorded"})
+        # The kernel, not this tool, says what the acts are worth: every act the intent needs is at `helper`.
+        separation = self.judge(self.ledger)["report"]["intents"]["0001"]["separation"]
+        self.assertEqual((separation["weakest"], separation["of"], separation["apart_or_better"]), ("helper", 4, 0))
+        self.assertIn(self.REPORTS[1], output)
+
+    def test_a_pairing_the_file_leaves_out_stays_at_self_and_is_named_before_the_write(self):
+        self.recorded(*self.both())
+        output = self.recorded(*self.alone(), pairings=[self.ONE, self.THREE])
+        self.assertIn("the intent has 3 pairings; the file covers 2", output)
+        self.assertLess(output.index(f"stays at self: criterion 1, {self.TWO[1]}"), output.index("Recorded"))
+        self.assertEqual([act["target"] for act in self.acts()[1:]], [self.target(self.ONE), self.target(self.THREE)])
+        separation = self.judge(self.ledger)["report"]["intents"]["0001"]["separation"]
+        self.assertEqual((separation["weakest"], separation["act"]), ("self", "match-check"))
+
+    def test_check_only_shows_everything_and_writes_nothing(self):
+        output = self.recorded(*self.both(), "--check-only", pairings=[self.ONE])
+        self.assertIn("the intent has 3 pairings; the file covers 1", output)
+        self.assertIn("nothing was recorded", output)
+        self.assertFalse(self.ledger.exists())
+        self.assertNotIn("ledger-append", self.verbs)
+
+    def test_refuses_a_pairing_that_does_not_resolve(self):
+        self.refused("does not resolve", *self.both(), pairings=[self.ONE, ("2", self.ONE[1])])
+
+    def test_refuses_a_pairing_listed_twice(self):
+        self.refused("listed twice", *self.both(), pairings=[self.ONE, self.ONE])
+
+    def test_refuses_a_session_that_already_has_an_act_for_the_pairing(self):
+        self.recorded(*self.both(), pairings=[self.ONE])
+        self.refused("already has an act", *self.alone("local-ChecksReviewer"), pairings=[self.ONE])
+
+    def test_refuses_without_a_session_or_a_report(self):
+        self.refused("--matches needs", pairings=[self.ONE])
+        self.refused("--matches needs", "--checks-reviewer", "local-Later", pairings=[self.ONE])
+        self.refused("--matches needs", "--checks-report", self.REPORTS[1], pairings=[self.ONE])
+        self.refused("one plain name", *self.alone("has space"), pairings=[self.ONE])
+        self.refused("must be a link", "--checks-reviewer", "local-Later", "--checks-report", "no link", pairings=[self.ONE])
+        self.refused("--matches needs", *self.both(), *self.alone(), pairings=[self.ONE])
+        self.refused("go with --matches", *self.alone())
+        self.refused("--deliver", *self.both(), "--deliver", pairings=[self.ONE])
+
+    def test_refuses_an_intent_without_a_confirmation_that_counts(self):
+        self.refused("no confirmation that counts", *self.alone(), pairings=[self.ONE])
+        self.policy["floors"]["confirm-baseline"] = "apart"
+        self.publish()
+        self.refused("no confirmation that counts", *self.both(), pairings=[self.ONE])
+
+    def test_refuses_a_file_that_leaves_out_a_pairing_an_earlier_act_counts_for(self):
+        self.recorded(*self.both(), pairings=[self.ONE, self.TWO])
+        output = self.refused("an act already counts for", *self.alone(), pairings=[self.ONE])
+        self.assertIn(f"criterion 1, {self.TWO[1]}", output)
+        self.assertNotIn(f"criterion 1, {self.ONE[1]};", output)
+        # The same review could not confirm the intent again either, with the file or without one.
+        self.refused("an act already counts for", *self.both("local-Later"), pairings=[self.ONE])
+        self.refused("an act already counts for", *self.both("local-Later"))
+
+    def test_an_earlier_act_is_found_by_its_target_and_not_by_its_lineage(self):
+        self.recorded(*self.both())
+        body = {"ticket": "elsewhere", "kind": "match-check", "target": self.target(self.TWO), "result": "agreed",
+                "lineage": {"intent": "0009", "criterion": "7", "kind": "match-check"},
+                "actor": {"id": "owner", "session": "elsewhere", "started_by": "worker"},
+                "worker": {"id": "worker", "session": "not-recorded"}}
+        self.real_kernel(self.command, "ledger-append", {"ledger": str(self.ledger), "wait_ms": 0, "kind": "act", "body": body})
+        self.refused(f"criterion 1, {self.TWO[1]}", *self.alone(), pairings=[self.ONE])
+
+    def test_an_act_that_counts_for_nothing_does_not_stand_in_the_way(self):
+        self.recorded(*self.both())
+        body = {"ticket": "other-worker", "kind": "match-check", "target": self.target(self.TWO), "result": "agreed",
+                "lineage": {"intent": "0001", "criterion": "1", "kind": "match-check"},
+                "actor": {"id": "owner", "session": "elsewhere"}, "worker": {"id": "someone else", "session": "x"}}
+        self.real_kernel(self.command, "ledger-append", {"ledger": str(self.ledger), "wait_ms": 0, "kind": "act", "body": body})
+        self.recorded(*self.alone(), pairings=[self.ONE])
+
+    def test_a_later_review_that_lists_every_earlier_pairing_may_record_again(self):
+        self.recorded(*self.both(), pairings=[self.ONE])
+        # Two pairings of three are asked about at once, so a group that is not all at `helper` is taken apart.
+        with patch.object(self.confirm, "PAIRINGS_ASKED_TOGETHER", 2):
+            self.recorded(*self.alone(), pairings=[self.ONE, self.TWO, self.THREE])
+        self.assertEqual(len(self.acts()), 5)
+
+    def test_refuses_a_file_with_anything_but_an_intent_and_its_pairings(self):
+        one = {"criterion": self.ONE[0], "obligation": self.ONE[1]}
+        for body in ([one], {"pairings": [one]}, {"intent": "0001", "pairings": [dict(one, verdict="refused")]},
+                     {"intent": "0001", "pairings": [one], "verdict": "agreed"}, {"intent": "0001", "pairings": []},
+                     {"intent": "0001", "pairings": [{"criterion": 1, "obligation": self.ONE[1]}]}):
+            with self.subTest(body=body):
+                self.refused("the pairings file", *self.both(), body=body)
+        self.refused("is for intent 0002", *self.both(), pairings=[self.ONE], intent="0002")
+
+    def test_a_failure_part_way_through_writes_nothing(self):
+        appended = []
+        real = self.real_kernel
+
+        def failing(command, verb, request):
+            if verb == "ledger-append":
+                appended.append(request)
+                if len(appended) == 3:
+                    return {"refused": "not-writable"}
+            return real(command, verb, request)
+
+        self.real_kernel = failing
+        self.refused("not-writable", *self.both(), pairings=[self.ONE, self.TWO, self.THREE])
+        self.assertEqual(len(appended), 3)
+
+    def test_a_ledger_changed_or_locked_meanwhile_is_left_alone(self):
+        self.recorded(*self.both())
+        replace = self.confirm.replace_ledger
+
+        def after_another_writer(ledger, reviewed, copy):
+            ledger.write_bytes(reviewed + b"another entry\n")
+            replace(ledger, reviewed, copy)
+
+        with patch.object(self.confirm, "replace_ledger", side_effect=after_another_writer):
+            code, output = self.run_tool(*self.alone(), pairings=[self.ONE])
+        self.assertEqual(code, 1, output)
+        self.assertIn("changed during review", output)
+        self.assertTrue(self.ledger.read_bytes().endswith(b"another entry\n"))
+        self.assertEqual([path.name for path in self.ledger.parent.iterdir()], ["owner.ledger"], "the lock is released")
+        reviewed = self.ledger.read_bytes()
+        lock = self.ledger.with_name("owner.ledger.lock")
+        lock.write_bytes(b"")
+        with self.assertRaisesRegex(self.confirm.DeliveryRefused, "locked"):
+            replace(self.ledger, reviewed, self.file)
+        self.assertTrue(lock.exists(), "another writer's lock is not removed")
+
+    def test_a_lock_the_system_denies_while_it_is_being_removed_counts_as_held(self):
+        # protocol/ledger.md, step 1: some systems answer with a permission error instead of "already exists".
+        self.recorded(*self.both())
+        reviewed = self.ledger.read_bytes()
+        with patch.object(self.confirm.os, "open", side_effect=PermissionError(13, "denied")):
+            with self.assertRaisesRegex(self.confirm.DeliveryRefused, "locked"):
+                self.confirm.replace_ledger(self.ledger, reviewed, self.file)
+        self.assertEqual(self.ledger.read_bytes(), reviewed)
+
+    # Planted defects: the first copy writes an act the file does not list and is stopped by the kernel's own
+    # reading of the copy; the second also drops that reading, and the act is written, so the reading is what stops it.
+    EVERY_PAIRING = ("for pairing in listed]", "for pairing in intent_pairings(intent)]")
+
+    def test_planted_defect_an_act_for_a_pairing_the_file_does_not_list_is_refused(self):
+        self.plant(self.EVERY_PAIRING)
+        self.refused("would not count as reviewed", *self.both(), pairings=[self.ONE])
+
+    def test_planted_defect_without_the_kernels_reading_the_unlisted_act_is_written(self):
+        self.plant(self.EVERY_PAIRING, ("    if graded != expected:", "    if False:"))
+        self.recorded(*self.both(), pairings=[self.ONE])
+        self.assertIn(self.target(self.TWO), [act["target"] for act in self.acts()])
+
+    def test_planted_defect_a_wrong_target_is_refused(self):
+        self.plant(('"criterion": criterion, "obligation": obligation})', '"criterion": criterion, "obligation": obligation, "x": 1})'))
+        self.refused("would not count as reviewed", *self.both(), pairings=[self.ONE])
+
+    def test_planted_defect_without_the_refusal_about_earlier_acts_the_intent_is_confirmed_again(self):
+        self.recorded(*self.both(), pairings=[self.ONE, self.TWO])
+        self.plant(("    if left:", "    if False:"))
+        self.recorded(*self.both("local-Later"), pairings=[self.ONE])
+
+
 class NativeConfirmationTests(unittest.TestCase):
     def setUp(self):
         import confirm
@@ -14410,7 +14909,7 @@ class NativeConfirmationTests(unittest.TestCase):
         self.written = [{"id": "2", "checks": ["project/protected-status.test.js*"]}]
         intent = {"owner": "owner", "worker": "worker", "criteria": {
             "2": {"gate": "hard", "words": "Derive repository status", "checked_by": [self.check]}}}
-        self.view = {"judged": {"intents": {"0001": intent}}, "report": {"intents": {
+        self.view = {"judged": {"intents": {"0001": intent}, "steps": []}, "report": {"intents": {
             "0001": {"baseline": self.baseline, "status": "draft"}}}, "policy_source": source,
             "policy_comparison": {"judged_identity": identity, "reference_identity": identity, "comparison": "same"}}
 
@@ -14663,6 +15162,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckHostJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StatusJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeConfirmationTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MatchActTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceDeliveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))

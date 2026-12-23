@@ -119,7 +119,7 @@ An **obligation's status** is derived by the kernel from the ledger, never suppl
 
 Only `passed` is ever a pass. Nothing converts anything else into one, and a pass never outranks a failure recorded for the same inputs.
 
-A **project's status** is relative to policy. It is `passed` only when the policy names at least one required obligation and every required obligation is `passed` on every platform it is required on, at the strength, non-vacuity and isolation policy demands; the full rule is in [the data model](MODEL.md#4-status). A project where nothing was required, or nothing ran, is not green; it is `nothing-required` or `unknown`.
+A **project's status** is relative to policy. It is `passed` only when the policy requires something, every intent it requires is delivered, with every obligation behind a hard criterion `passed` on every platform it is required on, at the strength, non-vacuity and isolation policy demands, and no obligation behind a deferred criterion has failed; the full rule is in [the data model](MODEL.md#4-status). A project where nothing was required, or nothing ran, is not green; it is `nothing-required` or `unknown`.
 
 Every record carries an **evidence key** ([0006](decisions/0006-evidence-key-and-trusted-base.md)), in two parts:
 
