@@ -12,6 +12,23 @@ To confirm from the protected combined trace ([decision 0048](../decisions/0048-
 
 For a project its agents own ([decision 0053](../decisions/0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md)), the entry may instead be recorded by two confirming reviewers, without a terminal. Each reviewer is started with the fixed [brief](confirmation-brief.md) and judges the criteria against the person's goals in [`intents/goals.md`](../intents/goals.md): `python3 tools/confirm.py --intent ID --trace DIR --reviewers PURPOSE_SESSION CHECKS_SESSION --reports PURPOSE_REPORT CHECKS_REPORT --kernel CMD...`. Both reviewers must have posted their reports, each having refused its planted control, before this is run. The entry's actor stays the intent's owner; its `session` names both reviewers, `started_by` names the intent's worker, so a kernel grades it at most `helper`. The reports are not written into the entry, because both kernels refuse a field the act record does not define; the preview shows them, and the change that commits the entry links both. The tool refuses two equal sessions, a report that is not a link, and an entry that does not name exactly the reviewers given. It does not prompt, because the reviewers' agreement is their reports. Without a terminal and without both reviewers, nothing is recorded.
 
+## Recording the checks reviewer's judgment
+
+A `match-check` act says that a check tests its criterion, and a status needs one for each pairing of a criterion with a check ([decision 0073](../decisions/0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md)). The checks reviewer lists the pairings its posted report says test their criterion in a JSON file, `{"intent": "ID", "pairings": [{"criterion": "1", "obligation": "NAME"}]}`, and one command writes an act for each:
+
+- **Together with a confirmation:** add `--matches FILE` to the two reviewers' command above, before `--kernel`.
+- **For an intent already confirmed:** `python3 tools/confirm.py --intent ID --trace DIR --matches FILE --checks-reviewer CHECKS_SESSION --checks-report CHECKS_REPORT --kernel CMD...`.
+
+Each act names the pairing by its target alone. Its actor is the intent's owner with the checks reviewer's session, started by the intent's worker, so a kernel grades it at most `helper`. Before it writes, the command prints how many pairings the intent has, how many the file covers and each one left at `self`; `--check-only` stops there.
+
+The command refuses the whole file, and the confirmation with it, when a pairing does not resolve in the traced project or is listed twice, when the same session already has an act for one, when the intent has no confirmation that counts, when the file lists no pairing, and when it holds any field besides these, such as a verdict. It also refuses when an act already counts for a pairing the file leaves out, and names each one. The two reviewers' command refuses for that last reason without a file too, because an act does not hold the criterion's words and would go on counting for words its reviewer never read. Change the check or the words, or stop binding the check to the criterion.
+
+All the acts of a file are written or none. They are appended to a copy of the ledger, a kernel reads the copy back and grades every pairing, and the copy replaces the ledger once, under the ledger's lock and only if it is still the ledger that was reviewed. If that grading is not what the file asks for, nothing is written.
+
+The command cannot read the report. Whoever reviews the change that commits the ledger compares the acts with the posted report, which that change links.
+
+## When a recording is refused
+
 If a declared check cannot be resolved, regenerate the native status inputs before trying again. A changed request, changed judgment or changed ledger during review requires a fresh review. The first entry compares against an empty ledger head under the writer lock. Later entries compare against the reviewed head. Review and commit the ledger after recording.
 
 The model-only `--policy-ref` form remains available for projects whose obligations are model checks and with `--ledger FILE` for disposable previews. A project with non-model obligations requires a native request to write its owner ledger.
