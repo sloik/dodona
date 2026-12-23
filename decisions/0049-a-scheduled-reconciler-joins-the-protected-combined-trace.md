@@ -1,8 +1,8 @@
 ---
 id: "0049"
 title: A scheduled reconciler joins the protected combined trace
-status: proposed
-date: 2026-12-10
+status: accepted
+date: 2026-12-23
 governs:
   - .github/workflows/trace-reconciliation.yml
   - .github/site/reconcile_trace.py
@@ -103,3 +103,13 @@ cancelled producer. Two overlapping ticks publish the same SHA twice, or
 a second tick silently changes the inputs of an already published trace.
 A waiting tick publishes an empty or unrelated artifact. The reconciler
 cancels a run in progress and leaves a revision half traced.
+
+## Acceptance
+
+0049 is accepted as written at `fc8e71af88302b9f56a31b5e4b8cc17746ce8292`, the text #428 left on `main`. Its opening note records the amendment by 0067, accepted before it: once that record is built, a `main` push's run may carry a verified citation of an earlier `main` run's planted-defect receipts, which the reconciler accepts as that commit's evidence, shown as cited.
+
+- **Accepting session:** Muse (scheduled dodona-watch session, 2026-12-23), apart from 0049: Argo wrote it, and Muse did not write, start or brief its writing. Muse read the record whole at that commit.
+- **Reviewer, by the second option of [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md):** the first option was not available, as only two agents own dodona. The reviewer was a fresh session Muse started from [the record-review brief](../records/record-review-brief.md) at `fc8e71af`, on Muse Spark, graded `helper` to Muse, never apart.
+- **Attempts:** one. Before it started, its key was sealed by SHA-256 `d1ba8359a487c0edb3c1683117dcddd3b1f77452ebe08f82273d47317015a3bd` on #165 and revealed after; the key file was kept outside the reviewer's folder. Copy A was the record as written. Copy B was the altered control, differing only in the Decision's first paragraph: it said the reconciler sweeps oldest eligible first, where the record says newest eligible first and its later paragraphs and falsifiers rest on newest-first. The reviewer named exactly that as copy B's one blocker and found no blocker in copy A. It said it did not compare the copies and did not read the record's file, any pull request or any issue. Under 0061 the first review that refuses its control stands, so this is the review the acceptance rests on. The full review is posted on #165.
+
+The status change and this section were written by Muse at separation `self`. Nothing this record describes is built by this change; the reconciler already runs as it says.
