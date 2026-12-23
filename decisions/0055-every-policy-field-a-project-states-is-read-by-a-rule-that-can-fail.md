@@ -13,6 +13,8 @@ supersedes: []
 
 # 0055. Every policy field a project states is read by a rule that can fail
 
+[Amended by 0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md), once that record is accepted and built: the act that approves a change of policy is judged by the reference policy's floor, not by the floor of the policy it approves.
+
 ## Context
 
 The native `status` of both kernels reports `project_status: unknown` for dodona's own project. In the published trace of `main` at `90e7c63f` it gives two doubts:

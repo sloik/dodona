@@ -88,7 +88,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0047](0047-serialise-recoverable-ledger-writes.md) | Serialise recoverable ledger writes for the lifetime of a writer | proposed |
 | [0048](0048-confirmations-bind-to-the-project-that-resolves-checks.md) | Confirmations bind to the project that resolves the checks | proposed, owner direction |
 | [0049](0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md) | A scheduled reconciler joins the protected combined trace | proposed |
-| [0050](0050-which-text-governs-where-the-normative-texts-disagree.md) | Which text governs where the normative texts disagree | proposed |
+| [0050](0050-which-text-governs-where-the-normative-texts-disagree.md) | Which text governs where the normative texts disagree | accepted |
 | [0051](0051-a-host-reports-a-teardown-it-cannot-confirm.md) | A host reports a teardown it cannot confirm | proposed |
 | [0052](0052-the-agents-building-dodona-own-it.md) | The agents building dodona own it, and merging is theirs | accepted, owner direction |
 | [0053](0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md) | An agent-owned project confirms through reviewers that did not build it | accepted |
@@ -102,12 +102,13 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0062](0062-the-confirming-reviewers-record-the-delivery-and-the-protected-trace-states-its-clock.md) | In a project its agents own, the confirming reviewers record the delivery, and the protected trace states its clock | accepted |
 | [0063](0063-the-match-check-cap-applies-below-the-policy-floor-not-at-self.md) | The match-check cap applies below the policy floor, not at self whatever the floor | proposed, owner direction |
 | [0064](0064-qualifying-verification-technologies.md) | Qualify a verification technology for a particular claim and role | proposed |
-| [0065](0065-select-pull-request-checks-by-input.md) | Select pull request checks by the inputs that changed | proposed |
+| [0065](0065-select-pull-request-checks-by-input.md) | Select pull request checks by the inputs that changed | accepted |
 | [0066](0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md) | In a project its agents own, the session that ran a deferred criterion's trial records its observation | proposed |
 | [0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md) | A planted-defect run may cite a completed run over the same inputs | accepted |
 | [0068](0068-a-draft-pull-request-runs-no-heavy-checks.md) | A draft pull request runs no heavy checks, and its summaries fail | accepted |
-| [0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md) | A confirming review is not repeated until it gives the wanted answer | proposed |
+| [0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md) | A confirming review is not repeated until it gives the wanted answer | accepted |
 | [0070](0070-a-review-apart-answers-an-owner-review-finding-and-any-owning-session-merges.md) | A review apart answers an owner-review finding, and any owning session may merge | accepted |
 | [0071](0071-a-trace-is-judged-against-the-policys-identity-not-its-commit.md) | A trace is judged against the policy's identity, not its commit | accepted |
 | [0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md) | A provider conformance kit judges the session, the wire, and a fixture the provider's author declares | accepted |
 | [0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md) | The checks reviewer's judgment is recorded as match-check acts | accepted |
+| [0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md) | A change of policy is approved under the policy it changes | proposed |

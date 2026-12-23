@@ -63,6 +63,24 @@ def classify(event, base, head, merge):
     return "docs"
 
 
+def route(event, pull, merge):
+    """`draft` comes before `docs` (decision 0068): a draft's summaries fail, even when its change is only prose.
+    Without a plain yes or no there is no route: this job fails, and so does every summary."""
+    if event == "pull_request":
+        if pull.get("draft") is True:
+            return "draft"
+        if pull.get("draft") is not False:
+            raise ValueError("the event does not say whether this pull request is a draft")
+    return classify(event, pull.get("base", {}).get("sha", ""), pull.get("head", {}).get("sha", ""), merge)
+
+
+MESSAGES = {
+    "docs": "Documentation only. Full qualification is outside this change. No platform or mutation evidence produced.",
+    "draft": "Draft pull request. Only the repository checks run, and the required summaries fail. Marking it ready starts the run it needs.",
+    "full": "Full qualification selected.",
+}
+
+
 def self_test():
     change = b":100644 100644 a b M\0"
     readme = change + b"README.md\0"
@@ -112,6 +130,23 @@ def self_test():
                     raise AssertionError(diffs)
                 if [(args[-3], args[-2]) for args in diffs] != [(base, head), (first, merge)]:
                     raise AssertionError(diffs)
+    pull = {"base": {"sha": base}, "head": {"sha": head}}
+    for event, draft, expected in (
+        ("pull_request", True, "draft"),  # before the prose route, which would let its summaries skip
+        ("pull_request", False, "docs"),
+        # A run that cannot say whether it is a draft gets no route, so its summaries fail.
+        ("pull_request", None, None), ("pull_request", "true", None), ("pull_request", "false", None), ("pull_request", 0, None),
+        ("push", True, "full"), ("push", None, "full"), ("workflow_dispatch", True, "full"),
+    ):
+        with patch.object(sys.modules[__name__], "git", side_effect=[*common, readme, readme]):
+            try:
+                chosen = route(event, {**pull, "draft": draft}, merge)
+            except ValueError:
+                chosen = None
+            if chosen != expected:
+                raise AssertionError((event, draft, chosen))
+    if set(MESSAGES) != {"docs", "draft", "full"}:
+        raise AssertionError(MESSAGES)
 
 
 if __name__ == "__main__":
@@ -121,11 +156,8 @@ if __name__ == "__main__":
         self_test()
     else:
         pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()).get("pull_request", {})
-        route = classify(os.environ["GITHUB_EVENT_NAME"], pr.get("base", {}).get("sha", ""),
-                         pr.get("head", {}).get("sha", ""), os.environ["GITHUB_SHA"])
-        message = ("Documentation only. Full qualification is outside this change. No platform or mutation evidence produced."
-                   if route == "docs" else "Full qualification selected.")
+        chosen = route(os.environ["GITHUB_EVENT_NAME"], pr, os.environ["GITHUB_SHA"])
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-            print(message, file=summary)
+            print(MESSAGES[chosen], file=summary)
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            print(f"route={route}", file=output)
+            print(f"route={chosen}", file=output)

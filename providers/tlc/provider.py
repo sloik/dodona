@@ -25,8 +25,51 @@ NAME, VERSION, PROTOCOL = "dodona.tla", "0.1.0", "0.2"
 STRENGTH = {"class": "bounded-model-check", "rank": "bounded"}
 
 
+MAX_LINE_BYTES: int | None = None
+
+
+def accept_hello(hello) -> bool:
+    """Take the session terms from hello: True when a manifest may be sent.
+
+    False means exit without answering: hello offered no version this provider
+    speaks (there is no agreed version to speak an error in), or it did not
+    state the line limit every line it prints must fit.
+    """
+    global MAX_LINE_BYTES
+    if not isinstance(hello, dict) or hello.get("type") != "hello":
+        return False
+    offered, limits = hello.get("protocol"), hello.get("limits")
+    limit = limits.get("max_line_bytes") if isinstance(limits, dict) else None
+    if not isinstance(offered, list) or PROTOCOL not in offered:
+        return False
+    if type(limit) is not int or limit < 1:
+        return False
+    MAX_LINE_BYTES = limit
+    return True
+
+
 def send(message: dict) -> None:
-    sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n")
+    line = json.dumps(message, ensure_ascii=False).encode("utf-8")
+    if MAX_LINE_BYTES is not None and len(line) > MAX_LINE_BYTES:
+        # Never print a line longer than max_line_bytes from hello. An answer
+        # that would not fit becomes a short error under the same id, keeping
+        # an error's own code; a line with no id to answer under, such as the
+        # manifest, is not sent at all and the session ends without answering.
+        ident = message.get("id")
+        if not isinstance(ident, str) or not ident:
+            raise SystemExit(0)
+        code = message.get("code") if message.get("type") == "error" else "internal"
+        if code not in ("invalid-request", "unsupported", "unavailable", "internal"):
+            code = "internal"
+        line = json.dumps({"type": "error", "id": ident, "code": code,
+                           "detail": "the answer exceeds max_line_bytes"},
+                          ensure_ascii=False).encode("utf-8")
+        if len(line) > MAX_LINE_BYTES:
+            line = json.dumps({"type": "error", "id": ident, "code": code},
+                              ensure_ascii=False).encode("utf-8")
+        if len(line) > MAX_LINE_BYTES:
+            raise SystemExit(0)
+    sys.stdout.buffer.write(line + b"\n")
     sys.stdout.buffer.flush()
 
 
@@ -129,6 +172,8 @@ def main() -> int:
     hello = read()
     if not hello:
         return 1
+    if not accept_hello(hello):
+        return 0  # no version in common, or no line limit stated: exit without answering
     send({"type": "manifest", "echo": hello.get("echo", ""), "manifest": {
         "protocol": PROTOCOL, "name": NAME, "version": VERSION,
         "capabilities": [{"capability": "obligation.enumerate", "determinism": "deterministic"},

@@ -1050,8 +1050,104 @@ def gap_runner_versions_agree() -> None:
                         + "): change them all together, as an update to one is easy to miss")
 
 
-FULL_ROUTE = "${{ needs.scope.outputs.route != 'docs' }}"
+FULL_ROUTE = "${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}"
 SUMMARY_ROUTE = "${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}"
+
+
+# The first two steps of every required summary (decision 0068). A draft fails the first, on either route, and is told
+# what to do. The second fails a run whose classifier succeeded without saying that this is no draft.
+DRAFT_STEP = {
+    "name": "Refuse a draft pull request",
+    "if": "needs.scope.outputs.route == 'draft'",
+    "run": "echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the "
+           "run it needs. Do not re-run this one, it would fail again.'\nexit 1\n",
+}
+UNKNOWN_DRAFT_STEP = {
+    "name": "Refuse a run that does not say whether it is a draft",
+    "if": "needs.scope.result == 'success' && needs.scope.outputs.route != 'full'",
+    "run": "echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'\nexit 1\n",
+}
+REFUSAL_STEPS = [DRAFT_STEP, UNKNOWN_DRAFT_STEP]
+EVIDENCE_ROUTE = ("(github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route "
+                  "!= 'draft') || (github.event_name == 'push' && github.ref == 'refs/heads/main')")
+PULL_REQUEST_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
+DRAFT_WORKFLOWS = {
+    "checks": (("checks", "windows_kernel", "windows_project", "planted-defects-rust-shards", "planted-defects-js-shards"),
+               ("require-macos", "require-linux", "windows-check", "planted-defects-rust", "planted-defects-js")),
+    "lint": (("python-and-workflows", "javascript", "rust"), ("lint-all",)),
+    "metrics-self-test": (("self-test",), ()),
+}
+
+
+def draft_route_problems(filename: str, workflow: dict) -> list[str]:
+    """A draft pull request starts no heavy check, its required summaries fail and never skip, and marking it ready
+    starts the run its change needs (decision 0068)."""
+    workers, summaries = DRAFT_WORKFLOWS[filename]
+    jobs = workflow_jobs(workflow)
+    found = []
+    trigger = (workflow.get("on") or {}).get("pull_request")
+    if trigger != {"types": PULL_REQUEST_TYPES}:
+        found.append(f"list the pull request events {', '.join(PULL_REQUEST_TYPES)}, or marking a draft ready starts no run")
+    for worker in workers:
+        if jobs.get(worker, {}).get("if") != FULL_ROUTE:
+            found.append(f"{worker} must not run on a draft pull request")
+    for summary in summaries:
+        job = jobs.get(summary, {})
+        if job.get("if") != SUMMARY_ROUTE or "continue-on-error" in job or (job.get("steps") or [])[:2] != REFUSAL_STEPS:
+            found.append(f"{summary} must first refuse a draft pull request, naming it, and a run that names no route")
+    for job_id, job in jobs.items():
+        name = job.get("name", "").strip() or job_id
+        if job_id not in summaries and any(could_claim_check(name, required) for required in REQUIRED_CHECK_NAMES):
+            found.append(f"{job_id} takes a required name with no summary that fails on a draft")
+        if job_id in ("scope", *workers, *summaries):
+            continue
+        # Any other job must wait, without a status function, for one that a draft skips or fails, or name the route.
+        condition, needs = str(job.get("if", "")), job.get("needs") or []
+        waits = {needs} if isinstance(needs, str) else set(needs)
+        held = waits & {*workers, *summaries} and not re.search(r"\b(?:always|failure|cancelled)\s*\(", condition)
+        if not held and not (condition == EVIDENCE_ROUTE and "scope" in waits):
+            found.append(f"{job_id} must not start on a draft pull request")
+    return found
+
+
+def gap_draft_pull_requests_run_no_heavy_checks() -> None:
+    """Each push to a pull request still being written started about 1,000 runner-minutes, and GitHub counts a required
+    check that was skipped as passed (decision 0068)."""
+    loaded = {}
+    for filename in DRAFT_WORKFLOWS:
+        text = (ROOT / f".github/workflows/{filename}.yml").read_text(encoding="utf-8")
+        loaded[filename] = pinned_workflow_reader()().load(text)
+        problems.extend(f"{filename}.yml: {error}" for error in draft_route_problems(filename, loaded[filename]))
+    if any(draft_route_problems(filename, workflow) for filename, workflow in loaded.items()):
+        return
+
+    def planted(filename: str, change) -> list[str]:
+        workflow = copy.deepcopy(loaded[filename])
+        change(workflow)
+        return draft_route_problems(filename, workflow)
+
+    for filename, (workers, summaries) in DRAFT_WORKFLOWS.items():
+        plants = {f"the {kind} event left out": (lambda w, kind=kind: w["on"]["pull_request"]["types"].remove(kind))
+                  for kind in PULL_REQUEST_TYPES}
+        plants["the default events"] = lambda w: w["on"].update(pull_request=None)
+        for worker in workers:
+            plants[f"{worker} running on a draft"] = lambda w, job=worker: w["jobs"][job].update(
+                {"if": "${{ needs.scope.outputs.route != 'docs' }}"})
+        for summary in summaries:
+            plants[f"{summary} without the draft step"] = lambda w, job=summary: w["jobs"][job]["steps"].pop(0)
+            plants[f"{summary} passing when the classifier names no route"] = (
+                lambda w, job=summary: w["jobs"][job]["steps"].pop(1))
+            plants[f"{summary} skipped on a draft"] = lambda w, job=summary: w["jobs"][job].update({"if": FULL_ROUTE})
+            plants[f"{summary} passing on a draft"] = lambda w, job=summary: w["jobs"][job]["steps"][0].update(
+                run="echo draft\n")
+            plants[f"{summary} ignoring its failure"] = lambda w, job=summary: w["jobs"][job].update({"continue-on-error": True})
+        for job_id in workflow_jobs(loaded[filename]).keys() - {"scope", *workers, *summaries}:
+            plants[f"{job_id} starting on a draft"] = lambda w, job=job_id: w["jobs"][job].update({"if": "always()"})
+        plants["another heavy job"] = lambda w: w["jobs"].update(planted={"needs": "scope", "runs-on": "ubuntu-26.04"})
+        plants["a required name with no summary"] = lambda w: w["jobs"].update(planted={"name": min(REQUIRED_CHECK_NAMES)})
+        for label, change in plants.items():
+            if not planted(filename, change):
+                problems.append(f"{filename}.yml: the draft pull request guard does not notice {label}")
 
 
 def gap_pull_request_scope() -> None:
@@ -1065,7 +1161,7 @@ def gap_pull_request_scope() -> None:
         workflow = pinned_workflow_reader()().load((ROOT / f".github/workflows/{filename}.yml").read_text(encoding="utf-8"))
         jobs = workflow_jobs(workflow)
         scope = jobs.get("scope", {})
-        if workflow.get("on", {}).get("pull_request", "missing") is not None or not scope:
+        if set(workflow.get("on", {}).get("pull_request") or {}) != {"types"} or not scope:
             problems.append(f"{filename}: require unfiltered pull requests and a change classifier")
             continue
         steps = scope.get("steps") or []
@@ -1075,7 +1171,8 @@ def gap_pull_request_scope() -> None:
             {"id": "classify", "run": "python3 -I .github/site/ci_scope.py"},
         ]
         if filename == "checks":
-            expected.append({"if": "steps.classify.outputs.route == 'docs'", "run": "python3 tools/check_repo.py"})
+            expected.append({"if": "steps.classify.outputs.route == 'docs' || steps.classify.outputs.route == 'draft'",
+                             "run": "python3 tools/check_repo.py"})
         if ("if" in scope or "needs" in scope or "continue-on-error" in scope
                 or scope.get("outputs") != {"route": "${{ steps.classify.outputs.route }}"}
                 or steps != expected or not checkout.startswith("actions/checkout@")):
@@ -1083,7 +1180,7 @@ def gap_pull_request_scope() -> None:
         for worker in workers:
             job = jobs.get(worker, {})
             if job.get("needs") != "scope" or job.get("if") != FULL_ROUTE or "continue-on-error" in job:
-                problems.append(f"{filename}: {worker} may only omit documented prose changes")
+                problems.append(f"{filename}: {worker} may only omit documented prose changes and drafts")
         for summary in summaries:
             job = jobs.get(summary, {})
             if "scope" not in job.get("needs", []) or job.get("if") != SUMMARY_ROUTE:
@@ -1093,7 +1190,7 @@ def gap_pull_request_scope() -> None:
                 gate = jobs.get(f"require-{system}", {})
                 if (gate.get("name") != f"checks ({system})" or gate.get("needs") != ["scope", "checks"]
                         or gate.get("if") != SUMMARY_ROUTE or "continue-on-error" in gate
-                        or gate.get("steps") != [{"name": "Require complete platform qualification",
+                        or gate.get("steps") != [*REFUSAL_STEPS, {"name": "Require complete platform qualification",
                             "env": {"QUALIFICATION": "${{ needs.checks.result }}"},
                             "run": 'test "$QUALIFICATION" = success'}]):
                     problems.append(f"checks: required {system} name must reject incomplete platform work")
@@ -1194,8 +1291,7 @@ def platform_vector_problems(jobs: dict) -> list[str]:
 def provider_guide_workflow_problems(jobs: dict) -> list[str]:
     found = []
     job = jobs.get("provider-guide-evidence", {})
-    triggers = "(github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs') || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
-    if (job.get("if") != triggers or job.get("continue-on-error") not in (None, False) or job.get("needs") != "scope"
+    if (job.get("if") != EVIDENCE_ROUTE or job.get("continue-on-error") not in (None, False) or job.get("needs") != "scope"
             or job.get("runs-on") != "ubuntu-26.04"):
         found.append("provider guide evidence must run on pull requests and protected pushes")
     steps = job.get("steps", [])
@@ -2086,6 +2182,8 @@ def could_claim_check(name: str, expected: str) -> bool:
 def lint_result_step_problems(steps, needs: set[str]) -> list[str]:
     """Check the Bash step that turns every needed job's result into the required verdict."""
     missing_step = ["lint-all must have one unconditional Bash step with result bindings and a run block"]
+    if isinstance(steps, list) and steps[:2] == REFUSAL_STEPS:
+        steps = steps[2:]  # they can only fail the job; gap_draft_pull_requests_run_no_heavy_checks requires them
     if not isinstance(steps, list) or len(steps) != 1 or not isinstance(steps[0], dict):
         return missing_step
     step = steps[0]
@@ -2525,7 +2623,7 @@ def rerun_summary_table(workflows: dict[str, str]) -> tuple[set[str], dict[str, 
             needs = [needs] if isinstance(needs, str) else needs
             if not needs or "always()" not in str(job.get("if", "")):
                 continue
-            steps = job.get("steps") or [{}]
+            steps = [step for step in job.get("steps") or [] if step not in REFUSAL_STEPS] or [{}]
             # A name GitHub completes from the matrix is matched by the text before its first expression.
             summaries[job.get("name", job_id)] = {
                 "gate": steps[0].get("name"),
@@ -2608,6 +2706,9 @@ def rerun_judge_problems(judge) -> list[str]:
               replaced(lint_jobs, "lint (JavaScript)", conclusion="skipped", runner_name=None, runner_id=None, steps=[]), newest),
              ("a summary named in another workflow", run("checks.yml"),
               checks_jobs + [job("lint", "failure", failed_step=lint_gate)], newest),
+             ("a draft pull request, whose summaries refuse it", run("checks.yml", "pull_request"),
+              [job("Classify changes (checks)"), job("Platform qualification (${{ matrix.system }})", "skipped", runner=None),
+               job("checks (macos)", **gone), job("checks (linux)", "failure", failed_step=DRAFT_STEP["name"])], newest),
              ("a run of a closed or forked pull request", {**run("metrics-self-test.yml", "pull_request"), "pull_requests": []},
               metrics_jobs, newest),
              ("a pull request run superseded by a newer run", run("metrics-self-test.yml", "pull_request"), metrics_jobs, lambda: 6))
@@ -5912,7 +6013,7 @@ def windows_qualification_problems(jobs: dict) -> list[str]:
                 or "continue-on-error" in job
                 or job.get("outputs") != {"qualified": "${{ steps.qualification.outputs.qualified }}"}):
             errors.append(f"Windows {part} must run independently with the shared steps, limit and completion output")
-    judge = [{"name": "Require both Windows components to finish successfully",
+    judge = [*REFUSAL_STEPS, {"name": "Require both Windows components to finish successfully",
               "shell": "bash",
               "env": {"KERNEL_RESULT": "${{ needs.windows_kernel.result }}",
                       "PROJECT_RESULT": "${{ needs.windows_project.result }}",
@@ -6152,6 +6253,8 @@ DISCOVERED_REPOSITORY_RUN = "${{ steps.discover.outputs.repository-run-id }}"
 # download-artifact reads run-id only with a token; without one it looks in the current run (issue #180).
 CROSS_RUN = {"run-id": DISCOVERED_REPOSITORY_RUN, "github-token": "${{ github.token }}"}
 READY_IF = "steps.discover.outputs.ready == 'true'"
+# The marker each attempt at a trace leaves, so a failed one is known to the next sweep (issue 236).
+ATTEMPT_ARTIFACT_PREFIX = "intent-trace-attempt-"
 
 
 def reconciliation_workflow() -> dict | None:
@@ -6677,7 +6780,9 @@ def gap_combined_trace_reconciles_both_orders() -> None:
 
 
 def reconciler_uploads_whole_receipt(steps: list) -> bool:
-    uploads = [step for step in steps if "upload-artifact@" in step.get("uses", "")]
+    # The attempt marker is judged by `reconciler_marks_each_attempt` and holds no part of the trace.
+    uploads = [step for step in steps if "upload-artifact@" in step.get("uses", "")
+               and step.get("with", {}).get("name") != ATTEMPT_ARTIFACT_PREFIX + DISCOVERED_SHA]
     return len(uploads) == 1 and uploads[0].get("with", {}).get("path") == "out/intent-trace"
 
 
@@ -6725,7 +6830,7 @@ def gap_combined_trace_publishes_staged_inputs() -> None:
         failures.append("trace-reconciliation.yml: upload the whole out/intent-trace receipt")
     else:
         changed = copy.deepcopy(steps)
-        upload, = [step for step in changed if "upload-artifact@" in step.get("uses", "")]
+        upload, = [step for step in changed if step.get("with", {}).get("name", "").startswith("intent-trace-evidence-")]
         upload["with"]["path"] = "out/intent-trace/status.json"
         if reconciler_uploads_whole_receipt(changed):
             failures.append("the reconciler accepted uploading only part of the trace receipt")
@@ -7516,6 +7621,166 @@ def gap_model_definition_binding_can_be_indexed() -> None:
 
     problems.extend(definition_index_problems())
 
+
+def gap_shipped_providers_keep_the_session_rules() -> None:
+    """The four shipped providers answered a hello offering no version they speak, and
+    two printed answers longer than max_line_bytes (issue 418). Each must exit without
+    answering when hello offers no version it speaks, check a line against
+    max_line_bytes before writing it, and answer a request whose answer would not fit
+    with a short error (code internal) under the request's id, then go on serving.
+    The guide and the protocol must say what to send, since no document did. One planted provider per rule, wrong in that one way only, must draw
+    that rule's finding from the same judge and no other."""
+    def judge_text(where: str, text: str) -> list[str]:
+        if "an answer that would not fit" not in text.lower() or "max_line_bytes" not in text:
+            return [f"{where}: does not say what a provider sends when an answer "
+                    "would not fit max_line_bytes"]
+        return []
+
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    protocol = (ROOT / "protocol" / "README.md").read_text(encoding="utf-8")
+    for where, text in (("guide", guide), ("protocol", protocol)):
+        problems.extend(judge_text(where, text))
+    dropped = guide.lower().replace("an answer that would not fit", "a long answer")
+    if not judge_text("guide", dropped):
+        problems.append("session-rules check: a guide that drops the too-long answer "
+                        "rule was not refused")
+
+    ident = "sha256:" + "0" * 64
+    requests = {
+        "providers/intents/provider.py": {"capability": "intent.index", "body": {
+            "binding": "intents", "obligations": [],
+            "files": [{"path": "intents/0001-probe.md", "identity": ident}]}},
+        "providers/node-test/provider.py": {"capability": "obligation.enumerate", "body": {
+            "binding": "tests", "definitions": [],
+            "files": [{"path": "a.test.js", "identity": ident}] + [
+                {"path": f"lib/file-{n:02d}.js", "identity": ident} for n in range(40)]}},
+        "providers/tlc/provider.py": {"capability": "obligation.enumerate", "body": {
+            "binding": "models", "definitions": [],
+            "files": [{"path": "model/expected.json", "identity": ident},
+                      {"path": "model/M.tla", "identity": ident}] + [
+                {"path": f"model/c{n}.cfg", "identity": ident} for n in range(30)]}},
+        "providers/tlc/definition_index.py": {"capability": "definition.index", "body": {
+            "binding": "models",
+            "files": [{"path": f"model/file-{n:02d}.tla", "identity": ident}
+                      for n in range(20)]}},
+    }
+
+    def session(program: pathlib.Path, work: pathlib.Path, sent: list[dict]):
+        run = subprocess.run([sys.executable, str(program)], cwd=work, timeout=15,
+                             input="".join(json.dumps(m) + "\n" for m in sent).encode(),
+                             capture_output=True)
+        lines = run.stdout.splitlines()
+        return run.returncode, lines, [json.loads(line) for line in lines]
+
+    def judge(program: pathlib.Path, work: pathlib.Path, request: dict) -> list[tuple[str, str]]:
+        found = []
+        hello = lambda offered: {"type": "hello", "protocol": offered, "echo": "x",
+                                 "limits": {"max_line_bytes": 1024, "deadline_ms": 10000}}
+        code, lines, _ = session(program, work, [hello(["9.9"]), {"type": "shutdown"}])
+        if lines or code != 0:
+            found.append(("silent-exit",
+                          f"a hello offering no version it speaks got {len(lines)} "
+                          f"line(s) and exit {code}, not a silent exit"))
+        sent = [hello(["9.9", "0.2"]),
+                {"type": "request", "id": "1", "deadline_ms": 10000, **request},
+                {"type": "request", "id": "2", "deadline_ms": 10000,
+                 "capability": "nope", "body": {}},
+                {"type": "shutdown"}]
+        code, lines, answers = session(program, work, sent)
+        if code != 0 or len(answers) != 3:
+            found.append(("session-shape",
+                          f"the session did not answer manifest, the too-long request "
+                          f"and one more request (exit {code}, {len(answers)} lines)"))
+            return found
+        if any(len(line) > 1024 for line in lines):
+            found.append(("line-length",
+                          f"printed a line longer than max_line_bytes "
+                          f"({max(len(line) for line in lines)} > 1024)"))
+        manifest, refused, after = answers
+        if manifest.get("type") != "manifest" \
+                or manifest.get("manifest", {}).get("protocol") != "0.2":
+            found.append(("manifest",
+                          "a hello offering 0.2 among others got no manifest naming 0.2"))
+        if refused.get("type") != "error" or refused.get("id") != "1" \
+                or refused.get("code") != "internal" \
+                or "max_line_bytes" not in str(refused.get("detail", "")):
+            found.append(("short-error",
+                          f"an answer that would not fit got {refused.get('type')}/"
+                          f"{refused.get('code')} under id {refused.get('id')}, not a "
+                          "short internal error under the request's id"))
+        if after.get("type") != "error" or after.get("id") != "2" \
+                or after.get("code") != "unsupported":
+            found.append(("session-continues",
+                          "the session did not go on after the too-long answer"))
+        return found
+
+    with tempfile.TemporaryDirectory(prefix="dodona-provider-session-") as work:
+        root = pathlib.Path(work)
+        (root / "intents").mkdir()
+        criterion = [{"id": "1", "words": "w", "gate": "hard", "checks": ["x"]}]
+        table = ("<!-- criteria: written by tools/intents.py from the front matter; "
+                 "do not edit -->\n| # | Criterion | Gate | Checked by | Observed "
+                 "after delivery |\n|---|---|---|---|---|\n"
+                 "| 1 | w | hard | checks named `x` |  |\n<!-- end of criteria -->\n")
+        (root / "intents" / "0001-probe.md").write_text(
+            '---\nid: "0001"\ntitle: Sample\nowner: owner\nworker: worker\ncriteria: '
+            + json.dumps(criterion) + "\n---\n\n# Sample\n\n" + "word " * 400
+            + "\n\n## Criteria\n\n" + table, encoding="utf-8")
+        (root / "a.test.js").write_text("test('t', () => {});\n", encoding="utf-8")
+        (root / "model").mkdir()
+        (root / "model" / "M.tla").write_text("---- MODULE M ----\n====\n",
+                                             encoding="utf-8")
+        for n in range(30):
+            (root / "model" / f"c{n}.cfg").write_text("", encoding="utf-8")
+        (root / "model" / "expected.json").write_text(json.dumps({
+            "model": "M", "arguments": [],
+            "cases": [{"config": f"c{n}.cfg", "expect": "no-violation"}
+                      for n in range(30)]}), encoding="utf-8")
+        for name, request in requests.items():
+            try:
+                problems.extend(f"{name}: {message}"
+                                for _rule, message in judge(ROOT / name, root, request))
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                problems.append(f"{name}: the session check did not complete: {error}")
+        # Controls: one planted provider per rule, wrong in that one way only, and
+        # the finding must name that rule -- a provider breaking two rules at once
+        # would still be refused if either rule were lost.
+        template = (
+            "import json, sys\n"
+            "def send(message):\n"
+            "    print(json.dumps(message), flush=True)\n"
+            "for line in sys.stdin:\n"
+            "    message = json.loads(line)\n"
+            "    if message.get('type') == 'hello':\n"
+            "        if '0.2' not in message.get('protocol', [])"
+            " and DEFECT != 'answers-any-hello':\n"
+            "            sys.exit(0)\n"
+            "        send({'type': 'manifest', 'echo': message.get('echo'), 'manifest':"
+            " {'protocol': '9.9' if DEFECT == 'wrong-manifest' else '0.2'}})\n"
+            "    elif message.get('type') == 'request' and message.get('id') == '1':\n"
+            "        detail = 'answer exceeds max_line_bytes'\n"
+            "        if DEFECT == 'long-line':\n"
+            "            detail += ' ' + 'x' * 2000\n"
+            "        send({'type': 'error',"
+            " 'id': '9' if DEFECT == 'wrong-answer' else '1',"
+            " 'code': 'internal', 'detail': detail})\n"
+            "        if DEFECT == 'stops-after':\n"
+            "            sys.exit(0)\n"
+            "    elif message.get('type') == 'request':\n"
+            "        send({'type': 'error', 'id': message.get('id'),"
+            " 'code': 'unsupported', 'detail': 'no'})\n")
+        for defect, rule in (("answers-any-hello", "silent-exit"),
+                             ("wrong-manifest", "manifest"),
+                             ("long-line", "line-length"),
+                             ("wrong-answer", "short-error"),
+                             ("stops-after", "session-shape")):
+            planted = root / f"planted-{defect}.py"
+            planted.write_text(f"DEFECT = {defect!r}\n" + template, encoding="utf-8")
+            rules = [found for found, _message in
+                     judge(planted, root, requests["providers/tlc/definition_index.py"])]
+            if rules != [rule]:
+                problems.append(f"session-rules check: a provider wrong only by "
+                                f"{defect} drew findings {rules}, not [{rule!r}] alone")
 
 def gap_file_level_definitions_are_stated() -> None:
     """File-level definitions for a non-TLC tool were deferred outside the folder (issue 274,
@@ -8617,6 +8882,139 @@ def gap_reconciler_sweeps_past_a_taken_trace_name() -> None:
     for label, (shape, expected) in plants.items():
         if reconciler_sweeps_past_a_taken_name(shape) is not expected:
             problems.append(f"taken-trace-name sweep control: {label} was not judged {expected}")
+
+
+# The maker of an artifact as discovery reads it: path, event, branch, both repositories, status, conclusion.
+RECONCILER_MAKER = (RECONCILIATION_WORKFLOW, "schedule", "main", "sloik/dodona", "sloik/dodona")
+
+
+def discovered_revision(run: str, attempts: dict[str, list[tuple]], *, published: tuple = (), no_model: tuple = (),
+                        requested: str = "") -> str | None:
+    """Run the reconciler's discovery text in bash against a scripted GitHub and return the revision it picks.
+
+    `attempts` maps each candidate revision, newest first, to the makers of its attempt markers. `gh` and `date` are
+    shell functions put before the text, so nothing outside this process is asked. The order `gh run list` gives is
+    judged by `scheduled_trace_newest_first`; here it is the order of `attempts`."""
+    makers: dict[int, tuple] = {}
+    answers = []
+
+    def ids(records) -> str:
+        first = 100 + len(makers)
+        makers.update({first + index: record for index, record in enumerate(records)})
+        return " ".join(str(first + index) for index in range(len(records)))
+
+    for sha, records in attempts.items():
+        traces = [RECONCILER_MAKER + ("completed", "success")] if sha in published else []
+        answers += [(f'*"name=intent-trace-evidence-{sha}&"*', ids(traces)),
+                    (f'*"name={ATTEMPT_ARTIFACT_PREFIX}{sha}&"*', ids(records)),
+                    (f'*"--workflow models.yml"*"--commit {sha}"*', "" if sha in no_model else "7"),
+                    (f'*"--workflow checks.yml"*"--commit {sha}"*', "8")]
+    answers.append(('*"--workflow checks.yml"*"--limit 300"*', " ".join(attempts)))
+    # A query that asks for the conclusion gets all seven fields, one that does not gets the first five.
+    for number, maker in makers.items():
+        answers += [(f'*"actions/runs/{number} "*".conclusion"*', f"'{' '.join(maker)}'"),
+                    (f'*"actions/runs/{number} "*', f"'{' '.join(maker[:5])}'")]
+    answers.append(('*"/contents/"*', ""))
+    cases = "\n".join(f"    {pattern}) {'printf ' + chr(39) + '%s' + chr(92) + 'n' + chr(39) + ' ' + answer if answer else ':'} ;;"
+                      for pattern, answer in answers)
+    prelude = ("gh() {\n  case \"$*\" in\n" + cases + "\n    *) echo \"unscripted: gh $*\" >&2; return 9 ;;\n  esac\n}\n"
+               "date() { echo 2026-01-01T00:00:00Z; }\n")
+    with tempfile.TemporaryDirectory() as folder:
+        output, summary = pathlib.Path(folder) / "output", pathlib.Path(folder) / "summary"
+        output.touch()
+        environment = os.environ | {"GITHUB_REPOSITORY": "sloik/dodona", "GITHUB_OUTPUT": str(output),
+                                    "GITHUB_STEP_SUMMARY": str(summary), "REQUESTED_SHA": requested}
+        ended = subprocess.run(["bash", "-c", prelude + run], env=environment, capture_output=True, text=True, timeout=60)
+        if ended.returncode != 0:
+            raise ValueError(f"discovery ended with {ended.returncode}: {ended.stderr.strip()[-300:]}")
+        lines = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    return lines.get("sha") if lines.get("ready") == "true" else None
+
+
+def discovery_misjudges(run: str) -> list[str]:
+    """The situations in which a discovery text picks another revision than it should."""
+    new, old, oldest = "a" * 40, "b" * 40, "c" * 40
+    ours = RECONCILER_MAKER + ("completed", "failure")
+    dispatched = ours[:1] + ("workflow_dispatch",) + ours[2:]
+    foreign = (".github/workflows/checks.yml", "pull_request", "topic") + ours[3:]
+    situations = {
+        "nothing tried: the newest": (new, {new: [], old: [], oldest: []}, {}),
+        "the newest failed once: the next": (old, {new: [ours], old: [], oldest: []}, {}),
+        "a failed dispatch counts too": (old, {new: [dispatched], old: [], oldest: []}, {}),
+        "all failed: the fewest attempts": (oldest, {new: [ours] * 3, old: [ours] * 2, oldest: [ours]}, {}),
+        "all failed alike: the newest": (new, {new: [ours], old: [ours], oldest: [ours]}, {}),
+        "another run's marker counts for nothing": (new, {new: [foreign], old: [], oldest: []}, {}),
+        "a published revision is not traced again": (old, {new: [], old: [ours], oldest: [ours]}, {"published": (new,)}),
+        "a revision without a Model receipt waits": (old, {new: [], old: [ours]}, {"no_model": (new,)}),
+        "a dispatch traces what it names": (new, {new: [ours] * 3}, {"requested": new}),
+        "nothing is ready": (None, {new: []}, {"no_model": (new,)}),
+    }
+    wrong = []
+    for label, (expected, attempts, world) in situations.items():
+        try:
+            found = discovered_revision(run, attempts, **world)
+        except (ValueError, subprocess.TimeoutExpired) as error:
+            wrong.append(f"{label}: {error}")
+            continue
+        if found != expected:
+            wrong.append(f"{label}: picked {found and found[0]}, not {expected and expected[0]}")
+    return wrong
+
+
+def reconciler_marks_each_attempt(steps: list[dict]) -> bool:
+    """Whether the reconciler uploads a marker for the revision it picked before any step that can fail on it."""
+    marks = [index for index, step in enumerate(steps)
+             if step.get("with", {}).get("name", "").startswith(ATTEMPT_ARTIFACT_PREFIX)]
+    if len(marks) != 1 or [step.get("id") for step in steps[:1]] != ["discover"]:
+        return False
+    mark = steps[marks[0]]
+    # Only the step that writes the marker's file may stand between discovery and the upload.
+    return (marks[0] == 2 and "uses" not in steps[1] and "trace-attempt.json" in steps[1].get("run", "")
+            and all(step.get("if") == READY_IF and not step.get("continue-on-error") for step in (steps[1], mark))
+            and mark.get("uses", "").startswith("actions/upload-artifact@")
+            and mark["with"]["name"] == ATTEMPT_ARTIFACT_PREFIX + DISCOVERED_SHA
+            and mark["with"].get("path") == "${{ runner.temp }}/trace-attempt.json"
+            and mark["with"].get("if-no-files-found") == "error" and mark["with"].get("overwrite") is True)
+
+
+def gap_reconciler_passes_over_a_failed_revision() -> None:
+    """A failed trace publishes nothing, so once everything newer was traced the sweep picked the same untraceable
+    revision on every tick, and an older revision behind it was never reached by the schedule (issue 236). Each
+    attempt leaves a marker first, and the sweep takes the ready revision with the fewest attempts."""
+    workflow = reconciliation_workflow()
+    if workflow is None:
+        return
+    steps = workflow["jobs"].get(RECONCILE_JOB, {}).get("steps", [])
+    if not reconciler_marks_each_attempt(steps):
+        problems.append("trace-reconciliation.yml: right after discovery, upload a marker named for the revision, so a "
+                        "trace that then fails has left a trace of its own (#236)")
+    else:
+        late = steps[:1] + steps[3:] + steps[1:3]
+        plants = {"no marker": steps[:1] + steps[3:], "marked at the end": late,
+                  "marked only when asked": steps[:2] + [dict(steps[2], **{"if": "inputs.sha != ''"})] + steps[3:],
+                  "one name for every revision": steps[:2] + [dict(steps[2], **{
+                      "with": dict(steps[2]["with"], name=ATTEMPT_ARTIFACT_PREFIX + "latest")})] + steps[3:],
+                  "a failed upload is ignored": steps[:2] + [steps[2] | {"continue-on-error": True}] + steps[3:]}
+        for label, planted in plants.items():
+            if reconciler_marks_each_attempt(planted):
+                problems.append(f"attempt marker control: {label} was accepted")
+    # The discovery text is bash for a Linux runner; it is run wherever this check has a POSIX bash.
+    if os.name != "posix" or shutil.which("bash") is None:
+        return
+    run = next((step.get("run", "") for step in steps if step.get("id") == "discover"), "")
+    for wrong in discovery_misjudges(run):
+        problems.append(f"trace-reconciliation.yml: discovery, {wrong} (#236)")
+    counted = "tried=$((tried + 1)) ;;"
+    plants = {"the first ready revision wins": ('if [ "$best_tried" = "0" ]; then break; fi', "break"),
+              "the most attempts win": ('"$tried" -lt "$best_tried"', '"$tried" -gt "$best_tried"'),
+              "the oldest wins a tie": ('"$tried" -lt "$best_tried"', '"$tried" -le "$best_tried"'),
+              "any run's marker counts": ("*) ;; # another run's marker", f"*) {counted}"),
+              "a dispatch's attempt does not count": ('workflow_dispatch main $R $R") ' + counted, 'none") ' + counted)}
+    for label, (sound, planted) in plants.items():
+        if sound not in run:
+            problems.append(f"failed-revision control: {label} could not be planted")
+        elif not discovery_misjudges(run.replace(sound, planted)):
+            problems.append(f"failed-revision control: {label} was not noticed")
 
 
 def seed_digest_bound_outside_artifact(workflow: dict) -> bool:
@@ -9761,7 +10159,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
-              gap_workflows_are_safe, gap_pull_request_scope, gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
+              gap_workflows_are_safe, gap_pull_request_scope, gap_draft_pull_requests_run_no_heavy_checks,
+              gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
               gap_ruff_f401_stays_enabled,
               gap_eslint_no_redeclare_stays_enabled,
               gap_eslint_uses_locked_install, gap_clippy_is_pinned_and_strict, gap_owner_rule_review_is_exact,
@@ -9804,6 +10203,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_run_inputs_may_omit_only_unnamed_inputs,
                gap_site_directory_outputs_are_exercised,
                gap_model_definition_binding_can_be_indexed,
+               gap_shipped_providers_keep_the_session_rules,
                gap_file_level_definitions_are_stated,
                gap_native_touch_report_preserves_definition_scope,
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
@@ -9850,6 +10250,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_reconciler_refuses_a_malformed_revision,
               gap_reconciler_traces_the_newest_revision_first,
               gap_reconciler_sweeps_past_a_taken_trace_name,
+              gap_reconciler_passes_over_a_failed_revision,
               gap_model_seed_digest_is_bound_outside_its_artifact,
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_status_judge_ends_a_command_that_does_not_answer,

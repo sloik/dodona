@@ -2,7 +2,7 @@
 
 Research snapshot, 2026-12-19 · [tracking issue #371](https://github.com/sloik/dodona/issues/371)
 
-Start with two questions. Can a provider tell an agent exactly what a proof covers? If a kernel were written with verified tools, how much of its answer could still be wrong? The first question leads to [Anneal's receipts](https://github.com/sloik/dodona/issues/372). The second leads to [comparing compilation paths](https://github.com/sloik/dodona/issues/373). Both can be studied while the existing kernels continue to serve as the baseline.
+Start with two questions. Can a provider tell an agent exactly what a proof covers? If a kernel were written with verified tools, how much of its answer could still be wrong? The first question leads to [Anneal's receipts](anneal-receipts.md). The second leads to [comparing compilation paths](verified-compilation-paths.md). Both can be studied while the existing kernels continue to serve as the baseline.
 
 This is a reading of published work. No candidate was built, benchmarked or qualified here. The licence column points to upstream terms for the named project. A distribution review would also need the selected version, bundled libraries, generated code and redistribution terms.
 
@@ -19,7 +19,7 @@ This is a reading of published work. No candidate was built, benchmarked or qual
 
 Suppose two revisions ask whether a function returns the right result. The second revision disallows an axiom used by the first proof. If the calculation and its inputs are identical, the old receipt can still describe that calculation. The second policy cannot credit it. If the axiom was removed from the prover's inputs, even the calculation changed.
 
-[Evidence reuse](https://github.com/sloik/dodona/issues/339) and [input completeness](https://github.com/sloik/dodona/issues/271) address different parts of this example. For [proof reporting](https://github.com/sloik/dodona/issues/369), compare the statement, subject, assumptions, checker and configuration side by side. Mark any missing field unknown. A readable receipt alone cannot establish [the link to the model](https://github.com/sloik/dodona/issues/322).
+[Evidence reuse](https://github.com/sloik/dodona/issues/339) and [input completeness](../reviews/2026-12-22-undeclared-input-trial.md) address different parts of this example. For [proof reporting](proof-evidence-design.md), compare the statement, subject, assumptions, checker and configuration side by side. Mark any missing field unknown. A readable receipt alone cannot establish [the link to the model](https://github.com/sloik/dodona/issues/322).
 
 ## Routes from a specification to a running kernel
 
