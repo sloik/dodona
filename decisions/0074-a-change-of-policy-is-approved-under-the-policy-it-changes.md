@@ -28,6 +28,8 @@ Both kernels follow the contract, so this is a fault in the rule. A kernel also 
 
 **The site hands over the reference policy itself.** Beside `reference_policy_identity`, the request carries `reference_policy`: the reference policy in the form the judged policy is handed over in, from the same read of the reference line. A kernel works out its identity and stops with `bad-input` when that is not the `reference_policy_identity` in the request, when no such identity is given, or when the policy does not have the shape a judged policy must have. A site therefore cannot name one reference and hand over the floor of another by mistake.
 
+**The reference policy carries its own `authored_identity`,** the digest of the full reference file, whenever the judged policy carries one. It belongs to the identity a kernel works out, so a site that leaves it out of `reference_policy` alone gets `bad-input`. A site that leaves it out of the named identity too never sees the two policies compare as the same, which can hold a project back and never passes it by itself.
+
 **What happens in each case:**
 
 | Case | Result |
@@ -41,7 +43,7 @@ Both kernels follow the contract, so this is a fault in the rule. A kernel also 
 
 **A change that raises the floor needs only the reference's floor.** The stricter floor applies from the moment the new policy is the reference. Asking for the higher of the two would let a proposal set the terms of its own approval, which is the fault this record removes, only in the other direction.
 
-**The default for a reference without a floor holds from this record on.** [Decision 0050](0050-which-text-governs-where-the-normative-texts-disagree.md) proposes the same default for every floor a judged policy leaves out. This record does not wait for it and does not decide it.
+**The default for a reference without a floor holds from this record on.** Row 6 of [decision 0050](0050-which-text-governs-where-the-normative-texts-disagree.md) gives the same default for a floor a judged policy leaves out, and comes into force through a change of its own. This record does not wait for that change.
 
 ## What this does not show
 
@@ -70,7 +72,7 @@ Both kernels follow the contract, so this is a fault in the rule. A kernel also 
 Nothing below is built. Until it is, both kernels and the kit follow 0055 rule 2 as it stands. The cases come first and are seen to fail.
 
 1. **The kit:** the contract's request shape and item 10, `tools/project_status.py`, and a native case for each row of the table and for each `bad-input`. The trial's case, a floor lowered from `apart` to `self` and approved at `self`, is the first.
-2. **Both kernels,** each with planted defects: one reads the judged policy's floor, one takes the stricter of the two, one treats a missing `reference_policy` as `self`, one reads a missing floor as `self`, and one skips the identity check.
+2. **Both kernels,** each with planted defects: one reads the judged policy's floor, one takes the stricter of the two, one treats a missing `reference_policy` as `self`, one reads a missing floor as `self`, and one skips the identity check. The floor's level is the only thing about who may approve that a native status reads from a policy today: a policy file can name the attestors it trusts, and no status is given them. The change that makes a status read such a field adds with it the case where the two policies differ in that field, and a planted defect that reads it from the judged policy.
 3. **This repository's site** sends `reference_policy`. The check that every status request names its reference line also asks for it, so that a builder that forgets it is noticed.
 4. **[MODEL.md](../MODEL.md) §5 and [protocol/README.md](../protocol/README.md)** say which policy's floor counts.
 
