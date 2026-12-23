@@ -9715,7 +9715,29 @@ def gap_provider_kit_shows_every_rule() -> None:
     unfound = {path.name for path in (ROOT / "providers").iterdir() if path.is_dir()} - {pathlib.Path(command[-1]).parent.name for command in kit.shipped()}
     if unfound:
         problems.append(f"provider kit: --shipped finds no provider in providers/{', providers/'.join(sorted(unfound))}")
+    # Issue 440: a second provider in a folder is judged however it spells its manifest, and a file that is neither run,
+    # imported nor a test is named, so that no provider goes unjudged unseen.
+    spelled = "import helper\nKIND = 'manifest'\nprint({'type': KIND})\n"
+    with tempfile.TemporaryDirectory() as work:
+        folder = pathlib.Path(work, "one")
+        folder.mkdir()
+        for name, text in {"provider.py": 'print({"type": "manifest"})\nif __name__ == "__main__":\n    pass\n',
+                           "second.py": spelled + "if __name__ == '__main__':\n    pass\n", "bare.py": spelled,
+                           "silent.py": "KIND = 'mani' + 'fest'\nif __name__ == '__main__':\n    pass\n",
+                           "other.js": "console.log({})\n", "helper.py": "if __name__ == '__main__':\n    pass\n", "test_provider.py": "", "README.md": ""}.items():
+            (folder / name).write_text(text, encoding="utf-8")
+        found = [pathlib.Path(command[-1]).name for command in kit.shipped(pathlib.Path(work))]
+        named = [path.name for path in kit.unaccounted(pathlib.Path(work))]
+    if found != ["provider.py", "second.py", "silent.py"]:
+        problems.append(f"provider kit: --shipped judges {found}, not every program in the folder")
+    if named != ["bare.py", "other.js"]:
+        problems.append(f"provider kit: --shipped names {named} as neither judged, imported nor a test")
+    problems.extend(f"provider kit: {path.relative_to(ROOT).as_posix()} is neither judged by --shipped, imported by a provider nor a test"
+                    for path in kit.unaccounted())
     keeps = [sys.executable, str(ROOT / "conformance" / "provider" / "planted_provider.py")]
+    with contextlib.redirect_stdout(io.StringIO()):
+        if kit.judge_each([keeps], 30000, [pathlib.Path("providers/one/bare.py")]) != 2:
+            problems.append("provider kit: --shipped ended as judged whole with a file it could not account for")
     for what, commands, wanted in (("a provider that breaks a rule, before one that holds them all", [[*keeps, "wrong-echo"], keeps], 1),
                                    ("a provider that holds every rule", [keeps], 0), ("no provider at all", [], 2)):
         with contextlib.redirect_stdout(io.StringIO()):

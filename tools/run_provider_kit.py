@@ -757,15 +757,33 @@ def tell(provider: dict, report: Report) -> None:
     print(json.dumps(said))
 
 
+def imported(folder: pathlib.Path) -> set[pathlib.Path]:
+    """The Python files in `folder` that a file beside them, itself no test, imports."""
+    return {path.with_name(f"{name}.py") for path in folder.glob("*/*.py") if not path.name.startswith("test_")
+            for name in re.findall(r"^\s*(?:from|import)\s+(\w+)", path.read_text(encoding="utf-8"), re.M) if name != path.stem}
+
+
 def shipped(folder: pathlib.Path = ROOT / "providers") -> list[list[str]]:
-    """The command of every provider program in `folder`: found by the manifest it sends, so that a new one is judged
-    without being listed anywhere."""
-    return [[sys.executable, str(path)] for path in sorted(folder.glob("*/*.py"))
-            if not path.name.startswith("test_") and '"type": "manifest"' in path.read_text(encoding="utf-8")]
+    """The command of every provider program in `folder`, so that a new one is judged without being listed anywhere: every
+    Python file that can be run and is not a test, unless it is a helper, which a file beside it imports and which says
+    nothing of a manifest, however that word is quoted."""
+    helpers = imported(folder)
+    programs = [(path, path.read_text(encoding="utf-8")) for path in sorted(folder.glob("*/*.py")) if not path.name.startswith("test_")]
+    return [[sys.executable, str(path)] for path, text in programs
+            if "__main__" in text and (path not in helpers or re.search(r"""["']manifest["']""", text))]
 
 
-def judge_each(commands: list[list[str]], deadline_ms: int) -> int:
-    """Judge every provider and say what each broke. Neither one that broke a rule nor one not judged is hidden by the next."""
+def unaccounted(folder: pathlib.Path = ROOT / "providers") -> list[pathlib.Path]:
+    """The files in `folder` that may be providers nobody judged: not run by `shipped`, imported by no file beside them, no
+    test, and no document or data."""
+    known = {pathlib.Path(command[-1]) for command in shipped(folder)} | imported(folder)
+    return [path for path in sorted(folder.glob("*/*")) if path.is_file() and path not in known
+            and path.suffix not in (".md", ".json", ".toml") and not path.name.startswith("test_")]
+
+
+def judge_each(commands: list[list[str]], deadline_ms: int, left_out: tuple[pathlib.Path, ...] | list[pathlib.Path] = ()) -> int:
+    """Judge every provider and say what each broke. Neither one that broke a rule nor one not judged is hidden by the next,
+    and a file that may be a provider nobody judged leaves the run unfinished."""
     ends = []
     for command in commands:
         provider = provider_files(command)
@@ -773,8 +791,11 @@ def judge_each(commands: list[list[str]], deadline_ms: int) -> int:
         report = judge(from_anywhere(command), deadline_ms, deadline_ms)
         tell(provider, report)
         ends.append(report.exit_status())
-    print(json.dumps({"providers": len(ends), "held_every_rule": ends.count(0), "broke_a_rule": ends.count(1), "not_judged_whole": ends.count(2)}))
-    return 1 if 1 in ends else 2 if 2 in ends or not ends else 0
+    for path in left_out:
+        print(f"NOT JUDGED {'/'.join(path.parts[-2:])}: it is not a Python program that can be run, a test, or imported by one that was judged")
+    print(json.dumps({"providers": len(ends), "held_every_rule": ends.count(0), "broke_a_rule": ends.count(1), "not_judged_whole": ends.count(2),
+                      "files_not_accounted_for": len(left_out)}))
+    return 1 if 1 in ends else 2 if 2 in ends or not ends or left_out else 0
 
 
 def main() -> int:
@@ -790,7 +811,7 @@ def main() -> int:
     if args.self_test and not command and not args.shipped:
         return self_test()
     if args.shipped and not command and not args.self_test and args.deadline_ms >= 1:
-        return judge_each(shipped(), args.deadline_ms)
+        return judge_each(shipped(), args.deadline_ms, unaccounted())
     if args.self_test or args.shipped or not command or args.deadline_ms < 1:
         print(__doc__)
         return 2
