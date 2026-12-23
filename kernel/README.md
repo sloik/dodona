@@ -37,6 +37,7 @@ The kernel answers every step. A step that has nothing to act on changes nothing
 ## One copy of each rule
 
 - Grading an act is `acts::grade`. Acts scenarios report it; status scenarios count with it.
+- The floor an act must reach is `acts::floor`: the one policy states or, for a kind it leaves out, the default of [decision 0050](../decisions/0050-which-text-governs-where-the-normative-texts-disagree.md) row 6. The status rules and the change-of-policy rule both read it there.
 - The status of an obligation from the verdicts that count is `evidence::status`, for evidence scenarios, `states` and status scenarios.
 - Standalone intent scenarios and `states` use `intent.rs`. The status scenario uses the same criterion check and folds the individual results over each subtree in `status.rs`. A criterion that nothing checks is never met.
 - The planner scenario can record an artifact digest for a producer's current key. A consumer that asks for an artifact receives the digest under the producer's current key. The kit reads the selected staged file to check the bytes. [Planner scenarios](../conformance/README.md).

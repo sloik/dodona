@@ -5,7 +5,7 @@ const { identityOf, canonicalText, coreKey } = require('./identity');
 const strictJson = require('./strict-json');
 const vocabulary = require('./vocabulary');
 const { SCALE } = require('./assurance');
-const { gradeAct, isMalformed } = require('./acts');
+const { floorFor, gradeAct, isMalformed } = require('./acts');
 const { LEVELS, rank } = require('./intent');
 const { projectSample, validDeclaration, policyViolations } = require('./varying');
 
@@ -47,7 +47,7 @@ function closeDeferred(ledger, index, state, scope, schedule) {
     criterion_identity: schedule.binding.criterion_identity, delivery: schedule.binding.delivery,
     grant: schedule.binding.grant,
   };
-  const floor = rank(state.policy.floors?.['close-deferred'] ?? 'helper');
+  const floor = rank(floorFor(state.policy.floors, 'close-deferred'));
   const source = Object.hasOwn(state.policy, 'deferred_observation_source') ? state.policy.deferred_observation_source : 'declared';
   let accepted = null;
   const after = Math.max(index, scope.grant ?? index);
@@ -303,8 +303,8 @@ function historyConfirmation(body, id, intent, policy, confirmationFloor) {
 
 function amendmentEffects(ledger, id, intent, baseline, policy) {
   const effects = { criteria: new Map(), criterionSources: new Map(), tickets: new Set(), applied: new Map(), resolved: 0 };
-  const confirmationFloor = (policy.floors || {})[CONFIRM] || 'self';
-  const grantFloor = (policy.floors || {})['grant-amendment'] || 'self';
+  const confirmationFloor = floorFor(policy.floors, CONFIRM);
+  const grantFloor = floorFor(policy.floors, 'grant-amendment');
   for (const [index, entry] of ledger.entries()) {
     if (!retainsAmendment(entry)) continue;
     const act = entry.body;
@@ -362,7 +362,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const confirmations = acts
     .filter((act) => act.kind === CONFIRM && act.target === baseline && (act.actor || {}).id === intent.owner);
   const confirmLevels = confirmations.map((act) => levelFor(act, intent, policy));
-  const floor = (policy.floors || {})[CONFIRM] || 'self';
+  const floor = floorFor(policy.floors, CONFIRM);
   const confirmation = confirmations.find((_, index) => rank(confirmLevels[index]) >= rank(floor));
   const confirmed = confirmation !== undefined;
 
@@ -452,7 +452,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
 
   // Separation pairings: the best agreed match-check level for each criterion and obligation
   // that checks it; a pairing with no such act is at `self`.
-  const matchFloor = (policy.floors || {})[MATCH] || 'self';
+  const matchFloor = floorFor(policy.floors, MATCH);
   const matchByCriterion = new Map();
   for (const [name, criterion] of Object.entries(intent.criteria)) {
     matchByCriterion.set(name, criterion.checked_by.map((obligation) => {
@@ -489,7 +489,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   };
 
   // Keep the ledger order within each group of agreed grants.
-  const grantFloor = (policy.floors || {})['grant-amendment'] || 'self';
+  const grantFloor = floorFor(policy.floors, 'grant-amendment');
   const label = (value) => (typeof value === 'string' ? value : null);
   const grants = acts.filter((act) => act.kind === 'grant-amendment').map((act) => {
     const actor = label((act.actor || {}).id);

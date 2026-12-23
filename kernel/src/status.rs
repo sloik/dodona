@@ -243,11 +243,7 @@ fn sub<'a>(r: &'a Value, field: &str, name: &str) -> Option<&'a str> {
 }
 /// The least separation at which an act of this kind counts.
 fn floor(policy: &Value, kind: &str) -> usize {
-    match policy.opt("floors").and_then(|f| f.opt(kind)) {
-        None => usize::from(kind == "close-deferred"),
-        Some(Value::String(s)) => acts::rank(s).expect("a floor is not a separation level"),
-        Some(_) => panic!("a floor is not a separation level"),
-    }
+    acts::floor(policy.opt("floors"), kind)
 }
 /// The level an evidence record states, on the assurance scale. One that states
 /// none, or something not on the scale, is `asserted`.
@@ -1394,8 +1390,16 @@ mod tests {
     fn floors() {
         let policy = value(r#"{"floors":{"confirm-baseline":"apart"}}"#);
         assert_eq!(floor(&policy, "confirm-baseline"), 2);
-        assert_eq!(floor(&policy, "grant-amendment"), 0);
-        assert_eq!(floor(&value("{}"), "confirm-baseline"), 0);
+        // A kind policy leaves out has its own default, with or without `floors` (decision 0050, row 6).
+        for policy in [value("{}"), value(r#"{"floors":{}}"#)] {
+            let read = |kind| floor(&policy, kind);
+            assert_eq!(read("confirm-baseline"), 1);
+            assert_eq!(read("close-deferred"), 1);
+            assert_eq!(read("grant-amendment"), 2);
+            assert_eq!(read("change-policy"), 2);
+            assert_eq!(read("match-check"), 0);
+        }
+        assert_eq!(floor(&policy, "grant-amendment"), 2);
     }
     #[test]
     fn exceptions_counted_and_not() {
