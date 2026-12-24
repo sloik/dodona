@@ -2,6 +2,7 @@
 
     python conformance/provider/run_provider_kit.py [--deadline-ms N] -- <provider command>
     python conformance/provider/run_provider_kit.py --shipped
+    python conformance/provider/run_provider_kit.py --fixture FILE
     python conformance/provider/run_provider_kit.py --self-test
 
 The other judges of the conformance kit judge a kernel or a host. This one judges a provider. It runs both parts with
@@ -14,7 +15,7 @@ kernel's `session` command offers one version and sends one fixed request, so it
   the offered ones again under a line limit so small that an answer may not fit.
 
 Part 3 of the decision, the fixture a provider's author declares, is not built, and it is the part that goes through
-the kernels. So no provider passes the kit yet: whatever parts 1 and 2 say, the result says `"passes_the_kit": false`
+the kernels. Only the fixture itself can be judged yet, with `--fixture`. So no provider passes the kit yet: whatever parts 1 and 2 say, the result says `"passes_the_kit": false`
 and `session and wire judged; answers not judged`, or less if a rule was not run. The result also names the kit's
 commit, the protocol version, the platform and the provider with the digest of each file its command names. It says
 that no kernel, fixture or tool is named, and that files a provider reads and does not declare were not looked for.
@@ -33,9 +34,13 @@ if the kit itself is at fault.
 `--shipped` judges every provider program in providers/, each as above, and its exit status is the worst: 1 if any broke
 a rule, else 2 if any was not judged whole, none was found, or a file there might be a provider that nobody judged.
 
+`--fixture FILE` judges a provider's fixture and starts nothing: whether it claims enough for part 3 to mean something
+(conformance/provider/provider_fixture.py lists the rules). A complete one is `fixture complete; no provider was run`.
+
 `--self-test` judges the kit with conformance/provider/planted_provider.py: each case of kit-cases.json names every
 rule that must be reported broken, with its reason, and every rule that must be reported not run. The result must name
-what was judged with what, and no process of the provider may be left running.
+what was judged with what, and no process of the provider may be left running. It also judges each planted fixture of
+fixture-cases.json, which names every rule that must be reported broken.
 """
 from __future__ import annotations
 
@@ -61,6 +66,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import host  # noqa: E402
 import provider_host  # noqa: E402
+import provider_fixture  # noqa: E402
 import run_provider_cases as observing  # noqa: E402  the session's one request, a host's answer, and the fixture's stop
 
 PLANTS = ROOT / "conformance" / "provider"
@@ -719,6 +725,48 @@ def planted_case(case: dict, hello_ms: int, request_ms: int, tmp: pathlib.Path) 
     return wrong + survived, unfinished
 
 
+def fixture_misfits(value) -> list[str]:
+    """Where a fixture breaks protocol/provider-fixture.schema.json."""
+    found = schema_errors(value, schemas()[provider_fixture.SCHEMA], schemas(), provider_fixture.SCHEMA)
+    unread = [error for error in found if error.endswith(UNREAD)]
+    if unread:
+        raise KitDefect(f"the kit cannot read the fixture's schema: {unread[0]}")
+    return found
+
+
+def judge_fixture(path: pathlib.Path) -> int:
+    """Judge one fixture file and say what it lacks. Nothing is started, so nothing is said about any provider."""
+    report = provider_fixture.judge(path, fixture_misfits)[1]
+    states = {rule: report.state(rule) for rule in provider_fixture.RULES}
+    for rule, words in provider_fixture.RULES.items():
+        print(f"{states[rule]:8} {rule}: {words}")
+        for detail in report.broken.get(rule, []):
+            print(f"           {detail}")
+    complete = report.exit_status() == 0
+    judged = f"fixture {'complete' if complete else 'not complete'}; no provider was run"
+    print(judged)
+    named = {"file": path.name, "identity": observed_identity(path.read_bytes()) if path.is_file() else None}
+    print(json.dumps({"judged": judged, "passes_the_kit": False, "fixture": named, "kit": kit_revision(), "rules": len(states),
+                      "held": list(states.values()).count("held"), "broken": sorted(report.broken),
+                      "not_run": [rule for rule, state in states.items() if state == "NOT RUN"]}))
+    return report.exit_status()
+
+
+def fixture_cases(spec: dict) -> tuple[dict[str, str], dict[str, str]]:
+    """Judge every planted fixture: by name, the cases that did not come out as expected, and those that did not finish."""
+    wrong, unfinished = {}, {}
+    for case in spec["cases"]:
+        try:
+            with tempfile.TemporaryDirectory(prefix="dodona-provider-fixture-", ignore_cleanup_errors=True) as tmp:
+                report = provider_fixture.judge(provider_fixture.lay_out(spec, case, pathlib.Path(tmp).resolve()), fixture_misfits)[1]
+        except (OSError, KitDefect) as err:
+            unfinished[case["name"]] = f"{type(err).__name__}: {err}"
+            continue
+        if sorted(report.broken) != sorted(case["breaks"]) or (report.exit_status() == 0) != (not case["breaks"]):
+            wrong[case["name"]] = f"reported broken: {report.broken}, expected {case['breaks']}, with exit status {report.exit_status()}"
+    return wrong, unfinished
+
+
 def self_test() -> int:
     spec = json.loads((PLANTS / "kit-cases.json").read_text(encoding="utf-8"))
     rejected: list[str] = []
@@ -735,7 +783,19 @@ def self_test() -> int:
             print(f"MISMATCH {name}: " + "; ".join(wrong))
         else:
             print(f"match    {name}")
-    total = len(spec["cases"])
+    fixtures = json.loads((PLANTS / "fixture-cases.json").read_text(encoding="utf-8"))
+    wrong_fixtures, unseen_fixtures = fixture_cases(fixtures)
+    for case in fixtures["cases"]:
+        name = case["name"]
+        if name in unseen_fixtures:
+            print(f"UNFINISHED fixture, {name}: {unseen_fixtures[name]}")
+        elif name in wrong_fixtures:
+            print(f"MISMATCH fixture, {name}: {wrong_fixtures[name]}")
+        else:
+            print(f"match    fixture, {name}")
+    unfinished += len(unseen_fixtures)
+    rejected += [f"fixture, {name}" for name in wrong_fixtures]
+    total = len(spec["cases"]) + len(fixtures["cases"])
     print(json.dumps({"cases": total, "matched": total - len(rejected) - unfinished,
                       "all_matched": bool(total) and not rejected and not unfinished,
                       "unfinished": unfinished, "rejected": rejected}))
@@ -864,11 +924,17 @@ def main() -> int:
     parser.add_argument("--deadline-ms", type=int, default=10000)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--shipped", action="store_true")
+    parser.add_argument("--fixture", type=pathlib.Path)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if args.fixture is not None and not command and not args.shipped and not args.self_test:
+        return judge_fixture(pathlib.Path(os.path.abspath(args.fixture)))
+    if args.fixture is not None:
+        print(__doc__)
+        return 2
     if args.self_test and not command and not args.shipped:
         return self_test()
     if args.shipped and not command and not args.self_test and args.deadline_ms >= 1:

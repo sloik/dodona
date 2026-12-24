@@ -63,6 +63,7 @@ A **run description** (see [messages.schema.json](messages.schema.json)) names: 
 | [project-evidence.schema.json](project-evidence.schema.json) | The body of an evidence entry appended by native project `run`, with ordered run receipts and definitions for recorded sample assignments and results |
 | [stage0-evidence.schema.json](stage0-evidence.schema.json) | The body of a retained evidence entry written by the Stage-0 model host, including recorded tool measurements when present |
 | [evidence-record.schema.json](evidence-record.schema.json) | The richer draft evidence entry. Check and conformance records require `strength`. Build records omit it |
+| [provider-fixture.schema.json](provider-fixture.schema.json) | Draft: the small project a verifier's author ships beside it, and the verdict a correct provider gives for each obligation there. [How to write one](../docs/writing-a-provider.md#the-fixture-you-ship) |
 | [act-record.schema.json](act-record.schema.json) | One act of judgement, with what is needed to grade how separate the actor was from the work |
 | [messages.schema.json](messages.schema.json) | Every line on the wire: hello, the manifest answer, request, result, error and shutdown envelopes; the request and result body of every capability; the run description and the executor's report; what the indexers and enumeration return |
 | [project-amendment.schema.json](project-amendment.schema.json) | A recorded amendment delta, its reason, grantor and judgment ticket. The intent provider result refers to this schema. |
