@@ -70,6 +70,8 @@ def verdict(obligation: dict, said: str) -> dict:
         if answer == "passed":
             STAYED.touch()
         answer = "passed" if STAYED.exists() else answer
+    if answer is None and MODE == "stops-when-its-tool-gives-no-answer":
+        sys.exit(1)
     if answer is None:
         return {"verdict": "error", "reason": "no-answer"}
     return {"verdict": answer, "strength": {"class": "planted", "rank": "sampled"}}

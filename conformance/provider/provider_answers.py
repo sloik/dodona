@@ -146,15 +146,14 @@ class Answers:
 
     def read_fixture(self) -> None:
         fixture, judged = provider_fixture.judge(self.fixture_file, self.misfits)
-        self.report.evidence["fixture"] = files_of([str(self.fixture_file)], self.identity)
+        self.report.evidence["fixture"] = [provider_fixture.named(self.fixture_file, judged, self.identity)]
         if fixture is None or judged.exit_status() != 0:
             for rule, details in judged.broken.items():
                 self.broke("fixture", rule, "; ".join(details))
             raise Wrong("fixture", *next((rule, "; ".join(details)) for rule, details in judged.broken.items()))
         self.fixture = fixture
         beside = self.fixture_file.parent
-        named = [f"{fixture['project']}/{name}" for name in fixture["files"]] + [change["becomes"] for _, change in provider_fixture.changes(fixture)]
-        self.report.evidence["fixture"] += [{"file": name, "identity": self.identity((beside / name).read_bytes())} for name in dict.fromkeys(named)]
+        self.report.evidence["fixture"] += [{"file": name, "identity": self.identity((beside / name).read_bytes())} for name in provider_fixture.named_files(fixture)]
         needed = {tool["name"] for tool in self.manifest.get("tools", [])}
         if needed != set(fixture["tools"]):
             raise Wrong("fixture", "tools", f"the manifest needs {sorted(needed)}, and the fixture names {sorted(fixture['tools'])}")

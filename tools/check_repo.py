@@ -6156,6 +6156,7 @@ def gap_node_provider_controls_run() -> None:
         "providers/node-test/test_provider.py",
         ".github/site/test_local_executor.py",
         ".github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}",
+        ".github/site/judge_provider_answers.py --kernel ${{ matrix.rust_kernel }}",
     )
     for command in checks:
         line = "${{ matrix.python }} " + command
@@ -9935,6 +9936,21 @@ def gap_provider_fixture_shows_every_rule() -> None:
     said = json.loads(told.getvalue().splitlines()[-1])
     if ended != 0 or said.get("judged") != "fixture complete; no provider was run" or said.get("passes_the_kit") is not False:
         problems.append(f"provider fixture: a complete fixture must be reported as that, and never as a pass: {ended} {said}")
+    # A file refused for its size, or for being a link, must not be read all the same to give it a name.
+    with tempfile.TemporaryDirectory() as work:
+        large = pathlib.Path(work) / "fixture.json"
+        large.write_bytes(b" " * (fixture.MAX_BYTES + 1))
+        refused = [large]
+        with contextlib.suppress(OSError):  # not every platform lets everyone make a link
+            (pathlib.Path(work) / "small.json").write_text("{}", encoding="utf-8")
+            (pathlib.Path(work) / "link.json").symlink_to("small.json")
+            refused.append(pathlib.Path(work) / "link.json")
+        for path in refused:
+            report = fixture.judge(path, run_provider_kit.fixture_misfits)[1]
+            if list(report.broken) != ["readable"] or fixture.named(path, report, run_provider_kit.observed_identity)["identity"] is not None:
+                problems.append(f"provider fixture: {path.name} is refused before it is read, and was read all the same to name it")
+    if (said.get("fixture") or {}).get("identity") is None:
+        problems.append("provider fixture: the result of a complete fixture does not name it")
 
 
 def provider_answer_problems(cases: list[dict], verifier: str, site: str) -> list[str]:

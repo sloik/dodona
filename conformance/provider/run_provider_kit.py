@@ -797,7 +797,7 @@ def judge_fixture(path: pathlib.Path) -> int:
     complete = report.exit_status() == 0
     judged = f"fixture {'complete' if complete else 'not complete'}; no provider was run"
     print(judged)
-    named = {"file": path.name, "identity": observed_identity(path.read_bytes()) if path.is_file() else None}
+    named = provider_fixture.named(path, report, observed_identity)
     print(json.dumps({"judged": judged, "passes_the_kit": False, "fixture": named, "kit": kit_revision(), "rules": len(states),
                       "held": list(states.values()).count("held"), "broken": sorted(report.broken),
                       "not_run": [rule for rule, state in states.items() if state == "NOT RUN"]}))

@@ -84,6 +84,17 @@
       "exit": 1
     },
     {
+      "mode": "stops-when-its-tool-gives-no-answer",
+      "breaks": [
+        [
+          "unanswered",
+          "refused"
+        ]
+      ],
+      "exit": 1,
+      "why": "A provider that crashes gave no verdict. A kernel says so, and that is not the `error` a fixture expects."
+    },
+    {
       "mode": "describes-a-run-no-host-accepts",
       "why": "Both kernels refuse the run it describes, so there is no verdict. A refusal is never the `error` a fixture expects.",
       "breaks": [

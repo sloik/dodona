@@ -89,6 +89,17 @@ def judge(path: pathlib.Path, misfits: Callable[[object], list[str]]) -> tuple[d
     return fixture, report
 
 
+def named_files(fixture: dict) -> list[str]:
+    """Every file a fixture names, from the folder it lies in."""
+    return list(dict.fromkeys([f"{fixture['project']}/{name}" for name in fixture["files"]] + [change["becomes"] for _, change in changes(fixture)]))
+
+
+def named(path: pathlib.Path, report: Report, identity: Callable[[bytes], str]) -> dict:
+    """What a result says of the fixture file it judged. A file that was refused is not read again to name it: it may be a
+    link to somewhere else, or of any size."""
+    return {"file": path.name, "identity": identity(path.read_bytes()) if report.state("readable") == "held" else None}
+
+
 def judge_files(folder: pathlib.Path, fixture: dict, report: Report) -> None:
     """The rules about the files a fixture names, and about what its changes do to them."""
     project = [f"{fixture['project']}/{name}" for name in fixture["files"]]

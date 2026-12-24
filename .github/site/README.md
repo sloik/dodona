@@ -24,6 +24,7 @@ Where dodona's own model checks run, for this repository only ([decision 0023](.
 | [local_executor.py](local_executor.py) | Stages the bound inputs and reports the exact Node runtime result |
 | [test_local_executor.py](test_local_executor.py) | Checks the local executor's inputs, pin and missing-tool behavior |
 | [test_node_project.py](test_node_project.py) | Exercises a pass, failure and provider-reported skip through both kernels. Verifies the exact run counts, including zero previously recorded unsupported results, ledger reuse, and recorded capture digests against retained bytes |
+| [judge_provider_answers.py](judge_provider_answers.py) | Judges the Node provider on all three parts of the [provider kit](../../conformance/README.md#how-a-provider-is-judged), with both built kernels, the local executor and the Node installed here. Three copies of the provider with one wrong verdict each must be refused for the rule they break |
 | [renovate_preview.py](renovate_preview.py) | Previews the check selection for an exact setup-node pin update with verified Renovate metadata, upstream release evidence and a qualified base |
 | [renovate_shadow.py](renovate_shadow.py) | Reads the exact PR, upstream release and protected workflow results for the preview |
 | [test_renovate_shadow.py](test_renovate_shadow.py) | Checks evidence provenance and refusal of stale events |

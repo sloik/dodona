@@ -1,0 +1,63 @@
+{
+  "about": "The fixture of the shipped Node provider, dodona.node-test, for part 3 of the provider kit (decision 0072): `fixture` is its fixture.json and `files` the files beside it. .github/site/judge_provider_answers.py writes them out and judges the provider with them. In it a test passes, one fails, one passes in a process that says otherwise, a planted defect is caught and one survives. This project wrote both the provider and the fixture, so a pass is its author's claim.",
+  "fixture": {
+    "format": "0.1",
+    "project": "project",
+    "binding": "tests",
+    "files": [
+      "bad.test.js",
+      "good.test.defects.json",
+      "good.test.js",
+      "late.test.js",
+      "sum.js"
+    ],
+    "tools": [
+      "node"
+    ],
+    "obligations": [
+      {
+        "name": "bad.test.js::bad",
+        "verdict": "failed"
+      },
+      {
+        "name": "good.test.js::good",
+        "verdict": "passed"
+      },
+      {
+        "name": "good.test.js::good::defect:minus",
+        "verdict": "passed",
+        "defect_of": "good.test.js::good"
+      },
+      {
+        "name": "good.test.js::good::defect:swapped",
+        "verdict": "failed",
+        "defect_of": "good.test.js::good"
+      },
+      {
+        "name": "late.test.js::late",
+        "verdict": "error"
+      }
+    ],
+    "change": {
+      "input": "bad.test.js",
+      "becomes": "changed/bad.test.js",
+      "obligation": "bad.test.js::bad",
+      "verdict": "passed"
+    },
+    "unanswered": {
+      "input": "good.test.js",
+      "becomes": "changed/good.test.js",
+      "obligation": "good.test.js::good",
+      "verdict": "error"
+    }
+  },
+  "files": {
+    "changed/bad.test.js": "const test = require('node:test');\nconst { strictEqual } = require('node:assert');\n\ntest('bad', () => { strictEqual(2 + 3, 5); });\n",
+    "changed/good.test.js": "const test = require('node:test');\nconst { strictEqual } = require('node:assert');\n\ntest('good', { skip: true }, () => { strictEqual(2 + 3, 5); });\n",
+    "project/bad.test.js": "const test = require('node:test');\nconst { strictEqual } = require('node:assert');\n\ntest('bad', () => { strictEqual(2 + 3, 6); });\n",
+    "project/good.test.defects.json": "[\n  {\n    \"name\": \"minus\",\n    \"test\": \"good\",\n    \"file\": \"sum.js\",\n    \"find\": \"a + b\",\n    \"replace\": \"a - b\"\n  },\n  {\n    \"name\": \"swapped\",\n    \"test\": \"good\",\n    \"file\": \"sum.js\",\n    \"find\": \"a + b\",\n    \"replace\": \"b + a\"\n  }\n]\n",
+    "project/good.test.js": "const test = require('node:test');\nconst { strictEqual } = require('node:assert');\nconst sum = require('./sum.js');\n\ntest('good', () => { strictEqual(sum(2, 3), 5); });\n",
+    "project/late.test.js": "const test = require('node:test');\nconst { strictEqual } = require('node:assert');\n\ntest('late', () => { strictEqual(2 + 3, 5); });\n// The test passes and its process says otherwise, so the two disagree and neither is an answer.\nprocess.on('exit', () => { process.exitCode = 1; });\n",
+    "project/sum.js": "module.exports = (a, b) => a + b;\n"
+  }
+}
