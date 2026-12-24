@@ -74,7 +74,9 @@ fn claims(r: &Value, p: &Value) -> usize {
     let none = Value::Null;
     let a = r.opt("actor").unwrap_or(&none);
     let w = r.opt("worker").unwrap_or(&none);
-    let distinct = text(a, "id") != text(w, "id") && text(a, "session") != text(w, "session");
+    // An empty name names nobody to compare with (decision 0076).
+    let nameless = [text(a, "id"), text(w, "id"), text(a, "session"), text(w, "session")].contains(&Some(""));
+    let distinct = !nameless && text(a, "id") != text(w, "id") && text(a, "session") != text(w, "session");
     let started = text(a, "started_by").is_some() && text(a, "started_by") != text(w, "id");
     let given = list(r.opt("given"));
     let valid_given = !given.is_empty()

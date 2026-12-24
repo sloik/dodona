@@ -257,7 +257,7 @@ The facts:
 
 | Fact | Holds when | Reads |
 |---|---|---|
-| distinct | `actor.id` is not `worker.id`, and `actor.session` is not `worker.session` | `actor`, `worker` |
+| distinct | `actor.id` is not `worker.id`, `actor.session` is not `worker.session`, and none of the four is the empty string | `actor`, `worker` |
 | started | `actor.started_by` is present and is not `worker.id` | `actor`, `worker` |
 | briefed | `brief.issued_by` is `kernel` or `owner` | `brief` |
 | given | `given` is present and not empty, and every item's role is `work`, `criteria`, `brief`, `known-wrong` or `known-right` | `given` |
@@ -267,6 +267,8 @@ The facts:
 | other make | `actor.make` and `worker.make` both give `vendor` and `family`, both `vendor/family` names appear in `makes`, and they are in different groups | `actor`, `worker` |
 
 `claims` is `self` if distinct does not hold; otherwise `helper`; `apart` if started, briefed, given, fresh and kept also hold; `tested` if tested holds as well; `cross-make` if other make holds as well. Each level needs every fact of the levels below it.
+
+**An empty name names nobody** ([decision 0076](../decisions/0076-an-empty-identity-earns-no-separation.md)). With an empty `id` or `session` on either side there is nothing to compare, so distinct does not hold, and `claims` and `level` are both `self`, whoever signed the record. The rule asks only whether the string is empty, not what it says. The record stays in the ledger as it was written. A confirmation, an exception, an observation or a change of policy that rests on such an act counts only where its floor is `self`, also when the entry is older than this rule.
 
 A fact is **vouched for** when every field it reads is listed in `attestation.covers`, `attestation.key` names a key in `attestors`, and `attestation.mac` is the HMAC-SHA256, under that key, of the canonical encoding of `{"covers": C, "fields": F}`, where C is `covers` and F holds each covered field of the record under its name. A record with no attestation, a key the policy does not name, or a mac that does not match, has no fact vouched for. A covered field that the record does not have is left out of F. The fact distinct needs vouching like any other: without it nothing above `helper` is granted.
 

@@ -760,11 +760,13 @@ def act_malformed(r) -> bool:
 def native_act_level(r) -> int:
     """An act's level as the status rules grade it in native status, as a place on LEVELS. Native status hands the
     rules no attestors (step 9), so nothing is vouched for and no act grades above `helper`: `helper` when the record
-    is well formed and its actor and worker are distinct in both id and session, `self` otherwise."""
+    is well formed and its actor and worker are distinct in both id and session, `self` otherwise. An empty id or
+    session on either side names nobody to be distinct from (decision 0076)."""
     if act_malformed(r):
         return 0
     actor, worker = r["actor"], r["worker"]
-    return 1 if actor["id"] != worker["id"] and actor["session"] != worker["session"] else 0
+    named = all((actor["id"], actor["session"], worker["id"], worker["session"]))
+    return 1 if named and actor["id"] != worker["id"] and actor["session"] != worker["session"] else 0
 
 
 def policy_doubts(asked: dict, comparison: dict | None, entries: list) -> list[str]:

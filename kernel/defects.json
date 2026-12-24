@@ -742,6 +742,78 @@
       "replace": "let key = p.opt(\"attestors\").and_then(|a| text(a, keyname).or_else(|| match a.object().first() { Some((_, Value::String(s))) => Some(s.as_str()), _ => None }));"
     },
     {
+      "name": "acts: an empty worker identity is someone to be separate from",
+      "witness": "acts/an_empty_identity_is_nobody_to_be_separate_from",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));",
+      "replace": "let nameless = [text(a, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));"
+    },
+    {
+      "name": "acts: an empty actor identity is separate from the worker",
+      "witness": "acts/an_empty_identity_is_nobody_to_be_separate_from",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));",
+      "replace": "let nameless = [text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));"
+    },
+    {
+      "name": "acts: an empty worker session is a different session",
+      "witness": "acts/an_empty_session_is_no_sitting_to_compare",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));",
+      "replace": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(a, \"session\")].contains(&Some(\"\"));"
+    },
+    {
+      "name": "acts: an empty actor session is a different session",
+      "witness": "acts/an_empty_session_is_no_sitting_to_compare",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));",
+      "replace": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(w, \"session\")].contains(&Some(\"\"));"
+    },
+    {
+      "name": "status: a confirmation may name an empty worker",
+      "witness": "status/a_confirmation_that_names_no_worker_leaves_a_draft",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));",
+      "replace": "let nameless = text(r, \"kind\") != Some(\"confirm-baseline\") && [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));"
+    },
+    {
+      "name": "status: an exception may leave a session empty",
+      "witness": "status/an_empty_session_grants_and_closes_nothing",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));",
+      "replace": "let nameless = text(r, \"kind\") != Some(\"grant-amendment\") && [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));"
+    },
+    {
+      "name": "status: an observation may leave a session empty",
+      "witness": "status/an_empty_session_grants_and_closes_nothing",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));",
+      "replace": "let nameless = text(r, \"kind\") != Some(\"close-deferred\") && [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));"
+    },
+    {
+      "name": "status: a change of policy may name an empty worker",
+      "witness": "status-judge: a change of policy that names an empty worker does not count",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));",
+      "replace": "let nameless = text(r, \"kind\") != Some(\"change-policy\") && [text(a, \"id\"), text(w, \"id\"), text(a, \"session\"), text(w, \"session\")].contains(&Some(\"\"));"
+    },
+    {
+      "name": "status: a confirmation that names no worker never counts",
+      "witness": "status/a_confirmation_that_names_no_worker_counts_at_a_floor_of_self",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "        && owner.is_some()\n        && sub(record, \"actor\", \"id\") == owner)",
+      "replace": "        && owner.is_some()\n        && text(intent, \"worker\") != Some(\"\")\n        && sub(record, \"actor\", \"id\") == owner)"
+    },
+    {
       "name": "flag sticky after edit back",
       "model_case": "decisions/mutant_sticky_flag",
       "file": "src/decisions.rs",

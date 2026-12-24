@@ -125,7 +125,9 @@ function factsOf(record, policy) {
   // A group that is not a list of strings is ignored.
   const makes = (policy.makes || []).filter((group) => Array.isArray(group) && group.every(isString));
   return {
-    distinct: actor.id !== worker.id && actor.session !== worker.session,
+    // An empty name names nobody to compare with (decision 0076).
+    distinct: actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''
+      && actor.id !== worker.id && actor.session !== worker.session,
     started: present(actor.started_by) && actor.started_by !== worker.id,
     briefed: !!record.brief && (record.brief.issued_by === 'kernel' || record.brief.issued_by === 'owner'),
     given: Array.isArray(record.given) && record.given.length > 0 && record.given.every((item) => GIVEN_ROLES.includes(item.role)),

@@ -45,7 +45,7 @@ The kernel answers every step. A step that has nothing to act on changes nothing
 - `tree.rs` validates the parent links in a tree scenario, counts hard gates over each subtree and removes a branch with all its descendants.
 - The separation levels are `acts::LEVELS`; the assurance scale is `assurance::SCALE`. The level a status report shows for an intent is on that scale, and an exception in it is graded by `acts::grade` like every other act.
 - Identity, core keys and hexadecimal are in `canonical.rs`. A preimage with a field that the definition does not have is refused as `unknown-field`, at every level the definition closes: the top level, `inputs` (which allows names that start with `x-`), `provider`, and each entry of `inputs.tools` and `inputs.artifacts` (`canonical::unknown_field`). In status scenarios an evidence record whose preimage cannot be keyed is rejected, and an entry that is not a record at all is neither counted nor rejected.
-- An act record that is malformed is graded `self`. Nothing above `helper` is granted unless the check value also covers `kind`, `target`, `result` and `lineage`.
+- An act record that is malformed is graded `self`. So is one in which the `id` or the `session` of the actor or of the worker is empty, because it names nobody to be separate from ([decision 0076](../decisions/0076-an-empty-identity-earns-no-separation.md)). Nothing above `helper` is granted unless the check value also covers `kind`, `target`, `result` and `lineage`.
 
 ## Hosting providers
 
