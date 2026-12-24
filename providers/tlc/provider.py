@@ -103,6 +103,10 @@ def enumerate_obligations(body: dict) -> dict:
                 rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "planted-not-understood",
                                  "detail": "\"planted\" may only be true, on a case that must show a violation or an unreach_ case"})
                 continue
+            if "for" in case and not (case["config"].startswith("mutant_") or unreachable(case)):
+                rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "for-not-followed",
+                                 "detail": "\"for\" names the check of a mutant_ or unreach_ case; on any other case it would be ignored"})
+                continue
             if unreachable(case) and case["expect"] != "no-violation":
                 rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-that-removes-nothing",
                                  "detail": "a planted defect of a reachability case must show no violation"})
@@ -125,7 +129,7 @@ def enumerate_obligations(body: dict) -> dict:
                 continue
             # A planted defect may name the check it is for (decision 0059): one of the checks it could
             # be of without the name, in this model. Without it, it is of the first in order (decision 0056).
-            if (case["config"].startswith("mutant_") or unreachable(case)) and "for" in case:
+            if "for" in case:
                 guards = [g for g in guards if g["config"][:-4] == case["for"]]
                 if not guards:
                     rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-of-nothing",

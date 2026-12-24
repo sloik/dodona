@@ -1580,13 +1580,17 @@ def gap_every_property_has_a_defect() -> None:
 
 
 def orphaned_defects(root: pathlib.Path) -> list[str]:
-    """The cases that must show a violation, are not named as a reachability case, and break nothing a design checks."""
+    """The cases that must show a violation, are not named as a reachability case, and break nothing a design checks;
+    and those that use the provider's word "planted", which this check does not follow."""
     found = []
     for expected in sorted(root.glob("spec/*/expected.json")):
         cases = json.loads(expected.read_text(encoding="utf-8"))["cases"]
         checked = {prop for case in cases if case["expect"] == "no-violation" and not case["config"].startswith("unreach_")
                    for prop in checked_properties((expected.parent / case["config"]).read_text(encoding="utf-8"))}
         for case in cases:
+            if "planted" in case:
+                found.append(f"{expected.parent.name}: {case['config']} uses the word \"planted\", which the provider follows and "
+                             "this check does not; name a planted defect mutant_ or unreach_")
             if case["expect"] != "no-violation" and not case["config"].startswith("reach_") and case.get("of") not in checked:
                 found.append(f"{expected.parent.name}: {case['config']} breaks {case.get('of')!r}, which no design "
                              "configuration checks; a case that shows something can happen is named reach_")
@@ -1608,15 +1612,27 @@ def gap_a_defect_guards_something_whatever_its_name() -> None:
                 {"config": f"{name}.cfg", "expect": "violation", "of": "Safe"}]}), encoding="utf-8")
             if bool(orphaned_defects(pathlib.Path(work))) != orphan:
                 problems.append(f"the orphaned-defect check judged {name} wrongly when the design checks {checked}")
+    # Issue 461: the provider follows "planted" and this check does not, so the models here may not use the word.
+    for name, word, refused in (("reach_x", {"planted": True}, True), ("design", {"planted": False}, True), ("reach_x", {}, False)):
+        with tempfile.TemporaryDirectory() as work:
+            folder = pathlib.Path(work, "spec", "control")
+            folder.mkdir(parents=True)
+            (folder / f"{name}.cfg").write_text("INVARIANT Safe\n", encoding="utf-8")
+            (folder / "expected.json").write_text(json.dumps({"cases": [
+                {"config": f"{name}.cfg", "expect": "no-violation" if name == "design" else "violation", "of": "Safe", **word}]}),
+                encoding="utf-8")
+            if bool(orphaned_defects(pathlib.Path(work))) != refused:
+                problems.append(f"the orphaned-defect check judged {name} with {word or 'no word'} wrongly")
 
 
 UNDECLARED_KIT = re.compile(r"\bkit\b[^.;,]*\b(?:perturbs|looks? for|finds?|detects?)\b", re.I)
 
 
 def undeclared_input_claims(model: str, guide: str) -> list[str]:
-    """While the guide says a kit that looks for undeclared inputs is future work, the model may not say one does."""
-    if "remains future work" not in " ".join(guide.split()):
-        return []
+    """The guide says a kit that looks for undeclared inputs is future work, so the model may not say one does."""
+    if "to find undeclared inputs remains future work" not in " ".join(guide.split()):
+        return ["docs/writing-a-provider.md no longer says that a kit \"to find undeclared inputs remains future work\", so what "
+                "MODEL.md says of one was not judged: keep the sentence, or retire this check with the kit that makes it untrue"]
     return [f"MODEL.md says a kit looks for undeclared inputs, and docs/writing-a-provider.md says that is future work: {part}"
             for sentence in re.split(r"(?<=\.)\s", model) if "undeclared input" in sentence.lower()
             for part in [" ".join(sentence.split())] if UNDECLARED_KIT.search(part)]
@@ -1627,11 +1643,11 @@ def gap_the_model_claims_no_kit_for_undeclared_inputs() -> None:
     problems.extend(undeclared_input_claims((ROOT / "MODEL.md").read_text(encoding="utf-8"),
                                             (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")))
     old = "The conformance kit perturbs a provider's environment to look for undeclared inputs, and more."
-    later = "A kit that looks for them\nremains future work."
+    later = "A kit that perturbs an environment to find undeclared inputs\nremains future work."
     if not undeclared_input_claims(old, later):
         problems.append("the undeclared-input check missed the sentence it was written for")
-    if undeclared_input_claims(old, "The kit has a case for them."):
-        problems.append("the undeclared-input check refused the sentence once the guide says the kit exists")
+    if not undeclared_input_claims("Nothing looks for undeclared inputs today.", "The kit has a case for them."):
+        problems.append("the undeclared-input check turned itself off without a word when the guide's sentence changed")
     if undeclared_input_claims("Nothing looks for undeclared inputs today.", later):
         problems.append("the undeclared-input check refused a sentence that says nothing looks for them")
 
@@ -13863,6 +13879,21 @@ class TlcProviderTests(unittest.TestCase):
                 result = self.free(planted, **changed)
                 self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
                                  [("m/Broken", "planted-not-understood")])
+                self.assertNotIn("m/Broken", {item["name"] for item in result["obligations"]})
+                self.assertIn("m/Base", {item["name"] for item in result["obligations"]})
+
+    def test_a_for_the_provider_does_not_follow_is_refused(self):
+        # Issue 461: on a case with a name of its own, `for` was ignored and the first design took the credit.
+        for planted, changed, why in (
+                ({"planted": True, "for": "Base"}, {}, "a planted case, even for the design it would be credited to"),
+                ({"planted": True, "for": "Other"}, {}, "a planted case, for something else"),
+                ({"for": "Base"}, {}, "a case without the word"),
+                ({"for": None}, {}, "no name"),
+                ({"for": "Base"}, {"expect": "no-violation", "expect_exit": 0}, "a design")):
+            with self.subTest(why=why):
+                result = self.free(planted, **changed)
+                self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
+                                 [("m/Broken", "for-not-followed")])
                 self.assertNotIn("m/Broken", {item["name"] for item in result["obligations"]})
                 self.assertIn("m/Base", {item["name"] for item in result["obligations"]})
 
