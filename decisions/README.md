@@ -114,3 +114,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md) | A change of policy is approved under the policy it changes | proposed |
 | [0075](0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md) | A schedule covers a deferred criterion that nothing checks | proposed |
 | [0076](0076-an-empty-identity-earns-no-separation.md) | An empty identity or session earns no separation | accepted |
+| [0077](0077-a-floor-nobody-stated-is-one-that-agents-can-reach.md) | A floor nobody stated is one that agents can reach | proposed |
