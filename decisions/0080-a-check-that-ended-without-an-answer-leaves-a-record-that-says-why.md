@@ -23,9 +23,11 @@ amends:
 
 [Decision 0005](0005-closed-verdict-set.md) lets only `passed` and `failed` be used again. The protocol says that other outcomes are "reported and logged, not recorded as evidence". For a check that hit a limit, the kernels hardly do either ([issue 434](https://github.com/sloik/dodona/issues/434)):
 
-- **The next `status` says the check never ran.** The ledger holds nothing about it, so its reason is `never-run`.
+- **The next `status` says the check never ran.** No ledger entry says how it ended, so its reason is `never-run`.
 - **So does the run itself.** A run makes its report from the ledger. For a check that it started and that was ended at its time limit, it reports `never-run`. Its `counts` say `error: 1` and name no check. Only a transcript, where one was asked for, holds the name.
 - **A result doesn't say how far the check looked.** The rank `bounded` means "all inputs within stated bounds", and no field states them. The same is true of the number of cases and the seed behind `sampled`. The core key covers what was asked for, as part of `config`, but only as a hash.
+
+Both kernels do this in two of the kit's own run cases, one where the run timed out and one where the executor could not run it.
 
 An agent that reads `never-run` starts the check again with the same limit, and reads `never-run` again.
 
