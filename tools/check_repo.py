@@ -5849,6 +5849,25 @@ def gap_every_test_class_runs() -> None:
         problems.append("the test-class check refused a planted class that main does load")
 
 
+def unlisted_gap_checks(source: str) -> list[str]:
+    """The gap checks a source defines at its top level and does not name in GAP_CHECKS."""
+    tree = ast.parse(source)
+    listed = {name.id for node in tree.body if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "GAP_CHECKS" for t in node.targets)
+              for name in ast.walk(node.value) if isinstance(name, ast.Name)}
+    return [node.name for node in tree.body if isinstance(node, ast.FunctionDef) and node.name.startswith("gap_") and node.name not in listed]
+
+
+def gap_every_gap_check_is_listed() -> None:
+    """A check written and not listed in GAP_CHECKS never ran, and this file passed without it."""
+    source = (ROOT / "tools/check_repo.py").read_text(encoding="utf-8")
+    problems.extend(f"tools/check_repo.py: {name} is not in GAP_CHECKS, so it never runs" for name in unlisted_gap_checks(source))
+    planted = "def gap_control() -> None:\n    pass\n\n\n"
+    if "gap_control" not in unlisted_gap_checks(planted + source):
+        problems.append("the check of listed gap checks missed a planted one that is not listed")
+    if "gap_control" in unlisted_gap_checks(planted + source.replace("\nGAP_CHECKS = [", "\nGAP_CHECKS = [gap_control, ", 1)):
+        problems.append("the check of listed gap checks refused a planted one that is listed")
+
+
 def gap_native_status_lists_unshown_criteria() -> None:
     """A readout must account for the native evidence actually used by each effective criterion."""
     ordinary = {"gate": "hard", "checked_by": ["good"], "words": "Recorded test"}
@@ -9976,6 +9995,34 @@ def provider_answer_problems(cases: list[dict], verifier: str, site: str) -> lis
     return found
 
 
+def protocol_kit_problems(readme: str, judged: str) -> list[str]:
+    """What protocol/README.md leaves out, or says wrongly, about the kit that judges a provider. `judged` is what a result
+    of the kit says when every part was judged."""
+    found = []
+    if f"`{judged}`" not in readme:
+        found.append(f"it does not say what a whole result of the provider kit covers: `{judged}`")
+    unwritten = re.search(r"Still to be written or decided:.*?(?=\. [A-Z*]|\n|$)", readme)
+    if unwritten and re.search(r"judges a provider|run_provider_kit", unwritten.group(0)):
+        found.append("it lists a part of the provider kit as still to be written")
+    return found
+
+
+def gap_protocol_names_every_part_of_the_provider_kit() -> None:
+    """protocol/README.md went on saying that the fixture part of the provider kit was still to be written, and that the kit
+    does not judge whether a verdict is right, on the branch that wrote it. A session that wrote a provider from the
+    documents alone found it (issue 274)."""
+    judged = " and ".join(", ".join(run_provider_kit.PARTS.values()).rsplit(", ", 1)) + " judged"
+    readme = (ROOT / "protocol" / "README.md").read_text(encoding="utf-8")
+    problems.extend(f"protocol/README.md: {found}" for found in protocol_kit_problems(readme, judged))
+    good = f"Still to be written or decided: the lock. **A kit judges a provider**, and its result says `{judged}`."
+    if protocol_kit_problems(good, judged):
+        problems.append("protocol and provider kit check: a correct text was refused")
+    for what, text in {"a part left out": good.replace(judged, "session and wire judged"),
+                       "a written part called unwritten": good.replace("the lock", "the lock, and the part that judges a provider rather than a host")}.items():
+        if not protocol_kit_problems(text, judged):
+            problems.append(f"protocol and provider kit check: {what} was not noticed")
+
+
 def gap_provider_answers_show_every_rule() -> None:
     """Part 3 of the provider kit compares a provider's verdicts with its fixture through both kernels (decision 0072). Before
     it, a provider that was polite and always wrong kept every rule. Each of its rules needs a planted verifier that breaks
@@ -10870,7 +10917,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_a_claim_needs_every_run_it_cites, gap_a_run_note_names_the_versions_it_recorded,
               gap_c37_run_binds_what_decides_states,
               gap_wall_ms_choice_is_stated,
-              gap_site_executor_splits_long_batches]
+              gap_site_executor_splits_long_batches, gap_every_gap_check_is_listed,
+              gap_protocol_names_every_part_of_the_provider_kit]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
