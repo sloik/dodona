@@ -44,11 +44,11 @@ SUMMARIES = {
         },
         "planted defects (first kernel)": {
             "gate": "Require successful completion of every Rust shard",
-            "needs": ["Classify changes (checks)", "Rust planted defects (shard", "Unchanged kernels in the full checkout"],
+            "needs": ["Classify changes (checks)", "Look for a run to cite", "Rust planted defects (shard", "Unchanged kernels in the full checkout"],
         },
         "planted defects (second kernel)": {
             "gate": "Require successful completion of every JavaScript shard",
-            "needs": ["Classify changes (checks)", "JavaScript planted defects (shard", "Unchanged kernels in the full checkout"],
+            "needs": ["Classify changes (checks)", "JavaScript planted defects (shard", "Look for a run to cite", "Unchanged kernels in the full checkout"],
         },
     },
     "lint.yml": {

@@ -1133,9 +1133,15 @@ UNKNOWN_DRAFT_STEP = {
 REFUSAL_STEPS = [DRAFT_STEP, UNKNOWN_DRAFT_STEP]
 EVIDENCE_ROUTE = ("(github.event_name == 'pull_request' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route "
                   "!= 'draft') || (github.event_name == 'push' && github.ref == 'refs/heads/main')")
+# Decision 0067: the planted defects also run unless the lookup job succeeded with a citation, and it is never asked by hand.
+UNCITED_ROUTE = ("${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' "
+                 "&& !(needs.cite.result == 'success' && needs.cite.outputs.cited == 'true') }}")
+LOOKUP_ROUTE = "${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' && github.event_name != 'workflow_dispatch' }}"
+WORKER_ROUTES = {"cite": LOOKUP_ROUTE, "unchanged-kernels": UNCITED_ROUTE, "planted-defects-rust-shards": UNCITED_ROUTE,
+                 "planted-defects-js-shards": UNCITED_ROUTE}
 PULL_REQUEST_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
 DRAFT_WORKFLOWS = {
-    "checks": (("checks", "windows_kernel", "windows_project", "unchanged-kernels", "planted-defects-rust-shards", "planted-defects-js-shards"),
+    "checks": (("checks", "windows_kernel", "windows_project", "cite", "unchanged-kernels", "planted-defects-rust-shards", "planted-defects-js-shards"),
                ("require-macos", "require-linux", "windows-check", "planted-defects-rust", "planted-defects-js")),
     "lint": (("python-and-workflows", "javascript", "rust"), ("lint-all",)),
     "metrics-self-test": (("self-test",), ()),
@@ -1152,7 +1158,7 @@ def draft_route_problems(filename: str, workflow: dict) -> list[str]:
     if trigger != {"types": PULL_REQUEST_TYPES}:
         found.append(f"list the pull request events {', '.join(PULL_REQUEST_TYPES)}, or marking a draft ready starts no run")
     for worker in workers:
-        if jobs.get(worker, {}).get("if") != FULL_ROUTE:
+        if jobs.get(worker, {}).get("if") != WORKER_ROUTES.get(worker, FULL_ROUTE):
             found.append(f"{worker} must not run on a draft pull request")
     for summary in summaries:
         job = jobs.get(summary, {})
@@ -1216,7 +1222,7 @@ def gap_draft_pull_requests_run_no_heavy_checks() -> None:
 def gap_pull_request_scope() -> None:
     """A prose edit queued the entire qualification, and path filters can strand required names."""
     for filename, workers, summaries in (
-        ("checks", ("checks", "windows_kernel", "windows_project", "planted-defects-rust-shards",
+        ("checks", ("checks", "windows_kernel", "windows_project", "cite", "unchanged-kernels", "planted-defects-rust-shards",
                     "planted-defects-js-shards"), ("windows-check", "planted-defects-rust", "planted-defects-js")),
         ("lint", ("python-and-workflows", "javascript", "rust"), ("lint-all",)),
         ("metrics-self-test", ("self-test",), ()),
@@ -1242,7 +1248,8 @@ def gap_pull_request_scope() -> None:
             problems.append(f"{filename}: require complete history, shared classifier and applicable repository checks")
         for worker in workers:
             job = jobs.get(worker, {})
-            if job.get("needs") != "scope" or job.get("if") != FULL_ROUTE or "continue-on-error" in job:
+            waits = ["scope", "cite"] if WORKER_ROUTES.get(worker) == UNCITED_ROUTE else "scope"
+            if job.get("needs") != waits or job.get("if") != WORKER_ROUTES.get(worker, FULL_ROUTE) or "continue-on-error" in job:
                 problems.append(f"{filename}: {worker} may only omit documented prose changes and drafts")
         for summary in summaries:
             job = jobs.get(summary, {})
@@ -3739,6 +3746,16 @@ SHARD_TREE_STEP = """mkdir "$RUNNER_TEMP/outcome"
 python3 .github/site/shard_tree.py build "$RUNNER_TEMP/tree" --record "$RUNNER_TEMP/outcome/inputs.json"
 find "$GITHUB_WORKSPACE" -mindepth 1 -delete
 """
+LOOKUP_RUN = """python3 .github/site/shard_tree.py build "$RUNNER_TEMP/tree" --record "$RUNNER_TEMP/inputs.json"
+python3 .github/site/cite_run.py find "$RUNNER_TEMP/inputs.json" "$RUNNER_TEMP/cited" | tee -a "$GITHUB_STEP_SUMMARY"
+if [ -d "$RUNNER_TEMP/cited" ]; then echo "cited=true" >> "$GITHUB_OUTPUT"; fi
+"""
+CITED = "${{ needs.cite.result == 'success' && needs.cite.outputs.cited == 'true' }}"
+CITED_GATE = """if [ "$CITED" = true ]; then ran=skipped; else ran=success; fi
+test "$SHARDS_RESULT" = "$ran"
+test "$UNCHANGED_RESULT" = "$ran"
+"""
+CITED_CHECK = 'python3 .github/site/cite_run.py check "$RUNNER_TEMP/cited" | tee -a "$GITHUB_STEP_SUMMARY"'
 INSTALLERS = re.compile(r"\b(?:pip3?|npm|npx|cargo\s+install|gem|brew|apt|apt-get)\b")
 
 
@@ -3755,7 +3772,10 @@ def shard_input_problems(workflow: dict, listed: dict, exists=lambda path: (ROOT
         site = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in (ROOT / ".github/site").glob("*.py")}
     needed = {".github/workflows/checks.yml", ".github/site/shard-inputs.json", ".github/site/shard_tree.py", "tools/kit_adequacy.py", "kernel2/plant.js"}
     needed |= {path for path, text in site.items() if "import shard_tree" in text and not path.rsplit("/", 1)[1].startswith("test_")}
-    found += [f"shard-inputs.json does not list {path}, which builds the tree, computes its digest or judges its result" for path in sorted(needed) if not declared(path)]
+    while more := {path for path in site for user in needed & site.keys()
+                   if re.search(rf"^(?:from|import) {re.escape(path.rsplit('/', 1)[1].removesuffix('.py'))}\b", site[user], re.M)} - needed:
+        needed |= more
+    found += [f"shard-inputs.json does not list {path}, which builds the tree, computes its digest, judges its result or verifies a citation" for path in sorted(needed) if not declared(path)]
     jobs = workflow_jobs(workflow)
     for name, (summary, kernel) in SHARD_JOBS.items():
         steps = jobs.get(name, {}).get("steps") or [{}]
@@ -3782,9 +3802,25 @@ def shard_input_problems(workflow: dict, listed: dict, exists=lambda path: (ROOT
         runs = [str(step.get("run", "")) for step in job.get("steps") or []]
         compared = [i for i, run in enumerate(runs) if run == f'python3 .github/site/shard_tree.py compare "$RUNNER_TEMP/unchanged/{kernel}.json" "$RUNNER_TEMP/outcomes" {kernel} 8']
         reconciled = [i for i, run in enumerate(runs) if "kit_adequacy.py --reconcile" in run]
-        if "unchanged-kernels" not in (job.get("needs") or []) or not any('test "$UNCHANGED_RESULT" = success' in run for run in runs) \
+        if "unchanged-kernels" not in (job.get("needs") or []) or CITED_GATE not in runs \
                 or not compared or not reconciled or compared[0] > reconciled[0]:
             found.append(f"{summary} must compare the judges' reports with those of the full checkout before it counts anything")
+        if not {"scope", "cite"} <= set(jobs.get(name, {}).get("needs") or []) or "cite" not in (job.get("needs") or []) \
+                or (job.get("env") or {}).get("CITED") != CITED or any("continue-on-error" in step for step in job.get("steps") or []):
+            found.append(f"{summary} may pass over skipped shards only when the lookup succeeded in this run and made a citation")
+        checks = [step for step in job.get("steps") or [] if step.get("run") == CITED_CHECK]
+        if len(checks) != 1 or checks[0].get("if") != "${{ env.CITED == 'true' }}" or checks[0].get("shell") != "bash":
+            found.append(f"{summary} must verify the citation again before it passes over skipped shards")
+    lookup = jobs.get("cite", {})
+    steps = lookup.get("steps") or [{}]
+    looks = next((step for step in steps if step.get("id") == "find"), {})
+    if looks.get("run") != LOOKUP_RUN or looks.get("shell") != "bash" or lookup.get("outputs") != {"cited": "${{ steps.find.outputs.cited }}"} \
+            or (steps[0].get("with") or {}).get("fetch-depth") != 0 or steps[-1].get("if") != "${{ steps.find.outputs.cited == 'true' }}" \
+            or (steps[-1].get("with") or {}).get("name") != "cited-planted-defects" or lookup.get("runs-on") != jobs.get("planted-defects-rust-shards", {}).get("runs-on"):
+        found.append("cite must measure a machine like the shards', look with cite_run.py over the whole history, and keep what it cites")
+    readers = [name for name, job in jobs.items() if "actions" in (job.get("permissions") or {})]
+    if workflow.get("permissions") != {"contents": "read"} or readers != ["cite"] or lookup["permissions"] != {"contents": "read", "actions": "read"}:
+        found.append("only cite may read other runs, and it may do nothing else")
     unchanged = "\n".join(str(step.get("run", "")) for step in jobs.get("unchanged-kernels", {}).get("steps") or [])
     for kernel, runner in (("rust", "python3 -u tools/kit_adequacy.py"), ("javascript", "node kernel2/plant.js")):
         kept = f'"$RUNNER_TEMP/unchanged/{kernel}.json"'
@@ -3806,6 +3842,22 @@ def shard_digest_problems(source: str, *tests: str) -> list[str]:
             (root / name).write_text(text, encoding="utf-8")
         done = subprocess.run([sys.executable, str(root / ".github/site/test_shard_tree.py"), *(f"ShardTreeTests.{name}" for name in tests)], capture_output=True, text=True, check=False)
     return [] if done.returncode == 0 else re.findall(r"^(?:FAIL|ERROR): (\w+)", done.stderr, re.M) or [done.stderr[-300:]]
+
+
+def cited_trace_problems(workflow: dict) -> list[str]:
+    """What would let the trace count cited shards without asking for the cited run, and for a miss, again (decision 0067)."""
+    steps = workflow["jobs"]["reconcile-trace"]["steps"]
+    kept = [i for i, step in enumerate(steps) if (step.get("with") or {}).get("pattern") == "cited-planted-defects"
+            and step["with"].get("run-id") == "${{ steps.discover.outputs.repository-run-id }}"]
+    bound = [i for i, step in enumerate(steps) if "reconcile_trace.py bind" in str(step.get("run", ""))]
+    if len(kept) != 1 or len(bound) != 1 or kept[0] > bound[0]:
+        return ["the trace must fetch what its Repository run cites before it binds the producers"]
+    asked = re.search(r"if \[ -e \S+/cited/citation\.json\" \]; then\n(.*?)\nfi\n(.*)", steps[bound[0]]["run"], re.S)
+    if asked is None or not all(word in asked[1] for word in ("git fetch --quiet --unshallow origin main", 'cite_run.py recheck "$RUNNER_TEMP/trace-inputs/cited" "$REPOSITORY_RUN"',
+                                                              "--citation ", "--cited-run ")) \
+            or "set -euo pipefail" not in steps[bound[0]]["run"] or '"${cited[@]}"' not in asked[2]:
+        return ["the trace must ask again for the run its Repository run cites, and bind what it found"]
+    return []
 
 
 def gap_shards_run_on_their_declared_inputs() -> None:
@@ -3839,14 +3891,39 @@ def gap_shards_run_on_their_declared_inputs() -> None:
             f"no input withheld from the {kernel} kernel": lambda jobs, listed, kernel=kernel: step(jobs, "unchanged-kernels", "withhold_inputs").update(
                 run="\n".join(line for line in step(jobs, "unchanged-kernels", "withhold_inputs")["run"].split("\n") if kernel not in line)),
         }
+        plants |= {
+            f"{summary} passing over skipped shards with no citation": lambda jobs, listed, summary=summary: next(
+                step for step in jobs[summary]["steps"] if step.get("run") == CITED_GATE).update(run='test "$SHARDS_RESULT" != failure\n'),
+            f"{summary} believing a lookup that failed": lambda jobs, listed, summary=summary: jobs[summary]["env"].update(
+                CITED="${{ needs.cite.outputs.cited == 'true' }}"),
+            f"{summary} not verifying the citation": lambda jobs, listed, summary=summary: jobs[summary]["steps"].pop(),
+            f"{summary} ignoring a refused citation": lambda jobs, listed, summary=summary: jobs[summary]["steps"][-1].update({"continue-on-error": True}),
+            f"{name} not waiting for the lookup": lambda jobs, listed, name=name: jobs[name]["needs"].remove("cite"),
+        }
+    plants["a lookup that sees only the last commit"] = lambda jobs, listed: jobs["cite"]["steps"][0]["with"].pop("fetch-depth")
+    plants["a lookup that says it cites whatever it found"] = lambda jobs, listed: step(jobs, "cite", "cite_run.py").update(
+        run=LOOKUP_RUN.replace('if [ -d "$RUNNER_TEMP/cited" ]; then echo "cited=true" >> "$GITHUB_OUTPUT"; fi', 'echo "cited=true" >> "$GITHUB_OUTPUT"'))
+    plants["a lookup on another kind of machine"] = lambda jobs, listed: jobs["cite"].update({"runs-on": "ubuntu-26.04-arm"})
+    plants["a second job that reads other runs"] = lambda jobs, listed: jobs["planted-defects-rust"].update(permissions={"actions": "read"})
+    plants["a lookup that may write"] = lambda jobs, listed: jobs["cite"]["permissions"].update(actions="write")
     plants["a listed path that no longer exists"] = lambda jobs, listed: listed["files"].append("tools/gone.py")
-    for script in (".github/site/shard_tree.py", ".github/site/withhold_inputs.py", ".github/workflows/checks.yml", ".github/site/shard-inputs.json", "tools/kit_adequacy.py"):
+    for script in (".github/site/shard_tree.py", ".github/site/withhold_inputs.py", ".github/site/cite_run.py", ".github/site/reconcile_trace.py", ".github/workflows/checks.yml", ".github/site/shard-inputs.json", "tools/kit_adequacy.py"):
         plants[f"{script} left out of the list"] = lambda jobs, listed, script=script: listed["files"].remove(script)
     for what, change in plants.items():
         jobs, names = copy.deepcopy(workflow), copy.deepcopy(listed)
         change(jobs["jobs"], names)
         if not shard_input_problems(jobs, names):
             problems.append(f"declared inputs check: {what} was not noticed")
+
+    trace = pinned_workflow_reader()().load((ROOT / ".github/workflows/trace-reconciliation.yml").read_text(encoding="utf-8"))
+    problems.extend(f"trace-reconciliation.yml: {found}" for found in cited_trace_problems(trace))
+    for what, before, after in (("a cited run nobody asked for again", "cite_run.py recheck", "cite_run.py check"), ("a citation left out of the binding", '"${cited[@]}"', ""),
+                                ("a lookup without the history", "git fetch --quiet --unshallow origin main", "true")):
+        jobs = copy.deepcopy(trace)
+        bind = next(step for step in jobs["jobs"]["reconcile-trace"]["steps"] if "reconcile_trace.py bind" in str(step.get("run", "")))
+        bind["run"] = bind["run"].replace(before, after)
+        if not cited_trace_problems(jobs):
+            problems.append(f"declared inputs check: {what} was not noticed in the trace")
 
     source = (ROOT / ".github/site/shard_tree.py").read_text(encoding="utf-8")
     problems.extend(f"declared inputs: the test {name} of shard_tree.py failed" for name in shard_digest_problems(source))
@@ -3859,9 +3936,10 @@ def gap_shards_run_on_their_declared_inputs() -> None:
             problems.append(f"declared inputs check: {what} cannot be planted, because shard_tree.py has changed")
         elif sys.platform != "win32" and not shard_digest_problems(source.replace(before, after), test):
             problems.append(f"declared inputs check: {what} was not noticed")
-    tests = subprocess.run([sys.executable, str(ROOT / ".github/site/test_withhold_inputs.py")], cwd=ROOT, capture_output=True, text=True, check=False)
-    if tests.returncode:
-        problems.append("the check that withholds an input failed its tests: " + tests.stderr.strip()[-300:])
+    for what, file in (("the check that withholds an input", "test_withhold_inputs.py"), ("the lookup of a run to cite", "test_cite_run.py")):
+        tests = subprocess.run([sys.executable, str(ROOT / ".github/site" / file)], cwd=ROOT, capture_output=True, text=True, check=False)
+        if tests.returncode:
+            problems.append(f"{what} failed its tests: " + tests.stderr.strip()[-300:])
 
 
 def gap_mutation_receipt_evidence_is_current() -> None:
@@ -7025,6 +7103,8 @@ def gap_combined_trace_reconciles_both_orders() -> None:
         "test_an_artifact_name_without_the_sha_is_not_this_revision_trace",
         "test_bind_writes_the_producer_binding",
         "test_check_trace_command_refuses_a_published_trace",
+        "test_refuses_a_cited_run_that_is_not_a_successful_push_to_main_of_the_checks_workflow",
+        "test_refuses_a_citation_for_another_revision_without_a_digest_or_without_its_run",
     }
     if not required <= cases:
         failures.append("reconciliation: exercise both producer bindings, both trace states and the bind command")
@@ -7042,6 +7122,8 @@ def gap_combined_trace_reconciles_both_orders() -> None:
              if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
     calls |= {node.func.id for node in ast.walk(collect)
               if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    if "require_same_citation" not in calls:
+        failures.append("combined intent trace: refuse shards cited from another run than the one the producers name")
     if "check_producers_record" not in calls:
         failures.append("combined intent trace: record both producer run identities in the joined report")
     count = [index for index, step in enumerate(steps)

@@ -415,11 +415,47 @@ jobs:
           test "$KERNEL_QUALIFIED" = kernel
           test "$PROJECT_QUALIFIED" = project
 
+  # Decision 0067: a run over the same inputs as an earlier push to main may cite that run's planted defects. Whatever
+  # stops this job, the shards then run. It is the only job here that may read other runs.
+  cite:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' && github.event_name != 'workflow_dispatch' }}
+    name: Look for a run to cite
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      cited: ${{ steps.find.outputs.cited }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Measure this machine and look for a completed run over the same inputs
+        id: find
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/site/shard_tree.py build "$RUNNER_TEMP/tree" --record "$RUNNER_TEMP/inputs.json"
+          python3 .github/site/cite_run.py find "$RUNNER_TEMP/inputs.json" "$RUNNER_TEMP/cited" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -d "$RUNNER_TEMP/cited" ]; then echo "cited=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Keep the cited receipts and logs as this run's own
+        if: ${{ steps.find.outputs.cited == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cited-planted-defects
+          path: ${{ runner.temp }}/cited
+          if-no-files-found: error
+          overwrite: true
+
   # A judge that skips a case because a file is absent still passes, with fewer cases. So both unchanged kernels are also
   # judged in the full checkout, and the two summaries compare what the judges reported there and in every shard (decision 0067).
   unchanged-kernels:
-    needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
+    needs: [scope, cite]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' && !(needs.cite.result == 'success' && needs.cite.outputs.cited == 'true') }}
     name: Unchanged kernels in the full checkout
     runs-on: ubuntu-26.04
     timeout-minutes: 90
@@ -455,8 +491,8 @@ jobs:
   # Every shard checks the unchanged kernel and plants a disjoint part of the
   # manifest. The matrix supplies the ordinal and total to keep the partition full.
   planted-defects-rust-shards:
-    needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
+    needs: [scope, cite]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' && !(needs.cite.result == 'success' && needs.cite.outputs.cited == 'true') }}
     name: Rust planted defects (shard ${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -504,10 +540,12 @@ jobs:
 
   planted-defects-rust:
     name: planted defects (first kernel)
-    needs: [scope, unchanged-kernels, planted-defects-rust-shards]
+    needs: [scope, cite, unchanged-kernels, planted-defects-rust-shards]
     if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    env:
+      CITED: ${{ needs.cite.result == 'success' && needs.cite.outputs.cited == 'true' }}
     steps:
       - name: Refuse a draft pull request
         if: needs.scope.outputs.route == 'draft'
@@ -524,41 +562,57 @@ jobs:
           SHARDS_RESULT: ${{ needs.planted-defects-rust-shards.result }}
           UNCHANGED_RESULT: ${{ needs.unchanged-kernels.result }}
         run: |
-          test "$SHARDS_RESULT" = success
-          test "$UNCHANGED_RESULT" = success
+          if [ "$CITED" = true ]; then ran=skipped; else ran=success; fi
+          test "$SHARDS_RESULT" = "$ran"
+          test "$UNCHANGED_RESULT" = "$ran"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ env.CITED != 'true' }}
         with:
           pattern: plant-rust-*
           path: ${{ runner.temp }}/mutation-logs
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ env.CITED != 'true' }}
         with:
           pattern: shard-outcome-rust-*
           path: ${{ runner.temp }}/outcomes
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ env.CITED != 'true' }}
         with:
           name: unchanged-kernels
           path: ${{ runner.temp }}/unchanged
       - name: Compare the judges in every shard's declared tree with the full checkout
+        if: ${{ env.CITED != 'true' }}
         run: python3 .github/site/shard_tree.py compare "$RUNNER_TEMP/unchanged/rust.json" "$RUNNER_TEMP/outcomes" rust 8
       - name: Reconcile the complete Rust mutation inventory
+        if: ${{ env.CITED != 'true' }}
         shell: bash
         run: |
           source_commit=$(git rev-parse HEAD)
           python3 tools/kit_adequacy.py --reconcile kernel/defects.json "$RUNNER_TEMP/mutation-logs" rust 8 --commit "$source_commit" > "$RUNNER_TEMP/mutation-receipt.json"
           python3 -c 'import json, sys; data = json.load(sys.stdin); print(json.dumps({key: data[key] for key in ("defects", "caught", "all_caught")}))' < "$RUNNER_TEMP/mutation-receipt.json" | tee "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ env.CITED != 'true' }}
         with:
           name: mutation-receipt-rust
           path: ${{ runner.temp }}/mutation-receipt.json
           if-no-files-found: error
           overwrite: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ env.CITED == 'true' }}
+        with:
+          name: cited-planted-defects
+          path: ${{ runner.temp }}/cited
+      - name: Verify the citation again and say which run is cited
+        if: ${{ env.CITED == 'true' }}
+        shell: bash
+        run: python3 .github/site/cite_run.py check "$RUNNER_TEMP/cited" | tee -a "$GITHUB_STEP_SUMMARY"
 
   planted-defects-js-shards:
-    needs: scope
-    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
+    needs: [scope, cite]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' && !(needs.cite.result == 'success' && needs.cite.outputs.cited == 'true') }}
     name: JavaScript planted defects (shard ${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -610,10 +664,12 @@ jobs:
 
   planted-defects-js:
     name: planted defects (second kernel)
-    needs: [scope, unchanged-kernels, planted-defects-js-shards]
+    needs: [scope, cite, unchanged-kernels, planted-defects-js-shards]
     if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    env:
+      CITED: ${{ needs.cite.result == 'success' && needs.cite.outputs.cited == 'true' }}
     steps:
       - name: Refuse a draft pull request
         if: needs.scope.outputs.route == 'draft'
@@ -630,37 +686,53 @@ jobs:
           SHARDS_RESULT: ${{ needs.planted-defects-js-shards.result }}
           UNCHANGED_RESULT: ${{ needs.unchanged-kernels.result }}
         run: |
-          test "$SHARDS_RESULT" = success
-          test "$UNCHANGED_RESULT" = success
+          if [ "$CITED" = true ]; then ran=skipped; else ran=success; fi
+          test "$SHARDS_RESULT" = "$ran"
+          test "$UNCHANGED_RESULT" = "$ran"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ env.CITED != 'true' }}
         with:
           pattern: plant-javascript-*
           path: ${{ runner.temp }}/mutation-logs
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ env.CITED != 'true' }}
         with:
           pattern: shard-outcome-javascript-*
           path: ${{ runner.temp }}/outcomes
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ env.CITED != 'true' }}
         with:
           name: unchanged-kernels
           path: ${{ runner.temp }}/unchanged
       - name: Compare the judges in every shard's declared tree with the full checkout
+        if: ${{ env.CITED != 'true' }}
         run: python3 .github/site/shard_tree.py compare "$RUNNER_TEMP/unchanged/javascript.json" "$RUNNER_TEMP/outcomes" javascript 8
       - name: Reconcile the complete JavaScript mutation inventory
+        if: ${{ env.CITED != 'true' }}
         shell: bash
         run: |
           source_commit=$(git rev-parse HEAD)
           python3 tools/kit_adequacy.py --reconcile kernel2/defects.json "$RUNNER_TEMP/mutation-logs" javascript 8 --commit "$source_commit" > "$RUNNER_TEMP/mutation-receipt.json"
           python3 -c 'import json, sys; data = json.load(sys.stdin); print(json.dumps({key: data[key] for key in ("defects", "caught", "all_caught")}))' < "$RUNNER_TEMP/mutation-receipt.json" | tee "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ env.CITED != 'true' }}
         with:
           name: mutation-receipt-javascript
           path: ${{ runner.temp }}/mutation-receipt.json
           if-no-files-found: error
           overwrite: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ env.CITED == 'true' }}
+        with:
+          name: cited-planted-defects
+          path: ${{ runner.temp }}/cited
+      - name: Verify the citation again and say which run is cited
+        if: ${{ env.CITED == 'true' }}
+        shell: bash
+        run: python3 .github/site/cite_run.py check "$RUNNER_TEMP/cited" | tee -a "$GITHUB_STEP_SUMMARY"
 
   mutation-evidence:
     name: Count conformance evidence
@@ -680,7 +752,8 @@ jobs:
         run: python3 .github/site/check_node_runtime.py
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mutation-receipt-rust
+          pattern: mutation-receipt-rust
+          merge-multiple: true
           path: ${{ runner.temp }}/mutation-inputs/rust/receipt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -688,12 +761,18 @@ jobs:
           path: ${{ runner.temp }}/mutation-inputs/rust/logs
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mutation-receipt-javascript
+          pattern: mutation-receipt-javascript
+          merge-multiple: true
           path: ${{ runner.temp }}/mutation-inputs/javascript/receipt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: plant-javascript-*
           path: ${{ runner.temp }}/mutation-inputs/javascript/logs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cited-planted-defects
+          merge-multiple: true
+          path: ${{ runner.temp }}/mutation-inputs/cited
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: provider-evidence-*

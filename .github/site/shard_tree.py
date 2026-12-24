@@ -46,19 +46,23 @@ def git(root: pathlib.Path, *words: str) -> bytes:
     return subprocess.run(["git", *words], cwd=root, check=True, capture_output=True).stdout
 
 
-def tracked(root: pathlib.Path) -> dict[str, tuple[str, str]]:
-    """Every tracked file of the commit checked out: its mode and its object."""
+def sha256(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def tracked(root: pathlib.Path, commit: str = "HEAD") -> dict[str, tuple[str, str]]:
+    """Every tracked file of a commit: its mode and its object."""
     found = {}
-    for entry in git(root, "ls-tree", "-r", "-z", "--full-tree", "HEAD").split(b"\0")[:-1]:
+    for entry in git(root, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0")[:-1]:
         head, path = entry.split(b"\t", 1)
         mode, _, name = head.decode("ascii").split(" ")
         found[path.decode("utf-8")] = (mode, name)
     return found
 
 
-def listed(root: pathlib.Path) -> list[str]:
+def listed(root: pathlib.Path, commit: str = "HEAD") -> list[str]:
     """The files to copy, in order. An entry that names nothing is refused: it would say more than the tree holds."""
-    here = tracked(root)
+    here = tracked(root, commit)
     if LIST not in here:
         raise Refused(f"{LIST} is not tracked")
     said = json.loads(git(root, "cat-file", "blob", here[LIST][1]).decode("utf-8"))
@@ -82,9 +86,9 @@ def listed(root: pathlib.Path) -> list[str]:
     return sorted(chosen)
 
 
-def contents(root: pathlib.Path) -> list[tuple[str, str, bytes]]:
+def contents(root: pathlib.Path, commit: str = "HEAD") -> list[tuple[str, str, bytes]]:
     """Every listed file: its path, its mode and its bytes in the commit."""
-    here, wanted = tracked(root), listed(root)
+    here, wanted = tracked(root, commit), listed(root, commit)
     said = subprocess.run(["git", "cat-file", "--batch"], cwd=root, check=True, capture_output=True,
                           input="".join(f"{here[path][1]}\n" for path in wanted).encode("ascii")).stdout
     found, at = [], 0
@@ -103,9 +107,15 @@ def digest(entries: list[list[str]]) -> str:
     return canonical.identity(sorted(entries))
 
 
-def of_commit(root: pathlib.Path) -> str:
-    """The digest the listed files have in the commit checked out."""
-    return digest([[path, mode, hashlib.sha256(data).hexdigest()] for path, mode, data in contents(root)])
+def of_commit(root: pathlib.Path, commit: str = "HEAD") -> str:
+    """The digest the listed files have in a commit."""
+    return digest([[path, mode, hashlib.sha256(data).hexdigest()] for path, mode, data in contents(root, commit)])
+
+
+def objects(root: pathlib.Path, commit: str) -> str | None:
+    """What tells two commits with the same listed files from others, without reading the files. None when there is no list."""
+    here = tracked(root, commit)
+    return canonical.identity([[path, *here[path]] for path in listed(root, commit)]) if LIST in here else None
 
 
 def of_tree(tree: pathlib.Path) -> str:

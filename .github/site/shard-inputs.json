@@ -6,6 +6,8 @@
   ],
   "files": [
     ".github/site/batch_driver.py",
+    ".github/site/cite_run.py",
+    ".github/site/reconcile_trace.py",
     ".github/site/shard-inputs.json",
     ".github/site/shard_tree.py",
     ".github/site/withhold_inputs.py",

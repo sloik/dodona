@@ -258,6 +258,14 @@ def stage_mutation_evidence(root: Path, commit: str, artifacts: Path) -> str:
             f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
 
 
+def require_same_citation(source: bytes, producers: dict) -> None:
+    """The staged shards and the producer binding name the same cited run, or neither names one (decision 0067)."""
+    citation, cited = json.loads(source)["citation"], producers.get("cited")
+    bound = cited and {"inputs": cited["inputs"], "run_id": cited["run_id"], "run_attempt": cited["run_attempt"], "commit": cited["head_sha"]}
+    if citation != bound:
+        raise ValueError("the staged shards and the producer binding do not name the same cited run")
+
+
 def require_mutation_evidence(reference: dict, status: dict, source: bytes, commit: str, *,
                               defects: dict[str, list[str]]) -> None:
     if json.loads(source)["commit"] != commit:
@@ -473,6 +481,7 @@ def collect(artifacts: Path, model: Path, kernel: Path, output: Path, producers:
         guide_binding = stage_provider_guide(root, commit)
         vector_binding = stage_platform_vectors(root, commit, artifacts)
         mutation_binding = stage_mutation_evidence(root, commit, artifacts)
+        require_same_citation((root / MUTATION_SOURCE).read_bytes(), producers_record)
         trial_binding = stage_output_trial(root, commit)
         intents = '''
 [[binding]]
