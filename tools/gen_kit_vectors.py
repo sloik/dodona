@@ -48,6 +48,10 @@ def core_keys() -> None:
         variant = copy.deepcopy(base)
         change(variant)
         accept.append((name, variant))
+    # The same extension is part of the key in inputs and forbidden in provider (issue 237).
+    extended = copy.deepcopy(base)
+    extended["inputs"]["x-note"] = 1
+    accept.append(("an x-note inside the inputs changes the key", extended))
     unsorted = copy.deepcopy(base)
     unsorted["inputs"]["closure"] = list(reversed(unsorted["inputs"]["closure"]))
     repeated = copy.deepcopy(base)
@@ -87,6 +91,7 @@ def core_keys() -> None:
     more += [{"name": "a field at the top level named with an x- prefix", "preimage": dict(copy.deepcopy(base), **{"x-note": 1}), "reason": "unknown-field"},
              {"name": "a field inside the inputs that the schema does not have", "preimage": closed(lambda p: p["inputs"].__setitem__("bogus", 1)), "reason": "unknown-field"},
              {"name": "a field inside the provider that the definition does not have", "preimage": closed(lambda p: p["provider"].__setitem__("extra", 1)), "reason": "unknown-field"},
+             {"name": "an x-note inside the provider", "preimage": closed(lambda p: p["provider"].__setitem__("x-note", 1)), "reason": "unknown-field"},
              {"name": "a field inside a tool entry that the schema does not have", "preimage": closed(lambda p: p["inputs"]["tools"][0].__setitem__("extra", 1)), "reason": "unknown-field"},
              {"name": "a field inside an artifact entry that the schema does not have",
               "preimage": closed(lambda p: p["inputs"].__setitem__("artifacts", [{"artifact": ident("artifact a"), "produced_by_core_key": ident("core key a"), "extra": 1}])),

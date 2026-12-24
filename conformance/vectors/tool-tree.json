@@ -238,6 +238,22 @@
         }
       ],
       "reason": "not-a-file-or-link"
+    },
+    {
+      "name": "the same entry twice",
+      "items": [
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        },
+        {
+          "path": "bin/tool",
+          "kind": "program",
+          "identity": "sha256:7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+        }
+      ],
+      "reason": "colliding-paths"
     }
   ]
 }
