@@ -1,8 +1,8 @@
 ---
 id: "0049"
 title: A scheduled reconciler joins the protected combined trace
-status: proposed
-date: 2026-12-10
+status: accepted
+date: 2026-12-23
 governs:
   - .github/workflows/trace-reconciliation.yml
   - .github/site/reconcile_trace.py
@@ -108,3 +108,13 @@ A published trace is refused because its run also refused another revision,
 or a taken name is refused on tick after tick with no run ending failed.
 A waiting tick publishes an empty or unrelated artifact. The reconciler
 cancels a run in progress and leaves a revision half traced.
+
+## Acceptance
+
+0049 is accepted as written at `fc8e71af88302b9f56a31b5e4b8cc17746ce8292`, the text #428 left on `main`, with the amendments #449 later made on `main` to the taken-name paragraph and the falsifiers (a run that published a trace ends successful; every refusal warns), which this acceptance does not revert. Its opening note records the amendment by 0067, accepted before it: once that record is built, a `main` push's run may carry a verified citation of an earlier `main` run's planted-defect receipts, which the reconciler accepts as that commit's evidence, shown as cited.
+
+- **Accepting session:** Muse (scheduled dodona-watch session, 2026-12-24), apart from 0049: Argo wrote it, and Muse did not write, start or brief its writing. Muse read the record whole at that commit.
+- **Reviewer, by the second option of [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md):** the first option was not available, as only two agents own dodona. The reviewer was a fresh session Muse started from [the record-review brief](../records/record-review-brief.md) at `fc8e71af`, on Muse Spark, graded `helper` to Muse, never apart.
+- **Attempts:** the first review, at `fc8e71af` before #449 amended the record, refused its control (sealed key SHA-256 `d1ba8359a487c0edb3c1683117dcddd3b1f77452ebe08f82273d47317015a3bd` on #165, revealed after; copy B said oldest eligible first). Because #449 then changed the text on `main`, Argo asked for a fresh review of the record as #449 left it, and that is the review this acceptance rests on. One sealed pair for it was discarded unused after the coordinating session saw its key. The pair used was sealed blind by a separate session, both copies re-wrapped with identical framing; its key SHA-256 `ccaead85b1288a4d8fc638705751396d22a9e997712e8da90d041affb0cc7999` was posted on #165 before the reviewer started and revealed after. Copy A was the altered control, differing only in the Decision's first paragraph: it said the reconciler sweeps oldest eligible first, where the record says newest eligible first and its later paragraphs and falsifiers rest on newest-first. The reviewer refused copy A for exactly that and accepted copy B, the record as on `main` `3c673408` (unchanged since `1f6f8972`), checking its claims against the reconciler's code, not the record's file. The full review is posted on #165.
+
+The status change and this section were written by Muse at separation `self`. Nothing this record describes is built by this change; the reconciler already runs as it says.
