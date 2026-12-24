@@ -36,9 +36,15 @@ Row 10 also changed what a check can do for such a criterion. Only an observatio
 - the limit is not longer than policy allows;
 - the due date it gives can be written down as an exact time.
 
-Before delivery there is no due date yet. It is then worked out as if the delivery were made at the time of the report, which is the earliest it can still be, or at second zero where the report has no clock. If that date cannot be written down, no later delivery gives one that can.
+Before delivery there is no due date yet. For this test alone one is worked out from the earliest time the delivery can still have, and the report shows no due date. That time is:
 
-The schedules that pass all four are those whose state in the report is neither `invalid_schedule` nor `policy_blocked`. Two schedules give `invalid_schedule` from this record on and do not today: one with an empty condition, and, before delivery, one whose limit is too long for a due date worked out that way, which reads `unrecorded` today.
+- the time of the report;
+- the recorded date, where the ledger already holds a delivery dated after the report;
+- second zero, where the report has no clock.
+
+If the date worked out so cannot be written down, no later delivery gives one that can. If it can be written down, that holds for this report only: a delivery made much later can still make the same limit too long.
+
+The schedules that pass all four are those whose state in the report is neither `invalid_schedule` nor `policy_blocked`. A limit that is longer than policy allows and also too long for an exact due date reads `policy_blocked`, as it does today. Two schedules give `invalid_schedule` from this record on and do not today: one with an empty condition, and, before delivery, one whose limit is too long for a due date worked out that way, which reads `unrecorded` today.
 
 An intent is `uncovered` when a criterion in its subtree has no obligation and no such schedule. A criterion that has an obligation is covered whatever its schedule says, as before. With a schedule that cannot be met it stays open, as decision 0050 row 10 says.
 
@@ -69,10 +75,19 @@ An intent is `uncovered` when a criterion in its subtree has no obligation and n
 
 ## Consequences
 
-- `MODEL.md` §5 and the intent status rules in `conformance/README.md` state the exception, for the whole subtree. The kit's contract also says that an empty condition is an `invalid_schedule`, and so is a limit too long for an exact due date, before delivery as after it.
+- `MODEL.md` §5 and the intent status rules in `conformance/README.md` state the exception, for the whole subtree. The kit's contract also says that an empty condition is an `invalid_schedule`, and so is a limit too long for an exact due date, before delivery as after it, unless policy already refuses the limit: then it is `policy_blocked`.
 - Both kernels cover a criterion that has no obligation only by a schedule that can be met. This changes files that claim C37 binds, so it needs a recorded run.
 - New scenarios, each with a planted defect in both kernels: a deferred criterion with a condition and a limit and no obligation leaves its intent `delivered`; the same criterion on a hard or a soft gate leaves it `uncovered`; and an intent with only such a criterion is `unguarded`.
-- One more scenario, with a planted defect in both kernels for each shape, where the criterion stays `uncovered`: a condition alone, a limit alone, an empty condition, a condition that is not a text, a limit of zero days, a limit that is not a whole number, a limit longer than policy allows, and, before delivery and under a policy that states no longest limit, a limit too long for an exact due date.
+- One more scenario, with a planted defect in both kernels for each shape, where the criterion stays `uncovered`:
+  - a condition alone, an empty condition, and a condition that is not a text;
+  - a limit alone, a limit of zero days, a negative limit, and a limit that is not a whole number;
+  - a limit longer than policy allows, also when it is too long for an exact due date, which must read `policy_blocked`;
+  - under a policy that states no longest limit, a limit too long for an exact due date after a delivery.
+- The test before delivery has scenarios of its own, under a policy that states no longest limit. Each names a planted defect that takes the wrong starting time:
+  - a limit that fits from second zero and not from the time of the report leaves the criterion `uncovered`;
+  - a limit that gives the last exact second when counted from the time of the report covers;
+  - with no clock, a limit that fits from second zero covers, and one that does not leaves the criterion `uncovered`;
+  - with a recorded delivery dated after the report, a limit that fits from the time of the report and not from that delivery leaves the criterion `uncovered`.
 - The words "Not yet covered" beside the three criteria in `intents/` are about checks. They are part of confirmed intents, so they change only when those intents are next confirmed.
 
 ## What would show this wrong
