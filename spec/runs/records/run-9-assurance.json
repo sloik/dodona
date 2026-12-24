@@ -1,0 +1,51 @@
+{
+ "id": "run-9-assurance",
+ "date": "2026-11-18",
+ "model": "assurance",
+ "outputs": "run-9/assurance",
+ "files": {
+  "Assurance.tla": "d4f86943cc141f5b4ef725aa2aaa7d25f570e6a9297535f2501a5f523014803b",
+  "design.cfg": "e13c7a773fdb11b9247705b827257f486959d545dc4e58fc91be7d5d37024b7d",
+  "expected.json": "66be0396ffac5ed920da33f0f1c00b11fddd6e6ec34195b13fd9ed934b1563dd",
+  "mutant_always_nothing.cfg": "4576584b585b7c00a159d16dcbf59fa16c7ea8fed14521c56a61319ffa9a2816",
+  "mutant_average.cfg": "35911034191d7d04fdfefa4f22206cabf80fdb0e9ddc026061e948c8a2b70239",
+  "mutant_empty_is_shown.cfg": "da2536e928d63a49d48c93a6197d62fd56a99cfcaae2b7dff6c87a170694882a",
+  "mutant_failed_reported_none_planted.cfg": "eac292ce47ad126897e150b5eeecfcf0cb2ac734793569294732e6660c7a157b",
+  "mutant_fold_skips_middle.cfg": "2d111cd853a31b820a30f9b32907ef25b487dcc4f27903e42d01fc97330b1cfa",
+  "mutant_ignore_unreported.cfg": "87d9d1cb0efe45c7291180ef7c32c0a2c8546f1f3a48eaf6512fcced476404e0",
+  "mutant_observed_above_sampled.cfg": "1c847c5445ac8c3fa2ba51c11d48edc91fac40417c06cec18dc3c41f4a197242",
+  "mutant_unknown_defect_counts.cfg": "5ae2e26329f2db4708c22004cca849ecde6ad16af40845b4c7f20ff8f0363c9a",
+  "reach_proven.cfg": "a0b14ed83985722eb94bf44c6e0be81dd1333cdb5d7237f6687993a06747a010",
+  "reach_shown.cfg": "417a5eb4d4246d985f1d5d3752564db1af101eae5d525f88cdc120f0b41779f2"
+ },
+ "outputs_sha256": {
+  "design.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "design.txt": "6d0eb9952fc009b79a30d4387490b4625e484eb221ee8b0ccc87dea5661d3b11",
+  "mutant_always_nothing.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_always_nothing.txt": "e26a67818c8ded3808d3b4f002a67fa369e5149b48d483e244d1adc187fb8912",
+  "mutant_average.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_average.txt": "2f85ae8689ab6f81198acf4257040b2b2ca1fe12fd678ca8566a7db7f28a7c73",
+  "mutant_empty_is_shown.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_empty_is_shown.txt": "ca5b41587a7ff2e3c86b1c769724fc8d995d5f144b2b98d07262d1ca93ce8ed5",
+  "mutant_failed_reported_none_planted.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_failed_reported_none_planted.txt": "29f263de552a346bf5419e68b65e918fa57583e8b12215083aa3184f6bdb99ec",
+  "mutant_fold_skips_middle.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_fold_skips_middle.txt": "fb75b055ba8fb2d5fd676d335f6dda6105ea8ece21ffb632d5dc545c9e82f14f",
+  "mutant_ignore_unreported.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_ignore_unreported.txt": "9a7385b1b63ed20be62ed0c9a33ddbe88a994fa93d11c3254cd30ec6cc68a865",
+  "mutant_observed_above_sampled.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_observed_above_sampled.txt": "bff93aff5d83a37b5e5e9abb86d5f11f0e86f831ececb4512b57729ff5afb490",
+  "mutant_unknown_defect_counts.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_unknown_defect_counts.txt": "8df765a623c3ac63e70afd9c401603d6485a473dfe505cac3e85aba053400ddc",
+  "reach_proven.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_proven.txt": "0abbca72fb660473ef2fe0e4dd623e95853c1fe9a0a310f4265ebfff3e6ca470",
+  "reach_shown.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_shown.txt": "dae2db8fa77a0f30855379048e9da9c283f90a1fd2015803b9d254b973fd2935"
+ },
+ "claims": [
+  "C19",
+  "C24",
+  "C31"
+ ],
+ "note": "Every case of every model in one job on the shared Oracle queue (job e679b77f658b468f8f87a0e424144f5a, from commit 6ec2b62 on branch model-repairs), which completed and listed every case sent. 11 cases of this model, every one matched. The checker that ran was measured: tla2tools.jar sha256 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88, equal to upstream release 1.7.4."
+}

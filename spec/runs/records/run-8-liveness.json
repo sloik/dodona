@@ -1,0 +1,19 @@
+{
+ "id": "run-8-liveness",
+ "date": "2026-11-18",
+ "model": "liveness",
+ "outputs": "run-8/liveness",
+ "files": {
+  "Liveness.tla": "91c9d200b5ef5616ba4aae0f9931c9d2e7942359d071548d073625ca4be1f902",
+  "design.cfg": "a59b7bede17f44bc9161eef24942cc9ba26f87726950d7f610c9a558c978c37e",
+  "mutant_no_resubmit_after_error.cfg": "0a941ce96852296cb27c0f9dcef96ef31ff96f2e3bb34c561cba3da7cd869dc6",
+  "mutant_no_resubmit_after_loss.cfg": "43f3832870802a3f3941bfda07c361d0b63d28a6836966b3c007696e8048f13b",
+  "mutant_no_resubmit_after_unavailable.cfg": "97cf6ae9066ba25aaf391a738a9d722484621e1013190a37a7fd900fba88f43d",
+  "mutant_resubmits_unsupported.cfg": "6026859581a2c2f11a4e9a24dacb5b4d24fdb58203c1204cbf993571481032f3"
+ },
+ "claims": [
+  "C22"
+ ],
+ "note": "Part of CI run 44201829244 on commit 216076c: every case of every model, described by the model-checker provider and run as one job on the shared queue, which completed. 5 cases of this model, every one matched. The checker that ran was measured: tla2tools.jar sha256 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88, equal to upstream release 1.7.4.",
+ "superseded_by": "run-9"
+}

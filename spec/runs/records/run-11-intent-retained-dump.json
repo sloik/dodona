@@ -1,0 +1,19 @@
+{
+ "id": "run-11-intent-retained-dump",
+ "kind": "dump",
+ "date": "2026-11-19",
+ "model": "intent",
+ "outputs": "run-11/intent",
+ "files": {
+  "MCDump.tla": "71a3762cc92e8aab8b714b269c5c6410d833b7a0ee1c0d072543c6eb641e4f5d",
+  "MC.tla": "54684b83b7db18a142623ec57e894d8caea05181c6958966161d5a4dc064f266",
+  "dump.cfg": "93fee9aabc5e63f910538eae23c32d42e54d3dd075e8066b4c7f00c9989553e2",
+  "dump-settings.json": "b34890486bd78a556c529a3dc4c98c12a6a65983f1f1fd4974e7733cc4d8bf96"
+ },
+ "claims": [],
+ "outputs_sha256": {
+  "dump.txt": "92c2fa74f249727c88954b9997a8a3acd286ccc4f0d9a42c410ea563c41f403c",
+  "dump.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+ },
+ "note": "Completed retained dump from source c8396c4ffb5a4d65be3fa9bb3ac552905d287fcc, workflow run 44626497885, artifact 14581497930, ZIP SHA-256 91f80537732663bdde8ed47ab17e7f415eb6f5311450dad683c321468e3f6fb5. 78894 distinct states, list SHA-256 cf49fa62d922cf1f889cc116dba16bccd4a76768b3c9adc62efed7b55325bd9d."
+}

@@ -166,8 +166,8 @@ docs = ["docs/metrics.md"]
 why = "What is counted, what may only go up, how a change is judged and what the gate cannot see are written there."
 
 [[exempt]]
-paths = ["spec/runs/**/*.txt", "spec/runs/**/*.exit", "spec/runs/index.json"]
-why = "Saved outputs of recorded runs: hashed in spec/runs/index.json and judged against the claims by check_claims_match_runs."
+paths = ["spec/runs/**/*.txt", "spec/runs/**/*.exit", "spec/runs/records/*.json"]
+why = "Saved outputs of recorded runs: hashed in spec/runs/records/ and judged against the claims by check_claims_match_runs."
 
 [[exempt]]
 paths = ["LICENSE", ".gitattributes", ".gitignore", "renovate.json"]
@@ -180,6 +180,18 @@ why = "These rules themselves. A change is judged by the rules on its base, and 
 [[absent]]
 path = "tools/widthcheck"
 why = "A path inside the example project of the provider guide, not in this repository."
+
+[[absent]]
+path = "spec/runs/index.json"
+why = "Split into one file per entry under spec/runs/records/ by decision 0060; that record and 0058 still name it as it was."
+
+[[absent]]
+path = "kernel/EvidenceReuse.tla"
+why = "The account of run 1 names the model by its path from spec/, where the account was; the file is spec/kernel/EvidenceReuse.tla."
+
+[[absent]]
+path = "intent/IntentGates.tla"
+why = "The accounts of runs 3 and 4 name the model by its path from spec/, where they were; the file is spec/intent/IntentGates.tla."
 
 [[rule]]
 id = "pitch-assets"

@@ -1,0 +1,13 @@
+{
+ "id": "run-1",
+ "date": "2026-11-17",
+ "model": "kernel",
+ "outputs": "run-1-kernel",
+ "files": {
+  "EvidenceReuse.tla": "3d4b878a24d6e96d925b4c7d0406041eb42648974db8a59b4792a2d480312c20",
+  "MC.tla": "85f57a901972d333d7939e49da4d89a91851c09c6cd26e1a0b6ec060b5b56c8c"
+ },
+ "claims": [],
+ "note": "13 of 14 cases matched; the design case did not complete. Superseded by run 6, which reran every case.",
+ "superseded_by": "run-9"
+}

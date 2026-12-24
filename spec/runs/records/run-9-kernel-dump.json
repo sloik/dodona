@@ -1,0 +1,20 @@
+{
+ "id": "run-9-kernel-dump",
+ "kind": "dump",
+ "date": "2026-11-18",
+ "model": "kernel",
+ "outputs": "run-9/kernel-dump",
+ "files": {
+  "MC.tla": "85f57a901972d333d7939e49da4d89a91851c09c6cd26e1a0b6ec060b5b56c8c",
+  "MCDump.tla": "c1b39f5370044992a73f78f21e2dca9cf8ab5b5fe3eeb1fbf09b02ebdbfe1c52",
+  "dump-settings.json": "c62119dd04ec92b0efa767512d6443de876be6f45821b929c27795f1c3e994ca",
+  "dump.cfg": "8d629107298bf6e2f9222508f993e1b5b51e0d7d1c0532cf79a39c56d71d6e97",
+  "EvidenceReuse.tla": "3d4b878a24d6e96d925b4c7d0406041eb42648974db8a59b4792a2d480312c20"
+ },
+ "outputs_sha256": {
+  "dump.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "dump.txt": "5237be2f6376026cec9052027ee78067b023336dafa9c78fa21449af74ecdb25"
+ },
+ "claims": [],
+ "note": "The state list of this model, written out in the same job e679b77f658b468f8f87a0e424144f5a. Not kept in the repository for its size; its SHA-256 is 23a548fe34db4e473a2fa80c1c66100776dde903d18cf3151d20e21cfdaad4b4."
+}

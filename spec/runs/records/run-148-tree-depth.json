@@ -1,0 +1,32 @@
+{
+ "id": "run-148-tree-depth",
+ "date": "2026-12-15",
+ "model": "tree-depth",
+ "outputs": "run-148/tree-depth",
+ "files": {
+  "GrandchildTree.tla": "c364094c20fb9313efd06a257bb5232149fa37c39d3f45c82e85b43227761684",
+  "design.cfg": "5182db80e373d893887112d84f6276038314d2c606a655d259cadd30ff1babd3",
+  "expected.json": "5988b23a8c968e49c5309321f55fef41b36bc3665761cc849ad425e2b3352d7f",
+  "mutant_direct_child_count.cfg": "fd6c18c1ad4ed60716e1dfa964e488427f7d2f3319d0f93d1572430ece42ff0f",
+  "mutant_grandchild_edit_keeps_confirmation.cfg": "c7f4b50faff19324b301b7d14a111ac65b514fb4427c0fc36361b4fe01b78c28",
+  "reach_delivered_soft_middle.cfg": "b0562957cde420cf335d6d3daae83ee203aec0df4554afee9c6e53932abc59ba",
+  "unreach_delivered_soft_middle_never_confirmed.cfg": "4134b23cb1c27c37ee7fb9f04a1092223409da3f107927f1e500db2620a563f4"
+ },
+ "outputs_sha256": {
+  "design.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "design.txt": "b837c1590687047d0075e870410cf03b749016cfb00cf94f307afc825abd6c61",
+  "mutant_direct_child_count.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_direct_child_count.txt": "08f1862fb2fc0985555e1505736a5cbebfdbdd596cc5bdfb800275a7fb1a98af",
+  "mutant_grandchild_edit_keeps_confirmation.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_grandchild_edit_keeps_confirmation.txt": "f6cbec87a29d82bfe2a8c4586995783178754abe321387415097b7f0535da0ba",
+  "reach_delivered_soft_middle.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_delivered_soft_middle.txt": "5f536b44fc352a7fd39513005635188552905476fe67a9c5cbfc023651e498d4",
+  "unreach_delivered_soft_middle_never_confirmed.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "unreach_delivered_soft_middle_never_confirmed.txt": "ff2a8cbc6cd8c4ad2a014935a1ac3e30c9e34889d9d4298f5e50d716f3a16d39"
+ },
+ "claims": [
+  "C34"
+ ],
+ "note": "Every case of this model in one job on the shared Oracle queue (job f7986d18bbc2436fabbe08a5bf6f9087, from commit 8a41f08f on branch argo/unreach-defects), which completed and listed every case sent. 5 cases, every one matched, including 1 new planted defect of its reachability cases (unreach_). tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4.",
+ "superseded_by": "run-149-tree-depth"
+}

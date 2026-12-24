@@ -1,0 +1,3 @@
+# Run 27 — collisions before work
+
+On 2026-11-27, all six configurations matched with TLC2 2.19 (rev `5a47802`, from `tla2tools` 1.7.4) and one worker. The design completed at native exit 0 with 7,110 distinct states at depth eleven and zero states left on the queue. Comparing only literal paths and counting aliases of one intent twice each violated `ReportExact` at native exit 12. Starting work before the report violated `CollisionShownBeforeWork` at native exit 12. Separate reachability cases exercised different references to the same definition and the start of work on disjoint declarations. These self results use a fixed complete definition index. [Saved outputs](touch-collisions/).

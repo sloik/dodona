@@ -1,0 +1,40 @@
+{
+ "id": "run-6-intent",
+ "date": "2026-11-17",
+ "model": "intent",
+ "outputs": "run-6/intent",
+ "files": {
+  "IntentGates.tla": "fee7e98f2541e3990591bfbf59c4e30214479d1e8311598c93ae184ca471bd47",
+  "MC.tla": "54684b83b7db18a142623ec57e894d8caea05181c6958966161d5a4dc064f266",
+  "MCDump.tla": "71a3762cc92e8aab8b714b269c5c6410d833b7a0ee1c0d072543c6eb641e4f5d",
+  "design_low_floor.cfg": "27369c4c8b3e441ed401d5bf45feea1867d889a7200da6eee37ae7c5cdd53844",
+  "design_three_criteria.cfg": "cd4347fa0b70a6b8404613826af5a5aaf67f98ed421daf938ecab43caaf89eea",
+  "design_two_criteria.cfg": "b498f462aa532aa473577389f301d31c757c508d5864984ec95e1c385f2322e6",
+  "dump.cfg": "93fee9aabc5e63f910538eae23c32d42e54d3dd075e8066b4c7f00c9989553e2",
+  "floor_blocks_weak_grantor.cfg": "ca80238a20af213a34dd79cdb58fcbb2ccd22de5515eb0fb2a8c70943efe9299",
+  "mutant_below_floor_counts.cfg": "9b21a22d51db289fe17f0c3e6aeccb06c9c3bf617dee7b6b744d396df80fd900",
+  "mutant_declared_counts_in_full.cfg": "4224cf5ac6a80b20767359675436b538f7d56ac2974cd22895baf6822f6e776c",
+  "mutant_deferred_as_passed.cfg": "0f2ee9ef084a3f8104b94171136276104780e593c0b37b47f9fb5c6753ff2499",
+  "mutant_delivered_ignores_unknown.cfg": "4f77c1e6334ea7b41f3112ea2215878d5c145ac0bb89b07751ae790403a6f7a3",
+  "mutant_draft_delivers.cfg": "e8421695a1d151678b230f0d0c054df549612051a90c70dc4797a5639d30ea27",
+  "mutant_edit_keeps_confirmation.cfg": "62afbdc25b3b964222ee8d6af27911619fddaa08b1edb0cdea89de1d8dad3ccf",
+  "mutant_hide_level.cfg": "b6f97ed4ee172c303472a5a01fe78959d72bed41350304309f0e70628931311c",
+  "mutant_missing_is_apart.cfg": "5863c0d9c6b92ea565863815dca7500c7a660ffc631511114ad4f81478a170f1",
+  "mutant_unguarded_delivers.cfg": "fe788aaaad233edadb6863b8daddd47a7ddb83c3253ff5bedea01f1c5b293712",
+  "mutant_worker_can_amend.cfg": "53a6bc80ba54b2483910025df0322a554e745428a9c958ffd4373fb171621a09",
+  "mutant_worker_keeps_level.cfg": "0fd2c23e6b98c7118b095c7b158d780daa1cf22ea2d799c008f07d34bd2c26f6",
+  "reach_delivered.cfg": "7c728413a033190aeb5e121b15fa22c1db012318b17af5c52bece30c0ce4703c",
+  "reach_delivered_by_amendment.cfg": "cd98910f52552131ed9c7f3b757dddc285421753dca797814e388db2bd5083fd",
+  "reach_fulfilled.cfg": "a05bf1ac67af5b58d2a002ce50b06e4db76e6b39a06428f9f2bc0bcaeafd59a0"
+ },
+ "claims": [
+  "C23",
+  "C25",
+  "C28",
+  "C29",
+  "C30",
+  "C33"
+ ],
+ "note": "Part of CI run 44164593817 on commit a4862ea: every case of every model in one executor job.",
+ "superseded_by": "run-9"
+}

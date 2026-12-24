@@ -5,7 +5,7 @@ status: accepted
 date: 2026-12-15
 governs:
   - tools/check_repo.py
-  - spec/runs/index.json
+  - spec/runs/records/
   - spec/CLAIMS.md
 supersedes: []
 ---

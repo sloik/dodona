@@ -1,0 +1,52 @@
+{
+ "id": "run-148-reference-policy",
+ "date": "2026-12-15",
+ "model": "reference-policy",
+ "outputs": "run-148/reference-policy",
+ "files": {
+  "ReferencePolicy.tla": "ec5ce222a893a68af2035ae8d7a21560a32231453c726b245530cae3bfff7d5f",
+  "design.cfg": "8ce471554f838dfc0093ce8341b81c7ce7afba512b1cea95f41f870c750f799c",
+  "expected.json": "8904068293ea41e8aaf00ad01bd95d957e76aed1f40c050bde7740bb07062bbe",
+  "mutant_follow_working.cfg": "e29e9afb322d295d83accc222e997acb5bd43b73ba458161599c80262c30132d",
+  "mutant_ignore_bound.cfg": "83dd278499a062b99a9fae8b9271756d6f9dc592dd83c03e918334f89cbe39f9",
+  "mutant_ignore_obligation.cfg": "dfc16224cdc30cf8868e900e28f1031bb185212c67fee629c018afb6aca2315e",
+  "mutant_ignore_provider.cfg": "02a05297072f914f1fbe9865a46bdcccccb198b7521ffbedba384c652f97ffa6",
+  "mutant_missing_is_same.cfg": "5d79d3100129e58cdb45cf01f73e8e7524e542eaa835ef580aa19844c46074af",
+  "reach_match_protected.cfg": "a16efdea7e7b7dbded14da1707ee41fff957a9f3796c787450040b3533c8a9d1",
+  "reach_pass_against_weakening.cfg": "0bd7da2e32b20c5adfe2a5cf5bbe498cd127188641285b6c17e3b1a7ed8f0074",
+  "reach_report_unavailable.cfg": "7a937722fb7316cf15ac9fc7756c708aa991dc0f820c6ac1f7db02206b9b61b7",
+  "unreach_match_protected_protected_match_withheld.cfg": "8a3fccbf41fe11409e126c356b7adb21da94c75a817a390efeda46ca7b78045b",
+  "unreach_pass_against_weakening_weakened_pass_withheld.cfg": "4a9624f6652fd9f1e07af508276a55fa4ed998de3131c70859a9bb1a35157a87",
+  "unreach_report_unavailable_unavailable_withheld.cfg": "2bbeac467d82191f009a9e28b22c0a9d415e102d58022e60dab845fd00068987"
+ },
+ "outputs_sha256": {
+  "design.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "design.txt": "058df6abfe91dd9d588efcdf1c0003f5e55da284c47d281dd0f459b99257ad85",
+  "mutant_follow_working.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_follow_working.txt": "af739c597880600db49eea7f7b116b3a06489aa0786a057097a5a03bdf9aa52c",
+  "mutant_ignore_bound.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_ignore_bound.txt": "23e3c2586ed4cc6e94ab1ab464ac189583611c8babf755a43cc445c89b890520",
+  "mutant_ignore_obligation.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_ignore_obligation.txt": "9c39839df2f02c726f48b5bfc230b2a5fb3cbda0128a273824ac57de42f8303d",
+  "mutant_ignore_provider.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_ignore_provider.txt": "04412557ca22597ebb940a5903241a496487dc63030c6889d8a74619950e18eb",
+  "mutant_missing_is_same.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_missing_is_same.txt": "3cfe1b78008c68d90b38dadbf422d101e8b3205f32c076b53ec57174b56247de",
+  "reach_match_protected.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_match_protected.txt": "999c498248e0fce3e89467ba1124c3136eacb5873083899d18f0a69e1d429221",
+  "reach_pass_against_weakening.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_pass_against_weakening.txt": "25e1b0dcfeb818e1fe9fbe1589f0d82d56061771c1154dd179bdcf2304895902",
+  "reach_report_unavailable.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_report_unavailable.txt": "8cf606339d24d194604173f0df2226b5e72f498a08ebe62fa9fed7097d254e52",
+  "unreach_match_protected_protected_match_withheld.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "unreach_match_protected_protected_match_withheld.txt": "7426104c288da05f4c4fcc5090858f18a44a345a1e9c4d789609fe9bf1b37c87",
+  "unreach_pass_against_weakening_weakened_pass_withheld.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "unreach_pass_against_weakening_weakened_pass_withheld.txt": "6cc875218ba189a64fe05b4c383383a837ba9505c00dce7199ce58f0d4108572",
+  "unreach_report_unavailable_unavailable_withheld.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "unreach_report_unavailable_unavailable_withheld.txt": "a24892576922223a59682d6f981262841216b111636429e239658e59a039ab1a"
+ },
+ "claims": [
+  "C17"
+ ],
+ "note": "Every case of this model in one job on the shared Oracle queue (job 9ae63523cf6f4f8ea9c05e9772bee455, from commit 8a41f08f on branch argo/unreach-defects), which completed and listed every case sent. 12 cases, every one matched, including 3 new planted defects of its reachability cases (unreach_). tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4."
+}

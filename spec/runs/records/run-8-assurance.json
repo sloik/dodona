@@ -1,0 +1,24 @@
+{
+ "id": "run-8-assurance",
+ "date": "2026-11-18",
+ "model": "assurance",
+ "outputs": "run-8/assurance",
+ "files": {
+  "Assurance.tla": "5624f5b7993298edea5b2e21f9fed37ac80b855f8182f0c29b9fc2a2c8a90357",
+  "design.cfg": "17f24d71421810a43345b4f0d7261ae6e86cbad248386e5548feb68bcac71c5d",
+  "mutant_always_nothing.cfg": "0aca816b07e45df1f05a71b72ab183ef6bc3b2eac6fe0955e271fb5407c56457",
+  "mutant_average.cfg": "35911034191d7d04fdfefa4f22206cabf80fdb0e9ddc026061e948c8a2b70239",
+  "mutant_empty_is_shown.cfg": "da2536e928d63a49d48c93a6197d62fd56a99cfcaae2b7dff6c87a170694882a",
+  "mutant_ignore_unreported.cfg": "87d9d1cb0efe45c7291180ef7c32c0a2c8546f1f3a48eaf6512fcced476404e0",
+  "mutant_unknown_defect_counts.cfg": "5ae2e26329f2db4708c22004cca849ecde6ad16af40845b4c7f20ff8f0363c9a",
+  "reach_proven.cfg": "a0b14ed83985722eb94bf44c6e0be81dd1333cdb5d7237f6687993a06747a010",
+  "reach_shown.cfg": "417a5eb4d4246d985f1d5d3752564db1af101eae5d525f88cdc120f0b41779f2"
+ },
+ "claims": [
+  "C19",
+  "C24",
+  "C31"
+ ],
+ "note": "Part of CI run 44201829244 on commit 216076c: every case of every model, described by the model-checker provider and run as one job on the shared queue, which completed. 8 cases of this model, every one matched. The checker that ran was measured: tla2tools.jar sha256 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88, equal to upstream release 1.7.4.",
+ "superseded_by": "run-9"
+}

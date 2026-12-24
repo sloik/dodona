@@ -1,0 +1,40 @@
+{
+ "id": "run-148-touch-collisions",
+ "date": "2026-12-15",
+ "model": "touch-collisions",
+ "outputs": "run-148/touch-collisions",
+ "files": {
+  "TouchCollisions.tla": "b12b7cf687a4d6665215ecf1c35bdc71c2df4d12231f529b7cf7c6c968636ce4",
+  "design.cfg": "d64b4611bff23abf88c388f518b01cd008a0ab7e36d08bd1a8f1b06b4fe0df85",
+  "expected.json": "1bbeee5b6f81b708eb7c2fe9e60b5c2569dd02d093776394a8f33c3726f8db25",
+  "mutant_count_aliases_twice.cfg": "cc2b1f3d8eeff9edf9596d469652cef083ac7e5afb99f94ac6d2f7322def968d",
+  "mutant_raw_paths.cfg": "e6567ddd584c30e6e755a4721a870d63c2cf78af611b3c8727da18c8aee90a81",
+  "mutant_start_before_report.cfg": "2061b56a49d33a989218e7ab4b03017e48e9f4fb4c980f1c255e967b125e0185",
+  "reach_report_aliases.cfg": "62dea93d3dbcfcafdd78eadab203e1763d07abc83b06a5c946db36188d897488",
+  "reach_start_disjoint.cfg": "8d3c44b1f8585123ec46ce805d3c7d6c34da10262466271935ec052946018509",
+  "unreach_report_aliases_unreported.cfg": "7234a1e371dac2d57cc109185f06405d647d929dc8532c4efb7fd853a86749a8",
+  "unreach_start_disjoint_never_starts.cfg": "e1611447fbe26da637c9d104c954b3baf4bcd21e95bd6623ef3fc1b3eb19b432"
+ },
+ "outputs_sha256": {
+  "design.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "design.txt": "14a0c701fa147cb1bcac5cd5ebcc3d64ee15bef0e3983bd4f37e0eacb0ae544c",
+  "mutant_count_aliases_twice.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_count_aliases_twice.txt": "4c896160e59473f634a25b5eac1e8eae4d313f87638b6c1528b165d8604db9f7",
+  "mutant_raw_paths.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_raw_paths.txt": "d31103f7d78a1f66276967c606de2599eeac1b363133b38eca8bfe5cf7223643",
+  "mutant_start_before_report.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_start_before_report.txt": "0ffb3715641f98fb8ae8918373f8762f3087f1dad77e6054446e492feb1dc72b",
+  "reach_report_aliases.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_report_aliases.txt": "c7020e72df8a7822a261485a4008aa60533d3c68402ab1858f053a899d099152",
+  "reach_start_disjoint.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_start_disjoint.txt": "3be967d01bb0f5cb0fcf8e57155da54ab883b330eecd7f4d3a17312f90ebd077",
+  "unreach_report_aliases_unreported.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "unreach_report_aliases_unreported.txt": "85c31755c530d953c4f7ccbd4d9830fb0488e5adaaa262946cfa590ab804751c",
+  "unreach_start_disjoint_never_starts.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "unreach_start_disjoint_never_starts.txt": "da9f7cbd2bccfcc73baa7c40a3b13273f72b4f1d96f90404d834085954a36848"
+ },
+ "claims": [
+  "C27"
+ ],
+ "note": "Every case of this model in one job on the shared Oracle queue (job 09ebf09dd6a0410ba37fd7e6ba18a3b5, from commit 8a41f08f on branch argo/unreach-defects), which completed and listed every case sent. 8 cases, every one matched, including 2 new planted defects of its reachability cases (unreach_). tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4."
+}

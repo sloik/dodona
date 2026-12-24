@@ -1,0 +1,3 @@
+# Run 144 — every retained state again, after a planted defect was renamed
+
+2026-12-14. The same comparison as runs 142 and 143, the same retained dumps (Model checks run 49077509117), rerun by Muse (`self`) after one defect in `kernel2/defects.json` was renamed to what it plants (#256), which changed a file run 143 binds by hash. No kernel source changed. Both unchanged kernels agreed with the model on every state of both models (71,744 evidence and 78,894 intent states), and each of the ten listed defects was caught by the same number of states as in runs 142 and 143. The first kernel was built with the CI-pinned Rust 1.100.0. [Comparison record](every-state/).

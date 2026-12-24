@@ -1,0 +1,36 @@
+{
+ "id": "run-6-kernel",
+ "date": "2026-11-17",
+ "model": "kernel",
+ "outputs": "run-6/kernel",
+ "files": {
+  "EvidenceReuse.tla": "3d4b878a24d6e96d925b4c7d0406041eb42648974db8a59b4792a2d480312c20",
+  "MC.tla": "85f57a901972d333d7939e49da4d89a91851c09c6cd26e1a0b6ec060b5b56c8c",
+  "MCDump.tla": "c1b39f5370044992a73f78f21e2dca9cf8ab5b5fe3eeb1fbf09b02ebdbfe1c52",
+  "assumption_flaky_provider.cfg": "f07bfe190fc7c8e68a5561eaaa69a953c77e300db062cda7f181020aea67419d",
+  "assumption_undeclared_dep.cfg": "86b2947aee65f4929e7357011d98f0a37d7cc7f9353256456f575d2fa572ef26",
+  "design.cfg": "5f767efdef33fd97ff843ae08cea81f6bce6d35150856d51faf0a9f76e4ce9b0",
+  "design_flaky.cfg": "1234ea3225a0d3d94da5d477f644c2f86a300b78d01eb6b6d9a4c1980c8e6447",
+  "design_three_hashes.cfg": "3740c846b54c295162611b4dba0a97edd954bf767dee7066b6469a7472f659ef",
+  "dump.cfg": "8d629107298bf6e2f9222508f993e1b5b51e0d7d1c0532cf79a39c56d71d6e97",
+  "mutant_complete_with_current_key.cfg": "4626e23625de3b60f6cd23134dd3714d70e841e1b0e45cc5f784da117d398094",
+  "mutant_complete_with_current_key_consistent.cfg": "c1aad8600bdb106d327f81993d8601667759d6636e5f3076e85750078e8a1cb7",
+  "mutant_key_omits_tool.cfg": "f4eecfcb61580c0bbcade45aa70c275ebddc83e87c994cfc8b9ef3d884a2f606",
+  "mutant_pass_outranks_fail.cfg": "9e01d9a69c16df24b66a9433c0fa8dfdd712671e7f4028a75b702c0c0ea196a9",
+  "mutant_unavailable_is_pass.cfg": "803106265fdf4b2063444ebd22bf280dd181f0cb9dfcca67da9d665abf6267d8",
+  "reach_conflict.cfg": "df95dad9b1b1fb580949a44536339daaf33b1b4bbb7710ad40e4933e7b28170b",
+  "reach_fail.cfg": "0e67cc8c89dd1d4acde830fcc7123cf353626e4bafbcfc9500dcccf577bed123",
+  "reach_pass.cfg": "c1253d113a6e0209c572761aea57afb8b5d9b628fbf894930c4d877123c6aefb",
+  "reach_reuse.cfg": "b8a6d839648056ac85d27d8ad842af7d37a1ab0020019a9d04381d247fc79cd7"
+ },
+ "claims": [
+  "C1",
+  "C2",
+  "C3",
+  "C4",
+  "C5",
+  "C6"
+ ],
+ "note": "Part of CI run 44164593817 on commit a4862ea: every case of every model in one executor job.",
+ "superseded_by": "run-9"
+}

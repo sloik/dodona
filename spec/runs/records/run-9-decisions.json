@@ -1,0 +1,40 @@
+{
+ "id": "run-9-decisions",
+ "date": "2026-11-18",
+ "model": "decisions",
+ "outputs": "run-9/decisions",
+ "files": {
+  "Decisions.tla": "b3178c690680d6b100e5475b7086188f02ab7d1e422ad079b0ee43d000832b6f",
+  "design.cfg": "07bd256fe2b87f17fd338e1f10714482e8a723f1398f5b27e658c8cec44ccb29",
+  "expected.json": "c2867b83cb3121b3b3d2fc1f478857f5db2d6171786448ee89dca8884306ab32",
+  "mutant_first_name_only.cfg": "726d59eef69878041db52e03fd467fc749479306d2b5fe58d03b902634764689",
+  "mutant_gone_is_not_flagged.cfg": "67d426501bc11e640adf40563d5ac12a6bfc2f6087929cd88b248ed0a776f607",
+  "mutant_identities_without_names.cfg": "e617c88cf4f880bb72999fec84957ac1f1d209d35548d9e27bf51759f11e57c2",
+  "mutant_refresh_on_edit.cfg": "6e532a4cf330b81c2cc462b643e6ccece614082ff2ecbfd60487e42dddfc9d2a",
+  "mutant_sticky_flag.cfg": "f40e1617788c4dd7d8d92b64411723bf9d8ca0ca0edb366f318321404bdccaf7",
+  "mutant_ungoverned_edit_flags.cfg": "a2208014f498caac4b9efeb702bdf143cee78ddb71973a30873c7d088f42406f",
+  "reach_flagged.cfg": "3f4691c209c60b21badd7ab1ebec242bea7f343c1032e5476bc83dfb4e8bf0b4"
+ },
+ "outputs_sha256": {
+  "design.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "design.txt": "015ece790f287ce394718be69091082e39b781ba356b21208f19b50689894d1a",
+  "mutant_first_name_only.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_first_name_only.txt": "6fad6df11d4cf368fd76f08e306f278e0085c82be039086e8c406c7d096f482e",
+  "mutant_gone_is_not_flagged.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_gone_is_not_flagged.txt": "b3ef675aad816157924273ead79572d401d3ecdd4ee89d2645bf50e4fb457f6b",
+  "mutant_identities_without_names.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_identities_without_names.txt": "75b252e1c543bb6eb05a8a3046a0dc2369b83ac136f9efbfd6ae84a68ab43296",
+  "mutant_refresh_on_edit.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_refresh_on_edit.txt": "f2615f077dcb8fd931a0b4aebda6868c34d7fce6497b39804d977eae13258835",
+  "mutant_sticky_flag.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_sticky_flag.txt": "35174de62e634ccf80bba0703f080f0e3f093fff854fa01662c4977dbd656a9a",
+  "mutant_ungoverned_edit_flags.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_ungoverned_edit_flags.txt": "4b0882f6ae399b381b1023f43d6a301bf80a35b385c26d8872ecd9bb42caf332",
+  "reach_flagged.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_flagged.txt": "eebc127c512f6f476363276fbed7a5015387f69a8d019b886174109945ff123e"
+ },
+ "claims": [
+  "C16"
+ ],
+ "note": "Every case of every model in one job on the shared Oracle queue (job e679b77f658b468f8f87a0e424144f5a, from commit 6ec2b62 on branch model-repairs), which completed and listed every case sent. 8 cases of this model, every one matched. The checker that ran was measured: tla2tools.jar sha256 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88, equal to upstream release 1.7.4."
+}

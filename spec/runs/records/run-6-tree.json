@@ -1,0 +1,20 @@
+{
+ "id": "run-6-tree",
+ "date": "2026-11-17",
+ "model": "tree",
+ "outputs": "run-6/tree",
+ "files": {
+  "IntentTree.tla": "ea878688d02288dc7247558e7d95607f86c06d9ac2ef87c12df162cb67d381c1",
+  "design.cfg": "246d006c6e5ddac429e61444a943e37678ec83d86faa9280fce37c5655cf86f5",
+  "mutant_add_keeps_confirmation.cfg": "64fbee6cac1c771732931f2374e80c77710b9d63728fe209d3f2f1f0bb7fcd65",
+  "mutant_delivered_ignores_children.cfg": "537ed1a7e418307bffce3c662cb2df5a5f2a1a34cc67d56da524153a377128d4",
+  "mutant_remove_keeps_confirmation.cfg": "f9da1872900fc115d5861cacdc83230d62fdc28b1d4ee707ccbae4b21e40433b",
+  "mutant_soft_child_is_delivered.cfg": "27c5074426fcd5d4cad76787a991b4f59bd7e468e597e5adf3eb420d56093cf9",
+  "reach_delivered.cfg": "9d7252d706e176827c6e7a7b2820e23df4800a0804e7ddaf3edb16e1f1b398d6"
+ },
+ "claims": [
+  "C34"
+ ],
+ "note": "Part of CI run 44164593817 on commit a4862ea: every case of every model in one executor job.",
+ "superseded_by": "run-9"
+}

@@ -1,0 +1,20 @@
+{
+ "id": "run-8-decisions",
+ "date": "2026-11-18",
+ "model": "decisions",
+ "outputs": "run-8/decisions",
+ "files": {
+  "Decisions.tla": "af4ecde66c56aba85f92d24fadb3568002f5dc1b781b8e022e3f1693d6fab2e7",
+  "design.cfg": "07bd256fe2b87f17fd338e1f10714482e8a723f1398f5b27e658c8cec44ccb29",
+  "mutant_first_name_only.cfg": "726d59eef69878041db52e03fd467fc749479306d2b5fe58d03b902634764689",
+  "mutant_gone_is_not_flagged.cfg": "67d426501bc11e640adf40563d5ac12a6bfc2f6087929cd88b248ed0a776f607",
+  "mutant_identities_without_names.cfg": "e617c88cf4f880bb72999fec84957ac1f1d209d35548d9e27bf51759f11e57c2",
+  "mutant_refresh_on_edit.cfg": "6e532a4cf330b81c2cc462b643e6ccece614082ff2ecbfd60487e42dddfc9d2a",
+  "reach_flagged.cfg": "3f4691c209c60b21badd7ab1ebec242bea7f343c1032e5476bc83dfb4e8bf0b4"
+ },
+ "claims": [
+  "C16"
+ ],
+ "note": "Part of CI run 44201829244 on commit 216076c: every case of every model, described by the model-checker provider and run as one job on the shared queue, which completed. 6 cases of this model, every one matched. The checker that ran was measured: tla2tools.jar sha256 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88, equal to upstream release 1.7.4.",
+ "superseded_by": "run-9"
+}

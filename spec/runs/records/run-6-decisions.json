@@ -1,0 +1,18 @@
+{
+ "id": "run-6-decisions",
+ "date": "2026-11-17",
+ "model": "decisions",
+ "outputs": "run-6/decisions",
+ "files": {
+  "Decisions.tla": "0367f2ede21bbba3c5cb03137095e9cdc177f2b64d92e6480e6e61c3c4cdd5ab",
+  "design.cfg": "cbdd6cd71ed1278dcadf5f46fe40e4dc5fe5b794df486ed090dce08ed3a15e2c",
+  "mutant_gone_is_not_flagged.cfg": "67d426501bc11e640adf40563d5ac12a6bfc2f6087929cd88b248ed0a776f607",
+  "mutant_identities_without_names.cfg": "e617c88cf4f880bb72999fec84957ac1f1d209d35548d9e27bf51759f11e57c2",
+  "reach_flagged.cfg": "3f4691c209c60b21badd7ab1ebec242bea7f343c1032e5476bc83dfb4e8bf0b4"
+ },
+ "claims": [
+  "C16"
+ ],
+ "note": "Part of CI run 44164593817 on commit a4862ea: every case of every model in one executor job.",
+ "superseded_by": "run-9"
+}

@@ -1,0 +1,26 @@
+{
+ "id": "run-7-platforms",
+ "date": "2026-11-18",
+ "model": "platforms",
+ "outputs": "run-7/platforms",
+ "files": {
+  "Platforms.tla": "64feb6cff2b1b73e277b5f413cfb6be24611f7a3a775e86f0651481393e97da5",
+  "design_not_claimed.cfg": "834f0f5348859ae598f16081959c3ff9e88282fd43744df62cf9fb0f2b4c75ce",
+  "design_stand_in_allowed.cfg": "3f84f02dc4cc1c73f2f0aa1c85d55642a75fed8f6d0f0ac621052fa852dc6ab6",
+  "design_stand_in_forbidden.cfg": "0b896c76fd3f0c0848d9edd8c93e4355d595c122515b70ac212824f84eef6b2a",
+  "mutant_always_stand_in.cfg": "b78cea59034ca389eea51e14b5bb8a29185226cadedd0240235277cd57e8cb7b",
+  "mutant_disagreement_ignored.cfg": "c29bdb00747c19674c9d940b8477158d2cbf1d2b37514b7e30745446c1007507",
+  "mutant_one_platform_reproduces.cfg": "48cec5c88d6b36176e7616859fe73e778e4ec468d2792ca66a5aa9251b1a3237",
+  "mutant_other_overrides_own.cfg": "66c0c91c6c71409b7f73c4cf92217687d9123ac94c5c6488c47053fa6a5b31ba",
+  "mutant_stand_in_always_passed.cfg": "02589e11fbed24b0dd33b96fee3e6b08efd3ad25d1f3faf0e5cfdd9d07f95494",
+  "mutant_stand_in_not_reported.cfg": "1ec65d6c4a20cb6155189a763be994cd778738ee44eb60b699d0c527a1cd94cb",
+  "mutant_stand_in_unclaimed.cfg": "dfd71692f86b7f284881e0f7c6c93c50775e2f5f1120a6c73165a80c6fd122ca",
+  "mutant_stand_in_unverified.cfg": "17537c9a31f3fd7e0396da0cb873cb35880200b1854388f91f1251fa66e1476d",
+  "reach_stand_in.cfg": "bb1e1ab54851011b436c946f478d50ed9b0bf29806b1da716eb186afd3ff291f"
+ },
+ "claims": [
+  "C15"
+ ],
+ "note": "The model as rewritten after the review of 2026-11-17. Queue job 8d41ae3f84254c84b62384ef67d84fbc, 12 cases, every one matched. Run from a development machine through the shared queue, not by CI.",
+ "superseded_by": "run-9"
+}

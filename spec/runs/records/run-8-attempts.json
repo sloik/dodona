@@ -1,0 +1,25 @@
+{
+ "id": "run-8-attempts",
+ "date": "2026-11-18",
+ "model": "attempts",
+ "outputs": "run-8/attempts",
+ "files": {
+  "Attempts.tla": "90ea7cb09eb343a9355b909fb921d944a3ac0e077b5d0841f1d97c4e2588c0cb",
+  "design.cfg": "e905d02010197d8e5493004aa35d5a4b64a216b3a102ddf7dd195d08dc02ee5b",
+  "design_claims_self.cfg": "36607f89b5a6fea384e57737f5e94adfd8d37f091cad7a189d7ed9f2d3b8b294",
+  "mutant_cap_raises.cfg": "a9504875274ab8e7f5e6022d6366917ce3ffe15a911815e8d03f5f71c368ae7a",
+  "mutant_change_hides_history.cfg": "fe22331c037dac4c18273aa4040224cfd59006c346c8856ab33573a5a016c8a5",
+  "mutant_flag_does_not_cap.cfg": "5a313d1777cca625b536e731a4687ce86a371b43ba1f36b754bcd97f51faac66",
+  "mutant_flag_missed.cfg": "a20b804d086835e77a0493b313bf7baaabc860519e46b11e118bd5aba4f7cf55",
+  "mutant_latest_only.cfg": "84c66b3db4ebf3d275a050d32c56da0e3519db8657ae6e4269f961da8fea6dc7",
+  "mutant_open_ignored.cfg": "a2ce732aae3dea067f9e2b684bdd4ed53b7ca86e917c9dd5336bd7a342df4325",
+  "reach_agreed.cfg": "823321af444121763fe4f6d84267b684243b35572707125ee35e1d36af5fa626",
+  "reach_retried_across_change.cfg": "f11305352d8ef5b93b8cdeed867aa24724ac58691d13bc7a8bebdf8ffab09a15",
+  "reach_shopped.cfg": "4b05d7afebb7c4ecec85b349ac32b0fbdefd0a80497674176ba97b5634ff7232"
+ },
+ "claims": [
+  "C35"
+ ],
+ "note": "Part of CI run 44201829244 on commit 216076c: every case of every model, described by the model-checker provider and run as one job on the shared queue, which completed. 11 cases of this model, every one matched. The checker that ran was measured: tla2tools.jar sha256 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88, equal to upstream release 1.7.4.",
+ "superseded_by": "run-9"
+}

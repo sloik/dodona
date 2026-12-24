@@ -1,0 +1,13 @@
+{
+ "id": "run-4",
+ "date": "2026-11-17",
+ "model": "intent",
+ "outputs": "run-4-intent",
+ "files": {
+  "IntentGates.tla": "5896839e889b178ed042599f8b2a7bf2f790dcc2f897832bd5f6c844b30dd166",
+  "MC.tla": "54684b83b7db18a142623ec57e894d8caea05181c6958966161d5a4dc064f266"
+ },
+ "claims": [],
+ "note": "Superseded: the model was changed after this run so that declared levels are capped.",
+ "superseded_by": "run-9"
+}

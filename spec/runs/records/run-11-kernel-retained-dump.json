@@ -1,0 +1,19 @@
+{
+ "id": "run-11-kernel-retained-dump",
+ "kind": "dump",
+ "date": "2026-11-19",
+ "model": "kernel",
+ "outputs": "run-11/kernel",
+ "files": {
+  "MCDump.tla": "c1b39f5370044992a73f78f21e2dca9cf8ab5b5fe3eeb1fbf09b02ebdbfe1c52",
+  "MC.tla": "85f57a901972d333d7939e49da4d89a91851c09c6cd26e1a0b6ec060b5b56c8c",
+  "dump.cfg": "8d629107298bf6e2f9222508f993e1b5b51e0d7d1c0532cf79a39c56d71d6e97",
+  "dump-settings.json": "c62119dd04ec92b0efa767512d6443de876be6f45821b929c27795f1c3e994ca"
+ },
+ "claims": [],
+ "outputs_sha256": {
+  "dump.txt": "e193aea952dacfd7db003785d8273a8a7a7241be359cd75ef38f5aed10c58e65",
+  "dump.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+ },
+ "note": "Completed retained dump from source c8396c4ffb5a4d65be3fa9bb3ac552905d287fcc, workflow run 44626497885, artifact 14581497930, ZIP SHA-256 91f80537732663bdde8ed47ab17e7f415eb6f5311450dad683c321468e3f6fb5. 71744 distinct states, list SHA-256 23a548fe34db4e473a2fa80c1c66100776dde903d18cf3151d20e21cfdaad4b4."
+}

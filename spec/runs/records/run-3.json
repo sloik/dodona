@@ -1,0 +1,13 @@
+{
+ "id": "run-3",
+ "date": "2026-11-17",
+ "model": "intent",
+ "outputs": "run-3-intent",
+ "files": {
+  "IntentGates.tla": "164207df042124401ac7e40852621eb6ef8d25eec9ff9f2b983da53216039cfa",
+  "MC.tla": "858ad6b8f3cbb0b0efae74ac7a6dc208b248a3b955de0b5866b68d7cf1e7f9a5"
+ },
+ "claims": [],
+ "note": "Superseded: the model was rewritten after this run.",
+ "superseded_by": "run-9"
+}

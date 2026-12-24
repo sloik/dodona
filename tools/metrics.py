@@ -492,14 +492,7 @@ def measure(tree) -> list[dict]:
     text = tree.read(rel)
     if any(fenced and re.match(r"^\| C\d+ \|", line) for line, fenced in _markdown(text, rel)):
         raise Unmeasurable(f"{rel}: a claim row inside a fenced block")
-    runs, under = set(), False
-    for line, fenced in _markdown(text, rel):
-        if not fenced and re.match(r"^#{1,2}(\s|$)", line):
-            under = re.sub(r"\s+#+\s*$", "", line.strip()) == "## Recorded runs"
-        m = re.match(r"^### Run (\d+)\b", line)
-        if m and under and not fenced:
-            runs.add(m.group(1))
-    runs |= run_accounts(tree)
+    runs = run_accounts(tree)
     by: dict[str, list[str]] = {"checked": [], "sampled_by_kit": [], "modelled_unchecked": [], "not_modelled": []}
     seen: list[str] = []
     section = ""
@@ -520,7 +513,7 @@ def measure(tree) -> list[dict]:
         if checked:
             if checked.group(1) not in runs:
                 raise Unmeasurable(f"{rel}: {cid} is marked checked by run {checked.group(1)}, which has no account: no "
-                                   f"{RUNS}/run-{checked.group(1)}/README.md, and no heading under Recorded runs")
+                                   f"{RUNS}/run-{checked.group(1)}/README.md")
             by["checked"].append(cid)
         elif status == "sampled by the kit":
             by["sampled_by_kit"].append(cid)
@@ -531,7 +524,7 @@ def measure(tree) -> list[dict]:
     if not seen:
         raise Unmeasurable(f"{rel}: no claims found")
     ratchet("claims.total", {"claims": _ids(seen, rel)}, f"{rel} (rows '| C<n> |')")
-    ratchet("claims.checked", {"claims": _ids(by["checked"], rel)}, f"{rel} (status '**checked**, run <n>', run recorded there or in {RUNS}/run-<n>/README.md)")
+    ratchet("claims.checked", {"claims": _ids(by["checked"], rel)}, f"{rel} (status '**checked**, run <n>', with an account at {RUNS}/run-<n>/README.md)")
     shown("claims.unchecked", len(seen) - len(by["checked"]), f"{rel} (every other claim)")
     shown("claims.sampled_by_kit", len(by["sampled_by_kit"]), f"{rel} (status 'sampled by the kit')")
     shown("claims.modelled_unchecked", len(by["modelled_unchecked"]), f"{rel} (status 'modelled, unchecked')")
@@ -911,7 +904,7 @@ MUTANTS = [
     ("a heading found twice is accepted", "    if lines.count(heading) != 1:", "    if lines.count(heading) < 1:"),
     ("HTML comments are accepted", '    if "<!--" in text:\n        raise', "    if False:\n        raise"),
     ("claim rows in a fenced block are counted", "    if any(fenced and re.match(", "    if False and any(fenced and re.match("),
-    ("a run's own account is not read", "    runs |= run_accounts(tree)\n", ""),
+    ("a claim may cite a run with no account", "            if checked.group(1) not in runs:", "            if False:"),
     ("an account that names another run is accepted", "        if not re.match(rf\"^# Run {account", "        if False and not re.match(rf\"^# Run {account"),
     ("listed gap checks are not looked up in GAP_CHECKS", "        if m.group(1) not in in_code:", "        if False:"),
     ("a check list bound twice is accepted", "    if len(stores) != 1 or changed:", "    if False:"),
@@ -1007,9 +1000,12 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
             return tmpdir / f"{name}{counter[0]}"
 
         def copy_accounts(source: pathlib.Path, dest: pathlib.Path) -> None:
-            for src in sorted((source / RUNS).glob("run-*/README.md")):
-                rel = src.relative_to(source)
-                if ACCOUNT.fullmatch(rel.as_posix()):
+            # Only what a claim cites: the other accounts change no number, and a copy is made for every plant.
+            cited = set(re.findall(r"\*\*checked\*\*, run ([1-9][0-9]*) \|", (source / "spec/CLAIMS.md").read_text(encoding="utf-8")))
+            for number in sorted(cited):
+                rel = pathlib.Path(RUNS, f"run-{number}", "README.md")
+                src = source / rel
+                if src.is_file():
                     (dest / rel).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(src, dest / rel)
 
@@ -1270,8 +1266,6 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
               planted(lambda r: edit_json(r, "conformance/vectors/canonical.json", lambda d: d["accept"].__setitem__(0, {"value": 1}))),
               1, fails="kit.vectors", must_say="no longer told apart")
         judge("control: a scenario copied byte for byte under a new name (adds, takes nothing)", planted(add_scenario), 0)
-        judge("control: the Recorded runs heading with a closing sequence, as Markdown allows",
-              planted(lambda r: replace_once(r, "spec/CLAIMS.md", "\n## Recorded runs\n", "\n## Recorded runs ##\n")), 0)
 
         # What cannot be read is never counted as zero, and duplicates have no identity.
         unreadable = [
@@ -1281,16 +1275,8 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
             ("a heading inside 'Not yet in the kit'",
              lambda r: replace_once(r, "conformance/README.md", "\n- What happens when a ticket name", "\n### More\n- What happens when a ticket name")),
             ("a claim checked by a run that is not recorded", lambda r: recite_first_checked(r, "| **checked**, run 99 |")),
-            ("a claim checked by a run whose heading is outside Recorded runs",
-             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), replace_once(r, "spec/CLAIMS.md", "\n## Not yet modelled", "\n### Run 99: a lookalike\n\n## Not yet modelled"))),
-            ("a claim checked by a run whose heading is in a fenced block",
-             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), append(r, "spec/CLAIMS.md", "\n```\n### Run 99: fenced\n```\n"))),
-            ("a claim checked by a run whose heading is in a fence closed only by a longer one",
-             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), append(r, "spec/CLAIMS.md", "\n````\n```\n### Run 99: still fenced\n```\n````\n"))),
-            ("a claim checked by a run whose heading follows a level-1 heading",
-             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), append(r, "spec/CLAIMS.md", "\n# Appendix\n\n### Run 99: not a recorded run\n"))),
-            ("a claim checked by a run under a Recorded runs heading that is fenced",
-             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), replace_once(r, "spec/CLAIMS.md", "\n## Not yet modelled", "\n```\n## Recorded runs\n```\n### Run 99: a lookalike\n\n## Not yet modelled"))),
+            ("a claim checked by a run that has only a heading under Recorded runs",
+             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"), append(r, "spec/CLAIMS.md", "\n### Run 99: planted\n"))),
             ("an HTML comment inside a line of text",
              lambda r: append(r, "spec/CLAIMS.md", "\nA note <!-- that hides this -->\n")),
             ("a claim row hidden in a link reference title",
@@ -1301,9 +1287,6 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
              lambda r: append(r, "spec/CLAIMS.md", "\n ## Unrelated notes\n")),
             ("a heading written by underlining it",
              lambda r: append(r, "spec/CLAIMS.md", "\nUnrelated notes\n---------------\n")),
-            ("a claim checked by a run whose heading is in a fence closed by a line with text after it",
-             lambda r: (recite_first_checked(r, "| **checked**, run 99 |"),
-                        append(r, "spec/CLAIMS.md", "\n```\n``` not a close\n### Run 99: still fenced\n```\n"))),
             ("a scenario that is not JSON",
              lambda r: (r / "conformance/kernel/evidence/nothing_ran.json").write_text("not json", encoding="utf-8")),
             ("a claim with an unknown status", lambda r: recite_first_checked(r, "| checked |")),
@@ -1321,7 +1304,7 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
             ("a listed gap check that tools/check_repo.py does not have",
              lambda r: replace_once(r, "docs/gap-checks.md", "| `gap_readme_counts` |", "| `gap_readme_count` |")),
             ("a gap check gone from GAP_CHECKS and still listed",
-             lambda r: replace_once(r, "tools/check_repo.py", "gap_readme_counts, gap_claims", "gap_claims")),
+             lambda r: replace_once(r, "tools/check_repo.py", "\n    gap_readme_counts,\n", "\n")),
             ("a gap check listed twice",
              lambda r: replace_once(r, "docs/gap-checks.md", "| `gap_claims_name_real_properties` |", "| `gap_readme_counts` |")),
             ("tools/check_repo.py that does not parse", lambda r: (r / "tools/check_repo.py").write_text("GAP_CHECKS = [\n", encoding="utf-8")),

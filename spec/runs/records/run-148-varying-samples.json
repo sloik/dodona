@@ -1,0 +1,43 @@
+{
+ "id": "run-148-varying-samples",
+ "date": "2026-12-15",
+ "model": "varying-samples",
+ "outputs": "run-148/varying-samples",
+ "files": {
+  "VaryingSamples.tla": "2a95ad0bde493466ed1aab28c3849d777b4756c6cfe07c24e6a60af5a33395f3",
+  "design.cfg": "b3e0d55b296057036827830ea575fc7b45b0b7eedec4f135544ff8084f319cbf",
+  "expected.json": "77078df4a531db34b89ab32313542ff2a00e9618965cefe7f08394b0b3f77ec3",
+  "mutant_count_replay.cfg": "70925fe74282f535db404d6e1374ab1d645ffda9b98d304ef77c9bf995dd9737",
+  "mutant_count_unavailable.cfg": "c3ab9489c3df532d7462405b767592b076ec2e9ecb9cb68874fe78aae83745fb",
+  "mutant_first_agreement.cfg": "b0fa0e6290f593c730dd2dd4ddef093a824409bc9ff368354d955cc689ad0f91",
+  "mutant_ignore_threshold.cfg": "9d6bc1a73695fa1ab80b1574ecc6d6463367655f390c4864408093ea7bbdad1b",
+  "reach_complete_fail.cfg": "375d7b32523833136f2b225ebcc60d1ebcf91bef401bdc95d14bc38a7b5965ea",
+  "reach_complete_pass.cfg": "3c8bbfb68a4e6394f4758f5d4d6b93905cc4d32ca5db85e76f0c1ed8896de554",
+  "unreach_complete_fail_never_summarized.cfg": "cb42b836fca8aa4aa13a21966a6c7e93f0ea8adba21449bf8a7c567aeacc0e3c",
+  "unreach_complete_pass_never_summarized.cfg": "06a71da8855733c2e4d2567da6ca503b945c072c11d8b226e7210b4b1c5db78a"
+ },
+ "outputs_sha256": {
+  "design.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "design.txt": "a91ff511742ce45fb21b506b9e469fe2453584c6ec9867be9601975cd21bde9d",
+  "mutant_count_replay.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_count_replay.txt": "4d59fd5c9c21101d56b87dc51268a6f4425ffae4a419e581bcfedbbcd4081ae1",
+  "mutant_count_unavailable.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_count_unavailable.txt": "fe06bc0f4f4d936452433bd9cca1911b387f5813291df784e486050a04002a39",
+  "mutant_first_agreement.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_first_agreement.txt": "0ddcbd242960c646018118bc61c75b4cfe6d7ab8504679c7ec9852ebe28ec741",
+  "mutant_ignore_threshold.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_ignore_threshold.txt": "3d140e87e7cb1c113616c0d4504a84e18a8bb7ef9c37fac1f9643c8dec28a51e",
+  "reach_complete_fail.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_complete_fail.txt": "740d75a83fc38fd7238f8897b292a390c3bfb060a9667448d1fc96ee04a15521",
+  "reach_complete_pass.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_complete_pass.txt": "1f13c33615a78276b50106d7ad4b6edff671df0ecdeb7bcc9d71d49ecd521059",
+  "unreach_complete_fail_never_summarized.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "unreach_complete_fail_never_summarized.txt": "86860c58a7e70a3a76b1fec822c29b8d46b1b5a7f2dc3442fef56862410ca81b",
+  "unreach_complete_pass_never_summarized.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "unreach_complete_pass_never_summarized.txt": "3501c315256644d0b5a26abc6db1aafaa452b1c330d1d08c59e6b59947241dea"
+ },
+ "claims": [
+  "C26"
+ ],
+ "note": "Every case of this model in one job on the shared Oracle queue (job e59c761bcb664d5882170b033e285942, from commit 8a41f08f on branch argo/unreach-defects), which completed and listed every case sent. 9 cases, every one matched, including 2 new planted defects of its reachability cases (unreach_). tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4."
+}

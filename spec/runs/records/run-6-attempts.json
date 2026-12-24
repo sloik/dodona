@@ -1,0 +1,21 @@
+{
+ "id": "run-6-attempts",
+ "date": "2026-11-17",
+ "model": "attempts",
+ "outputs": "run-6/attempts",
+ "files": {
+  "Attempts.tla": "6ef7dacb40b66d981454e36dae42f552a41512494a339e4f0602a3ef2ba8e04e",
+  "design.cfg": "7730b81032f49601e67c02c8bf4cd0b24ce86228de3bc188c2e1ccae4e48013d",
+  "mutant_flag_does_not_cap.cfg": "b8091db7fb475e00dfd23b8ee3549f789a983344cef6824d1a3dc0a24cfa7e0e",
+  "mutant_flag_missed.cfg": "f0e5b5be35783a7eb152f98438043a3fad2c837b4cf221932a0e4069b5588443",
+  "mutant_latest_only.cfg": "5768a310247fe10e31a35c904d3e22586f3942aa6db962bae76f8aeaa256fa75",
+  "mutant_open_ignored.cfg": "a2de9494cf6af1e11a214f3d0b1b976ea09ba41874d0a0c2e1701febda430a6c",
+  "reach_agreed.cfg": "498ce7120952c140445a933df4b8990bad9a239c20c8338e8f0f1a39686c456e",
+  "reach_shopped.cfg": "a5ed60302941ebe0304eaa826d1225b6fe004de942b35c18ca5c4b7741a8c2c5"
+ },
+ "claims": [
+  "C35"
+ ],
+ "note": "Part of CI run 44164593817 on commit a4862ea: every case of every model in one executor job.",
+ "superseded_by": "run-9"
+}

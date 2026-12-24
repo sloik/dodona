@@ -1,0 +1,28 @@
+{
+ "id": "run-22-tree-depth",
+ "date": "2026-11-27",
+ "model": "tree-depth",
+ "outputs": "run-22/tree-depth",
+ "claims": [
+  "C34"
+ ],
+ "files": {
+  "GrandchildTree.tla": "e9167890f0dd09ebe452b40b597f91cee3c64699546cd65fd57109c4f7014a0c",
+  "design.cfg": "5182db80e373d893887112d84f6276038314d2c606a655d259cadd30ff1babd3",
+  "expected.json": "5582c9c1b1fa5055bd4609ee735b4f2d47d31a989e3010e8faf30db209c5b4dd",
+  "mutant_direct_child_count.cfg": "fd6c18c1ad4ed60716e1dfa964e488427f7d2f3319d0f93d1572430ece42ff0f",
+  "mutant_grandchild_edit_keeps_confirmation.cfg": "c7f4b50faff19324b301b7d14a111ac65b514fb4427c0fc36361b4fe01b78c28",
+  "reach_delivered_soft_middle.cfg": "b0562957cde420cf335d6d3daae83ee203aec0df4554afee9c6e53932abc59ba"
+ },
+ "outputs_sha256": {
+  "design.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+  "design.txt": "5c2fb06c7ed9bc1eddff80ce5f3be873ca81f60fdbae14a2855510a0ba1e9905",
+  "mutant_direct_child_count.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+  "mutant_direct_child_count.txt": "0182e82ea09d04515070449f805ec4d81b62a4387d4955e6ea2b65279cf59ca0",
+  "mutant_grandchild_edit_keeps_confirmation.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+  "mutant_grandchild_edit_keeps_confirmation.txt": "96b55bec7604f0b8375d6160e7d0cf0e449f558078c662ea005fa7db6802e72e",
+  "reach_delivered_soft_middle.exit": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+  "reach_delivered_soft_middle.txt": "751c768926a77a10570f0e202a74ad45009804ab35f5493fe21457c0835563f1"
+ },
+ "note": "Self check of a fixed root, child and grandchild. The saved outputs omit runtime banners and file paths."
+}

@@ -1,0 +1,20 @@
+{
+ "id": "run-9-intent-dump",
+ "kind": "dump",
+ "date": "2026-11-18",
+ "model": "intent",
+ "outputs": "run-9/intent-dump",
+ "files": {
+  "MC.tla": "54684b83b7db18a142623ec57e894d8caea05181c6958966161d5a4dc064f266",
+  "MCDump.tla": "71a3762cc92e8aab8b714b269c5c6410d833b7a0ee1c0d072543c6eb641e4f5d",
+  "dump-settings.json": "b34890486bd78a556c529a3dc4c98c12a6a65983f1f1fd4974e7733cc4d8bf96",
+  "dump.cfg": "93fee9aabc5e63f910538eae23c32d42e54d3dd075e8066b4c7f00c9989553e2",
+  "IntentGates.tla": "fee7e98f2541e3990591bfbf59c4e30214479d1e8311598c93ae184ca471bd47"
+ },
+ "outputs_sha256": {
+  "dump.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "dump.txt": "aed33467e18da63721782c86c8dc71908c117e024f0c3f23cfd4f64e2d3c2cd8"
+ },
+ "claims": [],
+ "note": "The state list of this model, written out in the same job e679b77f658b468f8f87a0e424144f5a. Not kept in the repository for its size; its SHA-256 is cf49fa62d922cf1f889cc116dba16bccd4a76768b3c9adc62efed7b55325bd9d."
+}

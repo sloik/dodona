@@ -1,0 +1,24 @@
+{
+ "id": "run-7-tree",
+ "date": "2026-11-18",
+ "model": "tree",
+ "outputs": "run-7/tree",
+ "files": {
+  "IntentTree.tla": "fe68698537f5c34b7eaa0716d7d0a18cb28fd2930f5bb40f1288d3f90f674c0a",
+  "design.cfg": "c7c8ebf85bcf27b01b78f4d8ae03bb2696d4f4c9ac50f8d9fe615676e05d2df8",
+  "design_floor_two.cfg": "7d1f8ad23d3456379c009f854ec17f14a67823ec79186a05676f75ee5030c45e",
+  "mutant_add_keeps_confirmation.cfg": "64fbee6cac1c771732931f2374e80c77710b9d63728fe209d3f2f1f0bb7fcd65",
+  "mutant_delivered_ignores_children.cfg": "537ed1a7e418307bffce3c662cb2df5a5f2a1a34cc67d56da524153a377128d4",
+  "mutant_floor_counts_root_only.cfg": "1d931a311cb6a43ef566e41c277b117c6df2206862c85aba9baec2ec15f6692c",
+  "mutant_ignores_floor.cfg": "19c46c7a96bb98602bdca01567f41d639db989765c29494b157b95eb02faac94",
+  "mutant_remove_keeps_confirmation.cfg": "f9da1872900fc115d5861cacdc83230d62fdc28b1d4ee707ccbae4b21e40433b",
+  "mutant_soft_child_is_delivered.cfg": "27c5074426fcd5d4cad76787a991b4f59bd7e468e597e5adf3eb420d56093cf9",
+  "reach_delivered.cfg": "9d7252d706e176827c6e7a7b2820e23df4800a0804e7ddaf3edb16e1f1b398d6",
+  "reach_delivered_floor_two.cfg": "92266cdc0125651c1be02df8f9a700d8146abc9090d07fbc356b61febb4a5f26"
+ },
+ "claims": [
+  "C34"
+ ],
+ "note": "The model as rewritten after the review of 2026-11-17. Queue job 8d41ae3f84254c84b62384ef67d84fbc, 10 cases, every one matched. Run from a development machine through the shared queue, not by CI.",
+ "superseded_by": "run-9"
+}

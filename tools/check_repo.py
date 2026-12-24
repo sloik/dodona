@@ -150,17 +150,78 @@ def check_model_cases() -> None:
                 problems.append(f"{expected.parent.name}: root module {root} is missing")
 
 
+RUN_ENTRY = {"id": str, "date": str, "model": str, "outputs": str, "note": str, "claims": list, "files": dict}
+RUN_ACCOUNT = re.compile(r"spec/runs/run-([1-9][0-9]*)/README\.md")  # always used with fullmatch
+
+
+def read_run_records(root: pathlib.Path = ROOT) -> tuple[list[dict], list[str]]:
+    """The entries of the recorded runs, one file each in spec/runs/records/, and what is wrong there (decision 0060)."""
+    runs, found = [], []
+    folder = root / "spec" / "runs" / "records"
+    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+        rel = path.relative_to(root).as_posix()
+        try:
+            run = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as err:
+            found.append(f"{rel}: not an entry of a recorded run: {type(err).__name__}")
+            continue
+        if not isinstance(run, dict) or any(not isinstance(run.get(key), kind) for key, kind in RUN_ENTRY.items()):
+            found.append(f"{rel}: not an entry of a recorded run: it needs {', '.join(RUN_ENTRY)}")
+        elif not re.fullmatch(r"run-[1-9][0-9]*(-[a-z0-9-]+)?", run["id"]):
+            found.append(f"{rel}: the id {run['id']!r} does not name a run by its number")
+        elif path.name != run["id"] + ".json":
+            found.append(f"{rel}: the file's name is not its id, {run['id']!r}")
+        else:
+            runs.append(run)
+    if not runs:
+        found.append("spec/runs/records/: holds no entry of a recorded run")
+    return runs, found
+
+
+def recorded_runs() -> dict:
+    """Every sound entry; check_claims_match_runs reports the files that are not one."""
+    return {"runs": read_run_records()[0]}
+
+
+def run_accounts(root: pathlib.Path = ROOT) -> tuple[set[str], list[str]]:
+    """The runs with an account, spec/runs/run-<n>/README.md under a first heading naming that run, and what is wrong."""
+    accounts, found = set(), []
+    for path in sorted((root / "spec" / "runs").glob("run-*/README.md")):
+        rel = path.relative_to(root).as_posix()
+        named = RUN_ACCOUNT.fullmatch(rel)
+        prose = re.sub(r"^(`{3,}|~{3,}).*?^\1", "", path.read_text(encoding="utf-8"), flags=re.M | re.S)
+        first = re.search(r"^#{1,6}[ \t].*$", prose, flags=re.M)
+        if named is None:
+            found.append(f"{rel}: a run's account belongs in spec/runs/run-<n>/")
+        elif first is None or not re.match(rf"# Run {named[1]}\b", first[0]):
+            found.append(f"{rel}: its first heading is not '# Run {named[1]}'")
+        else:
+            accounts.add(named[1])
+    return accounts, found
+
+
+def record_account_problems(runs: list[dict], accounts: set[str]) -> list[str]:
+    """A run is recorded by an account and at least one entry; neither may be added without the other."""
+    entries = {run["id"].split("-")[1] for run in runs}
+    return ([f"spec/runs/records/: run {n} has an entry and no account at spec/runs/run-{n}/README.md"
+             for n in sorted(entries - accounts, key=int)]
+            + [f"spec/runs/run-{n}/README.md: the run has an account and no entry in spec/runs/records/"
+               for n in sorted(accounts - entries, key=int)])
+
+
 def check_claims_match_runs() -> None:
     """A claim may be marked checked only while a recorded run still matches the model files."""
     claims = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
     if claims.count("\n## Not yet modelled\n") != 1:
         problems.append("spec/CLAIMS.md must keep exactly one Not yet modelled heading for the metrics self-test")
-    index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
+    index = recorded_runs()
+    accounts, found = run_accounts()
+    problems.extend(read_run_records()[1] + found + record_account_problems(index["runs"], accounts))
     current = {}
     for run in index["runs"]:
         current[run["id"]] = run_files_current(run) and (ROOT / "spec" / "runs" / run["outputs"]).is_dir()
     # A run supports claims only if it was recorded against the expected outcomes too, every file
-    # it kept is hashed in the index, and its saved output, judged again by the provider's own
+    # it kept is hashed in its entry, and its saved output, judged again by the provider's own
     # judge, still matches every case listed. A run of the kernel over every state ("kind":
     # "dump") has no cases; its outputs are hashed, and what they show is judged by the run that
     # reads them. A run replaced by a later one ("superseded_by") supports nothing.
@@ -178,7 +239,7 @@ def check_claims_match_runs() -> None:
         out = ROOT / "spec" / "runs" / run["outputs"]
 
         def refuse(why: str) -> None:
-            problems.append(f"spec/runs/index.json: run {rid} cannot support its claims: {why}")
+            problems.append(f"spec/runs/records/{rid}.json: the run cannot support its claims: {why}")
             current[rid] = False
 
         kept = {f.name for f in out.iterdir() if f.is_file()}
@@ -214,7 +275,7 @@ def check_claims_match_runs() -> None:
             if not verdict["match"]:
                 refuse(f"the saved output of {name} shows {verdict['outcome']}, not what expected.json says")
                 break
-    problems.extend(claim_run_problems(claims, supported_claims(index["runs"], current)))
+    problems.extend(claim_run_problems(claims, supported_claims(index["runs"], current), accounts))
 
 
 def supported_claims(runs: list[dict], current: dict[str, bool]) -> set[tuple[str, str]]:
@@ -236,7 +297,7 @@ def supported_claims(runs: list[dict], current: dict[str, bool]) -> set[tuple[st
 def gap_a_claim_needs_every_run_it_cites() -> None:
     """C34 cites run 148, which is two runs: run-148-tree and run-148-tree-depth. With the tree model's expected.json
     changed, run-148-tree no longer matched its files, and the claim still read checked on run-148-tree-depth alone."""
-    index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
+    index = recorded_runs()
 
     def matches(base: pathlib.Path, files: dict) -> bool:
         return all((base / name).exists() and hashlib.sha256((base / name).read_bytes()).hexdigest() == digest
@@ -273,7 +334,7 @@ def note_version_problems(note: str, versions: str) -> list[str]:
 
 def gap_a_run_note_names_the_versions_it_recorded() -> None:
     """Run 158's note was copied from run 157's and named its Node and Python; the run had recorded others."""
-    index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
+    index = recorded_runs()
     judged = 0
     for run in index["runs"]:
         kept = ROOT / "spec" / "runs" / run["outputs"] / "tool-versions.txt"
@@ -281,7 +342,7 @@ def gap_a_run_note_names_the_versions_it_recorded() -> None:
             continue
         judged += 1
         for wrong in note_version_problems(run.get("note", ""), kept.read_text(encoding="utf-8")):
-            problems.append(f"spec/runs/index.json: the note of {run['id']} names {wrong}, which its "
+            problems.append(f"spec/runs/records/{run['id']}.json: the note names {wrong}, which the run's "
                             "tool-versions.txt does not record")
     if not judged:
         problems.append("the run-note check found no run with a tool-versions.txt")
@@ -306,12 +367,10 @@ def run_files_current(run: dict, root: pathlib.Path = ROOT) -> bool:
     ) and listed_defects_current(run, root)
 
 
-def claim_run_problems(claims: str, supported: set[tuple[str, str]]) -> list[str]:
+def claim_run_problems(claims: str, supported: set[tuple[str, str]], accounts: set[str]) -> list[str]:
     """Check that the citation names the current record behind the claim."""
     found = []
     checked = set()
-    recorded = claims.partition("\n## Recorded runs\n")[2]
-    headings = set(re.findall(r"^### Run ([1-9][0-9]*)\b", recorded, flags=re.M))
     for row in claims.splitlines():
         claim = re.match(r"\| (C\d+) \|", row)
         if claim is None or "**checked**" not in row:
@@ -321,7 +380,7 @@ def claim_run_problems(claims: str, supported: set[tuple[str, str]]) -> list[str
         citation = re.fullmatch(r"\*\*checked\*\*, run ([1-9][0-9]*)", status)
         if citation is None:
             found.append(f"spec/CLAIMS.md marks {claim[1]} as checked without a numbered run citation")
-        elif citation[1] not in headings or (claim[1], citation[1]) not in supported:
+        elif citation[1] not in accounts or (claim[1], citation[1]) not in supported:
             found.append(f"spec/CLAIMS.md: run {citation[1]} does not support checked claim {claim[1]} "
                             "with a current recorded result")
 
@@ -408,7 +467,8 @@ def gap_documents_give_a_decisions_present_status() -> None:
                 if match.group(2) != statuses.get(match.group(1))]
 
     for name in tracked_files() or []:
-        if name.endswith(".md") and not name.startswith(("decisions/", "docs/reviews/", "spec/runs/")):
+        if name.endswith(".md") and (RUN_ACCOUNT.fullmatch(name)
+                                     or not name.startswith(("decisions/", "docs/reviews/", "spec/runs/"))):
             problems.extend(wrong(name, (ROOT / name).read_text(encoding="utf-8"), held))
     sound = ("([decision 0001](../decisions/0001-a.md), proposed) By [0002](decisions/0002-b.md), accepted, a path is "
              "accepted on every platform or on none. [0002](decisions/0002-b.md), row 9: that ruling is proposed.")
@@ -421,7 +481,7 @@ def gap_documents_give_a_decisions_present_status() -> None:
 
 def gap_metrics_gap_registration_fixture() -> None:
     """The metrics self-test removes one registered gap check through a source anchor."""
-    anchor = f"{gap_readme_counts.__name__}, gap_claims"
+    anchor = f"\n    {gap_readme_counts.__name__},\n"
     source = (ROOT / "tools/check_repo.py").read_text(encoding="utf-8")
     if source.count(anchor) != 1:
         problems.append("tools/check_repo.py: preserve the metrics self-test's gap registration anchor")
@@ -1819,8 +1879,8 @@ def gap_nothing_private_or_unportable() -> None:
              if p.suffix in {".md", ".json", ".toml", ".py", ".yml", ".tla", ".cfg", ".rs"}}
     paths.update({rel: ROOT / rel for rel in (listed or []) if (ROOT / rel).is_file()})
     for rel, path in sorted(paths.items()):
-        if rel.startswith("spec/runs/"):
-            continue
+        if rel.startswith("spec/runs/") and not RUN_ACCOUNT.fullmatch(rel):
+            continue  # saved outputs, unedited; an account is written here
         data = path.read_bytes()
         if is_shell_script(path, data[:256]):
             problems.append(f"{rel}: shell scripts are not allowed (decision 0009)")
@@ -3788,9 +3848,23 @@ def gap_ledger_judge_keeps_held_lock_result() -> None:
             problems.append(f"ledger judge: did not complete its final tally with the held lock {mode}")
 
 
+def out_of_order(names: list[str]) -> list[str]:
+    """Each name that sorts before the one it follows."""
+    return [after for before, after in zip(names, names[1:]) if after < before]
+
+
 def gap_every_check_is_listed() -> None:
-    """A gap check that nobody can find the reason for will be deleted by mistake."""
+    """A gap check that nobody can find the reason for will be deleted by mistake. Both lists are sorted by name, so
+    that two pull requests that each add a check seldom edit the same lines (decision 0060)."""
     listed = (ROOT / "docs" / "gap-checks.md").read_text(encoding="utf-8")
+    table = listed.partition("\n| Check | The gap behind it |\n|---|---|\n")[2].partition("\n\n")[0]
+    for where, names in (("tools/check_repo.py: GAP_CHECKS", [check.__name__ for check in GAP_CHECKS]),
+                         ("docs/gap-checks.md: the check table", re.findall(r"^\| `([^`]+)` \|", table, flags=re.M))):
+        if len(names) < 2:
+            problems.append(f"{where} could not be read, so its order was not judged")
+        problems.extend(f"{where} is sorted by name, and {name} is out of place" for name in out_of_order(names))
+    if out_of_order(["a", "b", "c"]) or out_of_order(["a", "c", "b"]) != ["b"]:
+        problems.append("the order check does not tell a sorted list from an unsorted one")
     for name in GAP_CHECKS:
         if f"`{name.__name__}`" not in listed:
             problems.append(f"docs/gap-checks.md does not list {name.__name__}")
@@ -5419,7 +5493,7 @@ def c37_binding_problems(root: pathlib.Path, claims: str, index: dict) -> list[s
     entries = [run for run in index["runs"]
                if re.match(rf"run-{number}(?:-|$)", run["id"]) and "C37" in run.get("claims", [])]
     if not entries:
-        return [f"spec/runs/index.json: no entry of run {number}, which C37 cites, claims C37"]
+        return [f"spec/runs/records/: no entry of run {number}, which C37 cites, claims C37"]
     bound, listed = {}, {}
     for run in entries:
         bound.update(run.get("other_files", {}))
@@ -5514,7 +5588,7 @@ C37_FIXTURE_BOUND = ["kernel/Cargo.lock", "kernel/Cargo.toml", "kernel/src/evide
 def gap_c37_run_binds_what_decides_states() -> None:
     """Any kernel change voided C37's run; decision 0058 binds what decides the states comparison instead."""
     claims = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
-    index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
+    index = recorded_runs()
     problems.extend(c37_binding_problems(ROOT, claims, index))
     cited = re.search(r"^\| C37 \|.*\*\*checked\*\*, run ([1-9][0-9]*) \|$", claims, flags=re.M)
     if cited is not None:
@@ -10507,143 +10581,218 @@ def gap_claim_defects_agree_with_the_model_provider() -> None:
     except (OSError, ValueError, KeyError) as error:
         problems.append(f"claim agreement: could not compare the check with the model provider: {error}")
 
-GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
-              gap_documents_give_a_decisions_present_status,
-              gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
-              gap_every_property_has_a_defect, gap_decisions_are_well_formed,
-              gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
-              gap_workflows_are_safe, gap_pull_request_scope, gap_draft_pull_requests_run_no_heavy_checks,
-              gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
-              gap_ruff_f401_stays_enabled,
-              gap_eslint_no_redeclare_stays_enabled,
-              gap_eslint_uses_locked_install, gap_clippy_is_pinned_and_strict, gap_owner_rule_review_is_exact,
-              gap_path_check_matches_its_vectors, gap_path_vector_judge_is_strict,
-              gap_repository_paths_are_portable, gap_lock_platform_pins_are_unique, gap_canonical_vectors_are_consistent,
-              gap_every_modelled_case_has_a_scenario, gap_model_defects_have_native_witnesses, gap_tree_depth_plants_are_registered,
-              gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
-              gap_kit_judge_reads_the_selected_artifact,
-              gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
-              gap_native_executor_rejects_mismatched_finished_reports,
-              gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
-               gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
-               gap_intent_model_evidence_is_bound,
-               gap_every_model_case_is_bound_once_by_intent_0002,
-               gap_self_grant_evidence_is_bound,
-               gap_intent_schema_evidence_is_bound,
-               gap_intent_trace_sample_sources_do_not_overlap,
-               gap_intent_trace_samples_share_a_provider_session,
-               gap_combined_intent_trace_runs_on_protected_main,
-               gap_combined_trace_downloads_provider_evidence,
-               gap_reconciler_downloads_name_the_repository_run,
+GAP_CHECKS = [
+    check_claims_match_runs,
+    gap_a_claim_needs_every_run_it_cites,
+    gap_a_defect_guards_something_whatever_its_name,
+    gap_a_dropped_wait_is_reattached,
+    gap_a_named_defect_runs_under_its_checks_constants,
+    gap_a_run_note_names_the_versions_it_recorded,
+    gap_a_second_valid_review_is_refused,
+    gap_abandoned_runs_are_rerun_once,
+    gap_an_intent_reads_one_way_only,
+    gap_an_unfinished_job_proves_nothing,
+    gap_authored_schedules_have_named_witnesses,
+    gap_batch_wait_respects_site_and_run_limits,
+    gap_c37_run_binds_what_decides_states,
+    gap_canonical_vectors_are_consistent,
+    gap_capture_identity_is_checked_before_passback,
+    gap_captured_output_and_attachments_are_not_declared_outputs,
+    gap_check_case_witnesses_name_a_printed_case,
+    gap_checkout_evidence_is_available,
+    gap_checkout_requires_paid_reachability,
+    gap_claim_defects_agree_with_the_model_provider,
+    gap_claims_name_real_properties,
+    gap_clippy_is_pinned_and_strict,
+    gap_combined_intent_trace_runs_on_protected_main,
+    gap_combined_trace_downloads_provider_evidence,
+    gap_combined_trace_publishes_staged_inputs,
+    gap_combined_trace_reconciles_both_orders,
+    gap_combined_trace_requires_claim_coverage,
+    gap_combined_trace_requires_current_self_status,
+    gap_combined_trace_requires_mutation_evidence,
+    gap_combined_trace_requires_platform_vectors,
+    gap_combined_trace_requires_provider_guide,
+    gap_counted_evidence_shares_node_pin,
+    gap_cross_tool_runtime_is_stated,
+    gap_dated_deferred_baselines_are_exercised,
+    gap_dated_observations_have_named_witnesses,
+    gap_decisions_are_well_formed,
+    gap_default_floors_are_the_same_everywhere,
+    gap_defect_shard_receipts_name_each_witness,
+    gap_deferred_clock_doubt_follows_the_schedule_state,
+    gap_deferred_deadlines_are_exercised,
+    gap_definition_names_become_files_at_check_time,
+    gap_directory_reader_fixture_uses_lf,
+    gap_documents_follow_the_code,
+    gap_documents_give_a_decisions_present_status,
+    gap_documents_state_what_an_error_answer_costs,
+    gap_draft_pull_requests_run_no_heavy_checks,
+    gap_driver_refuses_outside_the_queue,
+    gap_enumeration_transcript_keeps_inputs,
+    gap_eslint_no_redeclare_stays_enabled,
+    gap_eslint_uses_locked_install,
+    gap_every_check_is_listed,
+    gap_every_model_case_is_bound_once_by_intent_0002,
+    gap_every_modelled_case_has_a_scenario,
+    gap_every_property_has_a_defect,
+    gap_every_provider_message_has_an_example,
+    gap_every_status_request_names_its_reference_line,
+    gap_every_test_class_runs,
+    gap_every_tool_compiles,
+    gap_evidence_files_declare_one_test,
+    gap_evidence_strength_follows_kind,
+    gap_executor_capture_uses_file_ref_contract,
+    gap_executor_fixture_keeps_accepted_submissions,
+    gap_file_level_definitions_are_stated,
+    gap_fixed_output_paths_and_cwd_are_stated,
+    gap_gate_diagnostics_are_actionable,
+    gap_generated_kit_files_are_current,
+    gap_goals_and_brief_are_in_place,
+    gap_harness_command_refuses_an_unstarted_checker,
+    gap_harness_refuses_a_short_key_and_an_unstarted_checker,
+    gap_hello_edges_and_exit_codes_are_stated,
+    gap_intent_claim_counts,
+    gap_intent_claims_have_real_support,
+    gap_intent_model_evidence_is_bound,
+    gap_intent_schema_evidence_is_bound,
+    gap_intent_trace_sample_sources_do_not_overlap,
+    gap_intent_trace_samples_share_a_provider_session,
+    gap_js_plant_cli_uses_supervisor,
+    gap_js_planted_defect_anchors_exist,
+    gap_js_project_status_renders_only_final_report,
+    gap_js_provider_cleanup_plant_targets_shutdown,
+    gap_js_status_exercises_retained_ledger_work,
+    gap_judges_wait_out_the_confirm_bound,
+    gap_kit_judge_hides_the_answers,
+    gap_kit_judge_is_strict,
+    gap_kit_judge_reads_the_selected_artifact,
+    gap_kit_shown_claims_are_exercised,
+    gap_ledger_guards_have_named_witnesses,
+    gap_ledger_judge_keeps_held_lock_result,
+    gap_lint_aggregate_needs_every_job,
+    gap_lock_platform_pins_are_unique,
+    gap_manifest_fields_state_their_consequences,
+    gap_markdown_scoped_checks_are_exercised,
+    gap_markdown_varying_checks_are_exercised,
+    gap_match_acts_refusals_can_fail,
+    gap_metrics_gap_registration_fixture,
+    gap_metrics_self_test_anchors_exist,
+    gap_missing_pinned_tool_codes_are_stated,
+    gap_model_defects_have_native_witnesses,
+    gap_model_definition_binding_can_be_indexed,
+    gap_model_judge_refuses_an_empty_run,
+    gap_model_seed_digest_is_bound_outside_its_artifact,
+    gap_mutation_receipt_evidence_is_current,
+    gap_native_amendment_doubt_is_exercised,
+    gap_native_evidence_schema_is_exercised,
+    gap_native_executor_rejects_mismatched_finished_reports,
+    gap_native_executor_replays_both_rounds,
+    gap_native_model_results_need_raw_evidence,
+    gap_native_status_lists_unshown_criteria,
+    gap_native_status_schema_is_exercised,
+    gap_native_touch_report_preserves_definition_scope,
+    gap_native_tree_promotion_is_exercised,
+    gap_native_vectors_run_on_every_platform,
+    gap_no_generated_files_are_tracked,
+    gap_node_defects_need_a_clean_copy_that_passes,
+    gap_node_provider_controls_run,
+    gap_nothing_private_or_unportable,
+    gap_one_node_version_in_every_workflow,
+    gap_one_reader_of_checker_output,
+    gap_other_judges_compare_by_type,
+    gap_output_trial_is_current_and_bound,
+    gap_own_policy_fits_the_schema,
+    gap_owner_delivery_binding_has_a_named_witness,
+    gap_owner_delivery_uses_the_reviewed_ledger_head,
+    gap_owner_rule_review_is_exact,
+    gap_path_check_matches_its_vectors,
+    gap_path_vector_judge_is_strict,
+    gap_pattern_matching_does_not_backtrack_without_bound,
+    gap_planner_keeps_artifact_and_depth_cases,
+    gap_planted_defect_not_found_is_failed,
+    gap_planted_defect_reaches_the_tool_is_stated,
+    gap_project_doubts_agree_everywhere,
+    gap_project_intent_criteria_have_a_schema,
+    gap_provider_cases_match_the_provider,
+    gap_provider_documents_state_the_strength_ceiling,
+    gap_provider_guide_evidence_is_counted,
+    gap_provider_kit_shows_every_rule,
+    gap_provider_receipts_stay_with_their_producers,
+    gap_provider_run_result_line_limit,
+    gap_pull_request_scope,
+    gap_push_checks_are_not_cancelled,
+    gap_reader_trial_scorer_is_strict,
+    gap_readme_counts,
+    gap_reason_codes_are_registered,
+    gap_reconciler_downloads_name_the_repository_run,
     gap_reconciler_judges_trace_name_provenance,
-               gap_combined_trace_reconciles_both_orders,
-               gap_combined_trace_publishes_staged_inputs,
-               gap_renovate_shadow_requires_exact_receipts,
-               gap_combined_trace_requires_current_self_status,
-               gap_combined_trace_requires_claim_coverage, gap_default_floors_are_the_same_everywhere,
-               gap_claim_defects_agree_with_the_model_provider,
-               gap_output_trial_is_current_and_bound,
-               gap_staged_output_trial_reads_beside_itself,
-               gap_combined_trace_requires_platform_vectors,
-               gap_evidence_files_declare_one_test,
-               gap_combined_trace_requires_mutation_evidence,
-               gap_trace_receipt_tests_are_scoped_to_their_class,
-              gap_site_executor_keeps_system_root,
-              gap_site_locked_node_has_execution_controls,
-               gap_executor_capture_uses_file_ref_contract, gap_captured_output_and_attachments_are_not_declared_outputs,
-               gap_fixed_output_paths_and_cwd_are_stated,
-               gap_run_working_directory_is_private_and_unnamed,
-               gap_run_inputs_may_omit_only_unnamed_inputs,
-               gap_site_directory_outputs_are_exercised,
-               gap_model_definition_binding_can_be_indexed,
-               gap_shipped_providers_keep_the_session_rules,
-               gap_file_level_definitions_are_stated,
-               gap_native_touch_report_preserves_definition_scope,
-               gap_varying_criterion_cannot_reuse_an_ordinary_pass,
-               gap_varying_receipts_follow_current_assignments,
-               gap_varying_dispatch_retains_assignments,
-               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail,
-               gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
-              gap_enumeration_transcript_keeps_inputs,
-              gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
-              gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
-              gap_rust_planted_defect_anchors_exist, gap_metrics_self_test_anchors_exist,
-              gap_unit_planted_defects_are_counted,
-              gap_state_dump_defects_are_plantable,
-              gap_js_status_exercises_retained_ledger_work,
-              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
-              gap_site_driver_applies_case_timeouts,
-              gap_site_start_observation_counts_attempts,
-              gap_site_model_requests_use_protected_policy,
-              gap_native_model_results_need_raw_evidence,
-              gap_every_check_is_listed,
-              gap_kit_shown_claims_are_exercised, gap_kit_judge_hides_the_answers, gap_generated_kit_files_are_current,
-              gap_driver_refuses_outside_the_queue, gap_one_reader_of_checker_output,
-              gap_an_unfinished_job_proves_nothing, gap_a_dropped_wait_is_reattached, gap_tool_tree_digest_matches_its_vectors,
-              gap_tool_tree_refuses_an_incomplete_listing, gap_every_tool_compiles,
-              gap_checkout_requires_paid_reachability, gap_checkout_evidence_is_available,
-              gap_an_intent_reads_one_way_only, gap_runner_versions_agree, gap_native_vectors_run_on_every_platform,
-              gap_reuse_is_decided_by_a_kernel_and_checked, gap_run_refuses_ambiguous_write_paths,
-              gap_status_keeps_literal_obligation_names, gap_batch_wait_respects_site_and_run_limits,
-              gap_thin_coverage_is_shown, gap_native_tree_promotion_is_exercised, gap_status_report_names_policy_on_pass, gap_stage0_status_binds_policy_evidence, gap_status_reports_missing_evidence_honestly,
-              gap_every_provider_message_has_an_example, gap_provider_guide_evidence_is_counted,
-              gap_combined_trace_requires_provider_guide,
-              gap_native_amendment_doubt_is_exercised,
-              gap_native_status_lists_unshown_criteria, gap_reader_trial_scorer_is_strict, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
-              gap_retry_inputs_are_checked_at_start,
-              gap_capture_identity_is_checked_before_passback,
-              gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
-              gap_js_project_status_renders_only_final_report,
-              gap_reference_provider_writer_finishes_at_shutdown,
-              gap_status_statements_match_the_tree,
-              gap_push_checks_are_not_cancelled,
-              gap_model_judge_refuses_an_empty_run,
-              gap_other_judges_compare_by_type,
-              gap_workflow_installs_are_hash_locked,
-              gap_reconciler_refuses_a_malformed_revision,
-              gap_reconciler_traces_the_newest_revision_first,
-              gap_reconciler_sweeps_past_a_taken_trace_name,
-              gap_reconciler_passes_over_a_failed_revision,
-              gap_model_seed_digest_is_bound_outside_its_artifact,
-              gap_pattern_matching_does_not_backtrack_without_bound,
-              gap_status_judge_ends_a_command_that_does_not_answer,
-              gap_status_judge_sees_a_provider_left_running,
-              gap_tracked_files_are_all_seen,
-              gap_reference_tools_miss_nothing_they_are_given,
-              gap_harness_refuses_a_short_key_and_an_unstarted_checker,
-              gap_stage0_platform_comes_from_the_site,
-              gap_harness_command_refuses_an_unstarted_checker,
-              gap_site_reference_policy_is_read_from_the_reference_line,
-              gap_every_status_request_names_its_reference_line,
-              gap_trusted_base_names_processes_beyond_the_host,
-              gap_project_doubts_agree_everywhere,
-              gap_deferred_clock_doubt_follows_the_schedule_state,
-              gap_judges_wait_out_the_confirm_bound,
-              gap_repository_checks_have_node_on_the_project_runner,
-              gap_one_node_version_in_every_workflow,
-              gap_wire_documents_state_one_sort_order,
-              gap_reason_codes_are_registered,
-              gap_provider_documents_state_the_strength_ceiling,
-              gap_documents_state_what_an_error_answer_costs,
-              gap_manifest_fields_state_their_consequences, gap_hello_edges_and_exit_codes_are_stated,
-              gap_run_environment_is_stated,
-              gap_node_defects_need_a_clean_copy_that_passes,
-              gap_planted_defect_not_found_is_failed,
-              gap_definition_names_become_files_at_check_time, gap_run_result_state_is_stated,
-              gap_cross_tool_runtime_is_stated, gap_tool_entry_point_is_stated,
-              gap_missing_pinned_tool_codes_are_stated,
-              gap_goals_and_brief_are_in_place, gap_match_acts_refusals_can_fail,
-              gap_a_second_valid_review_is_refused,
-              gap_planted_defect_reaches_the_tool_is_stated,
-              gap_every_test_class_runs,
-              gap_a_named_defect_runs_under_its_checks_constants,
-              gap_a_defect_guards_something_whatever_its_name,
-              gap_the_model_claims_no_kit_for_undeclared_inputs,
-              gap_a_claim_needs_every_run_it_cites, gap_a_run_note_names_the_versions_it_recorded,
-              gap_c37_run_binds_what_decides_states,
-              gap_wall_ms_choice_is_stated,
-              gap_site_executor_splits_long_batches]
+    gap_reconciler_passes_over_a_failed_revision,
+    gap_reconciler_refuses_a_malformed_revision,
+    gap_reconciler_sweeps_past_a_taken_trace_name,
+    gap_reconciler_traces_the_newest_revision_first,
+    gap_recoverable_ledger_writer_is_exercised,
+    gap_reference_provider_writer_finishes_at_shutdown,
+    gap_reference_tools_miss_nothing_they_are_given,
+    gap_renovate_shadow_requires_exact_receipts,
+    gap_repository_checks_have_node_on_the_project_runner,
+    gap_repository_paths_are_portable,
+    gap_retry_inputs_are_checked_at_start,
+    gap_reuse_is_decided_by_a_kernel_and_checked,
+    gap_reviewers_delivery_refusals_can_fail,
+    gap_ruff_f401_stays_enabled,
+    gap_run_environment_is_stated,
+    gap_run_inputs_may_omit_only_unnamed_inputs,
+    gap_run_refuses_ambiguous_write_paths,
+    gap_run_result_state_is_stated,
+    gap_run_working_directory_is_private_and_unnamed,
+    gap_runner_versions_agree,
+    gap_rust_defect_shards_cover_the_inventory,
+    gap_rust_plant_cli_uses_supervisor,
+    gap_rust_planted_defect_anchors_exist,
+    gap_sampling_policy_floors_are_exercised,
+    gap_self_grant_evidence_is_bound,
+    gap_session_probe_fits_the_message_schema,
+    gap_shipped_providers_keep_the_session_rules,
+    gap_site_directory_outputs_are_exercised,
+    gap_site_driver_applies_case_timeouts,
+    gap_site_executor_keeps_system_root,
+    gap_site_executor_reports_measured_tool_keys,
+    gap_site_executor_splits_long_batches,
+    gap_site_locked_node_has_execution_controls,
+    gap_site_model_requests_use_protected_policy,
+    gap_site_reference_policy_is_read_from_the_reference_line,
+    gap_site_start_observation_counts_attempts,
+    gap_stage0_platform_comes_from_the_site,
+    gap_stage0_status_binds_policy_evidence,
+    gap_staged_output_trial_reads_beside_itself,
+    gap_state_dump_defects_are_plantable,
+    gap_status_judge_ends_a_command_that_does_not_answer,
+    gap_status_judge_sees_a_provider_left_running,
+    gap_status_keeps_literal_obligation_names,
+    gap_status_report_names_policy_on_pass,
+    gap_status_reports_missing_evidence_honestly,
+    gap_status_statements_match_the_tree,
+    gap_the_model_claims_no_kit_for_undeclared_inputs,
+    gap_thin_coverage_is_shown,
+    gap_tool_entry_point_is_stated,
+    gap_tool_tree_digest_matches_its_vectors,
+    gap_tool_tree_refuses_an_incomplete_listing,
+    gap_trace_receipt_tests_are_scoped_to_their_class,
+    gap_tracked_files_are_all_seen,
+    gap_tree_depth_plants_are_registered,
+    gap_trusted_base_names_processes_beyond_the_host,
+    gap_unit_planted_defects_are_counted,
+    gap_varying_criterion_cannot_reuse_an_ordinary_pass,
+    gap_varying_dispatch_retains_assignments,
+    gap_varying_receipts_follow_current_assignments,
+    gap_vocabulary_is_the_same_everywhere,
+    gap_wall_ms_choice_is_stated,
+    gap_windows_qualification_requires_both_parts,
+    gap_wire_documents_state_one_sort_order,
+    gap_workflow_installs_are_hash_locked,
+    gap_workflows_are_safe,
+]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -10670,19 +10819,11 @@ class ClaimRunBindingTests(unittest.TestCase):
         claims = """
 | C1 | Example claim | **checked**, run 4 |
 | C2 | Sampled claim | sampled by the kit |
-
-## Recorded runs
-
-### Run 2 — a checked earlier revision
-
-### Run 3 — a different claim
-
-### Run 4 — the current run
 """
-        supports = {("C1", "4"), ("C3", "3")}
-        self.assertEqual(claim_run_problems(claims, supports), [])
+        supports, accounts = {("C1", "4"), ("C3", "3")}, {"2", "3", "4"}
+        self.assertEqual(claim_run_problems(claims, supports, accounts), [])
         optional_delimiter = claims.replace("**checked**, run 4 |", "**checked**, run 4")
-        self.assertEqual(claim_run_problems(optional_delimiter, supports), [])
+        self.assertEqual(claim_run_problems(optional_delimiter, supports, accounts), [])
         for before, after, expected in (
             ("**checked**, run 4 |", "**checked**, run 9 |", "run 9 does not support checked claim C1"),
             ("**checked**, run 4 |", "**checked**, run 3 |", "run 3 does not support checked claim C1"),
@@ -10692,12 +10833,52 @@ class ClaimRunBindingTests(unittest.TestCase):
              "C1 as checked without a numbered run citation"),
             ("Example claim | **checked**, run 4 |", "Example claim marked **checked** | run 4 |",
              "C1 as checked without a numbered run citation"),
-            ("### Run 4 —", "### Archived comparison —", "run 4 does not support checked claim C1"),
         ):
             with self.subTest(expected=expected):
-                found = claim_run_problems(claims.replace(before, after), supports)
+                found = claim_run_problems(claims.replace(before, after), supports, accounts)
                 self.assertEqual(len(found), 1)
                 self.assertIn(expected, found[0])
+        found = claim_run_problems(claims, supports, accounts - {"4"})
+        self.assertEqual(len(found), 1)
+        self.assertIn("run 4 does not support checked claim C1", found[0])
+
+    def test_a_run_needs_its_entry_and_its_account(self):
+        entry = {"id": "run-4-kernel", "date": "2026-01-01", "model": "kernel", "outputs": "run-4", "note": "", "claims": [], "files": {}}
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / "spec/runs/records").mkdir(parents=True)
+            (root / "spec/runs/run-4").mkdir()
+            record, account = root / "spec/runs/records/run-4-kernel.json", root / "spec/runs/run-4/README.md"
+
+            def judged(name=record.name, content=entry, text="# Run 4: planted\n", folder="run-4"):
+                for path in (*record.parent.iterdir(), *root.glob("spec/runs/run-*/README.md")):
+                    path.unlink()
+                if content is not None:
+                    (record.parent / name).write_text(json.dumps(content), encoding="utf-8")
+                if text is not None:
+                    (account.parent.parent / folder).mkdir(exist_ok=True)
+                    (account.parent.parent / folder / "README.md").write_text(text, encoding="utf-8")
+                runs, found = read_run_records(root)
+                accounts, wrong = run_accounts(root)
+                return found + wrong + record_account_problems(runs, accounts)
+
+            self.assertEqual(judged(), [])
+            self.assertEqual(judged(text="```\n# Run 5\n```\n\n# Run 4\n\n## Run 5: a part\n"), [])
+            for expected, planted in (
+                ("the file's name is not its id", {"name": "run-4-other.json"}),
+                ("not an entry of a recorded run", {"content": {**entry, "files": None}}),
+                ("not an entry of a recorded run", {"content": [entry]}),
+                ("does not name a run by its number", {"name": "run-04.json", "content": {**entry, "id": "run-04"}}),
+                ("has an entry and no account", {"text": None}),
+                ("holds no entry", {"content": None}),
+                ("has an account and no entry", {"content": None}),
+                ("its first heading is not '# Run 4'", {"text": "# Run 40\n"}),
+                ("its first heading is not '# Run 4'", {"text": "## Run 4\n"}),
+                ("its first heading is not '# Run 4'", {"text": "```\n# Run 4\n```\n"}),
+                ("belongs in spec/runs/run-<n>/", {"folder": "run-4-kernel"}),
+            ):
+                with self.subTest(expected=expected, planted=planted):
+                    self.assertTrue(any(expected in line for line in judged(**planted)), judged(**planted))
 
 
 class ToolPinTests(unittest.TestCase):

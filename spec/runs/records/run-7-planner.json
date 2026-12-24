@@ -1,0 +1,26 @@
+{
+ "id": "run-7-planner",
+ "date": "2026-11-18",
+ "model": "planner",
+ "outputs": "run-7/planner",
+ "files": {
+  "Planner.tla": "1f0a70d18662b792a0106a5785115a67357e7a050cb4452e343348cc58939f60",
+  "design_definition.cfg": "2491cffd6812c7526e0dbab4802212a4f4d10c94e43fbe1027b6bc86c2fe85c1",
+  "design_file.cfg": "57687a4963fc2d129089199887bbb3aa59ccfdd47d30e8001d7c8f0eaf8b9b88",
+  "file_costs_reruns.cfg": "01451183dcd53143a8d093a9ba7ad108c6643ae1e72a0530d8661b085a31324d",
+  "mutant_direct_deps_only.cfg": "6b6079e84433130dae921d55ffb2acb3149f03d9c6e122c3176f1015596baff9",
+  "mutant_fallback_direct_deps_only.cfg": "4ebde8ccc46d00c25dcc8a3d2c6545a5ece5e42b22d73d89636bedd7b6ff09d4",
+  "mutant_key_omits_producer.cfg": "da0c75bc17418deff45c70f9d92ca91c1f765f35a886e53318dc21315491e15a",
+  "mutant_no_deps.cfg": "ebf76f509745bc00c3e43da2913de1bb76e4c63951c888f2569d95fb00bae41e",
+  "mutant_plan_everything.cfg": "e8d5752d49bc78da09f77256d68e74a4fc66eb105b0b6d328c8189e193590d23",
+  "mutant_test_without_build.cfg": "cbd219c2241a28fd74a2b4237adcd4013a20ca8a5deb8d8f22cc3a3b77c77969",
+  "reach_all_current.cfg": "c802db85e09cb2961546b15a9f50c5040ef8b8623e6ec8493922e65cfafa155b"
+ },
+ "claims": [
+  "C8",
+  "C9",
+  "C10"
+ ],
+ "note": "The model as rewritten after the review of 2026-11-17. Queue job f1e82dbabf9d42e0940ed943d1e3a3ae, 10 cases, every one matched. Run from a development machine through the shared queue, not by CI.",
+ "superseded_by": "run-9"
+}

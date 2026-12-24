@@ -1,0 +1,24 @@
+{
+ "id": "run-6-assurance",
+ "date": "2026-11-17",
+ "model": "assurance",
+ "outputs": "run-6/assurance",
+ "files": {
+  "Assurance.tla": "8b73a41c58591d5223a62f48dfee1af4c3e6fb14fe39759beaa440a7b4424839",
+  "design.cfg": "9f6b69feda5bd38905a3dc6d574e46dadf23a894e42f9da5d0cfe183e88a79a2",
+  "mutant_always_nothing.cfg": "0aca816b07e45df1f05a71b72ab183ef6bc3b2eac6fe0955e271fb5407c56457",
+  "mutant_average.cfg": "35911034191d7d04fdfefa4f22206cabf80fdb0e9ddc026061e948c8a2b70239",
+  "mutant_empty_is_shown.cfg": "da2536e928d63a49d48c93a6197d62fd56a99cfcaae2b7dff6c87a170694882a",
+  "mutant_ignore_unreported.cfg": "87d9d1cb0efe45c7291180ef7c32c0a2c8546f1f3a48eaf6512fcced476404e0",
+  "mutant_unknown_defect_counts.cfg": "5ae2e26329f2db4708c22004cca849ecde6ad16af40845b4c7f20ff8f0363c9a",
+  "reach_proven.cfg": "a0b14ed83985722eb94bf44c6e0be81dd1333cdb5d7237f6687993a06747a010",
+  "reach_shown.cfg": "417a5eb4d4246d985f1d5d3752564db1af101eae5d525f88cdc120f0b41779f2"
+ },
+ "claims": [
+  "C19",
+  "C24",
+  "C31"
+ ],
+ "note": "Part of CI run 44164593817 on commit a4862ea: every case of every model in one executor job.",
+ "superseded_by": "run-9"
+}

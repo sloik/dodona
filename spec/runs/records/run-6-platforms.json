@@ -1,0 +1,21 @@
+{
+ "id": "run-6-platforms",
+ "date": "2026-11-17",
+ "model": "platforms",
+ "outputs": "run-6/platforms",
+ "files": {
+  "Platforms.tla": "21348c8f38a8b4e3447126b3a68da590a72ae73b1352d5a6dc77f3c3703c8fc4",
+  "design_stand_in_allowed.cfg": "4cbf9eb42852a2d3fe6ec84831dc6dcc26cca82dc06a47de97db90011439ab67",
+  "design_stand_in_forbidden.cfg": "650e5fdaf97be5d564944d5e30c87544a22c98628040b0cc94da072888a0fbc9",
+  "mutant_always_stand_in.cfg": "a77da8040a0b5802a96a3c60aa9f60637240b34643101aee030a9d0053e0fbbe",
+  "mutant_disagreement_ignored.cfg": "f81b2113197ed5529d882a9151a34785755898c8826be29b9f634b48eacb65b3",
+  "mutant_one_platform_reproduces.cfg": "59dd3648b5b1db38dcb1e84dcf3b64ef7a1e6cdfc7288406e396c9e57e1195dc",
+  "mutant_stand_in_unverified.cfg": "1d61985dfe3faf1dccc99f34486a0d486c68bee244ddb55b22eb4c0a37a7f810",
+  "reach_stand_in.cfg": "30d288e68c49a8d741042ba4c955bf06a1d5c06d89618ccd5c7a25f95edf8786"
+ },
+ "claims": [
+  "C15"
+ ],
+ "note": "Part of CI run 44164593817 on commit a4862ea: every case of every model in one executor job.",
+ "superseded_by": "run-9"
+}

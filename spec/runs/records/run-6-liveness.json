@@ -1,0 +1,17 @@
+{
+ "id": "run-6-liveness",
+ "date": "2026-11-17",
+ "model": "liveness",
+ "outputs": "run-6/liveness",
+ "files": {
+  "Liveness.tla": "eef066655066722ba32e1f4d499bf5e4501ecc701743774c3cf58e99fc7f9417",
+  "design.cfg": "3b82b96f44a896f5bc76af73fcee7558fdc95406c9fa052616db81a092f12676",
+  "mutant_no_resubmit_after_loss.cfg": "1808c0dc9d579ef155524f6fe90705c7fe3d54a893cd9163f2c7a53f7417b12c",
+  "mutant_no_resubmit_after_unavailable.cfg": "b95e89f7314dc97027d70938b1f533ae317afb241ea6862c795c096617024878"
+ },
+ "claims": [
+  "C22"
+ ],
+ "note": "Part of CI run 44164593817 on commit a4862ea: every case of every model in one executor job.",
+ "superseded_by": "run-9"
+}

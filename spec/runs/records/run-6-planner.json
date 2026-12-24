@@ -1,0 +1,24 @@
+{
+ "id": "run-6-planner",
+ "date": "2026-11-17",
+ "model": "planner",
+ "outputs": "run-6/planner",
+ "files": {
+  "Planner.tla": "4f55dcf81535500dcce5c91cfc5122f738fb6d12c0afd066e71439ef1acab8b7",
+  "design_definition.cfg": "32e271d1a5eea1434eb6f31a8ba214b6342dc0870db69f5165ff35049fb90a66",
+  "design_file.cfg": "6ed9ec0274b2f65853e1d605de152dd84d4a46a8e4eb96fbf09c05f05e0ffcac",
+  "file_costs_reruns.cfg": "f6552d4f48c050c4f8c9f9b04b051a92bd16d3ed6dda1edc4c24de4459b9b46d",
+  "mutant_direct_deps_only.cfg": "f4d8b62462f8c5ff641837db7e20b47a1b8eefd63ab333c1932e83fd8ada33be",
+  "mutant_fallback_direct_deps_only.cfg": "a52e12cef7fc52f7882cba9c09d2b4880e9a514899253b1a2a173de1c1c84064",
+  "mutant_key_omits_producer.cfg": "9cf78ff9de7d57449d44cb51d69192feb8fbcce0bfefb0f90841b37e029ddf0d",
+  "mutant_plan_everything.cfg": "8e8b5337520e901b800d3b2bcfb72a889bee36925ab0618d7d5c045ac500ca87",
+  "reach_all_current.cfg": "870446fe6b1af578fbafa343890cf95ddfb8bb8a923e5c2e877fc04d0a6629ee"
+ },
+ "claims": [
+  "C8",
+  "C9",
+  "C10"
+ ],
+ "note": "Part of CI run 44164593817 on commit a4862ea: every case of every model in one executor job.",
+ "superseded_by": "run-9"
+}

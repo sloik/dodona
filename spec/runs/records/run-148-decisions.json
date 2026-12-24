@@ -1,0 +1,43 @@
+{
+ "id": "run-148-decisions",
+ "date": "2026-12-15",
+ "model": "decisions",
+ "outputs": "run-148/decisions",
+ "files": {
+  "Decisions.tla": "6c8559d511e5958fbbaa6fcf535a13d8c28dfabbb025a1cf10b5a1db6ad8d81f",
+  "design.cfg": "07bd256fe2b87f17fd338e1f10714482e8a723f1398f5b27e658c8cec44ccb29",
+  "expected.json": "29fe5e3c5106eeb1417b1f295c53e9dc8269841e47166cf0d0ccea2aa9d4357a",
+  "mutant_first_name_only.cfg": "726d59eef69878041db52e03fd467fc749479306d2b5fe58d03b902634764689",
+  "mutant_gone_is_not_flagged.cfg": "67d426501bc11e640adf40563d5ac12a6bfc2f6087929cd88b248ed0a776f607",
+  "mutant_identities_without_names.cfg": "e617c88cf4f880bb72999fec84957ac1f1d209d35548d9e27bf51759f11e57c2",
+  "mutant_refresh_on_edit.cfg": "6e532a4cf330b81c2cc462b643e6ccece614082ff2ecbfd60487e42dddfc9d2a",
+  "mutant_sticky_flag.cfg": "f40e1617788c4dd7d8d92b64411723bf9d8ca0ca0edb366f318321404bdccaf7",
+  "mutant_ungoverned_edit_flags.cfg": "a2208014f498caac4b9efeb702bdf143cee78ddb71973a30873c7d088f42406f",
+  "reach_flagged.cfg": "3f4691c209c60b21badd7ab1ebec242bea7f343c1032e5476bc83dfb4e8bf0b4",
+  "unreach_flagged_flag_never_raised.cfg": "1cb33762e03bf23e72c4cafd496c2a05f18d531437ef0d35d9219a9dff457628"
+ },
+ "outputs_sha256": {
+  "design.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "design.txt": "fcde43b0c4fc9db70370a16f9cf623ec69cc0ff21c3827b0c2d0d9ed2a2a9ee0",
+  "mutant_first_name_only.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_first_name_only.txt": "c9e3c9bc9c3e4d02892a036789adde51b2e56be66d395791b99ad4265fd78d0a",
+  "mutant_gone_is_not_flagged.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_gone_is_not_flagged.txt": "df0782e9013d25dcbfaa6dedf072cf0590f5c0bea27fa2611c341f9e1f0dcd10",
+  "mutant_identities_without_names.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_identities_without_names.txt": "15cfc8b4f43ed6d90bcc164e79d257447a1fbd5ca7645e40bcef322ae4febbf5",
+  "mutant_refresh_on_edit.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_refresh_on_edit.txt": "d9e6872716aa1129c4cbc54788d4f03d1da556195810ae3e726b610ca67bbb91",
+  "mutant_sticky_flag.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_sticky_flag.txt": "ce70023b8ecdcc9d2aa5b3d618008b30ddfcd2125b20be9518f98ce151259996",
+  "mutant_ungoverned_edit_flags.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "mutant_ungoverned_edit_flags.txt": "c6da50a5fd93c746e68d19d5bbf40aa920fdb2c74150da0cc6c26b25ca1b0d48",
+  "reach_flagged.exit": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
+  "reach_flagged.txt": "eefb49ef4b7c14ef4e61f3f15c1c29dcedbdf8f02035e40782505494f87b5b15",
+  "unreach_flagged_flag_never_raised.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "unreach_flagged_flag_never_raised.txt": "2750207386cd34519bc0151834aa60bdb1a5fb8fa54fb5026fb48f19bf04968f"
+ },
+ "claims": [
+  "C16"
+ ],
+ "note": "Every case of this model in one job on the shared Oracle queue (job 59d5ccf36fec4c758f4a28bc6fc440cb, from commit 8a41f08f on branch argo/unreach-defects), which completed and listed every case sent. 9 cases, every one matched, including 1 new planted defect of its reachability cases (unreach_). tools/check_models.py judges nothing unless the executor measured the pinned checker, tla2tools.jar 1.7.4."
+}

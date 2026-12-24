@@ -1,0 +1,7 @@
+# Run 17 — native run candidates on retained states
+
+On 2026-11-26, both staged native run kernels agreed on each of the 71,744 evidence states and 78,894 intent states. The retained dumps from the completed model job match the original Run 16 dump hashes byte for byte. The source workflow's subsequent transcript validation failed. This self comparison produced no new model states. [Source workflow](https://github.com/sloik/dodona/actions/runs/45069190821) · [Comparison record](every-state/).
+
+The same staged kernels each matched all 103 local project-run cases, without skips. Removing reuse of a current passing result from each kernel separately gave 44 named mismatches and zero unfinished cases per plant. These included `a current result is reused` and `everything current sends nothing`. The 70 JavaScript run-module tests passed. These are self checks. The production model workflow still uses the stage-0 host.
+
+The hosted Rust shard at `3e15459` caught 33 of 34 assigned defects. The numeric manifest version plant was stale after transcript recording inserted a line into its source anchor. The expanded repository anchor check reproduced that failure. After refreshing the plant, an isolated self shard caught one of one with no unfinished defects. Both replays named `status-judge: a manifest whose version is a number`. The repaired head still needs the full hosted gate. [Original shard](https://github.com/sloik/dodona/actions/runs/45814973890/job/139895949254).

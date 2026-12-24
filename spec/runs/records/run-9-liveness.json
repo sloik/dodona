@@ -1,0 +1,32 @@
+{
+ "id": "run-9-liveness",
+ "date": "2026-11-18",
+ "model": "liveness",
+ "outputs": "run-9/liveness",
+ "files": {
+  "Liveness.tla": "91c9d200b5ef5616ba4aae0f9931c9d2e7942359d071548d073625ca4be1f902",
+  "design.cfg": "a59b7bede17f44bc9161eef24942cc9ba26f87726950d7f610c9a558c978c37e",
+  "expected.json": "5423fb3967a37ac4f8fde07acf599f28c474d0e6a48a370518faede8a25f9a74",
+  "mutant_no_resubmit_after_error.cfg": "0a941ce96852296cb27c0f9dcef96ef31ff96f2e3bb34c561cba3da7cd869dc6",
+  "mutant_no_resubmit_after_loss.cfg": "43f3832870802a3f3941bfda07c361d0b63d28a6836966b3c007696e8048f13b",
+  "mutant_no_resubmit_after_unavailable.cfg": "97cf6ae9066ba25aaf391a738a9d722484621e1013190a37a7fd900fba88f43d",
+  "mutant_resubmits_unsupported.cfg": "6026859581a2c2f11a4e9a24dacb5b4d24fdb58203c1204cbf993571481032f3"
+ },
+ "outputs_sha256": {
+  "design.exit": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+  "design.txt": "385d8666c322ddb43f9a0c1eb1615b87a7d54b6edd5710d6eae12e382b890ab7",
+  "mutant_no_resubmit_after_error.exit": "3fdba35f04dc8c462986c992bcf875546257113072a909c162f7e470e581e278",
+  "mutant_no_resubmit_after_error.txt": "f54a5dad6ec59e6bb9ed15dcd0384b2bcaf47903368f120c1d5d6d65b7515291",
+  "mutant_no_resubmit_after_loss.exit": "3fdba35f04dc8c462986c992bcf875546257113072a909c162f7e470e581e278",
+  "mutant_no_resubmit_after_loss.txt": "50f605dfc591f481490feff1a5b717341e80b9b3b42e18726ebfffdd3315dec5",
+  "mutant_no_resubmit_after_unavailable.exit": "3fdba35f04dc8c462986c992bcf875546257113072a909c162f7e470e581e278",
+  "mutant_no_resubmit_after_unavailable.txt": "748ef4f20784e62c696065bb05987508983cd566118d6ca6d664356a397a4c6e",
+  "mutant_resubmits_unsupported.exit": "3fdba35f04dc8c462986c992bcf875546257113072a909c162f7e470e581e278",
+  "mutant_resubmits_unsupported.txt": "865a773549a47aadab543c076639493c784930e0160c8f53469dd4eeb10b5845"
+ },
+ "claims": [
+  "C22"
+ ],
+ "note": "Every case of every model in one job on the shared Oracle queue (job e679b77f658b468f8f87a0e424144f5a, from commit 6ec2b62 on branch model-repairs), which completed and listed every case sent. 5 cases of this model, every one matched. The checker that ran was measured: tla2tools.jar sha256 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88, equal to upstream release 1.7.4.",
+ "superseded_by": "run-10-liveness"
+}
