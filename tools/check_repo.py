@@ -293,6 +293,40 @@ def gap_a_run_note_names_the_versions_it_recorded() -> None:
         problems.append("the run-note check misses a note that names versions the run did not record")
 
 
+# The ledger checks every system runs. LedgerJudgeTests holds the judge to this number.
+LEDGER_CHECKS_EVERYWHERE = 118
+COUNT_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4}
+
+
+def ledger_count_problems(readme: str, judge: str) -> list[str]:
+    """What the README gets wrong about how many ledger checks run everywhere and how many only on some systems."""
+    where = judge.count("skipped.append((")
+    said = re.findall(r"(\d+) ledger checks\b.*?, and (\w+) more where a system can set them up", readme)
+    if len(said) != 1:
+        return ["does not say once how many ledger checks run everywhere and how many more only where a system can set them up"]
+    everywhere, more = int(said[0][0]), COUNT_WORDS.get(said[0][1])
+    found = []
+    if everywhere != LEDGER_CHECKS_EVERYWHERE:
+        found.append(f"says {everywhere} ledger checks run everywhere, and the judge has {LEDGER_CHECKS_EVERYWHERE}")
+    if more != where:
+        found.append(f"says {said[0][1]} more ledger checks run on some systems, and the judge can skip {where}")
+    return found
+
+
+def gap_the_readme_counts_the_ledger_checks() -> None:
+    """A ledger check that only Windows runs left the README's count for Windows wrong, and nothing noticed (issue 255)."""
+    judge = (ROOT / "tools" / "run_ledger_cases.py").read_text(encoding="utf-8")
+    for wrong in ledger_count_problems((ROOT / "README.md").read_text(encoding="utf-8"), judge):
+        problems.append(f"README.md {wrong}")
+    right = f"{LEDGER_CHECKS_EVERYWHERE} ledger checks including this, and two more where a system can set them up"
+    two = "skipped.append((a, b))\nskipped.append((c, d))\n"
+    if ledger_count_problems(right, two):
+        problems.append("the ledger-count check refuses a README with the right counts")
+    for text, source in ((right, two + "skipped.append((e, f))\n"), (right.replace("118", "119"), two), ("119 ledger checks", two)):
+        if len(ledger_count_problems(text, source)) != 1:
+            problems.append(f"the ledger-count check misses a wrong count: {text}")
+
+
 def run_files_current(run: dict, root: pathlib.Path = ROOT) -> bool:
     """Whether every file a run was recorded against still has its recorded hash, and each planted defect
     its `listed_defects` binds still has the content recorded (decision 0058, item 3)."""
@@ -10700,6 +10734,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_a_defect_guards_something_whatever_its_name,
               gap_the_model_claims_no_kit_for_undeclared_inputs,
               gap_a_claim_needs_every_run_it_cites, gap_a_run_note_names_the_versions_it_recorded,
+              gap_the_readme_counts_the_ledger_checks,
               gap_c37_run_binds_what_decides_states,
               gap_wall_ms_choice_is_stated,
               gap_site_executor_splits_long_batches]
@@ -11600,8 +11635,9 @@ class FakeWriter:
 class LedgerJudgeTests(unittest.TestCase):
     """The ledger judge names a completed wrong answer, and never reports a run that did not finish as one (issue 41)."""
 
-    # 118 checks, and the unwritable-folder check where this system can set it up (issue 209).
-    CHECKS = 118 + run_ledger_cases.sealing_works()
+    # 118 checks, the unwritable-folder check where this system can set it up (issue 209), and the check of a lock
+    # being removed, which only Windows can hold in that state (issue 255).
+    CHECKS = LEDGER_CHECKS_EVERYWHERE + run_ledger_cases.sealing_works() + (sys.platform == "win32")
 
     @staticmethod
     def kernel(stdout=b"{}", code=0):
@@ -11698,12 +11734,14 @@ class LedgerJudgeTests(unittest.TestCase):
         name = "an append in a folder that cannot be written is not-writable"
         with patch.object(run_ledger_cases, "seal", return_value="this system cannot take write permission away"):
             code, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
-        self.assertEqual((report["checks"], report["unfinished"], report.get("skipped")), (118, 0, [name]))
+        windows = sys.platform == "win32"
+        elsewhere = [] if windows else [run_ledger_cases.BEING_REMOVED]
+        self.assertEqual((report["checks"], report["unfinished"], report.get("skipped")), (118 + windows, 0, [name, *elsewhere]))
         self.assertNotIn(name, report["rejected"])
         self.assertEqual(code, 1)
         with patch.object(run_ledger_cases, "seal", return_value=None):
             _, report = self.judge(self.kernel(), [FakeWriter(0), FakeWriter(0)])
-        self.assertEqual((report["checks"], report.get("skipped")), (119, []))
+        self.assertEqual((report["checks"], report.get("skipped")), (119 + windows, elsewhere))
 
     def test_two_writers_require_object_bodies(self):
         wrong = {"torn": False, "entries": [{"body": [w, n]} for w in range(2) for n in range(20)]}

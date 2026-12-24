@@ -26,6 +26,7 @@ as unfinished, including Python's default exit 1 before the writer starts.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import pathlib
@@ -345,6 +346,19 @@ def main() -> int:
         if why_not is not None:
             skipped.append(("an append in a folder that cannot be written is not-writable", why_not))
 
+        # A lock another writer is just removing: the folder can be written, so waiting would clear it (issue 255).
+        leaving = fresh("leaving.ledger", good)
+        lock = pathlib.Path(str(leaving) + ".lock")
+        with being_removed(lock) as why_not:
+            if why_not is None:
+                before = sorted(p.name for p in folder.iterdir())
+                answer = ask(command, "ledger-append", {"ledger": str(leaving), "kind": "evidence", "body": {}, "wait_ms": 0})
+                left = sorted(p.name for p in folder.iterdir())
+                check(BEING_REMOVED, answer == {"refused": "locked"} and leaving.read_bytes() == good and left == before,
+                      f"answered {answer}; files before {before} and after {left}")
+        if why_not is not None:
+            skipped.append((BEING_REMOVED, why_not))
+
         # Two writers at once.
         shared = folder / "shared.ledger"
         each = 20
@@ -406,6 +420,49 @@ def seal(folder: pathlib.Path) -> str | None:
         return None
     (folder / "probe").unlink()
     return "this system lets this user write a folder without write permission (a superuser, or no POSIX permissions)"
+
+
+
+BEING_REMOVED = "an append whose lock another writer is just removing is locked, not not-writable"
+
+
+@contextlib.contextmanager
+def being_removed(path: pathlib.Path):
+    """Hold a new file at `path` in the state Windows gives a file that is marked for removal and still open: its name
+    is taken, creating it fails with a permission error, and many ways of looking do not find it (issue 255). Gives None
+    once creating it has failed in that way for this judge, otherwise why it cannot be set up here. Whether it can be
+    seen is not asked: this judge's own way of looking finds it where a kernel's may not. The file is gone when this
+    ends."""
+    if sys.platform != "win32":
+        yield "only Windows keeps the name of a file that is being removed"
+        return
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                     wintypes.DWORD, wintypes.HANDLE]
+    kernel32.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    delete, share_all, create_new, disposition = 0x00010000, 0x7, 1, 4
+    handle = kernel32.CreateFileW(str(path), delete, share_all, None, create_new, 0, None)
+    if handle in (None, wintypes.HANDLE(-1).value):
+        raise OSError(f"could not create {path.name}: Windows error {ctypes.get_last_error()}")
+    try:
+        mark = ctypes.c_ubyte(1)
+        if not kernel32.SetFileInformationByHandle(handle, disposition, ctypes.byref(mark), ctypes.sizeof(mark)):
+            raise OSError(f"could not mark {path.name} for removal: Windows error {ctypes.get_last_error()}")
+        try:
+            path.open("x").close()
+            path.unlink()
+            shown = "this system lets a file be created again while it is being removed"
+        except PermissionError:
+            shown = None
+        except FileExistsError:
+            shown = "this system says that a file being removed exists"
+        yield shown
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def sealing_works() -> bool:
