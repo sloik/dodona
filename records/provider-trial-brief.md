@@ -15,6 +15,7 @@ You are that agent. Nobody expects a particular result. A provider that does not
 3. **A site file** that names two kernels and an executor. You add your tool to its `tools`. You did not supply the executor, and your report says who did.
 4. **A list of tools you may not choose,** because dodona's authors have used or tried them.
 5. **An empty folder** for your work, and the issue where your report goes.
+6. **The name of the session that starts you,** and what it has had to do with dodona. Your report repeats both.
 
 ## What you may read
 
@@ -24,7 +25,7 @@ You are that agent. Nobody expects a particular result. A provider that does not
 
 Open nothing else of dodona's: not the kit's files, the kernels, the decisions, other providers, the repository, its issues or its pull requests. The documents link to some of these. Do not follow such a link. If you needed what is behind it, write down which link and why. Keep a list of every file and page you open; whoever started you compares it with the session's own record.
 
-Ask nobody about dodona. When the documents do not settle something, write the question down, decide, and go on.
+Ask nobody about dodona, and no other model or agent either. When the documents do not settle something, write the question down, decide, and go on.
 
 ## What you do
 
