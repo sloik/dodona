@@ -5,6 +5,7 @@
 The shipped provider must pass the kit with its fixture, conformance/provider/node-test-fixture.json. Then copies of it with
 one line changed are judged the same way, and each must be refused for the rules named here. Without them a site that
 could not tell a wrong provider from a right one would look the same. The result of the shipped provider is printed whole.
+All of it is done twice: with this site's own executor, and with the kit's executor for any pinned tool, which must agree.
 """
 from __future__ import annotations
 
@@ -65,35 +66,39 @@ def main() -> int:
         tmp = pathlib.Path(folder).resolve()
         # No pin: the executor then reports the digest of the Node it ran, which the kit compares with the one measured here.
         (tmp / "executor.json").write_text(json.dumps({"programs": {"node": "node"}, "pins": []}), encoding="utf-8")
-        site = tmp / "site.json"
-        site.write_text(json.dumps({
-            "kernels": {"first": {"command": [str(kernel)], "path": str(kernel)},
-                        "second": {"command": [str(node), str(ROOT / "kernel2" / "dodona-kernel2.js")], "path": str(ROOT / "kernel2")}},
-            "executor": {"command": [sys.executable, str(SITE / "local_executor.py"), str(tmp / "executor.json")], "supplied_by": "this repository's own site"},
-            "tools": [{"name": "node", "version": version, "path": str(node)}]}), encoding="utf-8")
+        sites = {}
+        for name, executor in (("site", [str(SITE / "local_executor.py"), str(tmp / "executor.json")]),
+                               ("pinned", [str(KIT / "pinned_executor.py"), str(tmp / "pinned.json")])):
+            sites[name] = tmp / f"{name}.json"
+            sites[name].write_text(json.dumps({
+                "kernels": {"first": {"command": [str(kernel)], "path": str(kernel)},
+                            "second": {"command": [str(node), str(ROOT / "kernel2" / "dodona-kernel2.js")], "path": str(ROOT / "kernel2")}},
+                "executor": {"command": [sys.executable, *executor], "supplied_by": "this repository's own site"},
+                "tools": [{"name": "node", "version": version, "path": str(node)}]}), encoding="utf-8")
 
         (tmp / "fixture").mkdir()
         fixture = provider_fixture.lay_out(json.loads((KIT / "node-test-fixture.json").read_text(encoding="utf-8")), {}, tmp / "fixture")
-        status, said, told = judge(PROVIDER, fixture, site)
-        print(told)
-        if status != 0 or said.get("passes_the_kit") is not True or said.get("judged") != "session, wire and answers judged":
-            wrong.append(f"the shipped provider does not pass the kit (exit status {status})")
         source = PROVIDER.read_text(encoding="utf-8")
-        for does, text, becomes, rules in WRONG:
-            if source.count(text) != 1:
-                wrong.append(f"{does}: the text to change is in the provider {source.count(text)} times, so nothing was planted")
-                continue
-            planted = tmp / "provider.py"
-            planted.write_text(source.replace(text, becomes), encoding="utf-8")
-            status, said, told = judge(planted, fixture, site)
-            broken = said.get("broken", [])
-            if status != 1 or said.get("passes_the_kit") is not False or sorted(broken) != sorted(rules):
-                wrong.append(f"{does}: exit status {status}, broken {broken}, expected {rules}\n{told}")
-            else:
-                print(f"refused as expected, {does}: {broken}")
+        for name, site in sites.items():
+            status, said, told = judge(PROVIDER, fixture, site)
+            print(told)
+            if status != 0 or said.get("passes_the_kit") is not True or said.get("judged") != "session, wire and answers judged":
+                wrong.append(f"the shipped provider does not pass the kit with the {name} executor (exit status {status})")
+            for does, text, becomes, rules in WRONG:
+                if source.count(text) != 1:
+                    wrong.append(f"{does}: the text to change is in the provider {source.count(text)} times, so nothing was planted")
+                    continue
+                planted = tmp / "provider.py"
+                planted.write_text(source.replace(text, becomes), encoding="utf-8")
+                status, said, told = judge(planted, fixture, site)
+                broken = said.get("broken", [])
+                if status != 1 or said.get("passes_the_kit") is not False or sorted(broken) != sorted(rules):
+                    wrong.append(f"{does}, with the {name} executor: exit status {status}, broken {broken}, expected {rules}\n{told}")
+                else:
+                    print(f"refused as expected with the {name} executor, {does}: {broken}")
     for one in wrong:
         print(f"PROBLEM {one}")
-    print(json.dumps({"provider": "dodona.node-test", "passes_the_kit": not wrong, "wrong_copies": len(WRONG), "problems": len(wrong)}))
+    print(json.dumps({"provider": "dodona.node-test", "passes_the_kit": not wrong, "executors": len(sites), "wrong_copies": len(WRONG), "problems": len(wrong)}))
     return 1 if wrong else 0
 
 

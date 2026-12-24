@@ -521,6 +521,13 @@ python conformance/provider/run_provider_kit.py --fixture my_fixture/fixture.jso
 
 The kit measures the `path` of each kernel and tool: a file by its bytes, a folder by its [tree digest](../protocol/tool-tree-digest.md). Name a kernel's whole folder if it is more than one file. The executor is one that a project's run could use: it gets `{"runs": [{"number", "run_key", "run"}]}` on standard input and prints `{"ended": true, "reports": [{"run_key", "report"}]}` on one line, with the digest of the tool it really ran. The kit works on a copy of your fixture's project and never changes yours.
 
+If you have no executor, use the kit's own: `["python", "conformance/provider/pinned_executor.py", "/full/path/to/site.json"]`, where the last word is this same site file. It runs any tool the file names, and then the `path` of each tool must be a full path. Four things to know:
+
+- A tool that is a single file holds only that file, so the last part of your `program` path must be its name. Name the whole folder of a tool that is more than one file.
+- A program must be one that your platform can start by itself. For a script, name its runtime as the program and the script as `${tool:NAME}/PATH`.
+- Your run finds its declared inputs and nothing else. What it prints comes back with standard output first and standard error after it, and so does each file you declared as an output. A declared file that is missing and not `optional` ends the check in `error`.
+- A run that keeps a folder or sets `memory_bytes` ends `unavailable`, because this executor can do neither.
+
 **A change you did not declare.** You wrote the fixture, so agreeing with it shows little about files you never saw. Someone else can add `--undeclared FILE` to the command above, once your provider is fixed at a commit. The file holds one change in the shape of the fixture's own `change`, and `becomes` names a file beside it:
 
 ```text

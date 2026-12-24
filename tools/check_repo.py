@@ -24,6 +24,7 @@ import subprocess
 import re
 import shutil
 import sys
+import time
 import tomllib
 import types
 import unittest
@@ -7446,6 +7447,52 @@ def gap_owner_delivery_uses_the_reviewed_ledger_head() -> None:
             problems.append("the owner delivery must append against the reviewed ledger head")
 
 
+# Each refusal of the pinned executor: the text that makes it, what a planted copy has instead, and the test that must notice.
+PINNED_EXECUTOR_PLANTS = {
+    "it reports the digest it was asked for": ('"digest": digest_of(here[tool["name"]])', '"digest": tool["digest"]',
+                                              "test_another_tool_than_the_one_asked_for_is_not_started"),
+    "it starts another tool": ('if ran != run["tools"]:', "if False:", "test_another_tool_than_the_one_asked_for_is_not_started"),
+    "it does not measure again": ("if tools_here(run, here, []) != ran:", "if False:", "test_a_tool_that_changed_while_it_ran_gives_no_result"),
+    "it runs for another platform": ('if run["platform"] != this_platform():', "if False:", "test_a_run_for_another_platform_is_unavailable"),
+    "it takes an input of other bytes": ('if identity(data) != each["identity"]:', "if False:", "test_an_input_of_other_bytes_is_not_run"),
+    "it follows a path out of a tool": ("if not full.resolve().is_relative_to(tool.resolve()):", "if False:", "test_a_file_outside_its_tool_is_not_used"),
+    "it has no time limit": ("if time.monotonic() > stop:", "if False:", "test_a_run_past_its_time_is_ended_with_all_it_started"),
+    "it ends only the program": ("        tree.end()", "        tree.proc.kill()", "test_a_run_past_its_time_is_ended_with_all_it_started"),
+    "it has no output limit": ("if sum(map(len, said)) > most:", "if False:", "test_output_past_its_limit_is_no_result"),
+    "it passes over a missing output": ('elif not output.get("optional"):', "elif False:", "test_declared_files_come_back_and_a_missing_one_is_no_result"),
+    "it forgets a folder it cannot keep": ('if any(output.get("directory") for output in run["outputs"]):', "if False:", "test_what_it_cannot_do_is_unavailable"),
+    "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
+    "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
+}
+
+
+def gap_pinned_executor_refusals_can_fail() -> None:
+    """Issue 475: only this repository's own site had an executor that starts a real tool, so nobody outside could have a
+    provider's answers judged for a tool of their own. The one the kit now has must refuse what would make a result say
+    more than happened. Each refusal is shown to matter: a planted copy without it must fail the test named beside it."""
+    executor = ROOT / "conformance" / "provider" / "pinned_executor.py"
+    if not executor.is_file():
+        problems.append("conformance/provider/pinned_executor.py: there is no executor for a tool that is not this site's own")
+        return
+    source = executor.read_text(encoding="utf-8")
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "PinnedExecutorTests")
+    for plant, (find, replace, test) in PINNED_EXECUTOR_PLANTS.items():
+        if test not in tests:
+            problems.append(f"pinned executor: there is no {test}")
+            continue
+        if source.count(find) != 1:
+            problems.append(f"pinned executor: the planted defect no longer applies: {plant}")
+            continue
+        with tempfile.TemporaryDirectory() as folder:
+            planted = pathlib.Path(folder).resolve() / "pinned_executor.py"
+            planted.write_text(source.replace(find, replace), encoding="utf-8")
+            with patch.object(PinnedExecutorTests, "EXECUTOR", planted):
+                result = unittest.TestResult()
+                PinnedExecutorTests(test).run(result)
+        if not result.failures or result.errors:
+            problems.append(f"pinned executor: {test} does not notice that {plant}: {(result.errors or [('', 'it passed')])[0][1][-300:]}")
+
+
 REVIEWER_DELIVERY_PLANTS = {
     "a confirmation already committed can be delivered":
         ("    if any(confirms(entry) for entry in committed):", "    if False:"),
@@ -10905,7 +10952,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
-               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail, gap_an_observation_names_the_reports_it_rests_on,
+               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail, gap_pinned_executor_refusals_can_fail, gap_an_observation_names_the_reports_it_rests_on,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
@@ -14571,6 +14618,167 @@ class StagedLockTests(unittest.TestCase):
                 self.assertFalse(self.lock.exists())
 
 
+class PinnedExecutorTests(unittest.TestCase):
+    """The provider kit's executor for any pinned tool (issue 475), at its own interface: a batch in, reports out."""
+
+    EXECUTOR = ROOT / "conformance" / "provider" / "pinned_executor.py"
+    PYTHON = pathlib.Path(sys.executable).resolve()
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.tmp = pathlib.Path(folder.name).resolve()
+        self.root, self.checker = self.tmp / "project", self.tmp / "checker"
+        self.root.mkdir()
+        self.checker.mkdir()
+        self.file("a.txt", "short\n")
+
+    def file(self, name: str, text: str) -> None:
+        (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / name).write_bytes(text.encode("utf-8"))
+
+    def tools(self) -> list[dict]:
+        """What the site file names: a runtime that is one file, and a checker that is a folder."""
+        return [{"name": "checker", "version": "1", "path": str(self.checker)}, {"name": "runtime", "version": "1", "path": str(self.PYTHON)}]
+
+    def described(self, script: str, **changed) -> dict:
+        """A run of `script`, a file in the checker's folder, by the runtime."""
+        (self.checker / "check.py").write_text(script, encoding="utf-8")
+        run = {"program": {"tool": "runtime", "path": f"bin/{self.PYTHON.name}"}, "args": ["-B", "${tool:checker}/check.py", "a.txt"],
+               "inputs": [{"path": "a.txt", "identity": "sha256:" + hashlib.sha256((self.root / "a.txt").read_bytes()).hexdigest()}],
+               "outputs": [], "limits": {"wall_ms": 60000, "output_bytes": 10000}, "platform": run_provider_kit.this_platform(),
+               "tools": [{"name": tool["name"], "digest": run_provider_kit.provider_answers.measured(pathlib.Path(tool["path"]), run_provider_kit.observed_identity)}
+                         for tool in self.tools()]}
+        return run | changed
+
+    def reports(self, *runs: dict, tools=None) -> list[dict]:
+        """The reports on one batch, each of which a host must be able to read whole."""
+        site = self.tmp / "site.json"
+        site.write_text(json.dumps({"tools": self.tools() if tools is None else tools}), encoding="utf-8")
+        keys = ["sha256:" + f"{number:064x}" for number in range(1, len(runs) + 1)]
+        batch = {"runs": [{"number": 1, "run_key": key, "run": run} for key, run in zip(keys, runs)]}
+        paths = os.pathsep.join(str(ROOT / name) for name in ("conformance/provider", "tools"))
+        done = subprocess.run([sys.executable, str(self.EXECUTOR), str(site)], input=json.dumps(batch).encode("utf-8"), cwd=self.root,
+                              capture_output=True, timeout=120, env={**os.environ, "PYTHONPATH": paths})
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        answer = json.loads(done.stdout)
+        self.assertEqual((answer["ended"], [each["run_key"] for each in answer["reports"]]), (True, keys))
+        shape, schemas = run_provider_kit.schemas()["messages.schema.json"]["$defs"]["run_report"], run_provider_kit.schemas()
+        for each in answer["reports"]:
+            self.assertEqual(schema_errors(each["report"], shape, schemas, "messages.schema.json"), [])
+            with contextlib.chdir(self.root):
+                run_provider_kit.provider_answers.host.check_captured_output(each["report"], self.root)
+        return [each["report"] for each in answer["reports"]]
+
+    def said(self, report: dict) -> str:
+        return (self.root / report["captured_output"]["path"]).read_text(encoding="utf-8")
+
+    def test_a_run_gives_its_status_its_output_and_the_tools_that_ran(self):
+        run = self.described("import sys; print(open(sys.argv[1]).read().strip()); print('noted', file=sys.stderr); sys.exit(3)")
+        report, = self.reports(run)
+        self.assertEqual((report["end"], report["exit_status"], self.said(report).split()), ("exited", 3, ["short", "noted"]))
+        self.assertEqual((report["tools_ran"], report["platform"], report["isolation"]), (run["tools"], run["platform"], "best-effort"))
+        with contextlib.chdir(self.root):
+            self.assertIsNone(run_provider_kit.provider_answers.relay_executor.trouble(run, report))
+
+    def test_a_run_sees_only_its_inputs_and_nothing_of_another_run(self):
+        self.file("sub/b.txt", "not listed\n")
+        script = "import os; print(sorted(os.listdir('.'))); open('left', 'w').close()"
+        for report in self.reports(self.described(script), self.described(script)):
+            self.assertEqual(self.said(report).strip(), "['a.txt']")
+        self.assertFalse((self.root / "left").exists())
+
+    def test_a_run_starts_in_the_folder_it_names(self):
+        self.file("sub/b.txt", "here\n")
+        run = self.described("import os; print(os.listdir('.'))", cwd="sub", args=["-B", "${tool:checker}/check.py"])
+        run["inputs"] = [{"path": "sub/b.txt", "identity": run_provider_kit.observed_identity(b"here\n")}]
+        self.assertEqual(self.said(self.reports(run)[0]).strip(), "['b.txt']")
+        self.assertEqual(self.reports(run | {"cwd": "gone"})[0]["end"], "cancelled")
+
+    def test_another_tool_than_the_one_asked_for_is_not_started(self):
+        run = self.described("print('it ran')")
+        true = run["tools"][0]["digest"]
+        run["tools"][0] = {"name": "checker", "digest": "sha256:" + "0" * 64}
+        report, = self.reports(run)
+        self.assertEqual((report["end"], report["tools_ran"][0]["digest"]), ("cancelled", true))
+        self.assertNotIn("it ran", self.said(report))
+
+    def test_a_tool_the_site_lacks_is_unavailable(self):
+        run = self.described("print('it ran')")
+        report, = self.reports(run, tools=self.tools()[1:])
+        self.assertEqual((report["end"], [tool["name"] for tool in report["tools_ran"]]), ("unavailable", ["runtime"]))
+        self.assertIn("checker", self.said(report))
+        with contextlib.chdir(self.root):  # and the kit passes the reason on
+            self.assertIn("the site file names no tool checker", run_provider_kit.provider_answers.relay_executor.trouble(run, report))
+
+    def test_a_tool_that_changed_while_it_ran_gives_no_result(self):
+        run = self.described("import pathlib; pathlib.Path(__file__).with_name('new').touch(); print('fits')")
+        report, = self.reports(run)
+        self.assertEqual(report["end"], "cancelled")
+
+    def test_a_run_for_another_platform_is_unavailable(self):
+        here = run_provider_kit.this_platform()
+        for other in (here | {"arch": "aarch64" if here["arch"] == "x86_64" else "x86_64"}, here | {"libc": "musl"}, here | {"emulated_on": "x86_64"}):
+            with self.subTest(other=other):
+                report, = self.reports(self.described("print('it ran')", platform=other))
+                self.assertEqual((report["end"], report["platform"]), ("unavailable", here))
+
+    def test_an_input_of_other_bytes_is_not_run(self):
+        run = self.described("print('it ran')")
+        self.file("a.txt", "changed since\n")
+        self.assertEqual(self.reports(run)[0]["end"], "cancelled")
+
+    def test_a_file_outside_its_tool_is_not_used(self):
+        run = self.described("print('it ran')")
+        (self.tmp / "outside.py").write_text("print('outside')", encoding="utf-8")
+        for args in (["-B", "${tool:checker}/../outside.py"], ["-B", "${tool:checker}/gone.py"], ["-B", "x${tool:checker}/check.py"], ["-B", "${tool:other}/check.py"]):
+            with self.subTest(args=args):
+                report, = self.reports(run | {"args": args})
+                self.assertEqual(report["end"], "cancelled")
+                self.assertNotIn("outside\n", self.said(report))
+        self.assertEqual(self.reports(run | {"program": {"tool": "runtime", "path": "bin/another"}})[0]["end"], "cancelled")
+
+    def test_a_run_past_its_time_is_ended_with_all_it_started(self):
+        beats = self.tmp / "beats"
+        child = f"import time\nfor _ in range(200):\n    open({str(beats)!r}, 'a').write('x'); time.sleep(0.1)"
+        script = f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\nprint('begun', flush=True)\ntime.sleep(12)"
+        report, = self.reports(self.described(script, limits={"wall_ms": 5000, "output_bytes": 10000}))
+        self.assertEqual((report["end"], self.said(report).strip()), ("timed-out", "begun"))
+        lived = beats.stat().st_size
+        time.sleep(1)
+        self.assertEqual((beats.stat().st_size, lived > 0), (lived, True))  # what the run started beats no more
+
+    def test_output_past_its_limit_is_no_result(self):
+        report, = self.reports(self.described("print('x' * 5000)", limits={"wall_ms": 60000, "output_bytes": 100}))
+        self.assertEqual((report["end"], len(self.said(report))), ("limit-exceeded", 100))
+
+    def test_declared_files_come_back_and_a_missing_one_is_no_result(self):
+        script = "import os; os.mkdir('out'); open('out/r.txt', 'w').write('found')"
+        kept = {"path": "out/r.txt"}
+        report, = self.reports(self.described(script, outputs=[kept, {"path": "out/s.txt", "optional": True}]))
+        self.assertEqual((report["end"], len(report["outputs"])), ("exited", 1))
+        self.assertTrue(report["outputs"][0]["path"].endswith("/out/r.txt"))
+        self.assertEqual((self.root / report["outputs"][0]["path"]).read_text(encoding="utf-8"), "found")
+        self.assertEqual(report["outputs"][0]["identity"], run_provider_kit.observed_identity(b"found"))
+        self.assertEqual(self.reports(self.described(script, outputs=[kept, {"path": "out/s.txt"}]))[0]["end"], "cancelled")
+
+    def test_what_it_cannot_do_is_unavailable(self):
+        for changed in ({"outputs": [{"path": "out", "directory": True}]}, {"limits": {"wall_ms": 60000, "output_bytes": 100, "memory_bytes": 1}}):
+            with self.subTest(changed=changed):
+                self.assertEqual(self.reports(self.described("import os; os.mkdir('out')", **changed))[0]["end"], "unavailable")
+
+    def test_a_site_file_it_cannot_trust_is_refused(self):
+        self.described("")
+        for tools in ("none", [{"name": "runtime"}], [*self.tools(), self.tools()[0]], [{"name": "checker", "path": "checker"}]):
+            with self.subTest(tools=tools):
+                site = self.tmp / "site.json"
+                site.write_text(json.dumps({"tools": tools}), encoding="utf-8")
+                paths = os.pathsep.join(str(ROOT / name) for name in ("conformance/provider", "tools"))
+                done = subprocess.run([sys.executable, str(self.EXECUTOR), str(site)], input=b'{"runs": []}', cwd=self.tmp, capture_output=True,
+                                      timeout=120, env={**os.environ, "PYTHONPATH": paths})
+                self.assertEqual((done.returncode, done.stdout), (2, b""))
+
+
 class ObservationReportTests(unittest.TestCase):
     """The reports an observation of 0003/3 rests on (decision 0072)."""
 
@@ -15961,6 +16169,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MatchActTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AttemptListTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PinnedExecutorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ObservationReportTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceDeliveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))

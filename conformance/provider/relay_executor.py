@@ -25,11 +25,23 @@ def named(tools) -> list:
     return sorted([tool["name"], tool["digest"]] for tool in tools)
 
 
+def reason(report: dict) -> str:
+    """What an executor that did not start a run left as its captured output, which can only be why."""
+    if report["end"] not in ("unavailable", "cancelled"):
+        return ""
+    try:
+        host.check_captured_output(report, pathlib.Path.cwd())
+        said = pathlib.Path(report["captured_output"]["path"]).read_text(encoding="utf-8", errors="replace").strip()
+    except (KeyError, OSError, host.Refused):
+        return ""
+    return f" ({said[:300]})" if said else ""
+
+
 def trouble(run: dict, report) -> str | None:
     """Why the report on `run` shows nothing about the provider that described it, or None."""
     try:
         if report["end"] != "exited":
-            return f"the run ended {report['end']}"
+            return f"the run ended {report['end']}{reason(report)}"
         if report["platform"] != run["platform"]:
             return "the run was on another platform than the one asked for"
         if named(report["tools_ran"]) != named(run["tools"]):

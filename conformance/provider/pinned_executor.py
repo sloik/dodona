@@ -1,0 +1,229 @@
+"""An executor for the tools a site file names, whatever they are. Part of the conformance kit (issue 475).
+
+    python pinned_executor.py SITE < BATCH
+
+SITE is the site file of the provider kit; only its `tools` are read, each a name and the absolute path of a file or a folder.
+The executor is started in a project's root, as a project run starts it, with `{"runs": [{"number", "run_key", "run"}]}` on
+standard input. It answers on one line `{"ended": true, "reports": [{"run_key", "report"}]}`. For each run:
+
+- Each tool the run lists is measured, a folder by its tree digest and a file by its bytes, and reported with the digest
+  measured, never the one asked for. If one is another tool than the one asked for, nothing is started. They are measured
+  again when the run has ended, so a tool that was changed meanwhile gives no result. Name the whole folder of a tool that
+  is more than one file: what is not measured is not pinned.
+- The program and each `${tool:NAME}/PATH` is one exact file of a tool. A tool that is a single file holds only that one, so
+  the last part of PATH must be its name; `.exe` may be left out. Nothing is searched for and no shell is used. A file that
+  this platform cannot start by itself needs its runtime as the program.
+- The run gets a folder of its own that holds its inputs and nothing else, each compared with the identity the run gives.
+- At its time limit, or when it prints more than its output limit, the run and everything it started is ended.
+- What it printed, standard output first and then standard error, and each file it declared as an output are kept under
+  out/pinned-runs/ in the project. A declared file that is not there, and is not optional, is no result.
+
+A run that did not take place has the reason in its captured output. A run that keeps a folder, sets a memory limit or is
+for another platform ends `unavailable`, because this cannot do it. It is no sandbox and reports `best-effort`: a tool can
+still read other files and reach the network. It inherits few variables of the environment, `PATH` and `HOME` among them.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import threading
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
+import host  # noqa: E402
+import provider_host  # noqa: E402
+from provider_answers import Unseen, measured  # noqa: E402
+from run_provider_kit import observed_identity as identity, this_platform  # noqa: E402
+
+KEPT = pathlib.Path("out") / "pinned-runs"
+INHERITED = ("PATH", "HOME", "LANG", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT")
+
+
+class NotRun(Exception):
+    """The run gave nothing a provider could interpret: how it ended, why, and what it had printed if it was started."""
+
+    def __init__(self, end: str, why: str, printed: bytes | None = None):
+        super().__init__(why)
+        self.end, self.printed = end, f"pinned_executor: {why}\n".encode() if printed is None else printed
+
+
+def site_tools(site: pathlib.Path) -> dict[str, pathlib.Path]:
+    """The tools of the site file, by name. A relative path would mean another file in each project this is started in."""
+    held = host.strict_load(site.read_bytes())
+    tools = held.get("tools") if isinstance(held, dict) else None
+    if not isinstance(tools, list) or not all(isinstance(tool, dict) and isinstance(tool.get("name"), str) and isinstance(tool.get("path"), str) for tool in tools):
+        raise host.Refused("it needs a list `tools`, each with a name and a path")
+    for tool in tools:
+        if not pathlib.Path(tool["path"]).is_absolute():
+            raise host.Refused(f"the path of the tool {tool['name']} must be absolute")
+    here = {tool["name"]: pathlib.Path(tool["path"]) for tool in tools}
+    if len(here) != len(tools):
+        raise host.Refused("two of its tools have one name")
+    return here
+
+
+def digest_of(tool: pathlib.Path) -> str:
+    try:
+        return measured(tool, identity)
+    except Unseen as err:
+        raise NotRun("unavailable", str(err)) from err
+
+
+def tools_here(run: dict, here: dict[str, pathlib.Path], ran: list[dict]) -> list[dict]:
+    """Measure each tool the run lists, and add it to `ran` as it is found."""
+    for tool in run["tools"]:
+        if tool["name"] in here:
+            ran.append({"name": tool["name"], "digest": digest_of(here[tool["name"]])})
+    lacking = [tool["name"] for tool in run["tools"] if tool["name"] not in here]
+    if lacking:
+        raise NotRun("unavailable", f"the site file names no tool {', '.join(lacking)}")
+    return ran
+
+
+def file_of(run: dict, here: dict[str, pathlib.Path], name: str, inside: str) -> str:
+    """Where the file `inside` of the tool `name` is on this machine."""
+    if name not in [tool["name"] for tool in run["tools"]]:
+        raise NotRun("cancelled", f"the run names the tool {name} and does not list it")
+    tool = here[name]
+    full = tool / inside if tool.is_dir() else tool
+    if full == tool and pathlib.PurePosixPath(inside).name.removesuffix(".exe") != tool.name.removesuffix(".exe"):
+        raise NotRun("cancelled", f"the tool {name} is the one file {tool.name}, and the run names {inside}")
+    if not full.resolve().is_relative_to(tool.resolve()):
+        raise NotRun("cancelled", f"{inside} is not inside the tool {name}")
+    if not full.is_file():
+        raise NotRun("cancelled", f"the tool {name} has no file {inside}")
+    return str(full)
+
+
+def argument(run: dict, here: dict[str, pathlib.Path], word: str) -> str:
+    if named := host.TOOL_FILE.fullmatch(word):
+        return file_of(run, here, named[1], named[2])
+    if host.TOOL_NAME.search(word):
+        raise NotRun("cancelled", f"the argument {word!r} is not one file of a tool")
+    return word
+
+
+def watch(command: list[str], folder: pathlib.Path, limits: dict) -> tuple[int, bytes]:
+    """Run the command to its end within its limits: its exit status, and what it printed."""
+    try:
+        tree = provider_host.Tree(command, cwd=folder)
+    except OSError as err:
+        raise NotRun("unavailable", f"{pathlib.Path(command[0]).name} could not be started: {type(err).__name__}") from err
+    most, too_much = limits["output_bytes"], threading.Event()
+    said = [bytearray(), bytearray()]
+
+    def read(pipe, kept: bytearray) -> None:
+        while chunk := pipe.read1(65536):
+            kept += chunk
+            if sum(map(len, said)) > most:
+                too_much.set()
+                return
+
+    readers = [threading.Thread(target=read, args=pair, daemon=True) for pair in zip((tree.proc.stdout, tree.proc.stderr), said)]
+    stop, end = time.monotonic() + limits["wall_ms"] / 1000, None
+    try:
+        tree.proc.stdin.close()
+        for reader in readers:
+            reader.start()
+        while tree.proc.poll() is None and not too_much.is_set():
+            if time.monotonic() > stop:
+                end = "timed-out"
+                break
+            time.sleep(0.01)
+        status = tree.proc.returncode
+    finally:
+        tree.end()
+    for reader in readers:
+        reader.join(timeout=5)
+    printed = bytes(said[0] + said[1])[:most]
+    if too_much.is_set():
+        end = "limit-exceeded"
+    elif any(reader.is_alive() for reader in readers):
+        raise NotRun("cancelled", "its output did not end when it was ended")
+    if end is not None:
+        raise NotRun(end, "it was stopped at a limit", printed)
+    return status, printed
+
+
+def perform(run: dict, here: dict[str, pathlib.Path], ran: list[dict], kept: pathlib.Path) -> tuple[int, bytes, list[dict]]:
+    """Do one run, in the project's root: its exit status, what it printed, and the files it declared."""
+    if any(output.get("directory") for output in run["outputs"]):
+        raise NotRun("unavailable", "the run keeps a folder, which this executor cannot return")
+    if "memory_bytes" in run["limits"]:
+        raise NotRun("unavailable", "the run sets a memory limit, which this executor cannot hold it to")
+    if run["platform"] != this_platform():
+        raise NotRun("unavailable", f"the run is for {run['platform']}, and this is {this_platform()}")
+    tools_here(run, here, ran)
+    if ran != run["tools"]:
+        raise NotRun("cancelled", "a tool here is not the one the run asks for")
+    command = [file_of(run, here, run["program"]["tool"], run["program"]["path"]), *[argument(run, here, word) for word in run["args"]]]
+    with tempfile.TemporaryDirectory(prefix="dodona-pinned-run-", ignore_cleanup_errors=True) as folder:
+        work = pathlib.Path(folder).resolve()
+        for each in run["inputs"]:
+            data = pathlib.Path(each["path"]).read_bytes() if host.plain_file(pathlib.Path.cwd(), each["path"], maximum=None) else b""
+            if identity(data) != each["identity"]:
+                raise NotRun("cancelled", f"{each['path']} does not hold the bytes the run is about")
+            (work / each["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (work / each["path"]).write_bytes(data)
+        start = work / run.get("cwd", ".")
+        if not start.is_dir():
+            raise NotRun("cancelled", f"no input is in the folder {run['cwd']}, so the run cannot start there")
+        status, printed = watch(command, start, run["limits"])
+        if tools_here(run, here, []) != ran:
+            raise NotRun("cancelled", "a tool was changed while it ran")
+        outputs = []
+        for output in run["outputs"]:
+            if host.plain_file(work, output["path"]):
+                data, target = (work / output["path"]).read_bytes(), kept / "files" / output["path"]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+                outputs.append({"path": target.as_posix(), "identity": identity(data)})
+            elif not output.get("optional"):
+                raise NotRun("cancelled", f"the run left no plain file {output['path']}")
+    return status, printed, outputs
+
+
+def reported(item: dict, here: dict[str, pathlib.Path]) -> dict:
+    """The report on one run, with what it printed or why it did not take place kept beside it."""
+    name = f"r{item['number']}-{item['run_key'].removeprefix('sha256:')[:16]}"
+    kept = KEPT / name
+    shutil.rmtree(kept, ignore_errors=True)
+    kept.mkdir(parents=True)
+    ran: list[dict] = []
+    report = {"handle": name, "platform": this_platform(), "tools_ran": ran, "isolation": "best-effort", "outputs": []}
+    try:
+        status, printed, outputs = perform(item["run"], here, ran, kept)
+        report.update(end="exited", exit_status=status, outputs=outputs)
+    except NotRun as err:
+        report["end"], printed = err.end, err.printed
+    captured = kept / "captured.txt"
+    captured.write_bytes(printed)
+    report["captured_output"] = {"path": captured.as_posix(), "identity": identity(printed)}
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("site", type=pathlib.Path)
+    args = parser.parse_args()
+    try:
+        here = site_tools(args.site)
+    except (OSError, host.Refused) as err:
+        print(f"pinned_executor: the site file cannot be used: {err}", file=sys.stderr)
+        return 2
+    kept = {name: os.environ[name] for name in INHERITED if name in os.environ}
+    os.environ.clear()  # what a run starts inherits what is left here
+    os.environ.update(kept)
+    batch = host.strict_load(sys.stdin.buffer.read())
+    reports = [{"run_key": item["run_key"], "report": reported(item, here)} for item in batch["runs"]]
+    sys.stdout.buffer.write(json.dumps({"ended": True, "reports": reports}).encode("utf-8") + b"\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
