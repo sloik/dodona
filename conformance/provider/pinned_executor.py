@@ -14,7 +14,8 @@ standard input. It answers on one line `{"ended": true, "reports": [{"run_key", 
   the last part of PATH must be its name; `.exe` may be left out. Nothing is searched for and no shell is used. A file that
   this platform cannot start by itself needs its runtime as the program.
 - The run gets a folder of its own that holds its inputs and nothing else, each compared with the identity the run gives.
-- At its time limit, or when it prints more than its output limit, the run and everything it started is ended.
+- At its time limit, or when it prints more than its output limit, the run and everything it started is ended. So it is
+  when a host ends this executor.
 - What it printed, standard output first and then standard error, and each file it declared as an output are kept under
   out/pinned-runs/ in the project. A declared file that is not there, and is not optional, is no result.
 
@@ -25,10 +26,12 @@ still read other files and reach the network. It inherits few variables of the e
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -41,6 +44,13 @@ from provider_answers import Unseen, measured  # noqa: E402
 from run_provider_kit import observed_identity as identity, this_platform  # noqa: E402
 
 KEPT = pathlib.Path("out") / "pinned-runs"
+GUARD = """import os, signal, sys
+group = 0
+for line in sys.stdin:
+    group = int(line)
+if group:
+    os.killpg(group, signal.SIGKILL)
+"""
 INHERITED = ("PATH", "HOME", "LANG", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT")
 
 
@@ -108,39 +118,59 @@ def argument(run: dict, here: dict[str, pathlib.Path], word: str) -> str:
     return word
 
 
-def watch(command: list[str], folder: pathlib.Path, limits: dict) -> tuple[int, bytes]:
-    """Run the command to its end within its limits: its exit status, and what it printed."""
+@functools.cache
+def guard() -> subprocess.Popen:
+    """The process that ends the run in progress when this one is gone. It is told each run's group, and reads until then."""
+    return subprocess.Popen([sys.executable, "-I", "-S", "-c", GUARD], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def guarded(group: int) -> None:
+    """Say which process group is running now, or 0 for none.
+
+    A run has a group of its own, so that it can be ended without ending this executor. A host ends an executor by its
+    group, and that would miss the run. On Windows a job holds the jobs made inside it, so nothing is needed."""
+    if not provider_host.WINDOWS:
+        guard().stdin.write(f"{group}\n".encode())
+        guard().stdin.flush()
+
+
+def watch(command: list[str], folder: pathlib.Path, *, wall_ms: int | None, output_bytes: int | None, env=None) -> tuple[int, bytes]:
+    """Run the command to its end within its limits, None for no limit: its exit status, and what it printed."""
+    guarded(0)  # there before the run is
     try:
-        tree = provider_host.Tree(command, cwd=folder)
+        tree = provider_host.Tree(command, cwd=folder, env=env)
     except OSError as err:
         raise NotRun("unavailable", f"{pathlib.Path(command[0]).name} could not be started: {type(err).__name__}") from err
-    most, too_much = limits["output_bytes"], threading.Event()
+    too_much = threading.Event()
     said = [bytearray(), bytearray()]
 
     def read(pipe, kept: bytearray) -> None:
         while chunk := pipe.read1(65536):
             kept += chunk
-            if sum(map(len, said)) > most:
+            if output_bytes is not None and sum(map(len, said)) > output_bytes:
                 too_much.set()
                 return
 
     readers = [threading.Thread(target=read, args=pair, daemon=True) for pair in zip((tree.proc.stdout, tree.proc.stderr), said)]
-    stop, end = time.monotonic() + limits["wall_ms"] / 1000, None
+    stop, end = None if wall_ms is None else time.monotonic() + wall_ms / 1000, None
     try:
+        guarded(tree.proc.pid)
         tree.proc.stdin.close()
         for reader in readers:
             reader.start()
         while tree.proc.poll() is None and not too_much.is_set():
-            if time.monotonic() > stop:
+            if stop is not None and time.monotonic() > stop:
                 end = "timed-out"
                 break
             time.sleep(0.01)
         status = tree.proc.returncode
     finally:
         tree.end()
+    guarded(0)
     for reader in readers:
         reader.join(timeout=5)
-    printed = bytes(said[0] + said[1])[:most]
+    printed = bytes(said[0] + said[1])[:output_bytes]
     if too_much.is_set():
         end = "limit-exceeded"
     elif any(reader.is_alive() for reader in readers):
@@ -173,7 +203,7 @@ def perform(run: dict, here: dict[str, pathlib.Path], ran: list[dict], kept: pat
         start = work / run.get("cwd", ".")
         if not start.is_dir():
             raise NotRun("cancelled", f"no input is in the folder {run['cwd']}, so the run cannot start there")
-        status, printed = watch(command, start, run["limits"])
+        status, printed = watch(command, start, wall_ms=run["limits"]["wall_ms"], output_bytes=run["limits"]["output_bytes"])
         if tools_here(run, here, []) != ran:
             raise NotRun("cancelled", "a tool was changed while it ran")
         outputs = []

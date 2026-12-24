@@ -7456,9 +7456,10 @@ PINNED_EXECUTOR_PLANTS = {
     "it runs for another platform": ('if run["platform"] != this_platform():', "if False:", "test_a_run_for_another_platform_is_unavailable"),
     "it takes an input of other bytes": ('if identity(data) != each["identity"]:', "if False:", "test_an_input_of_other_bytes_is_not_run"),
     "it follows a path out of a tool": ("if not full.resolve().is_relative_to(tool.resolve()):", "if False:", "test_a_file_outside_its_tool_is_not_used"),
-    "it has no time limit": ("if time.monotonic() > stop:", "if False:", "test_a_run_past_its_time_is_ended_with_all_it_started"),
+    "it has no time limit": ("if stop is not None and time.monotonic() > stop:", "if False:", "test_a_run_past_its_time_is_ended_with_all_it_started"),
     "it ends only the program": ("        tree.end()", "        tree.proc.kill()", "test_a_run_past_its_time_is_ended_with_all_it_started"),
-    "it has no output limit": ("if sum(map(len, said)) > most:", "if False:", "test_output_past_its_limit_is_no_result"),
+    "a run outlives an executor its host ended": ("        guarded(tree.proc.pid)", "        guarded(0)", "test_a_host_that_ends_it_ends_its_run"),
+    "it has no output limit": ("if output_bytes is not None and sum(map(len, said)) > output_bytes:", "if False:", "test_output_past_its_limit_is_no_result"),
     "it passes over a missing output": ('elif not output.get("optional"):', "elif False:", "test_declared_files_come_back_and_a_missing_one_is_no_result"),
     "it forgets a folder it cannot keep": ('if any(output.get("directory") for output in run["outputs"]):', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
@@ -8142,6 +8143,17 @@ def gap_file_level_definitions_are_stated() -> None:
     if not description_problems(planted):
         problems.append("file-level definitions check: a schema description that drops the "
                         "one-per-file recipe was not refused")
+
+
+def gap_site_executor_ends_a_run_with_all_it_started() -> None:
+    """Issue 475: the site's executor ended only the tool at its time limit. The runtime starts each test as a process of its
+    own, and the test ran on after its run was reported as ended. A run in a group of its own would in turn outlive an
+    executor that its host ends, so the platform suite holds both ways a run can end early."""
+    tests = ROOT / ".github" / "site" / "test_local_executor.py"
+    methods = class_tests(tests.read_text(encoding="utf-8"), "LocalExecutor")
+    for name in ("test_a_run_past_its_limit_leaves_nothing_running", "test_a_host_that_ends_the_executor_ends_its_run"):
+        if name not in methods:
+            problems.append(f"site executor process check missing: {name}")
 
 
 def gap_site_directory_outputs_are_exercised() -> None:
@@ -10945,6 +10957,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_run_working_directory_is_private_and_unnamed,
                gap_run_inputs_may_omit_only_unnamed_inputs,
                gap_site_directory_outputs_are_exercised,
+               gap_site_executor_ends_a_run_with_all_it_started,
                gap_model_definition_binding_can_be_indexed,
                gap_shipped_providers_keep_the_session_rules,
                gap_file_level_definitions_are_stated,
@@ -14747,6 +14760,31 @@ class PinnedExecutorTests(unittest.TestCase):
         lived = beats.stat().st_size
         time.sleep(1)
         self.assertEqual((beats.stat().st_size, lived > 0), (lived, True))  # what the run started beats no more
+
+    def test_a_host_that_ends_it_ends_its_run(self):
+        # A host ends an executor's process group or job, and a run has one of its own.
+        import provider_host
+        beats = self.tmp / "beats"
+        run = self.described(f"import time\nfor _ in range(200):\n    open({str(beats)!r}, 'a').write('x'); time.sleep(0.1)")
+        batch = json.dumps({"runs": [{"number": 1, "run_key": "sha256:" + "1" * 64, "run": run}]}).encode("utf-8")
+        site = self.tmp / "site.json"
+        site.write_text(json.dumps({"tools": self.tools()}), encoding="utf-8")
+        paths = os.pathsep.join(str(ROOT / name) for name in ("conformance/provider", "tools"))
+        with patch.dict(os.environ, {"PYTHONPATH": paths}):
+            tree = provider_host.Tree([sys.executable, str(self.EXECUTOR), str(site)], cwd=self.root)
+        try:
+            tree.proc.stdin.write(batch)
+            tree.proc.stdin.close()
+            stop = time.monotonic() + 60
+            while not beats.exists() and tree.proc.poll() is None and time.monotonic() < stop:
+                time.sleep(0.05)
+        finally:
+            tree.end()
+        self.assertTrue(beats.exists(), "the run never began, so this shows nothing")
+        time.sleep(1)  # what ends the run learns of it a moment later
+        lived = beats.stat().st_size
+        time.sleep(1)
+        self.assertEqual(beats.stat().st_size, lived)
 
     def test_output_past_its_limit_is_no_result(self):
         report, = self.reports(self.described("print('x' * 5000)", limits={"wall_ms": 60000, "output_bytes": 100}))
