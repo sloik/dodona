@@ -7511,6 +7511,57 @@ def gap_reviewers_delivery_refusals_can_fail() -> None:
             problems.append("confirm.py: the planted defect did not take effect: a trace without a clock can be delivered")
 
 
+OBSERVATION_PLANTS = {
+    "no report named": ("    if reports is None:  # the observation rests on them", "    if False:"),
+    "a report that is no link": ("    if not all(is_link(report) for report in reports):", "    if False:"),
+    "one report named twice": ("    if reports[0] == reports[1]:  # one session's word for both", "    if False:"),
+}
+
+
+def gap_an_observation_names_the_reports_it_rests_on() -> None:
+    """Decision 0072: the session that ran the 0003/3 trial also wrote the fixture its provider is judged with, so a second
+    session judges that fixture. An observation of 0003/3 could be recorded with no word of either report. Each refusal is
+    shown working on the real tool and shown failing on a planted copy that drops it."""
+    import confirm
+
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "ObservationReportTests")
+    required = {"test_an_observation_without_its_reports_records_nothing", "test_both_reports_are_shown_before_and_after_it_is_recorded",
+                "test_another_criterion_is_observed_without_reports", "test_the_command_line_takes_reports_with_an_observation"}
+    if not required <= tests:
+        problems.append(f"confirm.py: test the reports an observation rests on (decision 0072): {sorted(required - tests)}")
+    if not hasattr(confirm, "observation_reports_problem"):
+        problems.append("confirm.py: nothing asks an observation of 0003/3 for its two reports (decision 0072)")
+        return
+    # The criteria that need them are those whose condition is that a provider passes the kit, no more and no fewer.
+    written = {(path.name[:4], criterion["id"]) for path in (ROOT / "intents").glob("[0-9]*.md")
+               for criterion in json.loads(re.search(r"^criteria: (.*)$", path.read_text(encoding="utf-8"), re.M)[1])
+               if "the provider passes the conformance kit" in criterion.get("condition", "")}
+    if not written or set(confirm.OBSERVATION_REPORTS) != written:
+        problems.append(f"confirm.py: the criteria observed with two reports are {sorted(confirm.OBSERVATION_REPORTS)}, and the intents say {sorted(written)}")
+    one, other = "https://example.org/issues/1#a", "https://example.org/issues/1#b"
+    if confirm.observation_reports_problem("0003", "3", [one, other]) is not None or confirm.observation_reports_problem("0001", "4", None) is not None:
+        problems.append("confirm.py: an observation with the reports it needs was refused")
+    if confirm.observation_reports_problem("0001", "4", [one, other]) is None:
+        problems.append("confirm.py: reports were taken for a criterion that has no rule for them, and nothing would say what they are")
+    source = (ROOT / "tools/confirm.py").read_text(encoding="utf-8")
+    for plant, given in (("no report named", None), ("a report that is no link", [one, "the other"]), ("one report named twice", [one, one])):
+        find, replace = OBSERVATION_PLANTS[plant]
+        if confirm.observation_reports_problem("0003", "3", given) is None:
+            problems.append(f"confirm.py: an observation of 0003/3 was accepted with {plant}")
+        if source.count(find) != 1:
+            problems.append(f"confirm.py: the planted defect no longer applies: {plant}")
+            continue
+        planted = types.ModuleType("planted_confirm")
+        planted.__dict__["__file__"] = str(ROOT / "tools/confirm.py")
+        exec(compile(source.replace(find, replace), "planted_confirm", "exec"), planted.__dict__)
+        try:
+            caught = planted.observation_reports_problem("0003", "3", given) is not None
+        except TypeError:  # with the first refusal gone there is no list to read, which is not a refusal
+            caught = False
+        if caught:
+            problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
+
+
 MATCH_ACT_PLANTS = {
     "a pairing that does not resolve": ("    if unresolved:", "    if False:"),
     "a pairing listed twice": ("    if twice:", "    if False:"),
@@ -10854,7 +10905,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
-               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail,
+               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail, gap_an_observation_names_the_reports_it_rests_on,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
@@ -14520,6 +14571,66 @@ class StagedLockTests(unittest.TestCase):
                 self.assertFalse(self.lock.exists())
 
 
+class ObservationReportTests(unittest.TestCase):
+    """The reports an observation of 0003/3 rests on (decision 0072)."""
+
+    LINKS = ["https://example.org/issues/274#trial", "https://example.org/issues/274#fixture"]
+
+    def observe(self, criterion: str, reports, intent: str = "0003"):
+        """Record an observation as at a terminal, with a kernel that says yes. Gives the calls to it and what was printed."""
+        import confirm
+        head = "sha256:" + "1" * 64
+        person = {"id": "a", "session": "s"}
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work).resolve()
+            (root / "owner.ledger").touch()
+            (root / "request.json").write_text(json.dumps({"root": str(root), "owner_ledger": "owner.ledger", "as_of": 9}), encoding="utf-8")
+            (root / "observed.json").write_text(json.dumps({"criterion": criterion, "observed_at": 5, "actor": person, "worker": person}), encoding="utf-8")
+            args = argparse.Namespace(native_request=root / "request.json", observation=root / "observed.json", as_of=None, kernel=["kernel"],
+                                      intent=intent, reports=reports)
+            told = io.StringIO()
+            with patch.object(confirm, "delivery_ledger_head", return_value=head), \
+                    patch.object(confirm, "preview_observation", side_effect=lambda *_: ({"kind": "act", "body": {}}, {"owner": "o"})), \
+                    patch.object(confirm.host, "kernel", return_value={"appended": head}) as kernel, \
+                    patch("builtins.input", return_value=f"{intent}/{criterion}") as asked, contextlib.redirect_stdout(told):
+                try:
+                    ended = confirm.record_observation_at_terminal(args)
+                except confirm.DeliveryRefused as err:
+                    ended = str(err)
+        return ended, kernel.call_count, asked.call_count, told.getvalue()
+
+    def test_an_observation_without_its_reports_records_nothing(self):
+        for reports in (None, [self.LINKS[0], "not posted yet"], [self.LINKS[0]] * 2):
+            with self.subTest(reports=reports):
+                ended, appended, asked, _ = self.observe("3", reports)
+                self.assertIsInstance(ended, str)
+                self.assertEqual((appended, asked), (0, 0))
+
+    def test_both_reports_are_shown_before_and_after_it_is_recorded(self):
+        ended, appended, asked, told = self.observe("3", self.LINKS)
+        self.assertEqual((ended, appended, asked), (0, 1, 1))
+        for link in self.LINKS:
+            self.assertEqual(told.count(link), 2)  # in what is reviewed, and in what the committing change must link
+
+    def test_another_criterion_is_observed_without_reports(self):
+        self.assertEqual(self.observe("4", None, "0001")[:3], (0, 1, 1))
+
+    def test_the_command_line_takes_reports_with_an_observation(self):
+        import confirm
+        given = ["confirm.py", "--intent", "0003", "--native-request", "r.json", "--as-of", "9"]
+        for mode, taken in ((["--observation", "o.json"], True), (["--delivered-at", "5"], False)):
+            with self.subTest(mode=mode), patch.object(sys, "argv", [*given, *mode, "--reports", *self.LINKS, "--kernel", "k"]), \
+                    patch.object(sys, "stdin") as typed, patch.object(sys, "stdout", io.StringIO()) as shown, \
+                    patch.object(sys, "stderr", io.StringIO()), patch.object(confirm, "record_observation_at_terminal", return_value=0) as record:
+                typed.isatty.return_value = True
+                shown.isatty = lambda: True
+                if taken:
+                    self.assertEqual(confirm.main(), 0)
+                    self.assertEqual(record.call_args.args[0].reports, self.LINKS)
+                else:
+                    self.assertRaises(SystemExit, confirm.main)
+
+
 class TraceDeliveryTests(unittest.TestCase):
     """Decision 0062: in an agent-owned project the two confirming reviewers record the delivery from the trace
     they judged, at the trace's clock, for their own confirmation not yet committed at the traced commit."""
@@ -15850,6 +15961,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MatchActTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AttemptListTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ObservationReportTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceDeliveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
