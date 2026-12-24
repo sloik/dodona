@@ -454,6 +454,7 @@ def being_removed(path: pathlib.Path):
             raise OSError(f"could not mark {path.name} for removal: Windows error {ctypes.get_last_error()}")
         try:
             path.open("x").close()
+            path.unlink()
             shown = "this system lets a file be created again while it is being removed"
         except PermissionError:
             shown = None
