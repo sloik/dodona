@@ -16,6 +16,8 @@ supersedes: []
 
 [Amended by 0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md), once that record is accepted: the checks reviewer's verdict on each pairing of a criterion with a check is recorded as a `match-check` act, and an intent is not confirmed again while an earlier such act counts for a pairing the new review does not support.
 
+[Amended by 0079](0079-an-act-names-the-sessions-known-to-have-done-the-work-or-none.md), once that record is accepted and built: the entry names every session known to have done the work, and a reviewer among them is refused.
+
 ## Context
 
 [Decision 0028](0028-a-confirmation-is-the-owners-word-graded-like-any-act.md) records a confirmation as the owner's act. The act names the intent's owner as actor and its worker as worker. A kernel grades it `helper` because the two differ, and it counts while the policy floor for `confirm-baseline` is `helper` or below. dodona's floor is `helper`.

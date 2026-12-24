@@ -60,7 +60,7 @@ Today nothing can attest: no harness key exists and policy cannot yet be protect
 | `cross-make` | The actor's make and the worker's make are both reported by whatever ran them, and policy's list of makes says they are different. A script or other deterministic tool is not a make: its result is evidence, graded on the evidence scale |
 | `credentialed` | The record is signed with a credential the worker cannot create |
 
-A fact that is missing counts against the level. An absent "started by" is not evidence that the worker did not start the actor.
+A fact that is missing counts against the level. ([Amended by 0079](0079-an-act-names-the-sessions-known-to-have-done-the-work-or-none.md), once that record is accepted and built: where the worker is a party, its session is every session known to have done the work, and work whose maker is unknown is shown beside the act.) An absent "started by" is not evidence that the worker did not start the actor.
 
 **Where it applies.** To the acts that rest on someone's word: confirming an intent's criteria, saying that a check tests a criterion, granting an exception, closing a deferred gate by observation, and changing policy. The result of a check that anyone can run again from locked inputs is graded on the evidence scale and not here. But saying that such a check *tests the criterion* is a judgement, and is graded for every check, however rerunnable.
 
