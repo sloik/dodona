@@ -35,10 +35,22 @@ function judgeAmendment(policy, amendment) {
   return { takes_effect: takesEffect, level };
 }
 
-// The hard-gate floor (conformance/README.md, intent and tree scenarios): `min_hard_gates`, and
-// at least 1. A policy that does not give a number has the floor 1, never none.
+// A scenario the contract calls invalid is refused whole, before any step.
+class InvalidScenario extends Error {}
+
+// The hard-gate floor (conformance/README.md, intent, tree and status scenarios):
+// `min_hard_gates`, and at least 1. A policy that does not give one has the floor 1,
+// never none. One that is not a whole number makes the scenario invalid (issue 237):
+// reading it as 1 could only weaken the floor the policy stated.
 function hardGateFloor(policy) {
-  return typeof policy.min_hard_gates === 'number' ? Math.max(1, policy.min_hard_gates) : 1;
+  if (policy.min_hard_gates === undefined) return 1;
+  if (!Number.isInteger(policy.min_hard_gates)) throw new InvalidScenario('min_hard_gates is not a whole number');
+  return Math.max(1, policy.min_hard_gates);
+}
+
+// Checked before any step is taken, so that the refusal is not mistaken for a step that threw.
+function validate(scenario) {
+  hardGateFloor(scenario.policy);
 }
 
 // Intent status. `criteria` maps a criterion to { gate, check }.
@@ -99,10 +111,11 @@ function runScenario(scenario) {
 
 // The `states` command for kind "intent": each state is judged on its own.
 function judgeStates(request) {
+  hardGateFloor(request.policy);
   return request.states.map((state) => ({
     status: intentStatus(request.policy, state.confirmed, state.criteria),
     amendments: state.amendments.map((amendment) => judgeAmendment(request.policy, amendment)),
   }));
 }
 
-module.exports = { LEVELS, rank, hardGateFloor, grantedLevel, judgeAmendment, intentStatus, runScenario, judgeStates };
+module.exports = { LEVELS, rank, InvalidScenario, hardGateFloor, validate, grantedLevel, judgeAmendment, intentStatus, runScenario, judgeStates };

@@ -2578,8 +2578,8 @@
       "name": "status: a child must meet the policy floor on its own",
       "model_case": "(status tree)",
       "file": "status.js",
-      "find": "const minimum = parents.has(id) ? 1 : Math.max(1, state.policy.min_hard_gates);",
-      "replace": "const minimum = Math.max(1, state.policy.min_hard_gates);"
+      "find": "const minimum = parents.has(id) ? 1 : hardGateFloor(state.policy);",
+      "replace": "const minimum = hardGateFloor(state.policy);"
     },
     {
       "name": "status: a failed descendant is ignored by the project",
@@ -3452,6 +3452,22 @@
       "file": "tree.js",
       "find": "  const floor = hardGateFloor(policy);",
       "replace": "  const floor = Math.max(1, policy.min_hard_gates);"
+    },
+    {
+      "name": "status: a policy that gives no min_hard_gates has the floor 2",
+      "witness": "run_kit: status/a_policy_without_a_floor_has_a_floor_of_one",
+      "model_case": "(issue 237 kit)",
+      "file": "status.js",
+      "find": "    const minimum = parents.has(id) ? 1 : hardGateFloor(state.policy);",
+      "replace": "    const minimum = parents.has(id) ? 1 : (state.policy.min_hard_gates === undefined ? 2 : hardGateFloor(state.policy));"
+    },
+    {
+      "name": "a min_hard_gates that is not a whole number is read as 1",
+      "witness": "run_input_cases: a intent scenario whose min_hard_gates is a string is refused",
+      "model_case": "(issue 237 kit)",
+      "file": "intent.js",
+      "find": "  if (!Number.isInteger(policy.min_hard_gates)) throw new InvalidScenario('min_hard_gates is not a whole number');",
+      "replace": "  if (!Number.isInteger(policy.min_hard_gates)) return 1;"
     },
     {
       "name": "core key: an x- name is accepted outside the inputs",

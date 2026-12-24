@@ -55,6 +55,7 @@ function subtree(name, links) {
 }
 
 function validate(scenario) {
+  hardGateFloor(scenario.policy);
   const children = readChildren(scenario);
   if (gateCountsAs(scenario.root?.gate) === null || [...children.values()].some((child) => child.gate === null)) {
     throw new InvalidScenario('a starting gate in a tree is not a string');

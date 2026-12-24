@@ -112,6 +112,22 @@ test('intent status and exceptions', () => {
   assert.equal(intent.intentStatus(policy, true, criteria('deferred', 'unknown')), 'delivered');
   assert.equal(intent.intentStatus(policy, true, criteria('deferred', 'passed')), 'fulfilled');
   assert.equal(intent.intentStatus(policy, true, { c1: { gate: 'soft', check: 'passed' } }), 'unguarded');
+  // Absent or below 1 is the floor 1; not a whole number is refused (issue 237).
+  assert.equal(intent.hardGateFloor({}), 1);
+  assert.equal(intent.hardGateFloor({ min_hard_gates: 0 }), 1);
+  assert.equal(intent.hardGateFloor({ min_hard_gates: -3 }), 1);
+  assert.equal(intent.hardGateFloor({ min_hard_gates: 3 }), 3);
+  for (const wrong of ['2', true, null, 1.5, [], {}]) {
+    assert.throws(() => intent.hardGateFloor({ min_hard_gates: wrong }), intent.InvalidScenario);
+  }
+  const { runScenario } = require('./scenario');
+  for (const kind of ['intent', 'tree', 'status']) {
+    const scenario = { kind, policy: { exception_separation: 'helper', min_hard_gates: '2' },
+      criteria: {}, root: { gate: 'hard' }, children: {}, obligations: {}, intents: {},
+      self: { writer: 'w', platform: 'p' }, steps: [{ do: {} }] };
+    assert.throws(() => runScenario(scenario), intent.InvalidScenario, kind);
+  }
+  assert.throws(() => intent.judgeStates({ policy: { min_hard_gates: '2' }, states: [] }), intent.InvalidScenario);
   assert.deepEqual(intent.judgeAmendment(policy, { by: 'owner', claims: 'cross-make', source: 'declared' }), { takes_effect: false, level: 'helper' });
   assert.deepEqual(intent.judgeAmendment(policy, { by: 'owner', claims: 'credentialed', source: 'attested' }), { takes_effect: true, level: 'cross-make' });
   assert.deepEqual(intent.judgeAmendment(policy, { by: 'worker', claims: 'apart', source: 'attested' }), { takes_effect: false, level: 'self' });

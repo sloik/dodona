@@ -11794,9 +11794,10 @@ class InputJudgeTests(unittest.TestCase):
     def exited(code):
         return subprocess.CompletedProcess(["kernel", "scenario"], code, b"", b"")
 
-    def judge(self, answers, *, tree_answers=(0, 2, 2, 2, 2, 2, 2)):
+    def judge(self, answers, *, tree_answers=(0, 2, 2, 2, 2, 2, 2),
+              floor_answers=(0, 2, 2, 2, 0, 2, 2, 2, 0, 2, 2, 2)):
         if answers:
-            answers = [*answers, *tree_answers]
+            answers = [*answers, *tree_answers, *floor_answers]
         answers = [self.exited(a) if isinstance(a, int) else a for a in answers]
         argv = ["run_input_cases.py", "--", "kernel"]
         # The limit and closed-output cases are judged by their own tests below (MoreInputCaseTests).
@@ -11811,19 +11812,19 @@ class InputJudgeTests(unittest.TestCase):
             with self.subTest(codes=codes):
                 code, summary, _ = self.judge(codes)
                 self.assertEqual((code, summary["unfinished"], summary["rejected"], summary["all_matched"]), (0, 0, [], True))
-                self.assertEqual((summary["cases"], summary["matched"]), (13, 13))
+                self.assertEqual((summary["cases"], summary["matched"]), (25, 25))
 
     def test_an_accepted_fault_is_a_named_mismatch(self):
         code, summary, _ = self.judge([0, 0, 2, 2, 2, 2])
         self.assertEqual((code, summary["unfinished"], summary["all_matched"]), (1, 0, False))
         self.assertEqual(summary["rejected"], [self.repeated_key])
-        self.assertEqual((summary["cases"], summary["matched"]), (13, 12))
+        self.assertEqual((summary["cases"], summary["matched"]), (25, 24))
         code, summary, _ = self.judge([1, 2, 2, 2, 2, 2])
         self.assertEqual((code, summary["unfinished"], summary["rejected"]), (1, 0, [self.control]))
 
     def test_an_accepted_tree_cycle_is_a_named_mismatch(self):
         code, summary, _ = self.judge([0, 2, 2, 2, 2, 2], tree_answers=(0, 2, 2, 2, 0, 2, 2))
-        self.assertEqual((code, summary["unfinished"], summary["matched"]), (1, 0, 12))
+        self.assertEqual((code, summary["unfinished"], summary["matched"]), (1, 0, 24))
         self.assertEqual(summary["rejected"], ["a cycle in a tree is refused"])
 
     def test_a_kernel_ended_by_the_operating_system_is_unfinished_not_a_refusal(self):
@@ -11866,7 +11867,7 @@ class InputJudgeTests(unittest.TestCase):
 
     def test_the_same_inputs_are_sent(self):
         _, _, calls = self.judge([0, 1, 2, 1, 2, 2])
-        self.assertEqual([call.args[0] for call in calls], [["kernel", "scenario"]] * 13)
+        self.assertEqual([call.args[0] for call in calls], [["kernel", "scenario"]] * 25)
         sent = [call.kwargs["input"] for call in calls]
         json.loads(sent[0].decode("utf-8"))
         self.assertTrue(sent[1].startswith(b'{"kind": "nothing", '))
