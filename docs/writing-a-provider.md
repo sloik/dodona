@@ -498,6 +498,7 @@ Only a provider that passes all three parts passes the kit. One that offers no `
 | `verdicts` | answers | Each obligation gets the expected verdict through each kernel. A run a kernel refuses is no verdict |
 | `unanswered` | answers | When the tool exits without answering, you answer `error`, after a run. A fixture that says why its tool always answers leaves this out, and the result quotes the reason |
 | `follows-change` | answers | After the declared change the verdict is the one stated, and with the bytes back it is the first one again |
+| `undeclared` | only with `--undeclared` | After a change your fixture does not declare, the verdict is the one stated by whoever made it |
 
 The kit asks for every capability of the protocol, whether you offer it or not. Its requests are well-formed, name small text files that exist in the folder, and mean nothing to your tool: an `error` such as `invalid-request` is a good answer, and so is a `result` that lists nothing. If you answer a check with `next`, the kit runs nothing; it sends back the report of a run that exited with status 1 and printed nothing, and you must answer that too.
 
@@ -519,6 +520,14 @@ python conformance/provider/run_provider_kit.py --fixture my_fixture/fixture.jso
 ```
 
 The kit measures the `path` of each kernel and tool: a file by its bytes, a folder by its [tree digest](../protocol/tool-tree-digest.md). Name a kernel's whole folder if it is more than one file. The executor is one that a project's run could use: it gets `{"runs": [{"number", "run_key", "run"}]}` on standard input and prints `{"ended": true, "reports": [{"run_key", "report"}]}` on one line, with the digest of the tool it really ran. The kit works on a copy of your fixture's project and never changes yours.
+
+**A change you did not declare.** You wrote the fixture, so agreeing with it shows little about files you never saw. Someone else can add `--undeclared FILE` to the command above, once your provider is fixed at a commit. The file holds one change in the shape of the fixture's own `change`, and `becomes` names a file beside it:
+
+```text
+{"input": "wide.txt", "becomes": "wide-2.txt", "obligation": "wide", "verdict": "passed"}
+```
+
+They take the verdict from the tool's own output, never from your provider. It must be `passed` or `failed`, and another verdict than your fixture expects before the change. The bytes must be none that your fixture already gives that file. A file that breaks this leaves the rule `NOT RUN` and says why: it is their mistake, not yours. The result says under `undeclared_change` whether the rule held, or `not asked for`. If it was asked for and did not hold, your provider does not pass the kit.
 
 Each rule ends `held`, `BROKEN` with the reason, or `NOT RUN`. The exit status is 0 when every rule of the parts asked for held, 1 when your provider broke one, and 2 when it broke none but something was not run. What is not yours is never told as yours. A run that did not take place, a run that keeps a folder (the kit cannot read one yet), or a kernel that stopped, leaves the rule `NOT RUN`. A line starting `KERNELS DISAGREE` is a finding against the kernels, and one starting `KIT DEFECT` against the kit; please report both.
 

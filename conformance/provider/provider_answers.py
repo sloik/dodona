@@ -50,6 +50,8 @@ RULES = {
     "unanswered": "ends in error when its tool exits without answering, unless its fixture says why the tool always answers",
     "follows-change": "its verdict follows the declared change, and comes back with the bytes",
 }
+# Judged only when a change is handed in that the fixture's author did not declare.
+UNDECLARED = "a change that the fixture's author did not declare gives the verdict stated by whoever made it"
 
 
 class Unseen(Exception):
@@ -99,14 +101,17 @@ def measured(path: pathlib.Path, identity: Callable[[bytes], str]) -> str:
 
 class Answers:
     """One provider, its fixture and a site. `enumerate_in` asks the provider for its obligations in a folder, `misfits`
-    says where a fixture breaks its schema, and `report` is where what was found is written."""
+    says where a fixture breaks its schema, and `report` is where what was found is written. `undeclared` is the file of a
+    change the fixture's author did not declare, if there is one, and `change_misfits` says where it breaks its shape."""
 
     def __init__(self, provider: list[str], manifest: dict, fixture: pathlib.Path, site: pathlib.Path, folder: pathlib.Path, *,
-                 platform: dict, deadline_ms: int, report, enumerate_in, misfits, identity: Callable[[bytes], str]):
+                 platform: dict, deadline_ms: int, report, enumerate_in, misfits, identity: Callable[[bytes], str],
+                 undeclared: pathlib.Path | None = None, change_misfits=None):
         self.provider, self.manifest, self.fixture_file, self.site_file = provider, manifest, fixture, site
         self.project, self.records = folder / "project", folder / "records"
         self.platform, self.deadline_ms, self.report = platform, deadline_ms, report
         self.enumerate_in, self.misfits, self.identity = enumerate_in, misfits, identity
+        self.undeclared_file, self.change_misfits = undeclared, change_misfits
         self.fixture: dict = {}
         self.site: dict = {}
         self.tools: list[dict] = []
@@ -135,16 +140,19 @@ class Answers:
         return False
 
     def run(self) -> None:
+        apart = () if self.undeclared_file is None else ("undeclared",)
         if "obligation.check" not in [item["capability"] for item in self.manifest["capabilities"]]:
-            for rule in RULES:
+            for rule in (*RULES, *apart):
                 self.report.missed[rule] = "the provider offers no obligation.check, and this part judges verifiers only"
             return
-        after = ("verdicts", "unanswered", "follows-change")
+        after = ("verdicts", "unanswered", "follows-change", *apart)
         if not self.step("fixture", self.read_fixture, ("enumerated", *after)) or not self.step("enumerated", self.enumerated, after):
             return
         self.step("verdicts", lambda: self.listed(lambda verdict: verdict != "error", "verdicts"))
         self.step("follows-change", self.follow_the_change)
         self.step("unanswered", self.no_answer)
+        if apart:
+            self.step("undeclared", self.follow_the_undeclared)
 
     def read_fixture(self) -> None:
         fixture, judged = provider_fixture.judge(self.fixture_file, self.misfits)
@@ -289,11 +297,12 @@ class Answers:
             raise Wrong(rule, "not-enumerated", f"it does not enumerate {name!r} any more")
         return obligations[name]
 
-    def changed(self, rule: str, change: dict, back: bool) -> None:
-        """Give one file other bytes, ask again from the start, and put the bytes back whatever happens."""
+    def changed(self, rule: str, change: dict, back: bool, beside: pathlib.Path | None = None) -> None:
+        """Give one file other bytes, ask again from the start, and put the bytes back whatever happens. The bytes are in a
+        file beside the fixture, or in the folder `beside`."""
         name, before = change["obligation"], (self.project / change["input"]).read_bytes()
         try:
-            self.write(change["input"], (self.fixture_file.parent / change["becomes"]).read_bytes())
+            self.write(change["input"], ((beside or self.fixture_file.parent) / change["becomes"]).read_bytes())
             self.verdict(rule, self.named(self.ask(), name, rule), change["verdict"], when=" after the change")
         finally:
             self.write(change["input"], before)
@@ -303,6 +312,16 @@ class Answers:
 
     def follow_the_change(self) -> None:
         self.changed("follows-change", self.fixture["change"], back=True)
+
+    def follow_the_undeclared(self) -> None:
+        path = self.undeclared_file
+        try:
+            change = provider_fixture.undeclared(path, self.fixture, self.fixture_file.parent, self.change_misfits)
+        except (OSError, host.Refused) as err:
+            raise Unseen(f"the undeclared change cannot be used, which is not the provider's doing: {err}") from err
+        self.report.evidence["undeclared"] = {**change, "files": [{"file": name, "identity": self.identity((path.parent / name).read_bytes())}
+                                                                  for name in (path.name, change["becomes"])]}
+        self.changed("undeclared", change, back=False, beside=path.parent)
 
     def no_answer(self) -> None:
         second = self.fixture.get("unanswered", {})

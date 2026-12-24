@@ -1,6 +1,19 @@
 {
-  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit.",
+  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit. `undeclared` hands in a change the fixture's author did not declare: the one at the top of this file, with the fields the case gives instead, or a file that is not there where it gives `null`. `because` is part of why its rule was not run.",
   "deadline_ms": 10000,
+  "undeclared": {
+    "files": {
+      "apart/wide.txt": "also short\n",
+      "apart/same.txt": "short now\n",
+      "apart/longer.txt": "another line that is far too long\n"
+    },
+    "change": {
+      "input": "wide.txt",
+      "becomes": "wide.txt",
+      "obligation": "wide",
+      "verdict": "passed"
+    }
+  },
   "cases": [
     {
       "mode": "right",
@@ -544,6 +557,168 @@
         "follows-change"
       ],
       "exit": 2
+    },
+    {
+      "mode": "right",
+      "name": "a change its author did not declare",
+      "why": "The control for such a change. The result must say that it was judged.",
+      "undeclared": {},
+      "breaks": [],
+      "exit": 0,
+      "whole": true,
+      "says": {
+        "undeclared_change": "held"
+      }
+    },
+    {
+      "mode": "knows-the-declared-change-too",
+      "why": "It has learnt its fixture and the declared change. Nothing in a fixture can show that, and without another change it passes.",
+      "breaks": [],
+      "exit": 0,
+      "says": {
+        "undeclared_change": "not asked for"
+      }
+    },
+    {
+      "mode": "knows-the-declared-change-too",
+      "name": "a provider that knows its fixture and the declared change",
+      "why": "A change its author did not declare shows it.",
+      "undeclared": {},
+      "breaks": [
+        [
+          "undeclared",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1,
+      "says": {
+        "undeclared_change": "BROKEN"
+      }
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change that its author did declare",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "becomes": "same.txt"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "already declares"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change that turns no verdict",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "becomes": "longer.txt",
+        "verdict": "failed"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "before and after"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change to no answer",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "verdict": "error"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "`passed` or `failed`"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change of an obligation nobody lists",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "obligation": "other"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "not an obligation"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change of a file nobody lists",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "input": "other.txt"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "not one of the files"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change without its bytes",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "becomes": "gone.txt"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "not there as a plain file"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change that reaches outside its folder",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "becomes": "../project/narrow.txt"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "is refused"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change of another shape",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "verdict": "maybe"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "does not have its shape"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change nobody wrote down",
+      "why": "The file is not there. That is not the provider's either.",
+      "undeclared": null,
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "is not a plain file of at most"
     }
   ]
 }

@@ -62,6 +62,8 @@ def verdict(obligation: dict, said: str) -> dict:
         answer = "passed"
     if MODE == "knows-its-fixture-by-heart" and answer:
         answer = "failed" if obligation["name"] == "wide" else "passed"
+    if MODE == "knows-the-declared-change-too" and answer and obligation["name"] == "wide":
+        answer = "passed" if pathlib.Path("wide.txt").read_text(encoding="utf-8") == "short now\n" else "failed"
     if MODE == "misses-its-planted-defect" and planted:
         answer = "failed"
     if MODE == "takes-no-answer-for-a-failure" and answer is None:

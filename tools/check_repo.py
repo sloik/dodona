@@ -9972,13 +9972,20 @@ def gap_provider_fixture_shows_every_rule() -> None:
         problems.append("provider fixture: the result of a complete fixture does not name it")
 
 
+# What part 3 of the provider kit judges: the rules of every run, and the one for a change the fixture's author did not declare.
+PROVIDER_ANSWER_RULES = [*run_provider_kit.provider_answers.RULES, "undeclared"]
+
+
 def provider_answer_problems(cases: list[dict], verifier: str, site: str) -> list[str]:
     """What would let a rule of part 3 of the provider kit go unshown (decision 0072)."""
     found = []
     if not cases or (cases[0]["mode"], cases[0]["breaks"], cases[0].get("not_run"), cases[0]["exit"], cases[0].get("whole")) != ("right", [], None, 0, True):
         found.append("the first case must be the verifier that is right, judged on all three parts and accepted")
     alone = {case["breaks"][0][0] for case in cases if len(case["breaks"]) == 1}
-    found += [f"no planted verifier breaks the rule {rule} alone" for rule in run_provider_kit.provider_answers.RULES if rule not in alone]
+    found += [f"no planted verifier breaks the rule {rule} alone" for rule in PROVIDER_ANSWER_RULES if rule not in alone]
+    if not any("undeclared" not in case and case["exit"] == 0 and any(other["mode"] == case["mode"] and ["undeclared", "another-verdict"] in other["breaks"]
+                                                                     for other in cases) for case in cases):
+        found.append("nothing shows a verifier that passes with its own fixture and is refused after a change its author did not declare")
     names = [case.get("name", case["mode"]) for case in cases]
     if len(names) != len(set(names)):
         found.append("a case is listed twice")
@@ -10042,6 +10049,7 @@ def gap_provider_answers_show_every_rule() -> None:
             "kernels that never disagree": ([c for c in cases if not c.get("disagree")], verifier, site),
             "one kernel that may pass": ([c for c in cases if c.get("second") != "first"], verifier, site),
             "a case listed twice": ([*cases, cases[-1]], verifier, site),
+            "an undeclared change nobody needs": ([c for c in cases if c["mode"] != "knows-the-declared-change-too" or "undeclared" in c], verifier, site),
     }.items():
         if not provider_answer_problems(*changed):
             problems.append(f"provider answers check: {what} was not noticed")
@@ -10055,7 +10063,7 @@ def gap_provider_answers_show_every_rule() -> None:
     if whole.exit_status() != 0 or kit.result({}, whole)["passes_the_kit"] is not True or whole.judged() != "session, wire and answers judged":
         problems.append("provider answers: a provider that keeps every rule of the three parts must pass the kit")
     for rule in kit.RULES:
-        lacking = report(without=rule)
+        lacking = report((*kit.PARTS, "undeclared") if rule == "undeclared" else tuple(kit.PARTS), without=rule)
         if lacking.exit_status() != 2 or kit.result({}, lacking)["passes_the_kit"] is not False:
             problems.append(f"provider answers: a result passes the kit although the rule {rule} was not run")
     apart = report()
@@ -10065,10 +10073,19 @@ def gap_provider_answers_show_every_rule() -> None:
     if kit.result({}, report((kit.SESSION, kit.WIRE)))["passes_the_kit"] is not False:
         problems.append("provider answers: a result passes the kit although part 3 was not asked for")
 
+    # A change the fixture's author did not declare is asked for apart. A provider that gets it wrong does not pass, and a
+    # result says whether it was asked for, so that one without it is never read as one with it.
+    wrong = report((*kit.PARTS, "undeclared"))
+    wrong.broken["undeclared", "another-verdict"] = "planted"
+    if wrong.exit_status() != 1 or kit.result({}, wrong)["passes_the_kit"] is not False:
+        problems.append("provider answers: a provider that gets the undeclared change wrong passes the kit")
+    if kit.result({}, whole).get("undeclared_change") != "not asked for" or "undeclared" in whole.judged():
+        problems.append("provider answers: a result must say that no undeclared change was asked for")
+
     # With a rule silenced, a verifier that breaks only it must no longer be refused: so it is that rule that refuses it. All
     # the cases run in CI, by the kit's --self-test.
     told = kit.provider_answers.Answers.broke
-    for rule in kit.provider_answers.RULES:
+    for rule in PROVIDER_ANSWER_RULES:
         case = next((c for c in cases if len(c["breaks"]) == 1 and c["breaks"][0][0] == rule), None)
         if case is None:
             continue
@@ -10090,7 +10107,7 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
     elif cases[0].get("judged") != "session and wire judged; answers not judged":
         found.append("the well-behaved control must require the result to say that the answers were not judged")
     shown = {rule for case in cases for rule, _ in case["breaks"]}
-    for rule in sorted({rule for rule, (part, _) in run_provider_kit.RULES.items() if part != run_provider_kit.FIXTURE} - shown):
+    for rule in sorted({rule for rule, (part, _) in run_provider_kit.RULES.items() if part in (run_provider_kit.SESSION, run_provider_kit.WIRE)} - shown):
         found.append(f"no planted provider breaks the rule {rule}, so nothing shows that the kit can reject for it")
     for rule in sorted(shown - set(run_provider_kit.RULES)):
         found.append(f"a case expects the rule {rule}, which the kit does not have")
