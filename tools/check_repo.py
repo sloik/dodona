@@ -9870,6 +9870,70 @@ def gap_session_probe_fits_the_message_schema() -> None:
             problems.append(f"session probe check: a request body with {change} was not refused")
 
 
+def provider_fixture_problems(cases: list[dict], rules: dict, guide: str, readme: str, complete: dict) -> list[str]:
+    """What would let a rule about a provider's fixture go unshown or untold (decision 0072, part 3)."""
+    found = []
+    if len([case for case in cases if not case["breaks"]]) < 3 or cases[0]["breaks"]:
+        found.append("the first case must be a complete fixture, and each of the three ways to give the unanswered case needs a control")
+    shown = {rule for case in cases for rule in case["breaks"]}
+    found += [f"no planted fixture breaks the rule {rule} alone, so nothing shows that it can refuse"
+              for rule in rules if [rule] not in [case["breaks"] for case in cases]]
+    found += [f"a case expects the rule {rule}, which the kit does not have" for rule in sorted(shown - set(rules))]
+    names = [case["name"] for case in cases]
+    if len(names) != len(set(names)):
+        found.append("a case is listed twice")
+    found += [f"docs/writing-a-provider.md has no row saying what the rule {rule} asks of a fixture" for rule in rules if f"\n| `{rule}` | " not in guide]
+    example = re.search(r"^```text\n(\{\n.*?^\})\n```$", guide, re.M | re.S)
+    if example is None or json.loads(example[1]) != complete:
+        found.append("the guide's example of a fixture is not the complete one the kit's cases start from")
+    for name, text in (("docs/writing-a-provider.md", guide), ("conformance/README.md", readme)):
+        if "`fixture complete; no provider was run`" not in text:
+            found.append(f"{name} does not give the words in which a complete fixture is reported")
+    return found
+
+
+def gap_provider_fixture_shows_every_rule() -> None:
+    """Part 3 of the provider kit judges a provider against its author's own fixture (decision 0072). A fixture without a
+    failing check, a planted defect for each passing one or a change that turns a verdict would let a provider that is
+    always wrong agree with it. Every rule about a fixture needs a planted one that breaks it and nothing else, the rules
+    must be in the guide, and a complete fixture must never read as a provider that passed."""
+    fixture = run_provider_kit.provider_fixture
+    spec = json.loads((ROOT / "conformance" / "provider" / "fixture-cases.json").read_text(encoding="utf-8"))
+    guide = (ROOT / "docs" / "writing-a-provider.md").read_text(encoding="utf-8")
+    readme = (ROOT / "conformance" / "README.md").read_text(encoding="utf-8")
+    cases, rules = spec["cases"], fixture.RULES
+    problems.extend(f"provider fixture: {found}" for found in provider_fixture_problems(cases, rules, guide, readme, spec["fixture"]))
+    for what, changed in {
+            "a rule with no planted fixture": ([c for c in cases if c["breaks"] != ["changes"]], rules, guide, readme),
+            "a case for a rule the kit lacks": ([*cases, {"name": "x", "breaks": ["no-such"]}], rules, guide, readme),
+            "a missing control": (cases[1:], rules, guide, readme),
+            "a case listed twice": ([*cases, cases[-1]], rules, guide, readme),
+            "a guide without a rule": (cases, rules, guide.replace("| `shown-to-fail` |", "| |"), readme),
+            "a guide whose example is another fixture": (cases, rules, guide.replace('"tools": ["ruler"]', '"tools": ["level"]'), readme),
+            "a guide that calls a complete fixture a pass": (cases, rules, guide.replace("no provider was run", "passed"), readme),
+            "a README that calls a complete fixture a pass": (cases, rules, guide, readme.replace("no provider was run", "passed")),
+    }.items():
+        if not provider_fixture_problems(*changed, spec["fixture"]):
+            problems.append(f"provider fixture check: {what} was not noticed")
+    wrong, unfinished = run_provider_kit.fixture_cases(spec)
+    problems.extend(f"provider fixture: {name}: {why}" for name, why in (wrong | unfinished).items())
+    # Each rule must be what refuses its case: with the rule silenced, its cases must no longer come out as expected.
+    breaks = fixture.Report.break_rule
+    for rule in rules:
+        def silent(report, name, detail, off=rule):
+            return None if name == off else breaks(report, name, detail)
+        with patch.object(fixture.Report, "break_rule", silent):
+            missed = run_provider_kit.fixture_cases(spec)[0]
+        expected = {case["name"] for case in cases if rule in case["breaks"]}
+        if not expected or not expected <= set(missed):
+            problems.append(f"provider fixture: without the rule {rule}, some of its cases still come out as expected: {sorted(expected - set(missed))}")
+    with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()) as told:
+        ended = run_provider_kit.judge_fixture(fixture.lay_out(spec, spec["cases"][0], pathlib.Path(work)))
+    said = json.loads(told.getvalue().splitlines()[-1])
+    if ended != 0 or said.get("judged") != "fixture complete; no provider was run" or said.get("passes_the_kit") is not False:
+        problems.append(f"provider fixture: a complete fixture must be reported as that, and never as a pass: {ended} {said}")
+
+
 def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide: str, readme: str) -> list[str]:
     """What would let a rule of the provider kit go unshown, unrun or untold (decision 0072)."""
     found = []
@@ -10582,7 +10646,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
+              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
