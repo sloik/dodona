@@ -22,6 +22,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 import host  # noqa: E402
 import ledger  # noqa: E402
+from policy_input import FLOOR_DEFAULTS  # noqa: E402
 
 SERVED = ("definition.index", "obligation.enumerate", "intent.index")
 ENUMERATED: dict = {}  # step 5: each obligation's binding, as enumerated, and the files of F, for a run command
@@ -775,7 +776,7 @@ def policy_doubts(asked: dict, comparison: dict | None, entries: list) -> list[s
         return [REFERENCE_DOUBT]
     if comparison["comparison"] != "differs":
         return []
-    floor = LEVELS.index(asked["policy"]["floors"].get("change-policy", "self"))
+    floor = LEVELS.index({**FLOOR_DEFAULTS, **asked["policy"]["floors"]}["change-policy"])
     counts = any(entry["kind"] == "act" and isinstance(entry["body"], dict)
                  and entry["body"].get("kind") == "change-policy" and entry["body"].get("result") == "agreed"
                  and entry["body"].get("target") == comparison["judged_identity"]
@@ -919,8 +920,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     criteria = [criterion for intent in intents.values() for criterion in intent["criteria"].values()]
     # Markers for the doubts the status report decides; reconcile_report puts the doubt, or nothing, in their place.
     markers = (
-        (DEFERRED_UNJUDGED, any(item["gate"] == "deferred" and ("condition" in item or "limit_days" in item)
-                               for item in criteria)),
+        (DEFERRED_UNJUDGED, any(item["gate"] == "deferred" for item in criteria)),
         (VARYING_UNJUDGED, any("varying" in item for item in criteria)),
     )
     out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries), scope_doubts,

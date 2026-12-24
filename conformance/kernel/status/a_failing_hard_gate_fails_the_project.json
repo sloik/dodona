@@ -3,7 +3,7 @@
   "name": "a_failing_hard_gate_fails_the_project",
   "claim": "C32",
   "covers": [],
-  "why": "A failure or a conflict behind a hard gate of a required intent makes the project failed, not merely unknown. A failure behind a deferred gate does not.",
+  "why": "A failure or a conflict behind a hard gate of a required intent makes the project failed, not merely unknown.",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
@@ -155,59 +155,6 @@
         }
       },
       "expect": {
-        "project": {
-          "status": "unknown"
-        }
-      }
-    },
-    {
-      "do": {
-        "append": {
-          "kind": "evidence",
-          "body": {
-            "obligation": "ob-b",
-            "preimage": {
-              "obligation": "sha256:042a022299a9ace7de8d960a2ec8533d627b4b2c375629cf05de0df8894cd907",
-              "kind": "check",
-              "inputs": {
-                "specified_by": [
-                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
-                ],
-                "targets": [
-                  "sha256:5cdc5e62e9ab46c230bc591c0e9c56de6e2c40300fee21b5b9d352380e7ed4e1"
-                ],
-                "closure": [
-                  "sha256:5cdc5e62e9ab46c230bc591c0e9c56de6e2c40300fee21b5b9d352380e7ed4e1",
-                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
-                ],
-                "tools": [
-                  {
-                    "name": "checker",
-                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
-                  }
-                ],
-                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
-                "expect": "holds"
-              },
-              "provider": {
-                "name": "example.checker",
-                "version": "1.0.0",
-                "protocol": "0.2"
-              }
-            },
-            "core_key": "sha256:f0dc7b3f1125bfd8a67b700c269d0864262c26f3d62871ca612f740d15afd47f",
-            "platform": "p1",
-            "verdict": "failed",
-            "writer": "kernel-a"
-          }
-        }
-      },
-      "expect": {
-        "intents": {
-          "i1": {
-            "status": "open"
-          }
-        },
         "project": {
           "status": "unknown"
         }

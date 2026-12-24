@@ -97,10 +97,12 @@ A rerun never replaces a record. It adds one, and disagreement becomes `conflict
 
 | Status | Rule |
 |---|---|
-| `passed` | Policy requires at least one obligation, and every required obligation is `passed` on every platform it is required on, at or above the required evidence class, non-vacuity and isolation |
-| `failed` | At least one required obligation is `failed` or `conflict` |
+| `passed` | Policy requires something, every intent it requires is `delivered` or `fulfilled`, and none of the reasons for `failed` holds. Every obligation behind a hard criterion of a required intent is then `passed` on every platform it is required on, at or above the required evidence class, non-vacuity and isolation |
+| `failed` | At least one obligation behind a hard or a deferred criterion of a required intent is `failed` or `conflict` |
 | `unknown` | Otherwise, with the list of obligations that are not yet decided |
 | `nothing-required` | Policy requires no obligation. Never shown as a pass |
+
+A required intent counts here with all its descendants. The obligation's own status decides, also when an observation has closed the deferred criterion it is behind. A failure behind a soft criterion lowers the intent's score and level and does not change the project's status. A soft or deferred obligation that has not run holds nothing back ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md) row 1).
 
 The result also names the policy identity it was judged against, and whether that policy differs from the reference policy ([decision 0014](decisions/0014-policy-is-separate-from-configuration.md)).
 
@@ -120,7 +122,7 @@ This is the layer that answers the question dodona exists for: *was what was def
 | Soft | No; lowers stated assurance | Before delivery |
 | Deferred | No; blocks *fulfilled* | After delivery, by a stated limit, typically on a live system |
 
-Policy sets the floor that an owner's choices cannot go below without it showing: the minimum number or share of hard gates, the longest limit a deferred gate may have, the minimum number of runs and agreement for a check on something that varies, and the least separation at which each kind of act takes effect. A deferred gate is closed by an observation, graded for separation like any other act.
+Policy sets the floor that an owner's choices cannot go below without it showing: the minimum number or share of hard gates, the longest limit a deferred gate may have, the minimum number of runs and agreement for a check on something that varies, and the least separation at which each kind of act takes effect. A deferred gate is closed only by an observation that meets its schedule, graded for separation like any other act. No check closes it. One that states no condition, no limit or neither has no schedule an observation can meet: it stays open and reports the schedule state `invalid_schedule` ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md) row 10).
 
 **Intent status**, always derived:
 
@@ -203,6 +205,8 @@ Separation is graded for the acts that rest on someone's word:
 | Closing a deferred gate by observation | The gate stays open |
 | Changing policy | The change does not take effect |
 
+A floor that policy does not give is `helper` for confirming and for closing a deferred gate, `apart` for granting an amendment and for changing policy, and `self` for saying that a check tests a criterion ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md), row 6). A level is measured against the worker, so an owner who is not the worker, with a session of their own, confirms at `helper`.
+
 The result of a check anyone can run again from locked inputs is graded on the evidence scale, not here; saying that it tests the criterion is still an act, and is graded. Separation is a separate axis: it is never multiplied into the evidence level. The kernel works out which acts there must be, and one with no record is at `self`. The headline shows the weakest separation among them, which act that is, and a count of acts at `apart` or better out of the number there must be. A criterion whose pairing with a check is below the floor policy sets for `match-check` is at most `asserted`; a pairing at `self` is below every floor above `self`, and a floor of `self` caps nothing ([decision 0063](decisions/0063-the-match-check-cap-applies-below-the-policy-floor-not-at-self.md)). The pairing's level is shown either way, so a level above `asserted` resting on an act at `self` reads as what it is.
 
 Trying again is recorded: a checker takes a ticket before each attempt, an attempt with no result counts as a failure, and the worst result on the current target counts. A pass after any earlier attempt along the same line that did not pass is flagged as retried, and the count is shown. A pass after a failure on unchanged work is graded no higher than `helper`. After a change the pass keeps its grade until the line has had as many failures as policy allows, two by default; from then on every retried pass is capped too, because a kernel cannot tell a real fix from a trivial change made to get a fresh try ([decision 0031](decisions/0031-an-agreement-after-a-real-change-keeps-its-grade-up-to-a-limit.md)). The result itself is judged on the current target.
@@ -234,7 +238,7 @@ Declared by each provider in its manifest, for example: the model checker is cor
 
 Reported per record, for example: this proof used these axioms; this run was not isolated.
 
-Assumptions 1, 2 and 5 are not left as pure trust. The conformance kit perturbs a provider's environment to look for undeclared inputs, the executor's report is compared with the lock, and a second platform or a second run can expose a wrong verdict as a conflict. None of that removes the assumption; it makes violations more likely to be seen.
+Assumptions 1, 2 and 5 are not left as pure trust. The executor's report is compared with the lock, and a second run under the same key can expose a wrong verdict as a conflict. A second platform can do the same only when both give the check the same key. None of that removes the assumption; it makes violations more likely to be seen. Nothing looks for undeclared inputs today: when a check reads a file or an environment variable its provider did not list, a change to it changes no key, and an old pass is used again ([issue 426](https://github.com/sloik/dodona/issues/426)).
 
 ## 7. Agent interface
 

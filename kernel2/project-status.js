@@ -27,7 +27,7 @@ const { validDeclaration, validPolicy } = require('./varying');
 const hostRules = require('./host-rules');
 const { ECHO } = require('./session');
 const { runScenario } = require('./scenario');
-const { gradeAct } = require('./acts');
+const { floorFor, gradeAct } = require('./acts');
 
 const PROTOCOL = '0.2';
 const MAX_LINE_BYTES = 1048576;
@@ -1097,7 +1097,7 @@ function notCompared(asked, comparison) {
 // when rule 1 holds nothing back: one request gives at most one of the two.
 function changeUncounted(asked, comparison, entries, policy) {
   if (comparison === null || comparison.comparison !== 'differs') return false;
-  const floor = LEVELS.indexOf(Object.hasOwn(asked.policy.floors, 'change-policy') ? asked.policy.floors['change-policy'] : 'self');
+  const floor = LEVELS.indexOf(floorFor(asked.policy.floors, 'change-policy'));
   return !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)
     && entry.body.kind === 'change-policy' && entry.body.result === 'agreed'
     && entry.body.target === comparison.judged_identity

@@ -15,6 +15,26 @@ pub const LEVELS: [&str; 6] = [
 pub fn rank(level: &str) -> Option<usize> {
     LEVELS.iter().position(|x| *x == level)
 }
+/// The floor of each kind of act that policy gives none for (decision 0050, row 6; the levels are decision 0024's).
+const DEFAULT_FLOORS: [(&str, &str); 5] = [
+    ("confirm-baseline", "helper"),
+    ("close-deferred", "helper"),
+    ("grant-amendment", "apart"),
+    ("change-policy", "apart"),
+    ("match-check", "self"),
+];
+/// The least separation at which an act of this kind counts, given the floors policy states.
+pub fn floor(floors: Option<&Value>, kind: &str) -> usize {
+    let level = match floors.and_then(|f| f.opt(kind)) {
+        None => DEFAULT_FLOORS
+            .iter()
+            .find_map(|(k, level)| (*k == kind).then_some(*level))
+            .expect("no floor is read for this kind of act"),
+        Some(Value::String(s)) => s,
+        Some(_) => panic!("a floor is not a separation level"),
+    };
+    rank(level).expect("a floor is not a separation level")
+}
 /// What grading an act record gives, as positions in `LEVELS`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Grade {
