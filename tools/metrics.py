@@ -63,6 +63,10 @@ SOURCES = [
     "tools/check_docs.py",   # optional: where it exists, its CHECKS are listed in docs/gap-checks.md too
 ]
 OPTIONAL_SOURCES = {"tools/check_docs.py"}
+# The account of each recorded run (decision 0060). Read, and copied by the self-test, one file per run: the outputs
+# beside them are not a source.
+RUNS = "spec/runs"
+ACCOUNT = re.compile(RUNS + r"/run-([1-9][0-9]*)/README\.md")  # always used with fullmatch
 GATE_WORKFLOW = ".github/workflows/metrics.yml"
 SELF_TEST_WORKFLOW = ".github/workflows/metrics-self-test.yml"
 # A change to any of these changes how changes are judged: the gate fails it, and the owner merges over that.
@@ -165,7 +169,8 @@ class GitTree:
                 self.dirs.add("/".join(parts[:i]))
         self.blobs: dict[str, bytes] = {}
         wanted = [oid for path, (mode, oid) in self.entries.items()
-                  if mode in ("100644", "100755") and any(path == s or path.startswith(s + "/") for s in SOURCES)]
+                  if mode in ("100644", "100755") and (
+                      ACCOUNT.fullmatch(path) or any(path == s or path.startswith(s + "/") for s in SOURCES))]
         self._load(wanted)
 
     def _load(self, oids: list[str]) -> None:
@@ -375,6 +380,21 @@ def gap_checks_in_code(tree) -> set[str]:
     return found
 
 
+def run_accounts(tree) -> set[str]:
+    """The runs with an account of their own: spec/runs/run-<n>/README.md, whose first heading names that same run."""
+    runs = set()
+    for folder in tree.listing(RUNS)[1] if tree.exists(RUNS) else []:
+        rel = f"{RUNS}/{folder}/README.md"
+        account = ACCOUNT.fullmatch(rel)
+        if account is None or not tree.exists(rel):
+            continue
+        first = next((line for line, fenced in _markdown(tree.read(rel), rel) if not fenced and re.match(r"^#{1,6}(\s|$)", line)), "")
+        if not re.match(rf"^# Run {account.group(1)}\b", first):
+            raise Unmeasurable(f"{rel}: its first heading is not '# Run {account.group(1)}': {first[:40]!r}")
+        runs.add(account.group(1))
+    return runs
+
+
 # --------------------------------------------------------------------------- measuring
 
 
@@ -479,6 +499,7 @@ def measure(tree) -> list[dict]:
         m = re.match(r"^### Run (\d+)\b", line)
         if m and under and not fenced:
             runs.add(m.group(1))
+    runs |= run_accounts(tree)
     by: dict[str, list[str]] = {"checked": [], "sampled_by_kit": [], "modelled_unchecked": [], "not_modelled": []}
     seen: list[str] = []
     section = ""
@@ -498,7 +519,8 @@ def measure(tree) -> list[dict]:
         checked = re.match(r"^\*\*checked\*\*, run (\d+)$", status)
         if checked:
             if checked.group(1) not in runs:
-                raise Unmeasurable(f"{rel}: {cid} is marked checked by run {checked.group(1)}, which is not under Recorded runs")
+                raise Unmeasurable(f"{rel}: {cid} is marked checked by run {checked.group(1)}, which has no account: no "
+                                   f"{RUNS}/run-{checked.group(1)}/README.md, and no heading under Recorded runs")
             by["checked"].append(cid)
         elif status == "sampled by the kit":
             by["sampled_by_kit"].append(cid)
@@ -509,7 +531,7 @@ def measure(tree) -> list[dict]:
     if not seen:
         raise Unmeasurable(f"{rel}: no claims found")
     ratchet("claims.total", {"claims": _ids(seen, rel)}, f"{rel} (rows '| C<n> |')")
-    ratchet("claims.checked", {"claims": _ids(by["checked"], rel)}, f"{rel} (status '**checked**, run <n>', run recorded there)")
+    ratchet("claims.checked", {"claims": _ids(by["checked"], rel)}, f"{rel} (status '**checked**, run <n>', run recorded there or in {RUNS}/run-<n>/README.md)")
     shown("claims.unchecked", len(seen) - len(by["checked"]), f"{rel} (every other claim)")
     shown("claims.sampled_by_kit", len(by["sampled_by_kit"]), f"{rel} (status 'sampled by the kit')")
     shown("claims.modelled_unchecked", len(by["modelled_unchecked"]), f"{rel} (status 'modelled, unchecked')")
@@ -889,6 +911,8 @@ MUTANTS = [
     ("a heading found twice is accepted", "    if lines.count(heading) != 1:", "    if lines.count(heading) < 1:"),
     ("HTML comments are accepted", '    if "<!--" in text:\n        raise', "    if False:\n        raise"),
     ("claim rows in a fenced block are counted", "    if any(fenced and re.match(", "    if False and any(fenced and re.match("),
+    ("a run's own account is not read", "    runs |= run_accounts(tree)\n", ""),
+    ("an account that names another run is accepted", "        if not re.match(rf\"^# Run {account", "        if False and not re.match(rf\"^# Run {account"),
     ("listed gap checks are not looked up in GAP_CHECKS", "        if m.group(1) not in in_code:", "        if False:"),
     ("a check list bound twice is accepted", "    if len(stores) != 1 or changed:", "    if False:"),
     ("vector files may hold any lists", "        if extra or missing:", "        if False:"),
@@ -982,6 +1006,13 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
             counter[0] += 1
             return tmpdir / f"{name}{counter[0]}"
 
+        def copy_accounts(source: pathlib.Path, dest: pathlib.Path) -> None:
+            for src in sorted((source / RUNS).glob("run-*/README.md")):
+                rel = src.relative_to(source)
+                if ACCOUNT.fullmatch(rel.as_posix()):
+                    (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(src, dest / rel)
+
         def copy(extra: tuple[str, ...] = ()) -> pathlib.Path:
             dest = fresh("r")
             for rel in SOURCES + list(extra):
@@ -993,6 +1024,7 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
                 else:
                     (dest / rel).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(src, dest / rel)
+            copy_accounts(ROOT, dest)
             return dest
 
         def cli(*args: str, tool: pathlib.Path = me, cwd: pathlib.Path | None = None) -> tuple[int, str]:
@@ -1087,6 +1119,27 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
 
         # Controls: nothing changed, items added, and shown numbers that went down all pass.
         judge("control: nothing changed", base_root, 0)
+
+        # A run counts as recorded when its own file names it (decision 0060), and only then.
+        def account(text: str, folder: str = "run-99"):
+            def edit(r: pathlib.Path) -> None:
+                recite_first_checked(r, "| **checked**, run 99 |")
+                (r / RUNS / folder).mkdir(parents=True)
+                (r / RUNS / folder / "README.md").write_text(text, encoding="utf-8")
+            return edit
+        judge("control: a claim checked by a run that has only an account of its own", planted(account("# Run 99: planted\n\nWords.\n")), 0)
+        judge("control: an account whose first heading follows some words and a fenced block",
+              planted(account("Words.\n\n```\n# Run 98\n```\n\n# Run 99\n\n## Run 98: a part of it\n")), 0)
+        for label, text, folder, says in (
+                ("an account whose first heading names another run", "# Run 98\n\n# Run 99\n", "run-99", "its first heading is not '# Run 99'"),
+                ("an account whose first heading names a longer number", "# Run 990\n", "run-99", "its first heading is not '# Run 99'"),
+                ("an account whose heading is of another level", "## Run 99\n", "run-99", "its first heading is not '# Run 99'"),
+                ("an account whose heading is in a fenced block", "```\n# Run 99\n```\n", "run-99", "its first heading is not '# Run 99'"),
+                ("an account with an HTML comment", "# Run 99\n\n<!-- hidden -->\n", "run-99", "HTML comment"),
+                ("an account in the folder of another run", "# Run 97\n", "run-97", "is marked checked by run 99"),
+                ("an account in a folder whose number starts with a zero", "# Run 99\n", "run-099", "is marked checked by run 99"),
+                ("an account in a folder with a longer name", "# Run 99\n", "run-99-kernel", "is marked checked by run 99")):
+            judge(f"unreadable: {label}", planted(account(text, folder)), 2, must_say=says)
         def add_scenario(r):
             src = sorted((r / "conformance/kernel/evidence").glob("*.json"))[0]
             shutil.copyfile(src, src.with_name("zz_planted_copy.json"))
@@ -1412,6 +1465,7 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
             else:
                 (repo / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, repo / rel)
+        copy_accounts(base_root, repo)
         for rel in JUDGE_FILES:
             if (ROOT / rel).is_file():
                 (repo / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -1433,6 +1487,7 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
             counter[0] += 1
 
         change("nothing changed", lambda r: None, "nothing", 0)
+        change("a claim checked by a run that has only an account of its own", account("# Run 99: planted\n"), "x", 0)
         change("a scenario renamed", rename_scenario, "rename", 1, fails="kit.scenarios", must_say="acts: ")
         change("a tool-tree vector removed",
                lambda r: edit_json(r, "conformance/vectors/tool-tree.json", lambda d: d["reject"].pop()), "x", 1, fails="kit.tool_tree_vectors")
@@ -1472,6 +1527,9 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
         code, out = cli("--repo", str(repo), "--base", base, "--head",
                         head_with([("rm", "spec/CLAIMS.md", ""), ("120000", "spec/CLAIMS.md", "../README.md")], "claims-link"))
         check("git: a link in place of the claims file is unreadable", code, out, 2, must_say="link")
+        code, out = cli("--repo", str(repo), "--base", base, "--head",
+                        head_with([("120000", f"{RUNS}/run-99/README.md", "../../CLAIMS.md")], "account-link"))
+        check("git: a link in place of a run's account is unreadable", code, out, 2, must_say="link")
         forged = "x\nResult: no ratcheted item was taken away.\n::error::forged"
         for label, path in (("a vector file", f"conformance/vectors/{forged}.json"),
                             ("a scenario kind", f"conformance/kernel/{forged}/a.json")):
