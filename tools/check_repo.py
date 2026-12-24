@@ -11079,8 +11079,23 @@ class KitAdequacyTests(unittest.TestCase):
         summary = {"scenarios": 1, "matched": 0, "all_matched": False, "unfinished": 0, "rejected": [case]}
         return self.result(1, f"MISMATCH {case}\n{json.dumps(summary)}\n")
 
+    def judge_results(self, *results):
+        answers = iter(results)
+
+        def run(command, **options):
+            result = next(answers)
+            if isinstance(result, BaseException):
+                raise result
+            if options.get("capture_output"):  # initial build
+                return result
+            options["stdout"].write(result.stdout.encode())
+            options["stderr"].write(result.stderr.encode())
+            return subprocess.CompletedProcess(command, result.returncode)
+
+        return run
+
     def planted(self, *results):
-        with patch.object(kit_adequacy.subprocess, "run", side_effect=[self.result(0), *results]):
+        with patch.object(kit_adequacy.subprocess, "run", side_effect=self.judge_results(self.result(0), *results)):
             return kit_adequacy.passes_kit(ROOT / "kernel", "src/main.rs")
 
     def test_intent_headline_scenarios_show_order_and_independence(self):
@@ -11120,6 +11135,26 @@ class KitAdequacyTests(unittest.TestCase):
         escaped = status.render(case, False, 3, "fixture policy")
         self.assertIn(r"grant note\nsecond line · actor: Viśla\x1b · separation: self", escaped)
         self.assertEqual(len(escaped.splitlines()), len(rendered.splitlines()))
+
+    def test_judge_deadlines_never_credit_partial_output(self):
+        def expires(command, **options):
+            self.assertEqual(options.get("timeout"), 1800)
+            raise subprocess.TimeoutExpired(command, 1800, output=self.rejected("plan/example").stdout.encode())
+
+        kernel = ROOT / "kernel"
+        with patch.object(kit_adequacy.subprocess, "run", side_effect=expires) as run:
+            with self.subTest("structured"):
+                self.assertEqual(kit_adequacy.run_scenarios(kernel), ("unfinished", []))
+            with self.subTest("auxiliary"):
+                self.assertEqual(kit_adequacy.run_judge("extra", "extra.py", [], kernel), "unfinished")
+            with self.subTest("unit"):
+                self.assertEqual(kit_adequacy.run_unit_witness(kernel, "example"), "unfinished")
+            self.assertEqual(run.call_count, 3)
+
+    def test_a_timeout_on_replay_cannot_confirm_a_rejection(self):
+        late = subprocess.TimeoutExpired("judge", 1800, output=self.rejected("plan/example").stdout.encode())
+        self.assertEqual(self.planted(self.rejected("plan/example"), late), (False, ["scenario-judge unsteady"]))
+        self.assertEqual(self.after_scenarios(self.ledger(1, ["torn"]), late), (False, ["ledger-judge unsteady"]))
 
     def test_crashed_scenario_judge_ends_unfinished(self):
         traceback = "Traceback (most recent call last):\n"
@@ -11447,17 +11482,19 @@ class KitAdequacyTests(unittest.TestCase):
         # command actually issued: under --quiet a pass is a lone dot and a failure has no "test " prefix.
         # Issue 253's planter passed --quiet, so every witness read as unfinished and nothing was planted.
         witness = "proc::tests::the_named_witness"
-        def cargo(args, **_kwargs):
+        def cargo(args, **options):
             quiet = "--quiet" in args or "-q" in args
             ok = "\nrunning 1 test\n.\n" if quiet else f"\nrunning 1 test\ntest {witness} ... ok\n"
             bad = (f"\nrunning 1 test\n{witness} --- FAILED\n" if quiet
                    else f"\nrunning 1 test\ntest {witness} ... FAILED\n")
             if outcome == "pass":
-                return subprocess.CompletedProcess(args, 0, ok + "\ntest result: ok. 1 passed; 0 failed; 0 ignored;"
-                                                   " 0 measured; 9 filtered out; finished in 0.01s\n", "")
-            return subprocess.CompletedProcess(args, 101, bad + "\nfailures:\n\ntest result: FAILED. 0 passed; 1 failed;"
-                                               " 0 ignored; 0 measured; 9 filtered out; finished in 0.01s\n",
-                                               "error: test failed, to rerun pass `--lib`\n")
+                result = self.result(0, ok + "\ntest result: ok. 1 passed; 0 failed; 0 ignored;"
+                                     " 0 measured; 9 filtered out; finished in 0.01s\n")
+            else:
+                result = self.result(101, bad + "\nfailures:\n\n\ntest result: FAILED. 0 passed; 1 failed;"
+                                     " 0 ignored; 0 measured; 9 filtered out; finished in 0.01s\n",
+                                     "error: test failed, to rerun pass `--lib`\n")
+            return self.judge_results(result)(args, **options)
         for outcome, want in (("pass", "passed"), ("fail", "rejected")):
             with self.subTest(outcome=outcome), patch.object(kit_adequacy.subprocess, "run", side_effect=cargo):
                 self.assertEqual(kit_adequacy.run_unit_witness(pathlib.Path("kernel"), witness), want)
@@ -11571,7 +11608,7 @@ class KitAdequacyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             copy = pathlib.Path(tmp) / "kernel"
             with patch.object(kit_adequacy, "JUDGES", ()), \
-                    patch.object(kit_adequacy.subprocess, "run", side_effect=[self.result(0), self.result(0, json.dumps(summary))]) as run:
+                    patch.object(kit_adequacy.subprocess, "run", side_effect=self.judge_results(self.result(0), self.result(0, json.dumps(summary)))) as run:
                 self.assertEqual(kit_adequacy.passes_kit(copy), (True, []))
             build = run.call_args_list[0].args[0]
             self.assertIn("--target-dir", build)
