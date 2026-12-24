@@ -3292,6 +3292,38 @@
       "replace": "let match_floor = floor(policy, \"match-check\").max(1);"
     },
     {
+      "name": "status: a missing confirmation floor lets the worker confirm",
+      "witness": "status/a_missing_confirmation_floor_is_helper",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "(\"confirm-baseline\", \"helper\"),",
+      "replace": "(\"confirm-baseline\", \"self\"),"
+    },
+    {
+      "name": "status: a missing grant floor lets any grant by the owner count",
+      "witness": "status/a_missing_grant_floor_is_apart",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "(\"grant-amendment\", \"apart\"),",
+      "replace": "(\"grant-amendment\", \"self\"),"
+    },
+    {
+      "name": "status: a missing observation floor lets the worker close its own gate",
+      "witness": "status/missing_floors_still_hold_an_observation_to_helper",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "(\"close-deferred\", \"helper\"),",
+      "replace": "(\"close-deferred\", \"self\"),"
+    },
+    {
+      "name": "status: a missing policy-change floor lets the author approve its own change",
+      "witness": "status-judge: a change of policy by its own author does not count when the policy leaves its floor out",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "(\"change-policy\", \"apart\"),",
+      "replace": "(\"change-policy\", \"self\"),"
+    },
+    {
       "name": "status: a passed check not shown able to fail still meets its criterion",
       "witness": "status/a_passed_check_not_shown_able_to_fail_holds_its_criterion",
       "model_case": null,

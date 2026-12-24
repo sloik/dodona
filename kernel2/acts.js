@@ -29,12 +29,26 @@ const LEVEL_FACTS = {
 };
 const GRADED_LEVELS = ['helper', 'apart', 'tested', 'cross-make'];
 
+// The floor of each kind of act that policy gives none for (decision 0050, row 6; the levels are decision 0024's).
+const DEFAULT_FLOORS = {
+  'confirm-baseline': 'helper',
+  'close-deferred': 'helper',
+  'grant-amendment': 'apart',
+  'change-policy': 'apart',
+  'match-check': 'self',
+};
+
 const BOUND_FIELDS = ['ticket', 'kind', 'target', 'result', 'lineage'];
 
 const ATTESTATION_FIELDS = ['harness', 'key', 'covers', 'mac'];
 
 // The fields an act record may have at the top level.
 const RECORD_FIELDS = [...BOUND_FIELDS, 'actor', 'worker', 'brief', 'given', 'fresh_context', 'known_bad', 'attempt', 'transcript', 'observed_at', 'attestation', 'amendment'];
+
+// The least separation at which an act of the kind counts, given the floors policy states.
+function floorFor(floors, kind) {
+  return (floors || {})[kind] || DEFAULT_FLOORS[kind];
+}
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -204,4 +218,4 @@ function runScenario(scenario) {
   });
 }
 
-module.exports = { isMalformed, factsOf, claimedLevel, attestationHolds, vouchedFacts, gradeAct, runScenario };
+module.exports = { floorFor, isMalformed, factsOf, claimedLevel, attestationHolds, vouchedFacts, gradeAct, runScenario };

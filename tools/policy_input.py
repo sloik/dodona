@@ -6,7 +6,7 @@
 The full policy is checked against protocol/policy.schema.json first: a policy that does not fit it is refused,
 so a misspelt field is never read as no field. Then it is reduced to what the status rules apply, the intents
 required, the least number of hard gates, the varying bounds, the non-vacuity minimum, the reference line the policy names
-and the separation floors (with the defaults the schema gives), and every other
+and the separation floors (with the defaults of decision 0050 row 6), and every other
 field the policy holds is named in `not_applied`, so that a reader of the status sees what was not applied and a
 project holding such fields is never reported as passed. The result also carries the identity of the complete authored file. Validating needs the `jsonschema` package; without it
 this refuses, which is never a pass.
@@ -20,8 +20,10 @@ import sys
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# The floors the schema gives when the policy leaves a kind out (decision 0024).
-FLOOR_DEFAULTS = {"grant-amendment": "apart", "change-policy": "apart", "close-deferred": "helper"}
+# The floor of each kind of act the policy leaves out (decision 0050 row 6; the levels are decision 0024's). The kernels
+# hold the same five, so a host that leaves one out cannot lower it.
+FLOOR_DEFAULTS = {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "apart",
+                  "change-policy": "apart", "match-check": "self"}
 # The reference line a policy names when it leaves `reference` out (protocol/policy.schema.json; issue 247).
 DEFAULT_REFERENCE = "main"
 # What the status rules apply. Every other field present is named in not_applied. Decision 0055 rule 1 reads
@@ -125,7 +127,8 @@ def self_test() -> list[str]:
             pass
     reduced = reduce(good)
     want = {"required": ["i1"], "min_hard_gates": 2,
-            "floors": {"grant-amendment": "apart", "change-policy": "apart", "close-deferred": "helper", "confirm-baseline": "apart"},
+            "floors": {"grant-amendment": "apart", "change-policy": "apart", "close-deferred": "helper", "confirm-baseline": "apart",
+                       "match-check": "self"},
             "not_applied": ["required.obligations"], "max_deferred_days": 30,
             "varying": {"min_runs": 3, "min_agree_percent": 67}, "reference": "main"}
     if reduced != want:
@@ -158,8 +161,10 @@ def self_test() -> list[str]:
     validate(sibling)
     if reduce(sibling)["not_applied"] != ["minimum.isolation"]:
         problems.append("a minimum no rule reads, beside non_vacuity, is not named as not applied")
-    if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "floors": dict(FLOOR_DEFAULTS), "not_applied": [],
-                                     "reference": "main"}:
+    # Written out, not read from FLOOR_DEFAULTS: what this tool fills in overrides the kernels' own defaults.
+    if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "not_applied": [], "reference": "main",
+                                     "floors": {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "apart",
+                                                "change-policy": "apart", "match-check": "self"}}:
         problems.append("an empty policy does not reduce to its defaults")
     if reduce({"policy": "0.2", "x-note": "hi"})["not_applied"] != ["x-note"]:
         problems.append("an x- field is not named as not applied")

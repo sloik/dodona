@@ -2548,11 +2548,7 @@ fn change_uncounted(input: &Input, entries: &[Value], policy: &Value) -> bool {
         return false;
     };
     let target = comparison.text("judged_identity");
-    let floor = input
-        .floors
-        .text("change-policy")
-        .and_then(crate::acts::rank)
-        .unwrap_or(0);
+    let floor = crate::acts::floor(Some(&input.floors), "change-policy");
     !entries.iter().any(|entry| {
         let body = entry.get("body");
         entry.text("kind") == Some("act")

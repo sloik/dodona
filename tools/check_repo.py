@@ -10332,6 +10332,51 @@ def gap_goals_and_brief_are_in_place() -> None:
 
 
 
+def gap_default_floors_are_the_same_everywhere() -> None:
+    """Decision 0050 row 6: the floor of a kind of act that policy leaves out is stated in both
+    kernels, in the tool that projects a policy, and in three texts. A copy that drifts would let
+    one reader hold an act to a lower level than another, and a tool's copy overrides the kernels'."""
+    ruled = {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "apart",
+             "change-policy": "apart", "match-check": "self"}
+    tables = {
+        "kernel/src/acts.rs": (r"(?s)const DEFAULT_FLOORS: [^=]*= \[(.*?)\];", r'\("([a-z-]+)", "([a-z-]+)"\)'),
+        "kernel2/acts.js": (r"(?s)const DEFAULT_FLOORS = [^{]*\{(.*?)\}", r"'([a-z-]+)': '([a-z-]+)'"),
+        "tools/policy_input.py": (r"(?s)FLOOR_DEFAULTS = \{(.*?)\}", r'"([a-z-]+)": "([a-z-]+)"'),
+    }
+    texts = {
+        "conformance/README.md": "A floor that policy does not give is `helper` for `confirm-baseline` and `close-deferred`, "
+                                 "`apart` for `grant-amendment` and `change-policy`, and `self` for `match-check`",
+        "MODEL.md": "A floor that policy does not give is `helper` for confirming and for closing a deferred gate, `apart` for "
+                    "granting an amendment and for changing policy, and `self` for saying that a check tests a criterion",
+        "protocol/policy.schema.json": "which is helper for confirm-baseline and close-deferred, apart for grant-amendment "
+                                       "and change-policy, and self for match-check",
+    }
+
+    def table_problems(name: str, text: str) -> list[str]:
+        block, pair = tables[name]
+        found = re.search(block, text)
+        if found is None:
+            return [f"{name}: no table of default floors was found (decision 0050 row 6)"]
+        stated = re.findall(pair, found[1])
+        if len(stated) != len(ruled) or dict(stated) != ruled:
+            return [f"{name}: the default floors are {dict(stated)}, not the ones decision 0050 row 6 rules"]
+        return []
+
+    def text_problems(name: str, text: str) -> list[str]:
+        return [] if texts[name] in text else [f"{name}: does not state the default floors decision 0050 row 6 rules"]
+
+    for names, judge in ((tables, table_problems), (texts, text_problems)):
+        for name in names:
+            text = (ROOT / name).read_text(encoding="utf-8")
+            found = judge(name, text)
+            problems.extend(found)
+            # Control: the same file with one default put back to `self` must be refused.
+            planted = (re.sub(r"""(["']confirm-baseline["'](?:, |: )["'])helper""", r"\1self", text) if names is tables
+                       else text.replace(texts[name], texts[name].replace("helper", "self", 1)))
+            if not found and not judge(name, planted):
+                problems.append(f"the default-floor check accepts {name} with a wrong default for confirm-baseline")
+
+
 def gap_claim_defects_agree_with_the_model_provider() -> None:
     """Intent 0002/2's claim-defects check counts a planted case only if the model-checker provider
     would accept it, and so run it (issue #387, round 1). It decides that with its own copy of the
@@ -10439,7 +10484,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_combined_trace_publishes_staged_inputs,
                gap_renovate_shadow_requires_exact_receipts,
                gap_combined_trace_requires_current_self_status,
-               gap_combined_trace_requires_claim_coverage, gap_claim_defects_agree_with_the_model_provider,
+               gap_combined_trace_requires_claim_coverage, gap_default_floors_are_the_same_everywhere,
+               gap_claim_defects_agree_with_the_model_provider,
                gap_output_trial_is_current_and_bound,
                gap_staged_output_trial_reads_beside_itself,
                gap_combined_trace_requires_platform_vectors,
