@@ -36,7 +36,9 @@ Row 10 also changed what a check can do for such a criterion. Only an observatio
 - the limit is not longer than policy allows;
 - the due date it gives can be written down as an exact time.
 
-These are the schedules whose state in the report is neither `invalid_schedule` nor `policy_blocked`. An empty condition gives `invalid_schedule` from this record on; today it does not.
+Before delivery there is no due date yet. It is then worked out as if the delivery were made at the time of the report, which is the earliest it can still be, or at second zero where the report has no clock. If that date cannot be written down, no later delivery gives one that can.
+
+The schedules that pass all four are those whose state in the report is neither `invalid_schedule` nor `policy_blocked`. Two schedules give `invalid_schedule` from this record on and do not today: one with an empty condition, and, before delivery, one whose limit is too long for a due date worked out that way, which reads `unrecorded` today.
 
 An intent is `uncovered` when a criterion in its subtree has no obligation and no such schedule. A criterion that has an obligation is covered whatever its schedule says, as before. With a schedule that cannot be met it stays open, as decision 0050 row 10 says.
 
@@ -67,10 +69,10 @@ An intent is `uncovered` when a criterion in its subtree has no obligation and n
 
 ## Consequences
 
-- `MODEL.md` §5 and the intent status rules in `conformance/README.md` state the exception, for the whole subtree. The kit's contract also says that an empty condition is an `invalid_schedule`.
+- `MODEL.md` §5 and the intent status rules in `conformance/README.md` state the exception, for the whole subtree. The kit's contract also says that an empty condition is an `invalid_schedule`, and so is a limit too long for an exact due date, before delivery as after it.
 - Both kernels cover a criterion that has no obligation only by a schedule that can be met. This changes files that claim C37 binds, so it needs a recorded run.
 - New scenarios, each with a planted defect in both kernels: a deferred criterion with a condition and a limit and no obligation leaves its intent `delivered`; the same criterion on a hard or a soft gate leaves it `uncovered`; and an intent with only such a criterion is `unguarded`.
-- One more scenario, with a planted defect in both kernels for each shape, where the criterion stays `uncovered`: a condition alone, a limit alone, an empty condition, a limit of zero days, and a limit longer than policy allows.
+- One more scenario, with a planted defect in both kernels for each shape, where the criterion stays `uncovered`: a condition alone, a limit alone, an empty condition, a condition that is not a text, a limit of zero days, a limit that is not a whole number, a limit longer than policy allows, and, before delivery and under a policy that states no longest limit, a limit too long for an exact due date.
 - The words "Not yet covered" beside the three criteria in `intents/` are about checks. They are part of confirmed intents, so they change only when those intents are next confirmed.
 
 ## What would show this wrong
