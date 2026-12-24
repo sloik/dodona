@@ -31,7 +31,7 @@ Each rule ends `held`, `BROKEN` or `NOT RUN`, and only `held` is a pass. The exi
 if the kit itself is at fault.
 
 `--shipped` judges every provider program in providers/, each as above, and its exit status is the worst: 1 if any broke
-a rule, else 2 if any was not judged whole or none was found.
+a rule, else 2 if any was not judged whole, none was found, or a file there might be a provider that nobody judged.
 
 `--self-test` judges the kit with conformance/provider/planted_provider.py: each case of kit-cases.json names every
 rule that must be reported broken, with its reason, and every rule that must be reported not run. The result must name
@@ -40,6 +40,7 @@ what was judged with what, and no process of the provider may be left running.
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 from functools import cache
 import hashlib
@@ -757,24 +758,105 @@ def tell(provider: dict, report: Report) -> None:
     print(json.dumps(said))
 
 
+def there(folder: pathlib.Path) -> list[pathlib.Path]:
+    """Everything in `folder` at any depth that is not a folder, but for what Python writes when it runs a file there. A link
+    is listed wherever it leads, so that one to nothing or to a folder is not passed over."""
+    return [path for path in sorted(folder.rglob("*")) if (path.is_symlink() or not path.is_dir())
+            and "__pycache__" not in path.relative_to(folder).parts]
+
+
+def source(path: pathlib.Path) -> str:
+    """The text of a file, with what is not text replaced; nothing if it cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def imports(path: pathlib.Path) -> set[pathlib.Path]:
+    """The files `path` imports by name from its own folder or one below or above it, read from its syntax: not a mention in
+    a text, not an import under a condition written as false, and no module of Python itself. A file that is not Python
+    imports nothing."""
+    try:
+        waiting: list[ast.AST] = [ast.parse(source(path))]
+    except (SyntaxError, ValueError):
+        return set()
+    found = set()
+    while waiting:
+        node = waiting.pop()
+        if isinstance(node, ast.If) and isinstance(node.test, ast.Constant):
+            waiting += node.body if node.test.value else node.orelse
+            continue
+        waiting += ast.iter_child_nodes(node)
+        names = []
+        if isinstance(node, ast.Import):
+            names = [(path.parent, alias.name.split(".")) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = path.parents[max(node.level - 1, 0)] if node.level <= len(path.parents) else path.parent
+            module = node.module.split(".") if node.module else []
+            names = [(base, module)] * bool(module) + [(base, [*module, alias.name]) for alias in node.names]
+        for base, parts in names:
+            if getattr(node, "level", 0) == 0 and parts[0] in sys.stdlib_module_names:
+                continue
+            found |= {base.joinpath(*parts).with_suffix(".py"), base.joinpath(*parts, "__init__.py")}
+    return found - {path}
+
+
+def accounted(folder: pathlib.Path) -> tuple[list[pathlib.Path], set[pathlib.Path]]:
+    """The programs to judge in `folder`, and the files those import, directly or through one another. A program is a Python
+    file that can be run and is not a test. One is left out as a helper only when a judged program imports it and it says
+    nothing of a manifest, however that word is quoted. So two that only import each other are both judged."""
+    python = [path for path in there(folder) if path.suffix == ".py" and not path.name.startswith("test_")]
+    reads = {path: imports(path) & set(python) for path in python}
+    programs = [path for path in python if "__main__" in source(path)]
+    used = set().union(*reads.values()) if reads else set()
+    judged = {path for path in programs if path not in used or re.search(r"""["']manifest["']""", source(path))}
+    while True:
+        helpers, waiting = set(), list(judged)
+        while waiting:
+            for path in reads[waiting.pop()] - helpers:
+                helpers.add(path)
+                waiting.append(path)
+        missed = [path for path in programs if path not in judged and path not in helpers]
+        if not missed:
+            return [path for path in programs if path in judged], helpers
+        judged.update(missed)
+
+
 def shipped(folder: pathlib.Path = ROOT / "providers") -> list[list[str]]:
-    """The command of every provider program in `folder`: found by the manifest it sends, so that a new one is judged
-    without being listed anywhere."""
-    return [[sys.executable, str(path)] for path in sorted(folder.glob("*/*.py"))
-            if not path.name.startswith("test_") and '"type": "manifest"' in path.read_text(encoding="utf-8")]
+    """The command of every provider program in `folder`, so that a new one is judged without being listed anywhere."""
+    return [[sys.executable, str(path)] for path in accounted(folder)[0]]
 
 
-def judge_each(commands: list[list[str]], deadline_ms: int) -> int:
-    """Judge every provider and say what each broke. Neither one that broke a rule nor one not judged is hidden by the next."""
+def unaccounted(folder: pathlib.Path = ROOT / "providers") -> list[pathlib.Path]:
+    """The files in `folder` that may be providers nobody judged: neither judged nor imported by one that is, no Python test
+    (`test_*.py`), and no document or data (`.md`, `.json`, `.toml`)."""
+    judged, helpers = accounted(folder)
+    return [path for path in there(folder) if path not in helpers and path not in judged and (not path.is_file()
+            or not (path.suffix in (".md", ".json", ".toml") or path.suffix == ".py" and path.name.startswith("test_")))]
+
+
+def short(path: pathlib.Path) -> str:
+    """A path as it reads inside providers/, or its last two names."""
+    folder = ROOT / "providers"
+    return path.relative_to(folder).as_posix() if path.is_relative_to(folder) else "/".join(path.parts[-2:])
+
+
+def judge_each(commands: list[list[str]], deadline_ms: int, left_out: tuple[pathlib.Path, ...] | list[pathlib.Path] = ()) -> int:
+    """Judge every provider and say what each broke. Neither one that broke a rule nor one not judged is hidden by the next,
+    and a file that may be a provider nobody judged leaves the run unfinished."""
     ends = []
     for command in commands:
         provider = provider_files(command)
-        print(f"== {'/'.join(pathlib.Path(command[1]).parts[-2:])}")
+        print(f"== {short(pathlib.Path(command[1]))}")
         report = judge(from_anywhere(command), deadline_ms, deadline_ms)
         tell(provider, report)
         ends.append(report.exit_status())
-    print(json.dumps({"providers": len(ends), "held_every_rule": ends.count(0), "broke_a_rule": ends.count(1), "not_judged_whole": ends.count(2)}))
-    return 1 if 1 in ends else 2 if 2 in ends or not ends else 0
+    for path in left_out:
+        print(f"NOT JUDGED {short(path)}: it is neither a Python program that can be run, nor a test, a document, data or imported by one that was judged")
+    print(json.dumps({"providers": len(ends), "held_every_rule": ends.count(0), "broke_a_rule": ends.count(1), "not_judged_whole": ends.count(2),
+                      "files_not_accounted_for": len(left_out)}))
+    return 1 if 1 in ends else 2 if 2 in ends or not ends or left_out else 0
 
 
 def main() -> int:
@@ -790,7 +872,7 @@ def main() -> int:
     if args.self_test and not command and not args.shipped:
         return self_test()
     if args.shipped and not command and not args.self_test and args.deadline_ms >= 1:
-        return judge_each(shipped(), args.deadline_ms)
+        return judge_each(shipped(), args.deadline_ms, unaccounted())
     if args.self_test or args.shipped or not command or args.deadline_ms < 1:
         print(__doc__)
         return 2
