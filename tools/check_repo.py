@@ -9943,29 +9943,50 @@ def gap_provider_kit_shows_every_rule() -> None:
     unfound = {path.name for path in (ROOT / "providers").iterdir() if path.is_dir()} - {pathlib.Path(command[-1]).parent.name for command in kit.shipped()}
     if unfound:
         problems.append(f"provider kit: --shipped finds no provider in providers/{', providers/'.join(sorted(unfound))}")
-    # Issue 440: a second provider in a folder is judged however it spells its manifest, and a file that is neither run,
-    # imported nor a test is named, so that no provider goes unjudged unseen.
-    spelled = "import helper\nKIND = 'manifest'\nprint({'type': KIND})\n"
-    with tempfile.TemporaryDirectory() as work:
-        folder = pathlib.Path(work, "one")
-        folder.mkdir()
-        for name, text in {"provider.py": 'print({"type": "manifest"})\nif __name__ == "__main__":\n    pass\n',
-                           "second.py": spelled + "if __name__ == '__main__':\n    pass\n", "bare.py": spelled,
-                           "silent.py": "KIND = 'mani' + 'fest'\nif __name__ == '__main__':\n    pass\n",
-                           "other.js": "console.log({})\n", "helper.py": "if __name__ == '__main__':\n    pass\n", "test_provider.py": "", "README.md": ""}.items():
-            (folder / name).write_text(text, encoding="utf-8")
-        found = [pathlib.Path(command[-1]).name for command in kit.shipped(pathlib.Path(work))]
-        named = [path.name for path in kit.unaccounted(pathlib.Path(work))]
-    if found != ["provider.py", "second.py", "silent.py"]:
-        problems.append(f"provider kit: --shipped judges {found}, not every program in the folder")
-    if named != ["bare.py", "other.js"]:
-        problems.append(f"provider kit: --shipped names {named} as neither judged, imported nor a test")
+    # Issue 440: a program in providers/ is judged however it spells its manifest and wherever it is, unless a program that is
+    # judged really imports it and it says nothing of a manifest. Any other file but a test, a document or data is named.
+    spelled, runs = "import helper\nKIND = 'manifest'\nprint({'type': KIND})\n", "KIND = 'mani' + 'fest'\nif __name__ == '__main__':\n    pass\n"
+    says = 'print({"type": "manifest"})\nif __name__ == "__main__":\n    pass\n'
+    for what, files, judged, named in (
+        ("a second provider in a folder", {"one/provider.py": says, "one/second.py": spelled + runs, "one/bare.py": spelled, "one/silent.py": runs,
+                                           "one/other.js": "console.log({})\n", "one/helper.py": runs, "one/test_provider.py": "", "one/README.md": ""},
+         ["one/provider.py", "one/second.py", "one/silent.py"], ["one/bare.py", "one/other.js"]),
+        ("files at another depth", {"top.py": runs, "top.js": "", "one/provider.py": says, "one/sub/deep.py": runs, "one/sub/other.js": "",
+                                    "one/__pycache__/provider.pyc": ""},
+         ["one/provider.py", "one/sub/deep.py", "top.py"], ["one/sub/other.js", "top.js"]),
+        ("an import only written about", {"one/provider.py": '"""\nimport quiet\n"""\n' + says, "one/quiet.py": runs}, ["one/provider.py", "one/quiet.py"], []),
+        ("an import that never runs", {"one/provider.py": "if False:\n    import quiet\n" + says, "one/quiet.py": runs}, ["one/provider.py", "one/quiet.py"], []),
+        ("a file named like a module of Python", {"one/provider.py": "from __future__ import annotations\nimport json\n" + says, "one/json.py": runs,
+                                                  "one/__future__.py": runs}, ["one/__future__.py", "one/json.py", "one/provider.py"], []),
+        ("two programs that import each other", {"one/a.py": "import b\n" + runs, "one/b.py": "import a\n" + runs}, ["one/a.py", "one/b.py"], []),
+        ("a helper only a test imports", {"one/provider.py": says, "one/test_it.py": "import aid\n", "one/aid.py": ""}, ["one/provider.py"], ["one/aid.py"]),
+        ("helpers imported in every way", {"one/provider.py": "import os, a; import b\nfrom c import x\nfrom sub import d\nfrom sub.e import y\n" + says,
+                                           **{f"one/{name}.py": runs for name in "abc"}, "one/sub/d.py": "from . import f\nfrom .g import z\n" + runs,
+                                           **{f"one/sub/{name}.py": runs for name in "efg"}}, ["one/provider.py"], []),
+        ("files that cannot be read as Python", {"one/provider.py": says, "one/bytes.py": b"\xff\xfe\x00", "one/broken.py": "def (\n" + runs},
+         ["one/broken.py", "one/provider.py"], ["one/bytes.py"]),
+        ("a test that is not Python", {"one/provider.py": says, "one/test_it.js": ""}, ["one/provider.py"], ["one/test_it.js"])):
+        with tempfile.TemporaryDirectory() as work:
+            base = pathlib.Path(work).resolve()
+            for name, text in files.items():
+                (base / name).parent.mkdir(parents=True, exist_ok=True)
+                (base / name).write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+            try:
+                found = [pathlib.Path(command[-1]).relative_to(base).as_posix() for command in kit.shipped(base)]
+                left = [path.relative_to(base).as_posix() for path in kit.unaccounted(base)]
+            except (OSError, ValueError) as error:
+                problems.append(f"provider kit: --shipped stopped at {what}: {type(error).__name__}")
+                continue
+        if (found, left) != (judged, named):
+            problems.append(f"provider kit: with {what}, --shipped judges {found} and names {left}, not {judged} and {named}")
     problems.extend(f"provider kit: {path.relative_to(ROOT).as_posix()} is neither judged by --shipped, imported by a provider nor a test"
                     for path in kit.unaccounted())
     keeps = [sys.executable, str(ROOT / "conformance" / "provider" / "planted_provider.py")]
-    with contextlib.redirect_stdout(io.StringIO()):
+    with contextlib.redirect_stdout(io.StringIO()) as told:
         if kit.judge_each([keeps], 30000, [pathlib.Path("providers/one/bare.py")]) != 2:
             problems.append("provider kit: --shipped ended as judged whole with a file it could not account for")
+    if "NOT JUDGED one/bare.py" not in told.getvalue() or '"files_not_accounted_for": 1' not in told.getvalue():
+        problems.append("provider kit: --shipped does not name a file it could not account for")
     for what, commands, wanted in (("a provider that breaks a rule, before one that holds them all", [[*keeps, "wrong-echo"], keeps], 1),
                                    ("a provider that holds every rule", [keeps], 0), ("no provider at all", [], 2)):
         with contextlib.redirect_stdout(io.StringIO()):
