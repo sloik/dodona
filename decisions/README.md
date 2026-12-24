@@ -87,7 +87,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0046](0046-a-harness-the-working-agent-cannot-reach.md) | A harness the working agent cannot reach | proposed |
 | [0047](0047-serialise-recoverable-ledger-writes.md) | Serialise recoverable ledger writes for the lifetime of a writer | proposed |
 | [0048](0048-confirmations-bind-to-the-project-that-resolves-checks.md) | Confirmations bind to the project that resolves the checks | proposed, owner direction |
-| [0049](0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md) | A scheduled reconciler joins the protected combined trace | proposed |
+| [0049](0049-a-scheduled-reconciler-joins-the-protected-combined-trace.md) | A scheduled reconciler joins the protected combined trace | accepted |
 | [0050](0050-which-text-governs-where-the-normative-texts-disagree.md) | Which text governs where the normative texts disagree | accepted |
 | [0051](0051-a-host-reports-a-teardown-it-cannot-confirm.md) | A host reports a teardown it cannot confirm | proposed |
 | [0052](0052-the-agents-building-dodona-own-it.md) | The agents building dodona own it, and merging is theirs | accepted, owner direction |
@@ -112,3 +112,5 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md) | A provider conformance kit judges the session, the wire, and a fixture the provider's author declares | accepted |
 | [0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md) | The checks reviewer's judgment is recorded as match-check acts | accepted |
 | [0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md) | A change of policy is approved under the policy it changes | proposed |
+| [0075](0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md) | A schedule covers a deferred criterion that nothing checks | proposed |
+| [0076](0076-an-empty-identity-earns-no-separation.md) | An empty identity or session earns no separation | proposed |

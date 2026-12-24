@@ -1580,13 +1580,17 @@ def gap_every_property_has_a_defect() -> None:
 
 
 def orphaned_defects(root: pathlib.Path) -> list[str]:
-    """The cases that must show a violation, are not named as a reachability case, and break nothing a design checks."""
+    """The cases that must show a violation, are not named as a reachability case, and break nothing a design checks;
+    and those that use the provider's word "planted", which this check does not follow."""
     found = []
     for expected in sorted(root.glob("spec/*/expected.json")):
         cases = json.loads(expected.read_text(encoding="utf-8"))["cases"]
         checked = {prop for case in cases if case["expect"] == "no-violation" and not case["config"].startswith("unreach_")
                    for prop in checked_properties((expected.parent / case["config"]).read_text(encoding="utf-8"))}
         for case in cases:
+            if "planted" in case:
+                found.append(f"{expected.parent.name}: {case['config']} uses the word \"planted\", which the provider follows and "
+                             "this check does not; name a planted defect mutant_ or unreach_")
             if case["expect"] != "no-violation" and not case["config"].startswith("reach_") and case.get("of") not in checked:
                 found.append(f"{expected.parent.name}: {case['config']} breaks {case.get('of')!r}, which no design "
                              "configuration checks; a case that shows something can happen is named reach_")
@@ -1608,15 +1612,27 @@ def gap_a_defect_guards_something_whatever_its_name() -> None:
                 {"config": f"{name}.cfg", "expect": "violation", "of": "Safe"}]}), encoding="utf-8")
             if bool(orphaned_defects(pathlib.Path(work))) != orphan:
                 problems.append(f"the orphaned-defect check judged {name} wrongly when the design checks {checked}")
+    # Issue 461: the provider follows "planted" and this check does not, so the models here may not use the word.
+    for name, word, refused in (("reach_x", {"planted": True}, True), ("design", {"planted": False}, True), ("reach_x", {}, False)):
+        with tempfile.TemporaryDirectory() as work:
+            folder = pathlib.Path(work, "spec", "control")
+            folder.mkdir(parents=True)
+            (folder / f"{name}.cfg").write_text("INVARIANT Safe\n", encoding="utf-8")
+            (folder / "expected.json").write_text(json.dumps({"cases": [
+                {"config": f"{name}.cfg", "expect": "no-violation" if name == "design" else "violation", "of": "Safe", **word}]}),
+                encoding="utf-8")
+            if bool(orphaned_defects(pathlib.Path(work))) != refused:
+                problems.append(f"the orphaned-defect check judged {name} with {word or 'no word'} wrongly")
 
 
 UNDECLARED_KIT = re.compile(r"\bkit\b[^.;,]*\b(?:perturbs|looks? for|finds?|detects?)\b", re.I)
 
 
 def undeclared_input_claims(model: str, guide: str) -> list[str]:
-    """While the guide says a kit that looks for undeclared inputs is future work, the model may not say one does."""
-    if "remains future work" not in " ".join(guide.split()):
-        return []
+    """The guide says a kit that looks for undeclared inputs is future work, so the model may not say one does."""
+    if "to find undeclared inputs remains future work" not in " ".join(guide.split()):
+        return ["docs/writing-a-provider.md no longer says that a kit \"to find undeclared inputs remains future work\", so what "
+                "MODEL.md says of one was not judged: keep the sentence, or retire this check with the kit that makes it untrue"]
     return [f"MODEL.md says a kit looks for undeclared inputs, and docs/writing-a-provider.md says that is future work: {part}"
             for sentence in re.split(r"(?<=\.)\s", model) if "undeclared input" in sentence.lower()
             for part in [" ".join(sentence.split())] if UNDECLARED_KIT.search(part)]
@@ -1627,11 +1643,11 @@ def gap_the_model_claims_no_kit_for_undeclared_inputs() -> None:
     problems.extend(undeclared_input_claims((ROOT / "MODEL.md").read_text(encoding="utf-8"),
                                             (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")))
     old = "The conformance kit perturbs a provider's environment to look for undeclared inputs, and more."
-    later = "A kit that looks for them\nremains future work."
+    later = "A kit that perturbs an environment to find undeclared inputs\nremains future work."
     if not undeclared_input_claims(old, later):
         problems.append("the undeclared-input check missed the sentence it was written for")
-    if undeclared_input_claims(old, "The kit has a case for them."):
-        problems.append("the undeclared-input check refused the sentence once the guide says the kit exists")
+    if not undeclared_input_claims("Nothing looks for undeclared inputs today.", "The kit has a case for them."):
+        problems.append("the undeclared-input check turned itself off without a word when the guide's sentence changed")
     if undeclared_input_claims("Nothing looks for undeclared inputs today.", later):
         problems.append("the undeclared-input check refused a sentence that says nothing looks for them")
 
@@ -9943,7 +9959,50 @@ def gap_provider_kit_shows_every_rule() -> None:
     unfound = {path.name for path in (ROOT / "providers").iterdir() if path.is_dir()} - {pathlib.Path(command[-1]).parent.name for command in kit.shipped()}
     if unfound:
         problems.append(f"provider kit: --shipped finds no provider in providers/{', providers/'.join(sorted(unfound))}")
+    # Issue 440: a program in providers/ is judged however it spells its manifest and wherever it is, unless a program that is
+    # judged really imports it and it says nothing of a manifest. Any other file but a test, a document or data is named.
+    spelled, runs = "import helper\nKIND = 'manifest'\nprint({'type': KIND})\n", "KIND = 'mani' + 'fest'\nif __name__ == '__main__':\n    pass\n"
+    says = 'print({"type": "manifest"})\nif __name__ == "__main__":\n    pass\n'
+    for what, files, judged, named in (
+        ("a second provider in a folder", {"one/provider.py": says, "one/second.py": spelled + runs, "one/bare.py": spelled, "one/silent.py": runs,
+                                           "one/other.js": "console.log({})\n", "one/helper.py": runs, "one/test_provider.py": "", "one/README.md": ""},
+         ["one/provider.py", "one/second.py", "one/silent.py"], ["one/bare.py", "one/other.js"]),
+        ("files at another depth", {"top.py": runs, "top.js": "", "one/provider.py": says, "one/sub/deep.py": runs, "one/sub/other.js": "",
+                                    "one/__pycache__/provider.pyc": ""},
+         ["one/provider.py", "one/sub/deep.py", "top.py"], ["one/sub/other.js", "top.js"]),
+        ("an import only written about", {"one/provider.py": '"""\nimport quiet\n"""\n' + says, "one/quiet.py": runs}, ["one/provider.py", "one/quiet.py"], []),
+        ("an import that never runs", {"one/provider.py": "if False:\n    import quiet\n" + says, "one/quiet.py": runs}, ["one/provider.py", "one/quiet.py"], []),
+        ("a file named like a module of Python", {"one/provider.py": "from __future__ import annotations\nimport json\n" + says, "one/json.py": runs,
+                                                  "one/__future__.py": runs}, ["one/__future__.py", "one/json.py", "one/provider.py"], []),
+        ("two programs that import each other", {"one/a.py": "import b\n" + runs, "one/b.py": "import a\n" + runs}, ["one/a.py", "one/b.py"], []),
+        ("a helper only a test imports", {"one/provider.py": says, "one/test_it.py": "import aid\n", "one/aid.py": ""}, ["one/provider.py"], ["one/aid.py"]),
+        ("helpers imported in every way", {"one/provider.py": "import os, a; import b\nfrom c import x\nfrom sub import d\nfrom sub.e import y\n" + says,
+                                           **{f"one/{name}.py": runs for name in "abc"}, "one/sub/d.py": "from . import f\nfrom .g import z\n" + runs,
+                                           **{f"one/sub/{name}.py": runs for name in "efg"}}, ["one/provider.py"], []),
+        ("files that cannot be read as Python", {"one/provider.py": says, "one/bytes.py": b"\xff\xfe\x00", "one/broken.py": "def (\n" + runs},
+         ["one/broken.py", "one/provider.py"], ["one/bytes.py"]),
+        ("a test that is not Python", {"one/provider.py": says, "one/test_it.js": ""}, ["one/provider.py"], ["one/test_it.js"])):
+        with tempfile.TemporaryDirectory() as work:
+            base = pathlib.Path(work).resolve()
+            for name, text in files.items():
+                (base / name).parent.mkdir(parents=True, exist_ok=True)
+                (base / name).write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+            try:
+                found = [pathlib.Path(command[-1]).relative_to(base).as_posix() for command in kit.shipped(base)]
+                left = [path.relative_to(base).as_posix() for path in kit.unaccounted(base)]
+            except (OSError, ValueError) as error:
+                problems.append(f"provider kit: --shipped stopped at {what}: {type(error).__name__}")
+                continue
+        if (found, left) != (judged, named):
+            problems.append(f"provider kit: with {what}, --shipped judges {found} and names {left}, not {judged} and {named}")
+    problems.extend(f"provider kit: {path.relative_to(ROOT).as_posix()} is neither judged by --shipped, imported by a provider nor a test"
+                    for path in kit.unaccounted())
     keeps = [sys.executable, str(ROOT / "conformance" / "provider" / "planted_provider.py")]
+    with contextlib.redirect_stdout(io.StringIO()) as told:
+        if kit.judge_each([keeps], 30000, [pathlib.Path("providers/one/bare.py")]) != 2:
+            problems.append("provider kit: --shipped ended as judged whole with a file it could not account for")
+    if "NOT JUDGED one/bare.py" not in told.getvalue() or '"files_not_accounted_for": 1' not in told.getvalue():
+        problems.append("provider kit: --shipped does not name a file it could not account for")
     for what, commands, wanted in (("a provider that breaks a rule, before one that holds them all", [[*keeps, "wrong-echo"], keeps], 1),
                                    ("a provider that holds every rule", [keeps], 0), ("no provider at all", [], 2)):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -13820,6 +13879,21 @@ class TlcProviderTests(unittest.TestCase):
                 result = self.free(planted, **changed)
                 self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
                                  [("m/Broken", "planted-not-understood")])
+                self.assertNotIn("m/Broken", {item["name"] for item in result["obligations"]})
+                self.assertIn("m/Base", {item["name"] for item in result["obligations"]})
+
+    def test_a_for_the_provider_does_not_follow_is_refused(self):
+        # Issue 461: on a case with a name of its own, `for` was ignored and the first design took the credit.
+        for planted, changed, why in (
+                ({"planted": True, "for": "Base"}, {}, "a planted case, even for the design it would be credited to"),
+                ({"planted": True, "for": "Other"}, {}, "a planted case, for something else"),
+                ({"for": "Base"}, {}, "a case without the word"),
+                ({"for": None}, {}, "no name"),
+                ({"for": "Base"}, {"expect": "no-violation", "expect_exit": 0}, "a design")):
+            with self.subTest(why=why):
+                result = self.free(planted, **changed)
+                self.assertEqual([(item["name"], item["code"]) for item in result["rejected"]],
+                                 [("m/Broken", "for-not-followed")])
                 self.assertNotIn("m/Broken", {item["name"] for item in result["obligations"]})
                 self.assertIn("m/Base", {item["name"] for item in result["obligations"]})
 

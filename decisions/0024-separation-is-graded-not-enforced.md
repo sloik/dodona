@@ -54,7 +54,7 @@ Today nothing can attest: no harness key exists and policy cannot yet be protect
 
 | Level | Facts needed |
 |---|---|
-| `helper` | The actor is not the worker, by identity and by session |
+| `helper` | The actor is not the worker, by identity and by session. [Amended by 0076](0076-an-empty-identity-earns-no-separation.md), once that record is accepted and built: an act where either identity or either session is empty grades `self` |
 | `apart` | The actor was started by someone other than the worker. Its brief was issued by the kernel or the owner. Everything it was given is listed, each item marked as the work, the criteria or the brief. It began with no history from the worker. Its transcript is kept |
 | `tested` | The actor was given, unlabelled and together, a case known to be wrong and a case known to be right, both supplied by the owner or taken from the planted defects of the check in question, and bound to the criterion being judged. It rejected the first and accepted the second |
 | `cross-make` | The actor's make and the worker's make are both reported by whatever ran them, and policy's list of makes says they are different. A script or other deterministic tool is not a make: its result is evidence, graded on the evidence scale |

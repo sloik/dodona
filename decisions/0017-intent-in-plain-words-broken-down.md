@@ -22,7 +22,7 @@ An **intent** is a node: a statement in plain words, an owner, and a list of **c
 
 An intent can be broken into child intents. A parent is met when its children are met and its own criteria, which are about the parts working together, are met. Each intent declares what it expects to touch, so intents that touch nothing in common can be worked on in parallel, and two that collide are reported before work starts.
 
-Each criterion is linked to the obligations that check it. A criterion with no obligation is reported as uncovered; it does not silently count.
+Each criterion is linked to the obligations that check it. A criterion with no obligation is reported as uncovered; it does not silently count. [Amended by 0075](0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md), once that record is accepted: a deferred criterion is covered by its schedule if an observation can meet that schedule, and stays open until one does.
 
 An intent's identity covers everything that sets the bar: statement, criteria, gates, limits, the links from criteria to checks, and its set of children. The owner confirms an intent by a record naming that identity; this is the baseline, and an unconfirmed intent is a draft that can never be delivered. Splitting a criterion off into a child, or removing a child, changes the identity and is therefore an amendment. Totals are taken over all descendants, so nothing is lost by moving it.
 
