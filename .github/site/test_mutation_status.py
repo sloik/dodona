@@ -31,7 +31,7 @@ class StatusEvidenceTests(unittest.TestCase):
             footer = {"defects": 1, "caught": 1, "unfinished": 0, "shard_index": 0, "shard_count": 1,
                       "inventory_count": 1, "all_caught": False, "shard_caught": True}
             caught = json.dumps({"defect": "a defect", "witnesses": ["plan/example"]})
-            log.write_bytes(f"source {COMMIT}\n{caught}\n{json.dumps(footer)}\n".encode("utf-8"))
+            log.write_bytes(f"source {COMMIT}\ninputs sha256:{'3' * 64}\n{caught}\n{json.dumps(footer)}\n".encode("utf-8"))
             receipt = reconcile_shards(manifest, root / "logs", "rust", 1, commit=COMMIT)
             if mode == "changed-log":
                 log.write_bytes(log.read_bytes().rstrip(b"\r\n") + b" \n")

@@ -52,12 +52,18 @@ test('the checked source has a named catch for each planted defect', () => {
     assert.equal(receipt.all_caught, true);
     assert.deepEqual(Object.keys(receipt.witnesses).sort(), names);
     assert.equal(Object.keys(receipt.shards).length, expected.shards);
+    const ran = new Set();
     for (let index = 0; index < expected.shards; index += 1) {
       const file = `shard-${index}.log`;
       const raw = read(`${kernel}/${file}`);
       assert.equal(receipt.shards[file], digest(raw));
-      assert.equal(raw.toString('utf8').split('\n', 1)[0], `source ${expected.commit}`);
+      const [source, inputs] = raw.toString('utf8').split('\n', 2);
+      assert.equal(source, `source ${expected.commit}`);
+      assert.match(inputs, /^inputs sha256:[a-f0-9]{64}$/u);
+      ran.add(inputs.slice('inputs '.length));
     }
+    // One digest of the files and the toolchain every shard ran, or none when they differ (decision 0067).
+    assert.equal(receipt.inputs, ran.size === 1 ? [...ran][0] : null);
     for (const defect of definitions) {
       const witnesses = receipt.witnesses[defect.name];
       assert.ok(Array.isArray(witnesses) && witnesses.length > 0, `missing witnesses for ${defect.name}`);

@@ -452,7 +452,7 @@ class MutationEvidenceReceipt(unittest.TestCase):
                     assigned = select_shard(defects, index, SHARDS)
                     unit_assigned = [defect for position, defect in enumerate(unit_defects)
                                      if position % SHARDS == index]
-                    lines = [f"source {commit}"]
+                    lines = [f"source {commit}", "inputs sha256:" + "3" * 64]
                     for defect in assigned:
                         # Synthetic catches: staging only needs the manifest,
                         # shard logs and receipt to agree. Defects without

@@ -1135,7 +1135,7 @@ EVIDENCE_ROUTE = ("(github.event_name == 'pull_request' && needs.scope.outputs.r
                   "!= 'draft') || (github.event_name == 'push' && github.ref == 'refs/heads/main')")
 PULL_REQUEST_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
 DRAFT_WORKFLOWS = {
-    "checks": (("checks", "windows_kernel", "windows_project", "planted-defects-rust-shards", "planted-defects-js-shards"),
+    "checks": (("checks", "windows_kernel", "windows_project", "unchanged-kernels", "planted-defects-rust-shards", "planted-defects-js-shards"),
                ("require-macos", "require-linux", "windows-check", "planted-defects-rust", "planted-defects-js")),
     "lint": (("python-and-workflows", "javascript", "rust"), ("lint-all",)),
     "metrics-self-test": (("self-test",), ()),
@@ -3666,14 +3666,15 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
                                                                      "all_caught": True}:
                 problems.append(f"mutation receipts: {kernel} did not count both named results")
             commit = "1" * 40
-            source = f"source {commit}\n".encode()
+            ran = "sha256:" + "3" * 64
+            source = f"source {commit}\ninputs {ran}\n".encode()
             logs = (first, second)
             original_logs = tuple(log.read_bytes() for log in logs)
             for log, raw in zip(logs, original_logs, strict=True):
                 log.write_bytes(source + raw)
             bound = reconcile_shards(manifest, downloads, kernel, 2, commit=commit)
             expected = {
-                "commit": commit, "kernel": kernel, "defects": 2, "caught": 2,
+                "commit": commit, "kernel": kernel, "inputs": ran, "defects": 2, "caught": 2,
                 "unit_defects": 1, "unit_caught": 1, "all_caught": True,
                 "manifest": "sha256:" + hashlib.sha256(manifest.read_bytes()).hexdigest(),
                 "shards": {log.name: "sha256:" + hashlib.sha256(log.read_bytes()).hexdigest() for log in logs},
@@ -3682,13 +3683,20 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
             }
             if bound != expected:
                 problems.append(f"mutation receipts: {kernel} did not bind the exact revision and named catches")
-            for bad_source in (b"", b"source " + b"2" * 40 + b"\n", source + source):
+            # Shards that did not all run the same files on the same machine are counted, and give no digest to cite (0067).
+            second.write_bytes(source.replace(b"3" * 64, b"4" * 64) + original_logs[1])
+            if reconcile_shards(manifest, downloads, kernel, 2, commit=commit)["inputs"] is not None:
+                problems.append(f"mutation receipts: {kernel} gave one digest for shards that ran different inputs")
+            second.write_bytes(source + original_logs[1])
+            named = f"source {commit}\n".encode()
+            for bad_source in (b"", source.replace(b"1" * 40, b"2" * 40), source + source, named, named + b"inputs sha256:3\n",
+                               source.split(b"\n")[1] + b"\n" + named):
                 first.write_bytes(bad_source + original_logs[0])
                 try:
                     reconcile_shards(manifest, downloads, kernel, 2, commit=commit)
                 except ValueError:
                     continue
-                problems.append(f"mutation receipts: {kernel} accepted a missing, foreign, or duplicate source")
+                problems.append(f"mutation receipts: {kernel} accepted a missing, foreign, or duplicate source or digest: {bad_source[:60]!r}")
             for log, raw in zip(logs, original_logs, strict=True):
                 log.write_bytes(raw)
             original = original_logs[0]
@@ -3723,6 +3731,134 @@ def gap_defect_shard_receipts_name_each_witness() -> None:
             except ValueError:
                 continue
             problems.append(f"mutation receipts: {kernel} credited a log outside its artifact")
+
+
+SHARD_JOBS = {"planted-defects-rust-shards": ("planted-defects-rust", "rust"), "planted-defects-js-shards": ("planted-defects-js", "javascript")}
+SHARD_TREE = "${{ runner.temp }}/tree"
+SHARD_TREE_STEP = """mkdir "$RUNNER_TEMP/outcome"
+python3 .github/site/shard_tree.py build "$RUNNER_TEMP/tree" --record "$RUNNER_TEMP/outcome/inputs.json"
+find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+"""
+INSTALLERS = re.compile(r"\b(?:pip3?|npm|npx|cargo\s+install|gem|brew|apt|apt-get)\b")
+
+
+def shard_input_problems(workflow: dict, listed: dict, exists=lambda path: (ROOT / path).exists(), site: dict[str, str] | None = None) -> list[str]:
+    """What would let a file that a planted-defect shard reads change without anyone noticing (decision 0067). `site` holds
+    the site's own programs by path."""
+    found = []
+    folders, files = listed.get("directories", []), listed.get("files", [])
+    found += [f"shard-inputs.json lists {path}, which does not exist" for path in (*folders, *files) if not exists(path)]
+
+    def declared(path: str) -> bool:
+        return path in files or any(path == folder or path.startswith(folder + "/") for folder in folders)
+    if site is None:
+        site = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in (ROOT / ".github/site").glob("*.py")}
+    needed = {".github/workflows/checks.yml", ".github/site/shard-inputs.json", ".github/site/shard_tree.py", "tools/kit_adequacy.py", "kernel2/plant.js"}
+    needed |= {path for path, text in site.items() if "import shard_tree" in text and not path.rsplit("/", 1)[1].startswith("test_")}
+    found += [f"shard-inputs.json does not list {path}, which builds the tree, computes its digest or judges its result" for path in sorted(needed) if not declared(path)]
+    jobs = workflow_jobs(workflow)
+    for name, (summary, kernel) in SHARD_JOBS.items():
+        steps = jobs.get(name, {}).get("steps") or [{}]
+        if not str(steps[0].get("uses", "")).startswith("actions/checkout@") or len(steps) < 2 or steps[1].get("run") != SHARD_TREE_STEP:
+            found.append(f"{name} must check out, then copy the declared inputs and remove the checkout with its .git, before anything else")
+        for step in steps[2:]:
+            run, what = step.get("run"), step.get("name") or step.get("uses")
+            if run is None:
+                if not str(step.get("uses", "")).startswith("actions/upload-artifact@"):
+                    found.append(f"{name}: {what} is not a step the shard's tree covers")
+                continue
+            if step.get("working-directory") != SHARD_TREE:
+                found.append(f"{name}: {what} must run in the declared tree")
+            named = re.findall(r"(?<![\w$\"/{}.-])[\w.-]+(?:/[\w.-]+)+", run)
+            found += [f"{name}: {what} uses {path}, which shard-inputs.json does not list" for path in named if not declared(path)]
+            if INSTALLERS.search(run) and not named:
+                found.append(f"{name}: {what} installs something without naming a listed file that pins it")
+        last = steps[-1]
+        if last.get("if") != "${{ always() }}" or (last.get("with") or {}).get("name") != f"shard-outcome-{kernel}-${{{{ strategy.job-index }}}}-${{{{ github.run_attempt }}}}":
+            found.append(f"{name} must keep its outcome for each attempt, whether it passed or not")
+        job = jobs.get(summary, {})
+        runs = [str(step.get("run", "")) for step in job.get("steps") or []]
+        compared = [i for i, run in enumerate(runs) if run == f'python3 .github/site/shard_tree.py compare "$RUNNER_TEMP/unchanged/{kernel}.json" "$RUNNER_TEMP/outcomes" {kernel} 8']
+        reconciled = [i for i, run in enumerate(runs) if "kit_adequacy.py --reconcile" in run]
+        if "unchanged-kernels" not in (job.get("needs") or []) or not any('test "$UNCHANGED_RESULT" = success' in run for run in runs) \
+                or not compared or not reconciled or compared[0] > reconciled[0]:
+            found.append(f"{summary} must compare the judges' reports with those of the full checkout before it counts anything")
+    unchanged = "\n".join(str(step.get("run", "")) for step in jobs.get("unchanged-kernels", {}).get("steps") or [])
+    for kernel, runner in (("rust", "python3 -u tools/kit_adequacy.py"), ("javascript", "node kernel2/plant.js")):
+        kept = f'"$RUNNER_TEMP/unchanged/{kernel}.json"'
+        if f"{runner} --unchanged-only --judged {kept}" not in unchanged:
+            found.append(f"unchanged-kernels must judge the unchanged {kernel} kernel in the full checkout")
+        if f"withhold_inputs.py {kernel} {kept}" not in unchanged:
+            found.append(f"unchanged-kernels must see that a missing input does not pass for the {kernel} kernel")
+    return found
+
+
+def shard_digest_problems(source: str, *tests: str) -> list[str]:
+    """The tests of shard_tree.py, run on `source` in a folder of its own, or only those named: those that ended badly."""
+    site = ROOT / ".github/site"
+    with tempfile.TemporaryDirectory() as temporary:
+        root = pathlib.Path(temporary)
+        for name, text in ((".github/site/shard_tree.py", source), (".github/site/test_shard_tree.py", (site / "test_shard_tree.py").read_text(encoding="utf-8")),
+                           ("tools/canonical.py", (ROOT / "tools/canonical.py").read_text(encoding="utf-8"))):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text, encoding="utf-8")
+        done = subprocess.run([sys.executable, str(root / ".github/site/test_shard_tree.py"), *(f"ShardTreeTests.{name}" for name in tests)], capture_output=True, text=True, check=False)
+    return [] if done.returncode == 0 else re.findall(r"^(?:FAIL|ERROR): (\w+)", done.stderr, re.M) or [done.stderr[-300:]]
+
+
+def gap_shards_run_on_their_declared_inputs() -> None:
+    """A shard ran in the whole checkout, so nobody could say which files its result rests on, and a list of them could leave
+    one out unnoticed (decision 0067). Now a file nobody listed is not there. A judge that skips a case because a file is
+    absent still passes, so its report is compared with the full checkout's."""
+    text = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    workflow = pinned_workflow_reader()().load(text)
+    listed = json.loads((ROOT / ".github/site/shard-inputs.json").read_text(encoding="utf-8"))
+    problems.extend(f"declared inputs: {found}" for found in shard_input_problems(workflow, listed))
+
+    def step(jobs, job, word):
+        return next(step for step in jobs[job]["steps"] if word in str(step.get("run", "")))
+    plants = {}
+    for name, (summary, kernel) in SHARD_JOBS.items():
+        plants |= {
+            f"{name} running in the checkout": lambda jobs, listed, name=name: step(jobs, name, "--shard").pop("working-directory"),
+            f"{name} never copying its inputs": lambda jobs, listed, name=name: jobs[name]["steps"].pop(1),
+            f"{name} keeping .git": lambda jobs, listed, name=name: jobs[name]["steps"][1].update(
+                run=SHARD_TREE_STEP.replace("-mindepth 1 -delete", "-mindepth 1 -not -path '*/.git*' -delete")),
+            f"{name} installing from a file that is not listed": lambda jobs, listed, name=name: jobs[name]["steps"].insert(
+                2, {"name": "Install", "working-directory": SHARD_TREE, "run": "python3 -m pip install --require-hashes -r .github/site/requirements.txt"}),
+            f"{name} installing what no file pins": lambda jobs, listed, name=name: jobs[name]["steps"].insert(
+                2, {"name": "Install", "working-directory": SHARD_TREE, "run": "python3 -m pip install something"}),
+            f"{name} losing the outcome of a failure": lambda jobs, listed, name=name: jobs[name]["steps"][-1].pop("if"),
+            f"{summary} comparing nothing": lambda jobs, listed, summary=summary: jobs[summary]["steps"].remove(step(jobs, summary, "shard_tree.py compare")),
+            f"{summary} not waiting for the full checkout": lambda jobs, listed, summary=summary: jobs[summary]["needs"].remove("unchanged-kernels"),
+            f"the unchanged {kernel} kernel not judged in the full checkout": lambda jobs, listed, kernel=kernel: step(jobs, "unchanged-kernels", "--unchanged-only").update(
+                run="\n".join(line for line in step(jobs, "unchanged-kernels", "--unchanged-only")["run"].split("\n") if kernel not in line)),
+            f"no input withheld from the {kernel} kernel": lambda jobs, listed, kernel=kernel: step(jobs, "unchanged-kernels", "withhold_inputs").update(
+                run="\n".join(line for line in step(jobs, "unchanged-kernels", "withhold_inputs")["run"].split("\n") if kernel not in line)),
+        }
+    plants["a listed path that no longer exists"] = lambda jobs, listed: listed["files"].append("tools/gone.py")
+    for script in (".github/site/shard_tree.py", ".github/site/withhold_inputs.py", ".github/workflows/checks.yml", ".github/site/shard-inputs.json", "tools/kit_adequacy.py"):
+        plants[f"{script} left out of the list"] = lambda jobs, listed, script=script: listed["files"].remove(script)
+    for what, change in plants.items():
+        jobs, names = copy.deepcopy(workflow), copy.deepcopy(listed)
+        change(jobs["jobs"], names)
+        if not shard_input_problems(jobs, names):
+            problems.append(f"declared inputs check: {what} was not noticed")
+
+    source = (ROOT / ".github/site/shard_tree.py").read_text(encoding="utf-8")
+    problems.extend(f"declared inputs: the test {name} of shard_tree.py failed" for name in shard_digest_problems(source))
+    for what, before, after, test in (("a digest of files other than those copied", "files = of_tree(to)", "files = of_commit(root)", "test_a_tree_that_is_not_the_commits_is_refused"),
+                                ("a digest that leaves out the toolchain", '{"files": files, "toolchain": machine}', '{"files": files}',
+                                 "test_the_digest_follows_every_listed_file_and_the_machine_and_nothing_else"),
+                                ("a digest that leaves out the mode", '"100755" if path.stat().st_mode & 0o100 else "100644"', '"100644"',
+                                 "test_the_digest_follows_the_mode")):
+        if source.count(before) != 1:
+            problems.append(f"declared inputs check: {what} cannot be planted, because shard_tree.py has changed")
+        elif sys.platform != "win32" and not shard_digest_problems(source.replace(before, after), test):
+            problems.append(f"declared inputs check: {what} was not noticed")
+    tests = subprocess.run([sys.executable, str(ROOT / ".github/site/test_withhold_inputs.py")], cwd=ROOT, capture_output=True, text=True, check=False)
+    if tests.returncode:
+        problems.append("the check that withholds an input failed its tests: " + tests.stderr.strip()[-300:])
 
 
 def gap_mutation_receipt_evidence_is_current() -> None:
@@ -10631,7 +10767,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_unit_planted_defects_are_counted,
               gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
-              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
+              gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_shards_run_on_their_declared_inputs, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
               gap_site_driver_applies_case_timeouts,
               gap_site_start_observation_counts_attempts,
               gap_site_model_requests_use_protected_policy,
@@ -11120,6 +11256,38 @@ class KitAdequacyTests(unittest.TestCase):
         escaped = status.render(case, False, 3, "fixture policy")
         self.assertIn(r"grant note\nsecond line · actor: Viśla\x1b · separation: self", escaped)
         self.assertEqual(len(escaped.splitlines()), len(rendered.splitlines()))
+
+    def test_every_judge_leaves_its_report_on_the_unchanged_kernel(self):
+        """Decision 0067: a judge that skips a case because a file is absent reports fewer cases and still passes."""
+        def passed(count, names):
+            total = {count: len(names), "matched": len(names), "all_matched": True, "unfinished": 0, "rejected": []}
+            return self.result(0, "".join(f"match    {name}\n" for name in names) + json.dumps(total | ({"cases": len(names), "skipped": 0} if count == "judged" else {})) + "\n")
+        answers = [passed("scenarios", ["b", "a"]), *(passed(kit_adequacy.REPORTING[label], [label]) for label, _, _ in kit_adequacy.JUDGES)]
+        judged = {}
+        with patch.object(kit_adequacy.subprocess, "run", side_effect=[self.result(0), *answers]):
+            self.assertEqual(kit_adequacy.passes_kit(ROOT / "kernel", judged=judged), (True, []))
+        self.assertEqual(set(judged), {"scenarios", *(label for label, _, _ in kit_adequacy.JUDGES)})
+        self.assertEqual(judged["scenarios"], {"cases": ["match    a", "match    b"], "report": json.loads(answers[0].stdout.splitlines()[-1])})
+
+    def test_the_unchanged_kernel_alone_can_be_judged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            kept = pathlib.Path(folder) / "judged.json"
+
+            def judge(copy, judged=None):
+                judged["scenarios"] = {"cases": [], "report": {"scenarios": 1}}
+                return True, []
+            with patch.object(kit_adequacy, "passes_kit", side_effect=judge) as asked, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(kit_adequacy.main(["--unchanged-only", "--judged", str(kept)]), 0)
+                self.assertEqual(json.loads(kept.read_text(encoding="utf-8")), {"scenarios": {"cases": [], "report": {"scenarios": 1}}})
+                self.assertEqual(asked.call_count, 1, "a defect was planted")
+                # A report that is already there is never replaced, and a run that keeps none is refused.
+                self.assertEqual(kit_adequacy.main(["--unchanged-only", "--judged", str(kept)]), 2)
+            for words in (["--unchanged-only"], ["--judged", str(kept)], ["--unchanged-only", "--judged", str(kept), "--shard", "0", "1"]):
+                with self.subTest(words=words), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    kit_adequacy.main(words)
+            with patch.object(kit_adequacy, "passes_kit", return_value=(False, ["ledger-judge"])), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(kit_adequacy.main(["--unchanged-only", "--judged", str(kept.with_name("other.json"))]), 1)
+            self.assertFalse(kept.with_name("other.json").exists())
 
     def test_crashed_scenario_judge_ends_unfinished(self):
         traceback = "Traceback (most recent call last):\n"
