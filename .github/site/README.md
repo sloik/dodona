@@ -227,7 +227,7 @@ This dispatch establishes whether the runner can read a historical observation. 
 
 | Change | Repository checks | Other work |
 |---|---|---|
-| Only the root README, CONTRIBUTING, provider or decision index, numbered decision records, Markdown directly under docs/reviews or docs/research, or the metrics, static checks and gap checks guides | Once on Linux | Skip platform builds, mutation shards, evidence previews, linters and metrics self-tests |
+| Only the root README, CONTRIBUTING, provider or decision index, numbered decision records, Markdown directly under docs/reviews or docs/research, or the metrics, static checks and gap checks guides | Once on Linux | Skip platform builds, mutation shards and the judges of the unchanged kernels, evidence previews, linters and metrics self-tests |
 | Any other path, including a mixed edit, provider guide, specification, intent, tool, workflow or unknown file | Full platform suite | Existing full qualification |
 | Any change, while the pull request is a draft | Once on Linux | Skip the same work as the prose route. The required summaries run and fail, naming the draft, so a draft can never look qualified. Marking it ready for review starts the run its change needs |
 | Main push or manual run | Existing checks for that event | No reduction |

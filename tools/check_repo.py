@@ -3769,6 +3769,8 @@ def shard_input_problems(workflow: dict, listed: dict, exists=lambda path: (ROOT
                 continue
             if step.get("working-directory") != SHARD_TREE:
                 found.append(f"{name}: {what} must run in the declared tree")
+            if "|" in run and step.get("shell") != "bash":
+                found.append(f"{name}: {what} pipes its output and needs `shell: bash`, or a runner that fails would pass")
             named = re.findall(r"(?<![\w$\"/{}.-])[\w.-]+(?:/[\w.-]+)+", run)
             found += [f"{name}: {what} uses {path}, which shard-inputs.json does not list" for path in named if not declared(path)]
             if INSTALLERS.search(run) and not named:
@@ -3828,6 +3830,7 @@ def gap_shards_run_on_their_declared_inputs() -> None:
                 2, {"name": "Install", "working-directory": SHARD_TREE, "run": "python3 -m pip install --require-hashes -r .github/site/requirements.txt"}),
             f"{name} installing what no file pins": lambda jobs, listed, name=name: jobs[name]["steps"].insert(
                 2, {"name": "Install", "working-directory": SHARD_TREE, "run": "python3 -m pip install something"}),
+            f"{name} passing whatever its runner says": lambda jobs, listed, name=name: step(jobs, name, "--shard").pop("shell"),
             f"{name} losing the outcome of a failure": lambda jobs, listed, name=name: jobs[name]["steps"][-1].pop("if"),
             f"{summary} comparing nothing": lambda jobs, listed, summary=summary: jobs[summary]["steps"].remove(step(jobs, summary, "shard_tree.py compare")),
             f"{summary} not waiting for the full checkout": lambda jobs, listed, summary=summary: jobs[summary]["needs"].remove("unchanged-kernels"),

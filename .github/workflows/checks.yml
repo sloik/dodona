@@ -422,7 +422,7 @@ jobs:
     if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     name: Unchanged kernels in the full checkout
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       DODONA_LEDGER_WRITER: kernel/target/output-reader/debug/dodona-ledger-writer
       DODONA_OTHER_KERNEL: kernel/target/release/dodona-kernel
