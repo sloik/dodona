@@ -108,7 +108,7 @@
           ]
         },
         "c2": {
-          "gate": "deferred",
+          "gate": "soft",
           "checked_by": [
             "ob-b"
           ]
@@ -124,7 +124,7 @@
           "body": {
             "ticket": "t-1",
             "kind": "confirm-baseline",
-            "target": "sha256:f32ebdfc7703066be9c596f441d11aa1a9e5d94a9abeac410cdd511c0b2bd24a",
+            "target": "sha256:fc27d6900489702a606bf3dc1be8d45e5d5065f6e6b99e9eaeebd520ca9a9ea0",
             "lineage": {
               "intent": "i1",
               "kind": "confirm-baseline"

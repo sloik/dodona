@@ -621,17 +621,13 @@ fn separation(levels: &[(&str, usize)]) -> Value {
         ("independence_verified", Value::Bool(weakest >= 2)),
     ])
 }
-/// Whether some hard criterion has an obligation that is failed or in conflict.
-fn hard_failure(criteria: &[Criterion]) -> bool {
-    criteria.iter().any(|c| {
-        c.gate == "hard"
-            && c.checks
-                .iter()
-                .any(|s| matches!(s.as_str(), "failed" | "conflict"))
-    })
+/// Whether a criterion fails its project: one of its obligations is failed or in conflict, and
+/// its gate is hard or deferred. A soft criterion never does (decision 0050 row 1).
+fn fails_project<'a>(gate: &str, mut verdicts: impl Iterator<Item = &'a str>) -> bool {
+    matches!(gate, "hard" | "deferred") && verdicts.any(|s| matches!(s, "failed" | "conflict"))
 }
-/// Project status from each required intent: its status and whether a hard gate failed,
-/// or nothing if there is no such intent.
+/// Project status from each required intent: its status and whether a hard or deferred check
+/// failed, or nothing if there is no such intent.
 fn project(required: &[Option<(&str, bool)>]) -> &'static str {
     if required.is_empty() {
         "nothing-required"
@@ -891,6 +887,7 @@ fn reports(v: &Value, last_only: bool) -> Vec<Value> {
             let mut schedules = Vec::new();
             let mut observation_levels = Vec::new();
             let mut overdue = false;
+            let mut failed = false;
             let confirmation = || ledger.iter().enumerate().find(|(_, (kind, body))| {
                 kind == "act" && text(body, "kind") == Some("confirm-baseline")
                     && text(body, "result") == Some("agreed")
@@ -903,9 +900,11 @@ fn reports(v: &Value, last_only: bool) -> Vec<Value> {
                 let changed = effects.criteria.get(cn.as_str());
                 let c = changed.unwrap_or(original);
                 let grant = effects.criterion_sources.get(cn.as_str()).copied();
-                let live_schedule = text(c, "gate") == Some("deferred") && has_schedule(c);
+                // Only an observation that meets its schedule closes a deferred criterion. One that
+                // states no schedule has none to meet, and stays open (decision 0050 row 10).
+                let live_schedule = text(c, "gate") == Some("deferred");
                 let mut observed = false;
-                scheduled_known |= live_schedule || (text(original, "gate") == Some("deferred") && has_schedule(original));
+                scheduled_known |= live_schedule || text(original, "gate") == Some("deferred");
                 if live_schedule {
                     let (state, mut details) = deferred_schedule(c, delivery.map(|(_, _, at)| at), as_of, maximum);
                     if let Some((_, (_, confirmed))) = confirmation {
@@ -991,11 +990,8 @@ fn reports(v: &Value, last_only: bool) -> Vec<Value> {
                     varying_unresolved |= samples.is_empty();
                 }
                 // An obligation the project does not have is never passed, and shows nothing.
-                let of = |o: &Value| {
-                    if live_schedule {
-                        return ("unknown", 0);
-                    }
-                    let (status, level) = if let Some(sample) = samples.get(o.str()) {
+                let found = |o: &Value| {
+                    if let Some(sample) = samples.get(o.str()) {
                         match sample.verdict {
                             "pending" => ("unknown", 0),
                             "passed" => ("passed", assurance::rank("sampled").unwrap_or(0)),
@@ -1003,7 +999,16 @@ fn reports(v: &Value, last_only: bool) -> Vec<Value> {
                         }
                     } else {
                         *statuses.get(o.str()).unwrap_or(&("unknown", 0))
-                    };
+                    }
+                };
+                // Read from the checks themselves: an open or closed observation hides no failure.
+                let gate = intent::gate_as_read(c.opt("gate"));
+                failed |= fails_project(gate, checked_by.iter().map(|o| found(o).0));
+                let of = |o: &Value| {
+                    if live_schedule {
+                        return ("unknown", 0);
+                    }
+                    let (status, level) = found(o);
                     // Held back by the non-vacuity minimum, it counts as not passed for
                     // the criterion and shows no level for it; its own status and
                     // non_vacuous in the report say which of the two it is.
@@ -1014,8 +1019,9 @@ fn reports(v: &Value, last_only: bool) -> Vec<Value> {
                     }
                 };
                 criteria.push(Criterion {
-                    gate: intent::gate_as_read(c.opt("gate")).into(),
-                    checks: if live_schedule {
+                    gate: gate.into(),
+                    // Its schedule covers a criterion that nothing checks; without one it is uncovered.
+                    checks: if live_schedule && (has_schedule(c) || !checked_by.is_empty()) {
                         vec![if observed { "passed" } else { "unknown" }.to_owned()]
                     } else {
                         checked_by.iter().map(|o| of(o).0.to_owned()).collect()
@@ -1065,7 +1071,7 @@ fn reports(v: &Value, last_only: bool) -> Vec<Value> {
                 uncovered: criteria.iter().any(|c| c.checks.is_empty()),
                 unguarded: false,
                 open: !confirmed || criteria.iter().any(|c| c.gate == "hard" && !c.met()),
-                failed: hard_failure(&criteria),
+                failed,
                 complete: false,
             };
             totals.insert(name.as_str(), subtotal);
@@ -1468,15 +1474,16 @@ mod tests {
         assert_eq!(project(&[Some(("fulfilled", false)), None]), "unknown");
     }
     #[test]
-    fn hard_failures() {
-        let c = |gate: &str, check: &str| Criterion {
-            gate: gate.into(),
-            checks: vec![check.into()],
-        };
-        assert!(hard_failure(&[c("hard", "failed")]));
-        assert!(hard_failure(&[c("soft", "passed"), c("hard", "conflict")]));
-        assert!(!hard_failure(&[c("hard", "unknown"), c("soft", "failed")]));
-        assert!(!hard_failure(&[c("deferred", "failed")]));
+    fn failures_behind_a_gate() {
+        let fails = |gate: &str, verdicts: &[&str]| fails_project(gate, verdicts.iter().copied());
+        assert!(fails("hard", &["failed"]));
+        assert!(fails("hard", &["passed", "conflict"]));
+        assert!(fails("deferred", &["failed"]));
+        assert!(fails("deferred", &["unknown", "conflict"]));
+        assert!(!fails("hard", &["unknown", "passed"]));
+        assert!(!fails("deferred", &["unknown"]));
+        assert!(!fails("soft", &["failed", "conflict"]));
+        assert!(!fails("hard", &[]));
     }
     /// A ledger of `entries` evidence records spread over twenty obligations, then the
     /// closing step that names nothing, as a project's status gives the rules.

@@ -31,7 +31,7 @@
           "items": {
             "$ref": "common.schema.json#/$defs/name"
           },
-          "description": "Intents whose obligations, over all descendants, must be passed, and which must be delivered."
+          "description": "Intents which must be delivered. Over all their descendants, an obligation behind a hard criterion must be passed, and a failed or conflicting obligation behind a hard or a deferred criterion makes the project failed. One behind a soft criterion does not change the project's status."
         },
         "reproducibility": {
           "type": "array",

@@ -919,8 +919,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     criteria = [criterion for intent in intents.values() for criterion in intent["criteria"].values()]
     # Markers for the doubts the status report decides; reconcile_report puts the doubt, or nothing, in their place.
     markers = (
-        (DEFERRED_UNJUDGED, any(item["gate"] == "deferred" and ("condition" in item or "limit_days" in item)
-                               for item in criteria)),
+        (DEFERRED_UNJUDGED, any(item["gate"] == "deferred" for item in criteria)),
         (VARYING_UNJUDGED, any("varying" in item for item in criteria)),
     )
     out["project_doubts"] = doubts(out, unread_criteria, has_authored_amendments(authored, entries), scope_doubts,
