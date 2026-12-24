@@ -3292,6 +3292,38 @@
       "replace": "let match_floor = floor(policy, \"match-check\").max(1);"
     },
     {
+      "name": "status: a missing confirmation floor lets the worker confirm",
+      "witness": "status/a_missing_confirmation_floor_is_helper",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "(\"confirm-baseline\", \"helper\"),",
+      "replace": "(\"confirm-baseline\", \"self\"),"
+    },
+    {
+      "name": "status: a missing grant floor lets any grant by the owner count",
+      "witness": "status/a_missing_grant_floor_is_apart",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "(\"grant-amendment\", \"apart\"),",
+      "replace": "(\"grant-amendment\", \"self\"),"
+    },
+    {
+      "name": "status: a missing observation floor lets the worker close its own gate",
+      "witness": "status/missing_floors_still_hold_an_observation_to_helper",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "(\"close-deferred\", \"helper\"),",
+      "replace": "(\"close-deferred\", \"self\"),"
+    },
+    {
+      "name": "status: a missing policy-change floor lets the author approve its own change",
+      "witness": "status-judge: a change of policy by its own author does not count when the policy leaves its floor out",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "(\"change-policy\", \"apart\"),",
+      "replace": "(\"change-policy\", \"self\"),"
+    },
+    {
       "name": "status: a passed check not shown able to fail still meets its criterion",
       "witness": "status/a_passed_check_not_shown_able_to_fail_holds_its_criterion",
       "model_case": null,
@@ -3377,6 +3409,62 @@
       "file": "src/session.rs",
       "find": "        && m.get(\"manifest\").text(\"protocol\") == Some(\"0.2\")\n",
       "replace": ""
+    },
+    {
+      "name": "status: a failed check behind a deferred gate leaves the project passed",
+      "witness": "status/a_failing_deferred_gate_fails_the_project",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "matches!(gate, \"hard\" | \"deferred\") && verdicts",
+      "replace": "gate == \"hard\" && verdicts"
+    },
+    {
+      "name": "status: a failed check behind a soft gate fails the project",
+      "witness": "status/a_failing_soft_gate_leaves_the_project_passed",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "matches!(gate, \"hard\" | \"deferred\") && verdicts",
+      "replace": "matches!(gate, \"hard\" | \"deferred\" | \"soft\") && verdicts"
+    },
+    {
+      "name": "status: a deferred check that has not run fails the project",
+      "witness": "status/a_failing_deferred_gate_fails_the_project",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "verdicts.any(|s| matches!(s, \"failed\" | \"conflict\"))",
+      "replace": "verdicts.any(|s| matches!(s, \"failed\" | \"conflict\") || (gate == \"deferred\" && s == \"unknown\"))"
+    },
+    {
+      "name": "status: an open observation hides the failed check behind it",
+      "witness": "status/a_failed_check_behind_a_dated_deferred_gate_fails_the_project",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "failed |= fails_project(gate, checked_by.iter().map(|o| found(o).0));",
+      "replace": "failed |= !has_schedule(c) && fails_project(gate, checked_by.iter().map(|o| found(o).0));"
+    },
+    {
+      "name": "status: a failed deferred check of an intent nobody requires fails the project",
+      "witness": "status/a_failing_deferred_gate_nobody_requires_fails_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "json::string(project(&required))",
+      "replace": "json::string(if reports.values().any(|report| report.1) { \"failed\" } else { project(&required) })"
+    },
+    {
+      "name": "status: a check closes a deferred criterion that states no schedule",
+      "witness": "status/an_untimed_deferred_gate_is_not_closed_by_a_check",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let live_schedule = text(c, \"gate\") == Some(\"deferred\");",
+      "replace": "let live_schedule = text(c, \"gate\") == Some(\"deferred\") && has_schedule(c);"
+    },
+    {
+      "name": "status: a deferred criterion that states no schedule and has no check counts as covered",
+      "witness": "status/a_deferred_gate_with_no_schedule_and_no_check_is_uncovered",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "if live_schedule && (has_schedule(c) || !checked_by.is_empty()) {",
+      "replace": "if live_schedule {"
     }
   ],
   "unit_defects": [

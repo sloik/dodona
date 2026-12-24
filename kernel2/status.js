@@ -5,7 +5,7 @@ const { identityOf, canonicalText, coreKey } = require('./identity');
 const strictJson = require('./strict-json');
 const vocabulary = require('./vocabulary');
 const { SCALE } = require('./assurance');
-const { gradeAct, isMalformed } = require('./acts');
+const { floorFor, gradeAct, isMalformed } = require('./acts');
 const { LEVELS, rank } = require('./intent');
 const { projectSample, validDeclaration, policyViolations } = require('./varying');
 
@@ -23,8 +23,10 @@ function hasSchedule(criterion) {
   return SCHEDULE_FIELDS.some((key) => Object.hasOwn(criterion, key));
 }
 
-function scheduled(criterion) {
-  return criterion.gate === 'deferred' && hasSchedule(criterion);
+// Only an observation that meets its schedule closes a deferred criterion. One that states no
+// schedule has none to meet, and stays open (decision 0050 row 10).
+function deferred(criterion) {
+  return criterion.gate === 'deferred';
 }
 
 function wholeSecond(value) {
@@ -47,7 +49,7 @@ function closeDeferred(ledger, index, state, scope, schedule) {
     criterion_identity: schedule.binding.criterion_identity, delivery: schedule.binding.delivery,
     grant: schedule.binding.grant,
   };
-  const floor = rank(state.policy.floors?.['close-deferred'] ?? 'helper');
+  const floor = rank(floorFor(state.policy.floors, 'close-deferred'));
   const source = Object.hasOwn(state.policy, 'deferred_observation_source') ? state.policy.deferred_observation_source : 'declared';
   let accepted = null;
   const after = Math.max(index, scope.grant ?? index);
@@ -303,8 +305,8 @@ function historyConfirmation(body, id, intent, policy, confirmationFloor) {
 
 function amendmentEffects(ledger, id, intent, baseline, policy) {
   const effects = { criteria: new Map(), criterionSources: new Map(), tickets: new Set(), applied: new Map(), resolved: 0 };
-  const confirmationFloor = (policy.floors || {})[CONFIRM] || 'self';
-  const grantFloor = (policy.floors || {})['grant-amendment'] || 'self';
+  const confirmationFloor = floorFor(policy.floors, CONFIRM);
+  const grantFloor = floorFor(policy.floors, 'grant-amendment');
   for (const [index, entry] of ledger.entries()) {
     if (!retainsAmendment(entry)) continue;
     const act = entry.body;
@@ -362,7 +364,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const confirmations = acts
     .filter((act) => act.kind === CONFIRM && act.target === baseline && (act.actor || {}).id === intent.owner);
   const confirmLevels = confirmations.map((act) => levelFor(act, intent, policy));
-  const floor = (policy.floors || {})[CONFIRM] || 'self';
+  const floor = floorFor(policy.floors, CONFIRM);
   const confirmation = confirmations.find((_, index) => rank(confirmLevels[index]) >= rank(floor));
   const confirmed = confirmation !== undefined;
 
@@ -388,8 +390,8 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const all = Object.entries(intent.criteria).map(([name, original]) => {
     const criterion = effects.criteria.get(name) ?? original;
     const amendedAt = effects.criterionSources.get(name);
-    const liveSchedule = scheduled(criterion);
-    deferredKnown ||= scheduled(original) || liveSchedule;
+    const liveSchedule = deferred(criterion);
+    deferredKnown ||= deferred(original) || liveSchedule;
     let observed = false;
     if (liveSchedule) {
       const details = deferredSchedule(criterion, delivered, state.as_of, policy.max_deferred_days);
@@ -434,25 +436,25 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
       if (reported.length > 0) put(varyingSamples, name, samples);
       varyingUnresolved ||= reported.length === 0 || reported.some((sample) => sample.verdict === 'pending');
     }
-    const states = liveSchedule ? [observed ? 'passed' : 'unknown'] : criterion.checked_by.map((obligation) => {
-      let state;
-      if (needsSample(criterion, obligation)) {
-        const { verdict } = samples[obligation];
-        state = verdict === 'pending' ? 'unknown' : verdict;
-      } else {
-        state = statusOf(obligations, obligation);
-      }
-      return heldBack(obligation, state) ? 'unknown' : state;
+    const verdicts = criterion.checked_by.map((obligation) => {
+      if (!needsSample(criterion, obligation)) return statusOf(obligations, obligation);
+      const { verdict } = samples[obligation];
+      return verdict === 'pending' ? 'unknown' : verdict;
     });
+    // Read from the checks themselves: an open or closed observation hides no failure.
+    const failing = verdicts.some((verdict) => verdict === 'failed' || verdict === 'conflict');
+    // Its schedule covers a criterion that nothing checks; without one it is uncovered.
+    const states = liveSchedule && (hasSchedule(criterion) || verdicts.length > 0) ? [observed ? 'passed' : 'unknown']
+      : verdicts.map((verdict, i) => (heldBack(criterion.checked_by[i], verdict) ? 'unknown' : verdict));
     // A criterion is met only if something checks it and every obligation passed.
     const met = states.length > 0 && states.every((state) => state === 'passed');
-    return { gate: effectiveGate(criterion.gate), met, states };
+    return { gate: effectiveGate(criterion.gate), met, states, failing };
   });
   const uncovered = all.some((criterion) => criterion.states.length === 0);
 
   // Separation pairings: the best agreed match-check level for each criterion and obligation
   // that checks it; a pairing with no such act is at `self`.
-  const matchFloor = (policy.floors || {})[MATCH] || 'self';
+  const matchFloor = floorFor(policy.floors, MATCH);
   const matchByCriterion = new Map();
   for (const [name, criterion] of Object.entries(intent.criteria)) {
     matchByCriterion.set(name, criterion.checked_by.map((obligation) => {
@@ -467,7 +469,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const criterionLevels = Object.keys(intent.criteria).sort().map((name) => {
     const criterion = effects.criteria.get(name) ?? intent.criteria[name];
     const own = criterion.checked_by.map((obligation) => {
-      if (scheduled(criterion)) return 'none';
+      if (deferred(criterion)) return 'none';
       // Held back by the non-vacuity minimum, an obligation shows no level for its criterion.
       const effective = needsSample(criterion, obligation)
         ? (varyingSamples[name]?.[obligation]?.verdict === 'passed' ? 'passed' : 'unknown')
@@ -489,7 +491,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   };
 
   // Keep the ledger order within each group of agreed grants.
-  const grantFloor = (policy.floors || {})['grant-amendment'] || 'self';
+  const grantFloor = floorFor(policy.floors, 'grant-amendment');
   const label = (value) => (typeof value === 'string' ? value : null);
   const grants = acts.filter((act) => act.kind === 'grant-amendment').map((act) => {
     const actor = label((act.actor || {}).id);
@@ -530,7 +532,9 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     independence_verified: rank(weakest) >= rank('apart'),
   };
   const open = !confirmed || all.some((c) => c.gate === 'hard' && !c.met);
-  const failed = all.some((c) => c.gate === 'hard' && c.states.some((s) => s === 'failed' || s === 'conflict'));
+  // A failed or conflicting check behind a hard or a deferred gate fails the project; one
+  // behind a soft gate does not (decision 0050 row 1).
+  const failed = all.some((c) => (c.gate === 'hard' || c.gate === 'deferred') && c.failing);
   const levelsByCriterion = Object.fromEntries(criterionLevels.map(({ name, level }) => [name, level]));
   return { baseline, gates, score, shown, levelsByCriterion, exceptions, separation, confirmed, uncovered, open, failed, amendmentsResolved: effects.resolved, varyingSamples, varyingUnresolved, scheduledReports, deferredKnown, deferredUnresolved, amendedCriteria: effects.criteria,
     overdue: Object.values(scheduledReports).some((item) => item.state === 'overdue'), unguarded: false, complete: false };

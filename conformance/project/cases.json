@@ -200,10 +200,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -254,10 +256,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -311,10 +315,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -365,10 +371,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -422,10 +430,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -476,10 +486,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -512,10 +524,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -726,10 +740,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -780,10 +796,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -837,10 +855,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -891,10 +911,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -948,10 +970,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -1002,10 +1026,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -1038,10 +1064,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -1250,10 +1278,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -1304,10 +1334,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -1361,10 +1393,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -1415,10 +1449,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -1472,10 +1508,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -1526,10 +1564,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -1562,10 +1602,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -1762,10 +1804,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -1816,10 +1860,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -1873,10 +1919,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -1927,10 +1975,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -1984,10 +2034,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -2038,10 +2090,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -2074,10 +2128,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -2263,10 +2319,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -2450,10 +2508,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -5738,10 +5798,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -5922,10 +5984,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -6086,10 +6150,12 @@
         },
         "result": "agreed",
         "actor": {
-         "id": "owner"
+         "id": "owner",
+         "session": "s-owner"
         },
         "worker": {
-         "id": "worker"
+         "id": "worker",
+         "session": "s-worker"
         }
        }
       },
@@ -24969,10 +25035,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -25411,10 +25479,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -25730,10 +25800,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -31499,10 +31571,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -31678,10 +31752,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -32591,10 +32667,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -32779,10 +32857,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -32961,10 +33041,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -33138,10 +33220,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -37150,10 +37234,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -37344,10 +37430,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -37541,10 +37629,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -37728,10 +37818,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -38877,10 +38969,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -39068,10 +39162,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -39255,10 +39351,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -40305,10 +40403,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -40324,10 +40424,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -40547,10 +40649,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -40566,10 +40670,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -40975,10 +41081,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -41207,10 +41315,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -41482,10 +41592,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -41743,10 +41855,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -42041,10 +42155,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -42304,10 +42420,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -42532,10 +42650,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -42756,7 +42876,8 @@
     "floors": {
      "grant-amendment": "helper",
      "change-policy": "apart",
-     "close-deferred": "helper"
+     "close-deferred": "helper",
+     "confirm-baseline": "self"
     },
     "not_applied": []
    },
@@ -42792,10 +42913,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -42837,7 +42960,7 @@
     ]
    },
    "name": "an empty worker identity cannot authorize an authored gate change",
-   "why": "The grant names an empty worker. An unfinished identity cannot satisfy the authority binding.",
+   "why": "The grant names an empty worker. An unfinished identity cannot satisfy the authority binding. The confirmation floor is stated as self, because an intent whose worker is empty cannot be confirmed at helper either.",
    "expect": {
     "status": {
      "intents": {
@@ -43066,10 +43189,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -43126,6 +43251,236 @@
     "project_status": "unknown",
     "project_doubts": [
      "an authored amendment has no native status judgement"
+    ]
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        },
+        {
+         "name": "o2",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 2
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          },
+          {
+           "id": "2",
+           "statement": "seen later",
+           "gate": "deferred",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o2"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      },
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o2",
+        "preimage": "$preimage:o2",
+        "core_key": "$key:o2",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     }
+    ]
+   },
+   "name": "an untimed deferred criterion is not closed by an ordinary pass",
+   "why": "The provider answers a deferred criterion with neither a condition nor a limit. Its own check passes and so does the hard gate: the intent is delivered, not fulfilled, and the project's status is unknown because no clock can run for that gate.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "project": "passed",
+     "intents": {
+      "i1": "delivered"
+     }
+    },
+    "project_status": "unknown",
+    "project_doubts": [
+     "a deferred gate's clock has not started or cannot run"
     ]
    }
   },
@@ -43317,10 +43672,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -43562,10 +43919,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -43585,10 +43944,12 @@
          },
          "result": "agreed",
          "actor": {
-          "id": "owner"
+          "id": "owner",
+          "session": "s-owner"
          },
          "worker": {
-          "id": "worker"
+          "id": "worker",
+          "session": "s-worker"
          }
         }
        },
@@ -43790,10 +44151,12 @@
           },
           "result": "agreed",
           "actor": {
-           "id": "owner"
+           "id": "owner",
+           "session": "s-owner"
           },
           "worker": {
-           "id": "worker"
+           "id": "worker",
+           "session": "s-worker"
           }
          }
         },
@@ -43817,10 +44180,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -44022,10 +44387,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -44219,10 +44586,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -44242,10 +44611,12 @@
          },
          "result": "agreed",
          "actor": {
-          "id": "owner"
+          "id": "owner",
+          "session": "s-owner"
          },
          "worker": {
-          "id": "worker"
+          "id": "worker",
+          "session": "s-worker"
          }
         }
        },
@@ -44302,10 +44673,12 @@
              },
              "result": "agreed",
              "actor": {
-              "id": "owner"
+              "id": "owner",
+              "session": "s-owner"
              },
              "worker": {
-              "id": "worker"
+              "id": "worker",
+              "session": "s-worker"
              }
             }
            },
@@ -44548,10 +44921,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -44581,10 +44956,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -44604,10 +44981,12 @@
          },
          "result": "agreed",
          "actor": {
-          "id": "owner"
+          "id": "owner",
+          "session": "s-owner"
          },
          "worker": {
-          "id": "worker"
+          "id": "worker",
+          "session": "s-worker"
          }
         }
        },
@@ -44812,10 +45191,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -44835,10 +45216,12 @@
          },
          "result": "agreed",
          "actor": {
-          "id": "owner"
+          "id": "owner",
+          "session": "s-owner"
          },
          "worker": {
-          "id": "worker"
+          "id": "worker",
+          "session": "s-worker"
          }
         }
        },
@@ -44895,10 +45278,12 @@
              },
              "result": "agreed",
              "actor": {
-              "id": "owner"
+              "id": "owner",
+              "session": "s-owner"
              },
              "worker": {
-              "id": "worker"
+              "id": "worker",
+              "session": "s-worker"
              }
             }
            },
@@ -45108,10 +45493,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -45131,10 +45518,12 @@
          },
          "result": "agreed",
          "actor": {
-          "id": "owner"
+          "id": "owner",
+          "session": "s-owner"
          },
          "worker": {
-          "id": "worker"
+          "id": "worker",
+          "session": "s-worker"
          }
         }
        },
@@ -45191,10 +45580,12 @@
              },
              "result": "agreed",
              "actor": {
-              "id": "owner"
+              "id": "owner",
+              "session": "s-owner"
              },
              "worker": {
-              "id": "worker"
+              "id": "worker",
+              "session": "s-worker"
              }
             }
            },
@@ -45467,10 +45858,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -45490,10 +45883,12 @@
          },
          "result": "agreed",
          "actor": {
-          "id": "owner"
+          "id": "owner",
+          "session": "s-owner"
          },
          "worker": {
-          "id": "worker"
+          "id": "worker",
+          "session": "s-worker"
          }
         }
        },
@@ -45550,10 +45945,12 @@
              },
              "result": "agreed",
              "actor": {
-              "id": "owner"
+              "id": "owner",
+              "session": "s-owner"
              },
              "worker": {
-              "id": "worker"
+              "id": "worker",
+              "session": "s-worker"
              }
             }
            },
@@ -45679,10 +46076,12 @@
              },
              "result": "agreed",
              "actor": {
-              "id": "owner"
+              "id": "owner",
+              "session": "s-owner"
              },
              "worker": {
-              "id": "worker"
+              "id": "worker",
+              "session": "s-worker"
              }
             }
            },
@@ -45951,10 +46350,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -45974,10 +46375,12 @@
          },
          "result": "agreed",
          "actor": {
-          "id": "owner"
+          "id": "owner",
+          "session": "s-owner"
          },
          "worker": {
-          "id": "worker"
+          "id": "worker",
+          "session": "s-worker"
          }
         }
        },
@@ -46269,10 +46672,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -46323,10 +46728,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -46380,10 +46787,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -46434,10 +46843,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -46491,10 +46902,12 @@
             },
             "result": "agreed",
             "actor": {
-             "id": "owner"
+             "id": "owner",
+             "session": "s-owner"
             },
             "worker": {
-             "id": "worker"
+             "id": "worker",
+             "session": "s-worker"
             }
            }
           },
@@ -46545,10 +46958,12 @@
               },
               "result": "agreed",
               "actor": {
-               "id": "owner"
+               "id": "owner",
+               "session": "s-owner"
               },
               "worker": {
-               "id": "worker"
+               "id": "worker",
+               "session": "s-worker"
               }
              }
             },
@@ -46581,10 +46996,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -47003,10 +47420,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -47234,10 +47653,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -47489,10 +47910,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -47744,10 +48167,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -47975,10 +48400,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -48201,10 +48628,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -48457,10 +48886,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -48704,10 +49135,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -48927,10 +49360,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -49134,10 +49569,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -49344,10 +49781,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -49541,10 +49980,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -49755,10 +50196,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -49972,10 +50415,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -50198,10 +50643,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -50386,10 +50833,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -50575,10 +51024,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -50598,10 +51049,12 @@
          },
          "result": "agreed",
          "actor": {
-          "id": "owner"
+          "id": "owner",
+          "session": "s-owner"
          },
          "worker": {
-          "id": "worker"
+          "id": "worker",
+          "session": "s-worker"
          }
         }
        },
@@ -50805,10 +51258,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -50828,10 +51283,12 @@
          },
          "result": "agreed",
          "actor": {
-          "id": "owner"
+          "id": "owner",
+          "session": "s-owner"
          },
          "worker": {
-          "id": "worker"
+          "id": "worker",
+          "session": "s-worker"
          }
         }
        },
@@ -51029,10 +51486,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -51052,10 +51511,12 @@
          },
          "result": "agreed",
          "actor": {
-          "id": "owner"
+          "id": "owner",
+          "session": "s-owner"
          },
          "worker": {
-          "id": "worker"
+          "id": "worker",
+          "session": "s-worker"
          }
         }
        },
@@ -51248,10 +51709,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -51464,10 +51927,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -51651,10 +52116,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -51664,6 +52131,199 @@
    "why": "The policy the site hands over carries minimum.non_vacuity as true or false where given (decision 0055 rule 4); a word is bad-input, before any provider is started.",
    "expect": {
     "refused": "bad-input"
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "owner"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": [],
+    "reference": "main"
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-1"
+       },
+       "worker": {
+        "id": "owner",
+        "session": "s-1"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a worker's own confirmation does not count when the policy leaves its floor out",
+   "why": "Decision 0050 row 6: the policy leaves out the confirm-baseline floor, so it is helper. The owner is also the worker and confirms in one session, which is at self, so the intent stays a draft and the project is unknown.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "draft"
+     },
+     "project": "unknown"
+    },
+    "project_doubts": [],
+    "project_status": "unknown",
+    "policy_comparison": {
+     "judged_identity": "sha256:0f6725c97e9cde89b242629bdfe7c4f9ee65e2b767b0fe490bf78ba15b452b06",
+     "reference_identity": "sha256:0f6725c97e9cde89b242629bdfe7c4f9ee65e2b767b0fe490bf78ba15b452b06",
+     "comparison": "same"
+    }
    }
   },
   {
@@ -51831,6 +52491,199 @@
        },
        "worker": {
         "id": "worker"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a confirmation that names no sessions does not count when the policy leaves its floor out",
+   "why": "Decision 0050 row 6: the policy leaves out the confirm-baseline floor, so it is helper. The owner is not the worker, but the record names no sessions, so it is at self and the intent stays a draft.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "draft"
+     },
+     "project": "unknown"
+    },
+    "project_doubts": [],
+    "project_status": "unknown",
+    "policy_comparison": {
+     "judged_identity": "sha256:0f6725c97e9cde89b242629bdfe7c4f9ee65e2b767b0fe490bf78ba15b452b06",
+     "reference_identity": "sha256:0f6725c97e9cde89b242629bdfe7c4f9ee65e2b767b0fe490bf78ba15b452b06",
+     "comparison": "same"
+    }
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": [],
+    "reference": "main"
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -52017,10 +52870,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -52218,10 +53073,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -52410,10 +53267,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -52610,10 +53469,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -52805,10 +53666,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -53005,10 +53868,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -53205,10 +54070,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -53405,10 +54272,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -53620,10 +54489,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -53837,10 +54708,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -54054,10 +54927,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -54305,10 +55180,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -54506,10 +55383,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -54720,10 +55599,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -54926,10 +55807,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -55128,10 +56011,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -55314,10 +56199,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      }
@@ -55488,10 +56375,12 @@
        },
        "result": "agreed",
        "actor": {
-        "id": "owner"
+        "id": "owner",
+        "session": "s-owner"
        },
        "worker": {
-        "id": "worker"
+        "id": "worker",
+        "session": "s-worker"
        }
       }
      },
@@ -55514,8 +56403,8 @@
      }
     ]
    },
-   "name": "a change of policy by its own author counts when the policy leaves its floor out",
-   "why": "Decision 0055 rule 2 and step 9: a policy that leaves the change-policy floor out is read at self, so an agreed change-policy act for the judged policy counts even when its actor is its worker.",
+   "name": "a change of policy by its own author does not count when the policy leaves its floor out",
+   "why": "Decision 0055 rule 2 and decision 0050 row 6: the policy leaves out the change-policy floor, so it is apart, and an act by the author of the change is at self.",
    "expect": {
     "status": {
      "obligations": {
@@ -55526,8 +56415,228 @@
      },
      "project": "passed"
     },
-    "project_doubts": [],
-    "project_status": "passed",
+    "project_doubts": [
+     "the policy differs from its reference and no change of policy counts"
+    ],
+    "project_status": "unknown",
+    "policy_comparison": {
+     "judged_identity": "sha256:a350018fa84e4e514818faf9ad758ba29ec19d9cac88156a01d945af83636fb0",
+     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "comparison": "differs"
+    }
+   },
+   "input_edit": [
+    [
+     [
+      "reference_policy_identity"
+     ],
+     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+    ]
+   ]
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:a350018fa84e4e514818faf9ad758ba29ec19d9cac88156a01d945af83636fb0",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a change of policy at helper does not count when the policy leaves its floor out",
+   "why": "Decision 0055 rule 2 and decision 0050 row 6: the floor left out is apart, not helper, so an act by somebody else with a session of their own is still below it.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "fulfilled"
+     },
+     "project": "passed"
+    },
+    "project_doubts": [
+     "the policy differs from its reference and no change of policy counts"
+    ],
+    "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:a350018fa84e4e514818faf9ad758ba29ec19d9cac88156a01d945af83636fb0",
      "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
