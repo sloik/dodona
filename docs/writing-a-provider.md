@@ -432,6 +432,7 @@ gets the same name:
 | `name-is-file` | node-test `rejected` | The test name is the file itself |
 | `defect-that-removes-nothing` | tlc `rejected` | A planted defect whose removal changes nothing |
 | `defect-of-nothing` | tlc `rejected` | A planted defect of no obligation |
+| `for-not-followed` | tlc `rejected` | `"for"` on a case not named `mutant_` or `unreach_`, where it would be ignored |
 | `planted-not-understood` | tlc `rejected` | `"planted"` with a value other than `true`, or on a case that must find no violation and is not an `unreach_` case |
 | `not-this-test` | node-test final `reason` | The run's result is not this test's |
 | `result-and-exit-disagree` | node-test final `reason` | The reported result and the exit status disagree |
