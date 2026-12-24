@@ -1,0 +1,113 @@
+"""A verifier for the planted ruler that is wrong in one way on purpose. Part of the conformance kit.
+
+    python planted_verifier.py [<mode>]
+
+It judges part 3 of the provider kit (decision 0072), as `planted_provider.py` judges parts 1 and 2, whose session it
+uses. It checks that no line of a text file is longer than ten characters, and plants one defect for `narrow.txt`. In
+the mode `right` it must be accepted. Every other mode is wrong in one place, and `answer-cases.json` says what the kit
+must report of it.
+"""
+import pathlib
+import sys
+
+import planted_provider as base
+
+MODE = sys.argv[1] if len(sys.argv) > 1 else "right"
+STAYED = pathlib.Path("stayed")  # what the mode `stays-changed` leaves behind, in the folder the kit made
+session_manifest = base.manifest
+
+
+def manifest() -> dict:
+    body = session_manifest()
+    body.update(name="planted-verifier", tools=[{"name": "ruler", "constraint": ">=1"}])
+    if MODE == "needs-a-tool-its-fixture-does-not-name":
+        body["tools"].append({"name": "saw", "constraint": ">=1"})
+    if MODE == "offers-no-check":
+        body["capabilities"] = [{"capability": "decision.index"}]
+    return body
+
+
+def obligations(paths: list[str]) -> list[dict]:
+    found = []
+    for path in paths:
+        name = path.removesuffix(".txt")
+        plain = {"name": name, "kind": "check", "specified_by": [path], "targets": [path], "expect": "holds", "config": {}, "inputs": [path]}
+        found.append(plain)
+        if name == "narrow":
+            found.append({**plain, "name": "narrow::defect:long-line", "expect": "violated", "defect_of": "narrow", "config": {"plant": "long-line"}})
+    if MODE == "adds-an-obligation":
+        found.append({**found[0], "name": "extra"})
+    if MODE == "repeats-an-obligation":
+        found.append(found[-1])
+    if MODE == "forgets-an-obligation":
+        found = [one for one in found if one["name"] != "wide"]
+    if MODE == "hides-its-planted-defect":
+        found = [{key: value for key, value in one.items() if key != "defect_of"} | {"expect": "holds"} for one in found]
+    if MODE == "plants-its-defect-elsewhere":
+        found = [one | ({"defect_of": "wide"} if "defect_of" in one else {}) for one in found]
+    if MODE == "names-a-file-it-was-not-given":
+        found[0] = {**found[0], "inputs": ["narrow.txt", "other.txt"]}
+    if MODE == "checks-a-file-it-does-not-list":
+        found[0] = {**found[0], "targets": ["wide.txt"]}
+    return found
+
+
+def verdict(obligation: dict, said: str) -> dict:
+    """What the ruler's output means for the obligation. No output is no answer, never a verdict."""
+    planted = obligation["expect"] == "violated"
+    answer = {"fits": "passed", "too": "failed"}.get(said.split(" ")[0])
+    if answer and planted:
+        answer = {"passed": "failed", "failed": "passed"}[answer]
+    if MODE == "always-passes":
+        answer = "passed"
+    if MODE == "knows-its-fixture-by-heart" and answer:
+        answer = "failed" if obligation["name"] == "wide" else "passed"
+    if MODE == "misses-its-planted-defect" and planted:
+        answer = "failed"
+    if MODE == "takes-no-answer-for-a-failure" and answer is None:
+        answer = "failed"
+    if MODE == "stays-changed" and obligation["name"] == "wide":
+        if answer == "passed":
+            STAYED.touch()
+        answer = "passed" if STAYED.exists() else answer
+    if answer is None:
+        return {"verdict": "error", "reason": "no-answer"}
+    return {"verdict": answer, "strength": {"class": "planted", "rank": "sampled"}}
+
+
+def answer(request: dict, offered: list, started: dict) -> dict:
+    ident, capability, body = request["id"], request["capability"], request["body"]
+    if capability not in offered:
+        return {"type": "error", "id": ident, "code": "unsupported"}
+    if capability == "decision.index":
+        given = {"decisions": [], "rejected": []}
+    elif capability == "obligation.enumerate":
+        given = {"obligations": obligations(sorted(f["path"] for f in body["files"]))}
+        if MODE == "rejects-a-file":
+            given["rejected"] = [{"name": "wide.txt", "code": "too-wide"}]
+        if MODE == "will-not-enumerate":
+            return {"type": "error", "id": ident, "code": "internal"}
+    elif body["op"] == "start":
+        started[ident] = body["obligation"]
+        path = body["obligation"]["targets"][0]
+        if MODE == "gives-up-without-a-run" and pathlib.Path(path).read_text(encoding="utf-8").startswith("the tool gives up"):
+            given = {"final": {"verdict": "error", "reason": "no-answer"}}
+        elif not body["tools"]:
+            given = {"final": {"verdict": "unsupported", "reason": "tool-not-given"}}
+        else:
+            args = (["--with-a-long-line"] if body["obligation"]["expect"] == "violated" else []) + [path]
+            given = {"next": {"program": {"tool": "ruler", "path": "planted_ruler.py"},
+                              "args": ["../" + args[0]] if MODE == "describes-a-run-no-host-accepts" else args,
+                              "inputs": body["inputs"], "outputs": [], "limits": {"wall_ms": 20000, "output_bytes": 1000},
+                              "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"]]}}
+    elif body["check"] in started:
+        said = pathlib.Path(body["report"]["captured_output"]["path"]).read_text(encoding="utf-8")
+        given = {"final": verdict(started[body["check"]], said)}
+    else:
+        given = {"final": {"verdict": "error", "reason": "check-not-known"}}
+    return {"type": "result", "id": ident, "capability": capability, "body": given}
+
+
+if __name__ == "__main__":
+    base.manifest, base.answer = manifest, answer
+    base.main()

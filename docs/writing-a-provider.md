@@ -474,7 +474,9 @@ python conformance/provider/run_provider_kit.py -- python my_provider.py
 The kit starts your provider many times, each time in a private folder that is not the one you are in. It makes an argument that names a file absolute first; nothing else in the command may depend on the folder. `--deadline-ms N` sets the time it announces for `hello` and for every request, 10 seconds unless you say otherwise. It has three parts:
 
 - **The session** and **the wire** are the rules in the table. They are about how your provider talks, not whether it is right.
-- **A declared fixture**, a small project you ship with the verdict a correct provider gives for each obligation, is not built yet: you can write yours and have [the fixture itself](#the-fixture-you-ship) judged, but nothing runs your provider on it. The report says `"fixture": "not-built"` and `"passes_the_kit": false` until it is, so today no provider passes the kit. A result with parts 1 and 2 `passed` is reported in the kit's own words: `session and wire judged; answers not judged`.
+- **Your answers**, judged for a verifier only: your verdicts are compared with those [the fixture you ship](#the-fixture-you-ship) expects, through both seed kernels. It is run when you give it `--fixture` and `--site`. Without them the report says `"fixture": "not-run"` and `"passes_the_kit": false`, and `session and wire judged; answers not judged`.
+
+Only a provider that passes all three parts passes the kit. One that offers no `obligation.check` never does: its answers are judged by nothing yet.
 
 | Rule | Part | What it requires |
 |---|---|---|
@@ -491,14 +493,38 @@ The kit starts your provider many times, each time in a private folder that is n
 | `same-id` | wire | The answer carries the request's `id`. The kit's ids are not a count from 1 |
 | `in-time` | wire | The answer comes within the request's `deadline_ms` |
 | `unsupported` | wire | A request for a capability your manifest does not offer gets an `error` with the code `unsupported` |
+| `fixture` | answers | Your fixture keeps [every rule of a fixture](#the-fixture-you-ship), and names exactly the tools your manifest needs |
+| `enumerated` | answers | You enumerate exactly the obligations your fixture lists, once each, with `defect_of` where it says so. You reject nothing, and every input is sorted and among the files you were given |
+| `verdicts` | answers | Each obligation gets the expected verdict through each kernel. A run a kernel refuses is no verdict |
+| `unanswered` | answers | When the tool exits without answering, you answer `error`, after a run. A fixture that says why its tool always answers leaves this out, and the result quotes the reason |
+| `follows-change` | answers | After the declared change the verdict is the one stated, and with the bytes back it is the first one again |
 
 The kit asks for every capability of the protocol, whether you offer it or not. Its requests are well-formed, name small text files that exist in the folder, and mean nothing to your tool: an `error` such as `invalid-request` is a good answer, and so is a `result` that lists nothing. If you answer a check with `next`, the kit runs nothing; it sends back the report of a run that exited with status 1 and printed nothing, and you must answer that too.
 
-Each rule ends `held`, `BROKEN` with the reason, or `NOT RUN`. The exit status is 0 when every rule held, 1 when your provider broke one, and 2 when it broke none but something was not run. A line starting `KIT DEFECT` is the kit's fault and says nothing about your provider; please report it.
+To have your answers judged, name what your machine has in a site file:
 
-The last line is the result, as JSON. Beside the rules it names the kit's commit, the protocol version, the platform, and your provider: the name and version of its manifest and the digest of each file its command names. Keep it whole when you record a run. It names no kernel, fixture or tool, because those belong to the part that is not built.
+```text
+{
+  "kernels": {
+    "first": {"command": ["kernel/target/release/dodona-kernel"], "path": "kernel/target/release/dodona-kernel"},
+    "second": {"command": ["node", "kernel2/dodona-kernel2.js"], "path": "kernel2"}
+  },
+  "executor": {"command": ["my-executor"], "supplied_by": "who set it up"},
+  "tools": [{"name": "ruler", "version": "1", "path": "tools/ruler"}]
+}
+```
 
-The kit does not look for files a provider reads and does not declare, so a pass of a rule says nothing about that. It does not judge whether your verdicts, obligations or identities are right, whether the runs you describe would be accepted ([Rules for checks that need tools](#rules-for-checks-that-need-tools)), or whether a kernel can use your provider in a project. One difference to know of: a manifest without `tools` fits the schema and passes here, but a check refuses it (`bad-manifest`), so always give the list, empty if you need none.
+```text
+python conformance/provider/run_provider_kit.py --fixture my_fixture/fixture.json --site site.json -- python my_provider.py
+```
+
+The kit measures the `path` of each kernel and tool: a file by its bytes, a folder by its [tree digest](../protocol/tool-tree-digest.md). Name a kernel's whole folder if it is more than one file. The executor is one that a project's run could use: it gets `{"runs": [{"number", "run_key", "run"}]}` on standard input and prints `{"ended": true, "reports": [{"run_key", "report"}]}` on one line, with the digest of the tool it really ran. The kit works on a copy of your fixture's project and never changes yours.
+
+Each rule ends `held`, `BROKEN` with the reason, or `NOT RUN`. The exit status is 0 when every rule of the parts asked for held, 1 when your provider broke one, and 2 when it broke none but something was not run. What is not yours is never told as yours. A run that did not take place, or a kernel that stopped, leaves the rule `NOT RUN`. A line starting `KERNELS DISAGREE` is a finding against the kernels, and one starting `KIT DEFECT` against the kit; please report both.
+
+The last line is the result, as JSON. Beside the rules it names the kit's commit, the protocol version, the platform, and your provider: the name and version of its manifest and the digest of each file its command names. When your answers were judged it also names the kernels, the executor and who supplied it, the fixture's files and the tools, each with its digest. Keep it whole when you record a run, and say who wrote the fixture.
+
+The kit judges a provider only on what its fixture exercises: a wrong verdict in a case your fixture does not hold goes unnoticed. The kit does not look for files a provider reads and does not declare, so a pass of a rule says nothing about that. Without a fixture it does not judge whether your verdicts are right or whether the runs you describe would be accepted ([Rules for checks that need tools](#rules-for-checks-that-need-tools)). It never judges a whole project's run. One difference to know of: a manifest without `tools` fits the schema and passes here, but a check refuses it (`bad-manifest`), so always give the list, empty if you need none.
 
 ### The fixture you ship
 

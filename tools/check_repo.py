@@ -9883,9 +9883,11 @@ def provider_fixture_problems(cases: list[dict], rules: dict, guide: str, readme
     if len(names) != len(set(names)):
         found.append("a case is listed twice")
     found += [f"docs/writing-a-provider.md has no row saying what the rule {rule} asks of a fixture" for rule in rules if f"\n| `{rule}` | " not in guide]
-    example = re.search(r"^```text\n(\{\n.*?^\})\n```$", guide, re.M | re.S)
-    if example is None or json.loads(example[1]) != complete:
+    shown = [json.loads(text) for text in re.findall(r"^```text\n(\{\n.*?^\})\n```$", guide, re.M | re.S)]
+    if [example for example in shown if "format" in example] != [complete]:
         found.append("the guide's example of a fixture is not the complete one the kit's cases start from")
+    if [run_provider_kit.provider_answers.site_has_its_shape(example) for example in shown if "kernels" in example] != [True]:
+        found.append("the guide's example of a site file is not one the kit reads")
     for name, text in (("docs/writing-a-provider.md", guide), ("conformance/README.md", readme)):
         if "`fixture complete; no provider was run`" not in text:
             found.append(f"{name} does not give the words in which a complete fixture is reported")
@@ -9909,6 +9911,7 @@ def gap_provider_fixture_shows_every_rule() -> None:
             "a missing control": (cases[1:], rules, guide, readme),
             "a case listed twice": ([*cases, cases[-1]], rules, guide, readme),
             "a guide without a rule": (cases, rules, guide.replace("| `shown-to-fail` |", "| |"), readme),
+            "a guide whose example is no site file": (cases, rules, guide.replace('"supplied_by"', '"by"'), readme),
             "a guide whose example is another fixture": (cases, rules, guide.replace('"tools": ["ruler"]', '"tools": ["level"]'), readme),
             "a guide that calls a complete fixture a pass": (cases, rules, guide.replace("no provider was run", "passed"), readme),
             "a README that calls a complete fixture a pass": (cases, rules, guide, readme.replace("no provider was run", "passed")),
@@ -9934,6 +9937,88 @@ def gap_provider_fixture_shows_every_rule() -> None:
         problems.append(f"provider fixture: a complete fixture must be reported as that, and never as a pass: {ended} {said}")
 
 
+def provider_answer_problems(cases: list[dict], verifier: str, site: str) -> list[str]:
+    """What would let a rule of part 3 of the provider kit go unshown (decision 0072)."""
+    found = []
+    if not cases or (cases[0]["mode"], cases[0]["breaks"], cases[0].get("not_run"), cases[0]["exit"], cases[0].get("whole")) != ("right", [], None, 0, True):
+        found.append("the first case must be the verifier that is right, judged on all three parts and accepted")
+    alone = {case["breaks"][0][0] for case in cases if len(case["breaks"]) == 1}
+    found += [f"no planted verifier breaks the rule {rule} alone" for rule in run_provider_kit.provider_answers.RULES if rule not in alone]
+    names = [case.get("name", case["mode"]) for case in cases]
+    if len(names) != len(set(names)):
+        found.append("a case is listed twice")
+    for case in cases:
+        if case["mode"] != "right" and f'"{case["mode"]}"' not in verifier:
+            found.append(f"the mode {case['mode']} is not in the planted verifier, so its case runs the control")
+        for key in ("second", "executor"):
+            if key in case and case[key] != "first" and f'"{case[key]}"' not in site:
+                found.append(f"the mode {case[key]} is not in the planted site, so its case runs the control")
+        if case["exit"] != (1 if case["breaks"] else 2 if case.get("not_run") else 0):
+            found.append(f"the case {case.get('name', case['mode'])} expects exit status {case['exit']}")
+    if not any(case.get("disagree") for case in cases) or not any(case.get("second") == "first" for case in cases):
+        found.append("two kernels that disagree and one kernel given twice each need a case, and neither may be a pass")
+    return found
+
+
+def gap_provider_answers_show_every_rule() -> None:
+    """Part 3 of the provider kit compares a provider's verdicts with its fixture through both kernels (decision 0072). Before
+    it, a provider that was polite and always wrong kept every rule. Each of its rules needs a planted verifier that breaks
+    it, and must be what refuses it. A run that did not take place, a kernel that stopped, one kernel given twice and two
+    kernels that disagree must each leave the provider unjudged: never a pass, and never told as the provider's fault."""
+    kit = run_provider_kit
+    folder = ROOT / "conformance" / "provider"
+    spec, fixtures = (json.loads((folder / name).read_text(encoding="utf-8")) for name in ("answer-cases.json", "fixture-cases.json"))
+    verifier, site = ((folder / name).read_text(encoding="utf-8") for name in ("planted_verifier.py", "planted_site.py"))
+    cases = spec["cases"]
+    problems.extend(f"provider answers: {found}" for found in provider_answer_problems(cases, verifier, site))
+    for what, changed in {
+            "a missing control": (cases[1:], verifier, site),
+            "a rule nothing breaks alone": ([c for c in cases if c["breaks"][:1] != [["verdicts", "another-verdict"]]], verifier, site),
+            "a mode the verifier lacks": (cases, verifier.replace('"always-passes"', '"other"'), site),
+            "a mode the site lacks": (cases, verifier, site.replace('"stops"', '"other"')),
+            "kernels that never disagree": ([c for c in cases if not c.get("disagree")], verifier, site),
+            "one kernel that may pass": ([c for c in cases if c.get("second") != "first"], verifier, site),
+            "a case listed twice": ([*cases, cases[-1]], verifier, site),
+    }.items():
+        if not provider_answer_problems(*changed):
+            problems.append(f"provider answers check: {what} was not noticed")
+
+    # Only a report whose three parts were all judged and held is a pass.
+    def report(asked=tuple(kit.PARTS), without=None):
+        made = kit.Report(asked)
+        made.held.update(rule for rule in kit.RULES if rule != without)
+        return made
+    whole = report()
+    if whole.exit_status() != 0 or kit.result({}, whole)["passes_the_kit"] is not True or whole.judged() != "session, wire and answers judged":
+        problems.append("provider answers: a provider that keeps every rule of the three parts must pass the kit")
+    for rule in kit.RULES:
+        lacking = report(without=rule)
+        if lacking.exit_status() != 2 or kit.result({}, lacking)["passes_the_kit"] is not False:
+            problems.append(f"provider answers: a result passes the kit although the rule {rule} was not run")
+    apart = report()
+    apart.disagreements.append("planted")
+    if apart.exit_status() != 2 or kit.result({}, apart)["passes_the_kit"] is not False or apart.broken:
+        problems.append("provider answers: kernels that disagree must leave the provider without a pass, and break no rule of its own")
+    if kit.result({}, report((kit.SESSION, kit.WIRE)))["passes_the_kit"] is not False:
+        problems.append("provider answers: a result passes the kit although part 3 was not asked for")
+
+    # With a rule silenced, a verifier that breaks only it must no longer be refused: so it is that rule that refuses it. All
+    # the cases run in CI, by the kit's --self-test.
+    told = kit.provider_answers.Answers.broke
+    for rule in kit.provider_answers.RULES:
+        case = next((c for c in cases if len(c["breaks"]) == 1 and c["breaks"][0][0] == rule), None)
+        if case is None:
+            continue
+        alone = {**spec, "cases": [case]}
+        wrong, unfinished = kit.answer_cases(alone, fixtures)
+        problems.extend(f"provider answers: {name}: {why}" for name, why in (wrong | unfinished).items())
+        def silent(self, name, reason, detail, off=rule):
+            return None if name == off else told(self, name, reason, detail)
+        with patch.object(kit.provider_answers.Answers, "broke", silent):
+            if not kit.answer_cases(alone, fixtures)[0]:
+                problems.append(f"provider answers: without the rule {rule}, its case still comes out as expected")
+
+
 def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide: str, readme: str) -> list[str]:
     """What would let a rule of the provider kit go unshown, unrun or untold (decision 0072)."""
     found = []
@@ -9942,7 +10027,7 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
     elif cases[0].get("judged") != "session and wire judged; answers not judged":
         found.append("the well-behaved control must require the result to say that the answers were not judged")
     shown = {rule for case in cases for rule, _ in case["breaks"]}
-    for rule in sorted(set(run_provider_kit.RULES) - shown):
+    for rule in sorted({rule for rule, (part, _) in run_provider_kit.RULES.items() if part != run_provider_kit.FIXTURE} - shown):
         found.append(f"no planted provider breaks the rule {rule}, so nothing shows that the kit can reject for it")
     for rule in sorted(shown - set(run_provider_kit.RULES)):
         found.append(f"a case expects the rule {rule}, which the kit does not have")
@@ -9962,8 +10047,10 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
         if f"\n| `{rule}` | " not in guide:
             found.append(f"docs/writing-a-provider.md has no row saying what the kit's rule {rule} requires")
     for name, text in (("docs/writing-a-provider.md", guide), ("conformance/README.md", readme)):
-        if '`"fixture": "not-built"`' not in text:
-            found.append(f"{name} does not say that part 3 of the provider kit is not built")
+        if '`"fixture": "not-run"`' not in text:
+            found.append(f"{name} does not say how the provider kit reports a part 3 that was not run")
+        if "only on what its fixture exercises" not in text:
+            found.append(f"{name} does not say that the provider kit judges a provider only on what its fixture exercises")
         if "`session and wire judged; answers not judged`" not in text:
             found.append(f"{name} does not give the words a result of the provider kit is reported in")
         if "does not look for files a provider reads and does not declare" not in text:
@@ -9976,7 +10063,7 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
 def gap_provider_kit_shows_every_rule() -> None:
     """The kit judged hosts only, so nothing could say that a provider keeps the protocol (decision 0072). Every rule
     of the provider kit needs a planted provider that breaks it, the kit's own cases must run in CI, the guide must
-    state each rule, both documents must say that part 3 is not built, and a mistake of the kit must never be told as the provider's: its requests fit the schema,
+    state each rule, a part that was not run must never read as a pass, and a mistake of the kit must never be told as the provider's: its requests fit the schema,
     one that does not is a defect of the kit, and its schema reader finds nothing wrong with the guide's messages."""
     kit = run_provider_kit
     cases = json.loads((ROOT / "conformance" / "provider" / "kit-cases.json").read_text(encoding="utf-8"))["cases"]
@@ -9994,7 +10081,8 @@ def gap_provider_kit_shows_every_rule() -> None:
             "a workflow that does not run the cases": (cases, planted, workflow.replace("run_provider_kit.py --self-test", "run_provider_kit.py"), guide, readme),
             "a workflow that does not judge the shipped providers": (cases, planted, workflow.replace("run_provider_kit.py --shipped", "run_provider_kit.py"), guide, readme),
             "a guide without a rule": (cases, planted, workflow, guide.replace("| `no-common-version` |", "| |"), readme),
-            "a document that hides part 3": (cases, planted, workflow, guide, readme.replace("not-built", "passed")),
+            "a document that hides a part 3 that was not run": (cases, planted, workflow, guide, readme.replace("not-run", "passed")),
+            "a document silent on what a fixture leaves out": (cases, planted, workflow, guide.replace("only on what its fixture exercises", "on everything"), readme),
             "a control that lets a result say more": ([{**cases[0], "judged": "passed"}, *cases[1:]], planted, workflow, guide, readme),
             "a guide that says a polite provider passes": (cases, planted, workflow, guide.replace("answers not judged", "passed"), readme),
             "a document silent on undeclared inputs": (cases, planted, workflow, guide, readme.replace("does not look for files", "looks for files")),
@@ -10003,15 +10091,15 @@ def gap_provider_kit_shows_every_rule() -> None:
         if not provider_kit_problems(*changed):
             problems.append(f"provider kit check: {what} was not noticed")
 
-    # The report: a rule nothing exercised is not held, and with part 3 not built no provider passes the kit.
+    # The report: a rule nothing exercised is not held, and with part 3 not run no provider passes the kit.
     report = kit.Report()
     if report.exit_status() != 2 or "passed" in report.parts().values():
         problems.append("provider kit: a report of nothing exercised must be unfinished")
     if report.judged() != "session, wire and answers not judged":
         problems.append(f"provider kit: a report of nothing exercised says {report.judged()!r}")
     report.held.update(kit.RULES)
-    if report.exit_status() != 0 or report.parts() != {"session": "passed", "wire": "passed", "fixture": "not-built"}:
-        problems.append("provider kit: with every rule held, parts 1 and 2 pass and part 3 is not built")
+    if report.exit_status() != 0 or report.parts() != {"session": "passed", "wire": "passed", "fixture": "not-run"}:
+        problems.append("provider kit: with every rule held and part 3 not asked for, parts 1 and 2 pass and part 3 was not run")
     said = kit.result({"command": [], "files": []}, report)
     if said["passes_the_kit"] is not False or said["judged"] != "session and wire judged; answers not judged":
         problems.append(f"provider kit: with every rule held its result must not be a pass: {said}")
@@ -10646,7 +10734,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
+              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
