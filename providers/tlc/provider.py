@@ -89,11 +89,20 @@ def enumerate_obligations(body: dict) -> dict:
         # never a design.
         def unreachable(case):
             return case["config"].startswith("unreach_")
-        designs = [c for c in spec["cases"] if c["expect"] == "no-violation" and not unreachable(c)]
+
+        # A planted defect whose name says nothing says it with "planted": true, so it is refused like any
+        # other when the design it breaks no longer checks its property (issue 425).
+        def planted(case):
+            return case["config"].startswith("mutant_") or unreachable(case) or "planted" in case
+        designs = [c for c in spec["cases"] if c["expect"] == "no-violation" and not unreachable(c) and "planted" not in c]
         reaches = [c for c in spec["cases"] if c["config"].startswith("reach_") and c["expect"] == "violation"]
         for case in spec["cases"]:
             config = f"{folder}/{case['config']}"
             short = pathlib.PurePosixPath(folder).name
+            if "planted" in case and (case["planted"] is not True or (case["expect"] == "no-violation" and not unreachable(case))):
+                rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "planted-not-understood",
+                                 "detail": "\"planted\" may only be true, on a case that must show a violation or an unreach_ case"})
+                continue
             if unreachable(case) and case["expect"] != "no-violation":
                 rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-that-removes-nothing",
                                  "detail": "a planted defect of a reachability case must show no violation"})
@@ -110,7 +119,7 @@ def enumerate_obligations(body: dict) -> dict:
             # is needed), and what holds is that it can.
             guards = found if unreachable(case) else [
                 d for d in designs if case.get("of") in pathlib.Path(folder, d["config"]).read_text(encoding="utf-8").split()]
-            if (case["config"].startswith("mutant_") or unreachable(case)) and not guards:
+            if planted(case) and not guards:
                 rejected.append({"name": f"{short}/{case['config'][:-4]}", "code": "defect-of-nothing",
                                  "detail": "no design configuration checks the property this planted defect must break"})
                 continue

@@ -158,10 +158,12 @@
             },
             "result": "agreed",
             "actor": {
-              "id": "owner"
+              "id": "owner",
+              "session": "s-owner"
             },
             "worker": {
-              "id": "worker"
+              "id": "worker",
+              "session": "s-worker"
             }
           }
         }
@@ -197,10 +199,12 @@
             },
             "result": "agreed",
             "actor": {
-              "id": "owner"
+              "id": "owner",
+              "session": "s-owner"
             },
             "worker": {
-              "id": "worker"
+              "id": "worker",
+              "session": "s-worker"
             }
           }
         }
@@ -354,10 +358,12 @@
             },
             "result": "agreed",
             "actor": {
-              "id": "owner"
+              "id": "owner",
+              "session": "s-owner"
             },
             "worker": {
-              "id": "worker"
+              "id": "worker",
+              "session": "s-worker"
             }
           }
         }
@@ -490,10 +496,12 @@
             },
             "result": "agreed",
             "actor": {
-              "id": "owner"
+              "id": "owner",
+              "session": "s-owner"
             },
             "worker": {
-              "id": "worker"
+              "id": "worker",
+              "session": "s-worker"
             }
           }
         }
