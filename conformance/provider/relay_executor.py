@@ -4,17 +4,21 @@
     python relay_executor.py RECORD -- EXECUTOR...
 
 A `check` gives its executor one run, and a site's executor takes a batch, as a project run gives it (tools/project_run.py).
-So the run is passed on as a batch of one, and the one report comes back. One JSON line is added to RECORD: the tools and
-the platform the run asked for and what the report says of them, and in `trouble`, where there is any, why the run shows
-nothing about the provider. Without this a machine that could not run the tool would read as a verdict of `error`.
+So the run is passed on as a batch of one, and the one report comes back. Two JSON lines are added to RECORD: one when the
+run is asked for, and one when the report is there. The second gives the tools that ran and, in `trouble`, why the run
+shows nothing about the provider, if there is a reason. A host ends a check in `error` on its own when a report does not
+keep its rules, so those rules are asked here too, with the reference host's code. Without this a machine that could not
+run the tool would read as a verdict of `error`, and a fixture that expects one would agree.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import pathlib
 import subprocess
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
+import host  # noqa: E402
 
 
 def named(tools) -> list:
@@ -30,19 +34,43 @@ def trouble(run: dict, report) -> str | None:
             return "the run was on another platform than the one asked for"
         if named(report["tools_ran"]) != named(run["tools"]):
             return "other tools ran than those asked for"
-        output = report["captured_output"]
-        if "sha256:" + hashlib.sha256(pathlib.Path(output["path"]).read_bytes()).hexdigest() != output["identity"]:
-            return "the captured output is not the bytes the report names"
-    except (KeyError, TypeError):
+        if "captured_output" not in report:
+            return "the report names no captured output"
+        host.check_captured_output(report, pathlib.Path.cwd())
+        if any(output.get("directory") is True for output in run["outputs"]):
+            return "the run keeps a folder, and the kit gives a kernel nothing to read one with"
+        host.check_output_directories(run, report, None)
+        if len(json.dumps(report)) >= host.REPORT_CAP:
+            return "the report is longer than a host reads"
+    except (KeyError, TypeError, AttributeError):
         return "the executor's report does not have its shape"
+    except host.Refused as err:
+        return f"a host refuses what the report says of the output: {err}"
     except OSError:
         return "the captured output could not be read"
     return None
 
 
+def troubles(lines: list[str]) -> list[str | None]:
+    """What RECORD says of each run that was asked for, in order. A run with no second line was ended before its report."""
+    found: list[str | None] = []
+    for each in map(json.loads, lines):
+        if "asked" in each:
+            found.append("it was ended before its executor reported")
+        else:
+            found[-1] = each["trouble"]
+    return found
+
+
+def add(record: str, line: dict) -> None:
+    with open(record, "ab") as kept:
+        kept.write(json.dumps(line).encode("utf-8") + b"\n")
+
+
 def main() -> int:
     record, _, *executor = sys.argv[1:]
     item = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    add(record, {"asked": item["number"]})
     report, why = None, None
     try:
         done = subprocess.run(executor, input=json.dumps({"runs": [item]}).encode("utf-8"), stdout=subprocess.PIPE)
@@ -54,8 +82,7 @@ def main() -> int:
         why = f"the executor gave no report: {type(err).__name__}"
     why = why or ("the executor gave no report" if report is None else trouble(item["run"], report))
     ran = report["tools_ran"] if why is None else []
-    with open(record, "ab") as kept:
-        kept.write(json.dumps({"trouble": why, "tools_ran": ran}).encode("utf-8") + b"\n")
+    add(record, {"trouble": why, "tools_ran": ran})
     if report is None:
         return 1
     sys.stdout.buffer.write(json.dumps(report).encode("utf-8") + b"\n")

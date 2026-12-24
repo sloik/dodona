@@ -100,7 +100,7 @@ def answer(request: dict, offered: list, started: dict) -> dict:
             args = (["--with-a-long-line"] if body["obligation"]["expect"] == "violated" else []) + [path]
             given = {"next": {"program": {"tool": "ruler", "path": "planted_ruler.py"},
                               "args": ["../" + args[0]] if MODE == "describes-a-run-no-host-accepts" else args,
-                              "inputs": body["inputs"], "outputs": [], "limits": {"wall_ms": 20000, "output_bytes": 1000},
+                              "inputs": body["inputs"], "outputs": [{"path": "kept", "directory": True}] if MODE == "keeps-a-folder" else [], "limits": {"wall_ms": 20000, "output_bytes": 1000},
                               "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"]]}}
     elif body["check"] in started:
         said = pathlib.Path(body["report"]["captured_output"]["path"]).read_text(encoding="utf-8")

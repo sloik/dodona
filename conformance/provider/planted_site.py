@@ -5,13 +5,16 @@ conformance kit; `answer-cases.json` names the ways each misbehaves.
     python planted_site.py host MODE         a host's `check` command, answered by the reference host
 
 Executor modes: `runs`; `is-unavailable`, `cancels` and `times-out`, which end every run that way; `runs-another-tool`, which
-reports another digest; `says-nothing`, which prints no answer; `loses-the-output`, which names bytes that are not there.
+reports another digest; `says-nothing`, which prints no answer; `loses-the-output`, which names bytes that are not there;
+`keeps-the-output-elsewhere`, which names them by a path no host reads; `ends-its-caller`, so that no report comes back.
 Host modes: `agrees`; `turns-verdicts`, which answers `passed` for `failed` and the reverse; `stops`, which exits with an
 error; `confirms-no-teardown`, which could not confirm that the provider was ended.
 """
 import hashlib
 import json
+import os
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -46,13 +49,16 @@ def one_run(item: dict, mode: str) -> dict:
     kept = root / "out" / f"{item['run_key'][7:23]}.txt"
     kept.parent.mkdir(exist_ok=True)
     kept.write_bytes(said)
-    report["captured_output"] = {"path": kept.relative_to(root).as_posix(),
+    report["captured_output"] = {"path": kept.as_posix() if mode == "keeps-the-output-elsewhere" else kept.relative_to(root).as_posix(),
                                  "identity": identity(b"lost" if mode == "loses-the-output" else said)}
     return {"run_key": item["run_key"], "report": report}
 
 
 def executor(mode: str) -> int:
     batch = json.loads(sys.stdin.buffer.read())
+    if mode == "ends-its-caller":
+        os.kill(os.getppid(), signal.SIGTERM)
+        return 1
     if mode != "says-nothing":
         print(json.dumps({"ended": True, "reports": [one_run(item, mode) for item in batch["runs"]]}))
     return 0

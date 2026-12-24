@@ -34,13 +34,15 @@ import canonical  # noqa: E402
 import host  # noqa: E402
 import provider_fixture  # noqa: E402
 import provider_host  # noqa: E402
+import relay_executor  # noqa: E402
 import tooltree  # noqa: E402
 
 RELAY = pathlib.Path(__file__).resolve().parent / "relay_executor.py"
 KERNELS = ("first", "second")
 CHECK_SECONDS = 900  # the longest one check may take before the kernel is ended
-# Refusals that say the check was put wrongly or the host had trouble. Any other refusal is of what the provider sent.
-NOT_THE_PROVIDERS = {"bad-input", "unknown-file", "output-reader-not-ready"}
+# Refusals that say the check was put wrongly or the host had trouble: with these and those of its folder reader, nothing is
+# said of the provider. Any other refusal is of what the provider sent.
+NOT_THE_PROVIDERS = ("bad-input", "unknown-file", "teardown", "output-reader-")
 RULES = {
     "fixture": "its fixture keeps every rule of a fixture, and names the tools its manifest needs",
     "enumerated": "enumerates exactly the obligations its fixture lists, each over files it was given",
@@ -241,16 +243,16 @@ class Answers:
             raise Unseen(f"the {kernel} kernel gave no answer: {type(err).__name__}") from err
         finally:
             tree.end()
-        runs = [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()]
-        for number, run in enumerate(runs, 1):
-            if run["trouble"] is not None:
-                raise Unseen(f"run {number} for {obligation['name']!r} through the {kernel} kernel shows nothing: {run['trouble']}")
+        runs = relay_executor.troubles(record.read_text(encoding="utf-8").splitlines())
+        for number, trouble in enumerate(runs, 1):
+            if trouble is not None:
+                raise Unseen(f"run {number} for {obligation['name']!r} through the {kernel} kernel shows nothing: {trouble}")
         said, reason = (answer.get("verdict"), answer.get("reason")) if isinstance(answer, dict) else (None, None)
         if status != 0 or not isinstance(answer, dict) or answer.get("outcome") not in ("verdict", "refused"):
             raise Unseen(f"the {kernel} kernel gave no answer that can be read")
         if answer["outcome"] == "refused":
-            if reason in NOT_THE_PROVIDERS:
-                raise Unseen(f"the {kernel} kernel refused the kit's own request: {reason}")
+            if str(reason).startswith(NOT_THE_PROVIDERS):
+                raise Unseen(f"the {kernel} kernel refused the kit's own request or had trouble of its own: {reason}")
             return f"refused: {reason}", len(runs)
         if said not in ("passed", "failed", "error", "unsupported") or (said, reason) == ("error", "teardown"):
             raise Unseen(f"the {kernel} kernel reached no verdict of the provider's: {said}, {reason}")

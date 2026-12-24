@@ -24,12 +24,14 @@ import provider_fixture  # noqa: E402
 
 PROVIDER = ROOT / "providers" / "node-test" / "provider.py"
 PASSED, FAILED = '"verdict": "passed", "strength": STRENGTH', '"verdict": "failed", "strength": STRENGTH'
-WRONG = (  # what the copy does, the text changed, what it becomes, and the rules it must break
+WRONG = (  # what the copy does, the text changed, what it becomes, and the rules it must break with their reasons
     ("a test that fails is called passed", '== "not ok" and status == 1:\n        return {"final": {' + FAILED,
-     '== "not ok" and status == 1:\n        return {"final": {' + PASSED, ["verdicts", "follows-change"]),
+     '== "not ok" and status == 1:\n        return {"final": {' + PASSED, [["verdicts", "another-verdict"], ["follows-change", "not-restored"]]),
     ("a planted defect that survives is called caught", FAILED + ', "summary": summary}}  # the defect survived',
-     PASSED + ', "summary": summary}}', ["verdicts"]),
-    ("a test that did not run is called failed", '"verdict": "error", "reason": "not-this-test"', FAILED, ["unanswered"]),
+     PASSED + ', "summary": summary}}', [["verdicts", "another-verdict"]]),
+    ("a test that did not run is called failed", '"verdict": "error", "reason": "not-this-test"', FAILED, [["unanswered", "another-verdict"]]),
+    ("it stops when a test did not run", 'return {"final": {"verdict": "error", "reason": "not-this-test", "summary": summary}}', "raise SystemExit(1)",
+     [["unanswered", "refused"]]),
 )
 
 
@@ -84,7 +86,7 @@ def main() -> int:
             planted = tmp / "provider.py"
             planted.write_text(source.replace(text, becomes), encoding="utf-8")
             status, said, told = judge(planted, fixture, site)
-            broken = list(dict.fromkeys(rule for rule, _ in said.get("broken", [])))
+            broken = said.get("broken", [])
             if status != 1 or said.get("passes_the_kit") is not False or sorted(broken) != sorted(rules):
                 wrong.append(f"{does}: exit status {status}, broken {broken}, expected {rules}\n{told}")
             else:

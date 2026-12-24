@@ -507,6 +507,43 @@
       "exit": 2,
       "name": "an executor that loses the output",
       "executor": "loses-the-output"
+    },
+    {
+      "mode": "right",
+      "why": "The bytes are there, and a host refuses the path. It then ends the check in `error` on its own, which is not the provider's answer.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "an executor that keeps the output elsewhere",
+      "executor": "keeps-the-output-elsewhere"
+    },
+    {
+      "mode": "right",
+      "why": "No report comes back, and a host ends the check in `error` on its own.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "an executor that ends its caller",
+      "executor": "ends-its-caller"
+    },
+    {
+      "mode": "keeps-a-folder",
+      "why": "Its run keeps a folder, and the kit gives a host nothing to read one with. A host then ends every check in `error` on its own.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2
     }
   ]
 }
