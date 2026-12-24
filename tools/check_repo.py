@@ -263,6 +263,36 @@ def gap_a_claim_needs_every_run_it_cites() -> None:
         problems.append("the claim check refused a claim every run of its cited number supports")
 
 
+def note_version_problems(note: str, versions: str) -> list[str]:
+    """The tool versions a run's note names that its own tool-versions.txt does not hold."""
+    prefix = {"Rust": "rustc ", "Node": "v", "Python": "Python "}
+    held = versions.splitlines()
+    return [f"{tool} {number}" for tool, number in re.findall(r"\b(Rust|Node|Python) v?(\d+\.\d+\.\d+)", note)
+            if not any(re.match(re.escape(prefix[tool] + number) + r"(?:\s|$)", line) for line in held)]
+
+
+def gap_a_run_note_names_the_versions_it_recorded() -> None:
+    """Run 158's note was copied from run 157's and named its Node and Python; the run had recorded others."""
+    index = json.loads((ROOT / "spec" / "runs" / "index.json").read_text(encoding="utf-8"))
+    judged = 0
+    for run in index["runs"]:
+        kept = ROOT / "spec" / "runs" / run["outputs"] / "tool-versions.txt"
+        if not kept.is_file():
+            continue
+        judged += 1
+        for wrong in note_version_problems(run.get("note", ""), kept.read_text(encoding="utf-8")):
+            problems.append(f"spec/runs/index.json: the note of {run['id']} names {wrong}, which its "
+                            "tool-versions.txt does not record")
+    if not judged:
+        problems.append("the run-note check found no run with a tool-versions.txt")
+    versions = "rustc 1.2.3 (abc 2026-01-01)\nv24.1.0\nPython 3.12.15\n"
+    if note_version_problems("with Rust 1.2.3, Node v24.1.0 and Python 3.12.15.", versions):
+        problems.append("the run-note check refuses a note that names the recorded versions")
+    planted = note_version_problems("with Rust 1.2.4, Node v3.12.15 and Python 3.12.1.", versions)
+    if planted != ["Rust 1.2.4", "Node 3.12.15", "Python 3.12.1"]:
+        problems.append("the run-note check misses a note that names versions the run did not record")
+
+
 def run_files_current(run: dict, root: pathlib.Path = ROOT) -> bool:
     """Whether every file a run was recorded against still has its recorded hash, and each planted defect
     its `listed_defects` binds still has the content recorded (decision 0058, item 3)."""
@@ -10505,7 +10535,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planted_defect_reaches_the_tool_is_stated,
               gap_every_test_class_runs,
               gap_a_named_defect_runs_under_its_checks_constants,
-              gap_a_claim_needs_every_run_it_cites,
+              gap_a_claim_needs_every_run_it_cites, gap_a_run_note_names_the_versions_it_recorded,
               gap_c37_run_binds_what_decides_states,
               gap_wall_ms_choice_is_stated,
               gap_site_executor_splits_long_batches]
