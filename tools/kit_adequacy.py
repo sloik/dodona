@@ -61,6 +61,8 @@ from recover_plant_batches import WORK, record_owner
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
+JUDGE_SECONDS = 30 * 60  # per invocation, including a replay (issue 237)
+
 JUDGES = (("ledger", "run_ledger_cases.py", []), ("core-key", "run_key_vectors.py", ["key"]),
           ("attest", "run_attest_check.py", ["scenario"]), ("harness", "run_harness_check.py", ["scenario"]),
           ("input", "run_input_cases.py", []), ("session", "run_provider_cases.py", ["session"]),
@@ -145,13 +147,22 @@ def distinct_fields(pairs: list[tuple[str, object]]) -> dict:
     return fields
 
 
+def run_with_deadline(command: list[str]) -> subprocess.CompletedProcess:
+    """Capture in files so an inherited pipe cannot hold up timeout cleanup on Windows."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        result = subprocess.run(command, stdout=out, stderr=err, timeout=JUDGE_SECONDS)
+        out.seek(0)
+        err.seek(0)
+        return subprocess.CompletedProcess(command, result.returncode, out.read().decode("utf-8"), err.read().decode("utf-8"))
+
+
 def run_report(command: list[str], count: str, label: str = "", judged: dict | None = None) -> tuple[str, list[str]]:
     """Run a judge that ends with the scenarios' footer, its total under `count`: 'passed', 'rejected'
     with the cases it names, or 'unfinished' when the footer is missing, malformed or incomplete, says a
     kernel process did not finish, disagrees with the exit status, or anything was written to stderr.
     In `judged`, when it is given, a judge that passed leaves its report and its other lines under `label`."""
     try:
-        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
+        result = run_with_deadline(command)
         report = json.loads(result.stdout.splitlines()[-1], object_pairs_hook=distinct_fields)
     except (OSError, ValueError, IndexError, RecursionError, subprocess.TimeoutExpired):
         return "unfinished", []
@@ -196,8 +207,8 @@ def run_judge(label: str, tool: str, extra: list[str], binary: pathlib.Path) -> 
     """Run one judge that names no case the runner reads: 'passed', 'rejected', or 'unfinished' when the
     judge itself crashed or the machine could not run it, which is no rejection of the kernel."""
     try:
-        other = subprocess.run(judge_command(label, tool, extra, binary), capture_output=True, text=True)
-    except (OSError, UnicodeError):
+        other = run_with_deadline(judge_command(label, tool, extra, binary))
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
         return "unfinished"
     if other.returncode == 0:
         return "passed"
@@ -211,11 +222,10 @@ def run_unit_witness(kernel_dir: pathlib.Path, witness: str) -> str:
     """One named unit test of the copy, run alone: 'passed', 'rejected', 'broken'
     (the copy does not build, so nothing was shown) or 'unfinished'."""
     try:
-        result = subprocess.run(
+        result = run_with_deadline(
             ["cargo", "test", "--manifest-path", str(kernel_dir / "Cargo.toml"),
-             "--target-dir", str(kernel_dir / "target"), "--", witness, "--exact"],
-            capture_output=True, text=True, encoding="utf-8")
-    except (OSError, UnicodeError):
+             "--target-dir", str(kernel_dir / "target"), "--", witness, "--exact"])
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
         return "unfinished"
     out = result.stdout
     if result.returncode == 0 and f"test {witness} ... ok" in out and "1 passed; 0 failed" in out:

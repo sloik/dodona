@@ -474,7 +474,7 @@ python conformance/provider/run_provider_kit.py -- python my_provider.py
 The kit starts your provider many times, each time in a private folder that is not the one you are in. It makes an argument that names a file absolute first; nothing else in the command may depend on the folder. `--deadline-ms N` sets the time it announces for `hello` and for every request, 10 seconds unless you say otherwise. It has three parts:
 
 - **The session** and **the wire** are the rules in the table. They are about how your provider talks, not whether it is right.
-- **A declared fixture**, a small project you ship with the verdict a correct provider gives for each obligation, is not built yet. The report says `"fixture": "not-built"` and `"passes_the_kit": false` until it is, so today no provider passes the kit. A result with parts 1 and 2 `passed` is reported in the kit's own words: `session and wire judged; answers not judged`.
+- **A declared fixture**, a small project you ship with the verdict a correct provider gives for each obligation, is not built yet: you can write yours and have [the fixture itself](#the-fixture-you-ship) judged, but nothing runs your provider on it. The report says `"fixture": "not-built"` and `"passes_the_kit": false` until it is, so today no provider passes the kit. A result with parts 1 and 2 `passed` is reported in the kit's own words: `session and wire judged; answers not judged`.
 
 | Rule | Part | What it requires |
 |---|---|---|
@@ -499,6 +499,52 @@ Each rule ends `held`, `BROKEN` with the reason, or `NOT RUN`. The exit status i
 The last line is the result, as JSON. Beside the rules it names the kit's commit, the protocol version, the platform, and your provider: the name and version of its manifest and the digest of each file its command names. Keep it whole when you record a run. It names no kernel, fixture or tool, because those belong to the part that is not built.
 
 The kit does not look for files a provider reads and does not declare, so a pass of a rule says nothing about that. It does not judge whether your verdicts, obligations or identities are right, whether the runs you describe would be accepted ([Rules for checks that need tools](#rules-for-checks-that-need-tools)), or whether a kernel can use your provider in a project. One difference to know of: a manifest without `tools` fits the schema and passes here, but a check refuses it (`bad-manifest`), so always give the list, empty if you need none.
+
+### The fixture you ship
+
+A verifier can keep every rule above and still be always wrong. So its author ships a fixture beside it: a small project, and a file that says which verdict a correct provider gives for each obligation there. The shape is [provider-fixture.schema.json](../protocol/provider-fixture.schema.json), a draft that may change. For a tool `ruler` that measures lines, with the folders `project` and `changed` beside the file:
+
+```text
+{
+  "format": "0.1",
+  "project": "project",
+  "binding": "widths",
+  "files": ["narrow.txt", "wide.txt"],
+  "tools": ["ruler"],
+  "obligations": [
+    {"name": "narrow", "verdict": "passed"},
+    {"name": "narrow::defect:long-line", "verdict": "passed", "defect_of": "narrow"},
+    {"name": "wide", "verdict": "failed"}
+  ],
+  "change": {"input": "wide.txt", "becomes": "changed/wide.txt", "obligation": "wide", "verdict": "passed"},
+  "unanswered": {"input": "narrow.txt", "becomes": "changed/not-text.txt", "obligation": "narrow", "verdict": "error"}
+}
+```
+
+- `obligations` lists every obligation your provider enumerates on the project, with its final verdict. For a planted defect, `passed` means that it was caught.
+- `change` gives one input other bytes, those of the file `becomes` names. The verdict on the obligation must then be the one stated, and must come back when the bytes are restored. This shows that your verdict follows the bytes the check was given.
+- `unanswered` shows a tool that exits without answering the question, which must end in `error`. Leave it out if an obligation of the list already does. If your tool has no such ending, write `{"impossible_because": "..."}` and say why.
+
+Judge the file with:
+
+```text
+python conformance/provider/run_provider_kit.py --fixture my_fixture/fixture.json
+```
+
+| Rule | What it asks of the fixture |
+|---|---|
+| `readable` | It is a plain file with one JSON object of at most 1 MiB, with no repeated key and no fraction |
+| `shape` | It fits its schema. An unknown field is refused, so a misspelt one is not passed over |
+| `paths` | Every path passes the [path check](../protocol/path-check.md), and no two project files differ only in a way some disks ignore |
+| `files` | Every file it names is there, reached through no link |
+| `names` | No obligation is listed twice, and `defect_of` names a listed obligation that is not a planted defect itself |
+| `one-passed` | An obligation that is not a planted defect is expected `passed` |
+| `one-failed` | An obligation that is not a planted defect is expected `failed` |
+| `one-unanswered` | An obligation or the second change is expected `error`, or the file says why none can be, and not both |
+| `shown-to-fail` | Each obligation expected `passed` has a planted defect of its own that is expected caught. One for the whole fixture is not enough |
+| `changes` | Each change names a listed file and a listed obligation, gives other bytes than those already there, and expects another verdict than before. `change` leads to `passed` or `failed` |
+
+The exit status is 0 when every rule held and 1 when one was broken. A complete fixture is reported as `fixture complete; no provider was run`: nothing was started, and it says nothing about your provider. The fixture is your own claim. The kit cannot tell whether the verdicts you expect are the right ones for your tool.
 
 ### Other checks
 
