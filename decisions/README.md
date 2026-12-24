@@ -114,3 +114,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md) | A change of policy is approved under the policy it changes | proposed |
 | [0075](0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md) | A schedule covers a deferred criterion that nothing checks | proposed |
 | [0076](0076-an-empty-identity-earns-no-separation.md) | An empty identity or session earns no separation | proposed |
+| [0078](0078-compare-native-builds-without-sharing-credit.md) | Compare native builds of one locked tool without sharing credit | proposed |
