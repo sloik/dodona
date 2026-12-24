@@ -30,7 +30,7 @@ import copy, json, subprocess, sys
 sys.path.insert(0, "tools")
 from canonical import identity
 
-base = json.load(open("conformance/kernel/status/confirmed_and_shown_is_delivered_then_fulfilled.json", encoding="utf-8"))
+base = json.load(open("conformance/kernel/status/an_untimed_deferred_gate_is_not_closed_by_a_check.json", encoding="utf-8"))
 confirm, proof = (step["do"] for step in base["steps"][:2])
 
 def record(preimage=None, **more):

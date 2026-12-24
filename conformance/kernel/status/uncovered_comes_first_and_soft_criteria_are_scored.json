@@ -3,7 +3,7 @@
   "name": "uncovered_comes_first_and_soft_criteria_are_scored",
   "claim": "C30",
   "covers": [],
-  "why": "Uncovered is reported before unguarded, and for a criterion of any gate. Soft criteria are in the score. A failed deferred check leaves the intent delivered and the project passed.",
+  "why": "Uncovered is reported before unguarded, and for a criterion of any gate. Soft criteria are in the score. A failed deferred check leaves the intent delivered and makes the project failed.",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
@@ -419,7 +419,7 @@
           }
         },
         "project": {
-          "status": "passed"
+          "status": "failed"
         }
       }
     }
