@@ -409,15 +409,21 @@ def gap_readme_counts() -> None:
         problems.append(f"README.md must say {len(records)} decisions ({proposed} proposed, {accepted} accepted), "
                         "as the records' status lines give")
     counts = []
+    unit_counts = []
     for name in ("kernel/defects.json", "kernel2/defects.json"):
         data = json.loads((ROOT / name).read_text(encoding="utf-8"))
         counts.append(len(data["defects"] if isinstance(data, dict) else data))
+        unit_counts.append(len(data.get("unit_defects", [])) if isinstance(data, dict) else 0)
     m = re.search(r"(\d+) planted defects, (\d+) in one kernel and (\d+) in the other", readme)
     if not m or [int(m.group(2)), int(m.group(3))] != counts or int(m.group(1)) != sum(counts):
         problems.append(f"README.md: the planted-defect counts must say {sum(counts)}, {counts[0]} in one kernel and {counts[1]} in the other")
     claims = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
-    if f"{counts[0]} in the first kernel and {counts[1]} in the second" not in claims:
+    c20 = next((line for line in claims.splitlines() if line.startswith("| C20 |")), "")
+    if f"{counts[0]} in the first kernel and {counts[1]} in the second" not in c20:
         problems.append(f"spec/CLAIMS.md C20: the counts must say {counts[0]} in the first kernel and {counts[1]} in the second")
+    units = f"({unit_counts[0]} in the first kernel, {unit_counts[1]} in the second)"
+    if units not in c20:
+        problems.append(f"spec/CLAIMS.md C20: the unit-witnessed counts must say {units}")
     ids = [cid for cid, _ in rows]
     if len(ids) != len(set(ids)):
         problems.append("spec/CLAIMS.md lists a claim id twice")
@@ -3789,6 +3795,22 @@ def gap_check_case_witnesses_name_a_printed_case() -> None:
     defects = json.loads((ROOT / "kernel2" / "defects.json").read_text(encoding="utf-8"))["defects"]
     cases = json.loads((ROOT / "conformance" / "provider" / "check-cases.json").read_text(encoding="utf-8"))
     problems.extend(check_case_witness_problems(defects, cases["cases"] if isinstance(cases, dict) else cases))
+
+
+def gap_absent_floor_has_intent_and_tree_witnesses() -> None:
+    """Issue 237: the shared default can be right while the tree alone ignores it."""
+    defects = json.loads((ROOT / "kernel" / "defects.json").read_text(encoding="utf-8"))["defects"]
+    for kind in ("intent", "tree"):
+        witness = f"{kind}/a_policy_without_a_floor_has_a_floor_of_one"
+        source = f"src/{kind}.rs"
+        if not any(item["file"] == source and item.get("witness") == witness for item in defects):
+            problems.append(f"kernel: a defect in {source} must name {witness}")
+        case = json.loads((ROOT / "conformance" / "kernel" / f"{witness}.json").read_text(encoding="utf-8"))
+        steps = case["steps"]
+        if ("min_hard_gates" in case["policy"] or len(steps) < 2 or "confirm" not in steps[0]["do"]
+                or steps[1]["do"].get("check", {}).get("status") != "passed"
+                or any(step["expect"].get("status") != "unguarded" for step in steps[:2])):
+            problems.append(f"{witness} must omit the floor and stay unguarded on confirmation and after a pass")
 
 
 def gap_ledger_guards_have_named_witnesses() -> None:
@@ -10730,7 +10752,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_state_dump_defects_are_plantable,
               gap_js_status_exercises_retained_ledger_work,
               gap_rust_defect_shards_cover_the_inventory, gap_defect_shard_receipts_name_each_witness, gap_mutation_receipt_evidence_is_current, gap_site_executor_reports_measured_tool_keys, gap_ledger_judge_keeps_held_lock_result, gap_ledger_guards_have_named_witnesses, gap_check_case_witnesses_name_a_printed_case,
-              gap_site_driver_applies_case_timeouts,
+              gap_absent_floor_has_intent_and_tree_witnesses, gap_site_driver_applies_case_timeouts,
               gap_site_start_observation_counts_attempts,
               gap_site_model_requests_use_protected_policy,
               gap_native_model_results_need_raw_evidence,
