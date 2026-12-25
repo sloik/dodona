@@ -15,7 +15,7 @@ import tempfile
 
 from model_request import git
 from mutation_status import INTENT_CODE, NODE, ROOT, SHARDS, checkout_file, identity, native_status_request
-from mutation_status import record_sampled_project, sidecar_of, stage_receipt, write
+from mutation_status import record_sampled_project, shard_source, sidecar_of, stage_receipt, write
 from policy_input import NotValid
 import run_kit
 import run_status_cases
@@ -64,11 +64,12 @@ def stage_project(commit: str, artifacts: Path, root: Path, kernel: Path) -> dic
     for path, data in inputs.items():
         write(root / path, data)
 
+    shards, ran, citation = shard_source(commit, artifacts)
     for family, folder in (("rust", "kernel"), ("javascript", "kernel2")):
-        stage_receipt(checkout_file(commit, f"{folder}/defects.json"), artifacts / family,
-                      root / "evidence" / family, family, commit, SHARDS)
+        stage_receipt(checkout_file(commit, f"{folder}/defects.json"), shards / family,
+                      root / "evidence" / family, family, ran, SHARDS)
 
-    source = json.dumps({"commit": commit, "inputs": {name: identity(data) for name, data in inputs.items()}},
+    source = json.dumps({"commit": commit, "citation": citation, "inputs": {name: identity(data) for name, data in inputs.items()}},
                         sort_keys=True).encode()
     write(root / SOURCE, source)
     matched = observe(inputs, catalogue, kernel)

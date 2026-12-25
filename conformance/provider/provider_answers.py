@@ -1,0 +1,333 @@
+"""Compare a provider's verdicts with its author's fixture, through each seed kernel (decision 0072, part 3). Stage-0 helper
+(decision 0023).
+
+run_provider_kit.py uses this when it is given `--fixture FILE --site FILE` and a provider. The fixture is judged first
+(provider_fixture.py). Then its project is copied to a private folder, the provider enumerates the obligations there, and
+each is taken through each kernel's `check` command. The declared change is made in the copy and undone again.
+
+The site file is JSON, and names only what this machine has:
+
+    {"kernels": {"first": {"command": [argv], "path": "the/kernel"}, "second": {"command": [argv], "path": "its/folder"}},
+     "executor": {"command": [argv], "supplied_by": "who set it up"},
+     "tools": [{"name": "ruler", "version": "1", "path": "where/it/is"}]}
+
+A kernel's command is given without its `check` word. The executor is one a project run could use: it takes a batch, and
+reports the digest of the tool it ran. The `path` of a kernel or a tool is measured here: the digest of a file's bytes, or
+of a folder as protocol/tool-tree-digest.md says. So name the whole folder of a kernel that is more than one file. If the
+executor measures another tool, the run shows nothing.
+
+Three things are kept apart, and only the first is told as the provider's: a rule it broke; what could not be judged
+(`Unseen`), as when a run did not take place; and kernels that answer differently, which is a finding against them.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import canonical  # noqa: E402
+import host  # noqa: E402
+import provider_fixture  # noqa: E402
+import provider_host  # noqa: E402
+import relay_executor  # noqa: E402
+import tooltree  # noqa: E402
+
+RELAY = pathlib.Path(__file__).resolve().parent / "relay_executor.py"
+KERNELS = ("first", "second")
+CHECK_SECONDS = 900  # the longest one check may take before the kernel is ended
+# Refusals that say the check was put wrongly or the host had trouble: with these and those of its folder reader, nothing is
+# said of the provider. Any other refusal is of what the provider sent.
+NOT_THE_PROVIDERS = ("bad-input", "unknown-file", "teardown", "output-reader-")
+RULES = {
+    "fixture": "its fixture keeps every rule of a fixture, and names the tools its manifest needs",
+    "enumerated": "enumerates exactly the obligations its fixture lists, each over files it was given",
+    "verdicts": "gets the expected verdict on each obligation through each kernel",
+    "unanswered": "ends in error when its tool exits without answering, unless its fixture says why the tool always answers",
+    "follows-change": "its verdict follows the declared change, and comes back with the bytes",
+}
+# Judged only when a change is handed in that the fixture's author did not declare.
+UNDECLARED = "a change that the fixture's author did not declare gives the verdict stated by whoever made it"
+
+
+class Unseen(Exception):
+    """Something could not be run or observed. Nothing about the provider follows from it, and it is not a pass."""
+
+
+class Wrong(Exception):
+    """The provider broke a rule, and what follows cannot be judged without it."""
+
+    def __init__(self, rule: str, reason: str, detail: str):
+        super().__init__(f"{rule}: {reason}")
+        self.rule, self.reason, self.detail = rule, reason, detail
+
+
+def words(value) -> bool:
+    return isinstance(value, list) and bool(value) and all(isinstance(word, str) and word for word in value)
+
+
+def site_has_its_shape(site) -> bool:
+    """Whether a site file says what this machine has, as the text above and the provider guide show it, and nothing else."""
+    try:
+        kernels, executor, tools = site["kernels"], site["executor"], site["tools"]
+        return (set(site) == {"kernels", "executor", "tools"} and set(kernels) == set(KERNELS)
+                and all(set(kernels[name]) == {"command", "path"} and words(kernels[name]["command"]) and words([kernels[name]["path"]]) for name in KERNELS)
+                and set(executor) == {"command", "supplied_by"} and words(executor["command"]) and words([executor["supplied_by"].strip()])
+                and all(set(tool) == {"name", "version", "path"} and words([tool[key] for key in ("name", "version", "path")]) for tool in tools)
+                and len({tool["name"] for tool in tools}) == len(tools))
+    except (KeyError, TypeError, AttributeError):
+        return False
+
+
+def absolute(command: list[str]) -> list[str]:
+    """The command with each argument that names a file made absolute, as it is started in another folder."""
+    return [os.path.abspath(word) if os.path.isfile(word) else word for word in command]
+
+
+def files_of(command: list[str], identity: Callable[[bytes], str]) -> list[dict]:
+    return [{"file": os.path.basename(word), "identity": identity(pathlib.Path(word).read_bytes())} for word in command if os.path.isfile(word)]
+
+
+def measured(path: pathlib.Path, identity: Callable[[bytes], str]) -> str:
+    try:
+        return tooltree.digest(tooltree.listing(path)) if path.is_dir() else identity(path.read_bytes())
+    except (OSError, tooltree.Unusable) as err:
+        raise Unseen(f"{path.name} could not be measured: {type(err).__name__}") from err
+
+
+class Answers:
+    """One provider, its fixture and a site. `enumerate_in` asks the provider for its obligations in a folder, `misfits`
+    says where a fixture breaks its schema, and `report` is where what was found is written. `undeclared` is the file of a
+    change the fixture's author did not declare, if there is one, and `change_misfits` says where it breaks its shape."""
+
+    def __init__(self, provider: list[str], manifest: dict, fixture: pathlib.Path, site: pathlib.Path, folder: pathlib.Path, *,
+                 platform: dict, deadline_ms: int, report, enumerate_in, misfits, identity: Callable[[bytes], str],
+                 undeclared: pathlib.Path | None = None, change_misfits=None):
+        self.provider, self.manifest, self.fixture_file, self.site_file = provider, manifest, fixture, site
+        self.project, self.records = folder / "project", folder / "records"
+        self.platform, self.deadline_ms, self.report = platform, deadline_ms, report
+        self.enumerate_in, self.misfits, self.identity = enumerate_in, misfits, identity
+        self.undeclared_file, self.change_misfits = undeclared, change_misfits
+        self.fixture: dict = {}
+        self.site: dict = {}
+        self.tools: list[dict] = []
+        self.checks = 0
+
+    # What each step found. A step's rule is held only if it came to its end and nothing under it was broken or missed.
+    def broke(self, rule: str, reason: str, detail: str) -> None:
+        self.report.broken.setdefault((rule, reason), detail)
+
+    def step(self, rule: str, work: Callable[[], None], waiting: tuple[str, ...] = ()) -> bool:
+        """Do one step for `rule`. If it stops short, the rules in `waiting` are not run either. True if it came to its end."""
+        try:
+            work()
+        except Wrong as err:
+            self.broke(err.rule, err.reason, err.detail)
+            why = f"the step before it ended first ({err})"
+            self.report.missed.setdefault(rule, why)
+        except Unseen as err:
+            why = str(err)
+            self.report.missed.setdefault(rule, why)
+        else:
+            self.report.held.add(rule)
+            return True
+        for other in waiting:
+            self.report.missed.setdefault(other, why)
+        return False
+
+    def run(self) -> None:
+        apart = () if self.undeclared_file is None else ("undeclared",)
+        if "obligation.check" not in [item["capability"] for item in self.manifest["capabilities"]]:
+            for rule in (*RULES, *apart):
+                self.report.missed[rule] = "the provider offers no obligation.check, and this part judges verifiers only"
+            return
+        after = ("verdicts", "unanswered", "follows-change", *apart)
+        if not self.step("fixture", self.read_fixture, ("enumerated", *after)) or not self.step("enumerated", self.enumerated, after):
+            return
+        self.step("verdicts", lambda: self.listed(lambda verdict: verdict != "error", "verdicts"))
+        self.step("follows-change", self.follow_the_change)
+        self.step("unanswered", self.no_answer)
+        if apart:
+            self.step("undeclared", self.follow_the_undeclared)
+
+    def read_fixture(self) -> None:
+        fixture, judged = provider_fixture.judge(self.fixture_file, self.misfits)
+        self.report.evidence["fixture"] = [provider_fixture.named(self.fixture_file, judged, self.identity)]
+        if fixture is None or judged.exit_status() != 0:
+            for rule, details in judged.broken.items():
+                self.broke("fixture", rule, "; ".join(details))
+            raise Wrong("fixture", *next((rule, "; ".join(details)) for rule, details in judged.broken.items()))
+        self.fixture = fixture
+        beside = self.fixture_file.parent
+        self.report.evidence["fixture"] += [{"file": name, "identity": self.identity((beside / name).read_bytes())} for name in provider_fixture.named_files(fixture)]
+        needed = {tool["name"] for tool in self.manifest.get("tools", [])}
+        if needed != set(fixture["tools"]):
+            raise Wrong("fixture", "tools", f"the manifest needs {sorted(needed)}, and the fixture names {sorted(fixture['tools'])}")
+        for name in fixture["files"]:
+            self.write(name, (beside / fixture["project"] / name).read_bytes())
+
+    def write(self, name: str, data: bytes) -> None:
+        target = self.project / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+
+    def read_site(self) -> None:
+        """What this machine has. Nothing wrong here is the provider's."""
+        try:
+            site = host.strict_load(self.site_file.read_bytes())
+        except (OSError, host.Refused) as err:
+            raise Unseen(f"the site file could not be read: {type(err).__name__}") from err
+        if not site_has_its_shape(site):
+            raise Unseen("the site file does not have its shape")
+        kernels, executor, tools = site["kernels"], site["executor"], site["tools"]
+        self.site = {"kernels": {name: absolute(kernels[name]["command"]) for name in KERNELS}, "executor": absolute(executor["command"])}
+        identities = {name: measured(pathlib.Path(kernels[name]["path"]), self.identity) for name in KERNELS}
+        self.report.evidence["kernels"] = [{"kernel": name, "path": os.path.basename(os.path.abspath(kernels[name]["path"])), "digest": identities[name]} for name in KERNELS]
+        self.report.evidence["executor"] = {"files": files_of(self.site["executor"], self.identity), "supplied_by": executor["supplied_by"]}
+        if identities["first"] == identities["second"] or self.site["kernels"]["first"] == self.site["kernels"]["second"]:
+            raise Unseen("the site names one kernel twice, and one kernel is not enough")
+        here = {tool["name"]: tool for tool in tools}
+        lacking = sorted(set(self.fixture["tools"]) - set(here))
+        if lacking:
+            raise Unseen(f"the site has no tool {', '.join(lacking)}")
+        self.tools = [{"name": name, "version": here[name]["version"], "digest": measured(pathlib.Path(here[name]["path"]), self.identity)}
+                      for name in canonical.sort_set(self.fixture["tools"])]
+        self.report.evidence["tools"] = self.tools
+
+    def enumerated(self) -> None:
+        self.read_site()
+        found = self.ask()
+        listed = {one["name"]: one for one in self.fixture["obligations"]}
+        for name in listed:
+            if name not in found:
+                raise Wrong("enumerated", "missing", f"it does not enumerate {name!r}")
+        for name, one in found.items():
+            if name not in listed:
+                raise Wrong("enumerated", "not-listed", f"it enumerates {name!r}, which its fixture does not list")
+            if one.get("defect_of") != listed[name].get("defect_of"):
+                raise Wrong("enumerated", "other-defect", f"{name!r} is enumerated as a planted defect of {one.get('defect_of')!r}, "
+                                                          f"and the fixture says {listed[name].get('defect_of')!r}")
+
+    def ask(self) -> dict[str, dict]:
+        """The obligations the provider enumerates now, by name, each with the identities its inputs have now."""
+        files = [{"path": name, "identity": self.identity((self.project / name).read_bytes())} for name in canonical.sort_set(self.fixture["files"])]
+        body = self.enumerate_in(str(self.project), {"binding": self.fixture["binding"], "definitions": [], "files": files})
+        if "code" in body:
+            raise Wrong("enumerated", "error", f"it answered with the error {body['code']!r}")
+        if body.get("rejected"):
+            raise Wrong("enumerated", "rejected", f"it rejects {body['rejected'][0]['name']!r}: {body['rejected'][0]['code']}")
+        identities = {file["path"]: file for file in files}
+        found: dict[str, dict] = {}
+        for one in body["obligations"]:
+            if one["name"] in found:
+                raise Wrong("enumerated", "repeated", f"it enumerates {one['name']!r} twice")
+            if (not set(one["inputs"]) <= set(identities) or one["inputs"] != canonical.sort_set(one["inputs"])
+                    or not set(one["specified_by"] + one["targets"]) <= set(one["inputs"])):
+                raise Wrong("enumerated", "inputs", f"{one['name']!r} lists inputs that are not sorted, were not given, or leave out a file it is about")
+            found[one["name"]] = one | {"inputs": [identities[path] for path in one["inputs"]]}
+        return found
+
+    def through(self, kernel: str, obligation: dict) -> tuple[str, int]:
+        """One check through one kernel: the verdict, or `refused: REASON`, and how many runs it took."""
+        self.checks += 1
+        self.records.mkdir(exist_ok=True)
+        record = self.records / f"{self.checks}.jsonl"
+        record.touch()
+        asked = {"root": str(self.project), "provider": self.provider, "inputs": obligation["inputs"], "tools": self.tools, "platform": self.platform,
+                 "obligation": {"binding": self.fixture["binding"], **{key: value for key, value in obligation.items() if key != "inputs"}},
+                 "executor": [sys.executable, str(RELAY), str(record), "--", *self.site["executor"]], "deadline_ms": self.deadline_ms}
+        try:
+            tree = provider_host.Tree([*self.site["kernels"][kernel], "check"], cwd=self.project)
+        except OSError as err:
+            raise Unseen(f"the {kernel} kernel could not be started: {type(err).__name__}") from err
+        try:
+            answer = host.strict_load(host.exchange_capped(tree.proc, json.dumps(asked).encode("utf-8"), CHECK_SECONDS))
+            status = tree.proc.wait(timeout=5)
+        except (OSError, host.Refused, host.Oversized, subprocess.TimeoutExpired) as err:
+            raise Unseen(f"the {kernel} kernel gave no answer: {type(err).__name__}") from err
+        finally:
+            tree.end()
+        runs = relay_executor.troubles(record.read_text(encoding="utf-8").splitlines())
+        for number, trouble in enumerate(runs, 1):
+            if trouble is not None:
+                raise Unseen(f"run {number} for {obligation['name']!r} through the {kernel} kernel shows nothing: {trouble}")
+        said, reason = (answer.get("verdict"), answer.get("reason")) if isinstance(answer, dict) else (None, None)
+        if status != 0 or not isinstance(answer, dict) or answer.get("outcome") not in ("verdict", "refused"):
+            raise Unseen(f"the {kernel} kernel gave no answer that can be read")
+        if answer["outcome"] == "refused":
+            if str(reason).startswith(NOT_THE_PROVIDERS):
+                raise Unseen(f"the {kernel} kernel refused the kit's own request or had trouble of its own: {reason}")
+            return f"refused: {reason}", len(runs)
+        if said not in ("passed", "failed", "error", "unsupported") or (said, reason) == ("error", "teardown"):
+            raise Unseen(f"the {kernel} kernel reached no verdict of the provider's: {said}, {reason}")
+        return said, len(runs)
+
+    def verdict(self, rule: str, obligation: dict, expected: str, other: str = "another-verdict", when: str = "") -> None:
+        """Take one obligation through both kernels and compare. Every obligation is judged, whatever the one before gave."""
+        name = obligation["name"]
+        try:
+            first, second = (self.through(kernel, obligation) for kernel in KERNELS)
+        except Unseen as err:
+            self.report.missed.setdefault(rule, str(err))
+            return
+        if first != second:
+            told = f"{name!r}{when}: the first kernel says {first[0]!r} after {first[1]} runs, and the second {second[0]!r} after {second[1]}"
+            self.report.disagreements.append(told)
+            self.report.missed.setdefault(rule, f"the kernels disagree on {told}")
+        elif first[0].startswith("refused"):
+            self.broke(rule, "refused", f"{name!r}{when}: both kernels refuse what it sent ({first[0]})")
+        elif first[0] != expected:
+            self.broke(rule, other, f"{name!r}{when}: its fixture expects {expected!r}, and it gives {first[0]!r}")
+        elif expected == "error" and first[1] == 0:
+            self.broke(rule, "no-run", f"{name!r}{when}: it ended in error without running the tool")
+
+    def listed(self, wanted: Callable[[str], bool], rule: str) -> None:
+        obligations = self.ask()
+        for one in self.fixture["obligations"]:
+            if wanted(one["verdict"]):
+                self.verdict(rule, self.named(obligations, one["name"], rule), one["verdict"])
+
+    @staticmethod
+    def named(obligations: dict[str, dict], name: str, rule: str) -> dict:
+        if name not in obligations:
+            raise Wrong(rule, "not-enumerated", f"it does not enumerate {name!r} any more")
+        return obligations[name]
+
+    def changed(self, rule: str, change: dict, back: bool, beside: pathlib.Path | None = None) -> None:
+        """Give one file other bytes, ask again from the start, and put the bytes back whatever happens. The bytes are in a
+        file beside the fixture, or in the folder `beside`."""
+        name, before = change["obligation"], (self.project / change["input"]).read_bytes()
+        try:
+            self.write(change["input"], ((beside or self.fixture_file.parent) / change["becomes"]).read_bytes())
+            self.verdict(rule, self.named(self.ask(), name, rule), change["verdict"], when=" after the change")
+        finally:
+            self.write(change["input"], before)
+        if back:
+            expected = next(one["verdict"] for one in self.fixture["obligations"] if one["name"] == name)
+            self.verdict(rule, self.named(self.ask(), name, rule), expected, other="not-restored", when=" with the bytes back")
+
+    def follow_the_change(self) -> None:
+        self.changed("follows-change", self.fixture["change"], back=True)
+
+    def follow_the_undeclared(self) -> None:
+        path = self.undeclared_file
+        try:
+            change = provider_fixture.undeclared(path, self.fixture, self.fixture_file.parent, self.change_misfits)
+        except (OSError, host.Refused) as err:
+            raise Unseen(f"the undeclared change cannot be used, which is not the provider's doing: {err}") from err
+        self.report.evidence["undeclared"] = {**change, "files": [{"file": name, "identity": self.identity((path.parent / name).read_bytes())}
+                                                                  for name in (path.name, change["becomes"])]}
+        self.changed("undeclared", change, back=False, beside=path.parent)
+
+    def no_answer(self) -> None:
+        second = self.fixture.get("unanswered", {})
+        if "impossible_because" in second:
+            self.report.evidence["unanswered"] = second["impossible_because"]
+            return
+        self.listed(lambda verdict: verdict == "error", "unanswered")
+        if second:
+            self.changed("unanswered", second, back=False)

@@ -31,7 +31,7 @@ class StatusEvidenceTests(unittest.TestCase):
             footer = {"defects": 1, "caught": 1, "unfinished": 0, "shard_index": 0, "shard_count": 1,
                       "inventory_count": 1, "all_caught": False, "shard_caught": True}
             caught = json.dumps({"defect": "a defect", "witnesses": ["plan/example"]})
-            log.write_bytes(f"source {COMMIT}\n{caught}\n{json.dumps(footer)}\n".encode("utf-8"))
+            log.write_bytes(f"source {COMMIT}\ninputs sha256:{'3' * 64}\n{caught}\n{json.dumps(footer)}\n".encode("utf-8"))
             receipt = reconcile_shards(manifest, root / "logs", "rust", 1, commit=COMMIT)
             if mode == "changed-log":
                 log.write_bytes(log.read_bytes().rstrip(b"\r\n") + b" \n")
@@ -44,6 +44,25 @@ class StatusEvidenceTests(unittest.TestCase):
             (root / "receipt/mutation-receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
             commit = "2" * 40 if mode == "wrong-source" else COMMIT
             return stage_receipt(manifest.read_bytes(), root, root / "stage", "rust", commit, 1)
+
+    def test_a_run_stages_its_own_shards_or_the_ones_it_cites_and_never_both(self):
+        said = {"inputs": "sha256:" + "3" * 64, "cited": {"run_id": 7, "run_attempt": 1, "commit": "2" * 40}}
+        with tempfile.TemporaryDirectory() as work:
+            artifacts = pathlib.Path(work)
+            write(artifacts / "rust/logs/plant-rust-0/shard-0.log", b"own")
+            self.assertEqual(mutation_status.shard_source(COMMIT, artifacts), (artifacts, COMMIT, None))
+            (artifacts / "cited").mkdir()
+            self.assertEqual(mutation_status.shard_source(COMMIT, artifacts), (artifacts, COMMIT, None))
+            write(artifacts / "cited/citation.json", json.dumps(said).encode("utf-8"))
+            with self.assertRaisesRegex(ValueError, "shards of its own beside the ones it cites"):
+                mutation_status.shard_source(COMMIT, artifacts)
+            (artifacts / "rust/logs/plant-rust-0/shard-0.log").unlink()
+            with self.assertRaisesRegex(ValueError, "the citation is refused: .*is not a citation"):
+                mutation_status.shard_source(COMMIT, artifacts)
+            with patch.object(mutation_status.cite_run, "check", return_value=said) as check:
+                self.assertEqual(mutation_status.shard_source(COMMIT, artifacts),
+                                 (artifacts / "cited", "2" * 40, {"inputs": said["inputs"], **said["cited"]}))
+            check.assert_called_once_with(artifacts / "cited", COMMIT, mutation_status.ROOT)
 
     def test_binding_claims_the_shards_as_well_as_the_source_identity(self):
         pattern = tomllib.loads(PROJECT)["binding"][0]["match"]
