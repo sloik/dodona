@@ -7481,6 +7481,7 @@ def gap_owner_delivery_uses_the_reviewed_ledger_head() -> None:
             problems.append("the owner delivery must append against the reviewed ledger head")
 
 
+OUTLIVES = "a run outlives an executor its host ended"
 # Each refusal of the pinned executor: the text that makes it, what a planted copy has instead, and the test that must notice.
 PINNED_EXECUTOR_PLANTS = {
     "it reports the digest it was asked for": ('"digest": digest_of(here[tool["name"]])', '"digest": tool["digest"]',
@@ -7492,13 +7493,33 @@ PINNED_EXECUTOR_PLANTS = {
     "it follows a path out of a tool": ("if not full.resolve().is_relative_to(tool.resolve()):", "if False:", "test_a_file_outside_its_tool_is_not_used"),
     "it has no time limit": ("if stop is not None and time.monotonic() > stop:", "if False:", "test_a_run_past_its_time_is_ended_with_all_it_started"),
     "it ends only the program": ("        tree.end()", "        tree.proc.kill()", "test_a_run_past_its_time_is_ended_with_all_it_started"),
-    "a run outlives an executor its host ended": ("        guarded(tree.proc.pid)", "        guarded(0)", "test_a_host_that_ends_it_ends_its_run"),
+    OUTLIVES: ("        guarded(tree.proc.pid)", "        guarded(0)", "test_a_host_that_ends_it_ends_its_run"),
     "it has no output limit": ("if output_bytes is not None and sum(map(len, said)) > output_bytes:", "if False:", "test_output_past_its_limit_is_no_result"),
     "it passes over a missing output": ('elif not output.get("optional"):', "elif False:", "test_declared_files_come_back_and_a_missing_one_is_no_result"),
     "it forgets a folder it cannot keep": ('if any(output.get("directory") for output in run["outputs"]):', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
 }
+
+
+@contextlib.contextmanager
+def a_host_that_ends_only_the_executor():
+    """The fault for Windows, where the executor has no guard to leave out: a job holds the jobs made inside it, so a run
+    ends with the executor's job. There a run outlives its executor when the host ends the process and not the job."""
+    import provider_host
+    end, left = provider_host.Tree.end, []
+
+    def ends_one_process(tree) -> None:
+        tree.proc.kill()
+        tree.proc.wait(timeout=5)
+        left.append(tree)
+
+    try:
+        with patch.object(provider_host.Tree, "end", ends_one_process):
+            yield
+    finally:
+        for tree in left:
+            end(tree)
 
 
 def gap_pinned_executor_refusals_can_fail() -> None:
@@ -7521,7 +7542,8 @@ def gap_pinned_executor_refusals_can_fail() -> None:
         with tempfile.TemporaryDirectory() as folder:
             planted = pathlib.Path(folder).resolve() / "pinned_executor.py"
             planted.write_text(source.replace(find, replace), encoding="utf-8")
-            with patch.object(PinnedExecutorTests, "EXECUTOR", planted):
+            fault = a_host_that_ends_only_the_executor() if plant == OUTLIVES and sys.platform == "win32" else contextlib.nullcontext()
+            with patch.object(PinnedExecutorTests, "EXECUTOR", planted), fault:
                 result = unittest.TestResult()
                 PinnedExecutorTests(test).run(result)
         if not result.failures or result.errors:

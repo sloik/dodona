@@ -355,13 +355,13 @@ class LocalExecutor(unittest.TestCase):
             snapshot = pathlib.Path(folder)
             runtime, locked = locked_node(settings, site.parent, snapshot)
 
-            def simulated_run(argv, **kwargs):
+            def simulated_run(argv, folder, **kwargs):
                 (snapshot / "node" / "support" / "version.txt").write_bytes(b"changed fixture")
-                return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")
+                return 0, b""
 
             with (patch("local_executor.ROOT", self.project),
                   patch("local_executor.sys.stdout", Mock(buffer=output)),
-                  patch("local_executor.subprocess.run", side_effect=simulated_run) as launch):
+                  patch("local_executor.watch", side_effect=simulated_run) as launch):
                 self.assertEqual(answer_batch(batch, {"node": runtime}, tools, reader=None, locked=locked), 0)
         report_ends = [item["report"]["end"] for item in json.loads(output.getvalue())["reports"]]
         self.assertEqual(report_ends, ["cancelled", "cancelled"])
