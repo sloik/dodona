@@ -8,7 +8,12 @@
 // that what the kit catches keeps its meaning.
 //
 //     node kernel2/plant.js [FILE...]
-//     node kernel2/plant.js --shard INDEX COUNT [--witness-log FILE]
+//     node kernel2/plant.js --shard INDEX COUNT [--witness-log FILE] [--judged FILE]
+//     node kernel2/plant.js --unchanged-only --judged FILE
+//
+// --judged keeps, in a new file, what every judge reported for the unchanged copy: its closing report and the lines
+// that name its cases. A judge that skips a case because a file is absent still passes, with fewer cases, so two such
+// files are compared (decision 0067). --unchanged-only stops there and plants nothing.
 //
 // With FILE names (such as project-status.js), only the defects planted in those files
 // are tried; the unchanged copy is still put to every judge first. A shard uses
@@ -154,13 +159,18 @@ function auxiliaryVerdict(run) {
   return { verdict: 'rejected', mismatch: /MISMATCH/.test(stdout) };
 }
 
-function runJudge(judge, copy, spawn) {
+function runJudge(judge, copy, spawn, judged = null) {
   const run = spawn(PYTHON, [path.join(judge.directory ?? 'tools', judge.tool), ...(judge.before || []), '--', 'node', path.join(copy, 'dodona-kernel2.js'), ...judge.args], {
     cwd: root,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
-  return judge.count ? scenarioVerdict(run, judge.count) : auxiliaryVerdict(run);
+  const verdict = judge.count ? scenarioVerdict(run, judge.count) : auxiliaryVerdict(run);
+  if (judged !== null && verdict.verdict === 'passed') {
+    const lines = run.stdout.trimEnd().split(/\r?\n/);
+    judged[judge.name] = { cases: lines.slice(0, -1).sort(), report: JSON.parse(lines[lines.length - 1]) };
+  }
+  return verdict;
 }
 
 // Puts the copy to the judges one at a time, then to its unit tests. Returns
@@ -170,11 +180,12 @@ function runJudge(judge, copy, spawn) {
 //   { outcome: 'unfinished', name, why }                    a judge did not finish, or with `replay` its
 //                                                           rejection did not happen again on the same case.
 // With `replay`, a judge that rejects the copy is run once more, and only a rejection that repeats counts.
-function judgeCopy(copy, judges = JUDGES, { replay = false, spawn = spawnSync } = {}) {
+// In `judged`, when it is given, each judge that accepted the copy leaves its report.
+function judgeCopy(copy, judges = JUDGES, { replay = false, spawn = spawnSync, judged = null } = {}) {
   const notFinished = (name) => ({ outcome: 'unfinished', name, why: 'did not finish' });
   const unsteady = (name) => ({ outcome: 'unfinished', name, why: 'did not reject again on replay' });
   for (const judge of judges) {
-    const first = runJudge(judge, copy, spawn);
+    const first = runJudge(judge, copy, spawn, judged);
     if (first.verdict === 'unfinished') return notFinished(judge.name);
     if (first.verdict === 'passed') continue;
     if (judge.count) {
@@ -321,6 +332,8 @@ function main({
   let defects = [];
   let unitDefects = [];
   let shard = null;
+  let unchangedOnly = false;
+  let judgedFile = null;
   const records = [];
   let inventoryCount = 0;
   let unitInventoryCount = 0;
@@ -335,21 +348,28 @@ function main({
       listed = readDefects(path.join(source, 'defects.json'));
       inventoryCount = listed.defects.length;
       unitInventoryCount = listed.unitDefects.length;
-      if (only.some((arg) => arg === '--shard' || arg.startsWith('--shard=') || arg === '--witness-log')) {
+      if (only[0] === '--unchanged-only') {
+        if (only.length !== 3 || only[1] !== '--judged' || !only[2]) throw new Error('expected --unchanged-only --judged FILE');
+        unchangedOnly = true;
+        judgedFile = only[2];
+      } else if (only.some((arg) => ['--shard', '--witness-log', '--judged', '--unchanged-only'].includes(arg) || arg.startsWith('--shard='))) {
         const bounds = only.slice(1, 3);
         const [index, count] = bounds.map(Number);
-        const witnessLog = only.length === 5 && only[3] === '--witness-log' ? only[4] : null;
-        if ((only.length !== 3 && !witnessLog) || only[0] !== '--shard' || !bounds.every((arg) => /^\d+$/.test(arg))
+        const files = shardFiles(only.slice(3));
+        if (files === null || only[0] !== '--shard' || bounds.length !== 2 || !bounds.every((arg) => /^\d+$/.test(arg))
             || !(0 <= index && index < count && count <= inventoryCount)) {
-          throw new Error('expected --shard INDEX COUNT [--witness-log FILE] with 0 <= INDEX < COUNT <= the number of listed defects');
+          throw new Error('expected --shard INDEX COUNT [--witness-log FILE] [--judged FILE] with 0 <= INDEX < COUNT <= the number of listed defects');
         }
-        shard = { index, count, witnessLog };
+        shard = { index, count, witnessLog: files['--witness-log'] ?? null };
+        judgedFile = files['--judged'] ?? null;
       }
     } catch (err) {
       log(`UNFINISHED: the defect list could not be read: ${err && err.message ? err.message : err}; nothing was planted`);
       return summarise();
     }
-    if (shard) {
+    if (unchangedOnly) {
+      // Nothing is planted, so nothing is selected.
+    } else if (shard) {
       defects = listed.defects.filter((_, position) => position % shard.count === shard.index);
       unitDefects = listed.unitDefects.filter((_, position) => position % shard.count === shard.index);
     } else {
@@ -359,7 +379,11 @@ function main({
     // Made inside the cleanup's reach, so a copy that fails part of the way is removed too.
     copy = fs.mkdtempSync(path.join(tmp, 'kernel2-plant-'));
     copyTree(source, copy);
-    const baseline = judgeCopy(copy, JUDGES, { spawn });
+    const judged = judgedFile === null ? null : {};
+    const baseline = judgeCopy(copy, JUDGES, { spawn, judged });
+    if (judged !== null && baseline.outcome === 'clean') {
+      fs.writeFileSync(judgedFile, `${JSON.stringify(judged, null, 1)}\n`, { encoding: 'utf8', flag: 'wx' });
+    }
     if (baseline.outcome === 'unfinished') {
       log(`the unchanged copy could not be judged: ${baseline.name} ${baseline.why}; nothing was planted`);
     } else if (baseline.outcome === 'rejected') {
@@ -443,6 +467,12 @@ function main({
       unit_stale: unitCounts.stale, unit_broken: unitCounts.broken, unit_unfinished: unitCounts.unfinished,
       all_caught: only.length === 0 && all, finished, cleaned_up: cleanedUp,
     };
+    if (unchangedOnly) {
+      report.unchanged_passed = finished && cleanedUp && !baselineRejected;
+      emitSummary(report);
+      if (report.unchanged_passed) return 0;
+      return finished && cleanedUp ? 1 : 2;
+    }
     if (shard) {
       Object.assign(report, {
         shard_index: shard.index, shard_count: shard.count, inventory_count: inventoryCount,
@@ -464,6 +494,17 @@ function main({
         || counts.caught_provisionally > 0) return 2;
     return 1;
   }
+}
+
+// The files a shard is told to write, by option, or null when the words are not such options, each at most once.
+function shardFiles(words) {
+  const files = {};
+  for (let at = 0; at < words.length; at += 2) {
+    const [option, file] = words.slice(at, at + 2);
+    if (!['--witness-log', '--judged'].includes(option) || !file || option in files) return null;
+    files[option] = file;
+  }
+  return files;
 }
 
 // The defect lists: an object whose `defects` is the kit's list and whose `unit_defects`,
@@ -563,6 +604,9 @@ function receiptMatchesExit(receipt, status, only) {
       || !Number.isInteger(summary.unit_defects) || !Number.isInteger(summary.unit_caught)
       || ![summary.finished, summary.cleaned_up, summary.all_caught].every((value) => typeof value === 'boolean')) {
     return false;
+  }
+  if (status === 0 && only[0] === '--unchanged-only') {
+    return summary.unchanged_passed === true && summary.finished && summary.cleaned_up && !summary.all_caught;
   }
   if (status === 0) {
     const isShard = only[0] === '--shard';

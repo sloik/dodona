@@ -136,6 +136,42 @@ class ReconcileTrace(unittest.TestCase):
         with self.assertRaisesRegex(reconcile.ReconciliationError, "models.yml"):
             reconcile.check_producers_record(binding, SHA)
 
+    def cited(self, run=None, **changed):
+        """A binding whose Repository run cites run 9 of an earlier commit."""
+        facts = {"id": 9, "run_attempt": 1, "path": ".github/workflows/checks.yml", "head_branch": "main", "event": "push",
+                 "head_sha": OTHER_SHA, "status": "completed", "conclusion": "success"}
+        citation = {"commit": SHA, "inputs": "sha256:" + "3" * 64, "cited": {"run_id": 9, "run_attempt": 1, "commit": OTHER_SHA}}
+        return reconcile.bind_producers(model=producer("models.yml"), repository=producer("checks.yml"), sha=SHA, artifacts=[],
+                                        citation=citation | changed, cited_run=facts | (run or {}))
+
+    def test_a_cited_run_is_bound_beside_the_producers_and_shown_as_cited(self):
+        binding = self.cited()
+        self.assertEqual(binding["cited"], {"run_id": 9, "run_attempt": 1, "workflow": "checks.yml", "event": "push", "head_sha": OTHER_SHA,
+                                            "status": "completed", "conclusion": "success", "inputs": "sha256:" + "3" * 64})
+        self.assertEqual(reconcile.check_producers_record(binding, SHA), binding)
+        self.assertNotIn("cited", reconcile.bind_producers(model=producer("models.yml"), repository=producer("checks.yml"), sha=SHA, artifacts=[]))
+
+    def test_refuses_a_cited_run_that_is_not_a_successful_push_to_main_of_the_checks_workflow(self):
+        for change in ({"event": "workflow_dispatch"}, {"event": "pull_request"}, {"conclusion": "failure"}, {"status": "in_progress"},
+                       {"head_branch": "other"}, {"path": ".github/workflows/models.yml"}, {"head_sha": SHA}, {"id": 8}, {"run_attempt": 2}):
+            with self.subTest(change=change), self.assertRaises(reconcile.ReconciliationError):
+                self.cited(change)
+
+    def test_refuses_a_citation_for_another_revision_without_a_digest_or_without_its_run(self):
+        for change in ({"commit": OTHER_SHA}, {"inputs": None}, {"cited": None}):
+            with self.subTest(change=change), self.assertRaises(reconcile.ReconciliationError):
+                self.cited(**change)
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "needs its record and the facts"):
+            reconcile.bind_producers(model=producer("models.yml"), repository=producer("checks.yml"), sha=SHA, artifacts=[], citation={"commit": SHA})
+
+    def test_a_stored_binding_whose_cited_run_was_changed_is_refused(self):
+        binding = self.cited()
+        for change in ({"conclusion": "failure"}, {"event": "schedule"}, {"head_sha": SHA}, {"head_sha": "x"}, {"run_id": 0}):
+            with self.subTest(change=change), self.assertRaises(reconcile.ReconciliationError):
+                reconcile.check_producers_record(binding | {"cited": binding["cited"] | change}, SHA)
+        with self.assertRaises(reconcile.ReconciliationError):
+            reconcile.check_producers_record(binding | {"cited": None}, SHA)
+
 
 REPO = reconcile.REPOSITORY
 

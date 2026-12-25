@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from zipfile import ZipFile
 from unittest.mock import Mock, patch
@@ -24,6 +25,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 import host  # noqa: E402
 import canonical  # noqa: E402
+import provider_host  # noqa: E402
 from resolve_staged_lock import resolve  # noqa: E402
 
 READER = HERE.parents[1] / "kernel" / "target" / "output-reader" / "debug" / (
@@ -184,6 +186,44 @@ class LocalExecutor(unittest.TestCase):
         report, = self.answer(self.run_of(test="slow", wall=1500))
         self.assertEqual(report["end"], "timed-out", self.captured(report))
 
+    def beating(self, wall):
+        """A run whose test writes to a file all the time, for 30 seconds at most, and that file. Node's own test runner
+        starts each test file as a process of its own, so ending only Node leaves the test running."""
+        beat = pathlib.Path(self.tmp.name) / "beat"
+        text = (IMPORT + "const { appendFileSync } = require('node:fs');\n"
+                f"setInterval(() => appendFileSync({json.dumps(str(beat))}, '.'), 50);\n"
+                "setTimeout(() => process.exit(), 30000);\n"
+                "test('waits', async () => { await new Promise(r => setTimeout(r, 30000)); });\n").encode("utf-8")
+        (self.project / "k/beats.test.js").write_bytes(text)
+        return self.run_of(test="beats", identity="sha256:" + hashlib.sha256(text).hexdigest(), wall=wall), beat
+
+    def assert_no_longer_beating(self, beat):
+        self.assertTrue(beat.exists(), "the test never started, so this shows nothing")
+        size = beat.stat().st_size
+        time.sleep(1)
+        self.assertEqual(beat.stat().st_size, size, "the test still runs although its run has ended")
+
+    def test_a_run_past_its_limit_leaves_nothing_running(self):
+        run, beat = self.beating(wall=8000)
+        report, = self.answer(run)
+        self.assertEqual(report["end"], "timed-out", self.captured(report))
+        self.assert_no_longer_beating(beat)
+
+    def test_a_host_that_ends_the_executor_ends_its_run(self):
+        # A host ends an executor's process group or job, and a run has one of its own.
+        run, beat = self.beating(wall=60000)
+        tree = provider_host.Tree([sys.executable, str(HERE / "local_executor.py"), str(HERE / "local-executor.json")], cwd=self.project)
+        try:
+            tree.proc.stdin.write(json.dumps({"runs": [{"number": 1, "run_key": "sha256:" + "0" * 64, "run": run}]}).encode("utf-8"))
+            tree.proc.stdin.close()
+            stop = time.monotonic() + 20
+            while not beat.exists() and tree.proc.poll() is None and time.monotonic() < stop:
+                time.sleep(0.05)
+        finally:
+            tree.end()
+        time.sleep(1)  # what ends the run learns of it a moment later
+        self.assert_no_longer_beating(beat)
+
     def test_a_declared_directory_is_retained_with_its_complete_listing(self):
         outputs = [{"path": "generated", "directory": True}]
         report, = self.answer(dict(self.run_of(test="directory"), outputs=outputs))
@@ -315,13 +355,13 @@ class LocalExecutor(unittest.TestCase):
             snapshot = pathlib.Path(folder)
             runtime, locked = locked_node(settings, site.parent, snapshot)
 
-            def simulated_run(argv, **kwargs):
+            def simulated_run(argv, folder, **kwargs):
                 (snapshot / "node" / "support" / "version.txt").write_bytes(b"changed fixture")
-                return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")
+                return 0, b""
 
             with (patch("local_executor.ROOT", self.project),
                   patch("local_executor.sys.stdout", Mock(buffer=output)),
-                  patch("local_executor.subprocess.run", side_effect=simulated_run) as launch):
+                  patch("local_executor.watch", side_effect=simulated_run) as launch):
                 self.assertEqual(answer_batch(batch, {"node": runtime}, tools, reader=None, locked=locked), 0)
         report_ends = [item["report"]["end"] for item in json.loads(output.getvalue())["reports"]]
         self.assertEqual(report_ends, ["cancelled", "cancelled"])
