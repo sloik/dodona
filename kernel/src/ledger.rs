@@ -6,11 +6,11 @@ use crate::{
 };
 use std::{
     fs::{self, OpenOptions},
-    io::{ErrorKind, Seek, SeekFrom, Write},
+    io::{self, ErrorKind, Seek, SeekFrom, Write},
     path::Path,
     process::{Command, Stdio},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 /// What a ledger file holds.
 #[derive(Debug)]
@@ -91,30 +91,57 @@ impl Drop for Lock {
         let _ = fs::remove_file(&self.0);
     }
 }
+/// Create a file that must not exist yet, and close it.
+fn create_new(path: &Path) -> io::Result<()> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map(drop)
+}
+/// Whether the folder the lock belongs in takes another new file. The file is removed again.
+fn takes_a_new_file(lock: &str, create: &dyn Fn(&Path) -> io::Result<()>) -> bool {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let probe = Path::new(lock).with_file_name(format!(".dodona-{}-{now}", std::process::id()));
+    let taken = create(&probe).is_ok();
+    if taken {
+        let _ = fs::remove_file(&probe);
+    }
+    taken
+}
 /// Take the lock, waiting up to `wait`. `Ok(None)` means the wait is spent; then
-/// `seen_held` says whether the lock was seen held at any attempt. If it never was,
-/// every attempt failed with a permission error: the folder cannot be written, which
-/// no waiting clears (protocol/ledger.md, step 1).
-fn lock(path: &str, wait: Duration, seen_held: &mut bool) -> Result<Option<Lock>, String> {
+/// `held` says whether the lock was held by another. If not, every attempt failed with a
+/// permission error and the folder takes no other new file either: it cannot be written,
+/// which no waiting clears (protocol/ledger.md, step 1).
+fn lock(
+    path: &str,
+    wait: Duration,
+    held: &mut bool,
+    create: &dyn Fn(&Path) -> io::Result<()>,
+) -> Result<Option<Lock>, String> {
     let name = format!("{path}.lock");
     let start = Instant::now();
     loop {
-        match OpenOptions::new().write(true).create_new(true).open(&name) {
-            Ok(_) => return Ok(Some(Lock(name))),
+        match create(Path::new(&name)) {
+            Ok(()) => return Ok(Some(Lock(name))),
             // While another kernel is removing the lock, some systems refuse to create it
-            // with a permission error instead of saying it exists. Both mean: held, try again;
-            // a permission error counts as held only if the lock file is there to be seen.
+            // with a permission error instead of saying it exists. Both mean: held, try again.
+            // A lock being removed may not be seen either (issue 255), so when the wait is spent
+            // and no lock was seen, the folder is asked whether it takes another file.
             Err(e)
                 if matches!(
                     e.kind(),
                     ErrorKind::AlreadyExists | ErrorKind::PermissionDenied
                 ) =>
             {
-                *seen_held = *seen_held
+                *held = *held
                     || e.kind() == ErrorKind::AlreadyExists
                     || fs::symlink_metadata(&name).is_ok();
                 let left = wait.saturating_sub(start.elapsed());
                 if left.is_zero() {
+                    *held = *held || takes_a_new_file(&name, create);
                     return Ok(None);
                 }
                 thread::sleep(left.min(Duration::from_millis(5)));
@@ -205,7 +232,7 @@ fn append_read(v: &Value, body_depth: usize, rest_depth: usize) -> Result<Value,
         _ => return Ok(refused("bad-request")),
     };
     let mut seen_held = false;
-    let Some(_lock) = lock(path, wait, &mut seen_held)? else {
+    let Some(_lock) = lock(path, wait, &mut seen_held, &create_new)? else {
         return Ok(refused(if seen_held { "locked" } else { "not-writable" }));
     };
     // From here the lock is held; it is released when `_lock` goes out of
@@ -369,7 +396,7 @@ pub fn append_kinds_if<'a>(
         fs::create_dir_all(folder).map_err(|e| failed("cannot make the ledger's folder", e))?;
     }
     let mut held = false;
-    let Some(_lock) = lock(path, wait, &mut held).map_err(NotWritten::Failed)? else {
+    let Some(_lock) = lock(path, wait, &mut held, &create_new).map_err(NotWritten::Failed)? else {
         return Err(match held {
             true => NotWritten::Locked,
             false => NotWritten::Failed("the ledger's folder cannot be written".into()),
@@ -754,6 +781,37 @@ mod tests {
             "}".repeat(levels - 1),
             json::encode(&json::string(path))
         )
+    }
+    /// Issue 255: on Windows a lock being removed refuses its name and cannot be seen. Whether the
+    /// folder takes another file tells that apart from a folder that cannot be written.
+    #[test]
+    fn a_lock_that_is_refused_and_unseen_is_held_when_the_folder_takes_another_file() {
+        let dir = std::env::temp_dir().join(format!("dodona-kernel-unseen-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("run.ledger").to_str().unwrap().to_owned();
+        let denied = || Err(io::Error::from(ErrorKind::PermissionDenied));
+        let removing = |file: &Path| match file.extension().is_some_and(|e| e == "lock") {
+            true => denied(),
+            false => create_new(file),
+        };
+        let mut held = false;
+        assert!(matches!(
+            lock(&path, Duration::ZERO, &mut held, &removing),
+            Ok(None)
+        ));
+        assert!(held, "the folder takes other files, so the lock is held");
+        assert_eq!(
+            fs::read_dir(&dir).unwrap().count(),
+            0,
+            "nothing is left behind"
+        );
+        let mut held = false;
+        assert!(matches!(
+            lock(&path, Duration::ZERO, &mut held, &|_| denied()),
+            Ok(None)
+        ));
+        assert!(!held, "the folder takes no file at all");
+        let _ = fs::remove_dir_all(&dir);
     }
     #[test]
     fn deep_bodies() {

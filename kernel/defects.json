@@ -3691,6 +3691,20 @@
       "find": "        if last_only && index + 1 < steps.len() {\n            continue;\n        }",
       "replace": "        if last_only && index + 1 < steps.len() && steps.is_empty() {\n            continue;\n        }",
       "unit_witness": "status::tests::the_last_report_grows_with_the_ledger_not_its_square"
+    },
+    {
+      "name": "ledger: a lock refused while it is being removed answers not-writable",
+      "file": "src/ledger.rs",
+      "find": "                    *held = *held || takes_a_new_file(&name, create);\n",
+      "replace": "",
+      "unit_witness": "ledger::tests::a_lock_that_is_refused_and_unseen_is_held_when_the_folder_takes_another_file"
+    },
+    {
+      "name": "ledger: asking whether the folder takes a file leaves the file behind",
+      "file": "src/ledger.rs",
+      "find": "        let _ = fs::remove_file(&probe);\n",
+      "replace": "",
+      "unit_witness": "ledger::tests::a_lock_that_is_refused_and_unseen_is_held_when_the_folder_takes_another_file"
     }
   ]
 }
