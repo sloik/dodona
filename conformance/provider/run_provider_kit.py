@@ -121,7 +121,7 @@ class Report:
         self.held: set[str] = set()
         self.missed: dict[str, str] = {}
         self.defects: list[str] = []
-        self.disagreements: list[str] = []  # where the kernels answered differently: found against them, not the provider
+        self.disagreements: list[str] = []  # where the kernels answered differently: never told as the provider's
         self.named: dict = {"name": None, "version": None}  # as its manifest gives them, once one was read
         self.evidence: dict = {}  # what part 3 was run with
 
@@ -884,7 +884,7 @@ def answer_cases(spec: dict, fixtures: dict) -> tuple[dict[str, str], dict[str, 
                  "passes_the_kit": said["passes_the_kit"], "says": {key: said.get(key) for key in case.get("says", {})}}
         wanted = {"breaks": sorted(case["breaks"]), "not_run": case.get("not_run", []), "exit": case["exit"], "disagree": case.get("disagree", False),
                   "passes_the_kit": whole, "says": case.get("says", {})}
-        if found != wanted or case.get("because", "") not in report.missed.get(UNDECLARED, ""):
+        if found != wanted or case.get("because", "") not in report.missed.get(next(iter(wanted["not_run"]), ""), ""):
             wrong[name] = f"found {found}, expected {wanted} {report.broken} {report.missed}"
         lacking = [key for key in ("kernels", "executor", "fixture", "tools") if whole and not said.get(key)]
         if lacking or whole and said["judged"] != "session, wire and answers judged" + ("; undeclared change judged" if "undeclared" in case else ""):

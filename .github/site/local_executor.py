@@ -12,6 +12,8 @@ standard input, and it answers on one line `{"ended": true, "reports": [{"run_ke
   not copied, and the run ends `cancelled`, which the kernel reads as an error.
 - The program runs in that folder, in the run's working directory, with the run's wall limit; what it printed is
   kept under out/local-runs/, where the provider reads it. A run past its limit ends `timed-out`.
+- A folder that the run declares comes back whole, and a single file does not. So a run that declares one is not started
+  and ends `unavailable`, with the reason, rather than leaving the file out of its report without a word.
 - Each tool the run asks for is reported as asked only when this machine's copy meets the site's pin (a version at
   or above the floor); otherwise with the digest measured, so the kernel finds a tool other than the one asked for
   and the check ends in error, never with a verdict.
@@ -264,8 +266,12 @@ def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
         report = {"handle": name, "platform": reported_platform, "tools_ran": ran, "isolation": "best-effort", "outputs": []}
         captured = kept / f"{name}.txt"
         captured.write_bytes(b"")
+        files = [output["path"] for output in run.get("outputs", []) if output.get("directory") is not True]
         if not matches:
             report["end"] = "unavailable"
+        elif files:
+            report["end"] = "unavailable"
+            captured.write_bytes(f"local_executor: the run declares {', '.join(files)}, and only whole folders come back from here\n".encode())
         elif ran != requested_tools or (locked is not None
                                          and (len(ran) != 1 or program.get("path") != "bin/node")):
             report["end"] = "cancelled"

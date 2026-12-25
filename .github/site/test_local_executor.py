@@ -247,6 +247,14 @@ class LocalExecutor(unittest.TestCase):
         self.assertTrue((stored / "empty").is_dir())
         self.assertEqual((stored / "nested" / "report.txt").read_bytes(), b"directory fixture")
 
+    def test_a_run_that_declares_a_file_is_not_started(self):
+        declared = {"path": "generated/nested/report.txt"}
+        for output in (declared, dict(declared, optional=True)):
+            with self.subTest(output=output):
+                report, = self.answer(dict(self.run_of(test="directory"), outputs=[output]))
+                self.assertEqual((report["end"], report["outputs"]), ("unavailable", []))
+                self.assertIn(declared["path"], self.captured(report))  # it says which file it would have left out
+
     def test_missing_required_directory_cancels_the_report(self):
         missing = {"path": "absent", "directory": True}
         normal, optional = self.answer(dict(self.run_of(), outputs=[missing]),

@@ -110,6 +110,15 @@ class KernelExecutor(FakeQueueProject, unittest.TestCase):
         report = self.answer("ok")["1"]
         self.assertEqual(report["tools_ran"], self.asked)
 
+    def test_a_run_that_declares_an_output_is_not_sent(self):
+        # Only what a run prints comes back from the queue. What else it keeps would be left out without a word.
+        for output in ({"path": "r.txt", "optional": True}, {"path": "kept", "directory": True}):
+            with self.subTest(output=output):
+                self.batch["runs"][0]["run"]["outputs"] = [output]
+                report = self.answer("ok")["1"]
+                self.assertEqual((report["end"], report["outputs"]), ("unavailable", []))
+                self.assertIn(output["path"], (self.project / report["captured_output"]["path"]).read_text(encoding="utf-8"))
+
     def test_a_queue_that_cannot_be_reached(self):
         self.assertIsNone(self.answer("down"))
 

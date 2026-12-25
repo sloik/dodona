@@ -7,17 +7,20 @@ The executor is started in a project's root, as a project run starts it, with `{
 standard input. It answers on one line `{"ended": true, "reports": [{"run_key", "report"}]}`. For each run:
 
 - Each tool the run lists is measured, a folder by its tree digest and a file by its bytes, and reported with the digest
-  measured, never the one asked for. If one is another tool than the one asked for, nothing is started. They are measured
-  again when the run has ended, so a tool that was changed meanwhile gives no result. Name the whole folder of a tool that
-  is more than one file: what is not measured is not pinned.
+  measured, never the one asked for. If one is another tool than the one asked for, nothing is started, and `tools_ran`
+  still says what was measured, to show which one it was. They are measured again when the run has ended, so a tool that was
+  changed meanwhile gives no result; one that was also put back by then is not noticed. Name the whole folder of a tool
+  that is more than one file: what is not measured is not pinned.
 - The program and each `${tool:NAME}/PATH` is one exact file of a tool. A tool that is a single file holds only that one, so
   the last part of PATH must be its name; `.exe` may be left out. Nothing is searched for and no shell is used. A file that
   this platform cannot start by itself needs its runtime as the program.
 - The run gets a folder of its own that holds its inputs and nothing else, each compared with the identity the run gives.
+  An input that is not there is never taken for an empty file.
 - At its time limit, or when it prints more than its output limit, the run and everything it started is ended. So it is
-  when a host ends this executor.
-- What it printed, standard output first and then standard error, and each file it declared as an output are kept under
-  out/pinned-runs/ in the project. A declared file that is not there, and is not optional, is no result.
+  when a host ends this executor. A process that deliberately leaves the run's process group (on Unix) or job (on Windows)
+  is not reached.
+- What it printed, standard output first and then standard error, and each file it declared as an output, whatever its size,
+  are kept under out/pinned-runs/ in the project. A declared file that is not there, and is not optional, is no result.
 
 A run that did not take place has the reason in its captured output. A run that keeps a folder, sets a memory limit or is
 for another platform ends `unavailable`, because this cannot do it. It is no sandbox and reports `best-effort`: a tool can
@@ -195,8 +198,9 @@ def perform(run: dict, here: dict[str, pathlib.Path], ran: list[dict], kept: pat
     with tempfile.TemporaryDirectory(prefix="dodona-pinned-run-", ignore_cleanup_errors=True) as folder:
         work = pathlib.Path(folder).resolve()
         for each in run["inputs"]:
-            data = pathlib.Path(each["path"]).read_bytes() if host.plain_file(pathlib.Path.cwd(), each["path"], maximum=None) else b""
-            if identity(data) != each["identity"]:
+            there = host.plain_file(pathlib.Path.cwd(), each["path"], maximum=None)
+            data = pathlib.Path(each["path"]).read_bytes() if there else b""
+            if not there or identity(data) != each["identity"]:
                 raise NotRun("cancelled", f"{each['path']} does not hold the bytes the run is about")
             (work / each["path"]).parent.mkdir(parents=True, exist_ok=True)
             (work / each["path"]).write_bytes(data)
@@ -208,7 +212,7 @@ def perform(run: dict, here: dict[str, pathlib.Path], ran: list[dict], kept: pat
             raise NotRun("cancelled", "a tool was changed while it ran")
         outputs = []
         for output in run["outputs"]:
-            if host.plain_file(work, output["path"]):
+            if host.plain_file(work, output["path"], maximum=None):
                 data, target = (work / output["path"]).read_bytes(), kept / "files" / output["path"]
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)

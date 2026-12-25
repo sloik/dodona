@@ -7732,12 +7732,16 @@ PINNED_EXECUTOR_PLANTS = {
     "it starts another tool": ('if ran != run["tools"]:', "if False:", "test_another_tool_than_the_one_asked_for_is_not_started"),
     "it does not measure again": ("if tools_here(run, here, []) != ran:", "if False:", "test_a_tool_that_changed_while_it_ran_gives_no_result"),
     "it runs for another platform": ('if run["platform"] != this_platform():', "if False:", "test_a_run_for_another_platform_is_unavailable"),
-    "it takes an input of other bytes": ('if identity(data) != each["identity"]:', "if False:", "test_an_input_of_other_bytes_is_not_run"),
+    "it takes an input of other bytes": ('if not there or identity(data) != each["identity"]:', "if not there:", "test_an_input_of_other_bytes_is_not_run"),
+    "it takes a missing input for an empty one": ('if not there or identity(data) != each["identity"]:', 'if identity(data) != each["identity"]:',
+                                                  "test_an_input_that_is_not_there_is_not_run_as_an_empty_file"),
     "it follows a path out of a tool": ("if not full.resolve().is_relative_to(tool.resolve()):", "if False:", "test_a_file_outside_its_tool_is_not_used"),
     "it has no time limit": ("if stop is not None and time.monotonic() > stop:", "if False:", "test_a_run_past_its_time_is_ended_with_all_it_started"),
     "it ends only the program": ("        tree.end()", "        tree.proc.kill()", "test_a_run_past_its_time_is_ended_with_all_it_started"),
     OUTLIVES: ("        guarded(tree.proc.pid)", "        guarded(0)", "test_a_host_that_ends_it_ends_its_run"),
     "it has no output limit": ("if output_bytes is not None and sum(map(len, said)) > output_bytes:", "if False:", "test_output_past_its_limit_is_no_result"),
+    "it leaves out a large output": ('host.plain_file(work, output["path"], maximum=None)', 'host.plain_file(work, output["path"])',
+                                     "test_a_declared_file_comes_back_whatever_its_size"),
     "it passes over a missing output": ('elif not output.get("optional"):', "elif False:", "test_declared_files_come_back_and_a_missing_one_is_no_result"),
     "it forgets a folder it cannot keep": ('if any(output.get("directory") for output in run["outputs"]):', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
@@ -8456,7 +8460,8 @@ def gap_site_executor_ends_a_run_with_all_it_started() -> None:
 
 
 def gap_site_directory_outputs_are_exercised() -> None:
-    """The executor once discarded a directory that the run declared and produced."""
+    """The executor once discarded a directory that the run declared and produced. Later it, and the one that sends runs to
+    the queue, still left a declared file out of a report that said `exited`. Such a run now ends `unavailable`."""
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
     command = "cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader"
     if command not in run_blocks(workflow).splitlines():
@@ -8466,9 +8471,12 @@ def gap_site_directory_outputs_are_exercised() -> None:
                if isinstance(node, ast.FunctionDef)}
     for name in ("test_a_declared_directory_is_retained_with_its_complete_listing",
                  "test_missing_required_directory_cancels_the_report",
-                 "test_reference_checks_the_retained_directory_before_interpretation"):
+                 "test_reference_checks_the_retained_directory_before_interpretation", "test_a_run_that_declares_a_file_is_not_started"):
         if name not in methods:
             problems.append(f"site directory output check missing: {name}")
+    queued = (ROOT / ".github" / "site" / "test_kernel_executor.py").read_text(encoding="utf-8")
+    if "test_a_run_that_declares_an_output_is_not_sent" not in class_tests(queued, "KernelExecutor"):
+        problems.append("site output check missing: test_a_run_that_declares_an_output_is_not_sent")
     cases = json.loads((ROOT / "conformance/project/run-cases.json").read_text(encoding="utf-8"))["cases"]
     names = {case["name"] for case in cases}
     for name in ("a complete retained directory reaches the provider and changed bytes do not",
@@ -8625,7 +8633,7 @@ def gap_run_working_directory_is_private_and_unnamed() -> None:
                      "nothing an earlier run left there",
                      "comes back, if at all, as a file reference the report names",
                      "no host today checks that the named path is the declared one",
-                     "the shipped executors return no file outputs",
+                     "the provider kit's executor returns each file you declare",
                      "read it while answering that `run.result`",
                      "check its identity against the report")
     problems.extend(stated(guide, "guide", guide_phrases))
@@ -10439,6 +10447,30 @@ def gap_protocol_names_every_part_of_the_provider_kit() -> None:
             problems.append(f"protocol and provider kit check: {what} was not noticed")
 
 
+def roadmap_problems(readme: str, evidence: dict[str, str]) -> list[str]:
+    """What the README's roadmap calls missing although it is there. `evidence` has the last cell of each claim's row."""
+    found = [f"it says that {claim} has no recorded run, and spec/CLAIMS.md names one"
+             for claim in re.findall(r"\b(C\d+) (?:has|have) no recorded run", readme) if re.search(r"\brun \d", evidence.get(claim, ""))]
+    if "whether its answers agree with a fixture" not in readme:
+        found.append("it does not say that a kit judges a provider's answers")
+    return found
+
+
+def gap_the_roadmap_calls_nothing_built_missing() -> None:
+    """The README's roadmap said that the planted defects of C37 have no recorded run after fourteen had been recorded, and
+    that the kit does not judge a provider's answers after that part was merged."""
+    evidence = {claim: row.rstrip("| ").rsplit("|", 1)[-1] for claim, row in _claims_rows()}
+    problems.extend(f"README.md: {found}" for found in roadmap_problems((ROOT / "README.md").read_text(encoding="utf-8"), evidence))
+    control = {"C1": " **checked**, run 7 ", "C2": " sampled by the kit "}
+    good = "The planted defects of C2 have no recorded run. A kit judges whether its answers agree with a fixture."
+    if roadmap_problems(good, control):
+        problems.append("roadmap check: a correct text was refused")
+    for what, text in {"a recorded run called missing": good.replace("C2", "C1"),
+                       "a kit that says nothing of answers": good.replace("whether its answers agree with a fixture", "how a provider talks")}.items():
+        if len(roadmap_problems(text, control)) != 1:
+            problems.append(f"roadmap check: {what} was not noticed")
+
+
 def gap_provider_answers_show_every_rule() -> None:
     """Part 3 of the provider kit compares a provider's verdicts with its fixture through both kernels (decision 0072). Before
     it, a provider that was polite and always wrong kept every rule. Each of its rules needs a planted verifier that breaks
@@ -11342,7 +11374,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_a_defect_guards_something_whatever_its_name,
               gap_the_model_claims_no_kit_for_undeclared_inputs,
               gap_a_claim_needs_every_run_it_cites, gap_a_run_note_names_the_versions_it_recorded,
-              gap_the_readme_counts_the_ledger_checks,
+              gap_the_readme_counts_the_ledger_checks, gap_the_roadmap_calls_nothing_built_missing,
               gap_c37_run_binds_what_decides_states,
               gap_wall_ms_choice_is_stated,
               gap_site_executor_splits_long_batches, gap_every_gap_check_is_listed,
@@ -15112,6 +15144,14 @@ class PinnedExecutorTests(unittest.TestCase):
         self.file("a.txt", "changed since\n")
         self.assertEqual(self.reports(run)[0]["end"], "cancelled")
 
+    def test_an_input_that_is_not_there_is_not_run_as_an_empty_file(self):
+        self.file("a.txt", "")
+        run = self.described("print('it ran')")
+        self.assertEqual(self.reports(run)[0]["end"], "exited")  # a file that is there may be empty
+        (self.root / "a.txt").unlink()
+        report, = self.reports(run)
+        self.assertEqual((report["end"], "it ran" in self.said(report)), ("cancelled", False))
+
     def test_a_file_outside_its_tool_is_not_used(self):
         run = self.described("print('it ran')")
         (self.tmp / "outside.py").write_text("print('outside')", encoding="utf-8")
@@ -15164,12 +15204,22 @@ class PinnedExecutorTests(unittest.TestCase):
     def test_declared_files_come_back_and_a_missing_one_is_no_result(self):
         script = "import os; os.mkdir('out'); open('out/r.txt', 'w').write('found')"
         kept = {"path": "out/r.txt"}
-        report, = self.reports(self.described(script, outputs=[kept, {"path": "out/s.txt", "optional": True}]))
+        run = self.described(script, outputs=[kept, {"path": "out/s.txt", "optional": True}])
+        report, = self.reports(run)
         self.assertEqual((report["end"], len(report["outputs"])), ("exited", 1))
+        with contextlib.chdir(self.root):  # the kit takes this report, and not one that leaves the first file out
+            self.assertIsNone(run_provider_kit.provider_answers.relay_executor.trouble(run, report))
+            self.assertIn("must come back", run_provider_kit.provider_answers.relay_executor.trouble(run, report | {"outputs": []}))
         self.assertTrue(report["outputs"][0]["path"].endswith("/out/r.txt"))
         self.assertEqual((self.root / report["outputs"][0]["path"]).read_text(encoding="utf-8"), "found")
         self.assertEqual(report["outputs"][0]["identity"], run_provider_kit.observed_identity(b"found"))
         self.assertEqual(self.reports(self.described(script, outputs=[kept, {"path": "out/s.txt"}]))[0]["end"], "cancelled")
+
+    def test_a_declared_file_comes_back_whatever_its_size(self):
+        # A host reads other files only up to 64 MiB. Left out without a word, this one would look as if the run never wrote it.
+        size = 64 * 1024 * 1024 + 1
+        report, = self.reports(self.described(f"open('r.bin', 'wb').truncate({size})", outputs=[{"path": "r.bin", "optional": True}]))
+        self.assertEqual((report["end"], [(self.root / each["path"]).stat().st_size for each in report["outputs"]]), ("exited", [size]))
 
     def test_what_it_cannot_do_is_unavailable(self):
         for changed in ({"outputs": [{"path": "out", "directory": True}]}, {"limits": {"wall_ms": 60000, "output_bytes": 100, "memory_bytes": 1}}):

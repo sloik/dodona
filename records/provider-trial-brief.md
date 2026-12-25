@@ -54,4 +54,4 @@ Post it in full where you were told, whether or not the provider passed:
 - everything you opened, and anything you opened by mistake;
 - what you did not verify.
 
-You record nothing in dodona's ledger. The condition is not met until a second session has judged your fixture and tried your provider. Your report stays on the issue whatever either of you found.
+You record nothing in dodona's ledger during the trial. The condition is not met until a second session has judged your fixture and tried your provider. If its report supports yours, this session may be asked later to record what the trial showed, with one command it is then given. That entry rests on your report and the second session's, so leave nothing for later that belongs in yours. Your report stays on the issue whatever either of you found.

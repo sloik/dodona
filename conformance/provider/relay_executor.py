@@ -8,7 +8,8 @@ So the run is passed on as a batch of one, and the one report comes back. Two JS
 run is asked for, and one when the report is there. The second gives the tools that ran and, in `trouble`, why the run
 shows nothing about the provider, if there is a reason. A host ends a check in `error` on its own when a report does not
 keep its rules, so those rules are asked here too, with the reference host's code. Without this a machine that could not
-run the tool would read as a verdict of `error`, and a fixture that expects one would agree.
+run the tool would read as a verdict of `error`, and a fixture that expects one would agree. No host asks whether each
+declared file came back, so that is asked here: without its file a sound provider would be the one told as wrong.
 """
 from __future__ import annotations
 
@@ -51,6 +52,10 @@ def trouble(run: dict, report) -> str | None:
         host.check_captured_output(report, pathlib.Path.cwd())
         if any(output.get("directory") is True for output in run["outputs"]):
             return "the run keeps a folder, and the kit gives a kernel nothing to read one with"
+        # A report names a file by where it is kept, not by the name it was declared under, so they can only be counted.
+        wanted = sum(output.get("optional") is not True for output in run["outputs"])
+        if len(report["outputs"]) < wanted:
+            return f"the report names {len(report['outputs'])} files, and {wanted} that the run declared must come back"
         host.check_output_directories(run, report, None)
         if len(json.dumps(report)) >= host.REPORT_CAP:
             return "the report is longer than a host reads"

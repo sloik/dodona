@@ -17,7 +17,9 @@ of a folder as protocol/tool-tree-digest.md says. So name the whole folder of a 
 executor measures another tool, the run shows nothing.
 
 Three things are kept apart, and only the first is told as the provider's: a rule it broke; what could not be judged
-(`Unseen`), as when a run did not take place; and kernels that answer differently, which is a finding against them.
+(`Unseen`), as when a run did not take place; and kernels that answer differently. That is a finding against them, unless
+the provider or its tool does not answer the same question the same way twice: each kernel is asked once, so this is not
+told apart.
 """
 from __future__ import annotations
 

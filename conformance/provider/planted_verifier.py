@@ -4,8 +4,8 @@
 
 It judges part 3 of the provider kit (decision 0072), as `planted_provider.py` judges parts 1 and 2, whose session it
 uses. It checks that no line of a text file is longer than ten characters, and plants one defect for `narrow.txt`. In
-the mode `right` it must be accepted. Every other mode is wrong in one place, and `answer-cases.json` says what the kit
-must report of it.
+the modes `right` and `declares-a-file-it-may-lack` it must be accepted. Every other mode is wrong in one place or asks for
+what the planted site cannot do, and `answer-cases.json` says what the kit must report of it.
 """
 import pathlib
 import sys
@@ -50,6 +50,12 @@ def obligations(paths: list[str]) -> list[dict]:
     if MODE == "checks-a-file-it-does-not-list":
         found[0] = {**found[0], "targets": ["wide.txt"]}
     return found
+
+
+def outputs() -> list[dict]:
+    """What its run declares. The planted ruler only prints, and the planted site returns no files."""
+    return {"keeps-a-folder": [{"path": "kept", "directory": True}], "declares-a-file": [{"path": "kept.txt"}],
+            "declares-a-file-it-may-lack": [{"path": "kept.txt", "optional": True}]}.get(MODE, [])
 
 
 def verdict(obligation: dict, said: str) -> dict:
@@ -102,7 +108,7 @@ def answer(request: dict, offered: list, started: dict) -> dict:
             args = (["--with-a-long-line"] if body["obligation"]["expect"] == "violated" else []) + [path]
             given = {"next": {"program": {"tool": "ruler", "path": "planted_ruler.py"},
                               "args": ["../" + args[0]] if MODE == "describes-a-run-no-host-accepts" else args,
-                              "inputs": body["inputs"], "outputs": [{"path": "kept", "directory": True}] if MODE == "keeps-a-folder" else [], "limits": {"wall_ms": 20000, "output_bytes": 1000},
+                              "inputs": body["inputs"], "outputs": outputs(), "limits": {"wall_ms": 20000, "output_bytes": 1000},
                               "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"]]}}
     elif body["check"] in started:
         said = pathlib.Path(body["report"]["captured_output"]["path"]).read_text(encoding="utf-8")

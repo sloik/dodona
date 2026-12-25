@@ -18,7 +18,8 @@ nothing; it reports what ran:
   the end `cancelled`. Other jobs' reports stand.
 - The run's wall limit goes to the case driver. A case that times out in a completed job is reported as
   `timed-out` with diagnostic output and without an exit status.
-- What each run printed is kept under out/kernel-runs/, inside the project, where the provider reads it.
+- What each run printed is kept under out/kernel-runs/, inside the project, where the provider reads it. Nothing else
+  comes back from the queue, so a run that declares an output is not sent. It ends `unavailable`, with the reason.
 
 Splitting a batch into jobs (issue 327). The queue stops any job at the site's `batch_timeout_seconds`, an hour at
 most, and a whole model batch now needs about that long. So a batch goes out as several jobs, sent one after another,
@@ -207,6 +208,9 @@ def main() -> int:
         run, key = item["run"], item["run_key"]
         name = f"runs/r{item['number']}-{key.removeprefix('sha256:')[:16]}"  # in a folder, as the job's outputs are read
         names[key] = name
+        if run.get("outputs"):
+            ended[key] = "unavailable"
+            continue
         argv = argv_of(run, where)
         inputs_ok = argv is not None
         for each in run.get("inputs", []) if inputs_ok else []:
@@ -274,9 +278,11 @@ def main() -> int:
                 report["end"] = "timed-out"
             elif outcome.removeprefix("-").isdigit():
                 report.update(end="exited", exit_status=int(outcome))
-        if report["end"] == "cancelled":
+        if report["end"] in ("cancelled", "unavailable"):
             complete = False
-            captured.write_bytes(b"")
+            declared = ", ".join(output["path"] for output in run["outputs"]) if report["end"] == "unavailable" else ""
+            captured.write_bytes(f"kernel_executor: the run declares {declared}, and only what a run prints comes back from the queue\n".encode()
+                                 if declared else b"")
         else:
             shutil.copyfile(printed, captured)
             seconds = seconds_recorded(job["fetched"] / f"{name}.seconds")
