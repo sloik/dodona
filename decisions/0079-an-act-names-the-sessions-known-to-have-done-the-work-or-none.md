@@ -36,7 +36,7 @@ dodona is still being built. A rule that would put this project back to `draft` 
 
 **4. A reviewer who is among the workers is refused.** The tool stops before a kernel is asked. That is what 0053 already demands of a reviewer, and today nothing compares the two.
 
-**5. An unknown maker is shown and doesn't stop the entry, as long as at least one session is known.** The number of commits whose maker is unknown is shown before the entry is made, and stands in the change that commits it. The act then says: these reviewers are none of the sessions we know of. It doesn't say more than that, and neither may a text about it.
+**5. An unknown maker is shown and doesn't stop the entry, as long as at least one session is known.** The number of commits whose maker is unknown is shown before the entry is made. It is written beside the entry in `records/README.md`, also when it is zero, because the ledger alone would show a clean `helper`. The act then says: these reviewers are none of the sessions we know of. It doesn't say more than that, and neither may a text about it.
 
 **6. From now on a commit names its session.** The check that compares a change with `main` refuses a commit to an intent, or to a file that an intent's checks name, that gives none. So the number of unknown makers can only stay or fall.
 
@@ -74,6 +74,6 @@ What stays: a reviewer declares in its report that it never worked on this repos
 Nothing below is built, and until this record is accepted the tool writes what it writes today. Each check comes first and is seen to fail.
 
 1. **`tools/confirm.py`** collects the sessions, asks about commits without one, refuses a reviewer among the workers, and writes the list or nothing. Tests cover each refusal, with a planted copy that drops it.
-2. **`tools/check_repo.py`** counts the old text in the owner's ledger. The check on new commits goes where a change is compared with `main`, because a shallow copy of the repository has no history to read.
+2. **`tools/check_repo.py`** counts the old text in the owner's ledger, and refuses an entry made under rule 5 without its number in `records/README.md`. The check on new commits goes where a change is compared with `main`, because a shallow copy of the repository has no history to read.
 3. **`records/README.md`** and the briefs for reviewers say what the worker's session means and what it doesn't show.
 4. **Projects that use dodona** keep writing the field themselves. The guide tells them what to put there, and that an empty one earns nothing.
