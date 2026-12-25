@@ -2,7 +2,8 @@
 
 Stage-0 helper (decision 0023).
 
-    python tools/kit_adequacy.py [--shard INDEX COUNT [--witness-log FILE]]
+    python tools/kit_adequacy.py [--shard INDEX COUNT [--witness-log FILE] [--judged FILE]]
+    python tools/kit_adequacy.py --unchanged-only --judged FILE
     python tools/kit_adequacy.py --reconcile MANIFEST DIRECTORY KERNEL COUNT [--commit COMMIT]
 
 Copies kernel/ to a temporary directory, checks that the unchanged copy passes
@@ -29,6 +30,9 @@ BROKEN and a test that does not finish is UNFINISHED, as above. Exit status
 is 0 only if the unchanged kernel passes and every planted defect of both
 classes is caught, by the right scenario or unit test where one is named. With --shard, INDEX is zero-based. Each shard
 checks the unchanged kernel and must catch every defect assigned to it.
+With --judged, what every judge reported for the unchanged kernel is kept in a new file: its closing report
+and the lines that name its cases. A judge that skips a case because a file is absent still passes, with fewer
+cases, so two such files are compared (decision 0067). --unchanged-only stops there and plants nothing.
 Only the unsharded invocation can report all_caught. The CLI supervisor
 owns the batch directory and publishes the worker's summary after removal.
 A worker crash, an invalid receipt or a cleanup failure exits 2. An abrupt
@@ -57,6 +61,8 @@ from recover_plant_batches import WORK, record_owner
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
+JUDGE_SECONDS = 30 * 60  # per invocation, including a replay (issue 237)
+
 JUDGES = (("ledger", "run_ledger_cases.py", []), ("core-key", "run_key_vectors.py", ["key"]),
           ("attest", "run_attest_check.py", ["scenario"]), ("harness", "run_harness_check.py", ["scenario"]),
           ("input", "run_input_cases.py", []), ("session", "run_provider_cases.py", ["session"]),
@@ -77,10 +83,11 @@ FIRST_JUDGE = {"src/host.rs": "host-check", "src/jsonread.rs": "host-check",
                "src/project_status/resumable_executor.rs": "native-executor-recovery"}
 
 
-def passes_kit(kernel_dir: pathlib.Path, defect_file: str | None = None) -> tuple[bool, list[str]]:
+def passes_kit(kernel_dir: pathlib.Path, defect_file: str | None = None, judged: dict | None = None) -> tuple[bool, list[str]]:
     """Build the kernel and judge it. With `defect_file`, stop at the first judge that rejects it:
     a defect is caught once any judge rejects it, and running the rest would only cost time. The
-    scenarios always run first, so a defect that names a model case is judged by its scenarios."""
+    scenarios always run first, so a defect that names a model case is judged by its scenarios.
+    In `judged`, when it is given, each judge that passed the kernel leaves its report."""
     manifest = str(kernel_dir / "Cargo.toml")
     target = kernel_dir / "target"
     build = subprocess.run(["cargo", "build", "--release", "--quiet", "--manifest-path", manifest,
@@ -89,7 +96,7 @@ def passes_kit(kernel_dir: pathlib.Path, defect_file: str | None = None) -> tupl
     if build.returncode != 0:
         return False, ["did not build"]
     binary = target / "release" / ("dodona-kernel.exe" if sys.platform == "win32" else "dodona-kernel")
-    verdict, failing = run_scenarios(binary)
+    verdict, failing = run_scenarios(binary, judged)
     if verdict == "unfinished":
         return False, ["scenario-judge unfinished"]
     ok = verdict == "passed"
@@ -105,7 +112,7 @@ def passes_kit(kernel_dir: pathlib.Path, defect_file: str | None = None) -> tupl
         judges.sort(key=lambda judge: (judge[0] != first, judge[0] not in ("session", "host-check", "status")))
     # The ledger, the core keys and freshly made check values are judged by their own tools.
     for label, tool, extra in judges:
-        verdict, cases = judge_once(label, tool, extra, binary)
+        verdict, cases = judge_once(label, tool, extra, binary, judged)
         if verdict == "unfinished":
             # The judge itself broke (a crash, a full disk): nothing was shown either way (issue 41).
             return False, [f"{label}-judge unfinished"]
@@ -129,8 +136,8 @@ def passes_kit(kernel_dir: pathlib.Path, defect_file: str | None = None) -> tupl
     return ok, failing
 
 
-def run_scenarios(binary: pathlib.Path) -> tuple[str, list[str]]:
-    return run_report([sys.executable, str(ROOT / "tools" / "run_kit.py"), "--", str(binary), "scenario"], "scenarios")
+def run_scenarios(binary: pathlib.Path, judged: dict | None = None) -> tuple[str, list[str]]:
+    return run_report([sys.executable, str(ROOT / "tools" / "run_kit.py"), "--", str(binary), "scenario"], "scenarios", "scenarios", judged)
 
 
 def distinct_fields(pairs: list[tuple[str, object]]) -> dict:
@@ -140,12 +147,22 @@ def distinct_fields(pairs: list[tuple[str, object]]) -> dict:
     return fields
 
 
-def run_report(command: list[str], count: str) -> tuple[str, list[str]]:
+def run_with_deadline(command: list[str]) -> subprocess.CompletedProcess:
+    """Capture in files so an inherited pipe cannot hold up timeout cleanup on Windows."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        result = subprocess.run(command, stdout=out, stderr=err, timeout=JUDGE_SECONDS)
+        out.seek(0)
+        err.seek(0)
+        return subprocess.CompletedProcess(command, result.returncode, out.read().decode("utf-8"), err.read().decode("utf-8"))
+
+
+def run_report(command: list[str], count: str, label: str = "", judged: dict | None = None) -> tuple[str, list[str]]:
     """Run a judge that ends with the scenarios' footer, its total under `count`: 'passed', 'rejected'
     with the cases it names, or 'unfinished' when the footer is missing, malformed or incomplete, says a
-    kernel process did not finish, disagrees with the exit status, or anything was written to stderr."""
+    kernel process did not finish, disagrees with the exit status, or anything was written to stderr.
+    In `judged`, when it is given, a judge that passed leaves its report and its other lines under `label`."""
     try:
-        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
+        result = run_with_deadline(command)
         report = json.loads(result.stdout.splitlines()[-1], object_pairs_hook=distinct_fields)
     except (OSError, ValueError, IndexError, RecursionError, subprocess.TimeoutExpired):
         return "unfinished", []
@@ -164,16 +181,18 @@ def run_report(command: list[str], count: str) -> tuple[str, list[str]]:
         if type(cases) is not int or type(skipped) is not int or skipped < 0 or cases != total + skipped:
             return "unfinished", []
     if result.returncode == 0 and not rejected and report.get("all_matched") is True:
+        if judged is not None:
+            judged[label] = {"cases": sorted(result.stdout.splitlines()[:-1]), "report": report}
         return "passed", []
     if result.returncode == 1 and rejected and report.get("all_matched") is False:
         return "rejected", rejected
     return "unfinished", []
 
 
-def judge_once(label: str, tool: str, extra: list[str], binary: pathlib.Path) -> tuple[str, list[str]]:
+def judge_once(label: str, tool: str, extra: list[str], binary: pathlib.Path, judged: dict | None = None) -> tuple[str, list[str]]:
     """One run of a judge: its verdict, and the cases it named when it reports them."""
     if label in REPORTING:
-        return run_report(judge_command(label, tool, extra, binary), REPORTING[label])
+        return run_report(judge_command(label, tool, extra, binary), REPORTING[label], label, judged)
     return run_judge(label, tool, extra, binary), []
 
 
@@ -188,8 +207,8 @@ def run_judge(label: str, tool: str, extra: list[str], binary: pathlib.Path) -> 
     """Run one judge that names no case the runner reads: 'passed', 'rejected', or 'unfinished' when the
     judge itself crashed or the machine could not run it, which is no rejection of the kernel."""
     try:
-        other = subprocess.run(judge_command(label, tool, extra, binary), capture_output=True, text=True)
-    except (OSError, UnicodeError):
+        other = run_with_deadline(judge_command(label, tool, extra, binary))
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
         return "unfinished"
     if other.returncode == 0:
         return "passed"
@@ -203,11 +222,10 @@ def run_unit_witness(kernel_dir: pathlib.Path, witness: str) -> str:
     """One named unit test of the copy, run alone: 'passed', 'rejected', 'broken'
     (the copy does not build, so nothing was shown) or 'unfinished'."""
     try:
-        result = subprocess.run(
+        result = run_with_deadline(
             ["cargo", "test", "--manifest-path", str(kernel_dir / "Cargo.toml"),
-             "--target-dir", str(kernel_dir / "target"), "--", witness, "--exact"],
-            capture_output=True, text=True, encoding="utf-8")
-    except (OSError, UnicodeError):
+             "--target-dir", str(kernel_dir / "target"), "--", witness, "--exact"])
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
         return "unfinished"
     out = result.stdout
     if result.returncode == 0 and f"test {witness} ... ok" in out and "1 passed; 0 failed" in out:
@@ -272,6 +290,7 @@ def reconcile_shards(manifest: pathlib.Path, directory: pathlib.Path, kernel: st
     summary = {"defects": len(names), "caught": len(names),
                "unit_defects": len(unit_names), "unit_caught": len(unit_names), "all_caught": True}
     shards = {}
+    ran = set()
     witnesses = {}
     unit_witnesses = {}
     artifacts = [f"plant-{kernel}-{index}" for index in range(count)]
@@ -291,7 +310,10 @@ def reconcile_shards(manifest: pathlib.Path, directory: pathlib.Path, kernel: st
             if commit is not None:
                 if lines[0] != f"source {commit}":
                     raise ValueError("expected an initial source line naming the checkout commit")
-                lines = lines[1:]
+                if len(lines) < 2 or not re.fullmatch(r"inputs sha256:[a-f0-9]{64}", lines[1]):
+                    raise ValueError("expected a second line with the digest of the files and the toolchain the shard ran")
+                ran.add(lines[1].removeprefix("inputs "))
+                lines = lines[2:]
             kit_witnesses, unit_seen = reconcile_shard(lines, defects, kernel, index, count,
                                                        unit_defects=unit_defects)
             witnesses.update(kit_witnesses)
@@ -301,7 +323,8 @@ def reconcile_shards(manifest: pathlib.Path, directory: pathlib.Path, kernel: st
             raise ValueError(f"shard {index}: {err}") from err
     if commit is None:
         return summary
-    return {**summary, "commit": commit, "kernel": kernel,
+    # Shards that ran different inputs are counted like any others, and there is no one digest to cite them by (decision 0067).
+    return {**summary, "commit": commit, "kernel": kernel, "inputs": ran.pop() if len(ran) == 1 else None,
             "manifest": "sha256:" + hashlib.sha256(manifest_bytes).hexdigest(),
             "shards": shards, "witnesses": witnesses, "unit_witnesses": unit_witnesses}
 
@@ -380,7 +403,13 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
     parser.add_argument("--shard", nargs=2, type=int, metavar=("INDEX", "COUNT"),
                         help="judge one zero-based shard of the defect manifest")
     parser.add_argument("--witness-log", type=pathlib.Path, help="write the complete shard receipt to a new file")
+    parser.add_argument("--judged", type=pathlib.Path, help="write what every judge reported for the unchanged kernel to a new file")
+    parser.add_argument("--unchanged-only", action="store_true", help="judge the unchanged kernel and plant nothing")
     args = parser.parse_args([] if argv is None else argv)
+    if args.unchanged_only and (args.judged is None or args.shard is not None):
+        parser.error("--unchanged-only requires --judged, and takes no --shard")
+    if args.judged is not None and args.shard is None and not args.unchanged_only:
+        parser.error("--judged requires --shard or --unchanged-only")
     if args.witness_log is not None and args.shard is None:
         parser.error("--witness-log requires --shard")
     listed = json.loads((ROOT / "kernel" / "defects.json").read_text(encoding="utf-8"))
@@ -408,10 +437,21 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
     with tempfile.TemporaryDirectory(dir=tmp) as directory:
         copy = pathlib.Path(directory) / "kernel"
         shutil.copytree(ROOT / "kernel", copy, ignore=shutil.ignore_patterns("target"))
-        clean, failing = passes_kit(copy)
+        judged = {}
+        clean, failing = passes_kit(copy, judged=judged)
         if not clean:
             print("the unchanged kernel does not pass the kit:", failing)
             return 1
+        if args.judged is not None:
+            try:
+                with args.judged.open("x", encoding="utf-8", newline="\n") as output:
+                    json.dump(judged, output, indent=1, sort_keys=True)
+            except OSError as err:
+                print(f"UNFINISHED: the judges' reports could not be written ({err})")
+                return 2
+        if args.unchanged_only:
+            print(json.dumps({"judges": len(judged)}))
+            return 0
         caught = unfinished = 0
         unit_caught = unit_unfinished = 0
         records = []
@@ -617,4 +657,6 @@ def supervise(argv: list[str], *, tmp=None, worker=run_batch_worker, cleanup=shu
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--reconcile"]:
         sys.exit(reconcile_cli(sys.argv[1:]))
+    if "--unchanged-only" in sys.argv[1:]:
+        sys.exit(main(sys.argv[1:]))
     sys.exit(supervise(sys.argv[1:]))

@@ -5,5 +5,12 @@
     "file": "evidence/self-grant-observation.json",
     "find": "\"javascript\": [\"conformance/kernel/status/exceptions_are_in_the_headline.json\", ",
     "replace": "\"javascript\": ["
+  },
+  {
+    "name": "the Rust receipt names a commit that is neither checked nor cited",
+    "test": "self-grants stay visible and below-floor grants do not count",
+    "file": "evidence/rust/receipt.json",
+    "find": "\"commit\": \"",
+    "replace": "\"commit\": \"0"
   }
 ]
