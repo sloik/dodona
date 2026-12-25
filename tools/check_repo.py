@@ -6532,6 +6532,20 @@ def gap_node_provider_controls_run() -> None:
             problems.append(f"checks.yml: missing platform test for {command}")
 
 
+def gap_full_qualification_job_limit() -> None:
+    """Issue 493: the full job ran out of time with several checks left to run."""
+    def has_hour(job: dict) -> bool:
+        minutes = job.get("timeout-minutes")
+        return isinstance(minutes, int) and minutes == 60
+
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+    jobs = workflow_jobs(pinned_workflow_reader()().load(workflow))
+    if not has_hour(jobs.get("checks", {})):
+        problems.append("checks.yml: full qualification must set a 60-minute job limit")
+    if has_hour({}) or any(has_hour({"timeout-minutes": value}) for value in (30, 61, "60", 60.0)):
+        problems.append("the full qualification check accepted a missing or changed job limit")
+
+
 def windows_qualification_problems(jobs: dict) -> list[str]:
     errors = []
     full = jobs["checks"]
@@ -11363,6 +11377,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
+              gap_full_qualification_job_limit,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
                gap_intent_model_evidence_is_bound,
                gap_every_model_case_is_bound_once_by_intent_0002,
