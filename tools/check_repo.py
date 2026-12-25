@@ -726,6 +726,28 @@ def gap_a_dropped_wait_is_reattached() -> None:
                 problems.append("issue 345 check: a job asked for only once was collected after its client lost the wait")
 
 
+def gap_vectors_distinguish_extensions_and_repeated_paths() -> None:
+    """Issue 237: require witnesses that vary only the field or path under test."""
+    directory = ROOT / "conformance" / "vectors"
+    import canonical
+    keys = json.loads((directory / "core-key.json").read_text(encoding="utf-8"))
+    more = json.loads((directory / "core-key-more.json").read_text(encoding="utf-8"))
+    plain = next((case for case in keys["accept"] if case["name"] == "a plain check"), None)
+    if plain is None:
+        problems.append("core-key vectors: missing the plain check used to test extensions")
+        return
+    for section, outcome in (("inputs", "accept"), ("provider", "reject")):
+        variant = copy.deepcopy(plain["preimage"])
+        variant[section]["x-note"] = 1
+        field, value = ("core_key", canonical.identity(variant)) if outcome == "accept" else ("reason", "unknown-field")
+        if not any(run_kit.same(case["preimage"], variant) and case.get(field) == value for case in keys[outcome] + more[outcome]):
+            problems.append(f"core-key vectors: missing {outcome} case for x-note inside {section}")
+    trees = json.loads((directory / "tool-tree.json").read_text(encoding="utf-8"))
+    if not any(case["reason"] == "colliding-paths" and len(case["items"]) == 2
+               and case["items"][0] == case["items"][1] for case in trees["reject"]):
+        problems.append("tool-tree vectors: missing refusal of the same entry twice")
+
+
 def gap_tool_tree_digest_matches_its_vectors() -> None:
     """How a tool tree's digest is computed was unwritten, so a lock could not have been checked by anyone else."""
     import tooltree
@@ -11260,7 +11282,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_kit_shown_claims_are_exercised, gap_kit_judge_hides_the_answers, gap_generated_kit_files_are_current,
               gap_driver_refuses_outside_the_queue, gap_one_reader_of_checker_output,
               gap_an_unfinished_job_proves_nothing, gap_a_dropped_wait_is_reattached, gap_tool_tree_digest_matches_its_vectors,
-              gap_tool_tree_refuses_an_incomplete_listing, gap_every_tool_compiles,
+              gap_vectors_distinguish_extensions_and_repeated_paths, gap_tool_tree_refuses_an_incomplete_listing, gap_every_tool_compiles,
               gap_checkout_requires_paid_reachability, gap_checkout_evidence_is_available,
               gap_an_intent_reads_one_way_only, gap_runner_versions_agree, gap_native_vectors_run_on_every_platform,
               gap_reuse_is_decided_by_a_kernel_and_checked, gap_run_refuses_ambiguous_write_paths,
