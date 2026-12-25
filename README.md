@@ -8,7 +8,7 @@
 
 **Was what was defined actually built and delivered, and how sure is that?**
 
-dodona is a tool an AI agent can ask that question, so nobody has to take the agent's word for it. It is built for agents, including less capable ones. New here? Start with [dodona in one page](docs/pitch.md) — the pitch, the pictures, and the honest caveats.
+dodona is a tool an AI agent can ask that question, so nobody has to take the agent's word for it. It is built for agents, including less capable ones. New here? Start with [dodona in one page](docs/pitch.md) — the pitch, the pictures, and the honest caveats. To see it answer about a small project of your own, follow [a first run](docs/first-run.md).
 
 > In the myth, the Argo carried a beam of oak from Dodona in its prow. The beam could speak, and it told the crew the truth.
 
@@ -216,6 +216,7 @@ What makes a second opinion worth having is a fresh context: an author or a chec
 
 | If you want | Read |
 |---|---|
+| To try it on a small project of your own | [docs/first-run.md](docs/first-run.md) |
 | The design | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | The terms and rules, precisely | [MODEL.md](MODEL.md) |
 | What dodona is meant to do, as a roadmap | [intents/](intents/README.md) |

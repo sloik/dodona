@@ -1,0 +1,257 @@
+"""Use dodona on a project of your own. Stage-0 helper (decision 0023).
+
+    python ../dodona/tools/use.py site [--tool NAME=PATH] [--line NAME]   # write down what this machine has, in out/site.json
+    python ../dodona/tools/use.py status [--json]           # what is shown for the files as they are now; runs nothing
+    python ../dodona/tools/use.py run [--json]              # run the checks that have no result yet, then report the same
+    python ../dodona/tools/use.py ask VERB FILE             # hand a request you wrote to the kernel, and print its answer
+
+Start it in the folder that holds your dodona.toml and policy.toml. docs/first-run.md leads through all four.
+
+It makes the request a kernel reads (conformance/README.md, "How a project's status is judged") and shows the answer in
+short. The kernel judges, and nothing here does. It confirms nothing either: an owner's act is the owner's to write.
+
+`site` starts each providers/*/provider.py in your project once, to read its name and which tools it needs, and takes each
+tool from the PATH unless you name it. A result is kept for the exact bytes of a tool, so what is not measured can change
+unnoticed. A small program loads the rest of itself from elsewhere, as Homebrew's Node and every Java do, so it is not
+taken from the PATH: name a build that is one file, or a folder that holds all of it. The site file is yours to edit, for
+another kernel or a tool that is no program.
+
+`status` and `run` compare your policy.toml with the one on the line the site file names, `main` unless you said `--line`:
+origin's as last fetched, or this clone's own if origin has no such line. The report says which. policy.toml names its
+line too, and the two must agree: a change that lowers the bar could also name a line where the bar is lower (decision
+0055). Whoever can change that line can change the bar.
+
+It exits with 0 if the project is passed, 1 if it is failed, and 2 otherwise, a refusal included. `site` and `ask` exit
+with 0 or 2.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+import traceback
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "conformance" / "provider")]
+import canonical  # noqa: E402
+import host  # noqa: E402
+import policy_input  # noqa: E402
+import status  # noqa: E402
+import tooltree  # noqa: E402
+from provider_answers import Unseen, measured  # noqa: E402
+from run_provider_kit import observed_identity as identity, this_platform  # noqa: E402
+
+SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
+RUNS = "out/pinned-runs/"  # where the executor keeps it
+ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
+SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
+
+
+class Refused(Exception):
+    """What was asked cannot be done, with what to do about it."""
+
+
+def held(path: pathlib.Path, what: str) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError as err:
+        raise Refused(f"{path.name} cannot be read here ({type(err).__name__}). {what}") from err
+
+
+def providers_here(project: pathlib.Path) -> dict[str, dict]:
+    """The providers in the project's own providers/ folder, by the name each one gives itself. Every file of a provider's
+    folder counts as its code, so a change to any of them makes its results out of date."""
+    here = {}
+    for program in sorted(project.glob("providers/*/provider.py")):
+        command = [sys.executable, program.relative_to(project).as_posix()]
+        try:
+            session = host.Session(command, project, [])
+        except host.Refused as err:
+            raise Refused(f"{command[1]} does not answer as a provider does: {err}") from err
+        session.close()
+        code = [path.relative_to(project).as_posix() for path in sorted(program.parent.rglob("*"))
+                if path.is_file() and "__pycache__" not in path.parts and not path.name.startswith(".")]
+        name = session.manifest["name"]
+        if name in here:
+            raise Refused(f"two folders of providers/ hold a provider called {name}")
+        here[name] = {"command": command, "code": code, "tools": [tool["name"] for tool in session.manifest.get("tools", [])]}
+    return here
+
+
+def tool_here(name: str, named: str | None) -> dict:
+    """Where a tool is, and the version it says it has."""
+    found = named or shutil.which(name)
+    if found is None:
+        raise Refused(f"there is no {name} on the PATH. Name it with --tool {name}=PATH")
+    path = pathlib.Path(found).resolve()
+    inside = [path] if path.is_file() else [path / part for part in (f"bin/{name}", f"bin/{name}.exe", name, f"{name}.exe")]
+    program = next((each for each in inside if each.is_file()), None)
+    if program is None:
+        raise Refused(f"{found} is neither a program nor a folder that holds {name}")
+    if named is None and program.stat().st_size < SMALL:
+        raise Refused(f"{program} is a small file that loads the rest of {name} from elsewhere, so nobody would notice when that changes. "
+                      f"Name a build that is one file, or a folder that holds all of it, with --tool {name}=PATH")
+    if path.is_dir():
+        try:
+            tooltree.digest(tooltree.listing(path))
+        except tooltree.Unusable as err:
+            raise Refused(f"the folder {path} does not hold all of {name}, or cannot be read whole: {err}") from err
+    said = subprocess.run([str(program), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    version = re.search(r"\d+(\.\d+)+", said.stdout + said.stderr)
+    if version is None:
+        raise Refused(f"{program} --version names no version")
+    return {"name": name, "version": version[0], "path": str(path)}
+
+
+def write_site(project: pathlib.Path, named: dict[str, str], line: str) -> None:
+    config = tomllib.loads(held(project / "dodona.toml", "Start this in the folder of your project").decode("utf-8"))
+    needed = sorted({str(binding.get("provider")) for binding in config.get("binding", []) if ASKED_FOR & set(binding.get("capabilities", []))})
+    here = providers_here(project)
+    if lacking := [name for name in needed if name not in here]:
+        raise Refused(f"dodona.toml names {', '.join(lacking)}, and no folder in providers/ holds it. Copy it there from dodona's own providers/")
+    wanted = sorted({tool for name in needed for tool in here[name].pop("tools")})
+    if unknown := sorted(set(named) - set(wanted)):
+        raise Refused(f"none of the providers uses {', '.join(unknown)}")
+    node = shutil.which("node")
+    if node is None:
+        raise Refused("there is no node on the PATH, and the kernel used here needs one")
+    site = {"kernel": [node, str(ROOT / "kernel2" / "dodona-kernel2.js")],
+            "executor": [sys.executable, str(ROOT / "conformance" / "provider" / "pinned_executor.py"), str(project / SITE)],
+            "tools": [tool_here(name, named.get(name)) for name in wanted], "providers": {name: here[name] for name in needed},
+            "reference_line": line}
+    (project / SITE).parent.mkdir(exist_ok=True)
+    (project / SITE).write_text(json.dumps(site, indent=1) + "\n", encoding="utf-8")
+    print(f"{SITE.as_posix()} names the providers {', '.join(needed)}, the tools {', '.join(wanted) or 'none'} and the reference line {line}")
+
+
+def site_here(project: pathlib.Path) -> dict:
+    site = host.strict_load(held(project / SITE, "Write it with `use.py site`"))
+    if not isinstance(site, dict) or not {"kernel", "executor", "tools", "providers", "reference_line"} <= set(site):
+        raise Refused(f"{SITE.as_posix()} lacks a part. Write it again with `use.py site`")
+    return site
+
+
+def reference(project: pathlib.Path, line: str) -> tuple[str, str | None]:
+    """Where the policy of that line is read, and its identity: none if there is no policy there. A line that origin has is
+    read from origin even if it holds no policy yet, because whoever does the work can move this clone's own."""
+    def git(*words: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "--no-replace-objects", *words], cwd=project, capture_output=True, timeout=60)
+
+    theirs = f"refs/remotes/origin/{line}"
+    ref = theirs if git("rev-parse", "--verify", "--quiet", theirs).returncode == 0 else f"refs/heads/{line}"
+    shown = git("show", f"{ref}:./policy.toml")
+    return ref, canonical.identity(policy_input.from_bytes(shown.stdout, check_schema=True)) if shown.returncode == 0 else None
+
+
+def request(project: pathlib.Path, site: dict) -> tuple[dict, str]:
+    """What the kernel is asked, and where the policy was read that this one is compared with."""
+    if importlib.util.find_spec("jsonschema") is None:
+        raise Refused("the policy is checked with the package jsonschema, which is not here. Install it for this project alone: "
+                      f"python -m pip install --target {VALIDATOR.as_posix()} --require-hashes -r {ROOT / '.github' / 'schema-validator.txt'}")
+    policy = policy_input.from_bytes(held(project / "policy.toml", "Without a policy nothing is required, and nothing can pass"), check_schema=True)
+    where, anchor = reference(project, site["reference_line"])
+    try:
+        tools = [{"name": tool["name"], "version": tool["version"], "digest": measured(pathlib.Path(tool["path"]), identity)} for tool in site["tools"]]
+    except Unseen as err:
+        raise Refused(f"{err}. If a tool has moved, write {SITE.as_posix()} again with `use.py site`") from err
+    return {"root": str(project), "project": "dodona.toml", "policy": policy, "policy_source": "policy.toml", "as_of": int(time.time()),
+            "reference_line": site["reference_line"], "reference_policy_identity": anchor, "owner_ledger": "owner.ledger", "ledgers": ["out/dodona.ledger"],
+            "site": {"platform": this_platform(), "writer": "local", "runner": "pinned", "deadline_ms": 60_000, "tools": tools,
+                     "providers": site["providers"]}}, where
+
+
+def ask(site: dict, verb: str, asked: bytes, project: pathlib.Path) -> dict:
+    """The kernel's answer. No time limit: a run takes as long as its checks, and the kernel has limits of its own."""
+    done = subprocess.run([*site["kernel"], verb], input=asked, capture_output=True, cwd=project)
+    if done.returncode != 0:
+        raise Refused(f"the kernel gave no answer to {verb}: {done.stderr.decode('utf-8', 'replace').strip()[-300:] or done.returncode}")
+    return host.strict_load(done.stdout, limit=None)
+
+
+def short(answer: dict, where: str) -> list[str]:
+    """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
+    each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation)."""
+    report, clean = answer["report"], status.printable_label
+    lines = [f"project {answer['project_status']}"] + [f"  doubt: {doubt}" for doubt in answer["project_doubts"]]
+    lines += [f"policy.toml states {clean(field)}, and no rule applies it" for field in answer["policy_not_applied"]]
+    lines += [f"intent {clean(name)} is required, and no intent has that id" for name in answer["judged"]["policy"]["required"] if name not in report["intents"]]
+    unshown = {row["intent"]: row["criteria_not_shown"] for row in status.native_criteria(answer)["intents"]}
+    for name, intent in sorted(report["intents"].items()):
+        missing, apart, asked = unshown[name], intent["separation"], intent["exceptions"]
+        lines.append(f"intent {clean(name)} {intent['status']}"
+                     + (f", not shown: {'criterion' if len(missing) == 1 else 'criteria'} {', '.join(map(clean, missing))}" if missing else ""))
+        lines.append(f"  evidence: {intent['shown']['level']}, separation: {apart['weakest']} ({apart['act']}), {apart['apart_or_better']} of {apart['of']} acts apart or better"
+                     + (f", exceptions: {asked['counted']} that count and {asked['below_floor']} below the floor" if asked["counted"] or asked["below_floor"] else ""))
+        if intent["status"] == "draft":
+            lines.append(f"  no confirmation counts for this intent as it is now: {intent['baseline']}")
+        lines += [f"  criterion {clean(each)} is linked to no check: none has a name it asks for"
+                  for each, criterion in sorted(answer["judged"]["intents"][name]["criteria"].items())
+                  if criterion["gate"] != "deferred" and not criterion["checked_by"]]
+    lines += [f"check {clean(name)} {item['status']}" + (f" ({item['reason']})" if "reason" in item else "") for name, item in sorted(report["obligations"].items())]
+    lines += [f"no check can be made of {clean(name)}" for name in answer["not_checkable"]]
+    if counts := answer.get("counts"):
+        kept = {"reused": "had a result already", "known_unsupported": "known to be unsupported"}
+        ended = ", ".join(f"{counts[how]} {kept.get(how, how)}" for how in ("passed", "failed", "error", "unavailable", "unsupported", "refused", *kept) if counts[how])
+        lines.append(f"ran {counts['checked']} of {counts['obligations']} checks" + (f": {ended}" if ended else ""))
+        if counts["checked"] != counts["passed"]:
+            lines.append(f"  what each run printed is in {RUNS}")
+    policy = {"same": f"the same as on {where}", "differs": f"not the same as on {where}"}
+    return [*lines, "policy " + policy.get(answer.get("policy_comparison", {}).get("comparison"), f"compared with nothing: {where} holds no policy.toml")]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    verbs = ap.add_subparsers(dest="verb", required=True)
+    for_site = verbs.add_parser("site")
+    for_site.add_argument("--tool", action="append", default=[], metavar="NAME=PATH", help="a tool that the PATH does not lead to")
+    for_site.add_argument("--line", default="main", metavar="NAME", help="the line whose policy.toml yours is compared with, if it isn't main")
+    for_status = verbs.add_parser("status")
+    for_status.add_argument("--json", action="store_true", help="print the kernel's whole answer")
+    for_run = verbs.add_parser("run")
+    for_run.add_argument("--json", action="store_true", help="print the kernel's whole answer")
+    for_ask = verbs.add_parser("ask")
+    for_ask.add_argument("command", metavar="VERB")
+    for_ask.add_argument("file", metavar="FILE", type=pathlib.Path)
+    args = ap.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")  # a name the console cannot show must not end the report
+    project = pathlib.Path.cwd().resolve()
+    if (project / VALIDATOR).is_dir():
+        sys.path.insert(0, str(project / VALIDATOR))
+    try:
+        if args.verb == "site":
+            named = dict(each.partition("=")[::2] for each in args.tool)
+            if not all(named.values()):
+                ap.error("--tool takes NAME=PATH")
+            write_site(project, named, args.line)
+            return 0
+        site = site_here(project)
+        if args.verb == "ask":
+            answer = ask(site, args.command, held(project / args.file, "It is the request to hand over"), project)
+            print(json.dumps(answer, ensure_ascii=False))
+            return 2 if "refused" in answer else 0
+        asked, where = request(project, site)
+        if args.verb == "run":
+            asked |= {"ledger": "out/dodona.ledger", "executor": site["executor"]}
+        answer = ask(site, args.verb, json.dumps(asked).encode("utf-8"), project)
+        if "refused" in answer:
+            raise Refused(f"the kernel refuses this project: {answer['refused']}: {status.printable_label(answer['detail'])}")
+        print(json.dumps(answer, ensure_ascii=False) if args.json else "\n".join(short(answer, where)))
+        return {"passed": 0, "failed": 1}.get(answer["project_status"], 2)
+    except (Refused, host.Refused, policy_input.NotValid, ValueError, OSError, subprocess.SubprocessError) as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 2
+    except Exception:  # not foreseen: Python would end with 1, which says that the project failed
+        traceback.print_exc()
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

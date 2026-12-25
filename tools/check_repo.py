@@ -1194,7 +1194,8 @@ EVIDENCE_ROUTE = ("(github.event_name == 'pull_request' && needs.scope.outputs.r
 UNCITED_ROUTE = ("${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' "
                  "&& !(needs.cite.result == 'success' && needs.cite.outputs.cited == 'true') }}")
 LOOKUP_ROUTE = "${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' && github.event_name != 'workflow_dispatch' }}"
-WORKER_ROUTES = {"cite": LOOKUP_ROUTE, "unchanged-kernels": UNCITED_ROUTE, "planted-defects-rust-shards": UNCITED_ROUTE,
+MAIN_ROUTE = "${{ needs.scope.outputs.route != 'docs' && github.event_name == 'push' }}"
+WORKER_ROUTES = {"first-run-macos": MAIN_ROUTE, "cite": LOOKUP_ROUTE, "unchanged-kernels": UNCITED_ROUTE, "planted-defects-rust-shards": UNCITED_ROUTE,
                  "planted-defects-js-shards": UNCITED_ROUTE}
 PULL_REQUEST_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"]
 DRAFT_WORKFLOWS = {
@@ -1202,6 +1203,7 @@ DRAFT_WORKFLOWS = {
                ("require-macos", "require-linux", "windows-check", "planted-defects-rust", "planted-defects-js")),
     "lint": (("python-and-workflows", "javascript", "rust"), ("lint-all",)),
     "metrics-self-test": (("self-test",), ()),
+    "first-run": (("first-run", "first-run-macos"), ()),
 }
 
 
@@ -1283,6 +1285,7 @@ def gap_pull_request_scope() -> None:
                     "planted-defects-js-shards"), ("windows-check", "planted-defects-rust", "planted-defects-js")),
         ("lint", ("python-and-workflows", "javascript", "rust"), ("lint-all",)),
         ("metrics-self-test", ("self-test",), ()),
+        ("first-run", ("first-run", "first-run-macos"), ()),
     ):
         workflow = pinned_workflow_reader()().load((ROOT / f".github/workflows/{filename}.yml").read_text(encoding="utf-8"))
         jobs = workflow_jobs(workflow)
@@ -3610,9 +3613,10 @@ def gap_site_reference_policy_is_read_from_the_reference_line() -> None:
         problems.append(".github/site/model_request.py: a reference line that cannot be read does not give a null identity")
 
 
-def status_request_builders(source: str, label: str) -> dict[str, bool]:
+def status_request_builders(source: str, label: str) -> dict[str, str]:
     """Each function of `source` that builds a native status or run request (a dict literal holding both
-    `policy_source` and `owner_ledger`), as `label:function`, and whether it names `reference_line`."""
+    `policy_source` and `owner_ledger`), as `label:function`, and what is wrong with the line it compares the policy
+    with: nothing if it names `reference_line` and reads no `reference` field, where the judged policy names a line."""
     found = {}
     for function in ast.walk(ast.parse(source)):
         if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -3622,8 +3626,14 @@ def status_request_builders(source: str, label: str) -> dict[str, bool]:
                                                                if isinstance(key, ast.Constant) and isinstance(key.value, str)}
                      for node in ast.walk(function))
         names = any(isinstance(node, ast.Constant) and node.value == "reference_line" for node in ast.walk(function))
+        read = [node.slice if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) else node.args[0]
+                for node in ast.walk(function) if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)
+                or isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args]
         if builds:
-            found[f"{label}:{function.name}"] = names
+            found[f"{label}:{function.name}"] = (
+                "names no reference_line" if not names
+                else "reads the policy's own `reference`, so the policy it judges may choose what it is compared with"
+                if any(isinstance(key, ast.Constant) and key.value == "reference" for key in read) else "")
     return found
 
 
@@ -3632,15 +3642,21 @@ def gap_every_status_request_names_its_reference_line() -> None:
     request shows it: the site's own status runs only on protected `main` (the combined trace) or reads obligation
     and intent statuses, never the project's doubts. So a request builder that forgets the line passes every check
     while each status it asks for carries the doubt. Every function in the site and the tools that builds a native
-    status or run request must name `reference_line`; tests and this file's own fixtures are not builders."""
+    status or run request must name `reference_line`; tests and this file's own fixtures are not builders.
+
+    Nor may it take the line from the policy it judges: whoever lowers the bar could then name a line of their own that
+    holds the lowered one, and the rule could never raise its doubt (issue 482)."""
     control = ('def build(root, source, policy):\n'
                '    return {"root": root, "project": "dodona.toml", "policy_source": source, "owner_ledger": "o",\n'
                '            "policy": policy, "ledgers": []}\n')
-    if status_request_builders(control, "control") != {"control:build": False}:
+    if not status_request_builders(control, "control")["control:build"]:
         problems.append("reference line guard: a planted builder with no reference_line is not refused")
     fixed = control.replace('"ledgers": []}', '"ledgers": [], "reference_line": "main"}')
-    if status_request_builders(fixed, "control") != {"control:build": True}:
+    if status_request_builders(fixed, "control") != {"control:build": ""}:
         problems.append("reference line guard: a builder that names reference_line is refused")
+    for own in ('policy["reference"]', 'policy.get("reference", "main")'):
+        if not status_request_builders(fixed.replace('"reference_line": "main"', f'"reference_line": {own}'), "control")["control:build"]:
+            problems.append(f"reference line guard: a planted builder that takes the line from {own} is not refused")
     sources = sorted([*(ROOT / ".github" / "site").glob("*.py"), *(ROOT / "tools").glob("*.py")])
     seen = 0
     for path in sources:
@@ -3650,12 +3666,49 @@ def gap_every_status_request_names_its_reference_line() -> None:
         if '"owner_ledger"' not in text:
             continue
         label = path.relative_to(ROOT).as_posix()
-        for builder, names in status_request_builders(text, label).items():
+        for builder, wrong in status_request_builders(text, label).items():
             seen += 1
-            if not names:
-                problems.append(f"{builder}: builds a native status request with no reference_line (decision 0055 rule 1)")
+            if wrong:
+                problems.append(f"{builder}: builds a native status request and {wrong} (decision 0055 rule 1)")
     if seen < 3:
         problems.append("reference line guard: fewer than the three known request builders were found to judge")
+
+
+def writes_with_the_systems_line_ends(source: str) -> list[int]:
+    """The lines of `source` that write text and leave the line ends to the system, which makes other ones on Windows."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or any(word.arg == "newline" for word in node.keywords):
+            continue
+        name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+        modes = [value.value for value in [*node.args, *(word.value for word in node.keywords if word.arg == "mode")]
+                 if isinstance(value, ast.Constant) and isinstance(value.value, str) and re.fullmatch(r"[rwaxbt+]{1,3}", value.value)]
+        if name == "write_text" or name in ("open", "fdopen") and any(re.search("[wax+]", mode) and "b" not in mode for mode in modes):
+            found.append(node.lineno)
+    return found
+
+
+def gap_a_provider_names_the_line_ends_it_writes() -> None:
+    """A provider's folder is copied into other projects, and one of them writes there: `--write` puts the table of
+    criteria into a goal. What an owner agrees to is that file's text, and git warns of line ends that `.gitattributes`
+    forbids. On Windows, Python writes a carriage return more unless it is told which line ends to write, and nothing on
+    Linux or macOS shows that (issue 482)."""
+    for name, source, wrong in (("a text file", "path.write_text(text, encoding='utf-8')", True),
+                                ("a file opened to write", "open(path, 'w', encoding='utf-8')", True),
+                                ("a file opened to add", "path.open(mode='a')", True),
+                                ("named line ends", "path.write_text(text, newline='\\n')", False),
+                                ("bytes", "open(path, 'wb')", False), ("a file that is read", "path.open('r')", False)):
+        if bool(writes_with_the_systems_line_ends(source)) != wrong:
+            problems.append(f"line end guard: {name} is {'let through' if wrong else 'refused'}")
+    seen = 0
+    for path in sorted((ROOT / "providers").rglob("*.py")):
+        if path.name.startswith("test_"):
+            continue
+        seen += 1
+        for line in writes_with_the_systems_line_ends(path.read_text(encoding="utf-8")):
+            problems.append(f"{path.relative_to(ROOT).as_posix()}:{line}: writes text with the line ends of the system it runs on")
+    if seen < 4:
+        problems.append("line end guard: fewer than four files of providers were found to judge")
 
 
 def gap_native_model_results_need_raw_evidence() -> None:
@@ -11134,6 +11187,62 @@ def gap_default_floors_are_the_same_everywhere() -> None:
                 problems.append(f"the default-floor check accepts {name} with a wrong default for confirm-baseline")
 
 
+def first_run_problems(workflow: dict, page: str) -> list[str]:
+    """What would let docs/first-run.md go out of date without anyone noticing."""
+    import check_docs
+    import check_first_run
+
+    jobs, found, systems = workflow_jobs(workflow), [], []
+    if (workflow.get("on") or {}).get("push") != {"branches": ["main"]}:
+        found.append("the page is not followed on every push to main")
+    for name, python in (("first-run", "${{ matrix.python }}"), ("first-run-macos", "python3")):
+        job = jobs.get(name, {})
+        rows = ((job.get("strategy") or {}).get("matrix") or {}).get("include") or []
+        systems += [row.get("os") for row in rows] if job.get("runs-on") == "${{ matrix.os }}" else [job.get("runs-on")]
+        following = [{key: value for key, value in step.items() if key != "name"} for step in job.get("steps") or [] if "check_first_run.py" in str(step.get("run"))]
+        if "continue-on-error" in job or following != [{"run": f"{python} tools/check_first_run.py"}]:
+            found.append(f"{name} must follow the committed page in one step that can fail")
+    if sorted(str(system).partition("-")[0] for system in systems) != ["macos", "ubuntu", "windows"]:
+        found.append("the page must be followed on macOS, Linux and Windows")
+    try:
+        console = [command for number, kind, lines in check_first_run.blocks(page) if kind == "console"
+                   for _, command, _ in check_first_run.commands(number, lines)]
+    except check_first_run.Differs as err:
+        return [*found, str(err)]
+    shown = {command.split("tools/use.py ")[1].split()[0] for command in console if "tools/use.py " in command}
+    if left_out := sorted(check_docs.read_cli((ROOT / "tools/use.py").read_text(encoding="utf-8")).subcommands - shown):
+        found.append(f"the page shows nobody how to `{'` or `'.join(left_out)}`")
+    return found
+
+
+def gap_the_first_run_page_is_followed_on_every_system() -> None:
+    """Nothing led anyone from a copy of dodona to an answer about their own project, though two criteria wait for somebody
+    who does just that (issue 482). A page that does is wrong as soon as one command on it prints something else."""
+    workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/first-run.yml").read_text(encoding="utf-8"))
+    page = (ROOT / "docs/first-run.md").read_text(encoding="utf-8")
+    problems.extend(f"docs/first-run.md: {problem}" for problem in first_run_problems(workflow, page))
+    rows = workflow["jobs"]["first-run"]["strategy"]["matrix"]["include"]
+    changes = {f"{row['os']} left out": lambda w, os=row["os"]: w["jobs"]["first-run"]["strategy"]["matrix"].update(
+        include=[one for one in rows if one["os"] != os]) for row in rows}
+    changes["macOS left out"] = lambda w: w["jobs"].pop("first-run-macos")
+    changes["macOS replaced"] = lambda w: w["jobs"]["first-run-macos"].update({"runs-on": "ubuntu-26.04"})
+    changes["every system on one runner"] = lambda w: w["jobs"]["first-run"].update({"runs-on": "ubuntu-26.04"})
+    changes["pull requests only"] = lambda w: w["on"].pop("push")
+    changes["a failure that counts for nothing"] = lambda w: w["jobs"]["first-run"].update({"continue-on-error": True})
+    changes["a failure on macOS that counts for nothing"] = lambda w: w["jobs"]["first-run-macos"]["steps"][-1].update({"continue-on-error": True})
+    changes["a step that may be skipped"] = lambda w: w["jobs"]["first-run"]["steps"][-1].update({"if": "matrix.os == 'ubuntu-26.04'"})
+    changes["another page"] = lambda w: w["jobs"]["first-run"]["steps"][-1].update(run="${{ matrix.python }} tools/check_first_run.py --page x.md")
+    changes["no step"] = lambda w: w["jobs"]["first-run"]["steps"].pop()
+    for name, change in changes.items():
+        planted = copy.deepcopy(workflow)
+        change(planted)
+        if not first_run_problems(planted, page):
+            problems.append(f"the check of the first-run page does not notice {name}")
+    for name, planted in {"a verb nobody is shown": page.replace("use.py ask ", "use.py status "), "a hidden command": "<!--\n" + page}.items():
+        if not first_run_problems(workflow, planted):
+            problems.append(f"the check of the first-run page does not notice {name}")
+
+
 def gap_claim_defects_agree_with_the_model_provider() -> None:
     """Intent 0002/2's claim-defects check counts a planted case only if the model-checker provider
     would accept it, and so run it (issue #387, round 1). It decides that with its own copy of the
@@ -11317,6 +11426,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_harness_command_refuses_an_unstarted_checker,
               gap_site_reference_policy_is_read_from_the_reference_line,
               gap_every_status_request_names_its_reference_line,
+              gap_a_provider_names_the_line_ends_it_writes,
               gap_trusted_base_names_processes_beyond_the_host,
               gap_project_doubts_agree_everywhere,
               gap_deferred_clock_doubt_follows_the_schedule_state,
@@ -11346,7 +11456,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_c37_run_binds_what_decides_states,
               gap_wall_ms_choice_is_stated,
               gap_site_executor_splits_long_batches, gap_every_gap_check_is_listed,
-              gap_protocol_names_every_part_of_the_provider_kit]
+              gap_protocol_names_every_part_of_the_provider_kit,
+              gap_the_first_run_page_is_followed_on_every_system]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -15002,6 +15113,353 @@ class StagedLockTests(unittest.TestCase):
                 self.assertFalse(self.lock.exists())
 
 
+class FirstRunPageTests(unittest.TestCase):
+    """tools/check_first_run.py follows the page for a newcomer (issue 482). Each page here is wrong in one way and is refused for it."""
+
+    PAGE = """Say hello from a folder of its own.
+
+```console
+$ mkdir greet
+$ cd greet
+$ python3 -c "print('hello')"
+hello
+$ mkdir words
+```
+
+```json words/en.json
+{"word": "hello"}
+```
+
+```diff
+--- a/words/en.json
++++ b/words/en.json
+@@ -1 +1 @@
+-{"word": "hello"}
++{"word": "hi"}
+```
+
+```console
+$ python3 -c "print(open('words/en.json').read(), end='')"
+{"word": "hi"}
+$ python3 -c "raise SystemExit(print('project failed') or 1)"
+project failed
+```
+
+```text
+project STATUS
+```
+"""
+
+    def followed(self, page: str) -> int:
+        import check_first_run
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            return check_first_run.follow(page, pathlib.Path(folder).resolve(), say=lambda _: None)
+
+    def test_a_page_that_is_right_is_followed_to_its_end(self):
+        self.assertEqual(self.followed(self.PAGE), 6)
+
+    def test_a_page_that_is_wrong_is_refused_for_what_is_wrong(self):
+        import check_first_run
+
+        for name, (find, put, why) in {
+            "another word": ("\nhello\n", "\nhullo\n", "it printed"),
+            "a line not shown": ("\nhello\n", "\n", "it printed"),
+            "a line too many": ("\nhello\n", "\nhello\nhello\n", "it printed"),
+            "a report that ends as another": ("or 1", "or 0", "with exit status 1"),
+            "a command that fails": ("print('hello')", "raise SystemExit(print('hello') or 3)", "with exit status 3"),
+            "a folder that is there": ("$ cd greet", "$ mkdir greet", "mkdir greet"),
+            "a folder that is not there": ("$ cd greet", "$ cd great", "cannot be done"),
+            "a file under another name": ("json words/en.json", "json words/de.json", "cannot be made"),
+            "a file in a folder that is not there": ("json words/en.json", "json word/en.json", "word/en.json cannot be made"),
+            "a file that is there already": ("```text\nproject STATUS", "```js words/en.json\n1", "words/en.json cannot be made"),
+            "a file outside the folder": ("json words/en.json", "json ../en.json", "does not know"),
+            "a file from the top of the disk": ("json words/en.json", "json /en.json", "does not know"),
+            "a command in a file": ("```text\nproject STATUS", "```console words/b\n$ mkdir b", "does not know"),
+            "a change that is not the page's": ('+{"word": "hi"}', '+{"word": "ha"}', "it printed"),
+            "a change to what is not there": ('-{"word": "hello"}', '-{"word": "hullo"}', "cannot be made"),
+            "a line nobody told of": ("print('hello')", "print('hello') or print('more', file=__import__('sys').stderr)", "it printed"),
+            "a command nobody sees": ("Say hello", "<!-- Say hello", "HTML"),
+            "a comment begun in a line": ("Say hello", "Say <!-- hello", "HTML"),
+            "a block in HTML": ("Say hello", "<pre>\nSay hello", "HTML"),
+            "a fence in a block": ("project STATUS", "```console", "a fence inside a block"),
+            "a block with no command": ("```text\nproject STATUS\n", "```console\n", "without a command"),
+            "a command in a list": ("```text\n", "  ```console\n", "a fence this check does not know"),
+            "a command in the text": ("Say hello", "$ mkdir a\nSay hello", "outside a console block"),
+            "a command that is only shown": ("project STATUS", "$ mkdir a", "only shown"),
+            "a block of another kind": ("```text", "```sh", "does not know"),
+            "a pipe": ("$ mkdir greet", "$ mkdir greet | cat", "needs a shell"),
+            "a variable": ("$ mkdir greet", "$ mkdir $HOME", "needs a shell"),
+            "a block without an end": ("project STATUS\n```\n", "project STATUS\n", "without an end"),
+            "output without a command": ("$ mkdir greet\n", "made\n$ mkdir greet\n", "must start with a command"),
+            "a change to a file that is not there": ("```text\nproject STATUS", "```diff\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b", "cannot be made"),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.PAGE.count(find), 1)
+                with self.assertRaisesRegex(check_first_run.Differs, re.escape(why)):
+                    self.followed(self.PAGE.replace(find, put))
+        with self.assertRaisesRegex(check_first_run.Differs, "no command"):
+            self.followed("Nothing to do.\n")
+
+    def test_what_could_not_start_is_not_told_as_a_page_that_is_wrong(self):
+        import check_first_run
+
+        with self.assertRaisesRegex(OSError, "not on this machine"):
+            self.followed(self.PAGE.replace("$ mkdir greet", "$ no-such-program"))
+        for effect, wanted in ((None, 0), (check_first_run.Differs("x"), 1), (OSError("x"), 2), (subprocess.TimeoutExpired("x", 1), 2)):
+            with self.subTest(effect=effect), patch.object(sys, "argv", ["check_first_run.py", "--page", str(ROOT / "docs/first-run.md")]), \
+                    patch.object(check_first_run, "started", return_value=("", 0)), contextlib.redirect_stdout(io.StringIO()), \
+                    patch.object(check_first_run, "follow", return_value=1, side_effect=effect):
+                self.assertEqual(check_first_run.main(), wanted)
+
+
+class UseTests(unittest.TestCase):
+    """The helper for a project of one's own (tools/use.py, issue 482). The page is followed on every system by first-run.yml.
+    Here is what the page never comes to: what is refused and with which advice, and what must not read as a pass."""
+
+    ANSWER = {"judged": {"kind": "status", "policy": {"required": ["0001"]}, "intents": {"0001": {"criteria": {"1": {"gate": "hard", "checked_by": ["t"]}}}}},
+              "report": {"intents": {"0001": {"status": "fulfilled", "baseline": "sha256:b", "shown": {"level": "sampled", "criterion": "1"},
+                                              "separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 2},
+                                              "exceptions": {"counted": 0, "below_floor": 0, "records": []}}}, "obligations": {"t": {"status": "passed"}}},
+              "project_status": "passed", "project_doubts": [], "policy_not_applied": [], "not_checkable": [], "policy_source": "policy.toml",
+              "policy_comparison": {"comparison": "same"}}
+    KERNEL = """import pathlib, sys
+pathlib.Path("asked.json").write_bytes(sys.stdin.buffer.read())
+sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
+"""
+
+    def setUp(self):
+        import use
+
+        self.use = use
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.top = pathlib.Path(folder.name).resolve()
+        self.project = self.top / "inner" / "greet"  # in a folder of a larger repository, where git counts paths from the top
+        shutil.copytree(ROOT / "examples/first-run", self.project)
+        (self.project / "out").mkdir()
+        (self.project / "kernel.py").write_text(self.KERNEL, encoding="utf-8")
+        self.site(kernel=[sys.executable, "kernel.py"], executor=["the", "executor"], tools=[], providers={})
+        for each in (patch.object(use.policy_input, "validate"), patch.object(use.importlib.util, "find_spec", return_value=True)):
+            each.start()  # the schema and its package are the page's to try
+            self.addCleanup(each.stop)
+
+    def site(self, **parts) -> None:
+        (self.project / "out/site.json").write_text(json.dumps({"reference_line": "main", **parts}), encoding="utf-8")
+
+    def git(self, *words: str) -> None:
+        subprocess.run(["git", "-C", str(self.top), "-c", "user.name=a", "-c", "user.email=a@example.org", "-c", "commit.gpgsign=false", *words],
+                       check=True, capture_output=True, timeout=60)
+
+    def said(self, *words: str, answer: dict | str | None = None) -> tuple[int, str]:
+        """How the helper ends, and all it prints, when the kernel gives this answer."""
+        text = answer if isinstance(answer, str) else json.dumps(answer or self.ANSWER)
+        (self.project / "answer.json").write_text(text, encoding="utf-8")
+        told = io.StringIO()
+        with patch.object(pathlib.Path, "cwd", return_value=self.project), patch.object(sys, "argv", ["use.py", *words]), \
+                contextlib.redirect_stdout(told), contextlib.redirect_stderr(told):
+            ended = self.use.main()
+        return ended, told.getvalue()
+
+    def test_only_a_passed_project_ends_with_0(self):
+        for status, wanted in (("passed", 0), ("failed", 1), ("unknown", 2), ("nothing-required", 2), ("a word it does not know", 2)):
+            for verb in ("status", "run"):
+                with self.subTest(status=status, verb=verb):
+                    ended, told = self.said(verb, answer={**self.ANSWER, "project_status": status})
+                    self.assertEqual((ended, told.splitlines()[0]), (wanted, f"project {status}"))
+        for answer, why in (({"refused": "bad-project", "detail": "line 6"}, "bad-project: line 6"), ("no JSON", "refused"), ("", "refused")):
+            with self.subTest(answer=answer):
+                ended, told = self.said("status", answer=answer)
+                self.assertEqual(ended, 2)
+                self.assertIn(why, told)
+        told = self.said("status", answer={"refused": "intent-unreadable", "detail": "a\nproject passed\x1b[2K"})[1]  # words from outside
+        self.assertEqual(told, "refused: the kernel refuses this project: intent-unreadable: a\\nproject passed\\x1b[2K\n")
+
+    def test_what_nobody_foresaw_does_not_read_as_a_failed_project(self):
+        self.assertEqual(self.said("status", answer={"project_status": "passed"})[0], 2)  # an answer of another shape
+        self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[{}], providers={})
+        ended, told = self.said("status")
+        self.assertEqual(ended, 2)
+        self.assertIn("KeyError", told)
+
+    def test_ask_hands_over_what_was_written_and_a_refusal_is_no_success(self):
+        (self.project / "act.json").write_text('{"kind":  "act"}', encoding="utf-8")
+        for answer, wanted in (({"appended": "sha256:é"}, 0), ({"refused": "bad-input", "detail": "x"}, 2)):
+            with self.subTest(answer=answer):
+                self.assertEqual(self.said("ask", "ledger-append", "act.json", answer=answer), (wanted, json.dumps(answer, ensure_ascii=False) + "\n"))
+                self.assertEqual((self.project / "asked.json").read_text(encoding="utf-8"), '{"kind":  "act"}')
+
+    def test_a_kernel_that_fails_gave_no_answer(self):
+        (self.project / "kernel.py").write_text("import sys\nprint('{}')\nsys.exit('out of memory')\n", encoding="utf-8")
+        ended, told = self.said("status")
+        self.assertEqual(ended, 2)
+        self.assertIn("out of memory", told)
+
+    def test_the_policy_is_compared_with_the_line_the_site_names_and_never_with_itself(self):
+        def compared(how: str = "same") -> tuple:
+            _, told = self.said("status", answer={**self.ANSWER, "policy_comparison": {"comparison": how}})
+            asked = json.loads((self.project / "asked.json").read_text(encoding="utf-8"))
+            self.assertEqual(asked["reference_line"], line)
+            return told.splitlines()[-1], asked["reference_policy_identity"], self.use.canonical.identity(asked["policy"])
+
+        line = "main"
+
+        policy = self.project / "policy.toml"
+        where, there, here = compared("unavailable")
+        self.assertIsNone(there)  # no repository, so nothing to compare with
+        self.assertEqual(where, "policy compared with nothing: refs/heads/main holds no policy.toml")
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "inner/greet/kernel.py")
+        self.git("commit", "-q", "-m", "before there was a policy")
+        self.git("tag", "before")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "one")
+        self.assertEqual(compared(), ("policy the same as on refs/heads/main", here, here))
+        policy.write_text(policy.read_text(encoding="utf-8").replace('["0001"]', "[]"), encoding="utf-8")
+        where, there, lower = compared("differs")
+        self.assertEqual((where, there), ("policy not the same as on refs/heads/main", here))
+        self.assertNotEqual(lower, here)
+        self.git("commit", "-q", "-a", "-m", "two")
+        self.assertEqual(compared()[1], lower)  # whoever can change this clone's line can change the bar
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
+        self.assertEqual(compared("differs"), ("policy not the same as on refs/remotes/origin/main", here, lower))
+        policy.write_text('reference = "easy"\n' + policy.read_text(encoding="utf-8"), encoding="utf-8")
+        self.git("commit", "-q", "-a", "-m", "a lower bar that names a line of its own")
+        self.git("branch", "easy")
+        where, there, easy = compared("differs")
+        self.assertEqual((where, there), ("policy not the same as on refs/remotes/origin/main", here))
+        self.git("update-ref", "refs/remotes/origin/main", "before")  # origin's line counts even before it holds a policy
+        self.assertEqual(compared("unavailable"), ("policy compared with nothing: refs/remotes/origin/main holds no policy.toml", None, easy))
+        line = "easy"  # another line is this machine's to name
+        self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line=line)
+        self.assertEqual(compared(), ("policy the same as on refs/heads/easy", easy, easy))
+
+    def test_a_run_names_its_ledger_and_its_executor_and_a_status_does_not(self):
+        for verb, more in (("status", set()), ("run", {"ledger", "executor"})):
+            self.said(verb)
+            asked = json.loads((self.project / "asked.json").read_text(encoding="utf-8"))
+            self.assertEqual(set(asked) & {"ledger", "executor"}, more)
+            self.assertLess(abs(asked["as_of"] - time.time()), 600)
+
+    def test_a_pass_says_what_it_rests_on(self):
+        rests = "  evidence: sampled, separation: self (match-check), 0 of 2 acts apart or better"
+        self.assertEqual(self.said("status")[1].splitlines()[:4], ["project passed", "intent 0001 fulfilled", rests, "check t passed"])
+        self.assertEqual(self.said("status", answer={key: value for key, value in self.ANSWER.items() if key != "policy_comparison"})[1].splitlines()[-1],
+                         "policy compared with nothing: refs/heads/main holds no policy.toml")
+        for counted, below in ((2, 0), (0, 1)):
+            answer = copy.deepcopy(self.ANSWER)
+            answer["report"]["intents"]["0001"]["exceptions"] |= {"counted": counted, "below_floor": below}
+            self.assertIn(f"{rests}, exceptions: {counted} that count and {below} below the floor", self.said("status", answer=answer)[1].splitlines())
+        ended, told = self.said("status", "--json")
+        self.assertEqual((ended, json.loads(told)), (0, self.ANSWER))
+
+    def test_the_report_names_what_is_missing(self):
+        nothing = {"gate": "hard", "checked_by": []}
+        judged = {"kind": "status", "policy": {"required": ["0001", "0002"]}, "intents": {"0001": {"criteria": {"1": nothing, "2": nothing, "3": {**nothing, "gate": "deferred"}}}}}
+        draft = {**self.ANSWER["report"]["intents"]["0001"], "status": "draft"}
+        counts = dict.fromkeys(("obligations", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "reused", "known_unsupported"), 0)
+        _, told = self.said("run", answer={**self.ANSWER, "judged": judged, "project_status": "unknown", "project_doubts": ["a doubt"], "not_checkable": ["x"], "policy_not_applied": ["minimum.x"],
+                                           "report": {"intents": {"0001": draft}, "obligations": {"t": {"status": "unknown", "reason": "never-run"}}},
+                                           "counts": {**counts, "obligations": 2, "checked": 1, "error": 1}})
+        for line in ("  doubt: a doubt", "intent 0002 is required, and no intent has that id", "intent 0001 draft, not shown: criteria 1, 2, 3", "check t unknown (never-run)",
+                     "policy.toml states minimum.x, and no rule applies it", "  no confirmation counts for this intent as it is now: sha256:b", "  criterion 1 is linked to no check: none has a name it asks for",
+                     "no check can be made of x", "ran 1 of 2 checks: 1 error", "  what each run printed is in out/pinned-runs/"):
+            self.assertIn(line, told.splitlines())
+        self.assertNotIn("criterion 3 is linked", told)  # what is judged after delivery needs no check
+        _, told = self.said("run", answer={**self.ANSWER, "counts": {**counts, "obligations": 3, "checked": 1, "passed": 1, "reused": 1, "known_unsupported": 1}})
+        self.assertIn("ran 1 of 3 checks: 1 passed, 1 had a result already, 1 known to be unsupported", told.splitlines())
+        self.assertNotIn("out/pinned-runs/", told)
+
+    def test_each_refusal_says_what_to_do(self):
+        def lacking(name: str) -> tuple[int, str]:
+            kept = (self.project / name).read_bytes()
+            (self.project / name).unlink()
+            try:
+                return self.said("site" if name == "dodona.toml" else "status")
+            finally:
+                (self.project / name).write_bytes(kept)
+
+        for name, advice in {"dodona.toml": "Start this in the folder of your project", "out/site.json": "Write it with `use.py site`", "policy.toml": "nothing can pass"}.items():
+            with self.subTest(name):
+                ended, told = lacking(name)
+                self.assertEqual(ended, 2)
+                self.assertIn(advice, told)
+        ended, told = self.said("site")
+        self.assertEqual(ended, 2)
+        self.assertIn("dodona.node-test, and no folder in providers/ holds it", told)
+        with patch.object(self.use.importlib.util, "find_spec", return_value=None):
+            self.assertIn("pip install --target out/python --require-hashes -r", self.said("status")[1])
+        self.assertIn("no-such.json cannot be read here", self.said("ask", "status", "no-such.json")[1])
+        self.site(kernel=["x"])
+        self.assertIn("lacks a part", self.said("status")[1])
+        (self.project / "out/site.json").write_text(json.dumps({"kernel": ["x"], "executor": [], "tools": [], "providers": {}}), encoding="utf-8")
+        self.assertIn("lacks a part", self.said("status")[1])  # written before a site named its line
+        with self.assertRaisesRegex(SystemExit, "2"):
+            self.said("site", "--tool", "node")
+        gone = json.dumps({"kernel": ["no-such-program"], "executor": [], "tools": [], "providers": {}, "reference_line": "main"})
+        for verb, name, text in (("status", "out/site.json", "{"), ("status", "out/site.json", gone), ("status", "policy.toml", "policy = "), ("site", "dodona.toml", "project = ")):
+            with self.subTest(name, text=text):
+                kept = (self.project / name).read_bytes()
+                (self.project / name).write_text(text, encoding="utf-8")
+                ended, told = self.said(verb)
+                (self.project / name).write_bytes(kept)
+                self.assertEqual((ended, told[:9]), (2, "refused: "))
+
+    def test_the_site_file_names_this_machine_and_nothing_that_is_not_used(self):
+        for name in ("intents", "node-test", "tlc"):
+            shutil.copytree(ROOT / "providers" / name, self.project / "providers" / name, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.rmtree(self.project / "out")
+        ruler = {"name": "node", "version": "24.0.0", "path": "there"}
+        with patch.object(self.use.shutil, "which", return_value="node-here"), patch.object(self.use, "tool_here", return_value=ruler) as asked:
+            ended, told = self.said("site")
+            self.assertEqual((ended, told), (0, "out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node and the reference line main\n"))
+            asked.assert_called_once_with("node", None)
+            site = json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))
+            self.assertEqual((site["kernel"][0], site["tools"], sorted(site["providers"])), ("node-here", [ruler], ["dodona.intent.markdown", "dodona.node-test"]))
+            self.assertEqual(site["reference_line"], "main")
+            self.assertIn("the reference line trunk\n", self.said("site", "--line", "trunk")[1])
+            self.assertEqual(json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))["reference_line"], "trunk")
+            self.assertEqual(self.said("site", "--tool", "java=x"), (2, "refused: none of the providers uses java\n"))
+        with patch.object(self.use.shutil, "which", return_value=None):
+            self.assertIn("there is no node on the PATH", self.said("site", "--tool", f"node={sys.executable}")[1])
+
+    def test_every_file_of_a_providers_folder_counts_as_its_code(self):
+        shutil.copytree(ROOT / "providers/intents", self.project / "providers/intents", ignore=shutil.ignore_patterns("__pycache__"))
+        (self.project / "providers/intents/more").mkdir()
+        for name in ("more/words.json", ".DS_Store"):  # the second is the system's, and changes when a folder is looked at
+            (self.project / "providers/intents" / name).write_text("{}", encoding="utf-8")
+        for _ in range(2):  # the first time leaves compiled files behind
+            here = self.use.providers_here(self.project)
+        self.assertEqual({name: provider["code"] for name, provider in here.items()}, {
+            "dodona.intent.markdown": ["providers/intents/intents_md.py", "providers/intents/more/words.json", "providers/intents/provider.py"]})
+        shutil.copytree(self.project / "providers/intents", self.project / "providers/twice")
+        with self.assertRaisesRegex(self.use.Refused, "two folders"):
+            self.use.providers_here(self.project)
+        (self.project / "providers/twice/provider.py").write_text("print('hello')\n", encoding="utf-8")
+        with self.assertRaisesRegex(self.use.Refused, "providers/twice/provider.py does not answer as a provider does"):
+            self.use.providers_here(self.project)
+
+    def test_a_tool_is_measured_whole_or_not_taken(self):
+        small = self.top / "tool" / "bin" / "ruler"
+        small.parent.mkdir(parents=True)
+        small.write_text("a starter\n", encoding="utf-8")
+        with patch.object(self.use.shutil, "which", return_value=str(small)), self.assertRaisesRegex(self.use.Refused, "small file that loads the rest"):
+            self.use.tool_here("ruler", None)
+        with patch.object(self.use.shutil, "which", return_value=None), self.assertRaisesRegex(self.use.Refused, "--tool ruler=PATH"):
+            self.use.tool_here("ruler", None)
+        with self.assertRaisesRegex(self.use.Refused, "neither a program nor a folder"):
+            self.use.tool_here("saw", str(self.top / "tool"))
+        with patch.object(self.use.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "a ruler\n", "")), \
+                self.assertRaisesRegex(self.use.Refused, "names no version"):
+            self.use.tool_here("ruler", str(small))
+        if sys.platform != "win32":  # a link there needs a right that not every account has
+            (small.parent / "saw").symlink_to(self.project)
+            with self.assertRaisesRegex(self.use.Refused, "link-leaves-the-tree"):
+                self.use.tool_here("ruler", str(self.top / "tool"))
+        self.assertEqual(self.use.tool_here("python", sys.executable), {"name": "python", "version": ".".join(map(str, sys.version_info[:3])),
+                                                                        "path": str(pathlib.Path(sys.executable).resolve())})
+
+
 class PinnedExecutorTests(unittest.TestCase):
     """The provider kit's executor for any pinned tool (issue 475), at its own interface: a batch in, reports out."""
 
@@ -16584,6 +17042,8 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PlantJsTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(FirstRunPageTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(UseTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckStatesPlantedTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TlcProviderTests))
     # The process metrics' tests live with the site binding they measure (issue #320).

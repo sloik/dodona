@@ -214,7 +214,7 @@ The counters read the expected defects from the staged sidecar bytes, not from t
 
 ## Re-running jobs no runner started
 
-GitHub's hosted macOS runners often never start a queued job. Twenty minutes or more later GitHub cancels it, and the whole run fails ([issue #318](https://github.com/sloik/dodona/issues/318)). [Re-run abandoned jobs](../workflows/rerun-abandoned-jobs.yml) runs on protected main every fifteen minutes, or by dispatch for one run ID. It judges the runs of the three workflows with a macOS job (Repository checks, Static analysis and the Metrics tool self-test) that failed in the last 12 hours. The judge, [`rerun_abandoned.py`](rerun_abandoned.py), reads only the API's run and job records; nothing from a run is checked out or run. The job holds `actions: write` and `contents: read`, and the workflow grants nothing else.
+GitHub's hosted macOS runners often never start a queued job. Twenty minutes or more later GitHub cancels it, and the whole run fails ([issue #318](https://github.com/sloik/dodona/issues/318)). [Re-run abandoned jobs](../workflows/rerun-abandoned-jobs.yml) runs on protected main every fifteen minutes, or by dispatch for one run ID. It judges the runs of the four workflows with a macOS job (Repository checks, Static analysis, the Metrics tool self-test and First run) that failed in the last 12 hours. The judge, [`rerun_abandoned.py`](rerun_abandoned.py), reads only the API's run and job records; nothing from a run is checked out or run. The job holds `actions: write` and `contents: read`, and the workflow grants nothing else.
 
 A run's failed jobs are re-run, once, with `gh run rerun --failed`, only when all of these hold:
 
@@ -254,8 +254,8 @@ This dispatch establishes whether the runner can read a historical observation. 
 
 | Change | Repository checks | Other work |
 |---|---|---|
-| Only the root README, CONTRIBUTING, provider or decision index, numbered decision records, Markdown directly under docs/reviews or docs/research, or the metrics, static checks and gap checks guides | Once on Linux | Skip platform builds, mutation shards and the judges of the unchanged kernels, evidence previews, linters and metrics self-tests |
-| Any other path, including a mixed edit, provider guide, specification, intent, tool, workflow or unknown file | Full platform suite | Existing full qualification |
+| Only the root README, CONTRIBUTING, provider or decision index, numbered decision records, Markdown directly under docs/reviews or docs/research, or the metrics, static checks and gap checks guides | Once on Linux | Skip platform builds, mutation shards and the judges of the unchanged kernels, evidence previews, linters, metrics self-tests and [the first-run page](../workflows/first-run.yml) |
+| Any other path, including a mixed edit, provider guide, specification, intent, tool, workflow or unknown file | Full platform suite | Existing full qualification. The first-run page is followed on Linux and Windows, and on macOS only on `main`, whose runners are few |
 | Any change, while the pull request is a draft | Once on Linux | Skip the same work as the prose route. The required summaries run and fail, naming the draft, so a draft can never look qualified. Marking it ready for review starts the run its change needs |
 | Main push or manual run | Existing checks for that event | No reduction, except that a push may cite the planted defects of an earlier one, as a pull request may (see above) |
 
