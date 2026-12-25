@@ -188,6 +188,12 @@ docs = ["docs/pitch.md"]
 why = "The pitch page shows these illustrations and diagrams; a changed picture must still say what the page says it says."
 
 [[rule]]
+id = "first-run"
+code = ["tools/use.py", "tools/check_first_run.py", "examples/first-run/**", ".github/workflows/first-run.yml"]
+docs = ["docs/first-run.md", "docs/gap-checks.md"]
+why = "The page tells what the helper prints and what the example holds, and the list of checks tells how the page is followed."
+
+[[rule]]
 id = "checkout-retry-example"
 code = ["examples/checkout-retry/**"]
 docs = ["examples/checkout-retry/README.md", "providers/README.md"]

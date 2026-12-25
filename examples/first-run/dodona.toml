@@ -1,0 +1,19 @@
+# What this project is, and which provider reads which files. docs/configuration.md explains every field.
+
+[project]
+name = "greet"
+config = "0.2"
+eol = "lf"
+bom = "forbidden"
+
+[[binding]]
+name = "tests"
+provider = "dodona.node-test"
+capabilities = ["obligation.enumerate", "obligation.check"]
+match = ["src/*.js", "tests/*.js"]
+
+[[binding]]
+name = "intents"
+provider = "dodona.intent.markdown"
+capabilities = ["intent.index"]
+match = ["intents/*.md"]

@@ -113,5 +113,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md) | The checks reviewer's judgment is recorded as match-check acts | accepted |
 | [0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md) | A change of policy is approved under the policy it changes | proposed |
 | [0075](0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md) | A schedule covers a deferred criterion that nothing checks | proposed |
-| [0076](0076-an-empty-identity-earns-no-separation.md) | An empty identity or session earns no separation | proposed |
+| [0076](0076-an-empty-identity-earns-no-separation.md) | An empty identity or session earns no separation | accepted |
+| [0077](0077-a-floor-nobody-stated-is-one-that-agents-can-reach.md) | A floor nobody stated is one that agents can reach | proposed |
 | [0078](0078-compare-native-builds-without-sharing-credit.md) | Compare native builds of one locked tool without sharing credit | proposed |
+| [0079](0079-an-act-names-the-sessions-known-to-have-done-the-work-or-none.md) | An act names the sessions known to have done the work, or none | proposed |
