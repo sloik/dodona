@@ -14345,6 +14345,26 @@ class PlantJsTests(unittest.TestCase):
                 self.assertFalse(self.registered(workflow.replace(self.command, replacement)))
 
 
+class RefusedIntentTests(unittest.TestCase):
+    """Only the provider knows why it refuses a goal file, so the refusal keeps its code and its words (issue 486).
+    The first kernel's own test asks the same of it."""
+
+    def test_the_refusal_keeps_what_the_provider_said(self):
+        spec = json.loads(run_status_cases.CASES.read_text(encoding="utf-8"))
+        case = copy.deepcopy(next(case for case in spec["cases"] if case["name"] == "an unreadable intent file"))
+        case["providers"]["t.intents"]["answers"]["intent.index"]["rejected"] = [
+            {"path": "intents/1.md", "code": "table-differs", "detail": "the table is not what the front matter says"},
+            {"path": "intents/2.md", "code": "read-more-than-one-way"}, {"path": "intents/3.md", "detail": "no word for it"},
+            {"path": "intents/4.md"}, {"path": "intents/5.md", "code": 5, "detail": ""}]
+        for name, command in (("the reference", run_status_cases.REFERENCE), ("the second kernel", ["node", str(ROOT / "kernel2" / "dodona-kernel2.js"), "status"])):
+            with self.subTest(name), tempfile.TemporaryDirectory() as place:
+                asked, _, _ = run_status_cases.set_up(case, spec["site"], pathlib.Path(place), {})
+                done = subprocess.run(command, input=asked, capture_output=True, timeout=run_status_cases.COMMAND_TIMEOUT)
+                self.assertEqual(json.loads(done.stdout), {"refused": "intent-unreadable", "detail": (
+                    "intents/1.md (table-differs: the table is not what the front matter says), intents/2.md (read-more-than-one-way), "
+                    "intents/3.md (no word for it), intents/4.md, intents/5.md")})
+
+
 class StatusJudgeTests(unittest.TestCase):
     """A project status mismatch requires three completed processes and a sound reference premise."""
 
@@ -17487,6 +17507,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(HarnessJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ProviderJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckHostJudgeTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RefusedIntentTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StatusJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MatchActTests))

@@ -464,6 +464,12 @@ def intent_shape(it) -> bool:
             for c in it["criteria"])
 
 
+def refused_file(entry: dict) -> str:
+    """A file its provider refused, for a person: the path, then the provider's own code and words, which nobody else knows."""
+    said = ": ".join(word for word in (entry.get("code"), entry.get("detail")) if isinstance(word, str) and word)
+    return f"{entry['path']} ({said})" if said else entry["path"]
+
+
 def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: list, claims: dict,
                *, require_touches: bool, project_name: str | None = None) -> tuple[dict, dict, bool, list, list]:
     answers = []
@@ -482,7 +488,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
                            and strings(it.get("touches", [])) and all(it.get("touches", [])) for it in items):
             raise Stop("bad-answer", f"binding {binding['name']}: the answer does not have the shape the contract gives")
         if rejected:
-            raise Stop("intent-unreadable", ", ".join(r["path"] for r in rejected))
+            raise Stop("intent-unreadable", ", ".join(map(refused_file, rejected)))
         answers += items
         authored.extend(amendments)
     unread_criteria = any("not_applicable" in c or (c["gate"] != "deferred" and ("condition" in c or "limit_days" in c))

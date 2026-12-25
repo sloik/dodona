@@ -719,6 +719,12 @@ function touchReport(definitions, touches) {
   return { collisions, unresolved: [...unresolved] };
 }
 
+// A file its provider refused, for a person: the path, then the provider's own code and words, which nobody else knows.
+function refusedFile(entry) {
+  const said = [own(entry, 'code'), own(entry, 'detail')].filter((word) => isString(word) && word !== '');
+  return said.length > 0 ? `${entry.path} (${said.join(': ')})` : entry.path;
+}
+
 async function intentsOf(root, site, bindings, listed, claims, record, requireTouches, projectName = null) {
   const answers = [];
   const authored = [];
@@ -732,7 +738,7 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
         ? isStrings(item.touches) && item.touches.every((reference) => reference !== '') : !requireTouches))) {
       throw new Stop('bad-answer', `binding ${binding.name}: the answer does not have the shape the contract gives`);
     }
-    if (rejected.length > 0) throw new Stop('intent-unreadable', rejected.map((entry) => entry.path).join(', '));
+    if (rejected.length > 0) throw new Stop('intent-unreadable', rejected.map(refusedFile).join(', '));
     answers.push(...items);
     for (const amendment of amendments) authored.push(amendment);
   }

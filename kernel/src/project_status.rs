@@ -1793,6 +1793,62 @@ struct Intents {
     amendments: Vec<Value>,
 }
 
+/// Files their provider refused, for a person: each path, then the provider's own code and words, which nobody
+/// else knows (issue 486).
+fn refused_files(rejected: &[Value]) -> String {
+    let told = |entry: &Value| {
+        let path = entry.text("path").unwrap_or_default();
+        let said: Vec<&str> = ["code", "detail"]
+            .iter()
+            .filter_map(|key| entry.text(key))
+            .filter(|word| !word.is_empty())
+            .collect();
+        if said.is_empty() {
+            path.to_string()
+        } else {
+            format!("{path} ({})", said.join(": "))
+        }
+    };
+    rejected.iter().map(told).collect::<Vec<_>>().join(", ")
+}
+
+#[cfg(test)]
+mod refused_files_tests {
+    use super::*;
+
+    /// The words tools/check_repo.py asks of the reference and the second kernel (RefusedIntentTests).
+    #[test]
+    fn a_refusal_keeps_what_the_provider_said() {
+        let rejected = [
+            json::object(vec![
+                ("path", json::string("intents/1.md")),
+                ("code", json::string("table-differs")),
+                ("detail", json::string("the table is not what the front matter says")),
+            ]),
+            json::object(vec![
+                ("path", json::string("intents/2.md")),
+                ("code", json::string("read-more-than-one-way")),
+            ]),
+            json::object(vec![
+                ("path", json::string("intents/3.md")),
+                ("detail", json::string("no word for it")),
+            ]),
+            json::object(vec![("path", json::string("intents/4.md"))]),
+            json::object(vec![
+                ("path", json::string("intents/5.md")),
+                ("code", Value::Array(vec![])),
+                ("detail", json::string("")),
+            ]),
+        ];
+        assert_eq!(
+            refused_files(&rejected),
+            "intents/1.md (table-differs: the table is not what the front matter says), \
+             intents/2.md (read-more-than-one-way), intents/3.md (no word for it), \
+             intents/4.md, intents/5.md"
+        );
+    }
+}
+
 fn intents(
     input: &Input,
     bindings: &[Binding],
@@ -1850,8 +1906,7 @@ fn intents(
             }
         };
         if !rejected.is_empty() {
-            let paths: Vec<&str> = rejected.iter().filter_map(|r| r.text("path")).collect();
-            return stop("intent-unreadable", paths.join(", "));
+            return stop("intent-unreadable", refused_files(rejected));
         }
         answers.extend(items.iter().cloned());
         authored.extend(amendments.iter().cloned());
