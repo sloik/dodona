@@ -11,7 +11,7 @@ supersedes: []
 
 # 0066. In a project its agents own, the session that ran a deferred criterion's trial records its observation
 
-[Amended by 0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md), once that record is accepted: for 0003/3 a second session reports on the fixture, and the provider must judge a change its author did not declare, before the observation is recorded.
+[Amended by 0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md), which is accepted: for 0003/3 a second session reports on the fixture, and the provider must judge a change its author did not declare, before the observation is recorded.
 
 ## Context
 
@@ -35,7 +35,9 @@ The work is run as kanban, with no calendar deadlines. The 90-day limit is not a
 
 **The trial's posted report is its agreement.** Before recording, the trial session posts its report on the criterion's tracking issue. The report quotes the criterion's condition word for word. It says what the trial was given and what came back, and how that was judged against the condition. The change that commits the observation links the report.
 
-**The observation's time is the report's time.** `observed_at` is the second GitHub reports the report was posted, never a time an agent chooses. It falls after the delivery, because the report follows the trial.
+**The observation's time is the report's time.** `observed_at` is the second GitHub reports the report was posted, never a time an agent chooses. It falls after the delivery, because the report follows the trial. That report is the one that is the trial: the trial session's own for 0003/3, the outside party's for 0001/4 and 0001/5. An outside report posted within the limit was observed in time, even if the trial session records it later.
+
+**The tool can't check that time.** It takes the second from a file that the trial session writes. So whoever reviews the change that commits the observation opens the report that is the trial, compares the two, and looks at what was edited in it since it was posted.
 
 **Where the condition names someone outside, only they can meet it.** 0001/4 asks for someone other than dodona's authors, with tools they chose. 0001/5 asks for an agent that is not one of dodona's owning agents, on a project it owns. In both, the outside party's own report is the trial. The trial session only records it, quoting and linking that report. A session a dodona agent starts and briefs is not outside, so a run by one never closes 0001/4 or 0001/5.
 
@@ -47,7 +49,6 @@ The work is run as kanban, with no calendar deadlines. The 90-day limit is not a
 
 - **The trial briefs themselves.** Each tracking issue writes its criterion's brief as a fixed file before the trial runs. That is work under this record, not part of it.
 - **Finding the outside participants for 0001/4 and 0001/5.** That is coordination with people and their agents, recorded on #360 and #393.
-- **The kit 0003/3 is judged by.** Its condition says the provider "passes the conformance kit". The kit judges hosts, and [protocol/README.md](../protocol/README.md) lists a kit that judges a provider as still to be written. Until one exists, no 0003/3 trial can meet the condition, and this record does not say what that kit judges.
 - **Who starts the trial session.** It may be any dodona session, but the session it starts is graded `helper` at most, as here.
 
 ## What would show this wrong
