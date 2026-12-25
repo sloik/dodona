@@ -44,7 +44,7 @@ NEEDS_A_SHELL = re.compile(r"[|&;<>$`*?~\\]")
 SECONDS = 600  # the longest one command may take
 SETTINGS = {"GIT_AUTHOR_NAME": "a reader", "GIT_AUTHOR_EMAIL": "reader@example.org", "GIT_COMMITTER_NAME": "a reader", "GIT_COMMITTER_EMAIL": "reader@example.org",
             "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgsign", "GIT_CONFIG_VALUE_0": "false",
-            "PIP_DISABLE_PIP_VERSION_CHECK": "1"}  # a newer pip would be announced below a command that shows nothing
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_ROOT_USER_ACTION": "ignore"}  # a newer pip would be announced below a command that shows nothing
 
 
 class Differs(Exception):

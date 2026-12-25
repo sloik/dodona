@@ -75,9 +75,13 @@ def held(path: pathlib.Path, what: str) -> bytes:
 
 
 def code_of(project: pathlib.Path, program: str) -> list[str]:
-    """Every file of a provider's folder counts as its code, so a change to any of them makes its results out of date."""
-    return [path.relative_to(project).as_posix() for path in sorted((project / program).parent.rglob("*"))
-            if path.is_file() and "__pycache__" not in path.parts and not path.name.startswith(".")]
+    """Every file of a provider's folder counts as its code, so a change to any of them makes its results out of date.
+    Left out are only what Python compiles and .DS_Store, which macOS writes when somebody looks at the folder."""
+    inside = sorted((project / program).parent.rglob("*"))
+    if linked := [path for path in inside if path.is_symlink() and path.is_dir()]:
+        raise Refused(f"{linked[0].relative_to(project).as_posix()} is a link to a folder, and nobody would notice when a file there changes. Copy the folder instead")
+    return [path.relative_to(project).as_posix() for path in inside
+            if path.is_file() and "__pycache__" not in path.parts and path.name != ".DS_Store"]
 
 
 def providers_here(project: pathlib.Path) -> dict[str, dict]:
@@ -162,13 +166,10 @@ def reference(project: pathlib.Path, line: str) -> tuple[str, str | None]:
         """The commit of exactly this ref. Elsewhere git also takes a tag of that name, and anybody who may push can make one."""
         return git("show-ref", "--verify", "--hash", ref).stdout.decode("ascii", "replace").strip()
 
-    ref = f"refs/remotes/origin/{line}"
+    origin = git("remote", "get-url", "origin").returncode == 0
+    ref = f"refs/remotes/origin/{line}" if origin else f"refs/heads/{line}"
     if not (at := commit(ref)):
-        if git("remote", "get-url", "origin").returncode == 0:
-            return f"{ref} is not here. Get it with `git fetch origin +refs/heads/{line}:{ref}`", None
-        ref = f"refs/heads/{line}"
-        if not (at := commit(ref)):
-            return f"{ref} is not here", None
+        return f"{ref} is not here" + (f". Get it with `git fetch origin +refs/heads/{line}:{ref}`" if origin else ""), None
     shown = git("show", f"{at}:./policy.toml")
     if shown.returncode != 0:
         return f"{ref} holds no policy.toml", None
@@ -210,6 +211,7 @@ def ended(answer: dict) -> int:
 
 def compared(answer: dict, where: str) -> str:
     """The report's last line: which policy this one was compared with, and whether it is the same."""
+    where = one_line(where)
     match answer.get("policy_comparison", {}).get("comparison"):
         case "same":
             return f"policy the same as on {where}"

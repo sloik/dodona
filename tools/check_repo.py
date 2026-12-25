@@ -15327,7 +15327,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         path = self.project / "policy.toml"
         text = path.read_text(encoding="utf-8")
         self.assertEqual(text.count(find), 1)
-        path.write_text(text.replace(find, put), encoding="utf-8")
+        path.write_text(text.replace(find, put), encoding="utf-8", newline="\n")  # as git stores it, on Windows too
 
     def test_the_policy_is_compared_with_the_line_the_site_names_and_never_with_itself(self):
         where, there, here = self.compared()
@@ -15350,6 +15350,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.git("commit", "-q", "-a", "-m", "two")
         self.assertEqual(self.compared()[1], lower)  # whoever can change this clone's line can change the bar
         self.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
+        self.assertEqual(self.compared()[0], "policy the same as on refs/heads/main")  # without an origin, a ref of that name was made here
+        self.git("remote", "add", "origin", "somewhere")
         self.assertEqual(self.compared(), ("policy not the same as on refs/remotes/origin/main", here, lower))
         self.policy('policy = "0.2"', 'reference = "easy"\npolicy = "0.2"')
         self.git("commit", "-q", "-a", "-m", "a lower bar that names a line of its own")
@@ -15358,9 +15360,24 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual((where, there), ("policy not the same as on refs/remotes/origin/main", here))
         self.git("update-ref", "refs/remotes/origin/main", "before")  # origin's line counts even before it holds a policy
         self.assertEqual(self.compared(), ("policy compared with nothing: refs/remotes/origin/main holds no policy.toml", None, easy))
+        self.git("remote", "remove", "origin")
         self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line="easy")  # another line is this machine's to name
         self.assertEqual(self.compared(), ("policy the same as on refs/heads/easy", easy, easy))
         self.assertEqual(self.asked()["reference_line"], "easy")
+
+    def test_windows_line_ends_make_another_policy_though_git_sees_no_change(self):
+        # the page says so, and that a checkout helps only once the file is gone
+        path = self.project / "policy.toml"
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "one")
+        self.git("diff", "--exit-code", "HEAD")
+        for gone in (False, True):
+            if gone:
+                path.unlink()
+            self.git("checkout", "HEAD", "--", "inner/greet/policy.toml")
+            self.assertEqual(self.compared()[0], f"policy {'' if gone else 'not '}the same as on refs/heads/main")
 
     def test_the_reference_is_found_by_its_exact_name(self):
         # git takes a tag called refs/remotes/origin/main for origin's line where that is missing, and who can push a branch can often push a tag
@@ -15398,7 +15415,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
         self.policy('["0001"]', "[]")
         self.assertEqual(self.compared(approved())[0], "policy not the same as on refs/heads/main")  # the bar for an approval is where it was
-        with (self.project / "policy.toml").open("a", encoding="utf-8") as file:
+        with (self.project / "policy.toml").open("a", encoding="utf-8", newline="\n") as file:
             file.write('\n[separation.floor.change-policy]\nlevel = "self"\n')
         self.assertEqual(self.compared()[0], "policy not the same as on refs/heads/main")
         self.assertEqual(self.compared(approved())[0], told)
@@ -15450,6 +15467,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual([line for line in told.splitlines() if "\x9b" in line or line.startswith("project")], ["project unknown"])
         self.assertTrue(all(char.isprintable() or char == "\n" for char in told))
         self.assertEqual(told.count("x\\nproject passed"), 7)
+        self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line=bad)
+        self.assertEqual(self.said("status", answer={**self.ANSWER, "policy_comparison": {}})[1].splitlines()[-1], "policy compared with nothing: refs/heads/x\\nproject passed\\x1b[2K\\x9b2K\\u2028 is not here")
         for words, answer in ((("status", "--json"), answer), (("ask", "status", "policy.toml"), {"detail": bad})):
             told = self.said(*words, answer=answer)[1]
             self.assertTrue(told.isascii() and told.isprintable() is False and "\x1b" not in told)
@@ -15536,12 +15555,17 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
     def test_every_file_of_a_providers_folder_counts_as_its_code(self):
         shutil.copytree(ROOT / "providers/intents", self.project / "providers/intents", ignore=shutil.ignore_patterns("__pycache__"))
         (self.project / "providers/intents/more").mkdir()
-        for name in ("more/words.json", ".DS_Store"):  # the second is the system's, and changes when a folder is looked at
+        for name in ("more/words.json", "more/.words.py", ".DS_Store"):  # the last is the system's, and changes when a folder is looked at
             (self.project / "providers/intents" / name).write_text("{}", encoding="utf-8")
         for _ in range(2):  # the first time leaves compiled files behind
             here, = self.use.providers_here(self.project).values()
         self.assertEqual(self.use.code_of(self.project, here["command"][1]),
-                         ["providers/intents/intents_md.py", "providers/intents/more/words.json", "providers/intents/provider.py"])
+                         ["providers/intents/intents_md.py", "providers/intents/more/.words.py", "providers/intents/more/words.json", "providers/intents/provider.py"])
+        if sys.platform != "win32":  # a link there needs a right that not every account has
+            (self.project / "providers/intents/elsewhere").symlink_to(self.project / "out", target_is_directory=True)
+            with self.assertRaisesRegex(self.use.Refused, "providers/intents/elsewhere is a link to a folder"):
+                self.use.code_of(self.project, here["command"][1])
+            (self.project / "providers/intents/elsewhere").unlink()
         shutil.copytree(self.project / "providers/intents", self.project / "providers/twice")
         with self.assertRaisesRegex(self.use.Refused, "two folders"):
             self.use.providers_here(self.project)
