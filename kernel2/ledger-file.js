@@ -27,21 +27,42 @@ function seenHeld(error, lockPath) {
   return fs.existsSync(lockPath);
 }
 
+// True if the lock's folder takes another new file, which is removed again. A lock that Windows
+// is just removing refuses its name and cannot be seen (issue 255): this tells it apart from a
+// folder that cannot be written.
+function takesANewFile(lockPath, io) {
+  const probe = path.join(path.dirname(lockPath), `.dodona-${process.pid}-${process.hrtime.bigint()}`);
+  let descriptor;
+  try {
+    descriptor = io.openSync(probe, 'wx');
+  } catch {
+    return false;
+  }
+  try {
+    releaseLock(descriptor, probe);
+  } catch {
+    // The folder took the file, which is the answer; one that cannot be removed does no harm.
+  }
+  return true;
+}
+
 // Creates the lock file exclusively, retrying until `waitMs` has passed.
 // Returns { descriptor }, or, once the wait is spent, { refused: 'locked' } if the lock was
-// seen held at any attempt and { refused: 'not-writable' } if every attempt failed with a
-// permission error and no lock was ever seen: the folder cannot be written, which no
-// waiting clears (protocol/ledger.md, step 1; issue 209).
-function takeLock(lockPath, waitMs) {
+// seen held at any attempt or its folder takes another new file, and { refused: 'not-writable' }
+// if every attempt failed with a permission error, no lock was ever seen and the folder takes no
+// other file either: it cannot be written, which no waiting clears (protocol/ledger.md, step 1;
+// issue 209). `io` is node:fs unless a test gives another.
+function takeLock(lockPath, waitMs, io = fs) {
   const deadline = Date.now() + waitMs;
   let held = false;
   for (;;) {
     try {
-      return { descriptor: fs.openSync(lockPath, 'wx') };
+      return { descriptor: io.openSync(lockPath, 'wx') };
     } catch (error) {
       if (!BUSY.includes(error.code)) throw error;
       if (seenHeld(error, lockPath)) held = true;
     }
+    if (!held && Date.now() >= deadline) held = takesANewFile(lockPath, io);
     if (Date.now() >= deadline) return { refused: held ? 'locked' : 'not-writable' };
     pause(5);
   }
@@ -308,4 +329,4 @@ function read(request) {
   return { entries: result.entries, torn: result.torn };
 }
 
-module.exports = { append, appendAll, appendRecoverable, read };
+module.exports = { append, appendAll, appendRecoverable, read, takeLock };

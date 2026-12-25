@@ -1,0 +1,395 @@
+{
+  "about": "Judges `run_provider_kit.py --fixture`. Each case is `fixture` with the values of `set` put in, the keys of `drop` taken out and the files of `files` and `remove` changed, or `text` as the whole file. `breaks` names every rule that must be reported broken, and no other may be.",
+  "fixture": {
+    "format": "0.1",
+    "project": "project",
+    "binding": "widths",
+    "files": [
+      "narrow.txt",
+      "wide.txt"
+    ],
+    "tools": [
+      "ruler"
+    ],
+    "obligations": [
+      {
+        "name": "narrow",
+        "verdict": "passed"
+      },
+      {
+        "name": "narrow::defect:long-line",
+        "verdict": "passed",
+        "defect_of": "narrow"
+      },
+      {
+        "name": "wide",
+        "verdict": "failed"
+      }
+    ],
+    "change": {
+      "input": "wide.txt",
+      "becomes": "changed/wide.txt",
+      "obligation": "wide",
+      "verdict": "passed"
+    },
+    "unanswered": {
+      "input": "narrow.txt",
+      "becomes": "changed/not-text.txt",
+      "obligation": "narrow",
+      "verdict": "error"
+    }
+  },
+  "files": {
+    "project/narrow.txt": "short\n",
+    "project/wide.txt": "a line that is much too long\n",
+    "changed/wide.txt": "short now\n",
+    "changed/not-text.txt": "the tool gives up\n"
+  },
+  "cases": [
+    {
+      "name": "complete",
+      "why": "The control: it has everything part 3 asks for, with a second change as its unanswered case.",
+      "breaks": []
+    },
+    {
+      "name": "an obligation is the unanswered case",
+      "why": "A second control: an obligation expected `error` is enough, and `unanswered` may be left out.",
+      "breaks": [],
+      "set": {
+        "obligations/3": {
+          "name": "torn",
+          "verdict": "error"
+        }
+      },
+      "drop": [
+        "unanswered"
+      ]
+    },
+    {
+      "name": "the tool always answers",
+      "why": "A third control: the author may say that the tool has no such ending, and why.",
+      "breaks": [],
+      "set": {
+        "unanswered": {
+          "impossible_because": "the tool is one comparison and always prints its answer"
+        }
+      }
+    },
+    {
+      "name": "not JSON",
+      "why": "The file must be read before anything is said about it.",
+      "breaks": [
+        "readable"
+      ],
+      "text": "{"
+    },
+    {
+      "name": "a repeated key",
+      "why": "Two readers could keep different values, so it is not read.",
+      "breaks": [
+        "readable"
+      ],
+      "text": "{\"format\": \"0.1\", \"format\": \"0.1\"}"
+    },
+    {
+      "name": "not an object",
+      "why": "It is JSON, and no fixture.",
+      "breaks": [
+        "shape"
+      ],
+      "text": "[]"
+    },
+    {
+      "name": "no change",
+      "why": "A required field is missing.",
+      "breaks": [
+        "shape"
+      ],
+      "drop": [
+        "change"
+      ]
+    },
+    {
+      "name": "an unknown field",
+      "why": "A misspelt field must not be passed over.",
+      "breaks": [
+        "shape"
+      ],
+      "set": {
+        "unanswred": {}
+      }
+    },
+    {
+      "name": "a reason without a word",
+      "why": "Why the tool always answers must say something.",
+      "breaks": [
+        "shape"
+      ],
+      "set": {
+        "unanswered": {
+          "impossible_because": " "
+        }
+      }
+    },
+    {
+      "name": "a path that climbs out",
+      "why": "`..` fits the pattern of a path and is refused by the path check.",
+      "breaks": [
+        "paths"
+      ],
+      "set": {
+        "change/becomes": "../wide.txt"
+      }
+    },
+    {
+      "name": "two files one disk may keep as one",
+      "why": "Names that differ only in case.",
+      "breaks": [
+        "paths"
+      ],
+      "set": {
+        "files": [
+          "narrow.txt",
+          "wide.txt",
+          "Wide.txt"
+        ]
+      },
+      "files": {
+        "project/Wide.txt": "x\n"
+      }
+    },
+    {
+      "name": "a file that is not there",
+      "why": "A project file the fixture names is missing.",
+      "breaks": [
+        "files"
+      ],
+      "remove": [
+        "project/narrow.txt"
+      ]
+    },
+    {
+      "name": "no bytes for the change",
+      "why": "The file that holds the changed bytes is missing.",
+      "breaks": [
+        "files"
+      ],
+      "remove": [
+        "changed/wide.txt"
+      ]
+    },
+    {
+      "name": "two obligations of one name",
+      "why": "A verdict could be matched to either.",
+      "breaks": [
+        "names"
+      ],
+      "set": {
+        "obligations/3": {
+          "name": "wide",
+          "verdict": "failed"
+        }
+      }
+    },
+    {
+      "name": "a defect of nothing",
+      "why": "`defect_of` must name an obligation of the fixture.",
+      "breaks": [
+        "names"
+      ],
+      "set": {
+        "obligations/3": {
+          "name": "stray",
+          "verdict": "passed",
+          "defect_of": "no-such"
+        }
+      }
+    },
+    {
+      "name": "a defect of a defect",
+      "why": "A planted defect breaks a check, not another planted defect.",
+      "breaks": [
+        "names"
+      ],
+      "set": {
+        "obligations/3": {
+          "name": "deeper",
+          "verdict": "passed",
+          "defect_of": "narrow::defect:long-line"
+        }
+      }
+    },
+    {
+      "name": "nothing passes",
+      "why": "A provider that fails everything would agree with it. The one planted defect expected `passed` does not count.",
+      "breaks": [
+        "one-passed"
+      ],
+      "set": {
+        "obligations/0/verdict": "failed",
+        "change": {
+          "input": "wide.txt",
+          "becomes": "changed/wide.txt",
+          "obligation": "wide",
+          "verdict": "passed"
+        }
+      }
+    },
+    {
+      "name": "nothing fails",
+      "why": "A provider that answers `passed` to everything would agree with every obligation.",
+      "breaks": [
+        "one-failed"
+      ],
+      "set": {
+        "obligations/2/verdict": "passed",
+        "obligations/3": {
+          "name": "wide::defect:x",
+          "verdict": "passed",
+          "defect_of": "wide"
+        },
+        "change/verdict": "failed"
+      }
+    },
+    {
+      "name": "only a planted defect fails",
+      "why": "A planted defect that is not caught is not the failing check part 3 asks for.",
+      "breaks": [
+        "one-failed"
+      ],
+      "set": {
+        "obligations/2/verdict": "passed",
+        "obligations/3": {
+          "name": "wide::defect:x",
+          "verdict": "passed",
+          "defect_of": "wide"
+        },
+        "obligations/4": {
+          "name": "wide::defect:y",
+          "verdict": "failed",
+          "defect_of": "wide"
+        },
+        "change/verdict": "failed"
+      }
+    },
+    {
+      "name": "no unanswered case",
+      "why": "Nothing shows what the provider makes of a tool that gives no answer.",
+      "breaks": [
+        "one-unanswered"
+      ],
+      "drop": [
+        "unanswered"
+      ]
+    },
+    {
+      "name": "a second change that is answered",
+      "why": "The second change must end in `error`.",
+      "breaks": [
+        "one-unanswered"
+      ],
+      "set": {
+        "unanswered/verdict": "failed"
+      }
+    },
+    {
+      "name": "the tool cannot, and does",
+      "why": "An obligation is expected `error` while the author says the tool always answers.",
+      "breaks": [
+        "one-unanswered"
+      ],
+      "set": {
+        "obligations/3": {
+          "name": "torn",
+          "verdict": "error"
+        },
+        "unanswered": {
+          "impossible_because": "it always answers"
+        }
+      }
+    },
+    {
+      "name": "a passed check with no planted defect",
+      "why": "One planted defect overall is not enough: each obligation expected `passed` needs its own.",
+      "breaks": [
+        "shown-to-fail"
+      ],
+      "set": {
+        "obligations/3": {
+          "name": "second",
+          "verdict": "passed"
+        }
+      }
+    },
+    {
+      "name": "a planted defect that is not caught",
+      "why": "A defect expected `failed` shows nothing about the check it was planted for.",
+      "breaks": [
+        "shown-to-fail"
+      ],
+      "set": {
+        "obligations/1/verdict": "failed"
+      }
+    },
+    {
+      "name": "a change to a file the provider is not given",
+      "why": "The changed file must be one of `files`.",
+      "breaks": [
+        "changes"
+      ],
+      "set": {
+        "change/input": "other.txt"
+      }
+    },
+    {
+      "name": "a change for an unknown obligation",
+      "why": "The obligation checked must be one of the fixture's.",
+      "breaks": [
+        "changes"
+      ],
+      "set": {
+        "change/obligation": "no-such"
+      }
+    },
+    {
+      "name": "a change that changes nothing",
+      "why": "The bytes given instead are the bytes already there.",
+      "breaks": [
+        "changes"
+      ],
+      "files": {
+        "changed/wide.txt": "a line that is much too long\n"
+      }
+    },
+    {
+      "name": "a change with the same verdict",
+      "why": "A provider that never reads the file would agree with it.",
+      "breaks": [
+        "changes"
+      ],
+      "set": {
+        "change/verdict": "failed"
+      }
+    },
+    {
+      "name": "a declared change that ends in error",
+      "why": "The first change must lead to `passed` or `failed`.",
+      "breaks": [
+        "changes"
+      ],
+      "set": {
+        "change/verdict": "error"
+      }
+    },
+    {
+      "name": "a second change that changes nothing",
+      "why": "The second change is held to the same rules.",
+      "breaks": [
+        "changes"
+      ],
+      "files": {
+        "changed/not-text.txt": "short\n"
+      }
+    }
+  ]
+}

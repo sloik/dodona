@@ -118,7 +118,7 @@ def floor_cases() -> list[tuple[str, bytes, bool]]:
     for kind, scenario in (("intent", intent), ("tree", tree), ("status", status)):
         cases.append((f"a {kind} scenario with a whole-number floor is answered",
                       with_floor(scenario, 1), True))
-        for name, floor in (("a string", "2"), ("a boolean", True), ("a fraction", 1.5)):
+        for name, floor in (("a string", "2"), ("a boolean", True), ("null", None), ("a fraction", 1.5)):
             cases.append((f"a {kind} scenario whose min_hard_gates is {name} is refused",
                           with_floor(scenario, floor), False))
     return cases

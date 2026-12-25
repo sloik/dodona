@@ -14,7 +14,7 @@
     "archive_digest": "sha256:284548bff5141cac5d015bf0359b9ca6985bba084734220cff8bbd77e7ae5d56"
   },
   "staging": {
-    "candidate_source": "issue 237 min_hard_gates slice on main 1fb1333: kernel/src/intent.rs, kernel/src/main.rs, kernel/src/project_status.rs, kernel/src/status.rs, kernel/src/tree.rs, kernel2/intent.js, kernel2/status.js, kernel2/tree.js; unmodified",
+    "candidate_source": "decision 0050 row 6 as in pull request 457 (49993591) and the fix for issue #255: kernel/src/ledger.rs, kernel2/ledger-file.js; unmodified",
     "kernel_source_hashes": "input-files.sha256.txt",
     "settings": {
       "kernel": "spec/kernel/dump-settings.json",
@@ -38,7 +38,7 @@
   ],
   "changed_since_source": {
     "models": "none; the same retained dumps as runs 155 to 159, member digests verified against run 159's provenance",
-    "kernels": "a min_hard_gates that is not a whole number is refused in intent, tree and status scenarios and the states command, and a status policy without one has the floor 1; the dump settings state the intent model's floor as a whole number and the evidence model has none, so no refusal or default is used here, and none of the ten listed defects changed"
+    "kernels": "an append that was refused its lock file for permission, and never saw the lock, asks whether the folder takes another new file before it answers not-writable; no status or states path reads this, and none of the ten listed defects changed"
   },
   "separation": "self"
 }

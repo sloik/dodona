@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sloik/dodona/protocol/provider-fixture.schema.json",
+  "title": "Provider fixture",
+  "description": "Draft, and may change. What the author of a verifier ships beside it so that its verdicts can be judged (decision 0072, part 3): a small project, and the verdict a correct provider gives for each obligation it enumerates there. It is the author's claim, and is reported as that. What the fields must say together is in docs/writing-a-provider.md, which this shape cannot express.",
+  "type": "object",
+  "required": [
+    "format",
+    "project",
+    "binding",
+    "files",
+    "tools",
+    "obligations",
+    "change"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "0.1"
+    },
+    "project": {
+      "$ref": "common.schema.json#/$defs/relpath",
+      "description": "The folder that holds the fixture project, relative to the fixture file."
+    },
+    "binding": {
+      "$ref": "common.schema.json#/$defs/name",
+      "description": "The name of the binding in the requests the provider is sent."
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "common.schema.json#/$defs/relpath"
+      },
+      "description": "The files of the project the provider is given, relative to `project`. It is given no others."
+    },
+    "tools": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The name of each tool the provider needs, as its manifest names it. Whoever runs the kit says where each one is, and the kit measures its digest."
+    },
+    "obligations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/expected"
+      },
+      "description": "Every obligation the provider enumerates on the project, and no other."
+    },
+    "change": {
+      "$ref": "#/$defs/change",
+      "description": "The change after which one verdict must be another, passed or failed, and must come back when the bytes are restored."
+    },
+    "unanswered": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/change"
+        },
+        {
+          "type": "object",
+          "required": [
+            "impossible_because"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "impossible_because": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "Why the tool has no ending in which it exits without answering."
+            }
+          }
+        }
+      ],
+      "description": "The case in which the tool exits without answering the question, when no obligation above shows it: a second change after which one verdict is `error`, or why the tool has no such ending."
+    }
+  },
+  "$defs": {
+    "expected": {
+      "type": "object",
+      "required": [
+        "name",
+        "verdict"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "The name the provider gives the obligation."
+        },
+        "verdict": {
+          "enum": [
+            "passed",
+            "failed",
+            "error",
+            "unsupported"
+          ],
+          "description": "The final verdict a correct provider gives. For a planted defect `passed` means that it was caught."
+        },
+        "defect_of": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "For a planted defect: the obligation whose check it must break. Present exactly when the provider enumerates it with `expect: violated`."
+        }
+      }
+    },
+    "change": {
+      "type": "object",
+      "required": [
+        "input",
+        "becomes",
+        "obligation",
+        "verdict"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "$ref": "common.schema.json#/$defs/relpath",
+          "description": "The file of the project that changes: one of `files`."
+        },
+        "becomes": {
+          "$ref": "common.schema.json#/$defs/relpath",
+          "description": "The file that holds the bytes it is given instead, relative to the fixture file."
+        },
+        "obligation": {
+          "$ref": "common.schema.json#/$defs/name",
+          "description": "The obligation checked before and after."
+        },
+        "verdict": {
+          "enum": [
+            "passed",
+            "failed",
+            "error"
+          ],
+          "description": "Its verdict after the change."
+        }
+      }
+    }
+  }
+}
