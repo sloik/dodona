@@ -353,6 +353,18 @@ def delivery_ledger_head(kernel: list[str], ledger: pathlib.Path, *, allow_first
     return canonical.identity(entries[-1]) if entries else None
 
 
+def schedules_with(kernel: list[str], judged: dict, intent_id: str, shown: dict, record: dict) -> dict:
+    """The intent's schedules once this delivery or observation is in the ledger. A kernel judges the project anew after every
+    step, and a ledger holds thousands of entries of evidence, which bear on no schedule. So it is given the others alone, and
+    the schedules they give must be the ones the status shows."""
+    others = [step for step in judged["steps"] if (step.get("do", {}).get("append") or {}).get("kind") != "evidence"]
+    reports = host.kernel(kernel, "scenario", {**judged, "steps": [*others, {"do": {"append": record}}]})["results"]
+    before, after = (told["intents"][intent_id]["deferred_schedule"] for told in reports[-2:])
+    if before != shown:
+        raise DeliveryRefused("the ledger's acts and deliveries alone do not give the schedule the status shows")
+    return after
+
+
 def preview_delivery(intent_id: str, kernel: list[str], request: dict, delivered: int) -> tuple[dict, dict]:
     view = host.kernel(kernel, "status", request)
     report = view.get("report", {}).get("intents", {}).get(intent_id, {})
@@ -366,9 +378,7 @@ def preview_delivery(intent_id: str, kernel: list[str], request: dict, delivered
     record = {"kind": "delivery", "body": {"intent": intent_id, "baseline": report["baseline"],
                                            "confirmation": next(iter(confirmations)), "delivered_at": delivered}}
     judged = view["judged"]
-    candidate = {**judged, "steps": [*judged["steps"], {"do": {"append": record}}]}
-    refreshed = host.kernel(kernel, "scenario", candidate)["results"][-1]
-    result = refreshed["intents"][intent_id]["deferred_schedule"]
+    result = schedules_with(kernel, judged, intent_id, schedules, record)
     identity = canonical.identity(record["body"])
     if not any(item.get("binding", {}).get("delivery") == identity
                and item["delivered_at"] == delivered and item["state"] in ("pending", "overdue")
@@ -405,13 +415,7 @@ def preview_observation(intent_id: str, kernel: list[str], request: dict,
     if "transcript" in declaration:
         body["transcript"] = declaration["transcript"]
     record = {"kind": "act", "body": body}
-    # A kernel judges the project anew after every step, and a ledger holds thousands of entries of evidence, which bear on no
-    # schedule. So it is given the others alone, and the schedule they give must be the one the status shows.
-    others = [step for step in judged["steps"] if (step.get("do", {}).get("append") or {}).get("kind") != "evidence"]
-    reports = host.kernel(kernel, "scenario", {**judged, "steps": [*others, {"do": {"append": record}}]})["results"]
-    before, result = (told["intents"][intent_id]["deferred_schedule"][criterion] for told in reports[-2:])
-    if before != schedule:
-        raise DeliveryRefused("the ledger's acts and deliveries alone do not give the schedule the status shows")
+    result = schedules_with(kernel, judged, intent_id, report["deferred_schedule"], record)[criterion]
     if result.get("observation") != canonical.identity(body):
         raise DeliveryRefused("the kernel would leave the observation out of the selected schedule or policy floor")
     effective = report.get("amended_criteria", {}).get(criterion, intent["criteria"][criterion])

@@ -8211,7 +8211,7 @@ TRIAL_PLANTS = {
     "another report than the one linked": ('    if reports[0] != report["link"]:', "    if False:"),
     "one report where two are needed": ("    if reports is None or len(reports) != 2:", "    if False:"),
     "an outside party's report left unlinked": ('    if outside and reports[1] not in report["text"]:', "    if False:"),
-    "a schedule the status does not show": ("    if before != schedule:", "    if False:"),
+    "a schedule the status does not show": ("    if before != shown:", "    if False:"),
     "an observation asked for without its reports": ("        if args.observation is not None and args.reports is None:", "        if False:"),
 }
 
@@ -8230,6 +8230,7 @@ def gap_a_trial_session_records_only_its_own_trial() -> None:
                 "test_a_condition_that_names_someone_outside_needs_their_own_report", "test_an_observation_a_kernel_would_leave_out_is_not_written",
                 "test_the_command_line_takes_an_observation_from_a_trace_without_a_terminal",
                 "test_the_kernel_is_given_no_evidence_since_it_judges_anew_after_every_step",
+                "test_a_delivery_is_previewed_by_a_real_kernel_without_the_evidence_too",
                 "test_a_criterion_already_observed_is_not_observed_again"}
     if not required <= tests:
         problems.append(f"confirm.py: test the observation a trial session records (decision 0066): {sorted(required - tests)}")
@@ -16637,6 +16638,30 @@ class TrialObservationTests(unittest.TestCase):
         self.assertEqual(self.observe()[0], 0)
         self.assertEqual(self.asked_about, ["act", "delivery", "act"])
         self.refused("do not give the schedule the status shows", shown_due=1)
+
+    def test_a_delivery_is_previewed_by_a_real_kernel_without_the_evidence_too(self):
+        """The kernel was given every entry of the ledger, so the wait grew with its square and could pass the tool's limit (issue 483)."""
+        import confirm
+
+        case = json.loads((ROOT / "conformance/kernel/status/a_timely_helper_observation_closes_a_dated_gate.json").read_text(encoding="utf-8"))
+        judged = {**case, "steps": [{"do": step["do"]} for step in case["steps"][:3]]}  # two results and the confirmation; the next step delivers
+        handed_over, real, asked_about = case["steps"][3]["do"]["append"], confirm.host.kernel, []
+        view = {"judged": judged, "report": real(self.KERNEL, "scenario", judged)["results"][-1], "policy_source": "the project's policy"}
+        self.assertEqual(view["report"]["intents"]["i1"]["status"], "delivered")
+
+        def kernel(_command, verb, payload):
+            if verb == "status":
+                return view
+            asked_about.append([step["do"]["append"]["kind"] for step in payload["steps"]])
+            return real(self.KERNEL, verb, payload)
+
+        with patch.object(confirm.host, "kernel", side_effect=kernel):
+            record, details = confirm.preview_delivery("i1", ["kernel"], {}, handed_over["body"]["delivered_at"])
+            self.assertEqual((record, asked_about), (handed_over, [["act", "delivery"]]))
+            self.assertEqual(details["criteria"]["c2"]["resulting_schedule"]["state"], "overdue")
+            view["report"]["intents"]["i1"]["deferred_schedule"]["c2"]["state"] = "changed"
+            with self.assertRaisesRegex(confirm.DeliveryRefused, "do not give the schedule the status shows"):
+                confirm.preview_delivery("i1", ["kernel"], {}, handed_over["body"]["delivered_at"])
 
     def test_a_criterion_already_observed_is_not_observed_again(self):
         ended, appended, _ = self.observe(times=2)  # the second time the entry is in this checkout, and not yet in the trace
