@@ -1006,7 +1006,7 @@
               }
             }
           },
-          "description": "checked-by links, sorted by binding then obligation. An empty list means the criterion is uncovered."
+          "description": "checked-by links, sorted by binding then obligation. An empty list means that nothing checks the criterion. It is uncovered then, unless it is deferred and an observation can meet its schedule (decision 0075)."
         },
         "condition": {
           "type": "string",

@@ -335,11 +335,11 @@ The result has `obligations` and `intents`, each an object with one entry per na
 **Intent status** considers the intent and every defined descendant, counted once. Read these rules in order.
 
 - `draft` if the intent itself has no matching confirmation.
-- `uncovered` if a criterion in the subtree has no obligation.
+- `uncovered` if a criterion in the subtree has no obligation, and is not a deferred one whose schedule an observation can meet ([decision 0075](../decisions/0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md)). Its schedule can be met when its state is neither `invalid_schedule` nor `policy_blocked`. A criterion that has an obligation is covered whatever its schedule says.
 - `unguarded` if any intent in the subtree has no hard gate in its own subtree, or the root has fewer hard gates over the whole tree than `min_hard_gates`, with a minimum of one. A policy that does not give `min_hard_gates` has the floor 1, a value below 1 is treated as 1, and one that is not a whole number makes the scenario invalid, as in intent scenarios.
 - `open` if a descendant lacks confirmation or a hard obligation in the subtree does not count as passed for its criterion, the non-vacuity minimum included.
 - `overdue` if a dated deferred criterion in the subtree passed its limit while open.
-- `delivered` if a deferred criterion in the subtree is still open. Only an observation that meets its schedule closes one; no check does. One that states no condition, no limit or neither has no schedule to meet, stays open and reports `invalid_schedule`.
+- `delivered` if a deferred criterion in the subtree is still open. Only an observation that meets its schedule closes one; no check does. One whose schedule no observation can meet stays open. It reports `policy_blocked` where the limit is longer than policy allows, and `invalid_schedule` where the condition is missing, empty or not a text, where the limit is missing or not a whole number of days above zero, and where the due date would be later than second 9007199254740991, the last that can be written down exactly. Where no delivery has happened yet, that due date is tried from the earliest time one can still have, and the report shows none: the time of the report, the date of a delivery on record that is dated after the report, or second zero where the report has no clock.
 - `fulfilled` otherwise.
 
 A standalone intent is its own root. An empty intent may be confirmed and then reports `unguarded` with zero hard gates. The baseline and confirmation still belong to the individual intent. Attaching a child or making it a root leaves the child’s baseline unchanged unless its own content changes.

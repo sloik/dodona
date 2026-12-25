@@ -24,7 +24,7 @@ dodona is a tool an AI agent can ask that question, so nobody has to take the ag
 
 ## What the kit checks
 
-- **Behavior.** Both kernels answer the same [239 scenarios](conformance/kernel/). The kit compares each step with its expected result.
+- **Behavior.** Both kernels answer the same [247 scenarios](conformance/kernel/). The kit compares each step with its expected result.
 
 - **Encoding and identity.** The [131 encoding, path and key vectors](conformance/vectors/) cover canonical encoding, path checks and the keys used to identify evidence.
 
@@ -147,7 +147,7 @@ stateDiagram-v2
     direction LR
     [*] --> draft
     draft --> uncovered: owner confirms the criteria and gates
-    uncovered --> open: every criterion has a check
+    uncovered --> open: every criterion has a check or, if deferred, a schedule
     open --> delivered: every hard gate passed
     open --> fulfilled: every hard gate passed, and no gate is deferred
     delivered --> fulfilled: every deferred gate closed

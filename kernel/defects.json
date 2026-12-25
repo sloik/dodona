@@ -3575,7 +3575,7 @@
       "witness": "status/a_deferred_gate_with_no_schedule_and_no_check_is_uncovered",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "if live_schedule && (has_schedule(c) || !checked_by.is_empty()) {",
+      "find": "if live_schedule && (can_be_met || !checked_by.is_empty()) {",
       "replace": "if live_schedule {"
     },
     {
@@ -3849,6 +3849,158 @@
       "file": "src/project_status.rs",
       "find": "            let Some(c) = checkable.filter(|c| inputs_still_match(c, identity_of)) else {\n                f.ended = Ended::Verdict { verdict: \"error\".to_owned(), strength: Value::Null, reason: None, said: None };\n",
       "replace": "            let Some(c) = checkable.filter(|c| inputs_still_match(c, identity_of)) else {\n                f.ended = Ended::Verdict { verdict: \"error\".to_owned(), strength: Value::Null, reason: None, said: reason.clone() };\n"
+    },
+    {
+      "name": "status: a schedule covers no criterion that nothing checks",
+      "witness": "status/a_schedule_covers_a_deferred_criterion_nothing_checks",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "if live_schedule && (can_be_met || !checked_by.is_empty()) {",
+      "replace": "if live_schedule && !checked_by.is_empty() {"
+    },
+    {
+      "name": "status: a due date is reported before a delivery",
+      "witness": "status/a_schedule_covers_a_deferred_criterion_nothing_checks",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "last.filter(|_| valid && !blocked && delivered.is_some());",
+      "replace": "last.filter(|_| valid && !blocked);"
+    },
+    {
+      "name": "status: a schedule covers a hard or a soft criterion",
+      "witness": "status/a_schedule_covers_no_hard_or_soft_criterion",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "if live_schedule && (can_be_met || !checked_by.is_empty()) {",
+      "replace": "if has_schedule(c) || live_schedule && (can_be_met || !checked_by.is_empty()) {"
+    },
+    {
+      "name": "status: a criterion covered by its schedule counts as a hard gate",
+      "witness": "status/a_schedule_alone_guards_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "gate: gate.into(),\n                    // A schedule",
+      "replace": "gate: if can_be_met && checked_by.is_empty() { \"hard\" } else { gate }.into(),\n                    // A schedule"
+    },
+    {
+      "name": "status: a condition with no limit covers",
+      "witness": "status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "can_be_met = !matches!(state, \"invalid_schedule\" | \"policy_blocked\");",
+      "replace": "can_be_met = !matches!(state, \"invalid_schedule\" | \"policy_blocked\") || (c.text(\"condition\").is_some() && c.opt(\"limit_days\").is_none());"
+    },
+    {
+      "name": "status: an empty condition covers",
+      "witness": "status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "criterion.text(\"condition\").is_some_and(|words| !words.is_empty())",
+      "replace": "criterion.text(\"condition\").is_some()"
+    },
+    {
+      "name": "status: a condition that is not a text covers",
+      "witness": "status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "criterion.text(\"condition\").is_some_and(|words| !words.is_empty())",
+      "replace": "criterion.opt(\"condition\").is_some_and(|value| !matches!(value, Value::String(words) if words.is_empty()))"
+    },
+    {
+      "name": "status: a limit with no condition covers",
+      "witness": "status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "criterion.text(\"condition\").is_some_and(|words| !words.is_empty())",
+      "replace": "(criterion.opt(\"condition\").is_none() || criterion.text(\"condition\").is_some_and(|words| !words.is_empty()))"
+    },
+    {
+      "name": "status: a limit of zero days covers",
+      "witness": "status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "criterion.opt(\"limit_days\").and_then(whole_second).filter(|days| *days > 0);",
+      "replace": "criterion.opt(\"limit_days\").and_then(whole_second);"
+    },
+    {
+      "name": "status: a negative limit covers",
+      "witness": "status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "criterion.opt(\"limit_days\").and_then(whole_second).filter(|days| *days > 0);",
+      "replace": "criterion.opt(\"limit_days\").and_then(|value| match value { Value::Number(days) => Some(*days), _ => None }).filter(|days| *days != 0);"
+    },
+    {
+      "name": "status: a limit written as text covers",
+      "witness": "status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "criterion.opt(\"limit_days\").and_then(whole_second).filter(|days| *days > 0);",
+      "replace": "criterion.opt(\"limit_days\").and_then(|value| match value { Value::String(days) => days.parse().ok(), _ => whole_second(value) }).filter(|days| *days > 0);"
+    },
+    {
+      "name": "status: a limit longer than policy allows covers",
+      "witness": "status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "can_be_met = !matches!(state, \"invalid_schedule\" | \"policy_blocked\");",
+      "replace": "can_be_met = state != \"invalid_schedule\";"
+    },
+    {
+      "name": "status: a limit longer than policy allows and too long for an exact date is not called blocked",
+      "witness": "status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "(_, true, ..) => \"policy_blocked\",\n        (_, _, None, ..) => \"invalid_schedule\",",
+      "replace": "(_, _, None, ..) => \"invalid_schedule\",\n        (_, true, ..) => \"policy_blocked\","
+    },
+    {
+      "name": "status: after a delivery a due date that is not exact is accepted",
+      "witness": "status/a_limit_with_no_exact_due_date_covers_nothing_after_a_delivery",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "(_, _, None, ..) => \"invalid_schedule\",",
+      "replace": "(_, _, None, None, _) => \"invalid_schedule\","
+    },
+    {
+      "name": "status: before a delivery the limit is tried from second zero",
+      "witness": "status/before_a_delivery_the_due_date_is_tried_from_the_time_of_the_report",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "first.or(as_of).unwrap_or(0)",
+      "replace": "first.unwrap_or(0)"
+    },
+    {
+      "name": "status: a due date on the last exact second is refused",
+      "witness": "status/before_a_delivery_the_due_date_is_tried_from_the_time_of_the_report",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "*second <= MAX_EXACT_SECOND",
+      "replace": "*second < MAX_EXACT_SECOND"
+    },
+    {
+      "name": "status: with no clock a limit is not tried at all",
+      "witness": "status/with_no_clock_the_due_date_is_tried_from_second_zero",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "(_, _, None, ..) => \"invalid_schedule\",",
+      "replace": "(_, _, None, _, Some(_)) => \"invalid_schedule\","
+    },
+    {
+      "name": "status: with no clock no schedule covers",
+      "witness": "status/with_no_clock_the_due_date_is_tried_from_second_zero",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "can_be_met = !matches!(state, \"invalid_schedule\" | \"policy_blocked\");",
+      "replace": "can_be_met = as_of.is_some() && !matches!(state, \"invalid_schedule\" | \"policy_blocked\");"
+    },
+    {
+      "name": "status: a delivery dated after the report does not move the start",
+      "witness": "status/a_delivery_dated_after_the_report_is_where_the_limit_starts",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "first.or(as_of).unwrap_or(0)",
+      "replace": "first.filter(|_| delivered.is_some()).or(as_of).unwrap_or(0)"
     }
   ],
   "unit_defects": [

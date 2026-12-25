@@ -3214,7 +3214,7 @@
       "witness": "run_kit: status/a_current_deferred_schedule_stays_open_after_ordinary_evidence",
       "model_case": null,
       "file": "status.js",
-      "find": "const states = liveSchedule && (hasSchedule(criterion) || verdicts.length > 0) ? [observed ? 'passed' : 'unknown']",
+      "find": "const states = liveSchedule && (canBeMet || verdicts.length > 0) ? [observed ? 'passed' : 'unknown']",
       "replace": "const states = liveSchedule && observed ? ['passed']"
     },
     {
@@ -3898,8 +3898,160 @@
       "witness": "run_kit: status/a_deferred_gate_with_no_schedule_and_no_check_is_uncovered",
       "model_case": null,
       "file": "status.js",
-      "find": "liveSchedule && (hasSchedule(criterion) || verdicts.length > 0) ?",
+      "find": "liveSchedule && (canBeMet || verdicts.length > 0) ?",
       "replace": "liveSchedule ?"
+    },
+    {
+      "name": "status: a schedule covers no criterion that nothing checks",
+      "witness": "run_kit: status/a_schedule_covers_a_deferred_criterion_nothing_checks",
+      "model_case": null,
+      "file": "status.js",
+      "find": "liveSchedule && (canBeMet || verdicts.length > 0) ?",
+      "replace": "liveSchedule && verdicts.length > 0 ?"
+    },
+    {
+      "name": "status: a due date is reported before a delivery",
+      "witness": "run_kit: status/a_schedule_covers_a_deferred_criterion_nothing_checks",
+      "model_case": null,
+      "file": "status.js",
+      "find": "else if (delivered === null) state = 'unrecorded';",
+      "replace": "else if (delivered === null) { state = 'unrecorded'; due = Number(seconds); }"
+    },
+    {
+      "name": "status: a schedule covers a hard or a soft criterion",
+      "witness": "run_kit: status/a_schedule_covers_no_hard_or_soft_criterion",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const states = liveSchedule && (canBeMet || verdicts.length > 0) ?",
+      "replace": "const states = hasSchedule(criterion) || liveSchedule && (canBeMet || verdicts.length > 0) ?"
+    },
+    {
+      "name": "status: a criterion covered by its schedule counts as a hard gate",
+      "witness": "run_kit: status/a_schedule_alone_guards_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return { gate: effectiveGate(criterion.gate), met,",
+      "replace": "return { gate: canBeMet && verdicts.length === 0 ? 'hard' : effectiveGate(criterion.gate), met,"
+    },
+    {
+      "name": "status: a condition with no limit covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "canBeMet = !['invalid_schedule', 'policy_blocked'].includes(details.state);",
+      "replace": "canBeMet = !['invalid_schedule', 'policy_blocked'].includes(details.state) || (typeof criterion.condition === 'string' && !Object.hasOwn(criterion, 'limit_days'));"
+    },
+    {
+      "name": "status: an empty condition covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "typeof criterion.condition === 'string' && criterion.condition !== ''\n",
+      "replace": "typeof criterion.condition === 'string'\n"
+    },
+    {
+      "name": "status: a condition that is not a text covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "typeof criterion.condition === 'string' && criterion.condition !== ''\n",
+      "replace": "criterion.condition !== undefined && criterion.condition !== ''\n"
+    },
+    {
+      "name": "status: a limit with no condition covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const valid = typeof criterion.condition === 'string' && criterion.condition !== ''\n",
+      "replace": "const valid = (criterion.condition === undefined || (typeof criterion.condition === 'string' && criterion.condition !== ''))\n"
+    },
+    {
+      "name": "status: a limit of zero days covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "&& wholeSecond(criterion.limit_days) && criterion.limit_days > 0;",
+      "replace": "&& wholeSecond(criterion.limit_days);"
+    },
+    {
+      "name": "status: a negative limit covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "&& wholeSecond(criterion.limit_days) && criterion.limit_days > 0;",
+      "replace": "&& Number.isSafeInteger(criterion.limit_days) && criterion.limit_days !== 0;"
+    },
+    {
+      "name": "status: a limit written as text covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "&& wholeSecond(criterion.limit_days) && criterion.limit_days > 0;",
+      "replace": "&& wholeSecond(Number(criterion.limit_days)) && criterion.limit_days > 0;"
+    },
+    {
+      "name": "status: a limit longer than policy allows covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "canBeMet = !['invalid_schedule', 'policy_blocked'].includes(details.state);",
+      "replace": "canBeMet = details.state !== 'invalid_schedule';"
+    },
+    {
+      "name": "status: a limit longer than policy allows and too long for an exact date is not called blocked",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "criterion.limit_days > maximum) state = 'policy_blocked';",
+      "replace": "criterion.limit_days > maximum\n    && BigInt(criterion.limit_days) * 86400n <= BigInt(Number.MAX_SAFE_INTEGER)) state = 'policy_blocked';"
+    },
+    {
+      "name": "status: after a delivery a due date that is not exact is accepted",
+      "witness": "run_kit: status/a_limit_with_no_exact_due_date_covers_nothing_after_a_delivery",
+      "model_case": null,
+      "file": "status.js",
+      "find": "if (seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';",
+      "replace": "if (delivered === null && seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';"
+    },
+    {
+      "name": "status: before a delivery the limit is tried from second zero",
+      "witness": "run_kit: status/before_a_delivery_the_due_date_is_tried_from_the_time_of_the_report",
+      "model_case": null,
+      "file": "status.js",
+      "find": "BigInt(first ?? asOf ?? 0)",
+      "replace": "BigInt(first ?? 0)"
+    },
+    {
+      "name": "status: a due date on the last exact second is refused",
+      "witness": "run_kit: status/before_a_delivery_the_due_date_is_tried_from_the_time_of_the_report",
+      "model_case": null,
+      "file": "status.js",
+      "find": "if (seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';",
+      "replace": "if (seconds >= BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';"
+    },
+    {
+      "name": "status: with no clock a limit is not tried at all",
+      "witness": "run_kit: status/with_no_clock_the_due_date_is_tried_from_second_zero",
+      "model_case": null,
+      "file": "status.js",
+      "find": "if (seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';",
+      "replace": "if ((first ?? asOf) !== null && seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';"
+    },
+    {
+      "name": "status: with no clock no schedule covers",
+      "witness": "run_kit: status/with_no_clock_the_due_date_is_tried_from_second_zero",
+      "model_case": null,
+      "file": "status.js",
+      "find": "canBeMet = !['invalid_schedule', 'policy_blocked'].includes(details.state);",
+      "replace": "canBeMet = state.as_of !== null && !['invalid_schedule', 'policy_blocked'].includes(details.state);"
+    },
+    {
+      "name": "status: a delivery dated after the report does not move the start",
+      "witness": "run_kit: status/a_delivery_dated_after_the_report_is_where_the_limit_starts",
+      "model_case": null,
+      "file": "status.js",
+      "find": "BigInt(first ?? asOf ?? 0)",
+      "replace": "BigInt(delivered ?? asOf ?? 0)"
     },
     {
       "name": "status: why a definition was rejected is not given",

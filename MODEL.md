@@ -122,14 +122,14 @@ This is the layer that answers the question dodona exists for: *was what was def
 | Soft | No; lowers stated assurance | Before delivery |
 | Deferred | No; blocks *fulfilled* | After delivery, by a stated limit, typically on a live system |
 
-Policy sets the floor that an owner's choices cannot go below without it showing: the minimum number or share of hard gates, the longest limit a deferred gate may have, the minimum number of runs and agreement for a check on something that varies, and the least separation at which each kind of act takes effect. A deferred gate is closed only by an observation that meets its schedule, graded for separation like any other act. No check closes it. One that states no condition, no limit or neither has no schedule an observation can meet: it stays open and reports the schedule state `invalid_schedule` ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md) row 10).
+Policy sets the floor that an owner's choices cannot go below without it showing: the minimum number or share of hard gates, the longest limit a deferred gate may have, the minimum number of runs and agreement for a check on something that varies, and the least separation at which each kind of act takes effect. A deferred gate is closed only by an observation that meets its schedule, graded for separation like any other act. No check closes it. One that states no condition, no limit or neither has no schedule an observation can meet, and nor has one with an empty condition or a limit too long for an exact due date: it stays open and reports the schedule state `invalid_schedule` ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md) row 10, [decision 0075](decisions/0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md)).
 
 **Intent status**, always derived:
 
 | Status | Rule |
 |---|---|
 | `draft` | Not confirmed by its owner, or changed since it was |
-| `uncovered` | At least one criterion has no obligation |
+| `uncovered` | At least one criterion has no obligation. A deferred one is covered without any by a schedule that an observation can meet ([decision 0075](decisions/0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md)) |
 | `unguarded` | No hard gate anywhere in the intent or its descendants; or, for the root of a tree, fewer than policy demands counted over the whole tree ([decision 0030](decisions/0030-the-hard-gate-floor-is-counted-over-the-tree.md)). Never becomes delivered |
 | `open` | Covered and guarded; at least one hard gate is not passed, or a hard criterion is below the level policy demands |
 | `delivered` | Every hard gate passed at the demanded level. Reports the open deferred gates |

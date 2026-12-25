@@ -71,16 +71,20 @@ function closeDeferred(ledger, index, state, scope, schedule) {
   return accepted;
 }
 
-function deferredSchedule(criterion, delivered, asOf, maximum) {
-  const valid = typeof criterion.condition === 'string' && wholeSecond(criterion.limit_days) && criterion.limit_days > 0;
+// The state of a deferred criterion's schedule. Its due date has to be a second that can be written down exactly. Where no
+// delivery has happened yet, that is tried from the earliest time one can still have, and no due date is reported (decision
+// 0075). `first` is the first delivery on record, `delivered` the same unless it is dated after the report.
+function deferredSchedule(criterion, first, delivered, asOf, maximum) {
+  const valid = typeof criterion.condition === 'string' && criterion.condition !== ''
+    && wholeSecond(criterion.limit_days) && criterion.limit_days > 0;
   let due = null;
   let state;
   if (!valid) state = 'invalid_schedule';
   else if (wholeSecond(maximum) && maximum > 0 && criterion.limit_days > maximum) state = 'policy_blocked';
-  else if (delivered === null) state = 'unrecorded';
   else {
-    const seconds = BigInt(delivered) + BigInt(criterion.limit_days) * 86400n;
+    const seconds = BigInt(first ?? asOf ?? 0) + BigInt(criterion.limit_days) * 86400n;
     if (seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';
+    else if (delivered === null) state = 'unrecorded';
     else {
       due = Number(seconds);
       if (asOf === null) state = 'clock_missing';
@@ -393,8 +397,10 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     const liveSchedule = deferred(criterion);
     deferredKnown ||= deferred(original) || liveSchedule;
     let observed = false;
+    let canBeMet = false;
     if (liveSchedule) {
-      const details = deferredSchedule(criterion, delivered, state.as_of, policy.max_deferred_days);
+      const details = deferredSchedule(criterion, first, delivered, state.as_of, policy.max_deferred_days);
+      canBeMet = !['invalid_schedule', 'policy_blocked'].includes(details.state);
       if (confirmation !== undefined) {
         details.binding = {
           confirmation: identityOf(confirmation),
@@ -443,8 +449,8 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
     });
     // Read from the checks themselves: an open or closed observation hides no failure.
     const failing = verdicts.some((verdict) => verdict === 'failed' || verdict === 'conflict');
-    // Its schedule covers a criterion that nothing checks; without one it is uncovered.
-    const states = liveSchedule && (hasSchedule(criterion) || verdicts.length > 0) ? [observed ? 'passed' : 'unknown']
+    // A schedule that an observation can meet covers a criterion that nothing checks; without one it is uncovered (decision 0075).
+    const states = liveSchedule && (canBeMet || verdicts.length > 0) ? [observed ? 'passed' : 'unknown']
       : verdicts.map((verdict, i) => (heldBack(criterion.checked_by[i], verdict) ? 'unknown' : verdict));
     // A criterion is met only if something checks it and every obligation passed.
     const met = states.length > 0 && states.every((state) => state === 'passed');

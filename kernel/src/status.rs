@@ -83,26 +83,26 @@ fn first_delivery<'a>(ledger: &'a Ledger, authority: Option<(usize, &(String, Va
     })
 }
 
-fn deferred_schedule(criterion: &Value, delivered: Option<i64>, as_of: Option<i64>,
+/// The state of a deferred criterion's schedule. Its due date has to be a second that can be written down exactly. Where no
+/// delivery has happened yet, that is tried from the earliest time one can still have, and no due date is reported (decision
+/// 0075). `first` is the first delivery on record, `delivered` the same unless it is dated after the report.
+fn deferred_schedule(criterion: &Value, first: Option<i64>, delivered: Option<i64>, as_of: Option<i64>,
                      maximum: Option<i64>) -> (&'static str, Value) {
     let days = criterion.opt("limit_days").and_then(whole_second).filter(|days| *days > 0);
-    let valid = criterion.text("condition").is_some() && days.is_some();
+    let valid = criterion.text("condition").is_some_and(|words| !words.is_empty()) && days.is_some();
     let blocked = days.zip(maximum).is_some_and(|(days, maximum)| days > maximum);
-    let due = if valid && !blocked {
-        delivered.zip(days).and_then(|(start, days)| days.checked_mul(86400)?.checked_add(start))
-            .filter(|second| *second <= MAX_EXACT_SECOND)
-    } else {
-        None
-    };
-    let state = match (valid, blocked, delivered, due, as_of) {
-        (false, _, _, _, _) => "invalid_schedule",
-        (_, true, _, _, _) => "policy_blocked",
-        (_, _, None, _, _) => "unrecorded",
-        (_, _, _, None, _) => "invalid_schedule",
-        (_, _, _, Some(_), None) => "clock_missing",
-        (_, _, _, Some(deadline), Some(now)) if now > deadline => "overdue",
+    let start = first.or(as_of).unwrap_or(0);
+    let last = days.and_then(|days| days.checked_mul(86400)?.checked_add(start)).filter(|second| *second <= MAX_EXACT_SECOND);
+    let state = match (valid, blocked, last, delivered, as_of) {
+        (false, ..) => "invalid_schedule",
+        (_, true, ..) => "policy_blocked",
+        (_, _, None, ..) => "invalid_schedule",
+        (_, _, _, None, _) => "unrecorded",
+        (_, _, _, _, None) => "clock_missing",
+        (_, _, Some(deadline), _, Some(now)) if now > deadline => "overdue",
         _ => "pending",
     };
+    let due = last.filter(|_| valid && !blocked && delivered.is_some());
     (state, json::object(vec![
         ("state", json::string(state)),
         ("delivered_at", delivered.map_or(Value::Null, Value::Number)),
@@ -900,9 +900,11 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 // states no schedule has none to meet, and stays open (decision 0050 row 10).
                 let live_schedule = text(c, "gate") == Some("deferred");
                 let mut observed = false;
+                let mut can_be_met = false;
                 scheduled_known |= live_schedule || text(original, "gate") == Some("deferred");
                 if live_schedule {
-                    let (state, mut details) = deferred_schedule(c, delivery.map(|(_, _, at)| at), as_of, maximum);
+                    let (state, mut details) = deferred_schedule(c, selected.map(|(_, _, at)| at), delivery.map(|(_, _, at)| at), as_of, maximum);
+                    can_be_met = !matches!(state, "invalid_schedule" | "policy_blocked");
                     if let Some((_, (_, confirmed))) = confirmation {
                         let binding = json::object(vec![
                             ("confirmation", json::string(&canonical::identity(confirmed))),
@@ -1016,8 +1018,8 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 };
                 criteria.push(Criterion {
                     gate: gate.into(),
-                    // Its schedule covers a criterion that nothing checks; without one it is uncovered.
-                    checks: if live_schedule && (has_schedule(c) || !checked_by.is_empty()) {
+                    // A schedule that an observation can meet covers a criterion that nothing checks; without one it is uncovered (decision 0075).
+                    checks: if live_schedule && (can_be_met || !checked_by.is_empty()) {
                         vec![if observed { "passed" } else { "unknown" }.to_owned()]
                     } else {
                         checked_by.iter().map(|o| of(o).0.to_owned()).collect()
