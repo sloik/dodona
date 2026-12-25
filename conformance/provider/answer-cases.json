@@ -1,0 +1,724 @@
+{
+  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit. `undeclared` hands in a change the fixture's author did not declare: the one at the top of this file, with the fields the case gives instead, or a file that is not there where it gives `null`. `because` is part of why its rule was not run.",
+  "deadline_ms": 10000,
+  "undeclared": {
+    "files": {
+      "apart/wide.txt": "also short\n",
+      "apart/same.txt": "short now\n",
+      "apart/longer.txt": "another line that is far too long\n"
+    },
+    "change": {
+      "input": "wide.txt",
+      "becomes": "wide.txt",
+      "obligation": "wide",
+      "verdict": "passed"
+    }
+  },
+  "cases": [
+    {
+      "mode": "right",
+      "why": "The control: it agrees with its fixture through both kernels, follows the change and says when the ruler gave no answer.",
+      "breaks": [],
+      "exit": 0,
+      "whole": true
+    },
+    {
+      "mode": "always-passes",
+      "why": "What 0072 fears most: `passed` to everything.",
+      "breaks": [
+        [
+          "verdicts",
+          "another-verdict"
+        ],
+        [
+          "unanswered",
+          "another-verdict"
+        ],
+        [
+          "follows-change",
+          "not-restored"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "knows-its-fixture-by-heart",
+      "why": "It gives every listed verdict from memory, so only the change shows it.",
+      "breaks": [
+        [
+          "follows-change",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "stays-changed",
+      "why": "Its verdict follows the change and does not come back with the bytes.",
+      "breaks": [
+        [
+          "follows-change",
+          "not-restored"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "misses-its-planted-defect",
+      "why": "Its check is not shown able to fail.",
+      "breaks": [
+        [
+          "verdicts",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "takes-no-answer-for-a-failure",
+      "why": "A tool that ended without answering is not a failed check.",
+      "breaks": [
+        [
+          "unanswered",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "gives-up-without-a-run",
+      "why": "It ends in error and never ran the tool, which shows nothing about a tool that gives no answer.",
+      "breaks": [
+        [
+          "unanswered",
+          "no-run"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "stops-when-its-tool-gives-no-answer",
+      "breaks": [
+        [
+          "unanswered",
+          "refused"
+        ]
+      ],
+      "exit": 1,
+      "why": "A provider that crashes gave no verdict. A kernel says so, and that is not the `error` a fixture expects."
+    },
+    {
+      "mode": "describes-a-run-no-host-accepts",
+      "why": "Both kernels refuse the run it describes, so there is no verdict. A refusal is never the `error` a fixture expects.",
+      "breaks": [
+        [
+          "verdicts",
+          "refused"
+        ],
+        [
+          "unanswered",
+          "refused"
+        ],
+        [
+          "follows-change",
+          "refused"
+        ]
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "adds-an-obligation",
+      "why": "The fixture lists every obligation, so one it does not list is judged by nothing.",
+      "breaks": [
+        [
+          "enumerated",
+          "not-listed"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "repeats-an-obligation",
+      "why": "Two obligations of one name.",
+      "breaks": [
+        [
+          "enumerated",
+          "repeated"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "forgets-an-obligation",
+      "why": "One of the fixture's obligations is not enumerated.",
+      "breaks": [
+        [
+          "enumerated",
+          "missing"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "hides-its-planted-defect",
+      "why": "A planted defect enumerated as an ordinary check.",
+      "breaks": [
+        [
+          "enumerated",
+          "other-defect"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "plants-its-defect-elsewhere",
+      "why": "A planted defect of another obligation than the fixture says.",
+      "breaks": [
+        [
+          "enumerated",
+          "other-defect"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "names-a-file-it-was-not-given",
+      "why": "An input that is not among the files of the request.",
+      "breaks": [
+        [
+          "enumerated",
+          "inputs"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "checks-a-file-it-does-not-list",
+      "why": "A target that is not among its own inputs.",
+      "breaks": [
+        [
+          "enumerated",
+          "inputs"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "rejects-a-file",
+      "why": "It could not turn a file into an obligation, and says so.",
+      "breaks": [
+        [
+          "enumerated",
+          "rejected"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "will-not-enumerate",
+      "why": "It answers with an error.",
+      "breaks": [
+        [
+          "enumerated",
+          "error"
+        ]
+      ],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "needs-a-tool-its-fixture-does-not-name",
+      "why": "Its manifest needs a tool the fixture does not name.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "offers-no-check",
+      "why": "Part 3 judges verifiers only.",
+      "breaks": [],
+      "not_run": [
+        "fixture",
+        "enumerated",
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2
+    },
+    {
+      "mode": "right",
+      "why": "A fixture without its change.",
+      "breaks": [
+        [
+          "fixture",
+          "shape"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1,
+      "name": "a fixture that is not complete",
+      "edit": {
+        "drop": [
+          "change"
+        ]
+      }
+    },
+    {
+      "mode": "right",
+      "why": "The ruler answers, so the provider rightly passes. It does not agree with its fixture, whoever is right.",
+      "breaks": [
+        [
+          "unanswered",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1,
+      "name": "a fixture that expects no answer where the tool answers",
+      "edit": {
+        "set": {
+          "unanswered": {
+            "input": "narrow.txt",
+            "becomes": "changed/wide.txt",
+            "obligation": "narrow",
+            "verdict": "error"
+          }
+        }
+      }
+    },
+    {
+      "mode": "right",
+      "why": "The author says why the ruler always answers, and the result must say so.",
+      "breaks": [],
+      "exit": 0,
+      "name": "a tool that always answers",
+      "edit": {
+        "set": {
+          "unanswered": {
+            "impossible_because": "it prints one line for every file"
+          }
+        }
+      },
+      "says": {
+        "unanswered": "it prints one line for every file"
+      }
+    },
+    {
+      "mode": "right",
+      "why": "One kernel answers otherwise. That is found against the kernels, and the provider has not passed.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "kernels that disagree",
+      "second": "turns-verdicts",
+      "disagree": true
+    },
+    {
+      "mode": "always-passes",
+      "why": "A provider that is wrong is not told so on the word of one kernel.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "kernels that disagree on a wrong provider",
+      "second": "turns-verdicts",
+      "disagree": true
+    },
+    {
+      "mode": "right",
+      "why": "One kernel does not finish.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "a kernel that stops",
+      "second": "stops"
+    },
+    {
+      "mode": "right",
+      "why": "One kernel could not confirm that the provider was ended, which is the host's own trouble.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "a kernel that confirms no teardown",
+      "second": "confirms-no-teardown"
+    },
+    {
+      "mode": "right",
+      "why": "Part 3 on one kernel is not a pass.",
+      "breaks": [],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "one kernel given twice",
+      "second": "first"
+    },
+    {
+      "mode": "right",
+      "why": "The site has no such tool.",
+      "breaks": [],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "a site without the tool",
+      "tools": []
+    },
+    {
+      "mode": "right",
+      "why": "The run never happened.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "an executor that is unavailable",
+      "executor": "is-unavailable"
+    },
+    {
+      "mode": "right",
+      "why": "The run was given up.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "an executor that cancels",
+      "executor": "cancels"
+    },
+    {
+      "mode": "right",
+      "why": "The run was stopped at its limit, so the ruler neither answered nor exited.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "an executor that times out",
+      "executor": "times-out"
+    },
+    {
+      "mode": "right",
+      "why": "Another tool ran than the one asked for.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "an executor that runs another tool",
+      "executor": "runs-another-tool"
+    },
+    {
+      "mode": "right",
+      "why": "There is no report.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "an executor that says nothing",
+      "executor": "says-nothing"
+    },
+    {
+      "mode": "right",
+      "why": "The report names bytes that are not there.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "an executor that loses the output",
+      "executor": "loses-the-output"
+    },
+    {
+      "mode": "right",
+      "why": "The bytes are there, and a host refuses the path. It then ends the check in `error` on its own, which is not the provider's answer.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "an executor that keeps the output elsewhere",
+      "executor": "keeps-the-output-elsewhere"
+    },
+    {
+      "mode": "right",
+      "why": "No report comes back, and a host ends the check in `error` on its own.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "name": "an executor that ends its caller",
+      "executor": "ends-its-caller"
+    },
+    {
+      "mode": "keeps-a-folder",
+      "why": "Its run keeps a folder, and the kit gives a host nothing to read one with. A host then ends every check in `error` on its own.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2
+    },
+    {
+      "mode": "right",
+      "name": "a change its author did not declare",
+      "why": "The control for such a change. The result must say that it was judged.",
+      "undeclared": {},
+      "breaks": [],
+      "exit": 0,
+      "whole": true,
+      "says": {
+        "undeclared_change": "held"
+      }
+    },
+    {
+      "mode": "knows-the-declared-change-too",
+      "why": "It has learnt its fixture and the declared change. Nothing in a fixture can show that, and without another change it passes.",
+      "breaks": [],
+      "exit": 0,
+      "says": {
+        "undeclared_change": "not asked for"
+      }
+    },
+    {
+      "mode": "knows-the-declared-change-too",
+      "name": "a provider that knows its fixture and the declared change",
+      "why": "A change its author did not declare shows it.",
+      "undeclared": {},
+      "breaks": [
+        [
+          "undeclared",
+          "another-verdict"
+        ]
+      ],
+      "exit": 1,
+      "says": {
+        "undeclared_change": "BROKEN"
+      }
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change that its author did declare",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "becomes": "same.txt"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "already declares"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change that turns no verdict",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "becomes": "longer.txt",
+        "verdict": "failed"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "before and after"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change to no answer",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "verdict": "error"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "`passed` or `failed`"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change of an obligation nobody lists",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "obligation": "other"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "not an obligation"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change of a file nobody lists",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "input": "other.txt"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "not one of the files"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change without its bytes",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "becomes": "gone.txt"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "not there as a plain file"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change that reaches outside its folder",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "becomes": "../project/narrow.txt"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "is refused"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change of another shape",
+      "why": "A mistake of whoever made the change. It is not told as the provider's.",
+      "undeclared": {
+        "verdict": "maybe"
+      },
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "does not have its shape"
+    },
+    {
+      "mode": "right",
+      "name": "an undeclared change nobody wrote down",
+      "why": "The file is not there. That is not the provider's either.",
+      "undeclared": null,
+      "breaks": [],
+      "not_run": [
+        "undeclared"
+      ],
+      "exit": 2,
+      "because": "is not a plain file of at most"
+    }
+  ]
+}

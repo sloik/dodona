@@ -156,6 +156,8 @@ The repository's `dodona.toml` says no implementation is bound. The kernel's lan
 
 ## A complete small example
 
+This one shows the parts and does not run. A smaller one that does is in [examples/first-run](../examples/first-run/dodona.toml), and [a first run](first-run.md) goes through it.
+
 ```toml
 [project]
 name = "example"

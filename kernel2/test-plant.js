@@ -512,8 +512,38 @@ test('the JavaScript shard writes exact witness names to a separate receipt', (t
   assert.deepEqual(footer, run.report);
 });
 
+// Decision 0067: a judge that skips a case because a file is absent reports fewer cases and still passes.
+test('a shard and a run of the unchanged kernel alone keep what every judge reported', (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-judged-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const file = (name) => path.join(temp, name);
+  const read = (name) => JSON.parse(fs.readFileSync(file(name), 'utf8'));
+  const named = () => {
+    const answer = kit([]);
+    return { ...answer, stdout: `match    plan/b\nmatch    plan/a\n${answer.stdout}` };
+  };
+  const reject = kit(['plan/a']);
+  const shard = batch(t, { run_kit: [named(), reject, reject] },
+    { main: { only: ['--shard', '0', '2', '--judged', file('shard.json'), '--witness-log', file('shard-0.log')] } });
+  const alone = batch(t, { run_kit: [named()] }, { main: { only: ['--unchanged-only', '--judged', file('alone.json')] } });
+  assert.deepEqual([shard.code, alone.code], [0, 0]);
+  assert.deepEqual(read('shard.json'), read('alone.json'));
+  assert.deepEqual(Object.keys(read('alone.json')).sort(), plant.JUDGES.map(({ name }) => name).sort());
+  assert.deepEqual(read('alone.json').run_kit, { cases: ['match    plan/a', 'match    plan/b'], report: JSON.parse(kit([]).stdout) });
+  assert.deepEqual(alone.seen, ['a = 1; b = 2;'], 'a defect was planted');
+  assert.deepEqual([alone.report.unchanged_passed, alone.report.all_caught], [true, false]);
+  assert.ok(fs.existsSync(file('shard-0.log')));
+
+  // A report that is there already is never replaced, and a kernel that is rejected leaves none.
+  assert.equal(batch(t, {}, { main: { only: ['--unchanged-only', '--judged', file('alone.json')] } }).code, 2);
+  const wrong = batch(t, { run_kit: [reject] }, { main: { only: ['--unchanged-only', '--judged', file('wrong.json')] } });
+  assert.deepEqual([wrong.code, wrong.report.unchanged_passed, fs.existsSync(file('wrong.json'))], [1, false, false]);
+});
+
 test('an invalid JavaScript shard stops before a copy or baseline is started', (t) => {
-  for (const only of [['--shard', '2', '2'], ['--shard', '0', '3'], ['--shard', '0', '1', 'rule.js']]) {
+  for (const only of [['--shard', '2', '2'], ['--shard', '0', '3'], ['--shard', '0', '1', 'rule.js'], ['--unchanged-only'],
+    ['--unchanged-only', '--judged'], ['--judged', 'x.json'], ['--shard', '0', '2', '--judged'],
+    ['--shard', '0', '2', '--judged', 'x.json', '--judged', 'y.json'], ['--unchanged-only', '--judged', 'x.json', '--shard', '0', '2']]) {
     const run = batch(t, {}, { main: { only } });
     assert.equal(run.code, 2);
     assert.deepEqual([run.report.finished, run.report.all_caught, run.calls], [false, false, []]);

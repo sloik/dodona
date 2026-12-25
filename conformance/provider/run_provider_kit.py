@@ -1,11 +1,11 @@
-"""Judge a provider on the session and the wire (decision 0072, parts 1 and 2). Stage-0 helper (decision 0023).
+"""Judge a provider on the session, the wire and its answers (decision 0072). Stage-0 helper (decision 0023).
 
-    python conformance/provider/run_provider_kit.py [--deadline-ms N] -- <provider command>
+    python conformance/provider/run_provider_kit.py [--deadline-ms N] [--fixture FILE --site FILE [--undeclared FILE]] -- <provider command>
     python conformance/provider/run_provider_kit.py --shipped
     python conformance/provider/run_provider_kit.py --fixture FILE
     python conformance/provider/run_provider_kit.py --self-test
 
-The other judges of the conformance kit judge a kernel or a host. This one judges a provider. It runs both parts with
+The other judges of the conformance kit judge a kernel or a host. This one judges a provider. It runs parts 1 and 2 with
 its own driver, which speaks the protocol to the provider directly as docs/writing-a-provider.md describes it: a
 kernel's `session` command offers one version and sends one fixed request, so it cannot. RULES lists what is judged.
 
@@ -14,11 +14,16 @@ kernel's `session` command offers one version and sends one fixed request, so it
 - Wire: a request for every capability of the protocol, so those the manifest does not offer are asked for too, then
   the offered ones again under a line limit so small that an answer may not fit.
 
-Part 3 of the decision, the fixture a provider's author declares, is not built, and it is the part that goes through
-the kernels. Only the fixture itself can be judged yet, with `--fixture`. So no provider passes the kit yet: whatever parts 1 and 2 say, the result says `"passes_the_kit": false`
-and `session and wire judged; answers not judged`, or less if a rule was not run. The result also names the kit's
-commit, the protocol version, the platform and the provider with the digest of each file its command names. It says
-that no kernel, fixture or tool is named, and that files a provider reads and does not declare were not looked for.
+- Answers: the verdicts of a verifier, compared with those its author's fixture expects, through both seed kernels
+  (provider_answers.py). It is run only with a fixture and a site file, which names this machine's kernels, executor and
+  tools. Without them the result says `session and wire judged; answers not judged`.
+
+Only a provider that passes all three parts passes the kit, and the result then says `"passes_the_kit": true`. An
+indexer, a builder or another provider that offers no `obligation.check` never does: part 3 judges verifiers only. The
+result also names the kit's commit, the protocol version, the platform, the provider with the digest of each file its
+command names, and for part 3 the kernels, the executor and who supplied it, the fixture and the tools. It says that
+files a provider reads and does not declare were not looked for. The fixture is its author's claim: whoever records a
+result says who wrote it.
 
 Every message the kit sends is first validated against protocol/messages.schema.json. One that does not fit is a
 defect of the kit: it is reported as that, is never sent, and says nothing about the provider.
@@ -27,20 +32,25 @@ The provider is started in a private temporary folder that holds the files the r
 command that names a file is made absolute first; nothing else about the command is changed. However a session ends,
 every process in the provider's process group (on Unix) or job (on Windows) is ended before the next begins.
 
-Each rule ends `held`, `BROKEN` or `NOT RUN`, and only `held` is a pass. The exit status is 0 if every rule of parts
-1 and 2 held, 1 if the provider broke a rule, and 2 if it broke none but a rule was not run, or
-if the kit itself is at fault.
+Each rule ends `held`, `BROKEN` or `NOT RUN`, and only `held` is a pass. The exit status is 0 if every rule of the parts
+asked for held, 1 if the provider broke a rule, and 2 if it broke none but a rule was not run, the two kernels disagreed,
+or the kit itself is at fault.
 
 `--shipped` judges every provider program in providers/, each as above, and its exit status is the worst: 1 if any broke
 a rule, else 2 if any was not judged whole, none was found, or a file there might be a provider that nobody judged.
 
-`--fixture FILE` judges a provider's fixture and starts nothing: whether it claims enough for part 3 to mean something
+`--fixture FILE` alone judges a provider's fixture and starts nothing: whether it claims enough for part 3 to mean something
 (conformance/provider/provider_fixture.py lists the rules). A complete one is `fixture complete; no provider was run`.
+
+`--undeclared FILE` hands in one change to the fixture's project that its author did not declare, in the shape of the
+fixture's own `change`, with the verdict that is right after it. The provider must give that verdict through each kernel. It
+is what a second session does before a trial of a provider counts. A result says whether it was asked for.
 
 `--self-test` judges the kit with conformance/provider/planted_provider.py: each case of kit-cases.json names every
 rule that must be reported broken, with its reason, and every rule that must be reported not run. The result must name
 what was judged with what, and no process of the provider may be left running. It also judges each planted fixture of
-fixture-cases.json, which names every rule that must be reported broken.
+fixture-cases.json, which names every rule that must be reported broken, and part 3 with the planted verifier, site and
+second host of answer-cases.json. No real kernel or tool is needed for it.
 """
 from __future__ import annotations
 
@@ -66,6 +76,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import host  # noqa: E402
 import provider_host  # noqa: E402
+import provider_answers  # noqa: E402
 import provider_fixture  # noqa: E402
 import run_provider_cases as observing  # noqa: E402  the session's one request, a host's answer, and the fixture's stop
 
@@ -79,6 +90,8 @@ PLATFORM = {"os": "linux", "arch": "x86_64"}  # named in requests only: nothing 
 NEEDS_ENUMERATE = ("obligation.check", "artifact.build", "conformance.check")
 UNREAD = "is not read by this check"
 SESSION, WIRE, FIXTURE = "session", "wire", "fixture"
+PARTS = {SESSION: "session", WIRE: "wire", FIXTURE: "answers"}  # each part, and what a result says it judged
+UNDECLARED = "undeclared"  # not a part: one more rule, judged only when such a change is handed in
 # Every rule, the part it belongs to, and what it says. A part passes when all of its rules held.
 RULES = {
     "manifest": (SESSION, "answers hello with one schema-valid manifest, in time"),
@@ -94,18 +107,26 @@ RULES = {
     "same-id": (WIRE, "answers under the id of the request"),
     "in-time": (WIRE, "answers within deadline_ms"),
     "unsupported": (WIRE, "refuses a capability it does not offer with the code unsupported"),
+    **{rule: (FIXTURE, words) for rule, words in provider_answers.RULES.items()},
+    "undeclared": (UNDECLARED, provider_answers.UNDECLARED),
 }
 
 
 class Report:
     """What was found about each rule. A rule nothing exercised was not run, and is not held."""
 
-    def __init__(self):
+    def __init__(self, asked: tuple[str, ...] = (SESSION, WIRE)):
+        self.asked = asked  # the parts this run was to judge
         self.broken: dict[tuple[str, str], str] = {}
         self.held: set[str] = set()
         self.missed: dict[str, str] = {}
         self.defects: list[str] = []
+        self.disagreements: list[str] = []  # where the kernels answered differently: found against them, not the provider
         self.named: dict = {"name": None, "version": None}  # as its manifest gives them, once one was read
+        self.evidence: dict = {}  # what part 3 was run with
+
+    def rules(self) -> list[str]:
+        return [rule for rule, (part, _) in RULES.items() if part in self.asked]
 
     def state(self, rule: str) -> str:
         if any(broken == rule for broken, _ in self.broken):
@@ -113,27 +134,30 @@ class Report:
         return "held" if rule in self.held and rule not in self.missed else "NOT RUN"
 
     def parts(self) -> dict:
-        """Each part's verdict. Part 3 is not built; when it is, its verdict replaces the constant here."""
+        """Each part's verdict. One that was not asked for was not run, and a part that was not run is not a pass."""
         found = {}
-        for part in (SESSION, WIRE):
+        for part in PARTS:
             states = {self.state(rule) for rule, (of, _) in RULES.items() if of == part}
-            found[part] = "failed" if "BROKEN" in states else "not-run" if "NOT RUN" in states or self.defects else "passed"
-        return {**found, FIXTURE: "not-built"}
+            found[part] = ("not-run" if part not in self.asked else "failed" if "BROKEN" in states
+                           else "not-run" if "NOT RUN" in states or self.defects or self.disagreements and part == FIXTURE else "passed")
+        return found
 
     def judged(self) -> str:
-        """What this report judged, in one sentence. The answers wait for part 3. A part with a rule that was not run
-        counts as judged only if another of its rules was broken, for then its verdict is known."""
+        """What this report judged, in one sentence. A part with a rule that was not run counts as judged only if another
+        of its rules was broken, for then its verdict is known."""
+        def listed(names: list[str]) -> str:
+            return ", ".join(names[:-2] + [" and ".join(names[-2:])])
         parts = self.parts()
-        done = [part for part in (SESSION, WIRE) if parts[part] != "not-run"]
-        rest = [part for part in (SESSION, WIRE) if parts[part] == "not-run"] + ["answers"]
-        said = [" and ".join(done) + " judged"] if done else []
-        return "; ".join(said + [", ".join(rest[:-2] + [" and ".join(rest[-2:])]) + " not judged"])
+        done = [PARTS[part] for part in PARTS if parts[part] != "not-run"]
+        rest = [PARTS[part] for part in PARTS if parts[part] == "not-run"]
+        apart = {"NOT RUN": ["undeclared change not judged"]}.get(self.state(UNDECLARED), ["undeclared change judged"]) if UNDECLARED in self.asked else []
+        return "; ".join([listed(done) + " judged"] * bool(done) + [listed(rest) + " not judged"] * bool(rest) + apart)
 
     def exit_status(self) -> int:
         if self.defects:
             return 2
-        states = {self.state(rule) for rule in RULES}
-        return 1 if "BROKEN" in states else 2 if "NOT RUN" in states else 0
+        states = {self.state(rule) for rule in self.rules()}
+        return 1 if "BROKEN" in states else 2 if "NOT RUN" in states or self.disagreements or not states else 0
 
 
 class Broken(Exception):
@@ -471,10 +495,10 @@ def observed_identity(data: bytes) -> str:
 class Judge:
     """Every session held with one provider, and what each showed."""
 
-    def __init__(self, provider: list[str], hello_ms: int, request_ms: int, folder: str):
+    def __init__(self, provider: list[str], hello_ms: int, request_ms: int, folder: str, asked: tuple[str, ...] = (SESSION, WIRE)):
         self.provider, self.folder = provider, folder
         self.hello_ms, self.request_ms = hello_ms, request_ms
-        self.report = Report()
+        self.report = Report(asked)
         self.manifest: dict | None = None
         self.manifest_bytes = 0
         self.files = [self.place(f"kit/file-{number:02}.txt", f"file {number}\n") for number in range(64)]
@@ -489,9 +513,9 @@ class Judge:
     def talk(self, max_line: int = MAX_LINE, reordered: bool = False) -> Conversation:
         return Conversation(self.provider, self.folder, max_line, self.hello_ms, reordered)
 
-    def step(self, rules: list[str], work) -> None:
+    def step(self, rules: list[str], work) -> str:
         """One piece of the judging. The rules it judges are held only if it came to its end, and then only where it
-        reported none of them broken."""
+        reported none of them broken. Gives why it did not come to its end, or nothing."""
         why = ""
         try:
             work()
@@ -508,6 +532,7 @@ class Judge:
                 self.report.missed.setdefault(rule, why)
             else:
                 self.report.held.add(rule)
+        return why
 
     def broke(self, *found: Broken) -> None:
         for err in found:
@@ -517,7 +542,7 @@ class Judge:
         self.step(["manifest", "echo", "offered-version", "enumerate-too", "exit-after-shutdown"], self.whole_session)
         self.step(["no-common-version"], self.no_common_version)
         if self.manifest is None:
-            for rule in RULES:
+            for rule in self.report.rules():
                 if rule not in self.report.held:
                     self.report.missed.setdefault(rule, "no session could be opened")
             return self.report
@@ -525,6 +550,31 @@ class Judge:
         self.step(["answer", "same-id", "in-time", "unsupported", "only-messages"], self.every_capability)
         self.step(["line-limit"], self.under_a_small_limit)
         return self.report
+
+    def answers(self, fixture: pathlib.Path, site: pathlib.Path, undeclared: pathlib.Path | None) -> None:
+        """Part 3. What it could not come to is not run, whatever ended it."""
+        why = self.step([], lambda: self.compare(fixture, site, undeclared))
+        for rule in [*provider_answers.RULES, UNDECLARED]:
+            if rule not in self.report.held:
+                self.report.missed.setdefault(rule, why or "it was not come to")
+
+    def compare(self, fixture: pathlib.Path, site: pathlib.Path, undeclared: pathlib.Path | None) -> None:
+        if self.manifest is None:
+            with self.talk() as talk:
+                self.manifest = talk.open()
+                self.report.named = {name: self.manifest[name] for name in ("name", "version")}
+        with tempfile.TemporaryDirectory(prefix="dodona-provider-answers-", ignore_cleanup_errors=True) as folder:
+            provider_answers.Answers(self.provider, self.manifest, fixture, site, pathlib.Path(folder).resolve(), platform=this_platform(),
+                                     deadline_ms=self.request_ms, report=self.report, enumerate_in=self.enumerate_in, misfits=fixture_misfits,
+                                     identity=observed_identity, undeclared=undeclared, change_misfits=change_misfits).run()
+
+    def enumerate_in(self, folder: str, body: dict) -> dict:
+        """What the provider enumerates in `folder`, or the code of its error."""
+        with Conversation(self.provider, folder, MAX_LINE, self.hello_ms) as talk:
+            talk.open()
+            message = talk.request("obligation.enumerate", body, self.request_ms, "obligation.enumerate" in self.offered())
+            self.broke(*talk.leave("exit-after-shutdown"))
+        return message["body"] if message["type"] == "result" else {"code": message["code"]}
 
     def offered(self) -> list[str]:
         return [item["capability"] for item in self.manifest["capabilities"]]
@@ -611,12 +661,20 @@ class Judge:
             talk.request(capability, run_result(message["id"], message["body"]["next"], self.output), self.request_ms, offered)
 
 
-def judge(provider: list[str], hello_ms: int, request_ms: int) -> Report:
+def judge(provider: list[str], hello_ms: int, request_ms: int, fixture: pathlib.Path | None = None, site: pathlib.Path | None = None,
+          asked: tuple[str, ...] = (SESSION, WIRE), undeclared: pathlib.Path | None = None) -> Report:
+    """Judge the parts asked for. Part 3 needs a fixture and a site file, and takes a change its author did not declare."""
+    asked += () if undeclared is None else (UNDECLARED,)
     try:
         with tempfile.TemporaryDirectory(prefix="dodona-provider-kit-", ignore_cleanup_errors=True) as folder:
-            return Judge(provider, hello_ms, request_ms, folder).run()
+            judge = Judge(provider, hello_ms, request_ms, folder, asked)
+            if SESSION in asked:
+                judge.run()
+            if FIXTURE in asked and (judge.manifest is not None or SESSION not in asked):
+                judge.answers(fixture, site, undeclared)
+            return judge.report
     except OSError as err:
-        report = Report()
+        report = Report(asked)
         report.defects.append(f"no folder could be made for the provider: {err.strerror}")
         return report
 
@@ -653,13 +711,17 @@ def provider_files(command: list[str]) -> dict:
 def result(provider: dict, report: Report) -> dict:
     """What a record of this run must say (decision 0072): what was judged, with what, and what was not."""
     parts = report.parts()
-    states = [report.state(rule) for rule in RULES]
-    return {"judged": report.judged(), "passes_the_kit": all(verdict == "passed" for verdict in parts.values()), "parts": parts,
+    rules = report.rules()
+    states = [report.state(rule) for rule in rules]
+    unnamed = {} if FIXTURE in report.asked else {name: "no fixture and site were given" for name in ("kernels", "fixture", "tools")}
+    passes = all(verdict == "passed" for verdict in parts.values()) and report.exit_status() == 0  # the undeclared change too, if asked for
+    return {"judged": report.judged(), "passes_the_kit": passes, "parts": parts,
+            "undeclared_change": report.state(UNDECLARED) if UNDECLARED in report.asked else "not asked for",
             "provider": {**report.named, **provider}, "protocol": PROTOCOL, "platform": this_platform(), "kit": kit_revision(),
-            "not_named": {name: "belongs to part 3, which is not built" for name in ("kernels", "fixture", "tools")},
+            **report.evidence, "not_named": unnamed, "kernels_disagree": report.disagreements,
             "undeclared_inputs": "not looked for",
-            "rules": len(RULES), "held": states.count("held"), "broken": [list(pair) for pair in report.broken],
-            "not_run": [rule for rule in RULES if report.state(rule) == "NOT RUN"], "kit_defects": len(report.defects)}
+            "rules": len(rules), "held": states.count("held"), "broken": [list(pair) for pair in report.broken],
+            "not_run": [rule for rule in rules if report.state(rule) == "NOT RUN"], "kit_defects": len(report.defects)}
 
 
 def from_anywhere(command: list[str]) -> list[str]:
@@ -670,8 +732,8 @@ def from_anywhere(command: list[str]) -> list[str]:
 def result_problems(said: dict, case: dict) -> list[str]:
     """Where the result of a planted case says too much, or leaves out what a record of it needs."""
     found = []
-    if said["passes_the_kit"] is not False or said["parts"][FIXTURE] != "not-built":
-        found.append("the result says a provider passes the kit while part 3 is not built")
+    if said["passes_the_kit"] is not False or said["parts"][FIXTURE] != "not-run":
+        found.append("the result says a provider passes the kit while part 3 was not run")
     if "judged" in case and said["judged"] != case["judged"]:
         found.append(f"the result says {said['judged']!r}, expected {case['judged']!r}")
     planted = {"file": "planted_provider.py", "identity": observed_identity((PLANTS / "planted_provider.py").read_bytes())}
@@ -709,7 +771,7 @@ def planted_case(case: dict, hello_ms: int, request_ms: int, tmp: pathlib.Path) 
         found, wanted = sorted(map(list, report.broken)), sorted(case["breaks"])
         if found != wanted:
             wrong.append(f"reported broken: {found}, expected {wanted} {list(report.broken.values())}")
-        unrun = [rule for rule in RULES if report.state(rule) == "NOT RUN"]
+        unrun = [rule for rule in report.rules() if report.state(rule) == "NOT RUN"]
         if unrun != case.get("not_run", []):
             wrong.append(f"reported not run: {unrun}, expected {case.get('not_run', [])}")
         if report.exit_status() != case["exit"]:
@@ -725,9 +787,14 @@ def planted_case(case: dict, hello_ms: int, request_ms: int, tmp: pathlib.Path) 
     return wrong + survived, unfinished
 
 
-def fixture_misfits(value) -> list[str]:
+def change_misfits(value) -> list[str]:
+    """Where a change breaks the shape that schema gives a fixture's own."""
+    return fixture_misfits(value, schemas()[provider_fixture.SCHEMA]["$defs"]["change"])
+
+
+def fixture_misfits(value, shape: dict | None = None) -> list[str]:
     """Where a fixture breaks protocol/provider-fixture.schema.json."""
-    found = schema_errors(value, schemas()[provider_fixture.SCHEMA], schemas(), provider_fixture.SCHEMA)
+    found = schema_errors(value, shape or schemas()[provider_fixture.SCHEMA], schemas(), provider_fixture.SCHEMA)
     unread = [error for error in found if error.endswith(UNREAD)]
     if unread:
         raise KitDefect(f"the kit cannot read the fixture's schema: {unread[0]}")
@@ -745,7 +812,7 @@ def judge_fixture(path: pathlib.Path) -> int:
     complete = report.exit_status() == 0
     judged = f"fixture {'complete' if complete else 'not complete'}; no provider was run"
     print(judged)
-    named = {"file": path.name, "identity": observed_identity(path.read_bytes()) if path.is_file() else None}
+    named = provider_fixture.named(path, report, observed_identity)
     print(json.dumps({"judged": judged, "passes_the_kit": False, "fixture": named, "kit": kit_revision(), "rules": len(states),
                       "held": list(states.values()).count("held"), "broken": sorted(report.broken),
                       "not_run": [rule for rule, state in states.items() if state == "NOT RUN"]}))
@@ -767,6 +834,64 @@ def fixture_cases(spec: dict) -> tuple[dict[str, str], dict[str, str]]:
     return wrong, unfinished
 
 
+def planted_site(tmp: pathlib.Path, case: dict) -> pathlib.Path:
+    """The site file of one case of answer-cases.json: the reference host, a second host over it, the planted executor and ruler."""
+    host_file, site_file = str(ROOT / "tools" / "host.py"), str(PLANTS / "planted_site.py")
+    reference, planted = {"command": [sys.executable, host_file], "path": host_file}, [sys.executable, site_file]
+    second = case.get("second", "agrees")
+    path = tmp / "site.json"
+    path.write_text(json.dumps({
+        "kernels": {"first": reference, "second": reference if second == "first" else {"command": [*planted, "host", second], "path": site_file}},
+        "executor": {"command": [*planted, "executor", case.get("executor", "runs")], "supplied_by": "the provider kit's own cases"},
+        "tools": case.get("tools", [{"name": "ruler", "version": "1", "path": str(PLANTS / "planted_ruler.py")}])}), encoding="utf-8")
+    return path
+
+
+def planted_change(spec: dict, case: dict, tmp: pathlib.Path) -> pathlib.Path | None:
+    """The file of the change one case hands in, in a folder apart from the fixture, or None."""
+    if "undeclared" not in case:
+        return None
+    for name, text in spec["files"].items():
+        (tmp / name).parent.mkdir(exist_ok=True)
+        (tmp / name).write_bytes(text.encode("utf-8"))
+    path = tmp / "apart" / "change.json"
+    if case["undeclared"] is not None:
+        path.write_text(json.dumps({**spec["change"], **case["undeclared"]}), encoding="utf-8")
+    return path
+
+
+def answer_cases(spec: dict, fixtures: dict) -> tuple[dict[str, str], dict[str, str]]:
+    """Judge part 3 with every planted case: by name, those that did not come out as expected, and those that did not finish.
+    The control is judged on all three parts, since only a provider that passes them all passes the kit."""
+    wrong, unfinished = {}, {}
+    for case in spec["cases"]:
+        name, whole = case.get("name", case["mode"]), case.get("whole", False)
+        command = [sys.executable, str(PLANTS / "planted_verifier.py"), case["mode"]]
+        try:
+            with tempfile.TemporaryDirectory(prefix="dodona-provider-answer-case-", ignore_cleanup_errors=True) as folder:
+                tmp = pathlib.Path(folder).resolve()
+                fixture = provider_fixture.lay_out(fixtures, case.get("edit", {}), tmp)
+                report = judge(command, spec["deadline_ms"], spec["deadline_ms"], fixture, planted_site(tmp, case), tuple(PARTS) if whole else (FIXTURE,),
+                               planted_change(spec["undeclared"], case, tmp))
+        except OSError as err:
+            unfinished[name] = f"{type(err).__name__}: {err}"
+            continue
+        if report.defects:
+            unfinished[name] = f"the kit found itself at fault: {report.defects}"
+            continue
+        said = result(provider_files(command), report)
+        found = {"breaks": sorted(said["broken"]), "not_run": said["not_run"], "exit": report.exit_status(), "disagree": bool(said["kernels_disagree"]),
+                 "passes_the_kit": said["passes_the_kit"], "says": {key: said.get(key) for key in case.get("says", {})}}
+        wanted = {"breaks": sorted(case["breaks"]), "not_run": case.get("not_run", []), "exit": case["exit"], "disagree": case.get("disagree", False),
+                  "passes_the_kit": whole, "says": case.get("says", {})}
+        if found != wanted or case.get("because", "") not in report.missed.get(UNDECLARED, ""):
+            wrong[name] = f"found {found}, expected {wanted} {report.broken} {report.missed}"
+        lacking = [key for key in ("kernels", "executor", "fixture", "tools") if whole and not said.get(key)]
+        if lacking or whole and said["judged"] != "session, wire and answers judged" + ("; undeclared change judged" if "undeclared" in case else ""):
+            wrong[name] = f"the result of a provider that passes says {said['judged']!r} and does not name {lacking}"
+    return wrong, unfinished
+
+
 def self_test() -> int:
     spec = json.loads((PLANTS / "kit-cases.json").read_text(encoding="utf-8"))
     rejected: list[str] = []
@@ -784,18 +909,16 @@ def self_test() -> int:
         else:
             print(f"match    {name}")
     fixtures = json.loads((PLANTS / "fixture-cases.json").read_text(encoding="utf-8"))
-    wrong_fixtures, unseen_fixtures = fixture_cases(fixtures)
-    for case in fixtures["cases"]:
-        name = case["name"]
-        if name in unseen_fixtures:
-            print(f"UNFINISHED fixture, {name}: {unseen_fixtures[name]}")
-        elif name in wrong_fixtures:
-            print(f"MISMATCH fixture, {name}: {wrong_fixtures[name]}")
-        else:
-            print(f"match    fixture, {name}")
-    unfinished += len(unseen_fixtures)
-    rejected += [f"fixture, {name}" for name in wrong_fixtures]
-    total = len(spec["cases"]) + len(fixtures["cases"])
+    answers = json.loads((PLANTS / "answer-cases.json").read_text(encoding="utf-8"))
+    total = len(spec["cases"]) + len(fixtures["cases"]) + len(answers["cases"])
+    for kind, cases, (mismatched, unseen) in (("fixture", fixtures["cases"], fixture_cases(fixtures)),
+                                              ("answers", answers["cases"], answer_cases(answers, fixtures))):
+        for name in [case.get("name", case.get("mode")) for case in cases]:
+            state, why = (("UNFINISHED", f": {unseen[name]}") if name in unseen else ("MISMATCH", f": {mismatched[name]}") if name in mismatched
+                          else ("match   ", ""))
+            print(f"{state} {kind}, {name}{why}")
+        unfinished += len(unseen)
+        rejected += [f"{kind}, {name}" for name in mismatched]
     print(json.dumps({"cases": total, "matched": total - len(rejected) - unfinished,
                       "all_matched": bool(total) and not rejected and not unfinished,
                       "unfinished": unfinished, "rejected": rejected}))
@@ -803,8 +926,8 @@ def self_test() -> int:
 
 
 def tell(provider: dict, report: Report) -> None:
-    for rule, (_, words) in RULES.items():
-        state = report.state(rule)
+    for rule in report.rules():
+        words, state = RULES[rule][1], report.state(rule)
         print(f"{state:8} {rule}: {words}")
         for (broken, reason), detail in report.broken.items():
             if broken == rule:
@@ -813,8 +936,12 @@ def tell(provider: dict, report: Report) -> None:
             print(f"           {report.missed.get(rule, 'nothing exercised it')}")
     for defect in report.defects:
         print(f"KIT DEFECT {defect}")
+    for told in report.disagreements:
+        print(f"KERNELS DISAGREE {told}")
     said = result(provider, report)
-    print(said["judged"] + ("" if said["passes_the_kit"] else ". This is not a pass of the kit: part 3 is not built."))
+    lacking = " and ".join(PARTS[part] for part, verdict in said["parts"].items() if verdict != "passed")
+    print(said["judged"] + (". The provider passes the kit." if said["passes_the_kit"]
+                            else f". This is not a pass of the kit: {lacking or 'the undeclared change'} did not pass."))
     print(json.dumps(said))
 
 
@@ -925,14 +1052,19 @@ def main() -> int:
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--shipped", action="store_true")
     parser.add_argument("--fixture", type=pathlib.Path)
+    parser.add_argument("--site", type=pathlib.Path)
+    parser.add_argument("--undeclared", type=pathlib.Path)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    if args.fixture is not None and not command and not args.shipped and not args.self_test:
+    if args.undeclared is not None and (args.fixture is None or args.site is None):
+        print(__doc__)
+        return 2
+    if args.fixture is not None and args.site is None and not command and not args.shipped and not args.self_test:
         return judge_fixture(pathlib.Path(os.path.abspath(args.fixture)))
-    if args.fixture is not None:
+    if (args.fixture is None) != (args.site is None) or args.fixture is not None and (not command or args.shipped or args.self_test):
         print(__doc__)
         return 2
     if args.self_test and not command and not args.shipped:
@@ -943,7 +1075,12 @@ def main() -> int:
         print(__doc__)
         return 2
     provider = provider_files(command)  # what is about to be judged, before it runs
-    report = judge(from_anywhere(command), args.deadline_ms, args.deadline_ms)
+    if args.fixture is None:
+        report = judge(from_anywhere(command), args.deadline_ms, args.deadline_ms)
+    else:
+        report = judge(from_anywhere(command), args.deadline_ms, args.deadline_ms, pathlib.Path(os.path.abspath(args.fixture)),
+                       pathlib.Path(os.path.abspath(args.site)), tuple(PARTS),
+                       None if args.undeclared is None else pathlib.Path(os.path.abspath(args.undeclared)))
     tell(provider, report)
     return report.exit_status()
 

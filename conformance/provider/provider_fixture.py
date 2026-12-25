@@ -89,6 +89,46 @@ def judge(path: pathlib.Path, misfits: Callable[[object], list[str]]) -> tuple[d
     return fixture, report
 
 
+def undeclared(path: pathlib.Path, fixture: dict, beside: pathlib.Path, misfits: Callable[[object], list[str]]) -> dict:
+    """The change in the file `path`, which someone other than the author of `fixture` made to its project (decision 0072).
+    Its shape is that of the fixture's own `change`, and `becomes` is found beside `path`. Raises host.Refused, saying why,
+    if a provider could not be judged with it: that is a mistake of whoever made the change, and never the provider's."""
+    if not host.plain_file(path.parent, path.name, MAX_BYTES):
+        raise host.Refused(f"{path.name} is not a plain file of at most {MAX_BYTES} bytes")
+    change = host.strict_load(path.read_bytes())
+    if wrong := misfits(change):
+        raise host.Refused(f"{path.name} does not have its shape: {'; '.join(wrong)}")
+    listed = {one["name"]: one["verdict"] for one in fixture["obligations"]}
+    if change["input"] not in fixture["files"]:
+        raise host.Refused(f"{change['input']!r} is not one of the files the provider is given")
+    if change["obligation"] not in listed:
+        raise host.Refused(f"{change['obligation']!r} is not an obligation of the fixture")
+    if change["verdict"] == "error":
+        raise host.Refused("it must lead to `passed` or `failed`")
+    if change["verdict"] == listed[change["obligation"]]:
+        raise host.Refused(f"the verdict on {change['obligation']!r} is {change['verdict']!r} before and after, which a provider that never looks gives too")
+    if (reason := pathcheck.check(change["becomes"].encode("utf-8"))) is not None:
+        raise host.Refused(f"{change['becomes']!r} is refused: {reason}")
+    if not host.plain_file(path.parent, change["becomes"]):
+        raise host.Refused(f"{change['becomes']} is not there as a plain file")
+    new = (path.parent / change["becomes"]).read_bytes()
+    known = [f"{fixture['project']}/{change['input']}"] + [one["becomes"] for _, one in changes(fixture) if one["input"] == change["input"]]
+    if any((beside / name).read_bytes() == new for name in known):
+        raise host.Refused(f"the fixture already declares those bytes for {change['input']!r}")
+    return change
+
+
+def named_files(fixture: dict) -> list[str]:
+    """Every file a fixture names, from the folder it lies in."""
+    return list(dict.fromkeys([f"{fixture['project']}/{name}" for name in fixture["files"]] + [change["becomes"] for _, change in changes(fixture)]))
+
+
+def named(path: pathlib.Path, report: Report, identity: Callable[[bytes], str]) -> dict:
+    """What a result says of the fixture file it judged. A file that was refused is not read again to name it: it may be a
+    link to somewhere else, or of any size."""
+    return {"file": path.name, "identity": identity(path.read_bytes()) if report.state("readable") == "held" else None}
+
+
 def judge_files(folder: pathlib.Path, fixture: dict, report: Report) -> None:
     """The rules about the files a fixture names, and about what its changes do to them."""
     project = [f"{fixture['project']}/{name}" for name in fixture["files"]]

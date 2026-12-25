@@ -31,13 +31,20 @@ test('self-grants stay visible and below-floor grants do not count', () => {
   const selected = [...planned.kit, planned.project];
   assert.equal(new Set(selected).size, 3);
 
+  // A run may cite the shards of an earlier commit over the same inputs (decision 0067). The receipt then names the commit
+  // that ran, and one digest joins the two. Without a citation the shards ran this very commit.
+  const { citation } = source;
+  assert.ok(citation === null || (/^sha256:[a-f0-9]{64}$/u.test(citation.inputs) && Number.isInteger(citation.run_id)));
+  const ran = citation === null ? source.commit : citation.commit;
+  assert.ok(citation === null || ran !== source.commit);
   for (const family of families) {
     assert.deepEqual(observation.matched[family], selected);
     const stem = 'evidence/' + family;
     const manifest = stem + '/defects.json';
     const receipt = json(stem + '/receipt.json');
     assert.equal(receipt.kernel, family);
-    assert.equal(receipt.commit, source.commit);
+    assert.equal(receipt.commit, ran);
+    assert.ok(citation === null || receipt.inputs === citation.inputs);
     assert.equal(receipt.manifest, identity(manifest));
     assert.equal(receipt.all_caught, true);
 

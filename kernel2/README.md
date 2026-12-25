@@ -128,6 +128,10 @@ The hosted mutation shards use `plant.js --shard INDEX COUNT --witness-log FILE`
 to retain one JSON record per named catch and a completion footer. Each
 record keeps its witness names as an array, including names with commas.
 
+With `--judged FILE` a shard also keeps what every judge reported for the unchanged kernel: its closing report and the
+lines that name its cases. `--unchanged-only --judged FILE` does that and plants nothing. A judge that skips a case
+because a file is absent still passes, with fewer cases, so the workflow compares such files ([decision 0067](../decisions/0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md)).
+
 The status kit checks amendment grant order, each grant’s counted flag and verified independence for the required confirmation and matching acts.
 
 The project status and run fixtures keep an unresolved authored amendment visible as a project doubt, including after the run rereads the ledger. The reconfirmation scenarios preserve exact grants in history while judging the current baseline.

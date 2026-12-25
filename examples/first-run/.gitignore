@@ -1,0 +1,4 @@
+# What this machine has, what was run here, and the confirmation while it is written. The owner's ledger is committed.
+out/
+confirm*.json
+__pycache__/

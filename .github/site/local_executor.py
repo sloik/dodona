@@ -33,10 +33,11 @@ from contextlib import ExitStack, contextmanager
 from typing import NamedTuple
 
 ROOT = pathlib.Path.cwd()
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[2] / name) for name in ("tools", "conformance/provider")]
 import canonical  # noqa: E402
 import host  # noqa: E402
 import tooltree  # noqa: E402
+from pinned_executor import NotRun, watch  # noqa: E402
 from resolve_staged_lock import (  # noqa: E402
     has_fields, measured_pin, platform_key, portable_path, published_identity, staged_archive_listing,
 )
@@ -290,22 +291,18 @@ def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
                             if locked is not None:
                                 locked.verify()
                             try:
-                                done = subprocess.run(argv, executable=runtime.executable,
-                                                      cwd=work / run.get("cwd", "."), capture_output=True,
-                                                      timeout=wall / 1000 if isinstance(wall, int) and wall > 0 else None,
-                                                      env=child_environment())
-                                captured.write_bytes(done.stdout + done.stderr)
-                            except subprocess.TimeoutExpired as err:
-                                captured.write_bytes((err.stdout or b"") + (err.stderr or b""))
-                                report["end"] = "timed-out"
-                            except OSError:
-                                report["end"] = "unavailable"
+                                status, printed = watch(argv, work / run.get("cwd", "."), output_bytes=None, env=child_environment(),
+                                                        wall_ms=wall if isinstance(wall, int) and wall > 0 else None)
+                                captured.write_bytes(printed)
+                            except NotRun as err:
+                                captured.write_bytes(err.printed)
+                                report["end"] = err.end
                             else:
                                 if locked is not None:
                                     locked.verify()
                                 outputs = capture()
                         if "end" not in report:
-                            report.update(end="exited", exit_status=done.returncode, outputs=outputs)
+                            report.update(end="exited", exit_status=status, outputs=outputs)
                     except (host.Refused, OSError):
                         report["end"] = "cancelled"
         report["captured_output"] = {"path": captured.relative_to(ROOT).as_posix(), "identity": identity(captured)}

@@ -158,6 +158,15 @@ jobs:
         with:
           ref: ${{ steps.discover.outputs.sha }}
           persist-credentials: false
+      # A Repository run that cites another kept the cited receipts as its own artifact (decision 0067). Older runs have none.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.discover.outputs.ready == 'true'
+        with:
+          pattern: cited-planted-defects
+          merge-multiple: true
+          path: ${{ runner.temp }}/trace-inputs/cited
+          run-id: ${{ steps.discover.outputs.repository-run-id }}
+          github-token: ${{ github.token }}
       - name: Bind both producers to the revision
         id: bind
         if: steps.discover.outputs.ready == 'true'
@@ -181,9 +190,16 @@ jobs:
             done | jq -s . > "$1"
           }
           list_traces "$RUNNER_TEMP/trace-artifacts.json"
+          cited=()
+          if [ -e "$RUNNER_TEMP/trace-inputs/cited/citation.json" ]; then
+            # The lookup compares the listed files of every main run's commit, so it needs their history.
+            git fetch --quiet --unshallow origin main
+            python3 .github/site/cite_run.py recheck "$RUNNER_TEMP/trace-inputs/cited" "$REPOSITORY_RUN" "$RUNNER_TEMP/cited-run.json"
+            cited=(--citation "$RUNNER_TEMP/trace-inputs/cited/citation.json" --cited-run "$RUNNER_TEMP/cited-run.json")
+          fi
           python3 .github/site/reconcile_trace.py bind --commit "$SHA" --model-run "$RUNNER_TEMP/model-run.json" \
             --repository-run "$RUNNER_TEMP/repository-run.json" --trace-artifacts "$RUNNER_TEMP/trace-artifacts.json" \
-            --out "$RUNNER_TEMP/trace-producers.json"
+            --out "$RUNNER_TEMP/trace-producers.json" "${cited[@]}"
       - name: Fetch this protected revision's Model receipt
         if: steps.discover.outputs.ready == 'true'
         env:
@@ -208,7 +224,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.discover.outputs.ready == 'true'
         with:
-          name: mutation-receipt-rust
+          pattern: mutation-receipt-rust
+          merge-multiple: true
           path: ${{ runner.temp }}/trace-inputs/rust/receipt
           run-id: ${{ steps.discover.outputs.repository-run-id }}
           github-token: ${{ github.token }}
@@ -222,7 +239,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.discover.outputs.ready == 'true'
         with:
-          name: mutation-receipt-javascript
+          pattern: mutation-receipt-javascript
+          merge-multiple: true
           path: ${{ runner.temp }}/trace-inputs/javascript/receipt
           run-id: ${{ steps.discover.outputs.repository-run-id }}
           github-token: ${{ github.token }}
