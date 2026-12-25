@@ -639,6 +639,7 @@ def main() -> int:
     status = jsonschema.Draft202012Validator(schemas["status.schema.json"], registry=registry)
     problems.extend(status_policy_problems(status))
     problems.extend(status_absence_problems(status))
+    problems.extend(status_strength_problems(status))
     native_status = jsonschema.Draft202012Validator(schemas["project-status.schema.json"], registry=registry)
     problems.extend(native_status_problems(native_status))
     messages = jsonschema.Draft202012Validator(schemas["messages.schema.json"], registry=registry)
@@ -654,7 +655,9 @@ def main() -> int:
     problems.extend(check_lock_platform_fixtures(lock_schema))
     problems.extend(check_generated_staged_lock(lock_schema))
     policy = tomllib.loads((ROOT / "policy.toml").read_text(encoding="utf-8"))
-    for err in jsonschema.Draft202012Validator(schemas["policy.schema.json"], registry=registry).iter_errors(policy):
+    policy_schema = jsonschema.Draft202012Validator(schemas["policy.schema.json"], registry=registry)
+    problems.extend(policy_floor_problems(policy_schema))
+    for err in policy_schema.iter_errors(policy):
         problems.append(f"policy.toml: {err.message[:160]}")
     evidence = jsonschema.Draft202012Validator(schemas["evidence-record.schema.json"], registry=registry)
     problems.extend(evidence_strength_problems(evidence))
@@ -865,6 +868,60 @@ def status_policy_problems(validator) -> list[str]:
     elif not (len(errors) == 1 and errors[0].validator == "required" and list(errors[0].absolute_path) == ["policy"]
               and errors[0].validator_value == ["identity"]):
         problems.append(f"status passed without a policy identity: rejected for the wrong reason ({errors[0].message})")
+    return problems
+
+
+def status_strength_problems(validator) -> list[str]:
+    """A status may not lend a build a strength (decision 0050, row 3), and leaving the kind out excuses no check from one."""
+    platform = {"os": "linux", "arch": "x86_64"}
+    strength = {"class": "fixture", "rank": "sampled"}
+    decided = {"binding": "widths", "name": "one", "platform": platform, "status": "passed",
+               "non_vacuous": "none-planted", "isolation": "none", "trusted_base": []}
+    undecided = {"binding": "widths", "name": "one", "platform": platform, "status": "unknown", "reason": "never-run"}
+
+    def errors(obligation: dict) -> list:
+        report = {"status": "0.2", "policy": {"reference": "same"}, "project": {"status": "unknown"},
+                  "platforms": [platform], "intents": [], "obligations": [obligation], "errors": []}
+        return list(validator.iter_errors(report))
+
+    problems = []
+    for kind, without, with_one in ((None, False, True), ("check", False, True), ("conformance", False, True),
+                                    ("build", True, False), ("reproducibility", True, True)):
+        named = {} if kind is None else {"kind": kind}
+        label = "of no stated kind" if kind is None else f"of kind {kind}"
+        for status in ("passed", "failed"):
+            bare = dict(decided, **named, status=status)
+            for wrong, obligation, valid in (("without strength", bare, without),
+                                             ("with strength", dict(bare, strength=strength), with_one)):
+                found = errors(obligation)
+                if valid and found:
+                    problems.append(f"status {status} obligation {label} {wrong}: refused ({found[0].message[:120]})")
+                elif not valid and not found:
+                    problems.append(f"status {status} obligation {label} {wrong}: accepted")
+                elif not valid and (len(found) != 1 or list(found[0].absolute_path) != ["obligations", 0]
+                                    or found[0].validator not in ("required", "not")):
+                    problems.append(f"status {status} obligation {label} {wrong}: refused for the wrong reason ({found[0].message[:120]})")
+        for field in ("non_vacuous", "isolation", "trusted_base"):
+            missing = dict(decided, **named, **({} if kind == "build" else {"strength": strength}))
+            del missing[field]
+            if not errors(missing):
+                problems.append(f"status obligation {label} without {field}: accepted")
+        if errors(dict(undecided, **named)):
+            problems.append(f"status undecided obligation {label}: refused")
+    if not errors(dict(decided, kind="compile")):
+        problems.append("status obligation of an unknown kind: accepted")
+    return problems
+
+
+def policy_floor_problems(validator) -> list[str]:
+    """The schema says how a floor below 1 is read (decision 0050, row 8). The kit's cases judge that it is."""
+    problems = []
+    for floor, valid in ((0, True), (1, True), (-1, False)):
+        if validator.is_valid({"policy": "0.2", "reference": "main", "gates": {"min_hard": floor}}) != valid:
+            problems.append(f"policy min_hard {floor}: {'refused' if valid else 'accepted'} by policy.schema.json")
+    stated = validator.schema["properties"]["gates"]["properties"]["min_hard"].get("description", "")
+    if "A value below 1 is read as 1" not in stated:
+        problems.append("policy.schema.json: min_hard does not say that a value below 1 is read as 1")
     return problems
 
 

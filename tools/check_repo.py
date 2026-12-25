@@ -6652,6 +6652,27 @@ def gap_evidence_strength_follows_kind() -> None:
             problems.append(f"evidence-record.schema.json: no strength condition for {kinds}")
 
 
+def gap_status_strength_follows_kind() -> None:
+    """The status schema asked a build for a strength, which a build record may not have (decision 0050, row 3)."""
+    schema = json.loads((ROOT / "protocol" / "status.schema.json").read_text(encoding="utf-8"))
+    obligation = schema["$defs"]["obligation_status"]
+    conditions = obligation.get("allOf", [])
+    if obligation["properties"].get("kind", {}).get("$ref") != "evidence-record.schema.json#/properties/kind":
+        problems.append("status.schema.json: an obligation's kind is not the evidence record's own list")
+    if any("strength" in condition.get("else", {}).get("required", []) for condition in conditions):
+        problems.append("status.schema.json: every decided obligation must state a strength, builds included")
+    # No `required` on kind in the first condition: an obligation that names none is held to what a check must state.
+    for name, condition in (
+        ("a decided check", {"if": {"properties": {"status": {"not": {"const": "unknown"}},
+                                                   "kind": {"enum": ["check", "conformance"]}}},
+                             "then": {"required": ["strength"]}}),
+        ("a build", {"if": {"properties": {"kind": {"const": "build"}}, "required": ["kind"]},
+                     "then": {"not": {"required": ["strength"]}}}),
+    ):
+        if condition not in conditions:
+            problems.append(f"status.schema.json: no strength condition for {name}")
+
+
 def gap_no_generated_files_are_tracked() -> None:
     """Compiled caches and installed dependency trees are generated files."""
     listed = tracked_files()
@@ -11585,6 +11606,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_absent_floor_has_intent_and_tree_witnesses,
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
+              gap_status_strength_follows_kind,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
