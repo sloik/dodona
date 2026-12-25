@@ -6,7 +6,7 @@ dodona is not finished, and [the last section](#what-this-does-not-show) says wh
 
 ## What you need
 
-- Git, Python 3.12 or later with pip (on Debian and Ubuntu a package of its own, `python3-pip`), and Node 22 or later.
+- Git that knows your name and email (`git config user.name` and `git config user.email` print them), Python 3.12 or later with pip (on Debian and Ubuntu a package of its own, `python3-pip`), and Node 22 or later.
 - **A Node that is one file**, as [nodejs.org](https://nodejs.org/en/download) publishes it. dodona keeps a result for the exact tool that gave it, so it has to measure all of that tool. Homebrew's Node is a small starter that loads the rest from other folders, so step 2 refuses it. The kernel itself runs on the Node from your PATH either way.
 - An empty folder with a copy of dodona in it: `git clone https://github.com/sloik/dodona`.
 
@@ -30,7 +30,7 @@ $ cp -r ../dodona/providers/intents providers
 | [intents/0001-greet.md](../examples/first-run/intents/0001-greet.md) | What the work is for, who owns it, who builds it, and which test shows that it is done |
 | [policy.toml](../examples/first-run/policy.toml) | What must hold before the project counts as passed |
 
-A **provider** knows one kind of tool or file. The two you copied read Node's tests and the intents. Their code is part of what a result rests on, so it belongs to your project, and a change to it makes the old results count no more.
+A **provider** knows one kind of tool or file. The two you copied read Node's tests and the intents. What dodona says rests on their code, so it belongs to your project. After a change to the one that reads the tests, or a file added to it, the old results count no more.
 
 ## 2. Say what this machine has
 
@@ -270,33 +270,34 @@ policy the same as on refs/heads/main
 | check `unknown` | There is no such result. `never-run` also follows a run that ended in an error; the line `ran …` counts those |
 | intent `draft` | Nobody has agreed to it as it is now, or what they wrote doesn't count (step 5) |
 | intent `open` | Agreed, and at least one criterion that must hold isn't shown |
-| intent `fulfilled` | Agreed, and every criterion is shown |
+| intent `fulfilled` | Agreed, and every criterion that must hold is shown. A softer one that isn't is named after `not shown` |
 | `evidence: sampled` | What the weakest criterion rests on. A test tries examples, so it samples. `none` is less, and a proof is more |
 | `separation: self` | How far from the builder the judging was, at its weakest, and in which act. One act is agreeing to the criteria (`confirm-baseline`). Each test that a criterion rests on adds one more: saying that it shows the criterion (`match-check`). Nobody has put those on record here, so they count as the builder's own word |
 | `0 of 2 acts apart or better` | How many of those acts a fresh session did that somebody other than the builder had briefed. Nothing can prove that yet, so today it is always 0 |
 | project `passed` | Every intent that `policy.toml` requires is done, and there is no doubt |
 | project `failed` | Something it requires has failed |
 | project `unknown` | Anything else. Each doubt, each missing result and each missing agreement is named |
-| `policy the same as on …` | Where the policy was read that yours was compared with: `refs/heads/` is your own copy, `refs/remotes/origin/` is `origin`'s as last fetched. If it says `not the same` or `compared with nothing`, a doubt says so too, and the project doesn't pass |
+| `policy the same as on …` | Where the policy was read that yours was compared with: `refs/heads/` is your own copy, `refs/remotes/origin/` is `origin`'s as last fetched. If it says `compared with nothing`, a doubt says so too, and the project doesn't pass. The same goes for `not the same`, unless somebody approved the change in `owner.ledger`. The line then says so, and [you should look at the change yourself](#what-this-does-not-show) |
 
 Other words come up in other projects. [MODEL.md](../MODEL.md) has them all.
 
-`use.py` exits with 0 for `passed`, 1 for `failed` and 2 for everything else, so a script can go on only when it's `passed`.
+`status` and `run` exit with 0 for `passed`, 1 for `failed` and 2 for everything else, so a script can go on only when it's `passed`.
 
 ## Your own project
 
 Do step 1 under another name, put your own files in place of `src/` and `tests/`, write your goals into `intents/` as step 7 does, `--write` included, and go on from step 2. If your project exists already, copy `dodona.toml` and `policy.toml` into it, add the lines of `.gitattributes` and `.gitignore`, copy the two providers into its `providers/`, and write its goals the same way. In `dodona.toml`, change the name and what each binding matches.
 
-- **The policy's line.** Your `policy.toml` is compared with the one committed on `main`. If the repository has an `origin`, that is `origin`'s `main` as you last fetched it. So commit the policy there before you ask, and push it if there is an `origin`; until then the project stays `unknown`. If your line has another name, say it in two places: `reference = "master"` at the top of `policy.toml`, and `--line master` at the end of the command that writes the site file. The policy alone can't choose what it is compared with.
+- **The policy's line.** Your `policy.toml` is compared with the one committed on `main`. If the repository has an `origin`, that is `origin`'s `main` as you last fetched it. So commit the policy there before you ask, and push it if there is an `origin`; until then the project stays `unknown`. A clone that holds only one branch, as many build services make it, has to fetch `main` too, and the report gives the command. If your line has another name, say it in two places: `reference = "master"` at the top of `policy.toml`, and `--line master` at the end of the command that writes the site file. The policy alone can't choose what it is compared with.
 - **Tests.** The provider reads files named `*.test.js`, and in each the one test that starts a line with `test('a name', …)`, the name in plain quotes. The report names a file that holds two, but doesn't say why no check can be made of it. **It says nothing about a file without such a line**, for example one that uses `describe`, `it` or `test.only`. Nor does it tell you when a name in `checks` matches nothing while another one there does. So look for each of your test files in the report. If a criterion `is linked to no check`, compare its `checks` with the names in the report.
-- **What a test loads.** Each test runs in a folder that holds only the files its binding matches, for two minutes at most. So `match` must name everything the test loads, `package.json` included.
+- **What a test loads.** Each test runs in a folder that holds only the files its binding matches, for two minutes at most. They run one after another, and dodona waits up to a day for all of them. So `match` must name everything the test loads, `package.json` included.
 - **Parts.** When a file changes, all tests of its binding have to run again. To keep two parts apart, give each a binding. No file may be in both, so each part needs a folder of its own, with its own `package.json`.
 - **Another test tool.** It needs a provider of its own: [writing a provider](writing-a-provider.md).
 
 ## What this does not show
 
 - **Who agreed.** The names of the sessions are the word of whoever wrote them. Nobody checks that they are two, so one agent could write both and bring a project to `passed` alone.
-- **That nobody lowered the bar.** The policy is compared with the one on `main`: `origin`'s if `origin` has that line, and otherwise your own copy's, as here. Whoever can change that line can change the policy.
+- **That the results are real.** `out/dodona.ledger` keeps them, and whoever can write there can add one by hand, with `ask ledger-append`. Whoever can change `providers/` can have a failure reported as a pass. So run the checks in a fresh clone that the builder can't write to, and look at every change in `providers/`.
+- **That nobody lowered the bar.** The policy is compared with the one on `main`: `origin`'s if there is an `origin`, and otherwise your own copy's, as here. Whoever can change that line can change the policy. So can whoever changes `policy.toml` and writes an approval into `owner.ledger`: how far apart that approval has to be is read from the changed file itself, and it can say `self`. [Decision 0074](../decisions/0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md) proposes to read it from `main`'s policy instead. Until that is built, look at the change yourself when the report says that an approval let it count.
 - **That a test still asks for what it did.** An agreement holds for the goal and for the names of its tests, not for what is in them. If somebody takes a case out of a test, or empties it, the project passes again after the next run. dodona has a guard against that, which this example doesn't use yet ([issue 489](https://github.com/sloik/dodona/issues/489)): `policy.toml` can ask that every test catches [a planted defect](writing-a-provider.md#planted-defects-for-node-tests).
 - **That two kernels agree.** One kernel gave these answers. dodona's own are given by two. To ask the first one, [build it](../kernel/README.md#build-and-judge) and let `kernel` in the site file be a list with its path.
 - **Anything after delivery.** A criterion can also be judged once the work is in use. How that is written is in [the intents' own page](../intents/README.md).

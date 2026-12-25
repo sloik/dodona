@@ -12,10 +12,11 @@ strictly, so that no command on it is left out without a word:
   and it must exit with 0 for `passed`, 1 for `failed` and 2 for the rest.
 - ```diff: the change is made as `git apply` makes it.
 - ```js NAME, ```json NAME and ```markdown NAME: the new file NAME is written.
-- ```text and ```toml are shown and not followed, so they may hold no command.
+- ```text and ```toml are shown and not followed, so no line of theirs may start with `$ `.
 
-Any other block is refused, and so are HTML and an indented fence, which could hide a command from a reader or from this
-check. A command inside a sentence is not seen here.
+Any other block is refused, and so are HTML, a quote and a line indented like code, which could hide a command from a
+reader or from this check. Not seen here: a command inside a sentence, and one in a ```text or ```toml block that does
+not start with `$ `.
 
 `cd`, `mkdir` and `cp -r` are done by this check itself, `python3` is the Python it runs on, and everything else is
 started without a shell. So a command that needs one is refused, and the page means the same on every system. What a
@@ -54,23 +55,24 @@ def blocks(text: str) -> list[tuple[int, str, list[str]]]:
     """The fenced blocks of a page, in order: the line each starts at, what it is, and its lines."""
     found, inside = [], None
     for number, line in enumerate(text.splitlines(), 1):
-        fence = re.match(r"\s*(?:```|~~~)", line)
         if inside is not None:
             if line == "```":
                 found.append(inside)
                 inside = None
-            elif fence:
+            elif re.match(r"\s*(?:```|~~~)", line):
                 raise Differs(f"line {number}: a fence inside a block")
             else:
                 inside[2].append(line)
-        elif fence:
+        elif re.search("```|~~~", line):
             if not re.fullmatch(r"```[a-z]+( [\w./-]+)?", line):
                 raise Differs(f"line {number}: a fence this check does not know: {line!r}")
             inside = (number, line[3:], [])
-        elif "<!--" in line or re.match(r"\s*<[/?!a-zA-Z]", line):
+        elif re.search("<[/?!a-zA-Z]", line):
             raise Differs(f"line {number}: HTML could hide what follows")
         elif re.match(r"\s*\$ ", line):
             raise Differs(f"line {number}: a command outside a console block")
+        elif re.match(r" {0,3}>|    |\t", line):
+            raise Differs(f"line {number}: a quote or an indented line could hold a block of its own")
     if inside is not None:
         raise Differs(f"line {inside[0]}: a block without an end")
     return found

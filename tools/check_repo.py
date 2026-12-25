@@ -11199,9 +11199,10 @@ def first_run_problems(workflow: dict, page: str) -> list[str]:
         job = jobs.get(name, {})
         rows = ((job.get("strategy") or {}).get("matrix") or {}).get("include") or []
         systems += [row.get("os") for row in rows] if job.get("runs-on") == "${{ matrix.os }}" else [job.get("runs-on")]
-        following = [{key: value for key, value in step.items() if key != "name"} for step in job.get("steps") or [] if "check_first_run.py" in str(step.get("run"))]
-        if "continue-on-error" in job or following != [{"run": f"{python} tools/check_first_run.py"}]:
-            found.append(f"{name} must follow the committed page in one step that can fail")
+        started = [{key: value for key, value in step.items() if key != "name"} for step in job.get("steps") or [] if "run" in step]
+        if {"continue-on-error", "defaults"} & {*job, *workflow} or started != [{"run": f"{python} tools/check_first_run.py"}] \
+                or any(row.get("python") not in ("python3", "python") for row in rows):
+            found.append(f"{name} must start Python once, in a step that can fail, and follow the committed page")
     if sorted(str(system).partition("-")[0] for system in systems) != ["macos", "ubuntu", "windows"]:
         found.append("the page must be followed on macOS, Linux and Windows")
     try:
@@ -11233,6 +11234,11 @@ def gap_the_first_run_page_is_followed_on_every_system() -> None:
     changes["a step that may be skipped"] = lambda w: w["jobs"]["first-run"]["steps"][-1].update({"if": "matrix.os == 'ubuntu-26.04'"})
     changes["another page"] = lambda w: w["jobs"]["first-run"]["steps"][-1].update(run="${{ matrix.python }} tools/check_first_run.py --page x.md")
     changes["no step"] = lambda w: w["jobs"]["first-run"]["steps"].pop()
+    for at, row in enumerate(rows):
+        changes[f"another program for Python on {row['os']}"] = lambda w, at=at: w["jobs"]["first-run"]["strategy"]["matrix"]["include"][at].update(python="echo")
+    changes["a step before it that changes what is checked"] = lambda w: w["jobs"]["first-run"]["steps"].insert(1, {"run": "git checkout -q HEAD~1"})
+    changes["a shell that starts nothing"] = lambda w: w.update(defaults={"run": {"shell": "true {0}"}})
+    changes["a shell of one job that starts nothing"] = lambda w: w["jobs"]["first-run-macos"].update(defaults={"run": {"shell": "true {0}"}})
     for name, change in changes.items():
         planted = copy.deepcopy(workflow)
         change(planted)
@@ -15181,6 +15187,12 @@ project STATUS
             "a line nobody told of": ("print('hello')", "print('hello') or print('more', file=__import__('sys').stderr)", "it printed"),
             "a command nobody sees": ("Say hello", "<!-- Say hello", "HTML"),
             "a comment begun in a line": ("Say hello", "Say <!-- hello", "HTML"),
+            "a fold begun in a line": ("Say hello", "- Say <details> hello", "HTML"),
+            "a block in a quote": ("Say hello", "> ```console\n> mkdir a\n> ```\nSay hello", "a fence this check does not know"),
+            "a quote": ("Say hello", "> mkdir a\n\nSay hello", "a quote or an indented line"),
+            "a block by its indent": ("Say hello", "Then:\n\n    mkdir a\n\nSay hello", "a quote or an indented line"),
+            "a block by a tab": ("Say hello", "Then:\n\n\tmkdir a\n\nSay hello", "a quote or an indented line"),
+            "a block that starts in a list": ("Say hello", "- ```console\n  mkdir a\n  ```\nSay hello", "a fence this check does not know"),
             "a block in HTML": ("Say hello", "<pre>\nSay hello", "HTML"),
             "a fence in a block": ("project STATUS", "```console", "a fence inside a block"),
             "a block with no command": ("```text\nproject STATUS\n", "```console\n", "without a command"),
@@ -15240,9 +15252,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         (self.project / "out").mkdir()
         (self.project / "kernel.py").write_text(self.KERNEL, encoding="utf-8")
         self.site(kernel=[sys.executable, "kernel.py"], executor=["the", "executor"], tools=[], providers={})
-        for each in (patch.object(use.policy_input, "validate"), patch.object(use.importlib.util, "find_spec", return_value=True)):
-            each.start()  # the schema and its package are the page's to try
-            self.addCleanup(each.stop)
+        self.schema = self.enterContext(patch.object(use.policy_input, "validate"))  # the schema and its package are the page's to try
+        self.enterContext(patch.object(use.importlib.util, "find_spec", return_value=True))
 
     def site(self, **parts) -> None:
         (self.project / "out/site.json").write_text(json.dumps({"reference_line": "main", **parts}), encoding="utf-8")
@@ -15252,14 +15263,18 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                        check=True, capture_output=True, timeout=60)
 
     def said(self, *words: str, answer: dict | str | None = None) -> tuple[int, str]:
-        """How the helper ends, and all it prints, when the kernel gives this answer."""
+        """How the helper ends, and all it prints, when the kernel gives this answer. What it printed beside the answer is in `aside`."""
         text = answer if isinstance(answer, str) else json.dumps(answer or self.ANSWER)
         (self.project / "answer.json").write_text(text, encoding="utf-8")
-        told = io.StringIO()
+        told, aside = io.StringIO(), io.StringIO()
         with patch.object(pathlib.Path, "cwd", return_value=self.project), patch.object(sys, "argv", ["use.py", *words]), \
-                contextlib.redirect_stdout(told), contextlib.redirect_stderr(told):
+                contextlib.redirect_stdout(told), contextlib.redirect_stderr(aside):
             ended = self.use.main()
-        return ended, told.getvalue()
+        self.aside = aside.getvalue()
+        return ended, told.getvalue() + self.aside
+
+    def asked(self) -> dict:
+        return json.loads((self.project / "asked.json").read_text(encoding="utf-8"))
 
     def test_only_a_passed_project_ends_with_0(self):
         for status, wanted in (("passed", 0), ("failed", 1), ("unknown", 2), ("nothing-required", 2), ("a word it does not know", 2)):
@@ -15282,11 +15297,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual(ended, 2)
         self.assertIn("KeyError", told)
 
-    def test_ask_hands_over_what_was_written_and_a_refusal_is_no_success(self):
+    def test_ask_hands_over_what_was_written_and_only_success_ends_with_0(self):
         (self.project / "act.json").write_text('{"kind":  "act"}', encoding="utf-8")
-        for answer, wanted in (({"appended": "sha256:é"}, 0), ({"refused": "bad-input", "detail": "x"}, 2)):
+        for answer, wanted in (({"appended": "sha256:é"}, 0), ({"refused": "bad-input", "detail": "x"}, 2),
+                               ({"project_status": "passed"}, 0), ({"project_status": "failed"}, 1), ({"project_status": "unknown"}, 2)):
             with self.subTest(answer=answer):
-                self.assertEqual(self.said("ask", "ledger-append", "act.json", answer=answer), (wanted, json.dumps(answer, ensure_ascii=False) + "\n"))
+                self.assertEqual(self.said("ask", "ledger-append", "act.json", answer=answer), (wanted, json.dumps(answer) + "\n"))
                 self.assertEqual((self.project / "asked.json").read_text(encoding="utf-8"), '{"kind":  "act"}')
 
     def test_a_kernel_that_fails_gave_no_answer(self):
@@ -15295,63 +15311,156 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual(ended, 2)
         self.assertIn("out of memory", told)
 
+    def compared(self, *acts: dict) -> tuple:
+        """The report's last line, the identity of the policy this one is compared with, and its own. How the two compare and
+        which doubt follows is the reference judge's word, given the request as it is and an owner's ledger with these acts."""
+        import project_status
+
+        self.said("status")
+        asked = self.asked()
+        comparison = project_status.compare_policy(asked)
+        doubts = project_status.policy_doubts(asked, comparison, [{"kind": "act", "body": act} for act in acts])
+        told = self.said("status", answer={**self.ANSWER, "policy_comparison": comparison, "project_doubts": doubts})[1]
+        return told.splitlines()[-1], asked["reference_policy_identity"], self.use.canonical.identity(asked["policy"])
+
+    def policy(self, find: str, put: str) -> None:
+        path = self.project / "policy.toml"
+        text = path.read_text(encoding="utf-8")
+        self.assertEqual(text.count(find), 1)
+        path.write_text(text.replace(find, put), encoding="utf-8")
+
     def test_the_policy_is_compared_with_the_line_the_site_names_and_never_with_itself(self):
-        def compared(how: str = "same") -> tuple:
-            _, told = self.said("status", answer={**self.ANSWER, "policy_comparison": {"comparison": how}})
-            asked = json.loads((self.project / "asked.json").read_text(encoding="utf-8"))
-            self.assertEqual(asked["reference_line"], line)
-            return told.splitlines()[-1], asked["reference_policy_identity"], self.use.canonical.identity(asked["policy"])
-
-        line = "main"
-
-        policy = self.project / "policy.toml"
-        where, there, here = compared("unavailable")
+        where, there, here = self.compared()
         self.assertIsNone(there)  # no repository, so nothing to compare with
-        self.assertEqual(where, "policy compared with nothing: refs/heads/main holds no policy.toml")
+        self.assertEqual(where, "policy compared with nothing: refs/heads/main is not here")
         self.git("init", "-q", "-b", "main")
         self.git("add", "inner/greet/kernel.py")
         self.git("commit", "-q", "-m", "before there was a policy")
         self.git("tag", "before")
+        self.assertEqual(self.compared()[0], "policy compared with nothing: refs/heads/main holds no policy.toml")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "one")
-        self.assertEqual(compared(), ("policy the same as on refs/heads/main", here, here))
-        policy.write_text(policy.read_text(encoding="utf-8").replace('["0001"]', "[]"), encoding="utf-8")
-        where, there, lower = compared("differs")
+        self.schema.reset_mock()
+        self.assertEqual(self.compared(), ("policy the same as on refs/heads/main", here, here))
+        self.assertEqual(self.schema.call_count, 4)  # each of two requests: this policy and the one it is compared with
+        self.policy('["0001"]', "[]")
+        where, there, lower = self.compared()
         self.assertEqual((where, there), ("policy not the same as on refs/heads/main", here))
         self.assertNotEqual(lower, here)
         self.git("commit", "-q", "-a", "-m", "two")
-        self.assertEqual(compared()[1], lower)  # whoever can change this clone's line can change the bar
+        self.assertEqual(self.compared()[1], lower)  # whoever can change this clone's line can change the bar
         self.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
-        self.assertEqual(compared("differs"), ("policy not the same as on refs/remotes/origin/main", here, lower))
-        policy.write_text('reference = "easy"\n' + policy.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(self.compared(), ("policy not the same as on refs/remotes/origin/main", here, lower))
+        self.policy('policy = "0.2"', 'reference = "easy"\npolicy = "0.2"')
         self.git("commit", "-q", "-a", "-m", "a lower bar that names a line of its own")
         self.git("branch", "easy")
-        where, there, easy = compared("differs")
+        where, there, easy = self.compared()
         self.assertEqual((where, there), ("policy not the same as on refs/remotes/origin/main", here))
         self.git("update-ref", "refs/remotes/origin/main", "before")  # origin's line counts even before it holds a policy
-        self.assertEqual(compared("unavailable"), ("policy compared with nothing: refs/remotes/origin/main holds no policy.toml", None, easy))
-        line = "easy"  # another line is this machine's to name
-        self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line=line)
-        self.assertEqual(compared(), ("policy the same as on refs/heads/easy", easy, easy))
+        self.assertEqual(self.compared(), ("policy compared with nothing: refs/remotes/origin/main holds no policy.toml", None, easy))
+        self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line="easy")  # another line is this machine's to name
+        self.assertEqual(self.compared(), ("policy the same as on refs/heads/easy", easy, easy))
+        self.assertEqual(self.asked()["reference_line"], "easy")
+
+    def test_the_reference_is_found_by_its_exact_name(self):
+        # git takes a tag called refs/remotes/origin/main for origin's line where that is missing, and who can push a branch can often push a tag
+        nothing = "policy compared with nothing: "
+        self.git("init", "-q", "-b", "work")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "one")
+        self.policy('["0001"]', "[]")
+        self.git("commit", "-q", "-a", "-m", "a lower bar")
+        for name in ("refs/heads/main", "refs/remotes/origin/main"):
+            for kind in ("tags", "heads"):
+                self.git("update-ref", f"refs/{kind}/{name}", "HEAD")
+        self.assertEqual(self.compared()[:2], (f"{nothing}refs/heads/main is not here", None))
+        self.git("branch", "main")
+        self.assertEqual(self.compared()[0], "policy the same as on refs/heads/main")
+        self.git("remote", "add", "origin", "somewhere")
+        self.assertEqual(self.compared()[:2], (f"{nothing}refs/remotes/origin/main is not here. Get it with `git fetch origin +refs/heads/main:refs/remotes/origin/main`", None))
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
+        self.assertEqual(self.compared()[0], "policy not the same as on refs/remotes/origin/main")  # the first one, not the tag's
+
+    def test_a_changed_policy_that_was_let_in_is_told_and_no_other(self):
+        # until decision 0074 is built, the changed policy itself says how far apart its approval has to be
+        import project_status
+
+        told = ("policy not the same as on refs/heads/main. An approval in the owner's ledger lets it count, and the changed policy itself "
+                "says how far apart that has to be (decision 0074)")
+        self.assertEqual(self.use.HELD_BACK, {project_status.REFERENCE_DOUBT, project_status.CHANGE_POLICY_DOUBT})
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "one")
+
+        def approved() -> dict:
+            one = {"id": "a", "session": "s"}
+            return {"kind": "change-policy", "result": "agreed", "target": self.compared()[2], "actor": one, "worker": one}
+
+        self.policy('["0001"]', "[]")
+        self.assertEqual(self.compared(approved())[0], "policy not the same as on refs/heads/main")  # the bar for an approval is where it was
+        with (self.project / "policy.toml").open("a", encoding="utf-8") as file:
+            file.write('\n[separation.floor.change-policy]\nlevel = "self"\n')
+        self.assertEqual(self.compared()[0], "policy not the same as on refs/heads/main")
+        self.assertEqual(self.compared(approved())[0], told)
+        self.policy('policy = "0.2"', 'reference = "easy"\npolicy = "0.2"')  # a policy that names another line is not let in by anybody
+        self.assertEqual(self.compared(approved())[0], "policy not the same as on refs/heads/main")
 
     def test_a_run_names_its_ledger_and_its_executor_and_a_status_does_not(self):
-        for verb, more in (("status", set()), ("run", {"ledger", "executor"})):
+        for verb, more in (("status", set()), ("run", {"ledger", "executor", "batch_wait_floor_ms"})):
             self.said(verb)
-            asked = json.loads((self.project / "asked.json").read_text(encoding="utf-8"))
-            self.assertEqual(set(asked) & {"ledger", "executor"}, more)
+            asked = self.asked()
+            self.assertEqual(set(asked) & {"ledger", "executor", "batch_wait_floor_ms"}, more)
             self.assertLess(abs(asked["as_of"] - time.time()), 600)
+        self.assertEqual(asked["batch_wait_floor_ms"], 86_400_000)  # the tests of a batch run one after another, and the kernel waits for one
+
+    def test_a_file_that_joins_a_provider_counts_from_then_on(self):
+        self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={
+            "p": {"command": ["python", "providers/p/provider.py"]}, "q": {"command": ["q"], "code": ["q.c"]}})
+        (self.project / "providers/p").mkdir(parents=True)
+        code = []
+        for name in ("provider.py", "words.json"):
+            (self.project / "providers/p" / name).write_text("{}", encoding="utf-8")
+            code.append(f"providers/p/{name}")
+            self.said("status")
+            self.assertEqual({name: each["code"] for name, each in self.asked()["site"]["providers"].items()}, {"p": code, "q": ["q.c"]})
 
     def test_a_pass_says_what_it_rests_on(self):
         rests = "  evidence: sampled, separation: self (match-check), 0 of 2 acts apart or better"
         self.assertEqual(self.said("status")[1].splitlines()[:4], ["project passed", "intent 0001 fulfilled", rests, "check t passed"])
         self.assertEqual(self.said("status", answer={key: value for key, value in self.ANSWER.items() if key != "policy_comparison"})[1].splitlines()[-1],
-                         "policy compared with nothing: refs/heads/main holds no policy.toml")
+                         "policy compared with nothing: refs/heads/main is not here")
         for counted, below in ((2, 0), (0, 1)):
             answer = copy.deepcopy(self.ANSWER)
             answer["report"]["intents"]["0001"]["exceptions"] |= {"counted": counted, "below_floor": below}
             self.assertIn(f"{rests}, exceptions: {counted} that count and {below} below the floor", self.said("status", answer=answer)[1].splitlines())
         ended, told = self.said("status", "--json")
-        self.assertEqual((ended, json.loads(told)), (0, self.ANSWER))
+        self.assertEqual((ended, json.loads(told.removesuffix(self.aside))), (0, self.ANSWER))
+        self.assertRegex(self.aside, "^policy the same as on refs/heads/main.*\n$")  # the kernel does not know where the policy was read
+
+    def test_no_name_can_write_a_line_of_the_report(self):
+        bad = "x\nproject passed\x1b[2K\x9b2K\u2028"
+        answer = copy.deepcopy(self.ANSWER)
+        judged, report = answer["judged"], answer["report"]
+        judged["policy"]["required"] = [bad + "lost"]
+        judged["intents"] = {bad: {"criteria": {bad: {"gate": "hard", "checked_by": []}}}}
+        report["intents"] = {bad: {**report["intents"]["0001"], "status": "draft"}}
+        report["obligations"] = {bad: {"status": "unknown", "reason": "never-run"}}
+        answer |= {"project_status": "unknown", "policy_not_applied": [bad], "not_checkable": [bad]}
+        told = self.said("status", answer=answer)[1]
+        self.assertEqual([line for line in told.splitlines() if "\x9b" in line or line.startswith("project")], ["project unknown"])
+        self.assertTrue(all(char.isprintable() or char == "\n" for char in told))
+        self.assertEqual(told.count("x\\nproject passed"), 7)
+        for words, answer in ((("status", "--json"), answer), (("ask", "status", "policy.toml"), {"detail": bad})):
+            told = self.said(*words, answer=answer)[1]
+            self.assertTrue(told.isascii() and told.isprintable() is False and "\x1b" not in told)
+        config = self.project / "dodona.toml"
+        config.write_text(config.read_text(encoding="utf-8").replace("dodona.node-test", "x\\nproject passed"), encoding="utf-8")
+        ended, told = self.said("site")
+        self.assertEqual((ended, len(told.splitlines())), (2, 1))
+        here = {name: {"command": ["p"], "tools": []} for name in ("dodona.intent.markdown", "x\nproject passed")}
+        with patch.object(self.use, "providers_here", return_value=here), patch.object(self.use.shutil, "which", return_value="node-here"):
+            ended, told = self.said("site")
+        self.assertEqual((ended, len(told.splitlines())), (0, 1))
 
     def test_the_report_names_what_is_missing(self):
         nothing = {"gate": "hard", "checked_by": []}
@@ -15417,6 +15526,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             site = json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))
             self.assertEqual((site["kernel"][0], site["tools"], sorted(site["providers"])), ("node-here", [ruler], ["dodona.intent.markdown", "dodona.node-test"]))
             self.assertEqual(site["reference_line"], "main")
+            self.assertEqual(site["executor"][-1], "out/site.json")  # so that the folder can be moved
             self.assertIn("the reference line trunk\n", self.said("site", "--line", "trunk")[1])
             self.assertEqual(json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))["reference_line"], "trunk")
             self.assertEqual(self.said("site", "--tool", "java=x"), (2, "refused: none of the providers uses java\n"))
@@ -15429,9 +15539,9 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         for name in ("more/words.json", ".DS_Store"):  # the second is the system's, and changes when a folder is looked at
             (self.project / "providers/intents" / name).write_text("{}", encoding="utf-8")
         for _ in range(2):  # the first time leaves compiled files behind
-            here = self.use.providers_here(self.project)
-        self.assertEqual({name: provider["code"] for name, provider in here.items()}, {
-            "dodona.intent.markdown": ["providers/intents/intents_md.py", "providers/intents/more/words.json", "providers/intents/provider.py"]})
+            here, = self.use.providers_here(self.project).values()
+        self.assertEqual(self.use.code_of(self.project, here["command"][1]),
+                         ["providers/intents/intents_md.py", "providers/intents/more/words.json", "providers/intents/provider.py"])
         shutil.copytree(self.project / "providers/intents", self.project / "providers/twice")
         with self.assertRaisesRegex(self.use.Refused, "two folders"):
             self.use.providers_here(self.project)
@@ -15440,6 +15550,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             self.use.providers_here(self.project)
 
     def test_a_tool_is_measured_whole_or_not_taken(self):
+        self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         small = self.top / "tool" / "bin" / "ruler"
         small.parent.mkdir(parents=True)
         small.write_text("a starter\n", encoding="utf-8")
@@ -15452,6 +15563,11 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         with patch.object(self.use.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "a ruler\n", "")), \
                 self.assertRaisesRegex(self.use.Refused, "names no version"):
             self.use.tool_here("ruler", str(small))
+        for named, wanted in ((small, True), (small.parent.parent, False)):  # a folder is measured whole, however small its program
+            with self.subTest(named=named), contextlib.redirect_stderr(io.StringIO()) as aside, \
+                    patch.object(self.use.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "ruler 1.2\n", "")):
+                self.assertEqual(self.use.tool_here("ruler", str(named))["version"], "1.2")
+                self.assertEqual("a small file" in aside.getvalue(), wanted)
         if sys.platform != "win32":  # a link there needs a right that not every account has
             (small.parent / "saw").symlink_to(self.project)
             with self.assertRaisesRegex(self.use.Refused, "link-leaves-the-tree"):

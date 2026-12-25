@@ -17,12 +17,13 @@ taken from the PATH: name a build that is one file, or a folder that holds all o
 another kernel or a tool that is no program.
 
 `status` and `run` compare your policy.toml with the one on the line the site file names, `main` unless you said `--line`:
-origin's as last fetched, or this clone's own if origin has no such line. The report says which. policy.toml names its
-line too, and the two must agree: a change that lowers the bar could also name a line where the bar is lower (decision
-0055). Whoever can change that line can change the bar.
+origin's as last fetched, or this clone's own if there is no origin. The report says which. policy.toml names its line
+too, and the two must agree: a change that lowers the bar could also name a line where the bar is lower (decision 0055).
+Whoever can change that line can change the bar. So can whoever changes policy.toml and records an approval, because the
+changed policy itself says how far apart that has to be, until decision 0074 is built. The report says when that happened.
 
-It exits with 0 if the project is passed, 1 if it is failed, and 2 otherwise, a refusal included. `site` and `ask` exit
-with 0 or 2.
+It exits with 0 if the project is passed, 1 if it is failed, and 2 otherwise, a refusal included. So does `ask` when the
+answer says how a project stands. `site`, and `ask` with any other answer, exit with 0 if it was done and 2 if not.
 """
 from __future__ import annotations
 
@@ -52,10 +53,18 @@ SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
 RUNS = "out/pinned-runs/"  # where the executor keeps it
 ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
 SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
+A_DAY = 86_400_000  # ms, the longest a kernel can be asked to wait for one batch (decision 0038)
+# A policy that differs and has neither of these doubts was let in by an approval (decision 0055 rules 1 and 2).
+HELD_BACK = {"the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"}
 
 
 class Refused(Exception):
     """What was asked cannot be done, with what to do about it."""
+
+
+def one_line(text: str) -> str:
+    """Words from outside: whatever could start a line, or write over the ones above, is shown as its escape."""
+    return "".join(char if char.isprintable() else repr(char)[1:-1] for char in text)
 
 
 def held(path: pathlib.Path, what: str) -> bytes:
@@ -65,9 +74,14 @@ def held(path: pathlib.Path, what: str) -> bytes:
         raise Refused(f"{path.name} cannot be read here ({type(err).__name__}). {what}") from err
 
 
+def code_of(project: pathlib.Path, program: str) -> list[str]:
+    """Every file of a provider's folder counts as its code, so a change to any of them makes its results out of date."""
+    return [path.relative_to(project).as_posix() for path in sorted((project / program).parent.rglob("*"))
+            if path.is_file() and "__pycache__" not in path.parts and not path.name.startswith(".")]
+
+
 def providers_here(project: pathlib.Path) -> dict[str, dict]:
-    """The providers in the project's own providers/ folder, by the name each one gives itself. Every file of a provider's
-    folder counts as its code, so a change to any of them makes its results out of date."""
+    """The providers in the project's own providers/ folder, by the name each one gives itself."""
     here = {}
     for program in sorted(project.glob("providers/*/provider.py")):
         command = [sys.executable, program.relative_to(project).as_posix()]
@@ -76,12 +90,10 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
         except host.Refused as err:
             raise Refused(f"{command[1]} does not answer as a provider does: {err}") from err
         session.close()
-        code = [path.relative_to(project).as_posix() for path in sorted(program.parent.rglob("*"))
-                if path.is_file() and "__pycache__" not in path.parts and not path.name.startswith(".")]
         name = session.manifest["name"]
         if name in here:
             raise Refused(f"two folders of providers/ hold a provider called {name}")
-        here[name] = {"command": command, "code": code, "tools": [tool["name"] for tool in session.manifest.get("tools", [])]}
+        here[name] = {"command": command, "tools": [tool["name"] for tool in session.manifest.get("tools", [])]}
     return here
 
 
@@ -95,9 +107,11 @@ def tool_here(name: str, named: str | None) -> dict:
     program = next((each for each in inside if each.is_file()), None)
     if program is None:
         raise Refused(f"{found} is neither a program nor a folder that holds {name}")
-    if named is None and program.stat().st_size < SMALL:
-        raise Refused(f"{program} is a small file that loads the rest of {name} from elsewhere, so nobody would notice when that changes. "
-                      f"Name a build that is one file, or a folder that holds all of it, with --tool {name}=PATH")
+    if path.is_file() and program.stat().st_size < SMALL:
+        if named is None:
+            raise Refused(f"{program} is a small file that loads the rest of {name} from elsewhere, so nobody would notice when that changes. "
+                          f"Name a build that is one file, or a folder that holds all of it, with --tool {name}=PATH")
+        print(f"{program} is a small file. If it loads the rest of {name} from elsewhere, nobody will notice when that changes", file=sys.stderr)
     if path.is_dir():
         try:
             tooltree.digest(tooltree.listing(path))
@@ -123,12 +137,12 @@ def write_site(project: pathlib.Path, named: dict[str, str], line: str) -> None:
     if node is None:
         raise Refused("there is no node on the PATH, and the kernel used here needs one")
     site = {"kernel": [node, str(ROOT / "kernel2" / "dodona-kernel2.js")],
-            "executor": [sys.executable, str(ROOT / "conformance" / "provider" / "pinned_executor.py"), str(project / SITE)],
+            "executor": [sys.executable, str(ROOT / "conformance" / "provider" / "pinned_executor.py"), SITE.as_posix()],
             "tools": [tool_here(name, named.get(name)) for name in wanted], "providers": {name: here[name] for name in needed},
             "reference_line": line}
     (project / SITE).parent.mkdir(exist_ok=True)
     (project / SITE).write_text(json.dumps(site, indent=1) + "\n", encoding="utf-8")
-    print(f"{SITE.as_posix()} names the providers {', '.join(needed)}, the tools {', '.join(wanted) or 'none'} and the reference line {line}")
+    print(one_line(f"{SITE.as_posix()} names the providers {', '.join(needed)}, the tools {', '.join(wanted) or 'none'} and the reference line {line}"))
 
 
 def site_here(project: pathlib.Path) -> dict:
@@ -139,19 +153,30 @@ def site_here(project: pathlib.Path) -> dict:
 
 
 def reference(project: pathlib.Path, line: str) -> tuple[str, str | None]:
-    """Where the policy of that line is read, and its identity: none if there is no policy there. A line that origin has is
-    read from origin even if it holds no policy yet, because whoever does the work can move this clone's own."""
+    """Where the policy of that line is read and its identity, or why there is none and nothing. If there is an origin, it is
+    read from origin's line, even if that isn't here or holds no policy: whoever does the work can move this clone's own."""
     def git(*words: str) -> subprocess.CompletedProcess:
         return subprocess.run(["git", "--no-replace-objects", *words], cwd=project, capture_output=True, timeout=60)
 
-    theirs = f"refs/remotes/origin/{line}"
-    ref = theirs if git("rev-parse", "--verify", "--quiet", theirs).returncode == 0 else f"refs/heads/{line}"
-    shown = git("show", f"{ref}:./policy.toml")
-    return ref, canonical.identity(policy_input.from_bytes(shown.stdout, check_schema=True)) if shown.returncode == 0 else None
+    def commit(ref: str) -> str:
+        """The commit of exactly this ref. Elsewhere git also takes a tag of that name, and anybody who may push can make one."""
+        return git("show-ref", "--verify", "--hash", ref).stdout.decode("ascii", "replace").strip()
+
+    ref = f"refs/remotes/origin/{line}"
+    if not (at := commit(ref)):
+        if git("remote", "get-url", "origin").returncode == 0:
+            return f"{ref} is not here. Get it with `git fetch origin +refs/heads/{line}:{ref}`", None
+        ref = f"refs/heads/{line}"
+        if not (at := commit(ref)):
+            return f"{ref} is not here", None
+    shown = git("show", f"{at}:./policy.toml")
+    if shown.returncode != 0:
+        return f"{ref} holds no policy.toml", None
+    return ref, canonical.identity(policy_input.from_bytes(shown.stdout, check_schema=True))
 
 
 def request(project: pathlib.Path, site: dict) -> tuple[dict, str]:
-    """What the kernel is asked, and where the policy was read that this one is compared with."""
+    """What the kernel is asked, and where the policy was read that this one is compared with, or why there is none."""
     if importlib.util.find_spec("jsonschema") is None:
         raise Refused("the policy is checked with the package jsonschema, which is not here. Install it for this project alone: "
                       f"python -m pip install --target {VALIDATOR.as_posix()} --require-hashes -r {ROOT / '.github' / 'schema-validator.txt'}")
@@ -164,7 +189,8 @@ def request(project: pathlib.Path, site: dict) -> tuple[dict, str]:
     return {"root": str(project), "project": "dodona.toml", "policy": policy, "policy_source": "policy.toml", "as_of": int(time.time()),
             "reference_line": site["reference_line"], "reference_policy_identity": anchor, "owner_ledger": "owner.ledger", "ledgers": ["out/dodona.ledger"],
             "site": {"platform": this_platform(), "writer": "local", "runner": "pinned", "deadline_ms": 60_000, "tools": tools,
-                     "providers": site["providers"]}}, where
+                     "providers": {name: each if "code" in each else {**each, "code": code_of(project, each["command"][1])}
+                                   for name, each in site["providers"].items()}}}, where
 
 
 def ask(site: dict, verb: str, asked: bytes, project: pathlib.Path) -> dict:
@@ -173,6 +199,25 @@ def ask(site: dict, verb: str, asked: bytes, project: pathlib.Path) -> dict:
     if done.returncode != 0:
         raise Refused(f"the kernel gave no answer to {verb}: {done.stderr.decode('utf-8', 'replace').strip()[-300:] or done.returncode}")
     return host.strict_load(done.stdout, limit=None)
+
+
+def ended(answer: dict) -> int:
+    """How this ends, for an answer that says how a project stands, and for any other."""
+    if "project_status" in answer:
+        return {"passed": 0, "failed": 1}.get(answer["project_status"], 2)
+    return 2 if "refused" in answer else 0
+
+
+def compared(answer: dict, where: str) -> str:
+    """The report's last line: which policy this one was compared with, and whether it is the same."""
+    match answer.get("policy_comparison", {}).get("comparison"):
+        case "same":
+            return f"policy the same as on {where}"
+        case "differs":
+            return f"policy not the same as on {where}" + ("" if HELD_BACK & set(answer["project_doubts"]) else
+                   ". An approval in the owner's ledger lets it count, and the changed policy itself says how far apart that has to be (decision 0074)")
+        case _:
+            return f"policy compared with nothing: {where}"
 
 
 def short(answer: dict, where: str) -> list[str]:
@@ -202,8 +247,7 @@ def short(answer: dict, where: str) -> list[str]:
         lines.append(f"ran {counts['checked']} of {counts['obligations']} checks" + (f": {ended}" if ended else ""))
         if counts["checked"] != counts["passed"]:
             lines.append(f"  what each run printed is in {RUNS}")
-    policy = {"same": f"the same as on {where}", "differs": f"not the same as on {where}"}
-    return [*lines, "policy " + policy.get(answer.get("policy_comparison", {}).get("comparison"), f"compared with nothing: {where} holds no policy.toml")]
+    return [*lines, compared(answer, where)]
 
 
 def main() -> int:
@@ -235,18 +279,22 @@ def main() -> int:
         site = site_here(project)
         if args.verb == "ask":
             answer = ask(site, args.command, held(project / args.file, "It is the request to hand over"), project)
-            print(json.dumps(answer, ensure_ascii=False))
-            return 2 if "refused" in answer else 0
+            print(json.dumps(answer))
+            return ended(answer)
         asked, where = request(project, site)
-        if args.verb == "run":
-            asked |= {"ledger": "out/dodona.ledger", "executor": site["executor"]}
+        if args.verb == "run":  # the executor does a batch one run after another, and a kernel would wait only for the longest of them
+            asked |= {"ledger": "out/dodona.ledger", "executor": site["executor"], "batch_wait_floor_ms": A_DAY}
         answer = ask(site, args.verb, json.dumps(asked).encode("utf-8"), project)
         if "refused" in answer:
-            raise Refused(f"the kernel refuses this project: {answer['refused']}: {status.printable_label(answer['detail'])}")
-        print(json.dumps(answer, ensure_ascii=False) if args.json else "\n".join(short(answer, where)))
-        return {"passed": 0, "failed": 1}.get(answer["project_status"], 2)
+            raise Refused(f"the kernel refuses this project: {answer['refused']}: {answer['detail']}")
+        if args.json:
+            print(json.dumps(answer))
+            print(compared(answer, where), file=sys.stderr)
+        else:
+            print("\n".join(short(answer, where)))
+        return ended(answer)
     except (Refused, host.Refused, policy_input.NotValid, ValueError, OSError, subprocess.SubprocessError) as err:
-        print(f"refused: {err}", file=sys.stderr)
+        print(f"refused: {one_line(str(err))}", file=sys.stderr)
         return 2
     except Exception:  # not foreseen: Python would end with 1, which says that the project failed
         traceback.print_exc()
