@@ -6673,6 +6673,38 @@ def gap_status_strength_follows_kind() -> None:
             problems.append(f"status.schema.json: no strength condition for {name}")
 
 
+def unnamed_request_fields(contract: str, reference: str, kernel: str) -> list[str]:
+    """The fields of a status or run request that the reference or the second kernel reads and the contract names in no code span."""
+    read = set(re.findall(r"""\basked(?:\.get\(|\[)["']([a-z_]+)["']""", reference)) | set(re.findall(r"""["']([a-z_]+)["'] in asked\b""", reference))
+    read |= set(re.findall(r"\basked\.([a-z_]+)\b", kernel)) | set(re.findall(r"hasOwn\(asked, '([a-z_]+)'\)", kernel))
+    if not {"root", "policy", "ledgers", "executor"} <= read:
+        raise ValueError(f"the programs no longer read a request as this check expects: found {sorted(read)}")
+    # Line by line, and by a run of backticks and its like: one odd backtick elsewhere must not shift every pair after it.
+    spans = [span for line in contract.splitlines() for _, span in re.findall(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", line)]
+    return sorted(read - set(re.findall(r"[a-z_]+", " ".join(spans))))
+
+
+def gap_the_contract_names_every_request_field() -> None:
+    """The contract says that a field it does not name is ignored, and it did not name `as_of`, the request's clock."""
+    contract = (ROOT / "conformance/README.md").read_text(encoding="utf-8")
+    reference = "\n".join((ROOT / "tools" / name).read_text(encoding="utf-8") for name in ("project_status.py", "project_run.py"))
+    kernel = "\n".join((ROOT / "kernel2" / name).read_text(encoding="utf-8") for name in ("project-status.js", "project-run.js"))
+    try:
+        missing = unnamed_request_fields(contract, reference, kernel)
+        # Each program alone must be enough to notice a field, and a name outside a code span is no description of one.
+        controls = (unnamed_request_fields(contract, reference + "\nasked.get('new_one')", kernel),
+                    unnamed_request_fields(contract + "\nnew_one", reference, kernel + "\nif (asked.new_one) {}"))
+        shifted = unnamed_request_fields("an odd ` here\n" + contract + "\nand `new_one: 1`", reference + "\nasked.get('new_one')", kernel)
+    except ValueError as err:
+        problems.append(f"check_repo.py: {err}")
+        return
+    if any("new_one" not in found for found in controls):
+        problems.append("check_repo.py: a request field the contract does not name went unnoticed")
+    if shifted != missing:
+        problems.append("check_repo.py: a request field the contract names was not found there")
+    problems.extend(f"conformance/README.md: `{name}` is read from a request, and the contract does not name it" for name in missing)
+
+
 def gap_no_generated_files_are_tracked() -> None:
     """Compiled caches and installed dependency trees are generated files."""
     listed = tracked_files()
@@ -11607,6 +11639,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
               gap_status_strength_follows_kind,
+              gap_the_contract_names_every_request_field,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
