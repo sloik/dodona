@@ -6,6 +6,7 @@
     python tools/confirm.py --intent ID --native-request REQUEST --delivered-at SECOND --as-of SECOND --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND
         [--reports TRIAL_REPORT FIXTURE_REPORT] --kernel CMD...
+    python tools/confirm.py --intent ID --trace DIR --observation FILE --reports REPORT REPORT [--check-only] --kernel CMD...
 
 --policy-ref names the protected branch the policy is read from (origin/main
 unless given). --ledger is only for trying the command out: a confirmation
@@ -77,6 +78,26 @@ about its tool (decision 0072). It is refused without both. They are shown
 before and after it is recorded, and linked from the committing change. This
 tool cannot read them either.
 
+In a project its agents own, the session that ran a deferred criterion's trial
+records the observation (decision 0066), with no terminal:
+
+    python tools/confirm.py --intent ID --trace DIR --observation FILE --reports REPORT REPORT
+        [--check-only] --kernel CMD...
+
+FILE holds the criterion, the session's name, and its report as the host it was
+posted to gives it back:
+
+    {"criterion": "3", "session": "NAME", "report": {"link": "LINK", "posted_at": "2026-12-25T14:30:00Z", "text": "..."}}
+
+The observation's time is `posted_at`. It refuses a session that a commit up to
+the traced one names, a report from before the delivery or after the trace's
+clock, and one that does not quote the criterion's condition word for word.
+0001/4 and 0001/5 ask for someone outside: the second report is theirs, and the
+first must link it. FILE is the session's own word: the tool does not ask the
+host for the report or its time, and knows a session only by the name it gives.
+So who really ran the trial, when its report was posted, and whether it says
+the condition was met, is for whoever reviews the committing change.
+
 A confirming review is not repeated until it gives the wanted answer (decision
 0069). When a role had any other attempt, add --attempts FILE to the
 confirmation command, listing every attempt, the two reviews included:
@@ -92,6 +113,7 @@ the file how each attempt ended, and cannot tell whether the list is complete.
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import io
 import os
@@ -225,10 +247,73 @@ def observation_reports_problem(intent_id: str, criterion: str, reports: list[st
         return None if reports is None else f"no decision says what two reports on {intent_id}/{criterion} would be"
     if reports is None:  # the observation rests on them
         return f"{intent_id}/{criterion} is observed only with two posted reports (decision 0072): --reports, that of {needed[0]} and that of {needed[1]}"
+    return two_reports_problem(reports)
+
+
+def two_reports_problem(reports: list[str]) -> str | None:
     if not all(is_link(report) for report in reports):
         return "each report must be a link to where it was posted"
     if reports[0] == reports[1]:  # one session's word for both
         return "the two reports are of two sessions, and each posts its own"
+    return None
+
+
+# Conditions that only someone outside this project can meet: their own report is the trial, and the session that records it
+# quotes and links that report (decision 0066).
+OUTSIDE_REPORTS = {key: ("the session that records it", "someone outside, who ran the trial") for key in (("0001", "4"), ("0001", "5"))}
+
+
+def posted_second(value) -> int:
+    """The second a report was posted, as its host gives it."""
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", value, re.ASCII):
+        try:
+            return int(datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).timestamp())
+        except ValueError:
+            pass
+    raise DeliveryRefused("posted_at must be the whole UTC second the report's host gives, as 2026-12-25T14:30:00Z")
+
+
+def read_trial(path: pathlib.Path) -> dict:
+    """What the session that ran a trial states: the criterion, its own name, and its report as the report's host gives it back."""
+    said = host.strict_load(path.read_bytes())
+    report = said.get("report") if isinstance(said, dict) else None
+    if (not isinstance(report, dict) or set(said) != {"criterion", "session", "report"} or set(report) != {"link", "posted_at", "text"}
+            or not all(isinstance(part, str) for part in (said["criterion"], said["session"], report["link"], report["text"]))):
+        raise DeliveryRefused("with --trace, the observation holds a criterion, a session and a report, and the report its link, posted_at and text")
+    if not REVIEWER_SESSION.fullmatch(said["session"]) or said["session"] == "not-recorded":
+        raise DeliveryRefused("the trial session must be one plain name")
+    return said
+
+
+def trial_reports_problem(intent_id: str, criterion: str, reports: list[str] | None, report: dict) -> str | None:
+    """Why the reports named on the command line are not those this observation rests on (decisions 0066 and 0072), or None."""
+    outside = OUTSIDE_REPORTS.get((intent_id, criterion))
+    needed = outside or OBSERVATION_REPORTS.get((intent_id, criterion))
+    if needed is None:
+        return f"no decision says whose reports an observation of {intent_id}/{criterion} rests on"
+    if reports is None or len(reports) != 2:
+        return f"{intent_id}/{criterion} is observed with two reports: that of {needed[0]}, and that of {needed[1]}"
+    if (problem := two_reports_problem(reports)) is not None:
+        return problem
+    if reports[0] != report["link"]:
+        return "the file holds another report than the first one named with --reports"
+    if outside and reports[1] not in report["text"]:
+        return f"the report does not link that of {needed[1]}"
+    return None
+
+
+def trial_problem(session: str, report: dict, clock: int, facts: dict, history: str) -> str | None:
+    """Why this session cannot record what its trial showed (decision 0066), or None."""
+    if re.search(r"(?<![A-Za-z0-9_-])" + re.escape(session) + r"(?![A-Za-z0-9_-])", history):
+        return "a commit up to the traced one names this session, and who worked on the project does not observe it"
+    posted = posted_second(report["posted_at"])
+    if posted <= facts["delivered_at"]:
+        return "the report was posted before the delivery it observes"
+    if posted > clock:
+        return "the report was posted later than the trace's clock: record it from a later trace"
+    text = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", "", report["text"])  # a quotation in Markdown may run over several lines
+    if " ".join(facts["condition"].split()) not in " ".join(text.split()):
+        return "the report does not quote the criterion's condition word for word"
     return None
 
 
@@ -320,9 +405,13 @@ def preview_observation(intent_id: str, kernel: list[str], request: dict,
     if "transcript" in declaration:
         body["transcript"] = declaration["transcript"]
     record = {"kind": "act", "body": body}
-    candidate = {**judged, "steps": [*judged["steps"], {"do": {"append": record}}]}
-    refreshed = host.kernel(kernel, "scenario", candidate)["results"][-1]
-    result = refreshed["intents"][intent_id]["deferred_schedule"][criterion]
+    # A kernel judges the project anew after every step, and a ledger holds thousands of entries of evidence, which bear on no
+    # schedule. So it is given the others alone, and the schedule they give must be the one the status shows.
+    others = [step for step in judged["steps"] if (step.get("do", {}).get("append") or {}).get("kind") != "evidence"]
+    reports = host.kernel(kernel, "scenario", {**judged, "steps": [*others, {"do": {"append": record}}]})["results"]
+    before, result = (told["intents"][intent_id]["deferred_schedule"][criterion] for told in reports[-2:])
+    if before != schedule:
+        raise DeliveryRefused("the ledger's acts and deliveries alone do not give the schedule the status shows")
     if result.get("observation") != canonical.identity(body):
         raise DeliveryRefused("the kernel would leave the observation out of the selected schedule or policy floor")
     effective = report.get("amended_criteria", {}).get(criterion, intent["criteria"][criterion])
@@ -1024,6 +1113,84 @@ def record_trace_delivery(args) -> int:
     return 0
 
 
+def history_of(commit: str) -> str:
+    """Every commit message up to `commit`."""
+    def git(*command: str) -> str:
+        return subprocess.run(["git", "-C", str(ROOT), *command], check=True, capture_output=True, timeout=60).stdout.decode("utf-8", "replace")
+
+    if git("rev-parse", "--is-shallow-repository").strip() != "false":
+        raise DeliveryRefused("this checkout lacks a part of the history, so it cannot show that the trial session made none of it")
+    return git("log", "--format=%B", "--end-of-options", commit)
+
+
+def deferred_facts(view: dict, intent_id: str, criterion: str) -> dict:
+    """The worker, the condition and the delivery of a deferred criterion, as the published status has them."""
+    report = view.get("report", {}).get("intents", {}).get(intent_id, {})
+    intent = view.get("judged", {}).get("intents", {}).get(intent_id, {})
+    written = report.get("amended_criteria", {}).get(criterion) or intent.get("criteria", {}).get(criterion, {})
+    facts = {"worker": intent.get("worker"), "condition": written.get("condition"),
+             "delivered_at": report.get("deferred_schedule", {}).get(criterion, {}).get("delivered_at")}
+    if not isinstance(facts["worker"], str) or not isinstance(facts["condition"], str) or not whole_second(facts["delivered_at"]):
+        raise DeliveryRefused(f"the trace has no delivered criterion {intent_id}/{criterion} with a condition to observe")
+    return facts
+
+
+def record_trace_observation(args) -> int:
+    """Decision 0066: the session that ran a deferred criterion's trial records the observation from the published trace, at the
+    second its own report was posted. The entry goes to this checkout's owner ledger."""
+    said = read_trial(args.observation)
+    session, criterion, report = said["session"], said["criterion"], said["report"]
+    if (problem := trial_reports_problem(args.intent, criterion, args.reports, report)) is not None:
+        raise DeliveryRefused(problem)
+    needed = {**OBSERVATION_REPORTS, **OUTSIDE_REPORTS}[args.intent, criterion]
+    rests_on = [{"of": whose, "report": link} for whose, link in zip(needed, args.reports)]
+    trace = args.trace.resolve(strict=True)
+    before = trace_snapshot(trace)
+    ledger = ROOT / "records" / "owner.ledger"
+    if ledger.is_symlink() or not ledger.is_file() or not (entries := ledger_entries(args.kernel, ledger)):
+        raise DeliveryRefused("an observation needs the delivery in a regular owner ledger")
+    head = canonical.identity(entries[-1])
+    with tempfile.TemporaryDirectory(prefix="dodona-trace-observation-") as work:
+        request, published, commit, interpreter = rebuild_trace(trace, pathlib.Path(work))
+        if not whole_second(request.get("as_of")):
+            raise DeliveryRefused("the trace states no clock, so nothing shows that the report came before it")
+        # The trace judged the commit's own owner ledger: reproduce that first, byte for byte.
+        view = host.kernel(args.kernel, "status", request)
+        if (canonical.encode(view) + "\n").encode() != published:
+            raise DeliveryRefused("native status of the rebuilt project differs from the published status.json")
+        facts = deferred_facts(view, args.intent, criterion)
+        if (problem := trial_problem(session, report, request["as_of"], facts, history_of(commit))) is not None:
+            raise DeliveryRefused(problem)
+        # The preview then reads this checkout's owner ledger, so the entry follows what is not committed yet.
+        mirror = pathlib.Path(request["root"]).joinpath(*request["owner_ledger"].split("/"))
+        mirror.write_bytes(ledger.read_bytes())
+        declaration = {"criterion": criterion, "observed_at": posted_second(report["posted_at"]),
+                       "actor": {"id": session, "session": session, "started_by": facts["worker"]},
+                       "worker": {"id": facts["worker"], "session": "not-recorded"}}
+        entry, details = preview_observation(args.intent, args.kernel, request, declaration, "observation-" + secrets.token_hex(8))
+    replaced = {"as_traced": interpreter, "here": sys.executable} if interpreter else None
+    print(json.dumps({"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace), "as_of": request["as_of"],
+                                                             "provider_interpreter": replaced},
+                      "scope": dict(details, reports=rests_on), "pending_entry": entry}, indent=2, ensure_ascii=True))
+    if args.check_only:
+        print("check only: the trace reproduces and the observation's preview is complete; nothing was recorded")
+        return 0
+    print("recording for the trial session named above; its posted report is its agreement")
+    if trace_snapshot(trace) != before:
+        raise DeliveryRefused("the published trace changed during review")
+    if canonical.identity(ledger_entries(args.kernel, ledger)[-1]) != head:
+        raise DeliveryRefused("the owner ledger changed during review")
+    if git_head() != commit:
+        raise DeliveryRefused("this checkout moved off the traced commit during review")
+    answer = host.kernel(args.kernel, "ledger-append", {"ledger": str(ledger), "wait_ms": 5000, "if_previous": head, **entry})
+    if "appended" not in answer:
+        raise DeliveryRefused(f"the kernel refused to write the observation: {answer}")
+    print(f"Recorded {answer['appended']} in {ledger}. The change that commits the ledger must link both reports:")
+    for item in rests_on:
+        print(f"- of {item['of']}: {item['report']}")
+    return 0
+
+
 def record_confirmation_at_terminal(args) -> int:
     identity = confirmation_identity()
 
@@ -1126,7 +1293,9 @@ def main() -> int:
         ap.error("--deliver records the reviewers' delivery from the published trace: it needs --trace")
     if args.deliver and args.reviewers is None:
         ap.error("--deliver needs --trace, --reviewers and --reports: the two confirming reviewers record it")
-    observed = args.observation is not None and args.reviewers is None and args.trace is None  # its reports are judged with its criterion
+    if args.observation is not None and args.trace is not None and (args.deliver or args.matches is not None or args.reviewers is not None):
+        ap.error("--observation with --trace is recorded alone, by the session that ran the trial (decision 0066)")
+    observed = args.observation is not None and args.reviewers is None  # its reports are judged with its criterion
     if (args.reviewers is not None or args.reports is not None) and args.trace is None and not observed:
         ap.error("--reviewers and --reports confirm from the published trace: they need --trace")
     if (problem := reviewer_problem(args.reviewers, None if observed else args.reports)) is not None:
@@ -1134,16 +1303,21 @@ def main() -> int:
     if args.check_only and args.trace is None:
         ap.error("--check-only needs --trace")
     if args.trace is not None:
-        if (args.native_request is not None or args.delivered_at is not None or args.observation is not None
-                or args.policy_ref is not None or args.as_of is not None or args.ledger != OWNER_LEDGER):
+        if (args.native_request is not None or args.delivered_at is not None or args.policy_ref is not None
+                or args.as_of is not None or args.ledger != OWNER_LEDGER):
             ap.error("--trace confirms from the published trace alone")
-        if not args.check_only and args.reviewers is None and args.matches is None and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        if args.observation is not None and args.reports is None:
+            ap.error("--trace confirms from the published trace alone; an observation from it needs --reports too (decision 0066)")
+        if (not args.check_only and args.reviewers is None and args.matches is None and args.observation is None
+                and not (sys.stdin.isatty() and sys.stdout.isatty())):
             print("refused: an owner record is reviewed at a terminal, or recorded by two confirming reviewers "
                   "(--reviewers and --reports, decision 0053)")
             return 2
         try:
             if args.deliver:
                 return record_trace_delivery(args)
+            if args.observation is not None:
+                return record_trace_observation(args)
             return record_trace_confirmation_at_terminal(args)
         except (DeliveryRefused, EOFError, OSError, ValueError, RuntimeError, host.Refused, policy_input.NotValid,
                 tarfile.TarError, subprocess.SubprocessError) as err:

@@ -84,8 +84,26 @@ The terminal previews the effective condition and limit when a retained owner gr
 
 ## Recording an observation
 
-A deferred criterion is closed by an observation, recorded at the owner's terminal with `python3 tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...`. Who may record one in a project its agents own is not settled yet: [decision 0066](../decisions/0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md) proposes the session that ran the trial.
+A deferred criterion is closed by an observation. Who records it depends on who owns the project. In a project a person owns, the person records it at their terminal, with `python3 tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...`, as described under [Recording an owner delivery](#recording-an-owner-delivery).
+
+In a project its agents own ([decision 0066](../decisions/0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md)), the session that ran the trial records it, with no terminal: `python3 tools/confirm.py --intent ID --trace DIR --observation FILE --reports REPORT REPORT --kernel CMD...`. `DIR` is a published trace of the protected branch, made after the report was posted, and the checkout is at the commit it traced. `FILE` holds the criterion, the session's name, and its report as the host it was posted to gives it back:
+
+```json
+{"criterion": "3", "session": "NAME", "report": {"link": "https://...", "posted_at": "2026-12-25T14:30:00Z", "text": "..."}}
+```
+
+The observation's time is `posted_at`. `--check-only` previews it and records nothing. The command refuses:
+
+- a session that a commit up to the traced one names, because who worked on the project does not observe it;
+- a report from before the delivery, or from after the trace's clock;
+- a report that does not quote the criterion's condition word for word;
+- a file that holds another report than the first one linked;
+- an observation that a kernel would leave out, for example because it is below the policy's floor.
+
+The command cannot tell who really ran the trial. It knows a session only by the name in the file, and finds it in the history only if a commit names it. It does not ask the host when the report was posted either. Whoever reviews the change that commits the ledger opens both links, compares the time and the text with the entry, and checks that the report says the condition was met.
+
+0001/4 and 0001/5 can only be met by someone outside this project. Their own report is the second one linked, and the report of the session that records the observation must link it. A session that one of dodona's agents starts is not outside.
 
 Every trial is run from a fixed text. A trial of 0003/3 is run by two sessions, from [the brief for the one that writes the provider](provider-trial-brief.md) and [the brief for the one that judges its fixture](fixture-review-brief.md). Whoever tries 0001/4 or 0001/5 from outside gets [a brief of their own](outside-trial-brief.md).
 
-An observation of 0003/3 rests on two reports ([decision 0072](../decisions/0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md)). The session that wrote the provider also wrote the fixture it is judged with, so a second session judges whether that fixture is right about its tool, and makes a change the first did not declare. Add `--reports TRIAL_REPORT FIXTURE_REPORT` before `--kernel`, the links to where each was posted. The command refuses the observation without both, or with one link given twice, before a kernel is asked. It shows both links before anything is recorded and again afterwards. The entry cannot hold them, because both kernels refuse a field they do not know, so the change that commits the ledger links them. The command cannot read the reports. Whoever reviews that change checks that the second one supports every expected verdict and that the provider got the undeclared change right.
+An observation of 0003/3 rests on two reports ([decision 0072](../decisions/0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md)). The session that wrote the provider also wrote the fixture it is judged with, so a second session judges whether that fixture is right about its tool, and makes a change the first did not declare. Add `--reports TRIAL_REPORT FIXTURE_REPORT` before `--kernel`, the links to where each was posted. The command refuses the observation without both, or with one link given twice, before a kernel is asked. It shows both links before anything is recorded and again afterwards. The entry cannot hold them, because both kernels refuse a field they do not know, so the change that commits the ledger links them. The command cannot judge the reports. Whoever reviews that change checks that the second one supports every expected verdict and that the provider got the undeclared change right.
