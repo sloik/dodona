@@ -110,14 +110,42 @@ class KernelExecutor(FakeQueueProject, unittest.TestCase):
         report = self.answer("ok")["1"]
         self.assertEqual(report["tools_ran"], self.asked)
 
-    def test_a_run_that_declares_an_output_is_not_sent(self):
-        # Only what a run prints comes back from the queue. What else it keeps would be left out without a word.
-        for output in ({"path": "r.txt", "optional": True}, {"path": "kept", "directory": True}):
-            with self.subTest(output=output):
-                self.batch["runs"][0]["run"]["outputs"] = [output]
+    def test_a_run_that_asks_for_more_than_the_queue_gives_is_not_sent(self):
+        # Only what a run prints comes back from the queue, and nothing there holds it to a memory limit.
+        first, run = self.batch["runs"][0], self.batch["runs"][0]["run"]
+        self.batch["runs"].append({"number": 1, "run_key": "sha256:" + "3" * 64, "run": run})  # one that the queue does get
+        for changed, word in (({"outputs": [{"path": "r.txt", "optional": True}]}, "r.txt"),
+                              ({"outputs": [{"path": "kept", "directory": True}]}, "kept"),
+                              ({"limits": run["limits"] | {"memory_bytes": 1}}, "memory")):
+            with self.subTest(changed=changed):
+                (self.where / "jobs.log").write_text("", encoding="utf-8")
+                first["run"] = run | changed
                 report = self.answer("ok")["1"]
                 self.assertEqual((report["end"], report["outputs"]), ("unavailable", []))
-                self.assertIn(output["path"], (self.project / report["captured_output"]["path"]).read_text(encoding="utf-8"))
+                self.assertIn(word, (self.project / report["captured_output"]["path"]).read_text(encoding="utf-8"))
+                sent = [name for line in (self.where / "jobs.log").read_text(encoding="utf-8").splitlines() for name in json.loads(line)]
+                self.assertEqual([name[-16:] for name in sent], ["3" * 16])
+
+    def test_the_queue_gets_the_bytes_that_were_compared(self):
+        import kernel_executor
+        source = self.project / "spec" / "m" / "a.tla"
+        site = self.where / "site.json"
+        site.write_text(json.dumps({"tool_files": {"java/bin/java": "/site/java", "tla2tools/tla2tools.jar": "/site/tla2tools.jar"}}), encoding="utf-8")
+        sent, true = [], hashlib.sha256
+
+        def compare_and_change(data=b"", **how):
+            if data == b"---- a\n":
+                source.write_bytes(b"changed right after\n")
+            return true(data, **how)
+
+        def send(site, bundle, cases):
+            sent.extend((bundle / case["name"] / "spec" / "m" / "a.tla").read_bytes() for case in cases)
+            return {"reachable": False}
+        with (mock.patch.object(kernel_executor, "ROOT", self.project), mock.patch("sys.argv", ["", str(site)]), mock.patch("sys.stderr", io.StringIO()),
+              mock.patch("sys.stdin", mock.Mock(buffer=io.BytesIO(json.dumps(self.batch).encode("utf-8")))),
+              mock.patch("hashlib.sha256", side_effect=compare_and_change), mock.patch.object(host, "send_job", side_effect=send)):
+            self.assertEqual(kernel_executor.main(), 1)
+        self.assertEqual(sent, [b"---- a\n"])
 
     def test_a_queue_that_cannot_be_reached(self):
         self.assertIsNone(self.answer("down"))

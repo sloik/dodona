@@ -19,7 +19,8 @@ nothing; it reports what ran:
 - The run's wall limit goes to the case driver. A case that times out in a completed job is reported as
   `timed-out` with diagnostic output and without an exit status.
 - What each run printed is kept under out/kernel-runs/, inside the project, where the provider reads it. Nothing else
-  comes back from the queue, so a run that declares an output is not sent. It ends `unavailable`, with the reason.
+  comes back from the queue, and nothing there holds a run to a memory limit. So a run that declares an output or sets
+  that limit is not sent. It ends `unavailable`, with the reason.
 
 Splitting a batch into jobs (issue 327). The queue stops any job at the site's `batch_timeout_seconds`, an hour at
 most, and a whole model batch now needs about that long. So a batch goes out as several jobs, sent one after another,
@@ -62,8 +63,9 @@ import tempfile
 import time
 
 ROOT = pathlib.Path.cwd()
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[2] / name) for name in ("tools", "conformance/provider")]
 import host  # noqa: E402
+from pinned_executor import input_bytes  # noqa: E402
 
 PLATFORM = host.PLATFORM
 KEPT = pathlib.Path("out") / "kernel-runs"
@@ -87,6 +89,15 @@ def identity(path: pathlib.Path) -> str | None:
         return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError:
         return None
+
+
+def beyond_the_queue(run: dict) -> str | None:
+    """Why a run cannot go to the queue, which would pass over what it asks for without a word, or None."""
+    if run.get("outputs"):
+        return f"the run declares {', '.join(output['path'] for output in run['outputs'])}, and only what a run prints comes back from the queue"
+    if "memory_bytes" in (run.get("limits") or {}):
+        return "the run sets a memory limit, which nothing at the queue holds it to"
+    return None
 
 
 def argv_of(run: dict, where: dict) -> list[str] | None:
@@ -208,19 +219,19 @@ def main() -> int:
         run, key = item["run"], item["run_key"]
         name = f"runs/r{item['number']}-{key.removeprefix('sha256:')[:16]}"  # in a folder, as the job's outputs are read
         names[key] = name
-        if run.get("outputs"):
+        if beyond_the_queue(run):
             ended[key] = "unavailable"
             continue
         argv = argv_of(run, where)
         inputs_ok = argv is not None
         for each in run.get("inputs", []) if inputs_ok else []:
-            source = ROOT / each["path"]
-            if identity(source) != each["identity"]:
+            data = input_bytes(ROOT, each)
+            if data is None:
                 inputs_ok = False  # not the file the run names: it is not sent
                 break
             target = staged / name / each["path"]
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
+            target.write_bytes(data)
         if not inputs_ok:
             ended[key] = "cancelled"
             continue
@@ -280,9 +291,8 @@ def main() -> int:
                 report.update(end="exited", exit_status=int(outcome))
         if report["end"] in ("cancelled", "unavailable"):
             complete = False
-            declared = ", ".join(output["path"] for output in run["outputs"]) if report["end"] == "unavailable" else ""
-            captured.write_bytes(f"kernel_executor: the run declares {declared}, and only what a run prints comes back from the queue\n".encode()
-                                 if declared else b"")
+            why = beyond_the_queue(run)
+            captured.write_bytes(f"kernel_executor: {why}\n".encode() if why else b"")
         else:
             shutil.copyfile(printed, captured)
             seconds = seconds_recorded(job["fetched"] / f"{name}.seconds")

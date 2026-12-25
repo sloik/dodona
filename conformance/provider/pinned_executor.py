@@ -18,9 +18,12 @@ standard input. It answers on one line `{"ended": true, "reports": [{"run_key", 
   An input that is not there is never taken for an empty file.
 - At its time limit, or when it prints more than its output limit, the run and everything it started is ended. So it is
   when a host ends this executor. A process that deliberately leaves the run's process group (on Unix) or job (on Windows)
-  is not reached.
+  is not reached. A run is over when its program ends: what that has started and left running is ended then, and a file
+  it was still writing comes back as it is.
 - What it printed, standard output first and then standard error, and each file it declared as an output, whatever its size,
   are kept under out/pinned-runs/ in the project. A declared file that is not there, and is not optional, is no result.
+  Nor is one, optional or not, where something else is there, such as a link or a folder, or that cannot be read. Left out
+  without a word, it would read as if the run had written nothing.
 
 A run that did not take place has the reason in its captured output. A run that keeps a folder, sets a memory limit or is
 for another platform ends `unavailable`, because this cannot do it. It is no sandbox and reports `best-effort`: a tool can
@@ -121,6 +124,42 @@ def argument(run: dict, here: dict[str, pathlib.Path], word: str) -> str:
     return word
 
 
+def input_bytes(root: pathlib.Path, each: dict) -> bytes | None:
+    """The bytes of a run's input, if the project holds those the run is about. They are read once, so that what was compared
+    is what the run gets."""
+    try:
+        data = (root / each["path"]).read_bytes() if host.plain_file(root, each["path"], maximum=None) else None
+    except OSError:
+        return None
+    return data if data is not None and identity(data) == each["identity"] else None
+
+
+def nothing_at(place: pathlib.Path) -> bool:
+    """Whether nothing is there, not even a link. Where nobody may look, there may be something."""
+    try:
+        os.lstat(place)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def left_file(work: pathlib.Path, output: dict) -> bytes | None:
+    """What the run left in a file it declared, or None if it left nothing there and the file is optional."""
+    place = work / output["path"]
+    if nothing_at(place):
+        if not output.get("optional"):
+            raise NotRun("cancelled", f"the run left no file {output['path']}")
+        return None
+    if not host.plain_file(work, output["path"], maximum=None):
+        raise NotRun("cancelled", f"what is at {output['path']} is no plain file reached without a link, or may not be looked at, so it cannot come back")
+    try:
+        return place.read_bytes()
+    except OSError as err:
+        raise NotRun("cancelled", f"{output['path']} is there and cannot be read: {type(err).__name__}") from err
+
+
 @functools.cache
 def guard() -> subprocess.Popen:
     """The process that ends the run in progress when this one is gone. It is told each run's group, and reads until then."""
@@ -198,9 +237,8 @@ def perform(run: dict, here: dict[str, pathlib.Path], ran: list[dict], kept: pat
     with tempfile.TemporaryDirectory(prefix="dodona-pinned-run-", ignore_cleanup_errors=True) as folder:
         work = pathlib.Path(folder).resolve()
         for each in run["inputs"]:
-            there = host.plain_file(pathlib.Path.cwd(), each["path"], maximum=None)
-            data = pathlib.Path(each["path"]).read_bytes() if there else b""
-            if not there or identity(data) != each["identity"]:
+            data = input_bytes(pathlib.Path.cwd(), each)
+            if data is None:
                 raise NotRun("cancelled", f"{each['path']} does not hold the bytes the run is about")
             (work / each["path"]).parent.mkdir(parents=True, exist_ok=True)
             (work / each["path"]).write_bytes(data)
@@ -212,13 +250,11 @@ def perform(run: dict, here: dict[str, pathlib.Path], ran: list[dict], kept: pat
             raise NotRun("cancelled", "a tool was changed while it ran")
         outputs = []
         for output in run["outputs"]:
-            if host.plain_file(work, output["path"], maximum=None):
-                data, target = (work / output["path"]).read_bytes(), kept / "files" / output["path"]
+            data, target = left_file(work, output), kept / "files" / output["path"]
+            if data is not None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
                 outputs.append({"path": target.as_posix(), "identity": identity(data)})
-            elif not output.get("optional"):
-                raise NotRun("cancelled", f"the run left no plain file {output['path']}")
     return status, printed, outputs
 
 

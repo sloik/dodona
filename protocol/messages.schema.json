@@ -476,7 +476,7 @@
               }
             }
           },
-          "description": "Output files the run is expected to leave, sorted by path, relative to the run's working directory, not to cwd. A missing non-optional output is an error. A pathlike output path cannot be passed as an argument (bad-path): a declared output is neither a run input nor a tool file, so the tool writes a fixed path the provider declares here. No output may have the name of an input of the run or the check (output-overwrites-input). The run's working directory is private to that run, so the same fixed path in another check is a different file while the tool runs. A declared file output comes back, if at all, as a file reference the report names; no host today checks that the named path is the declared one, and the shipped executors return no file outputs."
+          "description": "Output files the run is expected to leave, sorted by path, relative to the run's working directory, not to cwd. A missing non-optional output is an error. A pathlike output path cannot be passed as an argument (bad-path): a declared output is neither a run input nor a tool file, so the tool writes a fixed path the provider declares here. No output may have the name of an input of the run or the check (output-overwrites-input). The run's working directory is private to that run, so the same fixed path in another check is a different file while the tool runs. A declared file output comes back, if at all, as a file reference the report names; no host today checks that the named path is the declared one. An executor that cannot return a file the run declares ends the run unavailable."
         },
         "limits": {
           "$ref": "#/$defs/run_limits"

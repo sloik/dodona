@@ -568,7 +568,7 @@
         "follows-change"
       ],
       "exit": 2,
-      "because": "must come back"
+      "because": "kept.txt, which the run declared, did not come back"
     },
     {
       "mode": "declares-a-file-it-may-lack",

@@ -18,8 +18,8 @@ executor measures another tool, the run shows nothing.
 
 Three things are kept apart, and only the first is told as the provider's: a rule it broke; what could not be judged
 (`Unseen`), as when a run did not take place; and kernels that answer differently. That is a finding against them, unless
-the provider or its tool does not answer the same question the same way twice: each kernel is asked once, so this is not
-told apart.
+the provider or its tool does not answer the same question the same way twice: the kit does not ask again to see which
+answer holds, so this is not told apart.
 """
 from __future__ import annotations
 
