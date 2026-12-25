@@ -4,7 +4,8 @@
     python tools/confirm.py --intent ID --trace DIR [--check-only] --kernel CMD...
     python tools/confirm.py --intent ID [--policy-ref REF] [--ledger FILE] --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --delivered-at SECOND --as-of SECOND --kernel CMD...
-    python tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...
+    python tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND
+        [--reports TRIAL_REPORT FIXTURE_REPORT] --kernel CMD...
 
 --policy-ref names the protected branch the policy is read from (origin/main
 unless given). --ledger is only for trying the command out: a confirmation
@@ -68,6 +69,13 @@ acts are written together or not at all. For an intent already confirmed:
 
 This tool cannot read the report: that the file says no more than the report
 does is for whoever reviews the change that commits the ledger.
+
+An observation of 0003/3, that a provider written by someone outside passes the
+kit, needs --reports: the link to the trial's report, then the link to the
+report of a second session that judged whether the trial's fixture is right
+about its tool (decision 0072). It is refused without both. They are shown
+before and after it is recorded, and linked from the committing change. This
+tool cannot read them either.
 
 A confirming review is not repeated until it gives the wanted answer (decision
 0069). When a role had any other attempt, add --attempts FILE to the
@@ -204,6 +212,24 @@ def observation_lines(criterion: dict, policy: dict) -> list[str]:
 
 class DeliveryRefused(Exception):
     """The owner can review the reason and start a fresh recording."""
+
+
+# Whose posted reports the observation of a criterion rests on, in the order --reports takes them (decision 0072).
+OBSERVATION_REPORTS = {("0003", "3"): ("the trial", "the session that judged whether the trial's fixture is right about its tool")}
+
+
+def observation_reports_problem(intent_id: str, criterion: str, reports: list[str] | None) -> str | None:
+    """Why this criterion cannot be observed with the reports named on the command line, or None."""
+    needed = OBSERVATION_REPORTS.get((intent_id, criterion))
+    if needed is None:
+        return None if reports is None else f"no decision says what two reports on {intent_id}/{criterion} would be"
+    if reports is None:  # the observation rests on them
+        return f"{intent_id}/{criterion} is observed only with two posted reports (decision 0072): --reports, that of {needed[0]} and that of {needed[1]}"
+    if not all(is_link(report) for report in reports):
+        return "each report must be a link to where it was posted"
+    if reports[0] == reports[1]:  # one session's word for both
+        return "the two reports are of two sessions, and each posts its own"
+    return None
 
 
 def whole_second(value) -> bool:
@@ -1041,13 +1067,24 @@ def record_observation_at_terminal(args) -> int:
         if (not isinstance(transcript, str) or not transcript.startswith("sha256:") or len(transcript) != 71
                 or any(c not in "0123456789abcdef" for c in transcript[7:])):
             raise DeliveryRefused("the observation transcript must be a canonical SHA-256 identity")
+    if (problem := observation_reports_problem(args.intent, declaration["criterion"], args.reports)) is not None:
+        raise DeliveryRefused(problem)
+    rests_on = [] if args.reports is None else [
+        {"of": whose, "report": report} for whose, report in zip(OBSERVATION_REPORTS[args.intent, declaration["criterion"]], args.reports)]
     ticket = "observation-" + secrets.token_hex(8)
     label = f"{args.intent}/{declaration['criterion']}"
 
     def preview(request):
-        return preview_observation(args.intent, args.kernel, request, declaration, ticket)
+        record, details = preview_observation(args.intent, args.kernel, request, declaration, ticket)
+        return record, dict(details, reports=rests_on) if rests_on else details
 
-    return record_owner_entry_at_terminal(args, label, "observation", preview)
+    ended = record_owner_entry_at_terminal(args, label, "observation", preview)
+    if ended == 0 and rests_on:
+        # Both kernels refuse an act with a field they do not know, so the entry cannot hold the links (decision 0053).
+        print("The change that commits the ledger must link both reports:")
+        for item in rests_on:
+            print(f"- of {item['of']}: {item['report']}")
+    return ended
 
 
 def main() -> int:
@@ -1067,8 +1104,9 @@ def main() -> int:
     mode.add_argument("--observation", type=pathlib.Path)
     ap.add_argument("--reviewers", nargs=2, metavar=("PURPOSE_SESSION", "CHECKS_SESSION"),
                     help="decision 0053: the two confirming reviewers' sessions (with --trace)")
-    ap.add_argument("--reports", nargs=2, metavar=("PURPOSE_REPORT", "CHECKS_REPORT"),
-                    help="decision 0053: links to the two reports the reviewers posted")
+    ap.add_argument("--reports", nargs=2, metavar=("REPORT", "REPORT"),
+                    help="decision 0053: links to the two reports the reviewers posted, purpose first; decision 0072, with "
+                         "--observation: the trial's report, then that of the session that judged its fixture")
     ap.add_argument("--deliver", action="store_true",
                     help="decision 0062: the two confirming reviewers record the delivery at the trace's clock")
     ap.add_argument("--matches", type=pathlib.Path, metavar="FILE",
@@ -1088,9 +1126,10 @@ def main() -> int:
         ap.error("--deliver records the reviewers' delivery from the published trace: it needs --trace")
     if args.deliver and args.reviewers is None:
         ap.error("--deliver needs --trace, --reviewers and --reports: the two confirming reviewers record it")
-    if (args.reviewers is not None or args.reports is not None) and args.trace is None:
+    observed = args.observation is not None and args.reviewers is None and args.trace is None  # its reports are judged with its criterion
+    if (args.reviewers is not None or args.reports is not None) and args.trace is None and not observed:
         ap.error("--reviewers and --reports confirm from the published trace: they need --trace")
-    if (problem := reviewer_problem(args.reviewers, args.reports)) is not None:
+    if (problem := reviewer_problem(args.reviewers, None if observed else args.reports)) is not None:
         ap.error(problem)
     if args.check_only and args.trace is None:
         ap.error("--check-only needs --trace")

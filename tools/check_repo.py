@@ -24,6 +24,7 @@ import subprocess
 import re
 import shutil
 import sys
+import time
 import tomllib
 import types
 import unittest
@@ -6100,6 +6101,25 @@ def gap_every_test_class_runs() -> None:
         problems.append("the test-class check refused a planted class that main does load")
 
 
+def unlisted_gap_checks(source: str) -> list[str]:
+    """The gap checks a source defines at its top level and does not name in GAP_CHECKS."""
+    tree = ast.parse(source)
+    listed = {name.id for node in tree.body if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "GAP_CHECKS" for t in node.targets)
+              for name in ast.walk(node.value) if isinstance(name, ast.Name)}
+    return [node.name for node in tree.body if isinstance(node, ast.FunctionDef) and node.name.startswith("gap_") and node.name not in listed]
+
+
+def gap_every_gap_check_is_listed() -> None:
+    """A check written and not listed in GAP_CHECKS never ran, and this file passed without it."""
+    source = (ROOT / "tools/check_repo.py").read_text(encoding="utf-8")
+    problems.extend(f"tools/check_repo.py: {name} is not in GAP_CHECKS, so it never runs" for name in unlisted_gap_checks(source))
+    planted = "def gap_control() -> None:\n    pass\n\n\n"
+    if "gap_control" not in unlisted_gap_checks(planted + source):
+        problems.append("the check of listed gap checks missed a planted one that is not listed")
+    if "gap_control" in unlisted_gap_checks(planted + source.replace("\nGAP_CHECKS = [", "\nGAP_CHECKS = [gap_control, ", 1)):
+        problems.append("the check of listed gap checks refused a planted one that is listed")
+
+
 def gap_native_status_lists_unshown_criteria() -> None:
     """A readout must account for the native evidence actually used by each effective criterion."""
     ordinary = {"gate": "hard", "checked_by": ["good"], "words": "Recorded test"}
@@ -6407,6 +6427,7 @@ def gap_node_provider_controls_run() -> None:
         "providers/node-test/test_provider.py",
         ".github/site/test_local_executor.py",
         ".github/site/test_node_project.py --kernel ${{ matrix.rust_kernel }}",
+        ".github/site/judge_provider_answers.py --kernel ${{ matrix.rust_kernel }}",
     )
     for command in checks:
         line = "${{ matrix.python }} " + command
@@ -7681,6 +7702,75 @@ def gap_owner_delivery_uses_the_reviewed_ledger_head() -> None:
             problems.append("the owner delivery must append against the reviewed ledger head")
 
 
+OUTLIVES = "a run outlives an executor its host ended"
+# Each refusal of the pinned executor: the text that makes it, what a planted copy has instead, and the test that must notice.
+PINNED_EXECUTOR_PLANTS = {
+    "it reports the digest it was asked for": ('"digest": digest_of(here[tool["name"]])', '"digest": tool["digest"]',
+                                              "test_another_tool_than_the_one_asked_for_is_not_started"),
+    "it starts another tool": ('if ran != run["tools"]:', "if False:", "test_another_tool_than_the_one_asked_for_is_not_started"),
+    "it does not measure again": ("if tools_here(run, here, []) != ran:", "if False:", "test_a_tool_that_changed_while_it_ran_gives_no_result"),
+    "it runs for another platform": ('if run["platform"] != this_platform():', "if False:", "test_a_run_for_another_platform_is_unavailable"),
+    "it takes an input of other bytes": ('if identity(data) != each["identity"]:', "if False:", "test_an_input_of_other_bytes_is_not_run"),
+    "it follows a path out of a tool": ("if not full.resolve().is_relative_to(tool.resolve()):", "if False:", "test_a_file_outside_its_tool_is_not_used"),
+    "it has no time limit": ("if stop is not None and time.monotonic() > stop:", "if False:", "test_a_run_past_its_time_is_ended_with_all_it_started"),
+    "it ends only the program": ("        tree.end()", "        tree.proc.kill()", "test_a_run_past_its_time_is_ended_with_all_it_started"),
+    OUTLIVES: ("        guarded(tree.proc.pid)", "        guarded(0)", "test_a_host_that_ends_it_ends_its_run"),
+    "it has no output limit": ("if output_bytes is not None and sum(map(len, said)) > output_bytes:", "if False:", "test_output_past_its_limit_is_no_result"),
+    "it passes over a missing output": ('elif not output.get("optional"):', "elif False:", "test_declared_files_come_back_and_a_missing_one_is_no_result"),
+    "it forgets a folder it cannot keep": ('if any(output.get("directory") for output in run["outputs"]):', "if False:", "test_what_it_cannot_do_is_unavailable"),
+    "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
+    "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
+}
+
+
+@contextlib.contextmanager
+def a_host_that_ends_only_the_executor():
+    """The fault for Windows, where the executor has no guard to leave out: a job holds the jobs made inside it, so a run
+    ends with the executor's job. There a run outlives its executor when the host ends the process and not the job."""
+    import provider_host
+    end, left = provider_host.Tree.end, []
+
+    def ends_one_process(tree) -> None:
+        tree.proc.kill()
+        tree.proc.wait(timeout=5)
+        left.append(tree)
+
+    try:
+        with patch.object(provider_host.Tree, "end", ends_one_process):
+            yield
+    finally:
+        for tree in left:
+            end(tree)
+
+
+def gap_pinned_executor_refusals_can_fail() -> None:
+    """Issue 475: only this repository's own site had an executor that starts a real tool, so nobody outside could have a
+    provider's answers judged for a tool of their own. The one the kit now has must refuse what would make a result say
+    more than happened. Each refusal is shown to matter: a planted copy without it must fail the test named beside it."""
+    executor = ROOT / "conformance" / "provider" / "pinned_executor.py"
+    if not executor.is_file():
+        problems.append("conformance/provider/pinned_executor.py: there is no executor for a tool that is not this site's own")
+        return
+    source = executor.read_text(encoding="utf-8")
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "PinnedExecutorTests")
+    for plant, (find, replace, test) in PINNED_EXECUTOR_PLANTS.items():
+        if test not in tests:
+            problems.append(f"pinned executor: there is no {test}")
+            continue
+        if source.count(find) != 1:
+            problems.append(f"pinned executor: the planted defect no longer applies: {plant}")
+            continue
+        with tempfile.TemporaryDirectory() as folder:
+            planted = pathlib.Path(folder).resolve() / "pinned_executor.py"
+            planted.write_text(source.replace(find, replace), encoding="utf-8")
+            fault = a_host_that_ends_only_the_executor() if plant == OUTLIVES and sys.platform == "win32" else contextlib.nullcontext()
+            with patch.object(PinnedExecutorTests, "EXECUTOR", planted), fault:
+                result = unittest.TestResult()
+                PinnedExecutorTests(test).run(result)
+        if not result.failures or result.errors:
+            problems.append(f"pinned executor: {test} does not notice that {plant}: {(result.errors or [('', 'it passed')])[0][1][-300:]}")
+
+
 REVIEWER_DELIVERY_PLANTS = {
     "a confirmation already committed can be delivered":
         ("    if any(confirms(entry) for entry in committed):", "    if False:"),
@@ -7744,6 +7834,57 @@ def gap_reviewers_delivery_refusals_can_fail() -> None:
             planted.trace_delivery_clock({})
         except planted.DeliveryRefused:
             problems.append("confirm.py: the planted defect did not take effect: a trace without a clock can be delivered")
+
+
+OBSERVATION_PLANTS = {
+    "no report named": ("    if reports is None:  # the observation rests on them", "    if False:"),
+    "a report that is no link": ("    if not all(is_link(report) for report in reports):", "    if False:"),
+    "one report named twice": ("    if reports[0] == reports[1]:  # one session's word for both", "    if False:"),
+}
+
+
+def gap_an_observation_names_the_reports_it_rests_on() -> None:
+    """Decision 0072: the session that ran the 0003/3 trial also wrote the fixture its provider is judged with, so a second
+    session judges that fixture. An observation of 0003/3 could be recorded with no word of either report. Each refusal is
+    shown working on the real tool and shown failing on a planted copy that drops it."""
+    import confirm
+
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "ObservationReportTests")
+    required = {"test_an_observation_without_its_reports_records_nothing", "test_both_reports_are_shown_before_and_after_it_is_recorded",
+                "test_another_criterion_is_observed_without_reports", "test_the_command_line_takes_reports_with_an_observation"}
+    if not required <= tests:
+        problems.append(f"confirm.py: test the reports an observation rests on (decision 0072): {sorted(required - tests)}")
+    if not hasattr(confirm, "observation_reports_problem"):
+        problems.append("confirm.py: nothing asks an observation of 0003/3 for its two reports (decision 0072)")
+        return
+    # The criteria that need them are those whose condition is that a provider passes the kit, no more and no fewer.
+    written = {(path.name[:4], criterion["id"]) for path in (ROOT / "intents").glob("[0-9]*.md")
+               for criterion in json.loads(re.search(r"^criteria: (.*)$", path.read_text(encoding="utf-8"), re.M)[1])
+               if "the provider passes the conformance kit" in criterion.get("condition", "")}
+    if not written or set(confirm.OBSERVATION_REPORTS) != written:
+        problems.append(f"confirm.py: the criteria observed with two reports are {sorted(confirm.OBSERVATION_REPORTS)}, and the intents say {sorted(written)}")
+    one, other = "https://example.org/issues/1#a", "https://example.org/issues/1#b"
+    if confirm.observation_reports_problem("0003", "3", [one, other]) is not None or confirm.observation_reports_problem("0001", "4", None) is not None:
+        problems.append("confirm.py: an observation with the reports it needs was refused")
+    if confirm.observation_reports_problem("0001", "4", [one, other]) is None:
+        problems.append("confirm.py: reports were taken for a criterion that has no rule for them, and nothing would say what they are")
+    source = (ROOT / "tools/confirm.py").read_text(encoding="utf-8")
+    for plant, given in (("no report named", None), ("a report that is no link", [one, "the other"]), ("one report named twice", [one, one])):
+        find, replace = OBSERVATION_PLANTS[plant]
+        if confirm.observation_reports_problem("0003", "3", given) is None:
+            problems.append(f"confirm.py: an observation of 0003/3 was accepted with {plant}")
+        if source.count(find) != 1:
+            problems.append(f"confirm.py: the planted defect no longer applies: {plant}")
+            continue
+        planted = types.ModuleType("planted_confirm")
+        planted.__dict__["__file__"] = str(ROOT / "tools/confirm.py")
+        exec(compile(source.replace(find, replace), "planted_confirm", "exec"), planted.__dict__)
+        try:
+            caught = planted.observation_reports_problem("0003", "3", given) is not None
+        except TypeError:  # with the first refusal gone there is no list to read, which is not a refusal
+            caught = False
+        if caught:
+            problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
 
 
 MATCH_ACT_PLANTS = {
@@ -8279,6 +8420,17 @@ def gap_file_level_definitions_are_stated() -> None:
     if not description_problems(planted):
         problems.append("file-level definitions check: a schema description that drops the "
                         "one-per-file recipe was not refused")
+
+
+def gap_site_executor_ends_a_run_with_all_it_started() -> None:
+    """Issue 475: the site's executor ended only the tool at its time limit. The runtime starts each test as a process of its
+    own, and the test ran on after its run was reported as ended. A run in a group of its own would in turn outlive an
+    executor that its host ends, so the platform suite holds both ways a run can end early."""
+    tests = ROOT / ".github" / "site" / "test_local_executor.py"
+    methods = class_tests(tests.read_text(encoding="utf-8"), "LocalExecutor")
+    for name in ("test_a_run_past_its_limit_leaves_nothing_running", "test_a_host_that_ends_the_executor_ends_its_run"):
+        if name not in methods:
+            problems.append(f"site executor process check missing: {name}")
 
 
 def gap_site_directory_outputs_are_exercised() -> None:
@@ -10138,9 +10290,11 @@ def provider_fixture_problems(cases: list[dict], rules: dict, guide: str, readme
     if len(names) != len(set(names)):
         found.append("a case is listed twice")
     found += [f"docs/writing-a-provider.md has no row saying what the rule {rule} asks of a fixture" for rule in rules if f"\n| `{rule}` | " not in guide]
-    example = re.search(r"^```text\n(\{\n.*?^\})\n```$", guide, re.M | re.S)
-    if example is None or json.loads(example[1]) != complete:
+    shown = [json.loads(text) for text in re.findall(r"^```text\n(\{\n.*?^\})\n```$", guide, re.M | re.S)]
+    if [example for example in shown if "format" in example] != [complete]:
         found.append("the guide's example of a fixture is not the complete one the kit's cases start from")
+    if [run_provider_kit.provider_answers.site_has_its_shape(example) for example in shown if "kernels" in example] != [True]:
+        found.append("the guide's example of a site file is not one the kit reads")
     for name, text in (("docs/writing-a-provider.md", guide), ("conformance/README.md", readme)):
         if "`fixture complete; no provider was run`" not in text:
             found.append(f"{name} does not give the words in which a complete fixture is reported")
@@ -10164,6 +10318,7 @@ def gap_provider_fixture_shows_every_rule() -> None:
             "a missing control": (cases[1:], rules, guide, readme),
             "a case listed twice": ([*cases, cases[-1]], rules, guide, readme),
             "a guide without a rule": (cases, rules, guide.replace("| `shown-to-fail` |", "| |"), readme),
+            "a guide whose example is no site file": (cases, rules, guide.replace('"supplied_by"', '"by"'), readme),
             "a guide whose example is another fixture": (cases, rules, guide.replace('"tools": ["ruler"]', '"tools": ["level"]'), readme),
             "a guide that calls a complete fixture a pass": (cases, rules, guide.replace("no provider was run", "passed"), readme),
             "a README that calls a complete fixture a pass": (cases, rules, guide, readme.replace("no provider was run", "passed")),
@@ -10187,6 +10342,148 @@ def gap_provider_fixture_shows_every_rule() -> None:
     said = json.loads(told.getvalue().splitlines()[-1])
     if ended != 0 or said.get("judged") != "fixture complete; no provider was run" or said.get("passes_the_kit") is not False:
         problems.append(f"provider fixture: a complete fixture must be reported as that, and never as a pass: {ended} {said}")
+    # A file refused for its size, or for being a link, must not be read all the same to give it a name.
+    with tempfile.TemporaryDirectory() as work:
+        large = pathlib.Path(work) / "fixture.json"
+        large.write_bytes(b" " * (fixture.MAX_BYTES + 1))
+        refused = [large]
+        with contextlib.suppress(OSError):  # not every platform lets everyone make a link
+            (pathlib.Path(work) / "small.json").write_text("{}", encoding="utf-8")
+            (pathlib.Path(work) / "link.json").symlink_to("small.json")
+            refused.append(pathlib.Path(work) / "link.json")
+        for path in refused:
+            report = fixture.judge(path, run_provider_kit.fixture_misfits)[1]
+            if list(report.broken) != ["readable"] or fixture.named(path, report, run_provider_kit.observed_identity)["identity"] is not None:
+                problems.append(f"provider fixture: {path.name} is refused before it is read, and was read all the same to name it")
+    if (said.get("fixture") or {}).get("identity") is None:
+        problems.append("provider fixture: the result of a complete fixture does not name it")
+
+
+# What part 3 of the provider kit judges: the rules of every run, and the one for a change the fixture's author did not declare.
+PROVIDER_ANSWER_RULES = [*run_provider_kit.provider_answers.RULES, "undeclared"]
+
+
+def provider_answer_problems(cases: list[dict], verifier: str, site: str) -> list[str]:
+    """What would let a rule of part 3 of the provider kit go unshown (decision 0072)."""
+    found = []
+    if not cases or (cases[0]["mode"], cases[0]["breaks"], cases[0].get("not_run"), cases[0]["exit"], cases[0].get("whole")) != ("right", [], None, 0, True):
+        found.append("the first case must be the verifier that is right, judged on all three parts and accepted")
+    alone = {case["breaks"][0][0] for case in cases if len(case["breaks"]) == 1}
+    found += [f"no planted verifier breaks the rule {rule} alone" for rule in PROVIDER_ANSWER_RULES if rule not in alone]
+    if not any("undeclared" not in case and case["exit"] == 0 and any(other["mode"] == case["mode"] and ["undeclared", "another-verdict"] in other["breaks"]
+                                                                     for other in cases) for case in cases):
+        found.append("nothing shows a verifier that passes with its own fixture and is refused after a change its author did not declare")
+    names = [case.get("name", case["mode"]) for case in cases]
+    if len(names) != len(set(names)):
+        found.append("a case is listed twice")
+    for case in cases:
+        if case["mode"] != "right" and f'"{case["mode"]}"' not in verifier:
+            found.append(f"the mode {case['mode']} is not in the planted verifier, so its case runs the control")
+        for key in ("second", "executor"):
+            if key in case and case[key] != "first" and f'"{case[key]}"' not in site:
+                found.append(f"the mode {case[key]} is not in the planted site, so its case runs the control")
+        if case["exit"] != (1 if case["breaks"] else 2 if case.get("not_run") else 0):
+            found.append(f"the case {case.get('name', case['mode'])} expects exit status {case['exit']}")
+    if not any(case.get("disagree") for case in cases) or not any(case.get("second") == "first" for case in cases):
+        found.append("two kernels that disagree and one kernel given twice each need a case, and neither may be a pass")
+    return found
+
+
+def protocol_kit_problems(readme: str, judged: str) -> list[str]:
+    """What protocol/README.md leaves out, or says wrongly, about the kit that judges a provider. `judged` is what a result
+    of the kit says when every part was judged."""
+    found = []
+    if f"`{judged}`" not in readme:
+        found.append(f"it does not say what a whole result of the provider kit covers: `{judged}`")
+    unwritten = re.search(r"Still to be written or decided:.*?(?=\. [A-Z*]|\n|$)", readme)
+    if unwritten and re.search(r"judges a provider|run_provider_kit", unwritten.group(0)):
+        found.append("it lists a part of the provider kit as still to be written")
+    return found
+
+
+def gap_protocol_names_every_part_of_the_provider_kit() -> None:
+    """protocol/README.md went on saying that the fixture part of the provider kit was still to be written, and that the kit
+    does not judge whether a verdict is right, on the branch that wrote it. A session that wrote a provider from the
+    documents alone found it (issue 274)."""
+    judged = " and ".join(", ".join(run_provider_kit.PARTS.values()).rsplit(", ", 1)) + " judged"
+    readme = (ROOT / "protocol" / "README.md").read_text(encoding="utf-8")
+    problems.extend(f"protocol/README.md: {found}" for found in protocol_kit_problems(readme, judged))
+    good = f"Still to be written or decided: the lock. **A kit judges a provider**, and its result says `{judged}`."
+    if protocol_kit_problems(good, judged):
+        problems.append("protocol and provider kit check: a correct text was refused")
+    for what, text in {"a part left out": good.replace(judged, "session and wire judged"),
+                       "a written part called unwritten": good.replace("the lock", "the lock, and the part that judges a provider rather than a host")}.items():
+        if not protocol_kit_problems(text, judged):
+            problems.append(f"protocol and provider kit check: {what} was not noticed")
+
+
+def gap_provider_answers_show_every_rule() -> None:
+    """Part 3 of the provider kit compares a provider's verdicts with its fixture through both kernels (decision 0072). Before
+    it, a provider that was polite and always wrong kept every rule. Each of its rules needs a planted verifier that breaks
+    it, and must be what refuses it. A run that did not take place, a kernel that stopped, one kernel given twice and two
+    kernels that disagree must each leave the provider unjudged: never a pass, and never told as the provider's fault."""
+    kit = run_provider_kit
+    folder = ROOT / "conformance" / "provider"
+    spec, fixtures = (json.loads((folder / name).read_text(encoding="utf-8")) for name in ("answer-cases.json", "fixture-cases.json"))
+    verifier, site = ((folder / name).read_text(encoding="utf-8") for name in ("planted_verifier.py", "planted_site.py"))
+    cases = spec["cases"]
+    problems.extend(f"provider answers: {found}" for found in provider_answer_problems(cases, verifier, site))
+    for what, changed in {
+            "a missing control": (cases[1:], verifier, site),
+            "a rule nothing breaks alone": ([c for c in cases if c["breaks"][:1] != [["verdicts", "another-verdict"]]], verifier, site),
+            "a mode the verifier lacks": (cases, verifier.replace('"always-passes"', '"other"'), site),
+            "a mode the site lacks": (cases, verifier, site.replace('"stops"', '"other"')),
+            "kernels that never disagree": ([c for c in cases if not c.get("disagree")], verifier, site),
+            "one kernel that may pass": ([c for c in cases if c.get("second") != "first"], verifier, site),
+            "a case listed twice": ([*cases, cases[-1]], verifier, site),
+            "an undeclared change nobody needs": ([c for c in cases if c["mode"] != "knows-the-declared-change-too" or "undeclared" in c], verifier, site),
+    }.items():
+        if not provider_answer_problems(*changed):
+            problems.append(f"provider answers check: {what} was not noticed")
+
+    # Only a report whose three parts were all judged and held is a pass.
+    def report(asked=tuple(kit.PARTS), without=None):
+        made = kit.Report(asked)
+        made.held.update(rule for rule in kit.RULES if rule != without)
+        return made
+    whole = report()
+    if whole.exit_status() != 0 or kit.result({}, whole)["passes_the_kit"] is not True or whole.judged() != "session, wire and answers judged":
+        problems.append("provider answers: a provider that keeps every rule of the three parts must pass the kit")
+    for rule in kit.RULES:
+        lacking = report((*kit.PARTS, "undeclared") if rule == "undeclared" else tuple(kit.PARTS), without=rule)
+        if lacking.exit_status() != 2 or kit.result({}, lacking)["passes_the_kit"] is not False:
+            problems.append(f"provider answers: a result passes the kit although the rule {rule} was not run")
+    apart = report()
+    apart.disagreements.append("planted")
+    if apart.exit_status() != 2 or kit.result({}, apart)["passes_the_kit"] is not False or apart.broken:
+        problems.append("provider answers: kernels that disagree must leave the provider without a pass, and break no rule of its own")
+    if kit.result({}, report((kit.SESSION, kit.WIRE)))["passes_the_kit"] is not False:
+        problems.append("provider answers: a result passes the kit although part 3 was not asked for")
+
+    # A change the fixture's author did not declare is asked for apart. A provider that gets it wrong does not pass, and a
+    # result says whether it was asked for, so that one without it is never read as one with it.
+    wrong = report((*kit.PARTS, "undeclared"))
+    wrong.broken["undeclared", "another-verdict"] = "planted"
+    if wrong.exit_status() != 1 or kit.result({}, wrong)["passes_the_kit"] is not False:
+        problems.append("provider answers: a provider that gets the undeclared change wrong passes the kit")
+    if kit.result({}, whole).get("undeclared_change") != "not asked for" or "undeclared" in whole.judged():
+        problems.append("provider answers: a result must say that no undeclared change was asked for")
+
+    # With a rule silenced, a verifier that breaks only it must no longer be refused: so it is that rule that refuses it. All
+    # the cases run in CI, by the kit's --self-test.
+    told = kit.provider_answers.Answers.broke
+    for rule in PROVIDER_ANSWER_RULES:
+        case = next((c for c in cases if len(c["breaks"]) == 1 and c["breaks"][0][0] == rule), None)
+        if case is None:
+            continue
+        alone = {**spec, "cases": [case]}
+        wrong, unfinished = kit.answer_cases(alone, fixtures)
+        problems.extend(f"provider answers: {name}: {why}" for name, why in (wrong | unfinished).items())
+        def silent(self, name, reason, detail, off=rule):
+            return None if name == off else told(self, name, reason, detail)
+        with patch.object(kit.provider_answers.Answers, "broke", silent):
+            if not kit.answer_cases(alone, fixtures)[0]:
+                problems.append(f"provider answers: without the rule {rule}, its case still comes out as expected")
 
 
 def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide: str, readme: str) -> list[str]:
@@ -10197,7 +10494,7 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
     elif cases[0].get("judged") != "session and wire judged; answers not judged":
         found.append("the well-behaved control must require the result to say that the answers were not judged")
     shown = {rule for case in cases for rule, _ in case["breaks"]}
-    for rule in sorted(set(run_provider_kit.RULES) - shown):
+    for rule in sorted({rule for rule, (part, _) in run_provider_kit.RULES.items() if part in (run_provider_kit.SESSION, run_provider_kit.WIRE)} - shown):
         found.append(f"no planted provider breaks the rule {rule}, so nothing shows that the kit can reject for it")
     for rule in sorted(shown - set(run_provider_kit.RULES)):
         found.append(f"a case expects the rule {rule}, which the kit does not have")
@@ -10217,8 +10514,10 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
         if f"\n| `{rule}` | " not in guide:
             found.append(f"docs/writing-a-provider.md has no row saying what the kit's rule {rule} requires")
     for name, text in (("docs/writing-a-provider.md", guide), ("conformance/README.md", readme)):
-        if '`"fixture": "not-built"`' not in text:
-            found.append(f"{name} does not say that part 3 of the provider kit is not built")
+        if '`"fixture": "not-run"`' not in text:
+            found.append(f"{name} does not say how the provider kit reports a part 3 that was not run")
+        if "only on what its fixture exercises" not in text:
+            found.append(f"{name} does not say that the provider kit judges a provider only on what its fixture exercises")
         if "`session and wire judged; answers not judged`" not in text:
             found.append(f"{name} does not give the words a result of the provider kit is reported in")
         if "does not look for files a provider reads and does not declare" not in text:
@@ -10231,7 +10530,7 @@ def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide:
 def gap_provider_kit_shows_every_rule() -> None:
     """The kit judged hosts only, so nothing could say that a provider keeps the protocol (decision 0072). Every rule
     of the provider kit needs a planted provider that breaks it, the kit's own cases must run in CI, the guide must
-    state each rule, both documents must say that part 3 is not built, and a mistake of the kit must never be told as the provider's: its requests fit the schema,
+    state each rule, a part that was not run must never read as a pass, and a mistake of the kit must never be told as the provider's: its requests fit the schema,
     one that does not is a defect of the kit, and its schema reader finds nothing wrong with the guide's messages."""
     kit = run_provider_kit
     cases = json.loads((ROOT / "conformance" / "provider" / "kit-cases.json").read_text(encoding="utf-8"))["cases"]
@@ -10249,7 +10548,8 @@ def gap_provider_kit_shows_every_rule() -> None:
             "a workflow that does not run the cases": (cases, planted, workflow.replace("run_provider_kit.py --self-test", "run_provider_kit.py"), guide, readme),
             "a workflow that does not judge the shipped providers": (cases, planted, workflow.replace("run_provider_kit.py --shipped", "run_provider_kit.py"), guide, readme),
             "a guide without a rule": (cases, planted, workflow, guide.replace("| `no-common-version` |", "| |"), readme),
-            "a document that hides part 3": (cases, planted, workflow, guide, readme.replace("not-built", "passed")),
+            "a document that hides a part 3 that was not run": (cases, planted, workflow, guide, readme.replace("not-run", "passed")),
+            "a document silent on what a fixture leaves out": (cases, planted, workflow, guide.replace("only on what its fixture exercises", "on everything"), readme),
             "a control that lets a result say more": ([{**cases[0], "judged": "passed"}, *cases[1:]], planted, workflow, guide, readme),
             "a guide that says a polite provider passes": (cases, planted, workflow, guide.replace("answers not judged", "passed"), readme),
             "a document silent on undeclared inputs": (cases, planted, workflow, guide, readme.replace("does not look for files", "looks for files")),
@@ -10258,15 +10558,15 @@ def gap_provider_kit_shows_every_rule() -> None:
         if not provider_kit_problems(*changed):
             problems.append(f"provider kit check: {what} was not noticed")
 
-    # The report: a rule nothing exercised is not held, and with part 3 not built no provider passes the kit.
+    # The report: a rule nothing exercised is not held, and with part 3 not run no provider passes the kit.
     report = kit.Report()
     if report.exit_status() != 2 or "passed" in report.parts().values():
         problems.append("provider kit: a report of nothing exercised must be unfinished")
     if report.judged() != "session, wire and answers not judged":
         problems.append(f"provider kit: a report of nothing exercised says {report.judged()!r}")
     report.held.update(kit.RULES)
-    if report.exit_status() != 0 or report.parts() != {"session": "passed", "wire": "passed", "fixture": "not-built"}:
-        problems.append("provider kit: with every rule held, parts 1 and 2 pass and part 3 is not built")
+    if report.exit_status() != 0 or report.parts() != {"session": "passed", "wire": "passed", "fixture": "not-run"}:
+        problems.append("provider kit: with every rule held and part 3 not asked for, parts 1 and 2 pass and part 3 was not run")
     said = kit.result({"command": [], "files": []}, report)
     if said["passes_the_kit"] is not False or said["judged"] != "session and wire judged; answers not judged":
         problems.append(f"provider kit: with every rule held its result must not be a pass: {said}")
@@ -10901,7 +11201,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
-              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
+              gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
               gap_node_provider_controls_run, gap_windows_qualification_requires_both_parts,
                gap_provider_receipts_stay_with_their_producers, gap_counted_evidence_shares_node_pin,
@@ -10934,6 +11234,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_run_working_directory_is_private_and_unnamed,
                gap_run_inputs_may_omit_only_unnamed_inputs,
                gap_site_directory_outputs_are_exercised,
+               gap_site_executor_ends_a_run_with_all_it_started,
                gap_model_definition_binding_can_be_indexed,
                gap_shipped_providers_keep_the_session_rules,
                gap_file_level_definitions_are_stated,
@@ -10941,7 +11242,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_criterion_cannot_reuse_an_ordinary_pass,
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
-               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail,
+               gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail, gap_pinned_executor_refusals_can_fail, gap_an_observation_names_the_reports_it_rests_on,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
@@ -11022,7 +11323,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_the_readme_counts_the_ledger_checks,
               gap_c37_run_binds_what_decides_states,
               gap_wall_ms_choice_is_stated,
-              gap_site_executor_splits_long_batches]
+              gap_site_executor_splits_long_batches, gap_every_gap_check_is_listed,
+              gap_protocol_names_every_part_of_the_provider_kit]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -14678,6 +14980,252 @@ class StagedLockTests(unittest.TestCase):
                 self.assertFalse(self.lock.exists())
 
 
+class PinnedExecutorTests(unittest.TestCase):
+    """The provider kit's executor for any pinned tool (issue 475), at its own interface: a batch in, reports out."""
+
+    EXECUTOR = ROOT / "conformance" / "provider" / "pinned_executor.py"
+    PYTHON = pathlib.Path(sys.executable).resolve()
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.tmp = pathlib.Path(folder.name).resolve()
+        self.root, self.checker = self.tmp / "project", self.tmp / "checker"
+        self.root.mkdir()
+        self.checker.mkdir()
+        self.file("a.txt", "short\n")
+
+    def file(self, name: str, text: str) -> None:
+        (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / name).write_bytes(text.encode("utf-8"))
+
+    def tools(self) -> list[dict]:
+        """What the site file names: a runtime that is one file, and a checker that is a folder."""
+        return [{"name": "checker", "version": "1", "path": str(self.checker)}, {"name": "runtime", "version": "1", "path": str(self.PYTHON)}]
+
+    def described(self, script: str, **changed) -> dict:
+        """A run of `script`, a file in the checker's folder, by the runtime."""
+        (self.checker / "check.py").write_text(script, encoding="utf-8")
+        run = {"program": {"tool": "runtime", "path": f"bin/{self.PYTHON.name}"}, "args": ["-B", "${tool:checker}/check.py", "a.txt"],
+               "inputs": [{"path": "a.txt", "identity": "sha256:" + hashlib.sha256((self.root / "a.txt").read_bytes()).hexdigest()}],
+               "outputs": [], "limits": {"wall_ms": 60000, "output_bytes": 10000}, "platform": run_provider_kit.this_platform(),
+               "tools": [{"name": tool["name"], "digest": run_provider_kit.provider_answers.measured(pathlib.Path(tool["path"]), run_provider_kit.observed_identity)}
+                         for tool in self.tools()]}
+        return run | changed
+
+    def reports(self, *runs: dict, tools=None) -> list[dict]:
+        """The reports on one batch, each of which a host must be able to read whole."""
+        site = self.tmp / "site.json"
+        site.write_text(json.dumps({"tools": self.tools() if tools is None else tools}), encoding="utf-8")
+        keys = ["sha256:" + f"{number:064x}" for number in range(1, len(runs) + 1)]
+        batch = {"runs": [{"number": 1, "run_key": key, "run": run} for key, run in zip(keys, runs)]}
+        paths = os.pathsep.join(str(ROOT / name) for name in ("conformance/provider", "tools"))
+        done = subprocess.run([sys.executable, str(self.EXECUTOR), str(site)], input=json.dumps(batch).encode("utf-8"), cwd=self.root,
+                              capture_output=True, timeout=120, env={**os.environ, "PYTHONPATH": paths})
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        answer = json.loads(done.stdout)
+        self.assertEqual((answer["ended"], [each["run_key"] for each in answer["reports"]]), (True, keys))
+        shape, schemas = run_provider_kit.schemas()["messages.schema.json"]["$defs"]["run_report"], run_provider_kit.schemas()
+        for each in answer["reports"]:
+            self.assertEqual(schema_errors(each["report"], shape, schemas, "messages.schema.json"), [])
+            with contextlib.chdir(self.root):
+                run_provider_kit.provider_answers.host.check_captured_output(each["report"], self.root)
+        return [each["report"] for each in answer["reports"]]
+
+    def said(self, report: dict) -> str:
+        return (self.root / report["captured_output"]["path"]).read_text(encoding="utf-8")
+
+    def test_a_run_gives_its_status_its_output_and_the_tools_that_ran(self):
+        run = self.described("import sys; print(open(sys.argv[1]).read().strip()); print('noted', file=sys.stderr); sys.exit(3)")
+        report, = self.reports(run)
+        self.assertEqual((report["end"], report["exit_status"], self.said(report).split()), ("exited", 3, ["short", "noted"]))
+        self.assertEqual((report["tools_ran"], report["platform"], report["isolation"]), (run["tools"], run["platform"], "best-effort"))
+        with contextlib.chdir(self.root):
+            self.assertIsNone(run_provider_kit.provider_answers.relay_executor.trouble(run, report))
+
+    def test_a_run_sees_only_its_inputs_and_nothing_of_another_run(self):
+        self.file("sub/b.txt", "not listed\n")
+        script = "import os; print(sorted(os.listdir('.'))); open('left', 'w').close()"
+        for report in self.reports(self.described(script), self.described(script)):
+            self.assertEqual(self.said(report).strip(), "['a.txt']")
+        self.assertFalse((self.root / "left").exists())
+
+    def test_a_run_starts_in_the_folder_it_names(self):
+        self.file("sub/b.txt", "here\n")
+        run = self.described("import os; print(os.listdir('.'))", cwd="sub", args=["-B", "${tool:checker}/check.py"])
+        run["inputs"] = [{"path": "sub/b.txt", "identity": run_provider_kit.observed_identity(b"here\n")}]
+        self.assertEqual(self.said(self.reports(run)[0]).strip(), "['b.txt']")
+        self.assertEqual(self.reports(run | {"cwd": "gone"})[0]["end"], "cancelled")
+
+    def test_another_tool_than_the_one_asked_for_is_not_started(self):
+        run = self.described("print('it ran')")
+        true = run["tools"][0]["digest"]
+        run["tools"][0] = {"name": "checker", "digest": "sha256:" + "0" * 64}
+        report, = self.reports(run)
+        self.assertEqual((report["end"], report["tools_ran"][0]["digest"]), ("cancelled", true))
+        self.assertNotIn("it ran", self.said(report))
+
+    def test_a_tool_the_site_lacks_is_unavailable(self):
+        run = self.described("print('it ran')")
+        report, = self.reports(run, tools=self.tools()[1:])
+        self.assertEqual((report["end"], [tool["name"] for tool in report["tools_ran"]]), ("unavailable", ["runtime"]))
+        self.assertIn("checker", self.said(report))
+        with contextlib.chdir(self.root):  # and the kit passes the reason on
+            self.assertIn("the site file names no tool checker", run_provider_kit.provider_answers.relay_executor.trouble(run, report))
+
+    def test_a_tool_that_changed_while_it_ran_gives_no_result(self):
+        run = self.described("import pathlib; pathlib.Path(__file__).with_name('new').touch(); print('fits')")
+        report, = self.reports(run)
+        self.assertEqual(report["end"], "cancelled")
+
+    def test_a_run_for_another_platform_is_unavailable(self):
+        here = run_provider_kit.this_platform()
+        for other in (here | {"arch": "aarch64" if here["arch"] == "x86_64" else "x86_64"}, here | {"libc": "musl"}, here | {"emulated_on": "x86_64"}):
+            with self.subTest(other=other):
+                report, = self.reports(self.described("print('it ran')", platform=other))
+                self.assertEqual((report["end"], report["platform"]), ("unavailable", here))
+
+    def test_an_input_of_other_bytes_is_not_run(self):
+        run = self.described("print('it ran')")
+        self.file("a.txt", "changed since\n")
+        self.assertEqual(self.reports(run)[0]["end"], "cancelled")
+
+    def test_a_file_outside_its_tool_is_not_used(self):
+        run = self.described("print('it ran')")
+        (self.tmp / "outside.py").write_text("print('outside')", encoding="utf-8")
+        for args in (["-B", "${tool:checker}/../outside.py"], ["-B", "${tool:checker}/gone.py"], ["-B", "x${tool:checker}/check.py"], ["-B", "${tool:other}/check.py"]):
+            with self.subTest(args=args):
+                report, = self.reports(run | {"args": args})
+                self.assertEqual(report["end"], "cancelled")
+                self.assertNotIn("outside\n", self.said(report))
+        self.assertEqual(self.reports(run | {"program": {"tool": "runtime", "path": "bin/another"}})[0]["end"], "cancelled")
+
+    def test_a_run_past_its_time_is_ended_with_all_it_started(self):
+        beats = self.tmp / "beats"
+        child = f"import time\nfor _ in range(200):\n    open({str(beats)!r}, 'a').write('x'); time.sleep(0.1)"
+        script = f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\nprint('begun', flush=True)\ntime.sleep(12)"
+        report, = self.reports(self.described(script, limits={"wall_ms": 5000, "output_bytes": 10000}))
+        self.assertEqual((report["end"], self.said(report).strip()), ("timed-out", "begun"))
+        lived = beats.stat().st_size
+        time.sleep(1)
+        self.assertEqual((beats.stat().st_size, lived > 0), (lived, True))  # what the run started beats no more
+
+    def test_a_host_that_ends_it_ends_its_run(self):
+        # A host ends an executor's process group or job, and a run has one of its own.
+        import provider_host
+        beats = self.tmp / "beats"
+        run = self.described(f"import time\nfor _ in range(200):\n    open({str(beats)!r}, 'a').write('x'); time.sleep(0.1)")
+        batch = json.dumps({"runs": [{"number": 1, "run_key": "sha256:" + "1" * 64, "run": run}]}).encode("utf-8")
+        site = self.tmp / "site.json"
+        site.write_text(json.dumps({"tools": self.tools()}), encoding="utf-8")
+        paths = os.pathsep.join(str(ROOT / name) for name in ("conformance/provider", "tools"))
+        with patch.dict(os.environ, {"PYTHONPATH": paths}):
+            tree = provider_host.Tree([sys.executable, str(self.EXECUTOR), str(site)], cwd=self.root)
+        try:
+            tree.proc.stdin.write(batch)
+            tree.proc.stdin.close()
+            stop = time.monotonic() + 60
+            while not beats.exists() and tree.proc.poll() is None and time.monotonic() < stop:
+                time.sleep(0.05)
+        finally:
+            tree.end()
+        self.assertTrue(beats.exists(), "the run never began, so this shows nothing")
+        time.sleep(1)  # what ends the run learns of it a moment later
+        lived = beats.stat().st_size
+        time.sleep(1)
+        self.assertEqual(beats.stat().st_size, lived)
+
+    def test_output_past_its_limit_is_no_result(self):
+        report, = self.reports(self.described("print('x' * 5000)", limits={"wall_ms": 60000, "output_bytes": 100}))
+        self.assertEqual((report["end"], len(self.said(report))), ("limit-exceeded", 100))
+
+    def test_declared_files_come_back_and_a_missing_one_is_no_result(self):
+        script = "import os; os.mkdir('out'); open('out/r.txt', 'w').write('found')"
+        kept = {"path": "out/r.txt"}
+        report, = self.reports(self.described(script, outputs=[kept, {"path": "out/s.txt", "optional": True}]))
+        self.assertEqual((report["end"], len(report["outputs"])), ("exited", 1))
+        self.assertTrue(report["outputs"][0]["path"].endswith("/out/r.txt"))
+        self.assertEqual((self.root / report["outputs"][0]["path"]).read_text(encoding="utf-8"), "found")
+        self.assertEqual(report["outputs"][0]["identity"], run_provider_kit.observed_identity(b"found"))
+        self.assertEqual(self.reports(self.described(script, outputs=[kept, {"path": "out/s.txt"}]))[0]["end"], "cancelled")
+
+    def test_what_it_cannot_do_is_unavailable(self):
+        for changed in ({"outputs": [{"path": "out", "directory": True}]}, {"limits": {"wall_ms": 60000, "output_bytes": 100, "memory_bytes": 1}}):
+            with self.subTest(changed=changed):
+                self.assertEqual(self.reports(self.described("import os; os.mkdir('out')", **changed))[0]["end"], "unavailable")
+
+    def test_a_site_file_it_cannot_trust_is_refused(self):
+        self.described("")
+        for tools in ("none", [{"name": "runtime"}], [*self.tools(), self.tools()[0]], [{"name": "checker", "path": "checker"}]):
+            with self.subTest(tools=tools):
+                site = self.tmp / "site.json"
+                site.write_text(json.dumps({"tools": tools}), encoding="utf-8")
+                paths = os.pathsep.join(str(ROOT / name) for name in ("conformance/provider", "tools"))
+                done = subprocess.run([sys.executable, str(self.EXECUTOR), str(site)], input=b'{"runs": []}', cwd=self.tmp, capture_output=True,
+                                      timeout=120, env={**os.environ, "PYTHONPATH": paths})
+                self.assertEqual((done.returncode, done.stdout), (2, b""))
+
+
+class ObservationReportTests(unittest.TestCase):
+    """The reports an observation of 0003/3 rests on (decision 0072)."""
+
+    LINKS = ["https://example.org/issues/274#trial", "https://example.org/issues/274#fixture"]
+
+    def observe(self, criterion: str, reports, intent: str = "0003"):
+        """Record an observation as at a terminal, with a kernel that says yes. Gives the calls to it and what was printed."""
+        import confirm
+        head = "sha256:" + "1" * 64
+        person = {"id": "a", "session": "s"}
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work).resolve()
+            (root / "owner.ledger").touch()
+            (root / "request.json").write_text(json.dumps({"root": str(root), "owner_ledger": "owner.ledger", "as_of": 9}), encoding="utf-8")
+            (root / "observed.json").write_text(json.dumps({"criterion": criterion, "observed_at": 5, "actor": person, "worker": person}), encoding="utf-8")
+            args = argparse.Namespace(native_request=root / "request.json", observation=root / "observed.json", as_of=None, kernel=["kernel"],
+                                      intent=intent, reports=reports)
+            told = io.StringIO()
+            with patch.object(confirm, "delivery_ledger_head", return_value=head), \
+                    patch.object(confirm, "preview_observation", side_effect=lambda *_: ({"kind": "act", "body": {}}, {"owner": "o"})), \
+                    patch.object(confirm.host, "kernel", return_value={"appended": head}) as kernel, \
+                    patch("builtins.input", return_value=f"{intent}/{criterion}") as asked, contextlib.redirect_stdout(told):
+                try:
+                    ended = confirm.record_observation_at_terminal(args)
+                except confirm.DeliveryRefused as err:
+                    ended = str(err)
+        return ended, kernel.call_count, asked.call_count, told.getvalue()
+
+    def test_an_observation_without_its_reports_records_nothing(self):
+        for reports in (None, [self.LINKS[0], "not posted yet"], [self.LINKS[0]] * 2):
+            with self.subTest(reports=reports):
+                ended, appended, asked, _ = self.observe("3", reports)
+                self.assertIsInstance(ended, str)
+                self.assertEqual((appended, asked), (0, 0))
+
+    def test_both_reports_are_shown_before_and_after_it_is_recorded(self):
+        ended, appended, asked, told = self.observe("3", self.LINKS)
+        self.assertEqual((ended, appended, asked), (0, 1, 1))
+        for link in self.LINKS:
+            self.assertEqual(told.count(link), 2)  # in what is reviewed, and in what the committing change must link
+
+    def test_another_criterion_is_observed_without_reports(self):
+        self.assertEqual(self.observe("4", None, "0001")[:3], (0, 1, 1))
+
+    def test_the_command_line_takes_reports_with_an_observation(self):
+        import confirm
+        given = ["confirm.py", "--intent", "0003", "--native-request", "r.json", "--as-of", "9"]
+        for mode, taken in ((["--observation", "o.json"], True), (["--delivered-at", "5"], False)):
+            with self.subTest(mode=mode), patch.object(sys, "argv", [*given, *mode, "--reports", *self.LINKS, "--kernel", "k"]), \
+                    patch.object(sys, "stdin") as typed, patch.object(sys, "stdout", io.StringIO()) as shown, \
+                    patch.object(sys, "stderr", io.StringIO()), patch.object(confirm, "record_observation_at_terminal", return_value=0) as record:
+                typed.isatty.return_value = True
+                shown.isatty = lambda: True
+                if taken:
+                    self.assertEqual(confirm.main(), 0)
+                    self.assertEqual(record.call_args.args[0].reports, self.LINKS)
+                else:
+                    self.assertRaises(SystemExit, confirm.main)
+
+
 class TraceDeliveryTests(unittest.TestCase):
     """Decision 0062: in an agent-owned project the two confirming reviewers record the delivery from the trace
     they judged, at the trace's clock, for their own confirmation not yet committed at the traced commit."""
@@ -16008,6 +16556,8 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MatchActTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(AttemptListTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PinnedExecutorTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ObservationReportTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceDeliveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
