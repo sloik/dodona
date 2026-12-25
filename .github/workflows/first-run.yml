@@ -1,0 +1,73 @@
+name: First run
+# docs/first-run.md leads someone from a copy of dodona to a true answer about a
+# project of their own. Follows that page in an empty folder and compares what is
+# printed with what the page shows: on Linux and Windows for each change, and on
+# macOS too once it is on main, because macOS runners are few.
+on:
+  push:
+    branches: [main]
+  # Marking a draft ready starts the run its change needs (decision 0068).
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+env:
+  DODONA_NODE_FIXTURE_VERSION: '24.23.0'
+concurrency:
+  # Each push is judged on its own and never cancelled; a pull request's run is replaced by its next one.
+  group: first-run-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  scope:
+    name: Classify changes (first-run)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      route: ${{ steps.classify.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: classify
+        run: python3 -I .github/site/ci_scope.py
+
+  first-run:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            python: python3
+          - os: windows-2025
+            python: python
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
+          package-manager-cache: false
+      - name: Do what the page says and compare what is printed
+        run: ${{ matrix.python }} tools/check_first_run.py
+
+  first-run-macos:
+    needs: scope
+    if: ${{ needs.scope.outputs.route != 'docs' && github.event_name == 'push' }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.DODONA_NODE_FIXTURE_VERSION }}
+          package-manager-cache: false
+      - name: Do what the page says and compare what is printed
+        run: python3 tools/check_first_run.py

@@ -23,7 +23,7 @@ import sys
 import urllib.parse
 
 # The workflows with a macOS job that run on pushes and pull requests (gap_abandoned_runs_are_rerun_once).
-WORKFLOWS = ("checks.yml", "lint.yml", "metrics-self-test.yml")
+WORKFLOWS = ("checks.yml", "lint.yml", "metrics-self-test.yml", "first-run.yml")
 
 # Each job that only reports what the jobs it needs did (`needs` and `if: always()`), by workflow: the step whose
 # failure means a needed job did not succeed, and the names, or the text before a matrix value, of the jobs it needs.
@@ -58,6 +58,7 @@ SUMMARIES = {
         },
     },
     "metrics-self-test.yml": {},
+    "first-run.yml": {},
 }
 
 PASSED = ("success", "skipped")

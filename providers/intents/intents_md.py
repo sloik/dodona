@@ -237,7 +237,7 @@ def read(path: pathlib.Path) -> tuple[dict, list[dict], str]:
         raise Unreadable("the body must hold the written criteria table exactly once")
     shown = body[body.index(BEGIN): body.index(END) + len(END)]
     if shown != table(items):
-        raise Unreadable("the criteria table is not the one the front matter gives; run tools/intents.py --write")
+        raise Unreadable("the criteria table is not the one the front matter gives; run providers/intents/intents_md.py --write")
     rest = body.replace(shown, "")
     # Outside the written table the body is plain prose: no character that Markdown or HTML would
     # turn into anything else. An allowlist, because two reviews kept finding new markup that did.
@@ -261,7 +261,7 @@ def write(path: pathlib.Path) -> bool:
         raise Unreadable("no written criteria table to replace")
     head = text[: len(text) - len(body)]
     if head + new_body != text:
-        path.write_text(head + new_body, encoding="utf-8")
+        path.write_text(head + new_body, encoding="utf-8", newline="\n")
         return True
     return False
 

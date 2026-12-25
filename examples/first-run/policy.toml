@@ -1,0 +1,6 @@
+# What must hold before this project counts as passed. It is compared with the copy on `main`: a change here is a doubt until it
+# is there too, or until an approval in owner.ledger counts. So whoever can change `main`, or write one, can change the bar.
+policy = "0.2"
+
+[required]
+intents = ["0001"]
