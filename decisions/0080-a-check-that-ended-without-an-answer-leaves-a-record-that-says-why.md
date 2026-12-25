@@ -97,13 +97,14 @@ The interim ends with the first protocol version after 0.2: there, a `passed` of
 
 - **A new verdict, `limit-hit`.** 0005 keeps the set closed so that every reader can branch on it. A limit doesn't change what a reader may conclude: nothing was shown.
 - **An `evidence` entry with the verdict `error`.** The kernels already ignore one, so old readers would be safe. But an evidence entry is what a result rests on, and a reader that forgets to look at the verdict would count it.
-- **Only better output from `run`,** with a list of the checks behind each count. That helps the agent that ran it and nobody after it. With the ledger entry, the run's own report names the check too, because it is made from the ledger.
+- **Only better output from `run`,** with a list of the checks behind each count. [Decision 0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md), proposed, adds one. It helps the agent that ran it and nobody after it. With the ledger entry, the run's own report names the check too, because it is made from the ledger.
 - **One entry for every attempt.** It would show how often a check was tried. The price is a ledger that grows without new information. A project that needs the number can keep transcripts.
 - **Let the kernel compare `reach` with `config`.** The names and units belong to each tool, so the kernel would have to know tools.
 
 ## Consequences
 
 - The ledger document, the three schemas, both kernels and the reference tool change. Files that claim C37 binds are among them, so the change needs a recorded run of that claim.
+- A run's list of checks without an answer ([decision 0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md), proposed) gives no reason for a check that the executor or its report ended. With this record it gives the host's `reason`, as in the entry. A provider's own words stay in that list. The entry holds only a token, because the ledger lasts.
 - A kernel without this change ignores `undecided` entries and extra evidence fields, as the contract already says, and reports `never-run` as today. No entry already written changes its meaning.
 - New cases, each with a planted defect in both kernels:
   - an undecided entry read as a pass, or credited with a level;

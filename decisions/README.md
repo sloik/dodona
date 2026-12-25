@@ -117,3 +117,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0077](0077-a-floor-nobody-stated-is-one-that-agents-can-reach.md) | A floor nobody stated is one that agents can reach | proposed |
 | [0079](0079-an-act-names-the-sessions-known-to-have-done-the-work-or-none.md) | An act names the sessions known to have done the work, or none | proposed |
 | [0080](0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md) | A check that ended without an answer leaves a record that says why | proposed |
+| [0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md) | A report says why something was refused, missed or left without an answer | proposed |
