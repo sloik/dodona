@@ -8204,13 +8204,15 @@ def gap_an_observation_names_the_reports_it_rests_on() -> None:
 
 TRIAL_PLANTS = {
     "a session named in the history": ('+ r"(?![A-Za-z0-9_-])", history):', '+ r"(?![A-Za-z0-9_-])", ""):'),
-    "a report from before the delivery": ('    if posted <= facts["delivered_at"]:', "    if False:"),
-    "a report from after the trace": ("    if posted > clock:", "    if False:"),
+    "a trial's report from before the delivery": ('    if posted <= facts["delivered_at"]:', "    if False:"),
+    "a trial's report from after the trace": ("    if posted > clock:", "    if False:"),
     "a report that does not quote the condition": ('    if " ".join(facts["condition"].split()) not in " ".join(text.split()):', "    if False:"),
     "a time that is not the host's": (' and re.fullmatch(r"\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ", value, re.ASCII):', ":"),
     "another report than the one linked": ('    if reports[0] != report["link"]:', "    if False:"),
     "one report where two are needed": ("    if reports is None or len(reports) != 2:", "    if False:"),
     "an outside party's report left unlinked": ('    if outside and reports[1] not in report["text"]:', "    if False:"),
+    "an outside trial without its time": ('    if outside and (trial or {}).get("link") != reports[1]:', "    if False:"),
+    "the recording session's time for an outside trial": ('    return own if trial is None else posted_second(trial["posted_at"])', "    return own"),
     "a schedule the status does not show": ("    if before != shown:", "    if False:"),
     "an observation asked for without its reports": ("        if args.observation is not None and args.reports is None:", "        if False:"),
 }
@@ -8228,6 +8230,7 @@ def gap_a_trial_session_records_only_its_own_trial() -> None:
                 "test_a_checkout_without_the_whole_history_cannot_show_who_worked_on_it",
                 "test_the_report_quotes_the_condition_word_for_word", "test_the_report_that_was_posted_is_the_one_that_is_linked",
                 "test_a_condition_that_names_someone_outside_needs_their_own_report", "test_an_observation_a_kernel_would_leave_out_is_not_written",
+                "test_an_outside_report_counts_from_when_it_was_posted_however_late_it_is_recorded",
                 "test_the_command_line_takes_an_observation_from_a_trace_without_a_terminal",
                 "test_the_kernel_is_given_no_evidence_since_it_judges_anew_after_every_step",
                 "test_a_delivery_is_previewed_by_a_real_kernel_without_the_evidence_too",
@@ -8246,18 +8249,21 @@ def gap_a_trial_session_records_only_its_own_trial() -> None:
     one, other, condition = "https://example.org/issues/1#a", "https://example.org/issues/1#b", "a stranger ran it"
     facts = {"worker": "builders", "condition": condition, "delivered_at": 1_797_712_625}
     good = {"link": one, "posted_at": "2026-12-25T14:30:00Z", "text": f'"{condition}": met, see {other}'}
+    theirs = {"link": other, "posted_at": "2026-12-25T14:00:00Z"}
 
-    def judged(tool, session="trial-7", reports=(one, other), clock=1_798_209_060, **changed) -> str | None:
+    def judged(tool, session="trial-7", reports=(one, other), clock=1_798_209_060, trial=theirs, **changed) -> str | None:
         report = {**good, **changed}
-        return (tool.trial_reports_problem("0001", "4", list(reports), report)
-                or tool.trial_problem(session, report, clock, facts, "Session: https://example.org/session_builder"))
+        return (tool.trial_reports_problem("0001", "4", list(reports), report, trial)
+                or tool.trial_problem(session, report, trial, clock, facts, "Session: https://example.org/session_builder"))
 
     if (problem := judged(confirm)) is not None:
         problems.append(f"confirm.py: an observation decision 0066 allows was refused: {problem}")
-    wrong = {"a session named in the history": {"session": "session_builder"}, "a report from before the delivery": {"posted_at": "2026-12-19T00:00:00Z"},
-             "a report from after the trace": {"clock": 1_798_208_999}, "a report that does not quote the condition": {"text": f"Met, see {other}"},
+    before = {**theirs, "posted_at": "2026-12-19T00:00:00Z"}
+    wrong = {"a session named in the history": {"session": "session_builder"}, "a trial's report from before the delivery": {"trial": before},
+             "a trial's report from after the trace": {"clock": 1_798_207_199}, "a report that does not quote the condition": {"text": f"Met, see {other}"},
              "a time that is not the host's": {"posted_at": "2026-12-25T14:3:00Z"}, "another report than the one linked": {"link": "https://example.org/c"},
-             "one report where two are needed": {"reports": (one,)}, "an outside party's report left unlinked": {"text": condition}}
+             "one report where two are needed": {"reports": (one,)}, "an outside party's report left unlinked": {"text": condition},
+             "an outside trial without its time": {"trial": None}, "the recording session's time for an outside trial": {"trial": before}}
 
     def previewed(tool) -> None:
         """Ask for an entry where the ledger's acts and deliveries give another due date than the status shows."""
@@ -8303,7 +8309,8 @@ def gap_a_trial_session_records_only_its_own_trial() -> None:
             problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
     page = (ROOT / "records/README.md").read_text(encoding="utf-8").partition("\n## Recording an observation\n")[2].partition("\n## ")[0]
     problems.extend(f"records/README.md: the part on observations does not state {phrase!r} (decision 0066)" for phrase in (
-        "In a project a person owns", "the session that ran the trial records it", "cannot tell who really ran the trial") if phrase not in page)
+        "In a project a person owns", "the session that ran the trial records it", "cannot tell who really ran the trial",
+        "the second the report that is the trial was posted", "looks at what was edited in it since") if phrase not in page)
 
 
 # The brief a deferred criterion's trial is run from (decision 0066, consequence 3).
@@ -16519,6 +16526,8 @@ class TrialObservationTests(unittest.TestCase):
     TRIAL, OTHER = "https://example.org/issues/274#trial", "https://example.org/issues/274#fixture"
     CONDITION = "an agent writes a provider, and the provider passes the kit"
     DELIVERED, POSTED = 1_797_712_625, 1_798_209_000  # 2026-12-25T14:30:00Z
+    OUTSIDE = {"link": OTHER, "posted_at": "2026-12-24T09:00:00Z"}  # the report of someone outside, who ran the trial
+    clock = POSTED + 60  # the trace's
     HISTORY = "One change\n\nClaude-Session: https://example.org/session_builder\n"
 
     def judge(self, intent: str, criterion: str, floor: str, entries: list[dict]) -> dict:
@@ -16530,7 +16539,7 @@ class TrialObservationTests(unittest.TestCase):
         policy = {"min_hard_gates": 1, "required": [intent], "trusted_writers": [], "attestors": {}, "makes": [],
                   "floors": {"confirm-baseline": "helper", "close-deferred": floor}}
         judged = {"kind": "status", "name": "project", "self": {"writer": "ci", "platform": "p1"}, "policy": policy, "obligations": {},
-                  "as_of": self.POSTED + 60, "intents": {intent: {"owner": "owner", "worker": "builders", "children": [], "criteria": criteria}},
+                  "as_of": self.clock, "intents": {intent: {"owner": "owner", "worker": "builders", "children": [], "criteria": criteria}},
                   "steps": [{"do": {"append": entry}} for entry in entries] or [{"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}]}
         asked = confirm.canonical.encode(judged)
         if asked not in self.REPORTED:
@@ -16553,13 +16562,16 @@ class TrialObservationTests(unittest.TestCase):
         case = json.loads((ROOT / "conformance/kernel/status/a_timely_helper_observation_closes_a_dated_gate.json").read_text(encoding="utf-8"))
         return [case["steps"][0]["do"]["append"], {"kind": "act", "body": agreed}, {"kind": "delivery", "body": handed_over}]
 
-    def observe(self, *, intent="0003", criterion="3", reports=None, session="trial-7", history=HISTORY, check_only=False, floor="helper", times=1, shown_due=0, **changed):
+    def observe(self, *, intent="0003", criterion="3", reports=None, session="trial-7", history=HISTORY, check_only=False, floor="helper", times=1, shown_due=0,
+                clock=POSTED + 60, trial=(), **changed):
         """Record an observation, and give how it ended, the requests to write it, and what was printed. The ledger holds what was asked to be written, once."""
         import confirm
 
-        self.real = confirm.host.kernel
+        self.real, self.clock = confirm.host.kernel, clock
         post = {"link": self.TRIAL, "posted_at": "2026-12-25T14:30:00Z", "text": f"The condition: \"{self.CONDITION}\".\nIt was met. See {self.OTHER}"}
         said = {"criterion": criterion, "session": session, "report": {**post, **changed}}
+        if trial is not None and (trial or intent == "0001"):
+            said["trial"] = {**self.OUTSIDE, **dict(trial)}
         asked_to_write, self.asked_about = [], []
 
         def status(entries):
@@ -16578,7 +16590,7 @@ class TrialObservationTests(unittest.TestCase):
             self.head = confirm.canonical.identity(self.real(self.KERNEL, "ledger-read", {"ledger": str(ledger)})["entries"][-1])
             (root / "trace/status.json").write_text("{}\n", encoding="utf-8")
             (root / "observed.json").write_text(json.dumps(said), encoding="utf-8")
-            request = {"root": str(root / "project"), "owner_ledger": "records/owner.ledger", "as_of": self.POSTED + 60}
+            request = {"root": str(root / "project"), "owner_ledger": "records/owner.ledger", "as_of": self.clock}
             published = (confirm.canonical.encode(status(before)) + "\n").encode()
 
             def rebuilt(trace, folder):
@@ -16627,7 +16639,8 @@ class TrialObservationTests(unittest.TestCase):
         self.assertEqual(written["if_previous"], self.head)
         self.assertTrue(self.closed)
         for link in (self.TRIAL, self.OTHER):
-            self.assertEqual(told.count(link), 2)  # in what is reviewed, and in what the committing change must link
+            self.assertEqual((told.count(f'"report": "{link}"'), told.count(f": {link}\n")), (1, 1))  # in what is reviewed, and in what the committing change must link
+        self.assertIn(f"opens {self.TRIAL}, compares the time it was posted with 2026-12-25T14:30:00Z", told)
 
     def test_check_only_records_nothing(self):
         ended, appended, told = self.observe(check_only=True)
@@ -16714,6 +16727,25 @@ class TrialObservationTests(unittest.TestCase):
                 self.assertEqual(self.observe(intent="0001", criterion=criterion)[0], 0)
                 self.refused("someone outside", intent="0001", criterion=criterion, reports=[self.TRIAL])
                 self.refused("does not link", intent="0001", criterion=criterion, text=self.CONDITION)
+                self.refused("does not say when", intent="0001", criterion=criterion, trial=None)
+                self.refused("does not say when", intent="0001", criterion=criterion, trial={"link": self.TRIAL})
+        self.refused("the session's own report is the trial", trial=self.OUTSIDE)  # nobody outside is asked for here
+        for trial in ({"text": "more"}, {"link": 4}):
+            with self.subTest(trial=trial):
+                self.refused("link and posted_at", intent="0001", criterion="4", trial=trial)
+
+    def test_an_outside_report_counts_from_when_it_was_posted_however_late_it_is_recorded(self):
+        outside = {"intent": "0001", "criterion": "4"}
+        ended, (written,), told = self.observe(**outside)
+        self.assertEqual((ended, written["body"]["observed_at"], self.closed), (0, self.POSTED - 106_200, True))
+        self.assertIn(f"opens {self.OTHER}, compares the time it was posted with 2026-12-24T09:00:00Z", told)
+        late = {**outside, "clock": self.DELIVERED + 100 * 86_400, "posted_at": "2027-03-29T00:00:00Z"}  # the limit is 90 days
+        self.assertEqual((self.observe(**late)[0], self.closed), (0, True))
+        self.refused("would leave the observation out", **late, trial={"posted_at": "2027-03-28T00:00:00Z"})
+        self.refused("before the delivery", **outside, trial={"posted_at": "2026-12-19T00:00:00Z"})
+        self.refused("later than the trace", **outside, trial={"posted_at": "2026-12-25T14:31:01Z"})
+        self.refused("whole UTC second", **outside, trial={"posted_at": "2026-12-24"})
+        self.refused("whole UTC second", **outside, posted_at="2026-12-25")
 
     def test_an_observation_a_kernel_would_leave_out_is_not_written(self):
         self.refused("policy floor", floor="apart")  # a session the project's own worker started is a helper

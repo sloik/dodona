@@ -89,14 +89,20 @@ posted to gives it back:
 
     {"criterion": "3", "session": "NAME", "report": {"link": "LINK", "posted_at": "2026-12-25T14:30:00Z", "text": "..."}}
 
-The observation's time is `posted_at`. It refuses a session that a commit up to
-the traced one names, a report from before the delivery or after the trace's
-clock, and one that does not quote the criterion's condition word for word.
-0001/4 and 0001/5 ask for someone outside: the second report is theirs, and the
-first must link it. FILE is the session's own word: the tool does not ask the
-host for the report or its time, and knows a session only by the name it gives.
-So who really ran the trial, when its report was posted, and whether it says
-the condition was met, is for whoever reviews the committing change.
+The observation's time is the second at which the report that is the trial was
+posted. For 0003/3 that is this report. 0001/4 and 0001/5 ask for someone
+outside: the second report is theirs and is the trial, the first must link it,
+and FILE also holds when it was posted:
+
+    "trial": {"link": "LINK", "posted_at": "2026-12-24T09:00:00Z"}
+
+It refuses a session that a commit up to the traced one names, a trial's report
+from before the delivery or after the trace's clock, and a report that does not
+quote the criterion's condition word for word. FILE is the session's own word:
+the tool does not ask the host for a report or its time, and knows a session
+only by the name it gives. So who really ran the trial, when its report was
+posted, what was edited in it since, and whether it says the condition was met,
+is for whoever reviews the committing change.
 
 A confirming review is not repeated until it gives the wanted answer (decision
 0069). When a role had any other attempt, add --attempts FILE to the
@@ -273,19 +279,28 @@ def posted_second(value) -> int:
     raise DeliveryRefused("posted_at must be the whole UTC second the report's host gives, as 2026-12-25T14:30:00Z")
 
 
+def observed_second(report: dict, trial: dict | None) -> int:
+    """The observation's time: the second the report that is the trial was posted. It is the session's own, unless someone outside ran the trial."""
+    own = posted_second(report["posted_at"])
+    return own if trial is None else posted_second(trial["posted_at"])
+
+
 def read_trial(path: pathlib.Path) -> dict:
-    """What the session that ran a trial states: the criterion, its own name, and its report as the report's host gives it back."""
+    """What the session that records a trial states: the criterion, its own name, its report as the report's host gives it back,
+    and, if someone outside ran the trial, where and when their report was posted."""
     said = host.strict_load(path.read_bytes())
-    report = said.get("report") if isinstance(said, dict) else None
-    if (not isinstance(report, dict) or set(said) != {"criterion", "session", "report"} or set(report) != {"link", "posted_at", "text"}
+    report, trial = (said.get("report"), said.get("trial", {"link": "", "posted_at": ""})) if isinstance(said, dict) else (None, None)
+    if (not isinstance(report, dict) or set(said) - {"trial"} != {"criterion", "session", "report"} or set(report) != {"link", "posted_at", "text"}
             or not all(isinstance(part, str) for part in (said["criterion"], said["session"], report["link"], report["text"]))):
         raise DeliveryRefused("with --trace, the observation holds a criterion, a session and a report, and the report its link, posted_at and text")
+    if not isinstance(trial, dict) or set(trial) != {"link", "posted_at"} or not isinstance(trial["link"], str):
+        raise DeliveryRefused("the trial of someone outside is given by the link and posted_at of their report, and nothing else")
     if not REVIEWER_SESSION.fullmatch(said["session"]) or said["session"] == "not-recorded":
         raise DeliveryRefused("the trial session must be one plain name")
     return said
 
 
-def trial_reports_problem(intent_id: str, criterion: str, reports: list[str] | None, report: dict) -> str | None:
+def trial_reports_problem(intent_id: str, criterion: str, reports: list[str] | None, report: dict, trial: dict | None) -> str | None:
     """Why the reports named on the command line are not those this observation rests on (decisions 0066 and 0072), or None."""
     outside = OUTSIDE_REPORTS.get((intent_id, criterion))
     needed = outside or OBSERVATION_REPORTS.get((intent_id, criterion))
@@ -299,18 +314,22 @@ def trial_reports_problem(intent_id: str, criterion: str, reports: list[str] | N
         return "the file holds another report than the first one named with --reports"
     if outside and reports[1] not in report["text"]:
         return f"the report does not link that of {needed[1]}"
+    if outside and (trial or {}).get("link") != reports[1]:
+        return f"the file does not say when the report of {needed[1]}, was posted"
+    if trial is not None and not outside:
+        return f"the session's own report is the trial of {intent_id}/{criterion}, so the file names no other"
     return None
 
 
-def trial_problem(session: str, report: dict, clock: int, facts: dict, history: str) -> str | None:
+def trial_problem(session: str, report: dict, trial: dict | None, clock: int, facts: dict, history: str) -> str | None:
     """Why this session cannot record what its trial showed (decision 0066), or None."""
     if re.search(r"(?<![A-Za-z0-9_-])" + re.escape(session) + r"(?![A-Za-z0-9_-])", history):
         return "a commit up to the traced one names this session, and who worked on the project does not observe it"
-    posted = posted_second(report["posted_at"])
+    posted = observed_second(report, trial)
     if posted <= facts["delivered_at"]:
-        return "the report was posted before the delivery it observes"
+        return "the trial's report was posted before the delivery it observes"
     if posted > clock:
-        return "the report was posted later than the trace's clock: record it from a later trace"
+        return "the trial's report was posted later than the trace's clock: record it from a later trace"
     text = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", "", report["text"])  # a quotation in Markdown may run over several lines
     if " ".join(facts["condition"].split()) not in " ".join(text.split()):
         return "the report does not quote the criterion's condition word for word"
@@ -1141,10 +1160,10 @@ def deferred_facts(view: dict, intent_id: str, criterion: str) -> dict:
 
 def record_trace_observation(args) -> int:
     """Decision 0066: the session that ran a deferred criterion's trial records the observation from the published trace, at the
-    second its own report was posted. The entry goes to this checkout's owner ledger."""
+    second the report that is the trial was posted. The entry goes to this checkout's owner ledger."""
     said = read_trial(args.observation)
-    session, criterion, report = said["session"], said["criterion"], said["report"]
-    if (problem := trial_reports_problem(args.intent, criterion, args.reports, report)) is not None:
+    session, criterion, report, trial = said["session"], said["criterion"], said["report"], said.get("trial")
+    if (problem := trial_reports_problem(args.intent, criterion, args.reports, report, trial)) is not None:
         raise DeliveryRefused(problem)
     needed = {**OBSERVATION_REPORTS, **OUTSIDE_REPORTS}[args.intent, criterion]
     rests_on = [{"of": whose, "report": link} for whose, link in zip(needed, args.reports)]
@@ -1163,12 +1182,12 @@ def record_trace_observation(args) -> int:
         if (canonical.encode(view) + "\n").encode() != published:
             raise DeliveryRefused("native status of the rebuilt project differs from the published status.json")
         facts = deferred_facts(view, args.intent, criterion)
-        if (problem := trial_problem(session, report, request["as_of"], facts, history_of(commit))) is not None:
+        if (problem := trial_problem(session, report, trial, request["as_of"], facts, history_of(commit))) is not None:
             raise DeliveryRefused(problem)
         # The preview then reads this checkout's owner ledger, so the entry follows what is not committed yet.
         mirror = pathlib.Path(request["root"]).joinpath(*request["owner_ledger"].split("/"))
         mirror.write_bytes(ledger.read_bytes())
-        declaration = {"criterion": criterion, "observed_at": posted_second(report["posted_at"]),
+        declaration = {"criterion": criterion, "observed_at": observed_second(report, trial),
                        "actor": {"id": session, "session": session, "started_by": facts["worker"]},
                        "worker": {"id": facts["worker"], "session": "not-recorded"}}
         entry, details = preview_observation(args.intent, args.kernel, request, declaration, "observation-" + secrets.token_hex(8))
@@ -1192,6 +1211,9 @@ def record_trace_observation(args) -> int:
     print(f"Recorded {answer['appended']} in {ledger}. The change that commits the ledger must link both reports:")
     for item in rests_on:
         print(f"- of {item['of']}: {item['report']}")
+    is_trial = trial or report
+    print(f"Whoever reviews that change opens {is_trial['link']}, compares the time it was posted with {is_trial['posted_at']}, "
+          "and looks at what was edited in it since.")
     return 0
 
 

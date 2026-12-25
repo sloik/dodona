@@ -86,23 +86,29 @@ The terminal previews the effective condition and limit when a retained owner gr
 
 A deferred criterion is closed by an observation. Who records it depends on who owns the project. In a project a person owns, the person records it at their terminal, with `python3 tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...`, as described under [Recording an owner delivery](#recording-an-owner-delivery).
 
-In a project its agents own ([decision 0066](../decisions/0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md)), the session that ran the trial records it, with no terminal: `python3 tools/confirm.py --intent ID --trace DIR --observation FILE --reports REPORT REPORT --kernel CMD...`. `DIR` is a published trace of the protected branch, made after the report was posted, and the checkout is at the commit it traced. `FILE` holds the criterion, the session's name, and its report as the host it was posted to gives it back:
+In a project its agents own ([decision 0066](../decisions/0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md)), the session that ran the trial records it, with no terminal: `python3 tools/confirm.py --intent ID --trace DIR --observation FILE --reports REPORT REPORT --kernel CMD...`. `DIR` is a published trace of the protected branch, made after the report that is the trial was posted, and the checkout is at the commit it traced. `FILE` holds the criterion, the session's name, and its report as the host it was posted to gives it back:
 
 ```json
 {"criterion": "3", "session": "NAME", "report": {"link": "https://...", "posted_at": "2026-12-25T14:30:00Z", "text": "..."}}
 ```
 
-The observation's time is `posted_at`. `--check-only` previews it and records nothing. The command refuses:
+The observation's time is the second the report that is the trial was posted. For 0003/3 that is the session's own report, as above. 0001/4 and 0001/5 can only be met by someone outside this project, so there the trial is the outside party's report. It is the second one linked. The report of the session that records the observation must link it, and the file also says when it was posted:
+
+```json
+{"criterion": "4", "session": "NAME", "report": {"link": "https://...", "posted_at": "...", "text": "..."}, "trial": {"link": "https://...", "posted_at": "2026-12-24T09:00:00Z"}}
+```
+
+So an outside report that was posted within the limit counts, even if it is recorded after the limit has passed. A session that one of dodona's agents starts is not outside.
+
+`--check-only` previews the observation and records nothing. The command refuses:
 
 - a session that a commit up to the traced one names, because who worked on the project does not observe it;
-- a report from before the delivery, or from after the trace's clock;
+- a trial whose report is from before the delivery, or from after the trace's clock;
 - a report that does not quote the criterion's condition word for word;
-- a file that holds another report than the first one linked;
+- a file that holds another report than the first one linked, or, for 0001/4 and 0001/5, doesn't say when the second one was posted;
 - an observation that a kernel would leave out, for example because it is below the policy's floor.
 
-The command cannot tell who really ran the trial. It knows a session only by the name in the file, and finds it in the history only if a commit names it. It does not ask the host when the report was posted either. Whoever reviews the change that commits the ledger opens both links, compares the time and the text with the entry, and checks that the report says the condition was met.
-
-0001/4 and 0001/5 can only be met by someone outside this project. Their own report is the second one linked, and the report of the session that records the observation must link it. A session that one of dodona's agents starts is not outside.
+The command cannot tell who really ran the trial. It knows a session only by the name in the file, and finds it in the history only if a commit names it. It does not ask the host when a report was posted either. So the change that commits the ledger is reviewed by a session apart from the one that made it. The reviewer opens both links, compares the entry's time with the time the report that is the trial was posted, looks at what was edited in it since, and checks that it says the condition was met.
 
 Every trial is run from a fixed text. A trial of 0003/3 is run by two sessions, from [the brief for the one that writes the provider](provider-trial-brief.md) and [the brief for the one that judges its fixture](fixture-review-brief.md). Whoever tries 0001/4 or 0001/5 from outside gets [a brief of their own](outside-trial-brief.md).
 
