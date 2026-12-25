@@ -2455,8 +2455,10 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
 /// Step 10 provides a final result even when the ledger is empty.
 fn final_report(judged: &Value) -> Step<Value> {
     match status::last(judged) {
-        Some(report) => Ok(report),
-        None => stop("status-unavailable", "the judged project produced no final report"),
+        Ok(Some(report)) => Ok(report),
+        // The judged policy's floor is a whole number by construction, so an
+        // error here is as unavailable as no report at all.
+        _ => stop("status-unavailable", "the judged project produced no final report"),
     }
 }
 
@@ -6246,7 +6248,7 @@ mod run_input {
                     )])]),
                 ),
             ]);
-            let report = status::run(&judged).pop().unwrap();
+            let report = status::run(&judged).unwrap().pop().unwrap();
             assert_eq!(report.get("obligations").get("o1").text("status"), Some("unknown"));
             let p = plan(&[pair("t", "o2"), pair("t", "o1")], &[], &report);
             assert_eq!(p.to_check, vec![pair("t", "o1"), pair("t", "o2")]);
@@ -6342,7 +6344,7 @@ mod run_input {
                 vec![record],
             );
             // The verdict comes from the status rules, not from this test.
-            let report = status::run(&judged).pop().unwrap();
+            let report = status::run(&judged).unwrap().pop().unwrap();
             let status_of = |n: &str| report.get("obligations").get(n).text("status").map(str::to_owned);
             assert_eq!(status_of("o2").as_deref(), Some("passed"));
             assert_eq!(status_of("o1").as_deref(), Some("unknown"));
@@ -6354,7 +6356,7 @@ mod run_input {
             assert!(!p.to_check.iter().chain(&p.reused).any(|(_, n)| n == "o7"));
             assert_eq!((p.obligations, p.not_checkable), (2, 2));
             // With no record, the listed-and-rejected name is checked as listed.
-            let empty = status::run(&scenario(vec![("o2", Value::Object(vec![]))], vec![]))
+            let empty = status::run(&scenario(vec![("o2", Value::Object(vec![]))], vec![])).unwrap()
                 .pop()
                 .unwrap();
             let p = plan(&[pair("t", "o2")], &not_checkable, &empty);

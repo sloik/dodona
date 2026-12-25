@@ -96,6 +96,34 @@ def tree_cases() -> list[tuple[str, bytes, bool]]:
     ]
 
 
+def floor_cases() -> list[tuple[str, bytes, bool]]:
+    """A `min_hard_gates` that is not a whole number makes the scenario invalid
+    (issue 237): absent or below 1 is the floor 1, anything else that is not a
+    whole number is refused whole, in intent, tree and status scenarios alike."""
+    intent = {"kind": "intent", "criteria": {"c": {"gate": "hard"}},
+              "policy": {"exception_separation": "helper", "min_hard_gates": 1},
+              "steps": [{"do": {"confirm": {}}}]}
+    tree = {"kind": "tree", "root": {"gate": "hard"}, "children": {},
+            "policy": {"min_hard_gates": 1}, "steps": [{"do": {"confirm": {}}}]}
+    status = {"kind": "status", "self": {"writer": "w", "platform": "p"},
+              "policy": {"min_hard_gates": 1, "required": [], "trusted_writers": [],
+                         "floors": {}, "attestors": {}, "makes": []},
+              "obligations": {}, "intents": {}, "steps": [{"do": {}}]}
+
+    def with_floor(scenario, floor):
+        policy = {**scenario["policy"], "min_hard_gates": floor}
+        return json.dumps({**scenario, "policy": policy}).encode("utf-8")
+
+    cases = []
+    for kind, scenario in (("intent", intent), ("tree", tree), ("status", status)):
+        cases.append((f"a {kind} scenario with a whole-number floor is answered",
+                      with_floor(scenario, 1), True))
+        for name, floor in (("a string", "2"), ("a boolean", True), ("null", None), ("a fraction", 1.5)):
+            cases.append((f"a {kind} scenario whose min_hard_gates is {name} is refused",
+                          with_floor(scenario, floor), False))
+    return cases
+
+
 def ended_by_the_system(code: int) -> bool:
     """A status the kernel did not return itself: a POSIX signal, or a Windows exception (NTSTATUS error range)."""
     return code < 0 or 0xC0000000 <= code <= 0xCFFFFFFF
@@ -322,6 +350,7 @@ def main() -> int:
         cases.append(("the input without a fault is answered", text.encode("utf-8"), True))
         cases += [(f"{name} is refused", faulty.encode("utf-8", errors="surrogateescape"), False) for name, faulty in faults(text)]
         cases.extend(tree_cases())
+        cases.extend(floor_cases())
     except Exception as err:  # the judge could not build its cases: nothing was judged, which is not a pass or a mismatch
         unfinished = 1
         print(f"UNFINISHED the cases could not be made: {type(err).__name__}: {err}")

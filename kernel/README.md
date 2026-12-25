@@ -37,6 +37,7 @@ The kernel answers every step. A step that has nothing to act on changes nothing
 ## One copy of each rule
 
 - Grading an act is `acts::grade`. Acts scenarios report it; status scenarios count with it.
+- The hard-gate floor a policy states is `intent::hard_gate_floor`: absent or below 1 is 1, and a value that is not a whole number refuses the scenario (issue 237). Intent, tree and status scenarios and the `states` command all read it there.
 - The floor an act must reach is `acts::floor`: the one policy states or, for a kind it leaves out, the default of [decision 0050](../decisions/0050-which-text-governs-where-the-normative-texts-disagree.md) row 6. The status rules and the change-of-policy rule both read it there.
 - The status of an obligation from the verdicts that count is `evidence::status`, for evidence scenarios, `states` and status scenarios.
 - Standalone intent scenarios and `states` use `intent.rs`. The status scenario uses the same criterion check and folds the individual results over each subtree in `status.rs`. A criterion that nothing checks is never met.

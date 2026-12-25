@@ -162,7 +162,7 @@ fn remove_branch(children: &mut Children, name: &str) -> bool {
 
 pub fn run(input: &Value) -> Result<Vec<Value>, String> {
     let (mut root, mut children) = read_tree(input)?;
-    let min = intent::hard_gate_floor(input.get("policy"));
+    let min = intent::hard_gate_floor(input.get("policy"))?;
     let mut confirmed = false;
     Ok(input
         .get("steps")
