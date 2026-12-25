@@ -388,6 +388,22 @@ def _claims_rows() -> list[tuple[str, str]]:
     return [(m.group(1), m.group(0)) for m in re.finditer(r"^\| (C\d+) \|.*$", text, flags=re.M)]
 
 
+def moving_count_problems(readme: str, c20: str, planted: int, proposed: int, records: int) -> list[str]:
+    """Counts of decisions and planted defects given exactly in the README or in claim C20. Almost every change moves one, so two
+    changes conflict there, and one that nobody updates goes stale (issue 317). What the README says instead has to be true."""
+    found = []
+    for name, text, exact in (
+            ("README.md", readme, r"\b\d+ (?:decisions|proposed|accepted)\b|(?<!more than )\b\d+ planted defects\b|\b\d+ in one kernel\b"),
+            ("spec/CLAIMS.md C20", c20, r"\bmanifests? lists? \d+|\b\d+ in the first kernel, \d+ in the second\b")):
+        found.extend(f"{name}: gives a count that a routine change moves: {match.group(0)}" for match in re.finditer(exact, text))
+    said = re.findall(r"more than (\d+) planted defects", readme)
+    if len(said) != 1 or int(said[0]) % 100 or int(said[0]) >= planted:
+        found.append(f"README.md: must say once that there are more than N planted defects, N being a round hundred below {planted}")
+    if ("most of them still only proposed" in readme) != (proposed * 2 > records):
+        found.append(f"README.md: must say that most decisions are still only proposed exactly while that is so: {proposed} of {records} are")
+    return found
+
+
 def gap_readme_counts() -> None:
     """The README once said 9 claims were checked after a model change left 6."""
     rows = _claims_rows()
@@ -402,23 +418,29 @@ def gap_readme_counts() -> None:
     m = re.search(r"(\d+) more claims are sampled by the kit", readme)
     if not m or int(m.group(1)) != sampled:
         problems.append(f"README.md: the sampled claim count must say {sampled}")
-    records = sorted((ROOT / "decisions").glob("[0-9]*.md"))
-    statuses = [(re.search(r"^status:\s*(\S+)", path.read_text(encoding="utf-8"), re.M) or [None, ""])[1] for path in records]
-    proposed, accepted = statuses.count("proposed"), statuses.count("accepted")
-    m = re.search(r"(\d+) decisions \((\d+) proposed, (\d+) accepted\)", readme)
-    if not m or [int(group) for group in m.groups()] != [len(records), proposed, accepted]:
-        problems.append(f"README.md must say {len(records)} decisions ({proposed} proposed, {accepted} accepted), "
-                        "as the records' status lines give")
-    counts = []
+    statuses = [(re.search(r"^status:\s*(\S+)", path.read_text(encoding="utf-8"), re.M) or [None, ""])[1]
+                for path in sorted((ROOT / "decisions").glob("[0-9]*.md"))]
+    planted = 0
     for name in ("kernel/defects.json", "kernel2/defects.json"):
         data = json.loads((ROOT / name).read_text(encoding="utf-8"))
-        counts.append(len(data["defects"] if isinstance(data, dict) else data))
-    m = re.search(r"(\d+) planted defects, (\d+) in one kernel and (\d+) in the other", readme)
-    if not m or [int(m.group(2)), int(m.group(3))] != counts or int(m.group(1)) != sum(counts):
-        problems.append(f"README.md: the planted-defect counts must say {sum(counts)}, {counts[0]} in one kernel and {counts[1]} in the other")
-    claims = (ROOT / "spec" / "CLAIMS.md").read_text(encoding="utf-8")
-    if f"{counts[0]} in the first kernel and {counts[1]} in the second" not in claims:
-        problems.append(f"spec/CLAIMS.md C20: the counts must say {counts[0]} in the first kernel and {counts[1]} in the second")
+        planted += len(data["defects"] if isinstance(data, dict) else data)
+    problems.extend(moving_count_problems(readme, dict(rows).get("C20", ""), planted, statuses.count("proposed"), len(statuses)))
+    good = "Decisions, most of them still only proposed. The kit lists more than 900 planted defects. The earlier 594-defect inventory."
+    claim = "Each kernel's manifest lists its own. The earlier inventories had 275 in the first kernel and 319 in the second."
+    if moving_count_problems(good, claim, 947, 55, 75):
+        problems.append("README counts: a text without a count that moves was refused")
+    for what, given in {
+            "an exact count of decisions": (good + " 75 decisions (55 proposed, 20 accepted).", claim, 947, 55, 75),
+            "an exact count of planted defects": (good + " There are 947 planted defects.", claim, 947, 55, 75),
+            "one kernel's count": (good + " 451 in one kernel and 496 in the other.", claim, 947, 55, 75),
+            "a count of planted defects that is too high": (good, claim, 900, 55, 75),
+            "no word on planted defects": (good.replace("more than 900 planted defects", "defects"), claim, 947, 55, 75),
+            "no word on what is only proposed": (good.replace(", most of them still only proposed", ""), claim, 947, 55, 75),
+            "most decisions called proposed when they are not": (good, claim, 947, 37, 75),
+            "C20 with the manifests' counts": (good, claim + " The current manifests list 451 in the first kernel and 496 in the second.", 947, 55, 75),
+            "C20 with the unit witnesses' counts": (good, claim + " (32 in the first kernel, 13 in the second)", 947, 55, 75)}.items():
+        if not moving_count_problems(*given):
+            problems.append(f"README counts: {what} was not noticed")
     ids = [cid for cid, _ in rows]
     if len(ids) != len(set(ids)):
         problems.append("spec/CLAIMS.md lists a claim id twice")
