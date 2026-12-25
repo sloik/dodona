@@ -1,6 +1,6 @@
 """Bind the two producers of one protected revision to a combined trace.
 
-    python .github/site/reconcile_trace.py bind --commit SHA --model-run FILE --repository-run FILE --trace-artifacts FILE --out FILE
+    python .github/site/reconcile_trace.py bind --commit SHA --model-run FILE --repository-run FILE --trace-artifacts FILE --out FILE [--citation FILE --cited-run FILE]
     python .github/site/reconcile_trace.py check-trace --sha SHA --trace-artifacts FILE
     python .github/site/reconcile_trace.py fetch --sha SHA --out DIR
 
@@ -17,6 +17,12 @@ another event, or one that did not complete successfully, and it
 refuses to bind a revision whose trace is already published or
 expired, so a duplicate tick cannot publish unrelated evidence or
 silently change the trace inputs.
+
+A Repository run may cite the planted-defect shards of an earlier one
+over the same inputs (decision 0067). The binding then names that run
+too, from the citation and from what `cite_run.py recheck` found when it
+asked for the cited run again. A cited run is held to the same checks as
+any producer, for the commit it ran.
 
 `fetch` is the owner's side: it downloads the trace of one revision only
 when the protected reconciler published it (this repository's
@@ -45,6 +51,7 @@ SCHEMA = "https://dodona.dev/schemas/trace-producers/v1"
 TRACE_ARTIFACT_PREFIX = "intent-trace-evidence-"
 WORKFLOW_CHECKS = "checks.yml"
 WORKFLOW_MODELS = "models.yml"
+CHECKS_PATH = ".github/workflows/checks.yml"
 EVENT_PUSH = "push"
 REPOSITORY = "sloik/dodona"
 RECONCILER_WORKFLOW = ".github/workflows/trace-reconciliation.yml"
@@ -126,12 +133,34 @@ def require_unpublished(artifacts: list[dict], sha: str) -> None:
         raise ReconciliationError(f"the trace for {sha} expired before it could be reconciled")
 
 
-def bind_producers(*, model: dict, repository: dict, sha: str, artifacts: list[dict]) -> dict:
-    """Bind both producers to one revision, or refuse with the mismatch named."""
+def bind_cited(citation: dict, run: dict, sha: str) -> dict:
+    """The run whose planted-defect shards `sha` cites, held to the checks of a producer of the commit it ran."""
+    if not isinstance(citation, dict) or not isinstance(run, dict) or not isinstance(citation.get("cited"), dict):
+        raise ReconciliationError("a citation needs its record and the facts of the run it cites")
+    if citation.get("commit") != sha:
+        raise ReconciliationError(f"the citation is for revision {citation.get('commit')!r}, not {sha!r}")
+    cited, inputs = citation["cited"], citation.get("inputs")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(inputs)):
+        raise ReconciliationError("the citation has no digest of its inputs")
+    if (run.get("id"), run.get("run_attempt")) != (cited.get("run_id"), cited.get("run_attempt")):
+        raise ReconciliationError("the facts are of another run or attempt than the one cited")
+    if run.get("path") != CHECKS_PATH or run.get("head_branch") != "main":
+        raise ReconciliationError("the cited run is not the checks workflow on main")
+    record = {name: run.get(name) for name in ("event", "head_sha", "status", "conclusion")}
+    return {**validate_producer({**record, "run_id": run["id"], "workflow": WORKFLOW_CHECKS}, workflow=WORKFLOW_CHECKS, sha=cited.get("commit")),
+            "run_attempt": run["run_attempt"], "inputs": inputs}
+
+
+def bind_producers(*, model: dict, repository: dict, sha: str, artifacts: list[dict],
+                   citation: dict | None = None, cited_run: dict | None = None) -> dict:
+    """Bind both producers to one revision, and the run one of them cites, or refuse with the mismatch named."""
     bound_model = validate_producer(model, workflow=WORKFLOW_MODELS, sha=sha)
     bound_repository = validate_producer(repository, workflow=WORKFLOW_CHECKS, sha=sha)
     require_unpublished(artifacts, sha)
-    return {"schema": SCHEMA, "sha": sha, "model": bound_model, "repository": bound_repository}
+    binding = {"schema": SCHEMA, "sha": sha, "model": bound_model, "repository": bound_repository}
+    if citation is None and cited_run is None:
+        return binding
+    return {**binding, "cited": bind_cited(citation, cited_run, sha)}
 
 
 def check_producers_record(record: dict, sha: str) -> dict:
@@ -144,7 +173,14 @@ def check_producers_record(record: dict, sha: str) -> dict:
         raise ReconciliationError(f"the producers record is for revision {record.get('sha')!r}, not {sha!r}")
     model = validate_producer(record.get("model", {}), workflow=WORKFLOW_MODELS, sha=sha)
     repository = validate_producer(record.get("repository", {}), workflow=WORKFLOW_CHECKS, sha=sha)
-    return {"schema": SCHEMA, "sha": sha, "model": model, "repository": repository}
+    binding = {"schema": SCHEMA, "sha": sha, "model": model, "repository": repository}
+    if "cited" not in record:
+        return binding
+    cited = record["cited"] if isinstance(record["cited"], dict) else {}
+    if cited.get("head_sha") == sha or not FULL_SHA.fullmatch(str(cited.get("head_sha"))):
+        raise ReconciliationError("the cited run must name the earlier commit it ran")
+    return {**binding, "cited": {**validate_producer(cited, workflow=WORKFLOW_CHECKS, sha=cited["head_sha"]),
+                                 "run_attempt": cited.get("run_attempt"), "inputs": cited.get("inputs")}}
 
 
 def is_protected_reconciler_run(run: object) -> bool:
@@ -315,7 +351,9 @@ def bind_command(args: argparse.Namespace) -> int:
     model = load_json(args.model_run)
     repository = load_json(args.repository_run)
     artifacts = load_json(args.trace_artifacts)
-    binding = bind_producers(model=model, repository=repository, sha=args.commit, artifacts=artifacts)
+    citation, cited_run = (load_json(path) if path else None for path in (args.citation, args.cited_run))
+    binding = bind_producers(model=model, repository=repository, sha=args.commit, artifacts=artifacts,
+                             citation=citation, cited_run=cited_run)
     args.out.write_text(json.dumps(binding, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(binding))
     return 0
@@ -337,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
     bind.add_argument("--repository-run", type=Path, required=True)
     bind.add_argument("--trace-artifacts", type=Path, required=True)
     bind.add_argument("--out", type=Path, required=True)
+    bind.add_argument("--citation", type=Path, help="the citation of the Repository run, if it cites another")
+    bind.add_argument("--cited-run", type=Path, help="the facts of the cited run, from cite_run.py recheck")
     bind.set_defaults(func=bind_command)
     check_trace = subparsers.add_parser("check-trace", help="refuse when a trace is already published")
     check_trace.add_argument("--sha", required=True)

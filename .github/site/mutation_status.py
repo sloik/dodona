@@ -22,6 +22,7 @@ SITE = pathlib.Path(__file__).resolve().parent
 ROOT = SITE.parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import canonical  # noqa: E402
+import cite_run  # noqa: E402
 import host  # noqa: E402
 from kit_adequacy import reconcile_shards  # noqa: E402
 from policy_input import NotValid  # noqa: E402
@@ -107,6 +108,22 @@ def stage_receipt(manifest: bytes, downloaded: pathlib.Path, staged: pathlib.Pat
     return reconciled
 
 
+def shard_source(commit: str, artifacts: pathlib.Path) -> tuple[pathlib.Path, str, dict | None]:
+    """Where the shards' evidence of `commit` is, the commit they ran, and the citation that joins the two, if there is one.
+
+    A run has either its own shards or one it cites (decision 0067), never both."""
+    folder = artifacts / "cited"
+    if not folder.is_dir() or not any(folder.iterdir()):
+        return artifacts, commit, None
+    if any((artifacts / kernel).is_dir() and any((artifacts / kernel).rglob("*.log")) for kernel in ("rust", "javascript")):
+        raise ValueError("the run has shards of its own beside the ones it cites")
+    try:
+        said = cite_run.check(folder, commit, ROOT)
+    except (cite_run.NotCited, cite_run.Refused) as error:
+        raise ValueError(f"the citation is refused: {error}") from error
+    return folder, said["cited"]["commit"], {"inputs": said["inputs"], **said["cited"]}
+
+
 def stage_provider_logs(catalog: dict, downloaded: pathlib.Path, staged: pathlib.Path) -> None:
     write(staged / "catalog.json", canonical.encode(catalog).encode("utf-8"))
     expected = {f"{engine}-{suite}.log" for engine in ENGINES for suite in SUITES}
@@ -125,13 +142,14 @@ def stage_provider_logs(catalog: dict, downloaded: pathlib.Path, staged: pathlib
 
 
 def stage_inputs(commit: str, artifacts: pathlib.Path, root: pathlib.Path) -> None:
+    shards, ran, citation = shard_source(commit, artifacts)
     for kernel, folder in (("rust", "kernel"), ("javascript", "kernel2")):
         manifest = checkout_file(commit, f"{folder}/defects.json")
-        stage_receipt(manifest, artifacts / kernel, root / "evidence" / kernel, kernel, commit, SHARDS)
+        stage_receipt(manifest, shards / kernel, root / "evidence" / kernel, kernel, ran, SHARDS)
     case_files = ("conformance/provider/cases.json", "conformance/provider/check-cases.json")
     sessions, checks = (host.strict_load(checkout_file(commit, rel))["cases"] for rel in case_files)
     stage_provider_logs(catalogue(commit, sessions, checks), artifacts / "providers", root / "evidence/providers")
-    (root / SOURCE).write_text(json.dumps({"commit": commit, "shards": SHARDS}), encoding="utf-8")
+    (root / SOURCE).write_text(json.dumps({"commit": commit, "shards": SHARDS, "citation": citation}), encoding="utf-8")
     indexed = git("ls-tree", "-r", "--name-only", "-z", commit, "--", "spec", "conformance/kernel")
     inputs = [name.decode("utf-8") for name in indexed.split(b"\0") if re.fullmatch(
         rb"spec/[^/]+/expected\.json|conformance/kernel/(?:index\.json|[^/]+/[^/]+\.json)", name

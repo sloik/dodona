@@ -26,11 +26,18 @@ test('the checked source has a named catch for each planted defect', () => {
   const expected = json('source.json');
   assert.match(expected.commit, /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u);
   assert.ok(Number.isInteger(expected.shards) && expected.shards > 0);
+  // A run may cite the shards of an earlier commit over the same inputs (decision 0067). The receipt then names the commit
+  // that ran, and one digest joins the two. Without a citation the shards ran this very commit.
+  const { citation } = expected;
+  assert.ok(citation === null || (/^sha256:[a-f0-9]{64}$/u.test(citation.inputs) && Number.isInteger(citation.run_id)));
+  const ran = citation === null ? expected.commit : citation.commit;
+  assert.ok(citation === null || ran !== expected.commit);
   for (const kernel of ['rust', 'javascript']) {
     const manifest = read(`${kernel}/defects.json`);
     const receipt = json(`${kernel}/receipt.json`);
     assert.equal(receipt.kernel, kernel);
-    assert.equal(receipt.commit, expected.commit);
+    assert.equal(receipt.commit, ran);
+    assert.ok(citation === null || receipt.inputs === citation.inputs);
     assert.equal(receipt.manifest, digest(manifest));
     const listed = JSON.parse(manifest);
     const definitions = listed.defects;
@@ -52,12 +59,18 @@ test('the checked source has a named catch for each planted defect', () => {
     assert.equal(receipt.all_caught, true);
     assert.deepEqual(Object.keys(receipt.witnesses).sort(), names);
     assert.equal(Object.keys(receipt.shards).length, expected.shards);
+    const digests = new Set();
     for (let index = 0; index < expected.shards; index += 1) {
       const file = `shard-${index}.log`;
       const raw = read(`${kernel}/${file}`);
       assert.equal(receipt.shards[file], digest(raw));
-      assert.equal(raw.toString('utf8').split('\n', 1)[0], `source ${expected.commit}`);
+      const [source, inputs] = raw.toString('utf8').split('\n', 2);
+      assert.equal(source, `source ${ran}`);
+      assert.match(inputs, /^inputs sha256:[a-f0-9]{64}$/u);
+      digests.add(inputs.slice('inputs '.length));
     }
+    // One digest of the files and the toolchain every shard ran, or none when they differ (decision 0067).
+    assert.equal(receipt.inputs, digests.size === 1 ? [...digests][0] : null);
     for (const defect of definitions) {
       const witnesses = receipt.witnesses[defect.name];
       assert.ok(Array.isArray(witnesses) && witnesses.length > 0, `missing witnesses for ${defect.name}`);
