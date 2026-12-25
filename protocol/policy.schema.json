@@ -201,7 +201,7 @@
       "properties": {
         "floor": {
           "type": "object",
-          "description": "The least separation, and the least fact source, at which each kind of act takes effect. Below it: confirm-baseline leaves the intent a draft, match-check caps the criterion at asserted, grant-amendment is recorded and does not take effect, close-deferred leaves the gate open, change-policy does not take effect. Left out for a kind: the default of decision 0024, as decision 0050 row 6 rules it, which is helper for confirm-baseline and close-deferred, apart for grant-amendment and change-policy, and self for match-check, with source declared. The kernels hold the same defaults.",
+          "description": "The least separation, and the least fact source, at which each kind of act takes effect. Below it: confirm-baseline leaves the intent a draft, match-check caps the criterion at asserted, grant-amendment is recorded and does not take effect, close-deferred leaves the gate open, change-policy does not take effect. Left out for a kind: the default of decision 0077, which is helper for confirm-baseline, close-deferred, grant-amendment and change-policy, and self for match-check, with source declared. The kernels hold the same defaults.",
           "additionalProperties": false,
           "properties": {
             "confirm-baseline": {

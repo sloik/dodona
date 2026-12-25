@@ -150,6 +150,14 @@ One thing here is unsettled, and one is settled for the kernels:
 
 How policy is protected from the agent it constrains is not decided. The format of the policy file, whether TOML with the keys of [policy.schema.json](../protocol/policy.schema.json) or JSON, is not decided; the file name `policy.toml` suggests the former.
 
+### When a newer dodona judges the same policy differently
+
+A changed rule can move a project's status although nothing in the project changed. Each such change to how a policy is read is listed here.
+
+| What changed | What it can move | How to keep it as it was |
+|---|---|---|
+| The two floors `grant-amendment` and `change-policy`, where the policy states none, are `helper`. They were `apart`, which no act can reach yet ([decision 0077](../decisions/0077-a-floor-nobody-stated-is-one-that-agents-can-reach.md)) | An exception, or an approval of a changed policy, that is on record at `helper` and had no effect starts to count. The status report lists every exception with its separation and whether it counts | State both floors at `apart` in the policy, with `level = "apart"` under `[separation.floor.grant-amendment]` and `[separation.floor.change-policy]` |
+
 ## Things in the repository's file that are only comments
 
 The repository's `dodona.toml` says no implementation is bound. The kernel's language is a binding to be chosen when a seed is built ([decision 0011](../decisions/0011-self-hosting-through-a-verified-seed.md)). No key for it exists.

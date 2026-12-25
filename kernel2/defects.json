@@ -3711,11 +3711,19 @@
     },
     {
       "name": "status: a missing grant floor lets any grant by the owner count",
-      "witness": "run_kit: status/a_missing_grant_floor_is_apart",
+      "witness": "run_kit: status/a_missing_grant_floor_is_helper",
       "model_case": null,
       "file": "acts.js",
-      "find": "'grant-amendment': 'apart',",
+      "find": "'grant-amendment': 'helper',",
       "replace": "'grant-amendment': 'self',"
+    },
+    {
+      "name": "status: a missing grant floor is apart, which no agent can reach",
+      "witness": "run_kit: status/a_missing_grant_floor_is_helper",
+      "model_case": null,
+      "file": "acts.js",
+      "find": "'grant-amendment': 'helper',",
+      "replace": "'grant-amendment': 'apart',"
     },
     {
       "name": "status: a missing observation floor lets the worker close its own gate",
@@ -3730,8 +3738,16 @@
       "witness": "run_status_cases: a change of policy by its own author does not count when the policy leaves its floor out",
       "model_case": null,
       "file": "acts.js",
-      "find": "'change-policy': 'apart',",
+      "find": "'change-policy': 'helper',",
       "replace": "'change-policy': 'self',"
+    },
+    {
+      "name": "status: a missing policy-change floor is apart, which no agent can reach",
+      "witness": "run_status_cases: a change of policy at helper counts when the policy leaves its floor out",
+      "model_case": null,
+      "file": "acts.js",
+      "find": "'change-policy': 'helper',",
+      "replace": "'change-policy': 'apart',"
     },
     {
       "name": "status: a passed check not shown able to fail still meets its criterion",

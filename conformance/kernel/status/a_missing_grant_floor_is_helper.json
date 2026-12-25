@@ -1,9 +1,9 @@
 {
   "kind": "status",
-  "name": "a_missing_grant_floor_is_apart",
+  "name": "a_missing_grant_floor_is_helper",
   "claim": "C33",
   "covers": [],
-  "why": "Policy gives no floor for granting an amendment, so it is apart (decision 0050, row 6). The owner's own exception, with nothing vouching for it, is at helper and does not count.",
+  "why": "Policy gives no floor for granting an amendment, so it is helper (decision 0077). The owner's exception from the worker's own session is at self and does not count. From a session of the owner's own it is at helper and counts, with nothing vouching for it.",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
@@ -133,7 +133,7 @@
             "result": "agreed",
             "actor": {
               "id": "owner-1",
-              "session": "s-owner-1"
+              "session": "s-100"
             },
             "worker": {
               "id": "worker-1",
@@ -159,6 +159,54 @@
           "i1": {
             "exceptions": {
               "counted": 0,
+              "below_floor": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "act",
+          "body": {
+            "ticket": "t-2",
+            "kind": "grant-amendment",
+            "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+            "lineage": {
+              "intent": "i1",
+              "criterion": "c1",
+              "kind": "grant-amendment"
+            },
+            "result": "agreed",
+            "actor": {
+              "id": "owner-1",
+              "session": "s-owner-1"
+            },
+            "worker": {
+              "id": "worker-1",
+              "session": "s-100"
+            },
+            "brief": {
+              "issued_by": "kernel",
+              "content": "sha256:ec3f4a4cd18a80ef0278399034b7262590a4c80ed67cadddb91c6e8769e387b9"
+            },
+            "given": [
+              {
+                "role": "criteria",
+                "content": "sha256:262d517bffd06484e2341b4a379c7f4fa4be9284a9a82631c03420953d60bd67"
+              }
+            ],
+            "fresh_context": true,
+            "transcript": "sha256:54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6"
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "exceptions": {
+              "counted": 1,
               "below_floor": 1
             }
           }

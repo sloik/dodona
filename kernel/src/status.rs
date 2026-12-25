@@ -1396,16 +1396,19 @@ mod tests {
     fn floors() {
         let policy = value(r#"{"floors":{"confirm-baseline":"apart"}}"#);
         assert_eq!(floor(&policy, "confirm-baseline"), 2);
-        // A kind policy leaves out has its own default, with or without `floors` (decision 0050, row 6).
+        assert_eq!(floor(&policy, "grant-amendment"), 1);
+        // A kind policy leaves out has its own default, with or without `floors` (decision 0077).
         for policy in [value("{}"), value(r#"{"floors":{}}"#)] {
             let read = |kind| floor(&policy, kind);
             assert_eq!(read("confirm-baseline"), 1);
             assert_eq!(read("close-deferred"), 1);
-            assert_eq!(read("grant-amendment"), 2);
-            assert_eq!(read("change-policy"), 2);
+            assert_eq!(read("grant-amendment"), 1);
+            assert_eq!(read("change-policy"), 1);
             assert_eq!(read("match-check"), 0);
         }
-        assert_eq!(floor(&policy, "grant-amendment"), 2);
+        // A floor that policy states is read as it stands.
+        let stated = value(r#"{"floors":{"grant-amendment":"apart","change-policy":"self"}}"#);
+        assert_eq!([floor(&stated, "grant-amendment"), floor(&stated, "change-policy")], [2, 0]);
     }
     #[test]
     fn exceptions_counted_and_not() {

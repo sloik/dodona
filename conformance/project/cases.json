@@ -41563,6 +41563,282 @@
     ],
     "min_hard_gates": 1,
     "floors": {
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "follow-up-grant",
+       "kind": "grant-amendment",
+       "target": "sha256:21b02ba9484289c45f5bdea6b95dfad3cb754601636df61ad4e1439e06901200",
+       "lineage": {
+        "intent": "i1",
+        "kind": "grant-amendment"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "review"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "work"
+       },
+       "amendment": {
+        "name": "defer-follow-up",
+        "intent": "i1",
+        "changes": [
+         {
+          "what": "criteria/2/gate",
+          "from": "hard",
+          "to": "soft"
+         }
+        ],
+        "reason": "The follow-up check need not block release.",
+        "granted_by": "owner",
+        "ticket": "follow-up-grant"
+       }
+      }
+     }
+    ]
+   },
+   "name": "an owner's grant at helper moves a hard gate when the policy leaves its floor out",
+   "why": "Decision 0077: the floor left out is helper, and the owner has a session of their own, so the exception takes effect.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed",
+      "o2": "unknown"
+     },
+     "intents": {
+      "i1": "fulfilled"
+     },
+     "project": "passed"
+    },
+    "project_status": "passed",
+    "project_doubts": [],
+    "coverage": {
+     "i1": {
+      "own_hard": 1,
+      "subtree_hard": 1,
+      "root": "i1",
+      "tree_hard": 1,
+      "floor": 1,
+      "floor_met_only_over_tree": false
+     }
+    }
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        },
+        {
+         "name": "o2",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 2
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          },
+          {
+           "id": "2",
+           "statement": "A follow-up obligation is checked",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o2"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [
+        {
+         "name": "defer-follow-up",
+         "intent": "i1",
+         "changes": [
+          {
+           "what": "criteria/2/gate",
+           "from": "hard",
+           "to": "soft"
+          }
+         ],
+         "reason": "The follow-up check need not block release.",
+         "granted_by": "owner",
+         "ticket": "follow-up-grant"
+        }
+       ],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
      "grant-amendment": "apart",
      "change-policy": "apart",
      "close-deferred": "helper"
@@ -54536,7 +54812,7 @@
     ]
    },
    "name": "a change of policy below its floor does not count",
-   "why": "Decision 0055 rule 2: the same helper act under the default change-policy floor of apart is below the floor, so no change of policy counts.",
+   "why": "Decision 0055 rule 2: the policy states a change-policy floor of apart, so the same helper act is below it and no change of policy counts. A stated floor is read as it stands (decision 0077).",
    "expect": {
     "status": {
      "obligations": {
@@ -56422,7 +56698,7 @@
     ]
    },
    "name": "a change of policy by its own author does not count when the policy leaves its floor out",
-   "why": "Decision 0055 rule 2 and decision 0050 row 6: the policy leaves out the change-policy floor, so it is apart, and an act by the author of the change is at self.",
+   "why": "Decision 0055 rule 2 and decision 0077: the policy leaves out the change-policy floor, so it is helper, and an act by the author of the change is at self.",
    "expect": {
     "status": {
      "obligations": {
@@ -56639,8 +56915,8 @@
      }
     ]
    },
-   "name": "a change of policy at helper does not count when the policy leaves its floor out",
-   "why": "Decision 0055 rule 2 and decision 0050 row 6: the floor left out is apart, not helper, so an act by somebody else with a session of their own is still below it.",
+   "name": "a change of policy at helper counts when the policy leaves its floor out",
+   "why": "Decision 0055 rule 2 and decision 0077: the floor left out is helper, so an act by somebody else with a session of their own reaches it and the differing policy passes.",
    "expect": {
     "status": {
      "obligations": {
@@ -56651,10 +56927,8 @@
      },
      "project": "passed"
     },
-    "project_doubts": [
-     "the policy differs from its reference and no change of policy counts"
-    ],
-    "project_status": "unknown",
+    "project_doubts": [],
+    "project_status": "passed",
     "policy_comparison": {
      "judged_identity": "sha256:a350018fa84e4e514818faf9ad758ba29ec19d9cac88156a01d945af83636fb0",
      "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",

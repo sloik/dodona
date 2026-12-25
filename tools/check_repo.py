@@ -11533,37 +11533,37 @@ def gap_goals_and_brief_are_in_place() -> None:
 
 
 def gap_default_floors_are_the_same_everywhere() -> None:
-    """Decision 0050 row 6: the floor of a kind of act that policy leaves out is stated in both
+    """Decision 0077: the floor of a kind of act that policy leaves out is stated in both
     kernels, in the tool that projects a policy, and in three texts. A copy that drifts would let
     one reader hold an act to a lower level than another, and a tool's copy overrides the kernels'."""
-    ruled = {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "apart",
-             "change-policy": "apart", "match-check": "self"}
+    ruled = {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "helper",
+             "change-policy": "helper", "match-check": "self"}
     tables = {
         "kernel/src/acts.rs": (r"(?s)const DEFAULT_FLOORS: [^=]*= \[(.*?)\];", r'\("([a-z-]+)", "([a-z-]+)"\)'),
         "kernel2/acts.js": (r"(?s)const DEFAULT_FLOORS = [^{]*\{(.*?)\}", r"'([a-z-]+)': '([a-z-]+)'"),
         "tools/policy_input.py": (r"(?s)FLOOR_DEFAULTS = \{(.*?)\}", r'"([a-z-]+)": "([a-z-]+)"'),
     }
     texts = {
-        "conformance/README.md": "A floor that policy does not give is `helper` for `confirm-baseline` and `close-deferred`, "
-                                 "`apart` for `grant-amendment` and `change-policy`, and `self` for `match-check`",
-        "MODEL.md": "A floor that policy does not give is `helper` for confirming and for closing a deferred gate, `apart` for "
-                    "granting an amendment and for changing policy, and `self` for saying that a check tests a criterion",
-        "protocol/policy.schema.json": "which is helper for confirm-baseline and close-deferred, apart for grant-amendment "
-                                       "and change-policy, and self for match-check",
+        "conformance/README.md": "A floor that policy does not give is `helper` for `confirm-baseline`, `close-deferred`, "
+                                 "`grant-amendment` and `change-policy`, and `self` for `match-check`",
+        "MODEL.md": "A floor that policy does not give is `helper` for confirming, for closing a deferred gate, for granting an "
+                    "amendment and for changing policy, and `self` for saying that a check tests a criterion",
+        "protocol/policy.schema.json": "which is helper for confirm-baseline, close-deferred, grant-amendment and "
+                                       "change-policy, and self for match-check",
     }
 
     def table_problems(name: str, text: str) -> list[str]:
         block, pair = tables[name]
         found = re.search(block, text)
         if found is None:
-            return [f"{name}: no table of default floors was found (decision 0050 row 6)"]
+            return [f"{name}: no table of default floors was found (decision 0077)"]
         stated = re.findall(pair, found[1])
         if len(stated) != len(ruled) or dict(stated) != ruled:
-            return [f"{name}: the default floors are {dict(stated)}, not the ones decision 0050 row 6 rules"]
+            return [f"{name}: the default floors are {dict(stated)}, not the ones decision 0077 rules"]
         return []
 
     def text_problems(name: str, text: str) -> list[str]:
-        return [] if texts[name] in text else [f"{name}: does not state the default floors decision 0050 row 6 rules"]
+        return [] if texts[name] in text else [f"{name}: does not state the default floors decision 0077 rules"]
 
     for names, judge in ((tables, table_problems), (texts, text_problems)):
         for name in names:
@@ -11733,6 +11733,45 @@ def gap_claim_defects_agree_with_the_model_provider() -> None:
     except (OSError, ValueError, KeyError) as error:
         problems.append(f"claim agreement: could not compare the check with the model provider: {error}")
 
+def unbuilt_records_followed(texts: dict[str, str]) -> list[str]:
+    """Records that say nothing in them is built, though a kernel, the kit, the protocol, the model or the ledger's
+    guide goes by them. A text that says "until decision NNNN" speaks of what is still to come."""
+    places = ("MODEL.md", "conformance/", "kernel/", "kernel2/", "protocol/", "records/")
+    found = []
+    for record in sorted(texts):
+        number = re.match(r"decisions/(\d{4})-", record)
+        if number is None or "Nothing below is built" not in texts[record]:
+            continue
+        cited = re.compile(rf"(?<![Uu]ntil )[Dd]ecisions?[ /]\W*(?:\d{{4}}\W+(?:and )?)*{number[1]}\b")
+        if by := [name for name in sorted(texts) if name.startswith(places) and cited.search(texts[name])]:
+            found.append(f"{record}: says that nothing below is built, and {by[0]} goes by it")
+    return found
+
+
+def gap_a_record_says_when_it_is_built() -> None:
+    """The records of decisions 0074 and 0077 still said that nothing in them is built in the changes that built them.
+    Whoever reads such a record takes the old rule for the one in force."""
+    texts = {}
+    for path in repo_files():
+        try:
+            texts[path.relative_to(ROOT).as_posix()] = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+    problems.extend(unbuilt_records_followed(texts))
+    record, named = "decisions/{}-a.md".format, "decision {}".format
+    planted = dict.fromkeys(map(record, range(9001, 9006)), "Nothing below is built.\n") | {
+        record(9006): "Built.\n",
+        "kernel/src/a.rs": f"// Read as {named(9001)} rules.\n",
+        "conformance/README.md": f"([rule](../{record(9002)}))\n",
+        "MODEL.md": f"Decisions {9001} and {9003} say so.\n",
+        "records/README.md": f"Until {named(9004)} is built, nobody asks.\n",
+        "tools/a.py": f"# {named(9005)}\n",
+        "kernel2/a.js": f"// {named(9006)}\n"}
+    found = [problem.split(":", 1)[0] for problem in unbuilt_records_followed(planted)]
+    if found != [record(9001), record(9002), record(9003)]:
+        problems.append(f"the check of records that say nothing is built found {found} among the planted ones")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
@@ -11882,7 +11921,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_the_first_run_page_is_followed_on_every_system,
               gap_named_witnesses_are_judged,
               gap_only_the_judge_names_a_runs_own_fields,
-              gap_every_table_row_has_its_heads_cells]
+              gap_every_table_row_has_its_heads_cells,
+              gap_a_record_says_when_it_is_built]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
