@@ -5,7 +5,9 @@ tests as obligations, and checking one. It never runs a test. It describes the r
 handed what the run printed, which it reads.
 
 What it reads: each file its binding gives it that is named `test.js` or ends in `.test.js` is a test file; every
-file may declare one top-level `test(...)` call with a literal name at the start of a line.
+file may declare one top-level `test(...)` call with a literal name at the start of a line. A test file in which
+none is found, and one with another ending (`.test.mjs`, `.test.ts`), is refused by name, so that nobody takes its
+silence for a check (decision 0081).
 A check reads every file the binding gives (a test may read any of them), so each obligation's inputs are all of
 them.
 
@@ -15,8 +17,9 @@ sidecar the binding does not match is never read. Each well-formed entry is an o
 `X.test.js::TEST::defect:NAME` that expects `violated`, with `defect_of` naming the test's own obligation. Its run
 copies the binding's files into a fresh folder and runs the test on that unchanged copy first; only if it passes
 does it replace `find`, which must occur exactly once, in the copy of `file`, and run the test again. The source
-files are never changed. The defect is caught (`passed`) only when the clean copy passed and the defected copy's
-one top-level result is the named test's own failure, not a load error.
+files are never changed. The defect is caught (`passed`) only when the clean copy passed and the test then
+failed in its own code or in that of its cases (subtests), and in no other way: not because a module could not be
+loaded, a hook failed or time ran out, and not in a way that shows nobody whose failure it is (decision 0081).
 
     python providers/node-test/provider.py
 """
@@ -27,79 +30,144 @@ import pathlib
 import re
 import sys
 
-NAME, VERSION, PROTOCOL = "dodona.node-test", "0.3.1", "0.2"
+NAME, VERSION, PROTOCOL = "dodona.node-test", "0.4.0", "0.2"
 STRENGTH = {"class": "test", "rank": "sampled"}
 WALL_MS = 120_000
-OUTPUT_BYTES = 8_388_608  # the run's `output_bytes`, and what the runner keeps of each clean-run stream
+OUTPUT_BYTES = 8_388_608  # the run's `output_bytes`, and the most either stream of one of the runner's two runs may print
+TEXT_BYTES = 1_048_576  # what the runner passes on of each of these streams
 TEST_FILE = re.compile(r"(?:.*/)?(?:test|[^/]+\.test)\.js")
+OTHER_TEST_FILE = re.compile(r"(?:.*/)?(?:test|[^/]+\.test)\.[cm]?[jt]sx?")  # named like one, but with another ending
 SIDECAR = re.compile(r"((?:.*/)?[^/]+\.test)\.defects\.json")  # X.test.defects.json, beside X.test.js
 FIELDS = {"name", "test", "file", "find", "replace"}
-STALE = "dodona-defect: stale"
-CLEAN_FAILED = "dodona-defect: clean-copy-failed"
+# What the runner of a planted defect prints first, on a line of its own.
+SPEAKS = "dodona-defect: "
+STALE, CLEAN_FAILED, RAN = SPEAKS + "stale", SPEAKS + "clean-copy-failed", SPEAKS + "ran "
 # The runner of a planted defect, passed to `node --eval`. Its arguments: the test file, the sidecar, the entry's
 # place in it, then every file of the binding. It copies them into a fresh folder keeping their relative paths.
 # If `find` does not occur exactly once in the copy of `file` it prints STALE and exits 3. Otherwise it runs the
-# test on the unchanged copy, keeping what that run prints; unless it exits 0 with one top-level result, `ok`
-# naming the test, it prints CLEAN_FAILED, then what the clean run printed, and exits 4: a copy the test fails on
-# before any change (a file the test reads that the binding leaves out, say) cannot show that the change was
-# caught (#297). It keeps at most OUTPUT_BYTES of each of the clean run's output streams, the run's own
-# `output_bytes`: a clean run that prints more is stopped and counts as failed. Only then does it copy the files
-# again into a second fresh folder, so that the defect run sees nothing the clean run wrote (#301), replace there
-# the one occurrence of `find` (bytes, taken literally), run the test and exit with the test runner's status. Both
-# folders are removed. If it cannot finish, it exits 2. It is one line of printable ASCII without / \ ~ @ $ % or two dots, because the host
-# refuses an argument holding any of them that is not an input path.
+# test on the unchanged copy; unless that run exits 0 with one top-level result, a pass of the named test, it
+# prints CLEAN_FAILED and exits 4: a copy the test fails on before any change (a file the test reads that the
+# binding leaves out, say) cannot show that the change was caught (#297). Only then does it copy the files again
+# into a second fresh folder, so that the defect run sees nothing the clean run wrote (#301), replace there the one
+# occurrence of `find` (bytes, taken literally) and run the test again. Then it prints RAN with what was reported of
+# that run, and exits with its status, or with 2 if it did not end by itself. In every case its own line comes
+# first, and after it what the last run printed, cut to TEXT_BYTES a stream. If it cannot finish, it exits 2.
+#
+# Both runs are made the same way, so that the replacement is all they differ in: each has a folder for temporary
+# files of its own, each keeps whole stack traces, each is stopped if it prints more than OUTPUT_BYTES. Node gives a
+# stopped run a status as if the test had failed, so that status isn't used: such a run didn't end by itself. `reporter`
+# is handed to Node's test runner as a module of its own and says one thing at the end, or nothing: how many
+# top-level results there were, the last one's name, whether it is ok and whether it is marked (skip, todo or an
+# expected failure), and the distinct failures. A failure below a result that counts as none (it is ok, or marked
+# TODO) is left out. Each is Node's word for its kind, and where it was made: "loading" if the error or one of its
+# causes comes from Node's module loader, else the class whose `run` in Node's test runner called the code that made
+# it (`Test` for a test or a case, `TestHook` for a hook), else null. The loader and that `run` are told by their
+# frames in the error's stack, below the message, which might hold anything. An error that compared values with
+# functions reaches a reporter as Node's text about it alone, so its stack is read from there.
+#
+# It is one line of printable ASCII without / \ ~ @ $ % or two dots, because the host refuses an argument holding
+# any of them that is not an input path.
 DEFECT_RUNNER = " ".join(("""
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const argv = process.argv.slice(1), test = argv[0], files = argv.slice(3);
 const entry = JSON.parse(fs.readFileSync(argv[1], 'utf8'))[Number(argv[2])];
-const dirs = [], nl = String.fromCharCode(10);
+const dirs = [], nl = String.fromCharCode(10), slash = String.fromCharCode(47);
+const reporter = async function* (source) {
+  const codes = ['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ERR_REQUIRE_ESM'], inspected = Symbol.for('nodejs.util.inspect.custom');
+  const frame = '^ {4}at (?:.*[ (])?', loader = new RegExp(frame + 'node:internal.modules.');
+  const run = new RegExp('^ {4}at (?:async )?([A-Za-z]+)[.]run [(]node:internal.test_runner.');
+  const stack = (error) => {
+    const text = typeof error.stack === 'string' ? error.stack : typeof error[inspected] === 'function' ? String(error[inspected]()) : '';
+    const message = typeof error.message === 'string' ? error.message : '', at = text.indexOf(message);
+    const lines = text.slice(at < 0 ? 0 : at + message.length).split(String.fromCharCode(10));
+    const is = (line) => line.startsWith(' '.repeat(4) + 'at ');
+    const end = lines.findLastIndex(is) + 1, start = lines.findLastIndex((line, n) => n < end && !is(line)) + 1;
+    return lines.slice(start, end);
+  };
+  const where = (error) => {
+    let made = null;
+    for (let depth = 0; depth < 8 && typeof error === 'object' && error !== null; depth += 1, error = error.cause) {
+      const frames = stack(error), first = frames.findIndex((line) => run.test(line));
+      if (codes.includes(error.code) || frames.slice(0, first < 0 ? frames.length : first).some((line) => loader.test(line))) return 'loading';
+      if (depth === 0 && first >= 0) made = run.exec(frames[first])[1];
+    }
+    return made;
+  };
+  const told = {results: 0, name: null, ok: null, marked: null}, found = [];
+  for await (const {type, data} of source) {
+    if (type !== 'test:pass' && type !== 'test:fail') continue;
+    const ok = type === 'test:pass';
+    if (data.nesting === 0) {
+      told.results += 1; told.name = data.name; told.ok = ok;
+      told.marked = [data.skip, data.todo, data.expectFailure].some((mark) => mark !== undefined);
+    }
+    if (ok || data.todo !== undefined) {
+      while (found.length > 0 && found[found.length - 1].nesting > data.nesting) found.pop();
+    } else {
+      const {failureType, cause} = data.details.error;
+      found.push({nesting: data.nesting, failure: JSON.stringify([String(failureType), where(cause)])});
+    }
+  }
+  told.failures = Array.from(new Set(found.map((one) => one.failure)), (failure) => JSON.parse(failure));
+  yield JSON.stringify(told);
+};
 const stage = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dodona-defect-'));
   dirs.push(dir);
+  fs.mkdirSync(path.join(dir, 'tmp'));
   for (const file of files) {
-    const copy = path.join(dir, file);
+    const copy = path.join(dir, 'work', file);
     fs.mkdirSync(path.dirname(copy), {recursive: true});
     fs.copyFileSync(file, copy);
   }
   return dir;
 };
-const run = (dir, stdio) => cp.spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--', test],
-                                         {cwd: dir, stdio, maxBuffer: """ + str(OUTPUT_BYTES) + """});
+const run = (dir) => {
+  const tmp = path.join(dir, 'tmp'), report = path.join(dir, 'report');
+  const done = cp.spawnSync(process.execPath, ['--stack-trace-limit=100000', '--test',
+    '--test-reporter=data:text' + slash + 'javascript,' + encodeURIComponent('export default ' + reporter), '--test-reporter-destination=' + report,
+    '--test-reporter=spec', '--test-reporter-destination=stdout', '--', test],
+    {cwd: path.join(dir, 'work'), env: Object.assign({}, process.env, {TMPDIR: tmp, TEMP: tmp, TMP: tmp}), maxBuffer: """ + str(OUTPUT_BYTES) + """});
+  try { done.told = JSON.parse(fs.readFileSync(report, 'utf8')); } catch (err) { done.told = {}; }
+  if (done.error || done.status === null) done.status = 2;
+  return done;
+};
+const say = (line, done) => {
+  fs.writeSync(1, line + nl);
+  [done.stdout, done.stderr].forEach((text, n) => { if (text) fs.writeSync(n + 1, text.subarray(0, """ + str(TEXT_BYTES) + """)); });
+};
 let status = 2;
 try {
   const dir = stage();
   if (!files.includes(entry.file)) throw new Error('the defect names a file the run was not given');
-  const target = path.join(dir, entry.file), text = fs.readFileSync(target), find = Buffer.from(entry.find, 'utf8');
+  const text = fs.readFileSync(path.join(dir, 'work', entry.file)), find = Buffer.from(entry.find, 'utf8');
   const at = text.indexOf(find);
   if (at < 0 || text.indexOf(find, at + 1) >= 0) {
-    fs.writeSync(1, '""" + STALE + """' + nl);
+    say('""" + STALE + """', {});
     status = 3;
   } else {
-    const clean = run(dir, 'pipe'), out = clean.stdout || Buffer.alloc(0), err = clean.stderr || Buffer.alloc(0);
-    const tops = String(out).split(nl).filter((line) => line.startsWith('ok ') || line.startsWith('not ok '));
-    if (clean.status !== 0 || tops.length !== 1 || tops[0] !== 'ok 1 - ' + entry.test) {
-      fs.writeSync(1, '""" + CLEAN_FAILED + """' + nl);
-      fs.writeSync(1, out);
-      fs.writeSync(2, err);
+    const clean = run(dir), {results, name, ok, marked} = clean.told;
+    if (clean.status !== 0 || results !== 1 || name !== entry.test || !ok || marked) {
+      say('""" + CLEAN_FAILED + """', clean);
       status = 4;
     } else {
       const fresh = stage();
-      fs.writeFileSync(path.join(fresh, entry.file), Buffer.concat([text.subarray(0, at),
-                                                                    Buffer.from(entry.replace, 'utf8'),
-                                                                    text.subarray(at + find.length)]));
-      const done = run(fresh, 'inherit');
-      status = done.status === null ? 2 : done.status;
+      fs.writeFileSync(path.join(fresh, 'work', entry.file), Buffer.concat([text.subarray(0, at),
+                                                                            Buffer.from(entry.replace, 'utf8'),
+                                                                            text.subarray(at + find.length)]));
+      const done = run(fresh);
+      say('""" + RAN + """' + JSON.stringify(done.told), done);
+      status = done.status;
     }
   }
 } catch (err) {
-  fs.writeSync(2, String(err) + String.fromCharCode(10));
+  fs.writeSync(2, String(err) + nl);
   status = 2;
 } finally {
   for (const dir of dirs) fs.rmSync(dir, {recursive: true, force: true});
 }
 process.exitCode = status;
 """).split())
-LOAD_ERRORS = {"MODULE_NOT_FOUND", "ERR_MODULE_NOT_FOUND"}
 # A top-level call: `test(` at the start of a line, then a quoted literal, then a comma.
 CALL = re.compile(r"""test\((['"])((?:\\.|(?!\1)[^\\\n])*)\1\s*,""")
 ESCAPES = {"\\'": "'", '\\"': '"', "\\\\": "\\"}
@@ -253,6 +321,8 @@ def enumerate_obligations(body: dict) -> dict:
     obligations, rejected = [], []
     for path in files:
         if not TEST_FILE.fullmatch(path):
+            if OTHER_TEST_FILE.fullmatch(path):
+                rejected.append({"name": path, "code": "not-js", "detail": "a test file's name ends in .js; this one is not read as a test"})
             continue
         names, refused = tests_in(pathlib.Path(path).read_text(encoding="utf-8"))
         if refused:
@@ -263,15 +333,18 @@ def enumerate_obligations(body: dict) -> dict:
             rejected.append({"name": path, "code": "multiple-tests",
                              "detail": "an evidence file must declare one top-level test"})
             continue
-        if names:
-            name, = names
-            if name == path:
-                rejected.append({"name": path, "code": "name-is-file",
-                                 "detail": "Node can report this file name when no test runs"})
-                continue
-            obligations.append({"name": f"{path}::{name}", "kind": "check", "specified_by": [path],
-                                "targets": [file for file in files if file != path], "expect": "holds",
-                                "config": {"file": path, "test": name}, "inputs": files})
+        if not names:
+            rejected.append({"name": path, "code": "no-test",
+                             "detail": "no line of this file starts with test( and a name in quotes"})
+            continue
+        name, = names
+        if name == path:
+            rejected.append({"name": path, "code": "name-is-file",
+                             "detail": "Node can report this file name when no test runs"})
+            continue
+        obligations.append({"name": f"{path}::{name}", "kind": "check", "specified_by": [path],
+                            "targets": [file for file in files if file != path], "expect": "holds",
+                            "config": {"file": path, "test": name}, "inputs": files})
     # Planted defects, each beside its test's own obligation. Only a sidecar among the binding's files is read.
     tests = {o["config"]["file"]: o["config"]["test"] for o in obligations}
     planted: dict[str, list[dict]] = {}
@@ -306,81 +379,87 @@ def describe_run(body: dict) -> dict:
                      "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"] if t["name"] == "node"]}}
 
 
+# A top-level result in the runner's TAP text: a case's stands deeper, and what a test prints stands behind a #.
 TOP_LEVEL = re.compile(r"(not ok|ok) [0-9]+ - (.*)")
-# A field of a top-level result's diagnostic block: two spaces in, so never a subtest's or a multi-line value's.
-FIELD = re.compile(r"  ([A-Za-z][A-Za-z0-9_]*): (.*)")
+# Node's words for a failure that lies in the code of a test or a case, and for one that only tells of another failure.
+OWN_KINDS = {"testCodeFailure", "uncaughtException", "unhandledRejection"}
+TELLS_OF_ANOTHER = {"subtestsFailed", "cancelledByParent"}
 
 
-def scalar(raw: str) -> str:
-    """A one-line YAML value as Node's TAP reporter writes it: quoted with ' or ", or plain."""
-    if len(raw) >= 2 and raw[0] == raw[-1] == "'":
-        return raw[1:-1].replace("''", "'")
-    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
-        try:
-            return json.loads(raw)
-        except ValueError:
-            return raw
-    return raw
+def printed_lines(path: str) -> list[str]:
+    """The lines as the runner ended them. Python's text mode and splitlines also break at characters a message may hold."""
+    return [line.removesuffix("\r") for line in pathlib.Path(path).read_bytes().decode("utf-8", errors="replace").split("\n")]
 
 
-def failure_kind(lines: list[str], at: int) -> str:
-    """Why the result on line `at` failed: "own" in the test's own code, "loading" a file or module, or "other".
+def told_of_run(line: str) -> dict:
+    """What the runner says about a run of the copy with the defect, or nothing if this isn't its line."""
+    try:
+        told = json.loads(line.removeprefix(RAN)) if line.startswith(RAN) else {}
+    except ValueError:
+        return {}
+    return told if isinstance(told, dict) else {}
 
-    A load failure is named first: matching it and another kind, it is why the test could not fail on its own.
-    A field given twice cannot be the test's own failure, since it cannot be told which value is the test's."""
-    fields: dict[str, list[str]] = {}
-    if lines[at + 1:at + 2] == ["  ---"]:
-        for line in lines[at + 2:]:
-            if line == "  ...":
-                break
-            if field := FIELD.fullmatch(line):
-                fields.setdefault(field.group(1), []).append(scalar(field.group(2)))
-    if "SyntaxError" in fields.get("name", []) or LOAD_ERRORS & set(fields.get("code", [])):
-        return "loading"
-    if any(len(values) > 1 for values in fields.values()):
-        return "other"
-    return "own" if fields.get("failureType") == ["testCodeFailure"] else "other"
+
+def not_noticed(failures: list[list]) -> str | None:
+    """Why a test that failed does not show that its own code noticed the defect, or None if it does (decision 0081).
+
+    Each failure is Node's word for its kind and where it was made. All of them count, because a test can trip over
+    what a failed hook, a time limit or a missing module left behind, and that is not noticing. A load failure is
+    named first, then one that is known not to be the test's own, then one that shows nobody whose it is."""
+    said = [(kind, where) for kind, where in failures if kind not in TELLS_OF_ANOTHER]
+    if any(where == "loading" for _, where in said):
+        return "defect-broke-loading"
+    if not said or any(kind not in OWN_KINDS or where not in ("Test", None) for kind, where in said):
+        return "not-the-tests-own-failure"
+    return "failure-untraceable" if any(where is None for _, where in said) else None
 
 
 def interpret(obligation: dict, report: dict) -> dict:
-    """Require exactly one top-level TAP result naming the test and agreeing with the exit status.
+    """Require exactly one top-level result naming the test and agreeing with the exit status.
 
-    For a planted defect, `passed` means the defect was caught: the clean copy passed, and then the named test
-    failed in its own code."""
-    text = pathlib.Path(report["captured_output"]["path"]).read_text(encoding="utf-8", errors="replace")
+    A test's own run is read from Node's TAP text. The run of a planted defect is read from what its runner says, and
+    `passed` means that the defect was caught."""
     status = report.get("exit_status")
     if type(status) is not int:
         status = -1
-    lines = text.splitlines()
-    tops = [(at, result) for at, line in enumerate(lines) if (result := TOP_LEVEL.fullmatch(line))]
+    lines = printed_lines(report["captured_output"]["path"])
     config = obligation["config"]
-    name = config["test"]
-    summary = {"exit_status": status, "top_level_results": len(tops)}
-    if "defect" in config and lines[:1] == [STALE] and status == 3:
-        # The runner prints this before any test runs and exits 3; a test printing it would not exit 3.
-        return {"final": {"verdict": "error", "reason": "stale-defect", "summary": summary}}
-    if "defect" in config and lines[:1] == [CLEAN_FAILED] and status == 4:
-        # The runner prints this, then what the clean copy printed, and exits 4; a test printing it would not exit 4.
-        return {"final": {"verdict": "error", "reason": "clean-copy-failed", "summary": summary}}
-    if name == config["file"] or len(tops) != 1 or tops[0][1].group(2) != name:
+    name, planted = config["test"], "defect" in config
+    told: dict = {}
+    if planted:
+        # The runner speaks before it passes on anything a test printed, so its line is the first that looks like one.
+        line = next((line for line in lines if line.startswith(SPEAKS)), "")
+        told = told_of_run(line)
+        count = told.get("results", 0)
+        single = count == 1 and told.get("name") == name and not told.get("marked")
+        ok = told.get("ok")
+    else:
+        line = ""
+        tops = [result for text in lines if (result := TOP_LEVEL.fullmatch(text))]
+        count = len(tops)
+        single = count == 1 and tops[0].group(2) == name
+        ok = single and tops[0].group(1) == "ok"
+
+    def final(verdict: str, reason: str | None = None) -> dict:
+        return {"final": {"verdict": verdict, **({"reason": reason} if reason else {"strength": STRENGTH}),
+                          "summary": {"exit_status": status, "top_level_results": count}}}
+
+    if (line, status) == (STALE, 3):
+        return final("error", "stale-defect")
+    if (line, status) == (CLEAN_FAILED, 4):
+        return final("error", "clean-copy-failed")
+    if name == config["file"] or not single:
         # No test of this name ran, another ran, the file did not load, or a result carries a directive such as
         # # SKIP or # TODO. A file that fails to load is reported under the file's name, not the test's.
-        return {"final": {"verdict": "error", "reason": "not-this-test", "summary": summary}}
-    (at, top), = tops
-    if "defect" in config:
-        if top.group(1) == "ok" and status == 0:
-            return {"final": {"verdict": "failed", "strength": STRENGTH, "summary": summary}}  # the defect survived
-        if top.group(1) == "not ok" and status == 1:
-            kind = failure_kind(lines, at)
-            if kind == "own":
-                return {"final": {"verdict": "passed", "strength": STRENGTH, "summary": summary}}
-            reason = "defect-broke-loading" if kind == "loading" else "not-the-tests-own-failure"
-            return {"final": {"verdict": "error", "reason": reason, "summary": summary}}
-    elif top.group(1) == "ok" and status == 0:
-        return {"final": {"verdict": "passed", "strength": STRENGTH, "summary": summary}}
-    elif top.group(1) == "not ok" and status == 1:
-        return {"final": {"verdict": "failed", "strength": STRENGTH, "summary": summary}}
-    return {"final": {"verdict": "error", "reason": "result-and-exit-disagree", "summary": summary}}
+        return final("error", "not-this-test")
+    if ok and status == 0:
+        return final("failed" if planted else "passed")  # a planted defect survived
+    if not ok and status == 1:
+        if not planted:
+            return final("failed")
+        reason = not_noticed(told["failures"])
+        return final("error", reason) if reason else final("passed")
+    return final("error", "result-and-exit-disagree")
 
 
 def main() -> int:

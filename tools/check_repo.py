@@ -6333,6 +6333,26 @@ def node_clean_copy_problems(provider: types.ModuleType) -> list[str]:
     return found
 
 
+def node_failure_problems(provider: types.ModuleType) -> list[str]:
+    """A planted defect is noticed only by the test's own code. Each of these fails the test in another way, and hides it (issue 491)."""
+    head = "const test = require('node:test');\nconst assert = require('node:assert');\nconst lib = require('../lib/add.js');\n"
+    case = "test('adds', async (t) => {{ {} await t.test('one', () => {{ {} }}); {} }});\n"
+    lib = "let went = false;\nexports.go = () => { /* here */ went = true; return 1; };\nexports.went = () => went;\n"
+    own = "assert.ok(lib.went());"  # the test then fails in its own code too
+    missing = "require('no' + String.fromCharCode(13, 12, 11, 0x2028) + '  ...' + String.fromCharCode(13) + 'where');"
+    wrapped = "try { require('./gone.js'); } catch (cause) { throw new Error('no such part', { cause }); }"
+    found = []
+    for what, test, put, wanted in (
+            ("a module that is missing, by a name that ends lines, and the test's own failure over a case's", case.format("", "lib.go();", own), missing, "defect-broke-loading"),
+            ("an error wrapped around the one that says a module is missing", case.format("", "lib.go();", ""), wrapped, "defect-broke-loading"),
+            ("a hook that fails, and the test's own failure over it", case.format("t.before(() => { assert.equal(lib.go(), 1); });", "", own), "return 2;", "not-the-tests-own-failure"),
+            ("a case's own failure", case.format("", "assert.equal(lib.go(), 1);", ""), "return 2;", None)):
+        came = node_defect_verdict(provider, "/* here */", put, ["k/lib/add.js", "k/tests/add.test.js"], {"k/lib/add.js": lib, "k/tests/add.test.js": head + test})
+        if came != (("error", wanted) if wanted else ("passed", None)):
+            found.append(f"providers/node-test/provider.py: a planted defect that leads to {what} came out {came}, not {wanted or 'noticed'}")
+    return found
+
+
 def gap_node_defects_need_a_clean_copy_that_passes() -> None:
     """A copy missing a file the test reads made any planted defect look caught (issue 297)."""
     path = ROOT / "providers/node-test/provider.py"
@@ -6345,7 +6365,7 @@ def gap_node_defects_need_a_clean_copy_that_passes() -> None:
 
     source = path.read_text(encoding="utf-8")
     problems.extend(node_clean_copy_problems(load(source)))
-    guard = "clean.status !== 0 || tops.length !== 1 || tops[0] !== 'ok 1 - ' + entry.test"
+    guard = "clean.status !== 0 || results !== 1 || name !== entry.test || !ok || marked"
     if source.count(guard) != 1:
         problems.append("the clean-copy check cannot plant its control: the runner's clean-run test changed")
     elif not node_clean_copy_problems(load(source.replace(guard, "false"))):
@@ -6381,22 +6401,23 @@ def reason_registry_problems(guide: str, shipped: set) -> list[str]:
     return found
 
 
-def shipped_reason_codes(text: str) -> set:
-    """Every reason/rejected code value a provider source emits.
+# Written like a code in a shipped provider, and none: encodings, and words of the model judge and of an evidence class.
+NOT_A_CODE = {"utf-8", "utf-16-be", "bounded-model-check", "did-not-run", "no-violation", "temporal-violation"}
 
-    Providers write them three ways: the literal `"code": "x"` /
-    `"reason": "x"`, a `(code, detail)` pair returned as
-    `return "x", "…"`, and a `reason = "x" if … else "y"` assignment
-    whose both branches are values. Scanning only the literal form
-    missed five node-test values (review of PR 300).
+
+def shipped_reason_codes(text: str) -> set:
+    """Every reason/rejected code value a provider source could emit.
+
+    That is every string in it that is written like a code, lowercase words
+    joined by hyphens, however it gets into an answer, and any single word
+    given as a literal `"code": "x"` or `"reason": "x"`. Scanning for the ways
+    of writing them missed five node-test values once (review of PR 300) and
+    seven when that provider was written anew (issue 491).
     """
-    found = set(re.findall(r'"(?:code|reason)":\s*"([a-z][a-z0-9-]*)"', text))
-    found.update(re.findall(r'\breturn\s+"([a-z][a-z0-9-]*)"\s*,', text))
-    for line in text.splitlines():
-        if re.match(r"\s*(?:reason|code)\s*=", line):
-            found.update(re.findall(
-                r'(?:(?<![=<>!])=(?!=)|\belse)\s*"([a-z][a-z0-9-]*)"', line))
-    return found
+    strings = {node.value for node in ast.walk(ast.parse(text))
+               if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    found = {value for value in strings if re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+", value)}
+    return (found - NOT_A_CODE) | set(re.findall(r'"(?:code|reason)":\s*"([a-z][a-z0-9-]*)"', text))
 
 
 def gap_reason_codes_are_registered() -> None:
@@ -6414,7 +6435,9 @@ def gap_reason_codes_are_registered() -> None:
     if not reason_registry_problems(guide.replace("not a closed list", "a closed list"), shipped):
         problems.append("the reason registry check missed a closed-list claim")
     for planted in ('return "planted-new-code", "why"',
-                    'reason = "planted-new-code" if ok else "planted-other-code"'):
+                    'reason = "planted-new-code" if ok else "planted-other-code"',
+                    'final("error", "planted-new-code")', 'return "planted-new-code"',
+                    'answer = {"code": "planted"}'):
         if not reason_registry_problems(guide, shipped_reason_codes(planted)):
             problems.append("the reason registry check missed a new code "
                             f"written as {planted!r}")
@@ -10339,7 +10362,10 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
     """A review found five small tools that took less than they were given for all of it: a tool-tree listing
     naming one path twice got a digest; a property on a `.cfg` continuation line needed no planted defect; a model
     run that explored no state was judged passed; a form feed started a Node test line; an empty intents folder read
-    as every intent readable. And a link to a file differing only in letter case passed on macOS and Windows."""
+    as every intent readable. And a link to a file differing only in letter case passed on macOS and Windows.
+    Later more turned up in the Node provider: a test file in which it found no test was never mentioned, and two things
+    hid that a module could not be loaded: a carriage return inside a message, and the test's own failure over a case's.
+    Then a failed hook and an error wrapped around the load failure hid as much, so these are real runs now."""
     global ROOT
     import tempfile
     import tooltree
@@ -10365,6 +10391,14 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
                         ("const x = 1;\vtest('a', () => {});\n", [])):
         if node_test.tests_in(text)[0] != names:
             problems.append(f"providers/node-test/provider.py: {text!r} was read as declaring {node_test.tests_in(text)[0]}")
+    with tempfile.TemporaryDirectory(prefix="dodona-node-provider-") as scratch:
+        for ending, code in ((".js", "no-test"), (".mjs", "not-js"), (".ts", "not-js")):
+            silent = pathlib.Path(scratch, "silent.test" + ending)
+            silent.write_text("describe('d', () => { test('a', () => {}); });\n", encoding="utf-8")
+            listed = node_test.enumerate_obligations({"files": [{"path": silent.as_posix()}]})
+            if [item["code"] for item in listed["rejected"]] != [code]:
+                problems.append(f"providers/node-test/provider.py: silent.test{ending}, in which it finds no test, is neither listed nor refused")
+    problems.extend(node_failure_problems(node_test))
     import intents  # noqa: F401  puts the intents provider's reader on the path
     import intents_md
     saved_root, saved_intents_root, saved_problems = ROOT, intents_md.ROOT, list(problems)
