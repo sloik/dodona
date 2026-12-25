@@ -199,6 +199,8 @@ struct Input {
     project: String,
     policy_source: String,
     policy_comparison: Option<Value>,
+    /// The reference policy, where the request holds it: it alone says which act approves a change (decision 0074).
+    reference_policy: Option<Value>,
     /// The line the site read the reference policy from (decision 0055 rule 1), as the request names it.
     reference_line: Option<String>,
     /// The line the policy names as its reference: its `reference`, or `main` when it leaves it out.
@@ -267,11 +269,12 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     let expected = ["required", "min_hard_gates", "floors", "not_applied"];
     let sampling = p.opt("varying");
     let maximum = p.opt("max_deferred_days");
-    let source = p.opt("deferred_observation_source");
+    let observing = p.opt("deferred_observation_source");
+    let approving = p.opt("change_policy_source");
     let authored = p.opt("authored_identity");
     let non_vacuity = p.opt("non_vacuity");
     let reference = p.opt("reference");
-    let optional = [sampling, maximum, source, authored, non_vacuity, reference].into_iter().flatten().count();
+    let optional = [sampling, maximum, observing, approving, authored, non_vacuity, reference].into_iter().flatten().count();
     if fields.len() != expected.len() + optional || !expected.iter().all(|k| p.opt(k).is_some()) {
         return Some(
             "the policy must hold exactly required, min_hard_gates, floors and not_applied",
@@ -280,8 +283,12 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     if maximum.is_some_and(|value| !status::whole_second(value).is_some_and(|days| days > 0)) {
         return Some("policy.max_deferred_days is not a positive whole number");
     }
-    if source.is_some_and(|value| !matches!(value, Value::String(name) if matches!(name.as_str(), "declared" | "attested" | "checked"))) {
+    let no_source = |value: &Value| !matches!(value, Value::String(name) if matches!(name.as_str(), "declared" | "attested" | "checked"));
+    if observing.is_some_and(no_source) {
         return Some("policy.deferred_observation_source is not declared, attested or checked");
+    }
+    if approving.is_some_and(no_source) {
+        return Some("policy.change_policy_source is not declared, attested or checked");
     }
     if authored.is_some_and(|value| !is_policy_identity(value)) {
         return Some("policy.authored_identity is not a SHA-256 identity");
@@ -432,6 +439,16 @@ fn read_input(input: &[u8]) -> Step<Input> {
     let policy_comparison = v.opt("reference_policy_identity")
         .map(|reference| compare_policy(policy, reference))
         .transpose()?;
+    // Decision 0074: the policy that identity names, in the form the judged one has.
+    let reference_policy = v.opt("reference_policy").cloned();
+    if let Some(reference) = &reference_policy {
+        if let Some(why) = policy_problem(reference) {
+            return stop("bad-input", format!("the reference policy: {why}"));
+        }
+        if v.text("reference_policy_identity") != Some(canonical::identity(reference).as_str()) {
+            return bad("reference_policy is not the policy reference_policy_identity names");
+        }
+    }
     let root = PathBuf::from(root);
     if !fs::metadata(&root).is_ok_and(|m| m.is_dir()) {
         return bad("root is not a directory");
@@ -471,6 +488,7 @@ fn read_input(input: &[u8]) -> Step<Input> {
         project,
         policy_source,
         policy_comparison,
+        reference_policy,
         reference_line,
         policy_reference: policy.text("reference").unwrap_or(DEFAULT_REFERENCE).to_owned(),
         ledgers,
@@ -2636,9 +2654,10 @@ fn not_compared(input: &Input) -> bool {
 }
 
 /// Decision 0055 rule 2: the policy differs from its reference and the owner's ledger holds no agreed
-/// `change-policy` act whose target is the judged identity, graded like any other act, at or above the
-/// `change-policy` floor. Read only when rule 1 holds nothing back: one request gives at most one of the two.
-fn change_uncounted(input: &Input, entries: &[Value], policy: &Value) -> bool {
+/// `change-policy` act whose target is the judged identity, at or above the `change-policy` floor. The reference
+/// policy alone says what that floor is and how the act is graded, and without one no act counts (decision 0074).
+/// Read only when rule 1 holds nothing back: one request gives at most one of the two.
+fn change_uncounted(input: &Input, entries: &[Value]) -> bool {
     let Some(comparison) = input
         .policy_comparison
         .as_ref()
@@ -2646,15 +2665,22 @@ fn change_uncounted(input: &Input, entries: &[Value], policy: &Value) -> bool {
     else {
         return false;
     };
+    let Some(reference) = &input.reference_policy else {
+        return true;
+    };
+    // A policy in this form names no attestor, so an act's facts are declared, and a floor that asks for better is not reached.
+    if reference.text("change_policy_source").is_some_and(|source| source != "declared") {
+        return true;
+    }
     let target = comparison.text("judged_identity");
-    let floor = crate::acts::floor(Some(&input.floors), "change-policy");
+    let floor = crate::acts::floor(reference.opt("floors"), "change-policy");
     !entries.iter().any(|entry| {
         let body = entry.get("body");
         entry.text("kind") == Some("act")
             && body.text("kind") == Some("change-policy")
             && body.text("result") == Some("agreed")
             && body.text("target") == target
-            && crate::acts::grade(body, policy).level >= floor
+            && crate::acts::grade(body, reference).level >= floor
     })
 }
 
@@ -2710,7 +2736,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
         (intents.unread, "a criterion declares what no status rule reads"),
         (not_compared(input), "the policy was not compared with the reference it names"),
         (
-            !not_compared(input) && change_uncounted(input, &read.entries, judged.get("policy")),
+            !not_compared(input) && change_uncounted(input, &read.entries),
             "the policy differs from its reference and no change of policy counts",
         ),
         (

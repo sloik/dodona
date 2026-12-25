@@ -3760,31 +3760,47 @@ def gap_site_reference_policy_is_read_from_the_reference_line() -> None:
             problems.append(f".github/site/model_request.py: with {way}, the reference policy identity is the judged policy's own")
         elif request["reference_policy_identity"] != model_request.canonical.identity(reference):
             problems.append(f".github/site/model_request.py: with {way}, the reference policy identity is not the reference commit's")
-    if unread["reference_policy_identity"] is not None:
-        problems.append(".github/site/model_request.py: a reference line that cannot be read does not give a null identity")
+        elif request.get("reference_policy") != reference:
+            problems.append(f".github/site/model_request.py: with {way}, the reference commit's policy is not handed over (decision 0074)")
+    if unread["reference_policy_identity"] is not None or "reference_policy" in unread:
+        problems.append(".github/site/model_request.py: a reference line that cannot be read does not give a null identity alone")
 
 
-def status_request_builders(source: str, label: str) -> dict[str, str]:
-    """Each function of `source` that builds a native status or run request (a dict literal holding both
-    `policy_source` and `owner_ledger`), as `label:function`, and what is wrong with the line it compares the policy
-    with: nothing if it names `reference_line` and reads no `reference` field, where the judged policy names a line."""
+# What a request says about the reference: the line it was read from (decision 0055) and the policy (decision 0074).
+REFERENCE_FIELDS = ("reference_line", "reference_policy")
+OWN_REFERENCE = "reads the policy's own `reference`, so the policy it judges may choose what it is compared with"
+
+
+def status_request_builders(sources: dict[str, str]) -> dict[str, list[str]]:
+    """Each function of `sources`, by label, that builds a native status or run request (a dict literal holding both
+    `policy_source` and `owner_ledger`), as `label:function`, and what is wrong with what it says about its reference: a
+    field that it leaves out, or a `reference` field that it reads, where the judged policy names a line. It says and
+    reads what the functions it calls do: every function of that name in these sources, if several."""
+    def said(function) -> set:
+        return {node.value for node in ast.walk(function) if isinstance(node, ast.Constant) and node.value in REFERENCE_FIELDS}
+
+    def reads_its_own(function) -> bool:
+        keys = [node.slice if isinstance(node, ast.Subscript) else node.args[0] for node in ast.walk(function)
+                if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)
+                or isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args]
+        return any(isinstance(key, ast.Constant) and key.value == "reference" for key in keys)
+    functions = [(label, node) for label, source in sources.items() for node in ast.walk(ast.parse(source))
+                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    says: dict[str, set] = {}
+    for _, function in functions:
+        says[function.name] = said(function) & says.get(function.name, set(REFERENCE_FIELDS))
+    own = {function.name for _, function in functions if reads_its_own(function)}
     found = {}
-    for function in ast.walk(ast.parse(source)):
-        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
+    for label, function in functions:
         builds = any(isinstance(node, ast.Dict)
                      and {"policy_source", "owner_ledger"} <= {key.value for key in node.keys
                                                                if isinstance(key, ast.Constant) and isinstance(key.value, str)}
                      for node in ast.walk(function))
-        names = any(isinstance(node, ast.Constant) and node.value == "reference_line" for node in ast.walk(function))
-        read = [node.slice if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) else node.args[0]
-                for node in ast.walk(function) if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)
-                or isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args]
         if builds:
-            found[f"{label}:{function.name}"] = (
-                "names no reference_line" if not names
-                else "reads the policy's own `reference`, so the policy it judges may choose what it is compared with"
-                if any(isinstance(key, ast.Constant) and key.value == "reference" for key in read) else "")
+            called = {node.func.id for node in ast.walk(function) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+            named = said(function).union(*(says[name] for name in called if name in says))
+            found[f"{label}:{function.name}"] = [f"names no {field}" for field in REFERENCE_FIELDS if field not in named] + (
+                [OWN_REFERENCE] if own & {function.name, *called} else [])
     return found
 
 
@@ -3792,36 +3808,32 @@ def gap_every_status_request_names_its_reference_line() -> None:
     """Decision 0055 rule 1 doubts a native status whose request names no `reference_line`, and nothing on a pull
     request shows it: the site's own status runs only on protected `main` (the combined trace) or reads obligation
     and intent statuses, never the project's doubts. So a request builder that forgets the line passes every check
-    while each status it asks for carries the doubt. Every function in the site and the tools that builds a native
-    status or run request must name `reference_line`; tests and this file's own fixtures are not builders.
+    while each status it asks for carries the doubt. The same holds for `reference_policy`: without it no approval of a
+    changed policy counts (decision 0074). Every function in the site and the tools that builds a native status or run
+    request must name both; tests and this file's own fixtures are not builders.
 
     Nor may it take the line from the policy it judges: whoever lowers the bar could then name a line of their own that
     holds the lowered one, and the rule could never raise its doubt (issue 482)."""
     control = ('def build(root, source, policy):\n'
                '    return {"root": root, "project": "dodona.toml", "policy_source": source, "owner_ledger": "o",\n'
                '            "policy": policy, "ledgers": []}\n')
-    if not status_request_builders(control, "control")["control:build"]:
-        problems.append("reference line guard: a planted builder with no reference_line is not refused")
-    fixed = control.replace('"ledgers": []}', '"ledgers": [], "reference_line": "main"}')
-    if status_request_builders(fixed, "control") != {"control:build": ""}:
-        problems.append("reference line guard: a builder that names reference_line is refused")
-    for own in ('policy["reference"]', 'policy.get("reference", "main")'):
-        if not status_request_builders(fixed.replace('"reference_line": "main"', f'"reference_line": {own}'), "control")["control:build"]:
-            problems.append(f"reference line guard: a planted builder that takes the line from {own} is not refused")
+    lined = control.replace('"ledgers": []}', '"ledgers": [], "reference_line": "main"}')
+    both = lined.replace('"main"}', '"main", "reference_policy": policy}')
+    helped = control.replace('"ledgers": []}', '"ledgers": [], **about()}') + 'def about():\n    return {"reference_line": "main", "reference_policy": {}}\n'
+    cases = [(control, ["names no reference_line", "names no reference_policy"]), (lined, ["names no reference_policy"]), (both, []), (helped, [])]
+    cases += [(source.replace('"reference_line": "main"', f'"reference_line": {line}'), [OWN_REFERENCE])
+              for source in (both, helped) for line in ('policy["reference"]', 'policy.get("reference", "main")')]
+    for source, wrong in cases:
+        if status_request_builders({"control": source}) != {"control:build": wrong}:
+            problems.append(f"reference line guard: a builder with {wrong or 'nothing wrong'} is not read as one")
     sources = sorted([*(ROOT / ".github" / "site").glob("*.py"), *(ROOT / "tools").glob("*.py")])
-    seen = 0
-    for path in sources:
-        if path.name.startswith("test_") or path.name == "check_repo.py":
-            continue
-        text = path.read_text(encoding="utf-8")
-        if '"owner_ledger"' not in text:
-            continue
-        label = path.relative_to(ROOT).as_posix()
-        for builder, wrong in status_request_builders(text, label).items():
-            seen += 1
-            if wrong:
-                problems.append(f"{builder}: builds a native status request and {wrong} (decision 0055 rule 1)")
-    if seen < 3:
+    texts = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in sources
+             if not path.name.startswith("test_") and path.name != "check_repo.py"}
+    builders = status_request_builders(texts)
+    for builder, wrong in builders.items():
+        for each in wrong:
+            problems.append(f"{builder}: builds a native status request and {each} (decision {'0074' if 'reference_policy' in each else '0055 rule 1'})")
+    if len(builders) < 3:
         problems.append("reference line guard: fewer than the three known request builders were found to judge")
 
 
@@ -15899,11 +15911,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual(self.compared()[0], "policy not the same as on refs/remotes/origin/main")  # the first one, not the tag's
 
     def test_a_changed_policy_that_was_let_in_is_told_and_no_other(self):
-        # until decision 0074 is built, the changed policy itself says how far apart its approval has to be
+        # the policy on the line says how far apart its approval has to be, never the changed one (decision 0074)
         import project_status
 
-        told = ("policy not the same as on refs/heads/main. An approval in the owner's ledger lets it count, and the changed policy itself "
-                "says how far apart that has to be (decision 0074)")
+        held = "policy not the same as on refs/heads/main"
+        told = (f"{held}. An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
+                "and nothing but the approval says that it was (decision 0074)")
         self.assertEqual(self.use.HELD_BACK, {project_status.REFERENCE_DOUBT, project_status.CHANGE_POLICY_DOUBT})
         self.git("init", "-q", "-b", "main")
         self.git("add", "-A")
@@ -15913,14 +15926,24 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             one = {"id": "a", "session": "s"}
             return {"kind": "change-policy", "result": "agreed", "target": self.compared()[2], "actor": one, "worker": one}
 
+        def by_oneself() -> None:
+            with (self.project / "policy.toml").open("a", encoding="utf-8", newline="\n") as file:
+                file.write('\n[separation.floor.change-policy]\nlevel = "self"\n')
+
         self.policy('["0001"]', "[]")
-        self.assertEqual(self.compared(approved())[0], "policy not the same as on refs/heads/main")  # the bar for an approval is where it was
-        with (self.project / "policy.toml").open("a", encoding="utf-8", newline="\n") as file:
-            file.write('\n[separation.floor.change-policy]\nlevel = "self"\n')
-        self.assertEqual(self.compared()[0], "policy not the same as on refs/heads/main")
+        self.assertEqual(self.compared(approved())[0], held)
+        by_oneself()
+        self.assertEqual(self.compared(approved())[0], held)  # a change can't lower the bar for its own approval
+        self.git("checkout", "-q", "HEAD", "--", "inner/greet/policy.toml")
+        by_oneself()
+        self.git("commit", "-q", "-a", "-m", "the line lets one approve alone")
+        self.policy('["0001"]', "[]")
+        self.assertEqual(self.compared()[0], held)
         self.assertEqual(self.compared(approved())[0], told)
+        self.policy('level = "self"', 'level = "apart"')
+        self.assertEqual(self.compared(approved())[0], told)  # nor raise it: what was agreed before is what counts
         self.policy('policy = "0.2"', 'reference = "easy"\npolicy = "0.2"')  # a policy that names another line is not let in by anybody
-        self.assertEqual(self.compared(approved())[0], "policy not the same as on refs/heads/main")
+        self.assertEqual(self.compared(approved())[0], held)
 
     def test_a_run_names_its_ledger_and_its_executor_and_a_status_does_not(self):
         for verb, more in (("status", set()), ("run", {"ledger", "executor", "batch_wait_floor_ms"})):

@@ -19,8 +19,8 @@ another kernel or a tool that is no program.
 `status` and `run` compare your policy.toml with the one on the line the site file names, `main` unless you said `--line`:
 origin's as last fetched, or this clone's own if there is no origin. The report says which. policy.toml names its line
 too, and the two must agree: a change that lowers the bar could also name a line where the bar is lower (decision 0055).
-Whoever can change that line can change the bar. So can whoever changes policy.toml and records an approval, because the
-changed policy itself says how far apart that has to be, until decision 0074 is built. The report says when that happened.
+Whoever can change that line can change the bar. A changed policy.toml counts with an approval that is as far apart from the
+work as the policy on that line asks (decision 0074), and only the approval says that it is. The report tells when one counted.
 
 It exits with 0 if the project is passed, 1 if it is failed, and 2 otherwise, a refusal included. So does `ask` when the
 answer says how a project stands. `site`, and `ask` with any other answer, exit with 0 if it was done and 2 if not.
@@ -156,8 +156,8 @@ def site_here(project: pathlib.Path) -> dict:
     return site
 
 
-def reference(project: pathlib.Path, line: str) -> tuple[str, str | None]:
-    """Where the policy of that line is read and its identity, or why there is none and nothing. If there is an origin, it is
+def reference(project: pathlib.Path, line: str) -> tuple[str, dict | None]:
+    """Where the policy of that line is read and that policy, or why there is none and nothing. If there is an origin, it is
     read from origin's line, even if that isn't here or holds no policy: whoever does the work can move this clone's own."""
     def git(*words: str) -> subprocess.CompletedProcess:
         return subprocess.run(["git", "--no-replace-objects", *words], cwd=project, capture_output=True, timeout=60)
@@ -173,7 +173,7 @@ def reference(project: pathlib.Path, line: str) -> tuple[str, str | None]:
     shown = git("show", f"{at}:./policy.toml")
     if shown.returncode != 0:
         return f"{ref} holds no policy.toml", None
-    return ref, canonical.identity(policy_input.from_bytes(shown.stdout, check_schema=True))
+    return ref, policy_input.from_bytes(shown.stdout, check_schema=True)
 
 
 def request(project: pathlib.Path, site: dict) -> tuple[dict, str]:
@@ -187,8 +187,9 @@ def request(project: pathlib.Path, site: dict) -> tuple[dict, str]:
         tools = [{"name": tool["name"], "version": tool["version"], "digest": measured(pathlib.Path(tool["path"]), identity)} for tool in site["tools"]]
     except Unseen as err:
         raise Refused(f"{err}. If a tool has moved, write {SITE.as_posix()} again with `use.py site`") from err
+    against = {"reference_policy_identity": None} if anchor is None else {"reference_policy_identity": canonical.identity(anchor), "reference_policy": anchor}
     return {"root": str(project), "project": "dodona.toml", "policy": policy, "policy_source": "policy.toml", "as_of": int(time.time()),
-            "reference_line": site["reference_line"], "reference_policy_identity": anchor, "owner_ledger": "owner.ledger", "ledgers": ["out/dodona.ledger"],
+            "reference_line": site["reference_line"], **against, "owner_ledger": "owner.ledger", "ledgers": ["out/dodona.ledger"],
             "site": {"platform": this_platform(), "writer": "local", "runner": "pinned", "deadline_ms": 60_000, "tools": tools,
                      "providers": {name: each if "code" in each else {**each, "code": code_of(project, each["command"][1])}
                                    for name, each in site["providers"].items()}}}, where
@@ -217,7 +218,8 @@ def compared(answer: dict, where: str) -> str:
             return f"policy the same as on {where}"
         case "differs":
             return f"policy not the same as on {where}" + ("" if HELD_BACK & set(answer["project_doubts"]) else
-                   ". An approval in the owner's ledger lets it count, and the changed policy itself says how far apart that has to be (decision 0074)")
+                   ". An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
+                   "and nothing but the approval says that it was (decision 0074)")
         case _:
             return f"policy compared with nothing: {where}"
 

@@ -2106,7 +2106,7 @@
       "name": "status step 1: a policy with a field more is accepted",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
+      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', ...SOURCES_ASKED, 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
       "replace": "if (!isObject(policy) || !POLICY_FIELDS.every((field) => Object.hasOwn(policy, field))) {"
     },
     {
@@ -3735,7 +3735,7 @@
     },
     {
       "name": "status: a missing policy-change floor lets the author approve its own change",
-      "witness": "run_status_cases: a change of policy by its own author does not count when the policy leaves its floor out",
+      "witness": "run_status_cases: a change of policy by its own author does not count when the reference leaves its floor out",
       "model_case": null,
       "file": "acts.js",
       "find": "'change-policy': 'helper',",
@@ -3743,7 +3743,7 @@
     },
     {
       "name": "status: a missing policy-change floor is apart, which no agent can reach",
-      "witness": "run_status_cases: a change of policy at helper counts when the policy leaves its floor out",
+      "witness": "run_status_cases: a change of policy at helper counts when the reference leaves its floor out",
       "model_case": null,
       "file": "acts.js",
       "find": "'change-policy': 'helper',",
@@ -3802,8 +3802,120 @@
       "witness": "run_status_cases: a change of policy below its floor does not count",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "    && LEVELS.indexOf(levelOf(entry.body, policy)) >= floor);",
-      "replace": "    && LEVELS.indexOf(levelOf(entry.body, policy)) >= 0);"
+      "find": "    && LEVELS.indexOf(levelOf(entry.body, reference)) >= floor);",
+      "replace": "    && LEVELS.indexOf(levelOf(entry.body, reference)) >= 0);"
+    },
+    {
+      "name": "status: a change of policy is judged by the floor it sets itself",
+      "witness": "run_status_cases: a change of policy that lowers its own floor needs the reference's floor",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  const floor = LEVELS.indexOf(floorFor(reference.floors, 'change-policy'));",
+      "replace": "  const floor = LEVELS.indexOf(floorFor(asked.policy.floors, 'change-policy'));"
+    },
+    {
+      "name": "status: a change of policy needs the stricter of the two floors",
+      "witness": "run_status_cases: a change of policy that raises its own floor needs only the reference's floor",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  const floor = LEVELS.indexOf(floorFor(reference.floors, 'change-policy'));",
+      "replace": "  const floor = Math.max(LEVELS.indexOf(floorFor(reference.floors, 'change-policy')), LEVELS.indexOf(floorFor(asked.policy.floors, 'change-policy')));"
+    },
+    {
+      "name": "status: the fact source a reference asks for is not read",
+      "witness": "run_status_cases: a change of policy does not count when the reference asks for attested facts",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;\n",
+      "replace": ""
+    },
+    {
+      "name": "status: checked facts are taken for declared ones",
+      "witness": "run_status_cases: a change of policy does not count when the reference asks for checked facts",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;\n",
+      "replace": "  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source === 'attested') return true;\n"
+    },
+    {
+      "name": "status: a changed policy's own fact source holds it back",
+      "witness": "run_status_cases: a change of policy counts at declared facts, whatever the changed policy asks for",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;\n",
+      "replace": "  if (Object.hasOwn(asked.policy, 'change_policy_source') && asked.policy.change_policy_source !== 'declared') return true;\n"
+    },
+    {
+      "name": "status: any fact source a reference states stops every change",
+      "witness": "run_status_cases: a change of policy counts at declared facts, whatever the changed policy asks for",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;\n",
+      "replace": "  if (Object.hasOwn(reference, 'change_policy_source')) return true;\n"
+    },
+    {
+      "name": "status: a fact source for a change of policy may be any word",
+      "witness": "run_status_cases: a fact source for a change of policy that is no source is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (Object.hasOwn(policy, field) && !['declared', 'attested', 'checked'].includes(policy[field])) {",
+      "replace": "    if (field === 'deferred_observation_source' && Object.hasOwn(policy, field) && !['declared', 'attested', 'checked'].includes(policy[field])) {"
+    },
+    {
+      "name": "status: without a reference policy a change needs only an act at self",
+      "witness": "run_status_cases: a change of policy does not count when the request holds no reference policy",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  const reference = own(asked, 'reference_policy');\n  if (reference === undefined) return true;\n",
+      "replace": "  const reference = own(asked, 'reference_policy') ?? { floors: { 'change-policy': 'self' } };\n"
+    },
+    {
+      "name": "status: without a reference policy the judged policy's floor decides",
+      "witness": "run_status_cases: a change of policy does not count when the request holds no reference policy",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  const reference = own(asked, 'reference_policy');\n  if (reference === undefined) return true;\n",
+      "replace": "  const reference = own(asked, 'reference_policy') ?? asked.policy;\n"
+    },
+    {
+      "name": "status: a floor the reference leaves out is read from the judged policy",
+      "witness": "run_status_cases: a change of policy by its own author does not count when the reference leaves its floor out",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  const floor = LEVELS.indexOf(floorFor(reference.floors, 'change-policy'));",
+      "replace": "  const floor = LEVELS.indexOf(floorFor({ ...asked.policy.floors, ...reference.floors }, 'change-policy'));"
+    },
+    {
+      "name": "status: a reference policy is not compared with the identity the request names",
+      "witness": "run_status_cases: a reference policy that is not the one the request names is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (reference !== identityOf(asked.reference_policy)) throw",
+      "replace": "    if (!isString(reference)) throw"
+    },
+    {
+      "name": "status: a reference policy without any identity is accepted",
+      "witness": "run_status_cases: a reference policy with no identity in the request is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (reference !== identityOf(asked.reference_policy)) throw",
+      "replace": "    if (reference !== undefined && reference !== identityOf(asked.reference_policy)) throw"
+    },
+    {
+      "name": "status: a reference policy beside a null identity is accepted",
+      "witness": "run_status_cases: a reference policy beside a null identity is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (reference !== identityOf(asked.reference_policy)) throw",
+      "replace": "    if (reference !== null && reference !== identityOf(asked.reference_policy)) throw"
+    },
+    {
+      "name": "status: the shape of a reference policy is not looked at",
+      "witness": "run_status_cases: a reference policy that a judged policy could not be is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const wrong = policyProblem(asked.reference_policy);\n",
+      "replace": "    const wrong = isObject(asked.reference_policy) && isObject(asked.reference_policy.floors) ? null : policyProblem(asked.reference_policy);\n"
     },
     {
       "name": "status: a change of policy for another policy counts",
@@ -3818,16 +3930,16 @@
       "witness": "run_status_cases: a policy that names another line and differs raises only the reference doubt",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);",
-      "replace": "  if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);"
+      "find": "  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);",
+      "replace": "  if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);"
     },
     {
       "name": "status: the reference doubt comes before the criteria doubt",
       "witness": "run_status_cases: the reference doubts come after an unread criterion and before a missing ledger",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "  if (unread) doubts.push(DOUBTS.unread);\n  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);\n",
-      "replace": "  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);\n  if (unread) doubts.push(DOUBTS.unread);\n"
+      "find": "  if (unread) doubts.push(DOUBTS.unread);\n  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);\n",
+      "replace": "  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);\n  if (unread) doubts.push(DOUBTS.unread);\n"
     },
     {
       "name": "manifest: the protocol version is not compared with the one offered",

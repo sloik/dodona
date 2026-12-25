@@ -47314,14 +47314,22 @@
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:8b593b3d33f8baf8f96989adad360c0a1ec57bef2cf70587dc9d640616e7c5fc"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": [],
+    "varying": {
+     "min_runs": 3,
+     "min_agree_percent": 67
+    }
+   }
   },
   {
    "files": {
@@ -54651,18 +54659,22 @@
     "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:263e284ea06b3387b7d69a647e48c196ca1f2edfee0e10486595d3d8ef60dac7",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
   },
   {
    "files": {
@@ -54853,18 +54865,22 @@
     "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:e9d2652b7269ef30447e1c3aefafeed21b37e999bcd2a2e0dec291caf75bcd02",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:bb2ee8a0fbb3e866a8e58f69f23396f4922a44e8ba5938049dd91da221dac31c",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "self",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
   },
   {
    "files": {
@@ -55070,18 +55086,22 @@
     "project_status": "passed",
     "policy_comparison": {
      "judged_identity": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:d6d102bb995e7a1cc9922487ed108b31a84d3fd1ac55994f8a50a7441b598d14",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
   },
   {
    "files": {
@@ -55289,18 +55309,22 @@
     "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:263e284ea06b3387b7d69a647e48c196ca1f2edfee0e10486595d3d8ef60dac7",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
   },
   {
    "files": {
@@ -55508,18 +55532,22 @@
     "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:d6d102bb995e7a1cc9922487ed108b31a84d3fd1ac55994f8a50a7441b598d14",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
   },
   {
    "files": {
@@ -55744,18 +55772,22 @@
     "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:d6d102bb995e7a1cc9922487ed108b31a84d3fd1ac55994f8a50a7441b598d14",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
   },
   {
    "files": {
@@ -55963,18 +55995,22 @@
     "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:d6d102bb995e7a1cc9922487ed108b31a84d3fd1ac55994f8a50a7441b598d14",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
   },
   {
    "files": {
@@ -56166,18 +56202,23 @@
     "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:0a9848fcb217cfe3a70452abcc67d3d434608d452a4a0c0fd2ebaf4d2c6fa024",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:a2b97ef8ac1a43c4207c4369b02c1a07befbdbd53982258b9d3fa440d37001e1",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": [],
+    "reference": "release"
+   }
   },
   {
    "files": {
@@ -56381,18 +56422,22 @@
     "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:263e284ea06b3387b7d69a647e48c196ca1f2edfee0e10486595d3d8ef60dac7",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
   },
   {
    "files": {
@@ -57093,7 +57138,8 @@
     "min_hard_gates": 1,
     "floors": {
      "grant-amendment": "apart",
-     "close-deferred": "helper"
+     "close-deferred": "helper",
+     "change-policy": "self"
     },
     "not_applied": []
    },
@@ -57143,7 +57189,7 @@
       "body": {
        "ticket": "t-p",
        "kind": "change-policy",
-       "target": "sha256:a350018fa84e4e514818faf9ad758ba29ec19d9cac88156a01d945af83636fb0",
+       "target": "sha256:e9d2652b7269ef30447e1c3aefafeed21b37e999bcd2a2e0dec291caf75bcd02",
        "result": "agreed",
        "actor": {
         "id": "author",
@@ -57157,8 +57203,8 @@
      }
     ]
    },
-   "name": "a change of policy by its own author does not count when the policy leaves its floor out",
-   "why": "Decision 0055 rule 2 and decision 0077: the policy leaves out the change-policy floor, so it is helper, and an act by the author of the change is at self.",
+   "name": "a change of policy by its own author does not count when the reference leaves its floor out",
+   "why": "Decisions 0074 and 0077: the reference states no change-policy floor, so it is helper. The new policy states self, which decides nothing about its own approval.",
    "expect": {
     "status": {
      "obligations": {
@@ -57174,8 +57220,1772 @@
     ],
     "project_status": "unknown",
     "policy_comparison": {
-     "judged_identity": "sha256:a350018fa84e4e514818faf9ad758ba29ec19d9cac88156a01d945af83636fb0",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "judged_identity": "sha256:e9d2652b7269ef30447e1c3aefafeed21b37e999bcd2a2e0dec291caf75bcd02",
+     "reference_identity": "sha256:6e8245b4de62f0b8fd93bf603b29b4d8dd431cf4e51924e386a8f3f52754496a",
+     "comparison": "differs"
+    }
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "apart"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a change of policy at helper counts when the reference leaves its floor out",
+   "why": "Decisions 0074 and 0077: the reference states no change-policy floor, so it is helper, which somebody other than the author reaches. The new policy states apart, which decides nothing about its own approval.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "fulfilled"
+     },
+     "project": "passed"
+    },
+    "project_doubts": [],
+    "project_status": "passed",
+    "policy_comparison": {
+     "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+     "reference_identity": "sha256:6e8245b4de62f0b8fd93bf603b29b4d8dd431cf4e51924e386a8f3f52754496a",
+     "comparison": "differs"
+    }
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "self"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:e9d2652b7269ef30447e1c3aefafeed21b37e999bcd2a2e0dec291caf75bcd02",
+       "result": "agreed",
+       "actor": {
+        "id": "author",
+        "session": "s-a"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a change of policy that lowers its own floor needs the reference's floor",
+   "why": "Decision 0074, the trial of issue 430: the policy lowers its change-policy floor from apart to self, and its author approves it alone. The floor in force is the reference's, so the act does not count.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "fulfilled"
+     },
+     "project": "passed"
+    },
+    "project_doubts": [
+     "the policy differs from its reference and no change of policy counts"
+    ],
+    "project_status": "unknown",
+    "policy_comparison": {
+     "judged_identity": "sha256:e9d2652b7269ef30447e1c3aefafeed21b37e999bcd2a2e0dec291caf75bcd02",
+     "reference_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+     "comparison": "differs"
+    }
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "apart"
+    },
+    "not_applied": []
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "apart"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a change of policy that raises its own floor needs only the reference's floor",
+   "why": "Decision 0074: the new policy asks for apart, which nobody can reach yet. It is approved at the reference's helper, and its own floor applies once it is the reference.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "fulfilled"
+     },
+     "project": "passed"
+    },
+    "project_doubts": [],
+    "project_status": "passed",
+    "policy_comparison": {
+     "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+     "reference_identity": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
+     "comparison": "differs"
+    }
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "helper"
+    },
+    "not_applied": []
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a change of policy does not count when the reference asks for attested facts",
+   "why": "Decision 0074: the reference's floor has two parts, a level and a fact source. The act is at helper, as asked, and its facts are only declared. The new policy drops the second part, and that cannot help it.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "fulfilled"
+     },
+     "project": "passed"
+    },
+    "project_doubts": [
+     "the policy differs from its reference and no change of policy counts"
+    ],
+    "project_status": "unknown",
+    "policy_comparison": {
+     "judged_identity": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
+     "reference_identity": "sha256:64a351786d782f779e8f5a8a8afba331e160804bcffeb3e4e51c3218689def38",
+     "comparison": "differs"
+    }
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "helper"
+    },
+    "not_applied": [],
+    "change_policy_source": "attested"
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a change of policy does not count when the reference asks for checked facts",
+   "why": "Decision 0074: checked is the strongest fact source, and nothing in an act has been checked.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "fulfilled"
+     },
+     "project": "passed"
+    },
+    "project_doubts": [
+     "the policy differs from its reference and no change of policy counts"
+    ],
+    "project_status": "unknown",
+    "policy_comparison": {
+     "judged_identity": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
+     "reference_identity": "sha256:1e5682e2adad5a9a33281fc04f5181e16587ee1c599a8febd1d241f5a46ce997",
+     "comparison": "differs"
+    }
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "helper"
+    },
+    "not_applied": [],
+    "change_policy_source": "checked"
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "helper"
+    },
+    "not_applied": [],
+    "change_policy_source": "attested"
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:64a351786d782f779e8f5a8a8afba331e160804bcffeb3e4e51c3218689def38",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a change of policy counts at declared facts, whatever the changed policy asks for",
+   "why": "Decision 0074: the reference says declared, and the act's facts are. That the new policy asks for attested ones takes no part until it is the reference.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "fulfilled"
+     },
+     "project": "passed"
+    },
+    "project_doubts": [],
+    "project_status": "passed",
+    "policy_comparison": {
+     "judged_identity": "sha256:64a351786d782f779e8f5a8a8afba331e160804bcffeb3e4e51c3218689def38",
+     "reference_identity": "sha256:9973f739b20f091460a399c5d56dd5caaa65e8ace1d43157e6d8a7a192572a82",
+     "comparison": "differs"
+    }
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "helper"
+    },
+    "not_applied": [],
+    "change_policy_source": "declared"
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "helper"
+    },
+    "not_applied": [],
+    "change_policy_source": "heard"
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:c80485cdcf714563bfd332249666facd0d3f19949dc77f404f1c4537fcaea7e2",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a fact source for a change of policy that is no source is refused",
+   "why": "The source is one of declared, attested and checked, as for an observation.",
+   "expect": {
+    "refused": "bad-input"
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "helper"
+    },
+    "not_applied": []
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "self"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:e9d2652b7269ef30447e1c3aefafeed21b37e999bcd2a2e0dec291caf75bcd02",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a change of policy does not count when the request holds no reference policy",
+   "why": "Decision 0074: the request names the reference by its identity alone, so its floor is unknown and no act can count, whatever floor the new policy states.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "fulfilled"
+     },
+     "project": "passed"
+    },
+    "project_doubts": [
+     "the policy differs from its reference and no change of policy counts"
+    ],
+    "project_status": "unknown",
+    "policy_comparison": {
+     "judged_identity": "sha256:e9d2652b7269ef30447e1c3aefafeed21b37e999bcd2a2e0dec291caf75bcd02",
+     "reference_identity": "sha256:d6d102bb995e7a1cc9922487ed108b31a84d3fd1ac55994f8a50a7441b598d14",
      "comparison": "differs"
     }
    },
@@ -57184,7 +58994,7 @@
      [
       "reference_policy_identity"
      ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+     "sha256:d6d102bb995e7a1cc9922487ed108b31a84d3fd1ac55994f8a50a7441b598d14"
     ]
    ]
   },
@@ -57311,6 +59121,211 @@
     "min_hard_gates": 1,
     "floors": {
      "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "apart"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a reference policy that is the judged one asks for no change of policy",
+   "why": "Decision 0074: the site hands over the reference policy although nothing changed. The two are the same, so no act is needed, not even at a floor nobody can reach.",
+   "expect": {
+    "status": {
+     "obligations": {
+      "o1": "passed"
+     },
+     "intents": {
+      "i1": "fulfilled"
+     },
+     "project": "passed"
+    },
+    "project_doubts": [],
+    "project_status": "passed",
+    "policy_comparison": {
+     "judged_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+     "reference_identity": "sha256:c4e31a0ae3e6beaf5623efdda9a54cd888ccdaa7b2791435c1cc0d30052963a9",
+     "comparison": "same"
+    }
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "apart"
+    },
+    "not_applied": []
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
      "close-deferred": "helper"
     },
     "not_applied": []
@@ -57361,7 +59376,7 @@
       "body": {
        "ticket": "t-p",
        "kind": "change-policy",
-       "target": "sha256:a350018fa84e4e514818faf9ad758ba29ec19d9cac88156a01d945af83636fb0",
+       "target": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
        "result": "agreed",
        "actor": {
         "id": "reviewer",
@@ -57375,32 +59390,878 @@
      }
     ]
    },
-   "name": "a change of policy at helper counts when the policy leaves its floor out",
-   "why": "Decision 0055 rule 2 and decision 0077: the floor left out is helper, so an act by somebody else with a session of their own reaches it and the differing policy passes.",
+   "name": "a reference policy that is not the one the request names is refused",
+   "why": "Decision 0074: the request names a reference with a floor of apart and hands over another with self. A kernel that does not compare the two lets the change pass.",
    "expect": {
-    "status": {
-     "obligations": {
-      "o1": "passed"
-     },
-     "intents": {
-      "i1": "fulfilled"
-     },
-     "project": "passed"
+    "refused": "bad-input"
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "self"
     },
-    "project_doubts": [],
-    "project_status": "passed",
-    "policy_comparison": {
-     "judged_identity": "sha256:a350018fa84e4e514818faf9ad758ba29ec19d9cac88156a01d945af83636fb0",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
-     "comparison": "differs"
-    }
+    "not_applied": []
    },
    "input_edit": [
     [
      [
       "reference_policy_identity"
      ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+     "sha256:263e284ea06b3387b7d69a647e48c196ca1f2edfee0e10486595d3d8ef60dac7"
+    ]
+   ]
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a reference policy with no identity in the request is refused",
+   "why": "Decision 0074: nothing in the request says which policy the reference is, so the one handed over could be any.",
+   "expect": {
+    "refused": "bad-input"
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "input_edit": [
+    [
+     [
+      "reference_policy_identity"
+     ],
+     "$delete"
+    ]
+   ]
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a reference policy beside a null identity is refused",
+   "why": "Decision 0074: a null identity says that the reference could not be read, so no policy can be the one it stands for.",
+   "expect": {
+    "refused": "bad-input"
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "input_edit": [
+    [
+     [
+      "reference_policy_identity"
+     ],
+     null
+    ]
+   ]
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a reference policy that a judged policy could not be is refused",
+   "why": "Decision 0074: the reference policy has the shape a judged policy must have. This one gives its least number of hard gates as text, under its own true identity.",
+   "expect": {
+    "refused": "bad-input"
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": "2",
+    "floors": {
+     "grant-amendment": "apart",
+     "close-deferred": "helper",
+     "change-policy": "helper"
+    },
+    "not_applied": []
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "# a small project\n[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]   # the files checked\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n\n[[binding]]\nname = \"executor\"\ncapabilities = [\"run.submit\"]\nprovider = \"@site\"\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/notes.md": "not claimed\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      }
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": [],
+    "authored_identity": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "entries": [
+      {
+       "kind": "evidence",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "verdict": "passed",
+        "writer": "w"
+       }
+      }
+     ]
+    }
+   ],
+   "owner_ledger": {
+    "entries": [
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-1",
+       "kind": "confirm-baseline",
+       "target": "$baseline:i1",
+       "lineage": {
+        "intent": "i1",
+        "kind": "confirm-baseline"
+       },
+       "result": "agreed",
+       "actor": {
+        "id": "owner",
+        "session": "s-owner"
+       },
+       "worker": {
+        "id": "worker",
+        "session": "s-worker"
+       }
+      }
+     },
+     {
+      "kind": "act",
+      "body": {
+       "ticket": "t-p",
+       "kind": "change-policy",
+       "target": "sha256:f1fc9e0c51761fb9e6c5c0dfc03a3d66f5ff34caab59743f8b9fdcbc37467869",
+       "result": "agreed",
+       "actor": {
+        "id": "reviewer",
+        "session": "s-r"
+       },
+       "worker": {
+        "id": "author",
+        "session": "s-a"
+       }
+      }
+     }
+    ]
+   },
+   "name": "a reference policy handed over without its file's identity is refused",
+   "why": "Decision 0074: the identity of the reference file belongs to the policy the request names. A site that leaves it out of the policy it hands over alone gets bad-input.",
+   "expect": {
+    "refused": "bad-input"
+   },
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "input_edit": [
+    [
+     [
+      "reference_policy_identity"
+     ],
+     "sha256:3a689cd639fba226b19fcc7a3be65649f7528bc7ebb6c9ac5bb50e9425c05cba"
     ]
    ]
   },
@@ -57979,18 +60840,22 @@
     "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:d6d102bb995e7a1cc9922487ed108b31a84d3fd1ac55994f8a50a7441b598d14",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
   },
   {
    "files": {
@@ -58198,18 +61063,22 @@
     "project_status": "unknown",
     "policy_comparison": {
      "judged_identity": "sha256:e8e06ae007e3f173d59b4d4927b1fb362909422a89ea291e5ccbc07041317413",
-     "reference_identity": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+     "reference_identity": "sha256:d6d102bb995e7a1cc9922487ed108b31a84d3fd1ac55994f8a50a7441b598d14",
      "comparison": "differs"
     }
    },
-   "input_edit": [
-    [
-     [
-      "reference_policy_identity"
-     ],
-     "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-    ]
-   ]
+   "reference_policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 2,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "helper",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   }
   },
   {
    "files": {

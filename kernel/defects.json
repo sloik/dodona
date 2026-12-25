@@ -3421,7 +3421,7 @@
     },
     {
       "name": "status: a missing policy-change floor lets the author approve its own change",
-      "witness": "status-judge: a change of policy by its own author does not count when the policy leaves its floor out",
+      "witness": "status-judge: a change of policy by its own author does not count when the reference leaves its floor out",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "(\"change-policy\", \"helper\"),",
@@ -3429,7 +3429,7 @@
     },
     {
       "name": "status: a missing policy-change floor is apart, which no agent can reach",
-      "witness": "status-judge: a change of policy at helper counts when the policy leaves its floor out",
+      "witness": "status-judge: a change of policy at helper counts when the reference leaves its floor out",
       "model_case": null,
       "file": "src/acts.rs",
       "find": "(\"change-policy\", \"helper\"),",
@@ -3488,8 +3488,112 @@
       "witness": "status-judge: a change of policy below its floor does not count",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            && crate::acts::grade(body, policy).level >= floor\n",
-      "replace": "            && { let _ = (policy, floor); true }\n"
+      "find": "            && crate::acts::grade(body, reference).level >= floor\n",
+      "replace": "            && { let _ = (reference, floor); true }\n"
+    },
+    {
+      "name": "status: a change of policy is judged by the floor it sets itself",
+      "witness": "status-judge: a change of policy that lowers its own floor needs the reference's floor",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    let floor = crate::acts::floor(reference.opt(\"floors\"), \"change-policy\");",
+      "replace": "    let floor = crate::acts::floor(Some(&input.floors), \"change-policy\");"
+    },
+    {
+      "name": "status: a change of policy needs the stricter of the two floors",
+      "witness": "status-judge: a change of policy that raises its own floor needs only the reference's floor",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    let floor = crate::acts::floor(reference.opt(\"floors\"), \"change-policy\");",
+      "replace": "    let floor = crate::acts::floor(reference.opt(\"floors\"), \"change-policy\").max(crate::acts::floor(Some(&input.floors), \"change-policy\"));"
+    },
+    {
+      "name": "status: the fact source a reference asks for is not read",
+      "witness": "status-judge: a change of policy does not count when the reference asks for attested facts",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    if reference.text(\"change_policy_source\").is_some_and(|source| source != \"declared\") {",
+      "replace": "    if false {"
+    },
+    {
+      "name": "status: checked facts are taken for declared ones",
+      "witness": "status-judge: a change of policy does not count when the reference asks for checked facts",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    if reference.text(\"change_policy_source\").is_some_and(|source| source != \"declared\") {",
+      "replace": "    if reference.text(\"change_policy_source\").is_some_and(|source| source == \"attested\") {"
+    },
+    {
+      "name": "status: any fact source a reference states stops every change",
+      "witness": "status-judge: a change of policy counts at declared facts, whatever the changed policy asks for",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    if reference.text(\"change_policy_source\").is_some_and(|source| source != \"declared\") {",
+      "replace": "    if reference.text(\"change_policy_source\").is_some() {"
+    },
+    {
+      "name": "status: a fact source for a change of policy may be any word",
+      "witness": "status-judge: a fact source for a change of policy that is no source is refused",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    if approving.is_some_and(no_source) {",
+      "replace": "    if false && approving.is_some_and(no_source) {"
+    },
+    {
+      "name": "status: without a reference policy a change needs only an act at self",
+      "witness": "status-judge: a change of policy does not count when the request holds no reference policy",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    let Some(reference) = &input.reference_policy else {\n        return true;\n    };\n",
+      "replace": "    let lax = json::object(vec![(\"floors\", json::object(vec![(\"change-policy\", json::string(\"self\"))]))]);\n    let reference = input.reference_policy.as_ref().unwrap_or(&lax);\n"
+    },
+    {
+      "name": "status: without a reference policy the judged policy's floor decides",
+      "witness": "status-judge: a change of policy does not count when the request holds no reference policy",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    let Some(reference) = &input.reference_policy else {\n        return true;\n    };\n",
+      "replace": "    let judged = json::object(vec![(\"floors\", input.floors.clone())]);\n    let reference = input.reference_policy.as_ref().unwrap_or(&judged);\n"
+    },
+    {
+      "name": "status: a floor the reference leaves out is read from the judged policy",
+      "witness": "status-judge: a change of policy by its own author does not count when the reference leaves its floor out",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    let floor = crate::acts::floor(reference.opt(\"floors\"), \"change-policy\");",
+      "replace": "    let stated = reference.opt(\"floors\").filter(|floors| floors.opt(\"change-policy\").is_some());\n    let floor = crate::acts::floor(stated.or(Some(&input.floors)), \"change-policy\");"
+    },
+    {
+      "name": "status: a reference policy is not compared with the identity the request names",
+      "witness": "status-judge: a reference policy that is not the one the request names is refused",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if v.text(\"reference_policy_identity\") != Some(canonical::identity(reference).as_str()) {",
+      "replace": "        if v.text(\"reference_policy_identity\").is_none() {"
+    },
+    {
+      "name": "status: a reference policy without any identity is accepted",
+      "witness": "status-judge: a reference policy with no identity in the request is refused",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if v.text(\"reference_policy_identity\") != Some(canonical::identity(reference).as_str()) {",
+      "replace": "        if v.opt(\"reference_policy_identity\").is_some() && v.text(\"reference_policy_identity\") != Some(canonical::identity(reference).as_str()) {"
+    },
+    {
+      "name": "status: a reference policy beside a null identity is accepted",
+      "witness": "status-judge: a reference policy beside a null identity is refused",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if v.text(\"reference_policy_identity\") != Some(canonical::identity(reference).as_str()) {",
+      "replace": "        if !matches!(v.opt(\"reference_policy_identity\"), Some(Value::Null)) && v.text(\"reference_policy_identity\") != Some(canonical::identity(reference).as_str()) {"
+    },
+    {
+      "name": "status: the shape of a reference policy is not looked at",
+      "witness": "status-judge: a reference policy that a judged policy could not be is refused",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        if let Some(why) = policy_problem(reference) {\n",
+      "replace": "        if let Some(why) = policy_problem(reference).filter(|_| !is_object(reference.opt(\"floors\"))) {\n"
     },
     {
       "name": "status: a change of policy for another policy counts",
@@ -3504,8 +3608,8 @@
       "witness": "status-judge: a policy that names another line and differs raises only the reference doubt",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            !not_compared(input) && change_uncounted(input, &read.entries, judged.get(\"policy\")),",
-      "replace": "            change_uncounted(input, &read.entries, judged.get(\"policy\")),"
+      "find": "            !not_compared(input) && change_uncounted(input, &read.entries),",
+      "replace": "            change_uncounted(input, &read.entries),"
     },
     {
       "name": "status: the reference doubt comes before the criteria doubt",

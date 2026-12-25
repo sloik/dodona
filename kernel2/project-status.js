@@ -162,16 +162,21 @@ function isPolicyIdentity(value) {
   return isString(value) && value.length === 71 && /^sha256:[0-9a-f]{64}$/u.test(value);
 }
 
+// The fields that say which fact source an observation and a change of policy have to have.
+const SOURCES_ASKED = ['deferred_observation_source', 'change_policy_source'];
+
 // Step 1, the policy as the site hands it over: why it cannot be read, or null.
 function policyProblem(policy) {
-  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
+  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', ...SOURCES_ASKED, 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
     return 'the policy must be an object holding exactly required, min_hard_gates, floors and not_applied';
   }
   if (Object.hasOwn(policy, 'max_deferred_days') && (!Number.isSafeInteger(policy.max_deferred_days) || policy.max_deferred_days < 1)) {
     return 'policy.max_deferred_days is not a positive whole number';
   }
-  if (Object.hasOwn(policy, 'deferred_observation_source') && !['declared', 'attested', 'checked'].includes(policy.deferred_observation_source)) {
-    return 'policy.deferred_observation_source is not declared, attested or checked';
+  for (const field of SOURCES_ASKED) {
+    if (Object.hasOwn(policy, field) && !['declared', 'attested', 'checked'].includes(policy[field])) {
+      return `policy.${field} is not declared, attested or checked`;
+    }
   }
   if (Object.hasOwn(policy, 'authored_identity') && !isPolicyIdentity(policy.authored_identity)) {
     return 'policy.authored_identity is not a SHA-256 identity';
@@ -239,6 +244,11 @@ function checkInput(asked) {
   const reference = own(asked, 'reference_policy_identity');
   if (Object.hasOwn(asked, 'reference_policy_identity') && reference !== null && !isPolicyIdentity(reference)) {
     throw new Stop('bad-input', 'reference_policy_identity needs a SHA-256 identity or null');
+  }
+  if (Object.hasOwn(asked, 'reference_policy')) { // decision 0074: the policy that identity names, in the form the judged one has
+    const wrong = policyProblem(asked.reference_policy);
+    if (wrong !== null) throw new Stop('bad-input', `the reference policy: ${wrong}`);
+    if (reference !== identityOf(asked.reference_policy)) throw new Stop('bad-input', 'reference_policy is not the policy reference_policy_identity names');
   }
   const root = asked.root;
   if (!isDirectory(root)) throw new Stop('bad-input', 'root is not a directory');
@@ -1117,15 +1127,20 @@ function notCompared(asked, comparison) {
 }
 
 // Decision 0055 rule 2: the policy differs from its reference and the owner's ledger holds no agreed change-policy
-// act whose target is the judged identity, graded like any other act, at or above the change-policy floor. Read only
-// when rule 1 holds nothing back: one request gives at most one of the two.
-function changeUncounted(asked, comparison, entries, policy) {
+// act whose target is the judged identity, at or above the change-policy floor. The reference policy alone says what
+// that floor is and how the act is graded, and without one no act counts (decision 0074). Read only when rule 1 holds
+// nothing back: one request gives at most one of the two.
+function changeUncounted(asked, comparison, entries) {
   if (comparison === null || comparison.comparison !== 'differs') return false;
-  const floor = LEVELS.indexOf(floorFor(asked.policy.floors, 'change-policy'));
+  const reference = own(asked, 'reference_policy');
+  if (reference === undefined) return true;
+  // A policy in this form names no attestor, so an act's facts are declared, and a floor that asks for better is not reached.
+  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;
+  const floor = LEVELS.indexOf(floorFor(reference.floors, 'change-policy'));
   return !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)
     && entry.body.kind === 'change-policy' && entry.body.result === 'agreed'
     && entry.body.target === comparison.judged_identity
-    && LEVELS.indexOf(levelOf(entry.body, policy)) >= floor);
+    && LEVELS.indexOf(levelOf(entry.body, reference)) >= floor);
 }
 
 // An act's level as the status rules grade it; a record that cannot be understood earns nothing.
@@ -1154,7 +1169,7 @@ function reportOf(asked, {
   const comparison = Object.hasOwn(asked, 'reference_policy_identity')
     ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;
   if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);
-  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);
+  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);
   if (report.project.amendments_pending > 0) doubts.push(DOUBTS.amendments);
   if (read.note.torn) doubts.push(DOUBTS.torn);
   if (read.absent.length > 0) doubts.push(DOUBTS.absent);
