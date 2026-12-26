@@ -8402,6 +8402,117 @@ def gap_an_observation_names_the_reports_it_rests_on() -> None:
             problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
 
 
+TRIAL_PLANTS = {
+    "a session named in the history": ('+ r"(?![A-Za-z0-9_-])", history):', '+ r"(?![A-Za-z0-9_-])", ""):'),
+    "a trial's report from before the delivery": ('    if posted <= facts["delivered_at"]:', "    if False:"),
+    "a trial's report from after the trace": ("    if posted > clock:", "    if False:"),
+    "a report that does not quote the condition": ('    if " ".join(facts["condition"].split()) not in " ".join(text.split()):', "    if False:"),
+    "a time that is not the host's": (' and re.fullmatch(r"\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ", value, re.ASCII):', ":"),
+    "another report than the one linked": ('    if reports[0] != report["link"]:', "    if False:"),
+    "one report where two are needed": ("    if reports is None or len(reports) != 2:", "    if False:"),
+    "an outside party's report left unlinked": ('    if outside and reports[1] not in report["text"]:', "    if False:"),
+    "an outside trial without its time": ('    if outside and (trial or {}).get("link") != reports[1]:', "    if False:"),
+    "the recording session's time for an outside trial": ('    return own if trial is None else posted_second(trial["posted_at"])', "    return own"),
+    "a schedule the status does not show": ("    if before != shown:", "    if False:"),
+    "an observation asked for without its reports": ("        if args.observation is not None and args.reports is None:", "        if False:"),
+}
+
+
+def gap_a_trial_session_records_only_its_own_trial() -> None:
+    """Decision 0066: in a project its agents own, the session that ran a deferred criterion's trial records the observation,
+    with no terminal. Each refusal is shown working on the real tool and shown failing on a planted copy that drops it, and an
+    observation the decision allows is shown to pass."""
+    import confirm
+
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "TrialObservationTests")
+    required = {"test_the_trial_session_records_it_at_the_time_its_report_was_posted", "test_check_only_records_nothing",
+                "test_a_session_named_in_the_history_is_no_trial_session", "test_the_time_is_the_reports_and_falls_after_the_delivery",
+                "test_a_checkout_without_the_whole_history_cannot_show_who_worked_on_it",
+                "test_the_report_quotes_the_condition_word_for_word", "test_the_report_that_was_posted_is_the_one_that_is_linked",
+                "test_a_condition_that_names_someone_outside_needs_their_own_report", "test_an_observation_a_kernel_would_leave_out_is_not_written",
+                "test_an_outside_report_counts_from_when_it_was_posted_however_late_it_is_recorded",
+                "test_the_command_line_takes_an_observation_from_a_trace_without_a_terminal",
+                "test_the_kernel_is_given_no_evidence_since_it_judges_anew_after_every_step",
+                "test_a_delivery_is_previewed_by_a_real_kernel_without_the_evidence_too",
+                "test_a_criterion_already_observed_is_not_observed_again"}
+    if not required <= tests:
+        problems.append(f"confirm.py: test the observation a trial session records (decision 0066): {sorted(required - tests)}")
+    if not hasattr(confirm, "trial_problem"):
+        problems.append("confirm.py: a trial session cannot record an observation without a terminal (decision 0066)")
+        return
+    # A new deferred criterion needs a rule of its own that says whose reports its observation rests on.
+    deferred = {(path.name[:4], criterion["id"]) for path in (ROOT / "intents").glob("[0-9]*.md")
+                for criterion in json.loads(re.search(r"^criteria: (.*)$", path.read_text(encoding="utf-8"), re.M)[1])
+                if criterion.get("gate") == "deferred"}
+    if set(confirm.OBSERVATION_REPORTS) | set(confirm.OUTSIDE_REPORTS) != deferred or set(confirm.OBSERVATION_REPORTS) & set(confirm.OUTSIDE_REPORTS):
+        problems.append(f"confirm.py: one rule each must say whose reports an observation of {sorted(deferred)} rests on")
+    one, other, condition = "https://example.org/issues/1#a", "https://example.org/issues/1#b", "a stranger ran it"
+    facts = {"worker": "builders", "condition": condition, "delivered_at": 1_797_712_625}
+    good = {"link": one, "posted_at": "2026-12-25T14:30:00Z", "text": f'"{condition}": met, see {other}'}
+    theirs = {"link": other, "posted_at": "2026-12-25T14:00:00Z"}
+
+    def judged(tool, session="trial-7", reports=(one, other), clock=1_798_209_060, trial=theirs, **changed) -> str | None:
+        report = {**good, **changed}
+        return (tool.trial_reports_problem("0001", "4", list(reports), report, trial)
+                or tool.trial_problem(session, report, trial, clock, facts, "Session: https://example.org/session_builder"))
+
+    if (problem := judged(confirm)) is not None:
+        problems.append(f"confirm.py: an observation decision 0066 allows was refused: {problem}")
+    before = {**theirs, "posted_at": "2026-12-19T00:00:00Z"}
+    wrong = {"a session named in the history": {"session": "session_builder"}, "a trial's report from before the delivery": {"trial": before},
+             "a trial's report from after the trace": {"clock": 1_798_207_199}, "a report that does not quote the condition": {"text": f"Met, see {other}"},
+             "a time that is not the host's": {"posted_at": "2026-12-25T14:3:00Z"}, "another report than the one linked": {"link": "https://example.org/c"},
+             "one report where two are needed": {"reports": (one,)}, "an outside party's report left unlinked": {"text": condition},
+             "an outside trial without its time": {"trial": None}, "the recording session's time for an outside trial": {"trial": before}}
+
+    def previewed(tool) -> None:
+        """Ask for an entry where the ledger's acts and deliveries give another due date than the status shows."""
+        shown = {"state": "pending", "due_at": 2, "binding": {"delivery": "d", "criterion_identity": "c", "grant": None}}
+        view = {"judged": {"intents": {"0001": {"worker": "builders", "owner": "owner", "criteria": {"4": {}}}}, "steps": []}, "policy_source": "p",
+                "report": {"intents": {"0001": {"baseline": "b", "deferred_schedule": {"4": shown}}}}}
+
+        def kernel(_command, verb, payload):
+            if verb == "status":
+                return view
+            taken = confirm.canonical.identity(payload["steps"][-1]["do"]["append"]["body"])
+            return {"results": [{"intents": {"0001": {"deferred_schedule": {"4": told}}}} for told in ({**shown, "due_at": 1}, {"observation": taken})]}
+
+        with patch.object(tool.host, "kernel", side_effect=kernel):
+            tool.preview_observation("0001", ["kernel"], {}, {"criterion": "4", "observed_at": 1, "actor": {}, "worker": {"id": "builders"}}, "t")
+
+    def asked_without_reports(tool) -> None:
+        given = ["confirm.py", "--intent", "0001", "--trace", "t", "--observation", "o.json", "--kernel", "k"]
+        with patch.object(tool, "record_trace_observation", return_value=0), patch.object(sys, "argv", given), contextlib.redirect_stderr(io.StringIO()):
+            tool.main()
+
+    wrong |= {"a schedule the status does not show": previewed, "an observation asked for without its reports": asked_without_reports}
+
+    def refuses(tool, given) -> bool:
+        try:
+            return (given(tool) if callable(given) else judged(tool, **given)) is not None
+        except (tool.DeliveryRefused, SystemExit):
+            return True
+        except IndexError:  # with the refusal gone there is no second report to read, which is not a refusal
+            return False
+
+    source = (ROOT / "tools/confirm.py").read_text(encoding="utf-8")
+    for plant, (find, replace) in TRIAL_PLANTS.items():
+        if not refuses(confirm, wrong[plant]):
+            problems.append(f"confirm.py: an observation was accepted with {plant}")
+        if source.count(find) != 1:
+            problems.append(f"confirm.py: the planted defect no longer applies: {plant}")
+            continue
+        planted = types.ModuleType("planted_confirm")
+        planted.__dict__["__file__"] = str(ROOT / "tools/confirm.py")
+        exec(compile(source.replace(find, replace), "planted_confirm", "exec"), planted.__dict__)
+        if refuses(planted, wrong[plant]):
+            problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
+    page = (ROOT / "records/README.md").read_text(encoding="utf-8").partition("\n## Recording an observation\n")[2].partition("\n## ")[0]
+    problems.extend(f"records/README.md: the part on observations does not state {phrase!r} (decision 0066)" for phrase in (
+        "In a project a person owns", "the session that ran the trial records it", "cannot tell who really ran the trial",
+        "the second the report that is the trial was posted", "looks at what was edited in it since") if phrase not in page)
+
+
 # The brief a deferred criterion's trial is run from (decision 0066, consequence 3).
 TRIAL_BRIEFS = {("0001", "4"): "outside-trial-brief.md", ("0001", "5"): "outside-trial-brief.md", ("0003", "3"): "provider-trial-brief.md"}
 
@@ -11966,7 +12077,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
                gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail, gap_pinned_executor_refusals_can_fail, gap_an_observation_names_the_reports_it_rests_on,
-               gap_a_trial_brief_quotes_its_condition,
+               gap_a_trial_session_records_only_its_own_trial, gap_a_trial_brief_quotes_its_condition,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_a_provider_with_a_runner_can_be_used, gap_a_refused_check_name_says_what_to_write,
@@ -16678,6 +16789,256 @@ class ObservationReportTests(unittest.TestCase):
                     self.assertRaises(SystemExit, confirm.main)
 
 
+class TrialObservationTests(unittest.TestCase):
+    """In a project its agents own, the session that ran a deferred criterion's trial records the observation, from the
+    published trace and its own posted report (decision 0066). A real kernel reports, judges and writes here; only the
+    rebuilt trace and the history are stood in for."""
+
+    KERNEL = ["node", str(ROOT / "kernel2/dodona-kernel2.js")]
+    REPORTED: dict[str, dict] = {}  # a status by what it was asked, since most tests ask for the same one
+
+    TRIAL, OTHER = "https://example.org/issues/274#trial", "https://example.org/issues/274#fixture"
+    CONDITION = "an agent writes a provider, and the provider passes the kit"
+    DELIVERED, POSTED = 1_797_712_625, 1_798_209_000  # 2026-12-25T14:30:00Z
+    OUTSIDE = {"link": OTHER, "posted_at": "2026-12-24T09:00:00Z"}  # the report of someone outside, who ran the trial
+    clock = POSTED + 60  # the trace's
+    HISTORY = "One change\n\nClaude-Session: https://example.org/session_builder\n"
+
+    def judge(self, intent: str, criterion: str, floor: str, entries: list[dict]) -> dict:
+        """The status of a small project with these ledger entries, as the kernel reports it."""
+        import confirm
+
+        criteria = {"1": {"gate": "hard", "words": "one", "checked_by": ["tests/a::one"]},
+                    criterion: {"gate": "deferred", "words": "two", "checked_by": [], "condition": self.CONDITION, "limit_days": 90}}
+        policy = {"min_hard_gates": 1, "required": [intent], "trusted_writers": [], "attestors": {}, "makes": [],
+                  "floors": {"confirm-baseline": "helper", "close-deferred": floor}}
+        judged = {"kind": "status", "name": "project", "self": {"writer": "ci", "platform": "p1"}, "policy": policy, "obligations": {},
+                  "as_of": self.clock, "intents": {intent: {"owner": "owner", "worker": "builders", "children": [], "criteria": criteria}},
+                  "steps": [{"do": {"append": entry}} for entry in entries] or [{"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}]}
+        asked = confirm.canonical.encode(judged)
+        if asked not in self.REPORTED:
+            self.REPORTED[asked] = self.real(self.KERNEL, "scenario", judged)["results"][-1]
+        return {"judged": judged, "report": self.REPORTED[asked], "policy_source": "the project's policy"}
+
+    def held(self, ledger: pathlib.Path) -> list[dict]:
+        """What a ledger's entries say, without the link each holds to the one before it."""
+        return [{"kind": entry["kind"], "body": entry["body"]} for entry in self.real(self.KERNEL, "ledger-read", {"ledger": str(ledger)})["entries"]]
+
+    def delivered(self, intent: str, criterion: str, floor: str) -> list[dict]:
+        """The owner's confirmation and delivery of the intent, as the project's own ledger holds them."""
+        import confirm
+
+        baseline = self.judge(intent, criterion, floor, [])["report"]["intents"][intent]["baseline"]
+        agreed = {"ticket": "t-1", "kind": "confirm-baseline", "target": baseline, "lineage": {"intent": intent, "kind": "confirm-baseline"},
+                  "result": "agreed", "actor": {"id": "owner", "session": "s-1", "started_by": "builders"},
+                  "worker": {"id": "builders", "session": "not-recorded"}}
+        handed_over = {"intent": intent, "baseline": baseline, "confirmation": confirm.canonical.identity(agreed), "delivered_at": self.DELIVERED}
+        case = json.loads((ROOT / "conformance/kernel/status/a_timely_helper_observation_closes_a_dated_gate.json").read_text(encoding="utf-8"))
+        return [case["steps"][0]["do"]["append"], {"kind": "act", "body": agreed}, {"kind": "delivery", "body": handed_over}]
+
+    def observe(self, *, intent="0003", criterion="3", reports=None, session="trial-7", history=HISTORY, check_only=False, floor="helper", times=1, shown_due=0,
+                clock=POSTED + 60, trial=(), **changed):
+        """Record an observation, and give how it ended, the requests to write it, and what was printed. The ledger holds what was asked to be written, once."""
+        import confirm
+
+        self.real, self.clock = confirm.host.kernel, clock
+        post = {"link": self.TRIAL, "posted_at": "2026-12-25T14:30:00Z", "text": f"The condition: \"{self.CONDITION}\".\nIt was met. See {self.OTHER}"}
+        said = {"criterion": criterion, "session": session, "report": {**post, **changed}}
+        if trial is not None and (trial or intent == "0001"):
+            said["trial"] = {**self.OUTSIDE, **dict(trial)}
+        asked_to_write, self.asked_about = [], []
+
+        def status(entries):
+            view = copy.deepcopy(self.judge(intent, criterion, floor, entries))
+            view["report"]["intents"][intent]["deferred_schedule"][criterion]["due_at"] += shown_due
+            return view
+
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work).resolve()
+            for folder in ("records", "trace", "project/records"):
+                (root / folder).mkdir(parents=True)
+            ledger, traced = root / "records/owner.ledger", root / "project/records/owner.ledger"
+            before = self.delivered(intent, criterion, floor)
+            for entry in before:
+                self.assertIn("appended", self.real(self.KERNEL, "ledger-append", {"ledger": str(ledger), "wait_ms": 5000, **entry}))
+            self.head = confirm.canonical.identity(self.real(self.KERNEL, "ledger-read", {"ledger": str(ledger)})["entries"][-1])
+            (root / "trace/status.json").write_text("{}\n", encoding="utf-8")
+            (root / "observed.json").write_text(json.dumps(said), encoding="utf-8")
+            request = {"root": str(root / "project"), "owner_ledger": "records/owner.ledger", "as_of": self.clock}
+            published = (confirm.canonical.encode(status(before)) + "\n").encode()
+
+            def rebuilt(trace, folder):
+                traced.unlink(missing_ok=True)
+                for entry in before:  # the traced commit's own ledger, without what was recorded since
+                    self.real(self.KERNEL, "ledger-append", {"ledger": str(traced), "wait_ms": 5000, **entry})
+                return request, published, "c" * 40, None
+
+            def kernel(command, verb, payload):
+                if verb == "status":
+                    return status(self.held(traced))
+                if verb == "ledger-append":
+                    asked_to_write.append(payload)
+                if verb == "scenario":
+                    self.asked_about = [step["do"]["append"]["kind"] for step in payload["steps"]]
+                return self.real(self.KERNEL, verb, payload)
+
+            args = argparse.Namespace(intent=intent, trace=root / "trace", observation=root / "observed.json", kernel=["kernel"], check_only=check_only,
+                                      reports=[self.TRIAL, self.OTHER] if reports is None else reports)
+            told = io.StringIO()
+            with patch.object(confirm, "ROOT", root), patch.object(confirm, "rebuild_trace", side_effect=rebuilt), \
+                    patch.object(confirm, "git_head", return_value="c" * 40), patch.object(confirm, "history_of", return_value=history), \
+                    patch.object(confirm.host, "kernel", side_effect=kernel), contextlib.redirect_stdout(told):
+                for _ in range(times):
+                    try:
+                        ended = confirm.record_trace_observation(args)
+                    except confirm.DeliveryRefused as refused:
+                        ended = str(refused)
+            written = self.held(ledger)
+            self.assertEqual(written, [*before, *({"kind": entry["kind"], "body": entry["body"]} for entry in asked_to_write)])
+            self.closed = self.judge(intent, criterion, floor, written)["report"]["intents"][intent]["deferred_schedule"][criterion]["state"] == "observed"
+        return ended, asked_to_write, told.getvalue()
+
+    def refused(self, why: str, **given) -> None:
+        ended, appended, _ = self.observe(**given)
+        self.assertIsInstance(ended, str)
+        self.assertIn(why, ended)
+        self.assertEqual(appended, [])
+
+    def test_the_trial_session_records_it_at_the_time_its_report_was_posted(self):
+        ended, (written,), told = self.observe()
+        self.assertEqual(ended, 0)
+        body = written["body"]
+        self.assertEqual(body["observed_at"], self.POSTED)
+        self.assertEqual(body["actor"], {"id": "trial-7", "session": "trial-7", "started_by": "builders"})
+        self.assertEqual(written["if_previous"], self.head)
+        self.assertTrue(self.closed)
+        for link in (self.TRIAL, self.OTHER):
+            self.assertEqual((told.count(f'"report": "{link}"'), told.count(f": {link}\n")), (1, 1))  # in what is reviewed, and in what the committing change must link
+        self.assertIn(f"opens {self.TRIAL}, compares the time it was posted with 2026-12-25T14:30:00Z", told)
+
+    def test_check_only_records_nothing(self):
+        ended, appended, told = self.observe(check_only=True)
+        self.assertEqual((ended, appended, self.closed), (0, [], False))
+        self.assertIn(self.TRIAL, told)
+
+    def test_the_kernel_is_given_no_evidence_since_it_judges_anew_after_every_step(self):
+        self.assertEqual(self.observe()[0], 0)
+        self.assertEqual(self.asked_about, ["act", "delivery", "act"])
+        self.refused("do not give the schedule the status shows", shown_due=1)
+
+    def test_a_delivery_is_previewed_by_a_real_kernel_without_the_evidence_too(self):
+        """The kernel was given every entry of the ledger, so the wait grew with its square and could pass the tool's limit (issue 483)."""
+        import confirm
+
+        case = json.loads((ROOT / "conformance/kernel/status/a_timely_helper_observation_closes_a_dated_gate.json").read_text(encoding="utf-8"))
+        judged = {**case, "steps": [{"do": step["do"]} for step in case["steps"][:3]]}  # two results and the confirmation; the next step delivers
+        handed_over, real, asked_about = case["steps"][3]["do"]["append"], confirm.host.kernel, []
+        view = {"judged": judged, "report": real(self.KERNEL, "scenario", judged)["results"][-1], "policy_source": "the project's policy"}
+        self.assertEqual(view["report"]["intents"]["i1"]["status"], "delivered")
+
+        def kernel(_command, verb, payload):
+            if verb == "status":
+                return view
+            asked_about.append([step["do"]["append"]["kind"] for step in payload["steps"]])
+            return real(self.KERNEL, verb, payload)
+
+        with patch.object(confirm.host, "kernel", side_effect=kernel):
+            record, details = confirm.preview_delivery("i1", ["kernel"], {}, handed_over["body"]["delivered_at"])
+            self.assertEqual((record, asked_about), (handed_over, [["act", "delivery"]]))
+            self.assertEqual(details["criteria"]["c2"]["resulting_schedule"]["state"], "overdue")
+            view["report"]["intents"]["i1"]["deferred_schedule"]["c2"]["state"] = "changed"
+            with self.assertRaisesRegex(confirm.DeliveryRefused, "do not give the schedule the status shows"):
+                confirm.preview_delivery("i1", ["kernel"], {}, handed_over["body"]["delivered_at"])
+
+    def test_a_criterion_already_observed_is_not_observed_again(self):
+        ended, appended, _ = self.observe(times=2)  # the second time the entry is in this checkout, and not yet in the trace
+        self.assertIn("needs an open schedule", str(ended))
+        self.assertEqual(len(appended), 1)
+
+    def test_a_session_named_in_the_history_is_no_trial_session(self):
+        self.refused("names this session", session="session_builder")
+        self.refused("names this session", history=self.HISTORY + "\nTrial-Session: trial-7\n")
+        self.assertEqual(self.observe(history=self.HISTORY + "\nTrial-Session: trial-70\n")[0], 0)  # another session, whose name only begins like it
+
+    def test_a_checkout_without_the_whole_history_cannot_show_who_worked_on_it(self):
+        import confirm
+
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work).resolve()
+
+            def git(*command: str) -> str:
+                return subprocess.run(["git", "-C", str(root), "-c", "user.name=a", "-c", "user.email=a@example.org", "-c", "commit.gpgsign=false",
+                                       *command], check=True, capture_output=True, text=True, timeout=60).stdout.strip()
+
+            git("init", "-q")
+            for said in ("One, by session_builder", "Two"):
+                git("commit", "-q", "--allow-empty", "-m", said)
+            head = git("rev-parse", "HEAD")
+            with patch.object(confirm, "ROOT", root):
+                self.assertIn("session_builder", confirm.history_of(head))
+                (root / ".git/shallow").write_bytes(head.encode("ascii") + b"\n")
+                with self.assertRaisesRegex(confirm.DeliveryRefused, "a part of the history"):
+                    confirm.history_of(head)
+
+    def test_the_time_is_the_reports_and_falls_after_the_delivery(self):
+        self.refused("before the delivery", posted_at="2026-12-19T00:00:00Z")
+        for posted_at in ("2026-12-25 14:30:00", "2026-12-25T14:30:00+01:00", "2026-12-25T14:3:00Z", "2026-02-30T00:00:00Z", 1_798_209_000, None):
+            with self.subTest(posted_at=posted_at):
+                self.refused("whole UTC second", posted_at=posted_at)
+        self.refused("later than the trace", posted_at="2026-12-25T14:31:01Z")
+
+    def test_the_report_quotes_the_condition_word_for_word(self):
+        self.refused("word for word", text="The provider passed the kit.")
+        self.assertEqual(self.observe(text=f"> {self.CONDITION.replace(' and ', chr(10) + '> and ')}\n\n{self.OTHER}")[0], 0)  # quoted over two lines
+
+    def test_the_report_that_was_posted_is_the_one_that_is_linked(self):
+        self.refused("another report", reports=[self.OTHER, self.TRIAL])
+        self.refused("two reports", reports=[self.TRIAL])
+
+    def test_a_condition_that_names_someone_outside_needs_their_own_report(self):
+        for criterion in ("4", "5"):
+            with self.subTest(criterion=criterion):
+                self.assertEqual(self.observe(intent="0001", criterion=criterion)[0], 0)
+                self.refused("someone outside", intent="0001", criterion=criterion, reports=[self.TRIAL])
+                self.refused("does not link", intent="0001", criterion=criterion, text=self.CONDITION)
+                self.refused("does not say when", intent="0001", criterion=criterion, trial=None)
+                self.refused("does not say when", intent="0001", criterion=criterion, trial={"link": self.TRIAL})
+        self.refused("the session's own report is the trial", trial=self.OUTSIDE)  # nobody outside is asked for here
+        for trial in ({"text": "more"}, {"link": 4}):
+            with self.subTest(trial=trial):
+                self.refused("link and posted_at", intent="0001", criterion="4", trial=trial)
+
+    def test_an_outside_report_counts_from_when_it_was_posted_however_late_it_is_recorded(self):
+        outside = {"intent": "0001", "criterion": "4"}
+        ended, (written,), told = self.observe(**outside)
+        self.assertEqual((ended, written["body"]["observed_at"], self.closed), (0, self.POSTED - 106_200, True))
+        self.assertIn(f"opens {self.OTHER}, compares the time it was posted with 2026-12-24T09:00:00Z", told)
+        late = {**outside, "clock": self.DELIVERED + 100 * 86_400, "posted_at": "2027-03-29T00:00:00Z"}  # the limit is 90 days
+        self.assertEqual((self.observe(**late)[0], self.closed), (0, True))
+        self.refused("would leave the observation out", **late, trial={"posted_at": "2027-03-28T00:00:00Z"})
+        self.refused("before the delivery", **outside, trial={"posted_at": "2026-12-19T00:00:00Z"})
+        self.refused("later than the trace", **outside, trial={"posted_at": "2026-12-25T14:31:01Z"})
+        self.refused("whole UTC second", **outside, trial={"posted_at": "2026-12-24"})
+        self.refused("whole UTC second", **outside, posted_at="2026-12-25")
+
+    def test_an_observation_a_kernel_would_leave_out_is_not_written(self):
+        self.refused("policy floor", floor="apart")  # a session the project's own worker started is a helper
+
+    def test_the_command_line_takes_an_observation_from_a_trace_without_a_terminal(self):
+        import confirm
+
+        given = ["confirm.py", "--intent", "0003", "--trace", "t", "--observation", "o.json"]
+        with patch.object(confirm, "record_trace_observation", return_value=0) as record:
+            with patch.object(sys, "argv", [*given, "--reports", self.TRIAL, self.OTHER, "--kernel", "k"]):
+                self.assertEqual(confirm.main(), 0)
+            self.assertEqual(record.call_args.args[0].reports, [self.TRIAL, self.OTHER])
+            for more in (["--reviewers", "a", "b"], ["--deliver"], ["--as-of", "9"]):
+                with self.subTest(more=more), patch.object(sys, "argv", [*given, *more, "--reports", self.TRIAL, self.OTHER, "--kernel", "k"]), \
+                        contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    confirm.main()
+            self.assertEqual(record.call_count, 1)
+
+
 class TraceDeliveryTests(unittest.TestCase):
     """Decision 0062: in an agent-owned project the two confirming reviewers record the delivery from the trace
     they judged, at the trace's clock, for their own confirmation not yet committed at the traced commit."""
@@ -18011,6 +18372,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PinnedExecutorTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ObservationReportTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TrialObservationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TraceDeliveryTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RunJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeExecutorFixtureTests))
