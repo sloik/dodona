@@ -8,7 +8,9 @@ So the run is passed on as a batch of one, and the one report comes back. Two JS
 run is asked for, and one when the report is there. The second gives the tools that ran and, in `trouble`, why the run
 shows nothing about the provider, if there is a reason. A host ends a check in `error` on its own when a report does not
 keep its rules, so those rules are asked here too, with the reference host's code. Without this a machine that could not
-run the tool would read as a verdict of `error`, and a fixture that expects one would agree.
+run the tool would read as a verdict of `error`, and a fixture that expects one would agree. No host asks whether each
+declared file came back, or holds the bytes its report says, so that is asked here: a sound provider without its file would
+be the one told as wrong.
 """
 from __future__ import annotations
 
@@ -37,6 +39,18 @@ def reason(report: dict) -> str:
     return f" ({said[:300]})" if said else ""
 
 
+def left_out(run: dict, files: list) -> str | None:
+    """A file that the run declared as needed and that cannot be among those that came back, or None.
+
+    A report says where a file is kept, and no rule says how that is named. Where a name ends like a declared one, the files
+    are told apart by it. An executor that names them otherwise can only have its files counted."""
+    declared = {output["path"]: output.get("optional") is True for output in run["outputs"] if output.get("directory") is not True}
+    told = {path for path in declared if any(f"/{each['path']}".endswith(f"/{path}") for each in files)}
+    if not told and len(files) >= len(declared):
+        return None
+    return next((path for path, optional in declared.items() if not optional and path not in told), None)
+
+
 def trouble(run: dict, report) -> str | None:
     """Why the report on `run` shows nothing about the provider that described it, or None."""
     try:
@@ -51,6 +65,12 @@ def trouble(run: dict, report) -> str | None:
         host.check_captured_output(report, pathlib.Path.cwd())
         if any(output.get("directory") is True for output in run["outputs"]):
             return "the run keeps a folder, and the kit gives a kernel nothing to read one with"
+        for each in report["outputs"]:
+            host.check_captured_output({"captured_output": each}, pathlib.Path.cwd())  # the same rules: a plain file of these bytes
+        if len({each["path"] for each in report["outputs"]}) < len(report["outputs"]):
+            return "the report names one file twice"
+        if missing := left_out(run, report["outputs"]):
+            return f"{missing}, which the run declared, did not come back"
         host.check_output_directories(run, report, None)
         if len(json.dumps(report)) >= host.REPORT_CAP:
             return "the report is longer than a host reads"

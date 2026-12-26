@@ -12,6 +12,10 @@ standard input, and it answers on one line `{"ended": true, "reports": [{"run_ke
   not copied, and the run ends `cancelled`, which the kernel reads as an error.
 - The program runs in that folder, in the run's working directory, with the run's wall limit; what it printed is
   kept under out/local-runs/, where the provider reads it. A run past its limit ends `timed-out`.
+- A folder that the run declares comes back whole, and a single file does not. Nothing here holds a run to a memory limit.
+  So a run that declares a file or sets that limit is not started and ends `unavailable`, with the reason, rather than
+  passing over it without a word. The only program here is `bin/node`, and a run that names another file of the tool ends
+  `cancelled`.
 - Each tool the run asks for is reported as asked only when this machine's copy meets the site's pin (a version at
   or above the floor); otherwise with the digest measured, so the kernel finds a tool other than the one asked for
   and the check ends in error, never with a verdict.
@@ -37,7 +41,7 @@ sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[2] / name) for name
 import canonical  # noqa: E402
 import host  # noqa: E402
 import tooltree  # noqa: E402
-from pinned_executor import NotRun, watch  # noqa: E402
+from pinned_executor import NotRun, input_bytes, watch  # noqa: E402
 from resolve_staged_lock import (  # noqa: E402
     has_fields, measured_pin, platform_key, portable_path, published_identity, staged_archive_listing,
 )
@@ -264,23 +268,29 @@ def answer_batch(batch: dict, here: dict[str, Runtime], digests: dict[str, str],
         report = {"handle": name, "platform": reported_platform, "tools_ran": ran, "isolation": "best-effort", "outputs": []}
         captured = kept / f"{name}.txt"
         captured.write_bytes(b"")
+        files = [output["path"] for output in run.get("outputs", []) if output.get("directory") is not True]
         if not matches:
             report["end"] = "unavailable"
-        elif ran != requested_tools or (locked is not None
-                                         and (len(ran) != 1 or program.get("path") != "bin/node")):
+        elif files or "memory_bytes" in (run.get("limits") or {}):
+            report["end"] = "unavailable"
+            why = (f"the run declares {', '.join(files)}, and only whole folders come back from here" if files
+                   else "the run sets a memory limit, which nothing here holds it to")
+            captured.write_bytes(f"local_executor: {why}\n".encode())
+        elif (ran != requested_tools or program.get("path") != "bin/node" or (locked is not None and len(ran) != 1)
+              or any(host.TOOL_NAME.search(word) for word in run.get("args", []))):
             report["end"] = "cancelled"
         else:
             with tempfile.TemporaryDirectory(prefix="dodona-local-") as tmp:
                 work = pathlib.Path(tmp)
                 complete = True
                 for each in run.get("inputs", []):
-                    source = ROOT / each["path"]
-                    if identity(source) != each["identity"]:
+                    data = input_bytes(ROOT, each)
+                    if data is None:
                         complete = False  # not the file the run names: it is not run
                         break
                     target = work / each["path"]
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(source, target)
+                    target.write_bytes(data)
                 if not complete:
                     report["end"] = "cancelled"
                 else:

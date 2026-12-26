@@ -7814,6 +7814,7 @@ def gap_owner_delivery_uses_the_reviewed_ledger_head() -> None:
 
 
 OUTLIVES = "a run outlives an executor its host ended"
+CLOSES = hasattr(os, "geteuid") and os.geteuid() != 0  # whether a file's mode can close it to the one it belongs to
 # Each refusal of the pinned executor: the text that makes it, what a planted copy has instead, and the test that must notice.
 PINNED_EXECUTOR_PLANTS = {
     "it reports the digest it was asked for": ('"digest": digest_of(here[tool["name"]])', '"digest": tool["digest"]',
@@ -7821,17 +7822,27 @@ PINNED_EXECUTOR_PLANTS = {
     "it starts another tool": ('if ran != run["tools"]:', "if False:", "test_another_tool_than_the_one_asked_for_is_not_started"),
     "it does not measure again": ("if tools_here(run, here, []) != ran:", "if False:", "test_a_tool_that_changed_while_it_ran_gives_no_result"),
     "it runs for another platform": ('if run["platform"] != this_platform():', "if False:", "test_a_run_for_another_platform_is_unavailable"),
-    "it takes an input of other bytes": ('if identity(data) != each["identity"]:', "if False:", "test_an_input_of_other_bytes_is_not_run"),
+    "it takes an input of other bytes": ('data is not None and identity(data) == each["identity"]', "data is not None", "test_an_input_of_other_bytes_is_not_run"),
+    "it takes a missing input for an empty one": ('if host.plain_file(root, each["path"], maximum=None) else None', 'if host.plain_file(root, each["path"], maximum=None) else b""',
+                                                  "test_an_input_that_is_not_there_is_not_run_as_an_empty_file"),
     "it follows a path out of a tool": ("if not full.resolve().is_relative_to(tool.resolve()):", "if False:", "test_a_file_outside_its_tool_is_not_used"),
     "it has no time limit": ("if stop is not None and time.monotonic() > stop:", "if False:", "test_a_run_past_its_time_is_ended_with_all_it_started"),
     "it ends only the program": ("        tree.end()", "        tree.proc.kill()", "test_a_run_past_its_time_is_ended_with_all_it_started"),
     OUTLIVES: ("        guarded(tree.proc.pid)", "        guarded(0)", "test_a_host_that_ends_it_ends_its_run"),
     "it has no output limit": ("if output_bytes is not None and sum(map(len, said)) > output_bytes:", "if False:", "test_output_past_its_limit_is_no_result"),
-    "it passes over a missing output": ('elif not output.get("optional"):', "elif False:", "test_declared_files_come_back_and_a_missing_one_is_no_result"),
+    "it has no result for a large output": ('host.plain_file(work, output["path"], maximum=None)', 'host.plain_file(work, output["path"])',
+                                            "test_a_declared_file_comes_back_whatever_its_size"),
+    "it passes over a missing output": ('if not output.get("optional"):', "if False:", "test_declared_files_come_back_and_a_missing_one_is_no_result"),
+    "it passes over an output that is no plain file": ("if nothing_at(place):", 'if nothing_at(place) or not host.plain_file(work, output["path"], maximum=None):',
+                                                       "test_a_declared_file_that_is_no_plain_file_is_no_result"),
     "it forgets a folder it cannot keep": ('if any(output.get("directory") for output in run["outputs"]):', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
 }
+
+if CLOSES:
+    PINNED_EXECUTOR_PLANTS["it takes a folder it may not look into for an empty one"] = (
+        "    except (FileNotFoundError, NotADirectoryError):", "    except OSError:", "test_a_declared_file_that_is_no_plain_file_is_no_result")
 
 
 @contextlib.contextmanager
@@ -8545,7 +8556,8 @@ def gap_site_executor_ends_a_run_with_all_it_started() -> None:
 
 
 def gap_site_directory_outputs_are_exercised() -> None:
-    """The executor once discarded a directory that the run declared and produced."""
+    """The executor once discarded a directory that the run declared and produced. Later it, and the one that sends runs to
+    the queue, still left a declared file out of a report that said `exited`. Such a run now ends `unavailable`."""
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
     command = "cargo test --locked --manifest-path kernel/output-reader/Cargo.toml --target-dir kernel/target/output-reader"
     if command not in run_blocks(workflow).splitlines():
@@ -8555,9 +8567,14 @@ def gap_site_directory_outputs_are_exercised() -> None:
                if isinstance(node, ast.FunctionDef)}
     for name in ("test_a_declared_directory_is_retained_with_its_complete_listing",
                  "test_missing_required_directory_cancels_the_report",
-                 "test_reference_checks_the_retained_directory_before_interpretation"):
+                 "test_reference_checks_the_retained_directory_before_interpretation",
+                 "test_a_run_that_asks_for_more_than_this_gives_is_not_started", "test_a_run_gets_the_bytes_that_were_compared"):
         if name not in methods:
             problems.append(f"site directory output check missing: {name}")
+    queued = (ROOT / ".github" / "site" / "test_kernel_executor.py").read_text(encoding="utf-8")
+    for name in ("test_a_run_that_asks_for_more_than_the_queue_gives_is_not_sent", "test_the_queue_gets_the_bytes_that_were_compared"):
+        if name not in class_tests(queued, "KernelExecutor"):
+            problems.append(f"site output check missing: {name}")
     cases = json.loads((ROOT / "conformance/project/run-cases.json").read_text(encoding="utf-8"))["cases"]
     names = {case["name"] for case in cases}
     for name in ("a complete retained directory reaches the provider and changed bytes do not",
@@ -8714,7 +8731,7 @@ def gap_run_working_directory_is_private_and_unnamed() -> None:
                      "nothing an earlier run left there",
                      "comes back, if at all, as a file reference the report names",
                      "no host today checks that the named path is the declared one",
-                     "the shipped executors return no file outputs",
+                     "the provider kit's executor returns each file you declare",
                      "read it while answering that `run.result`",
                      "check its identity against the report")
     problems.extend(stated(guide, "guide", guide_phrases))
@@ -8726,7 +8743,8 @@ def gap_run_working_directory_is_private_and_unnamed() -> None:
                            ("private to that run",
                             "a different file while the tool runs",
                             "as a file reference the report names",
-                            "no host today checks that the named path is the declared one")))
+                            "no host today checks that the named path is the declared one",
+                            "an executor that cannot return a file the run declares ends the run unavailable")))
     # Controls: naming the directory, sharing it, or promising the declared
     # fixed path back must be refused.
     if not stated(guide.replace("No field names the run's working directory",
@@ -10528,6 +10546,32 @@ def gap_protocol_names_every_part_of_the_provider_kit() -> None:
             problems.append(f"protocol and provider kit check: {what} was not noticed")
 
 
+def roadmap_problems(readme: str, evidence: dict[str, str]) -> list[str]:
+    """What the README's roadmap calls missing although it is there. `evidence` has the last cell of each claim's row."""
+    found = [f"it says that {claim} has no recorded run, and spec/CLAIMS.md names one"
+             for claim in re.findall(r"\b(C\d+) (?:has|have) no recorded run", readme) if re.search(r"\brun \d", evidence.get(claim, ""))]
+    said = [part for part in re.split(r"(?<=[.:|])\s", readme) if "whether its answers agree with a fixture" in part]
+    if not said or any(re.search(r"\bnot\b", part) for part in said):
+        found.append("it does not say that a kit judges a provider's answers")
+    return found
+
+
+def gap_the_roadmap_calls_nothing_built_missing() -> None:
+    """The README's roadmap said that the planted defects of C37 have no recorded run after fourteen had been recorded, and
+    that the kit does not judge a provider's answers after that part was merged."""
+    evidence = {claim: row.rstrip("| ").rsplit("|", 1)[-1] for claim, row in _claims_rows()}
+    problems.extend(f"README.md: {found}" for found in roadmap_problems((ROOT / "README.md").read_text(encoding="utf-8"), evidence))
+    control = {"C1": " **checked**, run 7 ", "C2": " sampled by the kit "}
+    good = "The planted defects of C2 have no recorded run. A kit judges whether its answers agree with a fixture."
+    if roadmap_problems(good, control):
+        problems.append("roadmap check: a correct text was refused")
+    for what, text in {"a recorded run called missing": good.replace("C2", "C1"),
+                       "a kit that says nothing of answers": good.replace("whether its answers agree with a fixture", "how a provider talks"),
+                       "a kit that is said not to judge them": good.replace("A kit judges", "A kit does not judge yet")}.items():
+        if len(roadmap_problems(text, control)) != 1:
+            problems.append(f"roadmap check: {what} was not noticed")
+
+
 def gap_provider_answers_show_every_rule() -> None:
     """Part 3 of the provider kit compares a provider's verdicts with its fixture through both kernels (decision 0072). Before
     it, a provider that was polite and always wrong kept every rule. Each of its rules needs a planted verifier that breaks
@@ -11495,7 +11539,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_a_defect_guards_something_whatever_its_name,
               gap_the_model_claims_no_kit_for_undeclared_inputs,
               gap_a_claim_needs_every_run_it_cites, gap_a_run_note_names_the_versions_it_recorded,
-              gap_the_readme_counts_the_ledger_checks,
+              gap_the_readme_counts_the_ledger_checks, gap_the_roadmap_calls_nothing_built_missing,
               gap_c37_run_binds_what_decides_states,
               gap_wall_ms_choice_is_stated,
               gap_site_executor_splits_long_batches, gap_every_gap_check_is_listed,
@@ -15748,6 +15792,14 @@ class PinnedExecutorTests(unittest.TestCase):
         self.file("a.txt", "changed since\n")
         self.assertEqual(self.reports(run)[0]["end"], "cancelled")
 
+    def test_an_input_that_is_not_there_is_not_run_as_an_empty_file(self):
+        self.file("a.txt", "")
+        run = self.described("print('it ran')")
+        self.assertEqual(self.reports(run)[0]["end"], "exited")  # a file that is there may be empty
+        (self.root / "a.txt").unlink()
+        report, = self.reports(run)
+        self.assertEqual((report["end"], "it ran" in self.said(report)), ("cancelled", False))
+
     def test_a_file_outside_its_tool_is_not_used(self):
         run = self.described("print('it ran')")
         (self.tmp / "outside.py").write_text("print('outside')", encoding="utf-8")
@@ -15800,12 +15852,70 @@ class PinnedExecutorTests(unittest.TestCase):
     def test_declared_files_come_back_and_a_missing_one_is_no_result(self):
         script = "import os; os.mkdir('out'); open('out/r.txt', 'w').write('found')"
         kept = {"path": "out/r.txt"}
-        report, = self.reports(self.described(script, outputs=[kept, {"path": "out/s.txt", "optional": True}]))
+        run = self.described(script, outputs=[kept, {"path": "out/s.txt", "optional": True}])
+        report, = self.reports(run)
         self.assertEqual((report["end"], len(report["outputs"])), ("exited", 1))
         self.assertTrue(report["outputs"][0]["path"].endswith("/out/r.txt"))
         self.assertEqual((self.root / report["outputs"][0]["path"]).read_text(encoding="utf-8"), "found")
         self.assertEqual(report["outputs"][0]["identity"], run_provider_kit.observed_identity(b"found"))
         self.assertEqual(self.reports(self.described(script, outputs=[kept, {"path": "out/s.txt"}]))[0]["end"], "cancelled")
+
+    def test_a_declared_file_comes_back_whatever_its_size(self):
+        # A host reads other files only up to 64 MiB. Left out without a word, this one would look as if the run never wrote it.
+        size = 64 * 1024 * 1024 + 1
+        report, = self.reports(self.described(f"open('r.bin', 'wb').truncate({size})", outputs=[{"path": "r.bin", "optional": True}]))
+        self.assertEqual((report["end"], [(self.root / each["path"]).stat().st_size for each in report["outputs"]]), ("exited", [size]))
+
+    def test_a_declared_file_that_is_no_plain_file_is_no_result(self):
+        # Left out without a word, each would read as if the run had written nothing. The kit then blamed the provider.
+        left = {"a folder": ("r.txt", "os.mkdir('r.txt')")}
+        if sys.platform != "win32":
+            left |= {"a link": ("r.txt", "open('kept', 'w').write('found'); os.symlink('kept', 'r.txt')"), "a pipe": ("r.txt", "os.mkfifo('r.txt')"),
+                     "a file behind a linked folder": ("last/r.txt", "os.mkdir('v2'); open('v2/r.txt', 'w').write('found'); os.symlink('v2', 'last')")}
+        if CLOSES:
+            left |= {"a file it may not read": ("r.txt", "open('r.txt', 'w').write('found'); os.chmod('r.txt', 0)"),
+                     "a file in a closed folder": ("o/r.txt", "os.mkdir('o'); open('o/r.txt', 'w').write('found'); os.chmod('o', 0)")}
+        for what, (path, script) in left.items():
+            with self.subTest(what):
+                report, = self.reports(self.described(f"import os; {script}", outputs=[{"path": path, "optional": True}]))
+                self.assertEqual((report["end"], report["outputs"], path in self.said(report)), ("cancelled", [], True))
+
+    def test_the_kit_notices_a_declared_file_that_did_not_come_back(self):
+        # No host asks, so a provider that is right was told as wrong when an executor had lost its file.
+        run = self.described("open('r.txt', 'w').write('found'); open('log.txt', 'w').write('noted')",
+                             outputs=[{"path": "log.txt", "optional": True}, {"path": "r.txt"}])
+        report, = self.reports(run)
+        log, found = report["outputs"]
+        self.file("kept0", "noted")
+        self.file("kept1", "found")
+        renamed = [log | {"path": "kept0"}, found | {"path": "kept1"}]
+        trouble = run_provider_kit.provider_answers.relay_executor.trouble
+        with contextlib.chdir(self.root):
+            for what, outputs in {"both came back": [log, found], "the optional one is missing": [found], "names of the executor's own": renamed}.items():
+                with self.subTest(what):
+                    self.assertIsNone(trouble(run, report | {"outputs": outputs}))
+            for what, outputs in {"none came back": [], "only the optional one": [log], "the optional one twice": [log, log],
+                                  "one of two, under a name of the executor's own": renamed[:1],
+                                  "one of two, given twice under such a name": [renamed[0], renamed[0]],
+                                  "another file in its place": [log, {"path": "a.txt", "identity": run["inputs"][0]["identity"]}],
+                                  "a file that is not there": [log, found | {"path": "gone/r.txt"}],
+                                  "other bytes than it says": [log, found | {"identity": log["identity"]}], "no file at all": [log, None]}.items():
+                with self.subTest(what):
+                    self.assertIsNotNone(trouble(run, report | {"outputs": outputs}))
+
+    def test_a_run_gets_the_bytes_that_were_compared(self):
+        import pinned_executor
+        run = self.described("import sys; print(open(sys.argv[1]).read().strip())")
+        compare = pinned_executor.identity
+
+        def compare_and_change(data: bytes) -> str:
+            if data == b"short\n":
+                self.file("a.txt", "changed right after\n")
+            return compare(data)
+        ran: list[dict] = []
+        with contextlib.chdir(self.root), patch.object(pinned_executor, "identity", side_effect=compare_and_change):
+            status, printed, _ = pinned_executor.perform(run, {tool["name"]: pathlib.Path(tool["path"]) for tool in self.tools()}, ran, self.tmp / "kept")
+        self.assertEqual((status, printed.split()), (0, [b"short"]))
 
     def test_what_it_cannot_do_is_unavailable(self):
         for changed in ({"outputs": [{"path": "out", "directory": True}]}, {"limits": {"wall_ms": 60000, "output_bytes": 100, "memory_bytes": 1}}):

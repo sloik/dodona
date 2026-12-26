@@ -50,6 +50,10 @@ test('writes a directory', () => {
   writeFileSync('generated/nested/report.txt', 'directory fixture');
 });
 """,
+    "mark": IMPORT + """const { writeFileSync } = require('node:fs');
+const { join } = require('node:path');
+test('leaves a mark outside its folder', () => { writeFileSync(join(process.env.HOME, 'it-ran'), ''); });
+""",
     "linked": IMPORT + """const { mkdirSync, symlinkSync, writeFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 test('writes a tree with a linked entry', () => {
@@ -246,6 +250,46 @@ class LocalExecutor(unittest.TestCase):
         stored = self.project / directory["stored"]
         self.assertTrue((stored / "empty").is_dir())
         self.assertEqual((stored / "nested" / "report.txt").read_bytes(), b"directory fixture")
+
+    def test_a_run_that_asks_for_more_than_this_gives_is_not_started(self):
+        home = pathlib.Path(self.tmp.name) / "home"
+        home.mkdir()
+        mark, run = home / "it-ran", self.run_of(test="mark")
+        declared = {"path": "generated/nested/report.txt"}
+        with patch.dict(os.environ, {"HOME": str(home)}):
+            report, = self.answer(run)
+            self.assertEqual((report["end"], mark.exists()), ("exited", True), self.captured(report))  # a run that is started leaves its mark
+            mark.unlink()
+            for changed, end, word in (({"outputs": [declared]}, "unavailable", declared["path"]),
+                                       ({"outputs": [dict(declared, optional=True)]}, "unavailable", declared["path"]),
+                                       ({"limits": run["limits"] | {"memory_bytes": 1}}, "unavailable", "memory"),
+                                       ({"program": {"tool": "node", "path": "bin/npm"}}, "cancelled", ""),
+                                       ({"args": ["${tool:node}/bin/npm"]}, "cancelled", "")):
+                with self.subTest(changed=changed):
+                    report, = self.answer(run | changed)
+                    started = mark.exists()
+                    mark.unlink(missing_ok=True)
+                    self.assertEqual((report["end"], report["outputs"], started), (end, [], False))
+                    self.assertIn(word, self.captured(report))
+
+    def test_a_run_gets_the_bytes_that_were_compared(self):
+        source, true, output = self.project / "k" / "a.test.js", hashlib.sha256, io.BytesIO()
+        held = source.read_bytes()
+
+        def compare_and_change(data=b"", **how):
+            if data == held:
+                source.write_bytes(b"changed right after")
+            return true(data, **how)
+
+        def started(argv, folder, **kwargs):
+            return 0, (folder / "k" / "a.test.js").read_bytes()
+        batch = {"runs": [{"number": 1, "run_key": "sha256:" + "1" * 64, "run": self.run_of()}]}
+        runtime = measure("node")
+        with (patch("local_executor.ROOT", self.project), patch("local_executor.sys.stdout", Mock(buffer=output)),
+              patch("local_executor.watch", side_effect=started), patch("hashlib.sha256", side_effect=compare_and_change)):
+            self.assertEqual(answer_batch(batch, {"node": runtime}, {"node": self.node[0]["digest"]}, reader=None), 0)
+        [answered] = json.loads(output.getvalue())["reports"]
+        self.assertEqual((answered["report"]["end"], self.captured(answered["report"]).encode("utf-8")), ("exited", held))
 
     def test_missing_required_directory_cancels_the_report(self):
         missing = {"path": "absent", "directory": True}

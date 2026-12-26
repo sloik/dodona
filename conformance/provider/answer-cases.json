@@ -1,5 +1,5 @@
 {
-  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit. `undeclared` hands in a change the fixture's author did not declare: the one at the top of this file, with the fields the case gives instead, or a file that is not there where it gives `null`. `because` is part of why its rule was not run.",
+  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit. `undeclared` hands in a change the fixture's author did not declare: the one at the top of this file, with the fields the case gives instead, or a file that is not there where it gives `null`. `because` is part of why the first of its rules in `not_run` was not run.",
   "deadline_ms": 10000,
   "undeclared": {
     "files": {
@@ -557,6 +557,24 @@
         "follows-change"
       ],
       "exit": 2
+    },
+    {
+      "mode": "declares-a-file",
+      "why": "Its run declares a file, and the planted site says that the run exited and names no file. What is missing is not told as the provider's.",
+      "breaks": [],
+      "not_run": [
+        "verdicts",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 2,
+      "because": "kept.txt, which the run declared, did not come back"
+    },
+    {
+      "mode": "declares-a-file-it-may-lack",
+      "why": "The control for a file that did not come back: one that is `optional` may be missing.",
+      "breaks": [],
+      "exit": 0
     },
     {
       "mode": "right",
