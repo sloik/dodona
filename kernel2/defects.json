@@ -2417,11 +2417,19 @@
     },
     {
       "name": "status step 6: every obligation's closure is that of all files",
-      "witness": "run_run_cases: checks whose obligations leave lists out are started with the lists filled in",
+      "witness": "run_status_cases: a project with two bindings, a tree and tools",
       "model_case": "(project status)",
       "file": "project-status.js",
       "find": "            closure: item.inputs === every ? everyClosure : closureOf(item.inputs),\n",
       "replace": "            closure: closureOf(every),\n"
+    },
+    {
+      "name": "status step 6: a cached closure is reused for a smaller set",
+      "witness": "run_run_cases: checks whose obligations leave lists out are started with the lists filled in",
+      "model_case": null,
+      "file": "project-status.js",
+      "find": "            closure: item.inputs === every ? everyClosure : closureOf(item.inputs),\n",
+      "replace": "            closure: everyClosure ?? closureOf(item.inputs),\n"
     },
     {
       "name": "status step 5: a specified_by file outside the inputs is accepted",

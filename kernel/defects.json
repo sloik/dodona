@@ -2218,10 +2218,18 @@
     {
       "name": "status step 6: every obligation's closure is that of all files",
       "model_case": null,
-      "witness": "run-receipts-judge: checks whose obligations leave lists out are started with the lists filled in",
+      "witness": "status-judge: a project with two bindings, a tree and tools",
       "file": "src/project_status.rs",
       "find": "            let closure = if Files::ptr_eq(inputs, &every) {\n",
       "replace": "            let closure = if !inputs.is_empty() {\n"
+    },
+    {
+      "name": "status step 6: a cached closure is reused for a smaller set",
+      "model_case": null,
+      "witness": "run-receipts-judge: checks whose obligations leave lists out are started with the lists filled in",
+      "file": "src/project_status.rs",
+      "find": "            let closure = if Files::ptr_eq(inputs, &every) {\n",
+      "replace": "            let closure = if Files::ptr_eq(inputs, &every) || every_closure.is_some() {\n"
     },
     {
       "name": "run: a check is started without the targets its provider left out",
