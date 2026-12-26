@@ -8009,6 +8009,9 @@ PINNED_EXECUTOR_PLANTS = {
     "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
 }
+if sys.platform != "win32":  # where a script does not start by itself and a link may need a privilege
+    PINNED_EXECUTOR_PLANTS["it starts no program that is a link"] = (
+        "    if not full.is_file():", "    if full.is_symlink() or not full.is_file():", "test_a_program_may_be_a_link_inside_its_tool")
 
 if CLOSES:
     PINNED_EXECUTOR_PLANTS["it takes a folder it may not look into for an empty one"] = (
@@ -8061,6 +8064,51 @@ def gap_pinned_executor_refusals_can_fail() -> None:
                 PinnedExecutorTests(test).run(result)
         if not result.failures or result.errors:
             problems.append(f"pinned executor: {test} does not notice that {plant}: {(result.errors or [('', 'it passed')])[0][1][-300:]}")
+
+
+# What `tools/use.py site` does about a provider of one's own and its tools: the text that makes it, what a planted copy has
+# instead, and the test that must notice.
+OWN_PROVIDER_PLANTS = {
+    "it asks a tool whose version was stated": ("    if stated is not None:\n", "    if False:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
+    "it takes a word for a version": ('    if stated is not None and not re.fullmatch(r"[0-9]+(\\.[0-9]+)*", stated):', "    if False:",
+                                      "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
+    "it takes a tool that is not there": ("    if not path.exists():\n", "    if False:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
+    "it loses the version on the way": ("stated.get(name)", "None", "test_a_provider_with_a_runner_comes_to_its_verdicts"),
+    "it passes over the version of a tool nobody uses": ("sorted({*named, *stated} - set(wanted))", "sorted(set(named) - set(wanted))",
+                                                         "test_the_site_file_names_this_machine_and_nothing_that_is_not_used"),
+    "it refuses a line's end and doesn't say so": ('    "framing": "A line', '    "other": "A line', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
+    "it refuses a changed echo and doesn't say so": ('    "bad-manifest": "The', '    "other": "The', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
+}
+if sys.platform != "win32":  # where a link needs a right that not every account has
+    OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
+        "    if path.is_dir():\n        try:\n", "    if path.is_dir() and stated is None:\n        try:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you")
+
+
+def gap_a_provider_with_a_runner_can_be_used() -> None:
+    """Issue 274: the provider guide tells an author to bring a script in a folder, the runner, as a tool of its own, and
+    `tools/use.py site` took only a tool that names its version itself. So no provider laid out like that could be used on a
+    project, nor any for a program without --version. The tests take such a provider to its verdicts and read the command
+    the guide shows. They run it with the line ends and the encoding that text has on Windows, and the protocol refuses both:
+    an example that used `print`, and then one that read sys.stdin, failed there and nowhere else. Each planted copy of the
+    command must fail the test named beside it."""
+    import types
+
+    source = (ROOT / "tools/use.py").read_text(encoding="utf-8")
+    tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "UseTests")
+    if "test_the_command_the_provider_guide_shows_is_taken" not in tests:
+        problems.append("tools/use.py: no test takes the command the provider guide shows")
+    for plant, (find, replace, test) in OWN_PROVIDER_PLANTS.items():
+        if test not in tests or source.count(find) != 1:
+            problems.append(f"tools/use.py: {'the planted mistake no longer applies' if test in tests else f'there is no {test}'}: {plant}")
+            continue
+        planted = types.ModuleType("use")
+        planted.__file__ = str(ROOT / "tools/use.py")
+        exec(compile(source.replace(find, replace), "planted_use", "exec"), planted.__dict__)
+        with patch.dict(sys.modules, {"use": planted}):
+            result = unittest.TestResult()
+            UseTests(test).run(result)
+        if not result.failures or result.errors:
+            problems.append(f"tools/use.py: {test} does not notice that {plant}: {(result.errors or [('', 'it passed')])[0][1][-300:]}")
 
 
 REVIEWER_DELIVERY_PLANTS = {
@@ -11483,6 +11531,52 @@ def first_run_problems(workflow: dict, page: str) -> list[str]:
     return found
 
 
+def check_name_problems(pages: dict[str, str], reader) -> list[str]:
+    """Where somebody who copies a check's name from a report into a goal is left without help, by the pages that describe a goal
+    or by what the reader says when it refuses that name."""
+    found, taken = [], {each for each in map(chr, range(32, 127)) if reader.PATTERN.fullmatch(each) and not each.isalnum()}
+    for where, page in pages.items():
+        told = re.search(r"In `checks`, a name takes letters, digits((?:,| and) `[^`]`)+\.", page)
+        if told is None or set(re.findall(r"`([^`])`", told[0])) | {"*", "?"} != taken:
+            found.append(f"{where} does not say which characters a name takes")
+    for name, odd in (("tests/test_cart.py::test_total", ":"), ("tests/greet.test.js::greets by name", " :"), ("tests/test_cart.py::test_total[2-7]", ":[]")):
+        try:
+            reader.criteria_of({"criteria": json.dumps([{"id": "1", "words": "The total is right", "gate": "hard", "checks": ["tests/*", name]}])})
+            found.append(f"the reader takes {name!r}, so this check has nothing to judge")
+        except reader.Unreadable as err:
+            said = str(err)
+            if repr(name) not in said or any(repr(each) not in said for each in odd) or "`*`" not in said:
+                found.append(f"the refusal of {name!r} does not say what is wrong with it and what to write: {said}")
+    return found
+
+
+def gap_a_refused_check_name_says_what_to_write() -> None:
+    """A fresh session tried dodona on a project with pytest (issue 360) and copied its checks' names into `checks` as the report
+    shows them, with `::`. The reader refused them with "checks must be a list of name patterns", though they stood in a list, and
+    no document said which characters a name may hold. It found out from the reader's source."""
+    import types
+
+    pages = {where: (ROOT / where).read_text(encoding="utf-8") for where in ("docs/first-run.md", "intents/README.md")}
+    source = (ROOT / "providers/intents/intents_md.py").read_text(encoding="utf-8")
+
+    def reader(find: str = "", replace: str = ""):
+        made = types.ModuleType("planted_intents_md")
+        made.__file__ = str(ROOT / "providers/intents/intents_md.py")
+        exec(compile(source.replace(find, replace) if find else source, "planted_intents_md", "exec"), made.__dict__)
+        return made
+
+    problems.extend(f"names in `checks`: {each}" for each in check_name_problems(pages, reader()))
+    for plant, page, find, replace in (
+            ("a page that names no characters", "docs/first-run.md", "In `checks`, a name takes ", "In `checks`, write a name. It takes "),
+            ("a page that promises one character more", "intents/README.md", "a name takes letters, digits, ", "a name takes letters, digits, `:`, "),
+            ("a refusal that names no character", None, " holds {', '.join(map(repr, odd))},", " is no name pattern,"),
+            ("a refusal that names no pattern", None, "{name!r} in checks", "a name in checks")):
+        if (pages[page] if page else source).count(find) != 1:
+            problems.append(f"names in `checks`: the planted mistake no longer applies: {plant}")
+        elif not check_name_problems({**pages, page: pages[page].replace(find, replace)} if page else pages, reader() if page else reader(find, replace)):
+            problems.append(f"names in `checks`: {plant} is not noticed")
+
+
 def gap_the_first_run_page_is_followed_on_every_system() -> None:
     """Nothing led anyone from a copy of dodona to an answer about their own project, though two criteria wait for somebody
     who does just that (issue 482). A page that does is wrong as soon as one command on it prints something else."""
@@ -11656,6 +11750,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail, gap_pinned_executor_refusals_can_fail, gap_an_observation_names_the_reports_it_rests_on,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
+              gap_a_provider_with_a_runner_can_be_used, gap_a_refused_check_name_says_what_to_write,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_metrics_self_test_anchors_exist,
@@ -15542,7 +15637,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         text = answer if isinstance(answer, str) else json.dumps(answer or self.ANSWER)
         (self.project / "answer.json").write_text(text, encoding="utf-8")
         told, aside = io.StringIO(), io.StringIO()
-        with patch.object(pathlib.Path, "cwd", return_value=self.project), patch.object(sys, "argv", ["use.py", *words]), \
+        with contextlib.chdir(self.project), patch.object(sys, "argv", ["use.py", *words]), \
                 contextlib.redirect_stdout(told), contextlib.redirect_stderr(aside):
             ended = self.use.main()
         self.aside = aside.getvalue()
@@ -15797,8 +15892,10 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertIn("lacks a part", self.said("status")[1])
         (self.project / "out/site.json").write_text(json.dumps({"kernel": ["x"], "executor": [], "tools": [], "providers": {}}), encoding="utf-8")
         self.assertIn("lacks a part", self.said("status")[1])  # written before a site named its line
-        with self.assertRaisesRegex(SystemExit, "2"):
-            self.said("site", "--tool", "node")
+        self.assertIn("put your own there as providers/FOLDER/provider.py", told)
+        for option in ("--tool", "--tool-version"):
+            with self.subTest(option), self.assertRaisesRegex(SystemExit, "2"):
+                self.said("site", option, "node")
         gone = json.dumps({"kernel": ["no-such-program"], "executor": [], "tools": [], "providers": {}, "reference_line": "main"})
         for verb, name, text in (("status", "out/site.json", "{"), ("status", "out/site.json", gone), ("status", "policy.toml", "policy = "), ("site", "dodona.toml", "project = ")):
             with self.subTest(name, text=text):
@@ -15816,7 +15913,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         with patch.object(self.use.shutil, "which", return_value="node-here"), patch.object(self.use, "tool_here", return_value=ruler) as asked:
             ended, told = self.said("site")
             self.assertEqual((ended, told), (0, "out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node and the reference line main\n"))
-            asked.assert_called_once_with("node", None)
+            asked.assert_called_once_with("node", None, None)
             site = json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))
             self.assertEqual((site["kernel"][0], site["tools"], sorted(site["providers"])), ("node-here", [ruler], ["dodona.intent.markdown", "dodona.node-test"]))
             self.assertEqual(site["reference_line"], "main")
@@ -15824,6 +15921,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             self.assertIn("the reference line trunk\n", self.said("site", "--line", "trunk")[1])
             self.assertEqual(json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))["reference_line"], "trunk")
             self.assertEqual(self.said("site", "--tool", "java=x"), (2, "refused: none of the providers uses java\n"))
+            self.assertEqual(self.said("site", "--tool-version", "java=1"), (2, "refused: none of the providers uses java\n"))
         with patch.object(self.use.shutil, "which", return_value=None):
             self.assertIn("there is no node on the PATH", self.said("site", "--tool", f"node={sys.executable}")[1])
 
@@ -15873,6 +15971,108 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                 self.use.tool_here("ruler", str(self.top / "tool"))
         self.assertEqual(self.use.tool_here("python", sys.executable), {"name": "python", "version": ".".join(map(str, sys.version_info[:3])),
                                                                         "path": str(pathlib.Path(sys.executable).resolve())})
+
+    def test_a_tool_that_cannot_say_its_version_has_it_from_you(self):
+        # a runner as the provider guide lays it out, a file that no system starts by itself, and a program without --version, as Go's is
+        runner, archive, mute = self.top / "runner", self.top / "ruler.jar", subprocess.CompletedProcess([], 2, "flag provided but not defined\n", "")
+        runner.mkdir()
+        (runner / "run.py").write_text("print('fits')\n", encoding="utf-8")
+        archive.write_bytes(b"PK")
+        self.enterContext(contextlib.redirect_stderr(io.StringIO()))  # that a file is small is said, and tested above
+        for place, starts in ((runner, contextlib.nullcontext()), (archive, contextlib.nullcontext()), (archive, patch.object(self.use.subprocess, "run", return_value=mute))):
+            with self.subTest(place=place.name, starts=starts):
+                with starts, self.assertRaisesRegex(self.use.Refused, "say it with --tool-version ruler=VERSION"):
+                    self.use.tool_here("ruler", str(place))
+                with patch.object(self.use.subprocess, "run", side_effect=AssertionError("it was started")):
+                    self.assertEqual(self.use.tool_here("ruler", str(place), "1.0"), {"name": "ruler", "version": "1.0", "path": str(place)})
+        with self.assertRaisesRegex(self.use.Refused, "new is no version"):
+            self.use.tool_here("ruler", str(runner), "new")
+        with self.assertRaisesRegex(self.use.Refused, "there is nothing at"):
+            self.use.tool_here("ruler", str(self.top / "nowhere"), "1.0")
+        if sys.platform != "win32":  # a link there needs a right that not every account has
+            (runner / "saw").symlink_to(self.project)
+            with self.assertRaisesRegex(self.use.Refused, "link-leaves-the-tree"):
+                self.use.tool_here("ruler", str(runner), "1.0")
+
+    # On Windows a carriage return comes before each line feed of a printed text, and what is read as text is read in the
+    # system's own encoding. With this first line both are so on every system.
+    TEXT_AS_ON_WINDOWS = "import sys; sys.stdin.reconfigure(encoding='cp1252'); sys.stdout.reconfigure(newline='\\r\\n')\n"
+    # A provider for the guide's `ruler`, laid out as the guide says: its program and its runner in one folder of providers/.
+    RULER = """import json, pathlib, sys
+
+for line in sys.stdin.buffer:
+    asked = json.loads(line)
+    body = asked.get("body", {})
+    if asked["type"] == "shutdown":
+        break
+    if asked["type"] == "hello":
+        told = {"type": "manifest", "echo": asked["echo"], "manifest": {
+            "protocol": "0.2", "name": "trial.ruler", "version": "1", "trusted_base": [], "tools": [{"name": tool, "constraint": ">=1"} for tool in ("python", "ruler-runner")],
+            "capabilities": [{"capability": "obligation.enumerate", "determinism": "deterministic"},
+                             {"capability": "obligation.check", "determinism": "deterministic", "strength": {"class": "ruler", "rank": "sampled"}}]}}
+    elif asked["capability"] == "obligation.enumerate":
+        body = {"obligations": [{"name": file["path"], "kind": "check", "specified_by": [file["path"]], "targets": [file["path"]], "expect": "holds", "config": {},
+                                 "inputs": [file["path"]]} for file in body["files"]], "rejected": []}
+    elif body["op"] == "start":
+        body = {"next": {"program": {"tool": "python", "path": pathlib.Path(sys.executable).resolve().name},
+                         "args": ["-I", "${tool:ruler-runner}/run.py", *body["obligation"]["targets"]], "inputs": body["inputs"], "outputs": [],
+                         "limits": {"wall_ms": 20000, "output_bytes": 1000}, "platform": body["platform"],
+                         "tools": [{"name": tool["name"], "digest": tool["digest"]} for tool in body["tools"]]}}
+    else:
+        said = pathlib.Path(body["report"]["captured_output"]["path"]).read_text(encoding="utf-8").strip()
+        body = {"final": {"verdict": {"fits": "passed", "too long": "failed"}.get(said, "error"), "strength": {"class": "ruler", "rank": "sampled"}}}
+    if asked["type"] != "hello":
+        told = {"type": "result", "id": asked["id"], "capability": asked["capability"], "body": body}
+    line = json.dumps(told).encode("utf-8")
+    sys.stdout.buffer.write(line + b"\\n"); sys.stdout.buffer.flush()
+"""
+
+    def test_a_provider_with_a_runner_comes_to_its_verdicts(self):
+        runner = self.project / "providers/ruler/runner"
+        runner.mkdir(parents=True)
+        (runner.parent / "provider.py").write_text(self.TEXT_AS_ON_WINDOWS + self.RULER, encoding="utf-8")
+        shown = re.findall(r"`((?:for line in sys\.stdin|sys\.stdout\.buffer\.write)[^`]*)`", (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8"))
+        self.assertEqual(len(shown), 2)  # how the guide reads a message and how it sends one: the example does both in just that way
+        self.assertLessEqual(set(shown), {line.strip() for line in self.RULER.splitlines()})
+        (runner / "run.py").write_text("import sys\nprint('fits' if len(open(sys.argv[1]).read()) < 10 else 'too long')\n", encoding="utf-8")
+        for name, text in {"narrow.txt": "short\n", "wide.txt": "a line that is too long\n", "dodona.toml":
+                           '[project]\nname = "lines"\nconfig = "0.2"\neol = "lf"\nbom = "forbidden"\n\n[[binding]]\nname = "widths"\nprovider = "trial.ruler"\n'
+                           'capabilities = ["obligation.enumerate", "obligation.check"]\nmatch = ["*.txt"]\n'}.items():
+            (self.project / name).write_text(text, encoding="utf-8", newline="\n")
+        named = ("site", "--tool", f"python={sys.executable}", "--tool", "ruler-runner=providers/ruler/runner")
+        self.assertIn("--tool-version ruler-runner=VERSION", self.said(*named)[1])
+        self.assertEqual(self.said(*named, "--tool-version", "ruler-runner=1.0")[0], 0, self.aside)
+        told = self.said("run")[1].splitlines()
+        self.assertEqual([line for line in told if line.startswith(("check ", "ran "))], ["check narrow.txt passed", "check wide.txt failed", "ran 2 of 2 checks: 1 passed, 1 failed"], told)
+
+    def test_a_provider_whose_lines_the_protocol_refuses_is_told_why(self):
+        (self.project / "providers/ruler").mkdir(parents=True)
+        for why, lines in {"carriage return": "print('{}')\n", "sys.stdin.buffer": self.RULER.replace("sys.stdin.buffer", "sys.stdin")}.items():
+            with self.subTest(why):
+                (self.project / "providers/ruler/provider.py").write_text(self.TEXT_AS_ON_WINDOWS + lines, encoding="utf-8")
+                ended, told = self.said("site")
+                self.assertEqual(ended, 2)
+                self.assertIn(why, told)
+
+    def test_the_command_the_provider_guide_shows_is_taken(self):
+        guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
+        shown = [line for line in guide.splitlines() if line.startswith("$ ") and "tools/use.py site" in line]
+        self.assertEqual(len(shown), 1)
+        used = {"python", "ruler", "ruler-runner"}  # the tools of the guide's run with a runner
+        self.assertLessEqual({f"${{tool:{name}}}" for name in used - {"python"}}, set(re.findall(r"\$\{tool:[\w-]+\}", guide)))
+        taken = {}
+
+        def here(name: str, *said: str | None) -> dict:
+            taken[name] = said
+            return {"name": name, "version": "1", "path": "there"}
+
+        providers = {name: {"command": ["p"], "tools": sorted(tools)} for name, tools in {"dodona.node-test": used, "dodona.intent.markdown": ()}.items()}
+        with patch.object(self.use, "providers_here", return_value=providers), patch.object(self.use.shutil, "which", return_value="node-here"), \
+                patch.object(self.use, "tool_here", side_effect=here):
+            self.assertEqual(self.said(*shown[0].split("tools/use.py ")[1].split())[0], 0, self.aside)
+        self.assertEqual(set(taken), used)
+        self.assertTrue(all(path for path, _ in taken.values()))
+        self.assertEqual([name for name, (_, version) in taken.items() if version], ["ruler-runner"])
 
 
 class PinnedExecutorTests(unittest.TestCase):
@@ -16002,6 +16202,15 @@ class PinnedExecutorTests(unittest.TestCase):
                 self.assertEqual(report["end"], "cancelled")
                 self.assertNotIn("outside\n", self.said(report))
         self.assertEqual(self.reports(run | {"program": {"tool": "runtime", "path": "bin/another"}})[0]["end"], "cancelled")
+
+    @unittest.skipIf(sys.platform == "win32", "a script does not start by itself there, and a link may need a privilege")
+    def test_a_program_may_be_a_link_inside_its_tool(self):
+        # The provider guide says so, and many builds of Python have bin/python3 as a link (issue 274).
+        (self.checker / "real").write_text(f"#!{self.PYTHON}\nprint('it ran')\n", encoding="utf-8")
+        (self.checker / "real").chmod(0o755)
+        (self.checker / "start").symlink_to("real")
+        report, = self.reports(self.described("", program={"tool": "checker", "path": "start"}, args=[]))
+        self.assertEqual((report["end"], self.said(report).strip()), ("exited", "it ran"))
 
     def test_a_run_past_its_time_is_ended_with_all_it_started(self):
         beats = self.tmp / "beats"
