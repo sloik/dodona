@@ -30,7 +30,7 @@ import pathlib
 import re
 import sys
 
-NAME, VERSION, PROTOCOL = "dodona.node-test", "0.5.0", "0.2"
+NAME, VERSION, PROTOCOL = "dodona.node-test", "0.6.0", "0.2"
 STRENGTH = {"class": "test", "rank": "sampled"}
 WALL_MS = 120_000
 OUTPUT_BYTES = 8_388_608  # the run's `output_bytes`, and the most either stream of one of the runner's two runs may print
@@ -39,6 +39,33 @@ TEST_FILE = re.compile(r"(?:.*/)?(?:test|[^/]+\.test)\.js")
 OTHER_TEST_FILE = re.compile(r"(?:.*/)?(?:test|[^/]+\.test)\.[cm]?[jt]sx?")  # named like one, but with another ending
 SIDECAR = re.compile(r"((?:.*/)?[^/]+\.test)\.defects\.json")  # X.test.defects.json, beside X.test.js
 FIELDS = {"name", "test", "file", "find", "replace"}
+# The packages an installer put into the project, as a tool (decision 0088), and what a run may say of a path inside a tool.
+PACKAGES, INSTALLED = "node-packages", "node_modules"
+NAMEABLE = re.compile(r"[A-Za-z0-9._-]+")
+# How a run gets them. Node looks for a package only in a folder of this name above the file that asks, so a runner links it into the
+# folder the test runs in, and takes the link away again before anything is deleted there. A run can name only a file of a tool, so
+# the last argument is any file in that folder, and `packages_from` has the runner go up from it. That text stands before a runner
+# only if the check has the tool. On Windows the link is a junction, which needs no right.
+LINKS = """
+const beside = (dir) => path.join(dir, '""" + INSTALLED + """');
+const link = (dir) => { if (typeof packages === 'string') fs.symlinkSync(packages, beside(dir), 'junction'); };
+const unlink = (dir) => {
+  if (typeof packages !== 'string') return;
+  try { fs.unlinkSync(beside(dir)); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+};
+"""
+# The runner of a test with packages: the plain command, with the link beside it. It ends as that command ends, or with 2.
+WITH_PACKAGES = " ".join(("""
+const fs = require('fs'), path = require('path'), cp = require('child_process');
+""" + LINKS + """
+link('.');
+const done = cp.spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--', process.argv[1]], {stdio: 'inherit'});
+unlink('.');
+process.exitCode = done.status === null ? 2 : done.status;
+""").split())
+# Node's words when it finds no package of a name, and the code it gives that. A file by its path is the binding's to claim.
+NO_PACKAGE = re.compile(r"Cannot find (?:package|module) '(?!\.{0,2}[\\/]|[A-Za-z]:[\\/])[^']+'")
+NO_MODULE = re.compile(r"code: '(?:ERR_)?MODULE_NOT_FOUND'")
 # What the runner of a planted defect prints first, on a line of its own.
 SPEAKS = "dodona-defect: "
 STALE, CLEAN_FAILED, RAN = SPEAKS + "stale", SPEAKS + "clean-copy-failed", SPEAKS + "ran "
@@ -73,6 +100,7 @@ const fs = require('fs'), path = require('path'), os = require('os'), cp = requi
 const argv = process.argv.slice(1), test = argv[0], files = argv.slice(3);
 const entry = JSON.parse(fs.readFileSync(argv[1], 'utf8'))[Number(argv[2])];
 const dirs = [], nl = String.fromCharCode(10), slash = String.fromCharCode(47);
+""" + LINKS + """
 const reporter = async function* (source) {
   const codes = ['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ERR_REQUIRE_ESM'], inspected = Symbol.for('nodejs.util.inspect.custom');
   const frame = '^ {4}at (?:.*[ (])?', loader = new RegExp(frame + 'node:internal.modules.');
@@ -122,6 +150,7 @@ const stage = () => {
     fs.mkdirSync(path.dirname(copy), {recursive: true});
     fs.copyFileSync(file, copy);
   }
+  link(path.join(dir, 'work'));
   return dir;
 };
 const run = (dir) => {
@@ -166,6 +195,7 @@ try {
   fs.writeSync(2, String(err) + nl);
   status = 2;
 } finally {
+  for (const dir of dirs) unlink(path.join(dir, 'work'));
   for (const dir of dirs) fs.rmSync(dir, {recursive: true, force: true});
 }
 process.exitCode = status;
@@ -365,21 +395,53 @@ def enumerate_obligations(body: dict) -> dict:
     return {"obligations": with_defects, "rejected": rejected}
 
 
+def file_among(packages: pathlib.Path) -> str | None:
+    """The first file by name that a run can name in the folder of packages: one at its top, or a package's own description."""
+    for entry in sorted(packages.iterdir(), key=lambda each: each.name) if packages.is_dir() else ():
+        if NAMEABLE.fullmatch(entry.name):
+            if entry.is_file():
+                return entry.name
+            if (entry / "package.json").is_file():
+                return entry.name + "/package.json"
+    return None
+
+
+def packages_from(file: str) -> str:
+    """What a runner starts with, to take that file off the end of its arguments and find the folder it is in."""
+    up = 1 + file.count("/")
+    return "const packages = " + "require('path').dirname(" * up + "process.argv.pop()" + ")" * up + "; "
+
+
+def cannot_check(reason: str) -> dict:
+    """No run would help. The check is asked again once its files or its tools are others."""
+    return {"final": {"verdict": "unsupported", "reason": reason}}
+
+
 def describe_run(body: dict) -> dict:
     config = body["obligation"]["config"]
+    ahead, packages = "", []
+    if any(tool["name"] == PACKAGES for tool in body["tools"]):
+        if any(f["path"].startswith(INSTALLED + "/") for f in body["inputs"]):
+            return cannot_check("installed-files-claimed")
+        file = file_among(pathlib.Path(INSTALLED))
+        if file is None:
+            return cannot_check("no-nameable-package")
+        ahead, packages = packages_from(file), ["${tool:" + PACKAGES + "}/" + file]
     if "defect" in config:
         sidecar = config["file"][:-len(".js")] + ".defects.json"
         entries = strict_json(pathlib.Path(sidecar).read_text(encoding="utf-8"))
         place, = [i for i, entry in enumerate(entries) if entry == config["defect"]]
-        args = ["--eval", DEFECT_RUNNER, "--", config["file"], sidecar, str(place), *(f["path"] for f in body["inputs"])]
+        args = ["--eval", ahead + DEFECT_RUNNER, "--", config["file"], sidecar, str(place), *(f["path"] for f in body["inputs"]), *packages]
+    elif packages:
+        args = ["--eval", ahead + WITH_PACKAGES, "--", config["file"], *packages]
     else:
         args = ["--test", "--test-reporter=tap", "--", config["file"]]
     return {"next": {"program": {"tool": "node", "path": "bin/node"},
                      "args": args,
                      "inputs": body["inputs"], "outputs": [], "limits": {"wall_ms": WALL_MS, "output_bytes": OUTPUT_BYTES},
                      "platform": body["platform"],
-                     # Only the tool this run uses: a site may pin others, which this run neither needs nor runs.
-                     "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"] if t["name"] == "node"]}}
+                     # Only the tools this run uses: a site may pin others, which this run neither needs nor runs.
+                     "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"] if t["name"] in ("node", PACKAGES)]}}
 
 
 # A top-level result in the runner's TAP text: a case's stands deeper, and what a test prints stands behind a #.
@@ -460,10 +522,16 @@ def interpret(obligation: dict, report: dict) -> dict:
         return {"final": {"verdict": verdict, **({"reason": reason} if reason else {"strength": STRENGTH, "reach": reach}),
                           "summary": {"exit_status": status, "top_level_results": count}}}
 
+    def lacks_a_package() -> bool:
+        """Whether Node found no package of some name. Then the run says nothing about the test, even if the test itself asked."""
+        return any(NO_MODULE.search(text) for text in lines) and any(NO_PACKAGE.search(text) for text in lines)
+
     if (line, status) == (STALE, 3):
         return final("error", "stale-defect")
     if (line, status) == (CLEAN_FAILED, 4):
-        return final("error", "clean-copy-failed")
+        return final("error", "package-not-found" if lacks_a_package() else "clean-copy-failed")
+    if not planted and not (single and ok) and lacks_a_package():
+        return final("error", "package-not-found")
     if name == config["file"] or not single:
         # No test of this name ran, another ran, the file did not load, or a result carries a directive such as
         # # SKIP or # TODO. A file that fails to load is reported under the file's name, not the test's.
@@ -488,7 +556,7 @@ def main() -> int:
         "protocol": PROTOCOL, "name": NAME, "version": VERSION,
         "capabilities": [{"capability": "obligation.enumerate", "determinism": "deterministic"},
                          {"capability": "obligation.check", "determinism": "deterministic", "strength": STRENGTH}],
-        "tools": [{"name": "node", "constraint": ">=22"}],
+        "tools": [{"name": "node", "constraint": ">=22"}, {"name": PACKAGES, "constraint": ">=0", "in_project": INSTALLED}],
         "trusted_base": ["the test shows the property on the examples it runs, and no more",
                          "the Node runtime runs the test and reports its result correctly"]}})
     started: dict[str, dict] = {}

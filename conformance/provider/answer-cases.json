@@ -1,5 +1,5 @@
 {
-  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit. `undeclared` hands in a change the fixture's author did not declare: the one at the top of this file, with the fields the case gives instead, or a file that is not there where it gives `null`. `because` is part of why the first of its rules in `not_run` was not run.",
+  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `folders` gives it more of them, each a folder of the case, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit. `undeclared` hands in a change the fixture's author did not declare: the one at the top of this file, with the fields the case gives instead, or a file that is not there where it gives `null`. `because` is part of why the first of its rules in `not_run` was not run.",
   "deadline_ms": 10000,
   "undeclared": {
     "files": {
@@ -310,6 +310,95 @@
         "follows-change"
       ],
       "exit": 1
+    },
+    {
+      "mode": "right",
+      "name": "a fixture that names a tool its provider does not",
+      "why": "The manifest names no such tool, so no run can use it.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "saw"
+          ]
+        }
+      }
+    },
+    {
+      "mode": "can-use-a-tool-of-the-project",
+      "why": "A project need not have such a tool, so a fixture need not either.",
+      "breaks": [],
+      "exit": 0
+    },
+    {
+      "mode": "can-use-a-tool-of-the-project",
+      "name": "a fixture with a tool that stands in its project",
+      "why": "The provider finds it in the project, as in a real one, and its files are none of the project's own.",
+      "breaks": [],
+      "exit": 0,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "shelf"
+          ]
+        }
+      },
+      "folders": {
+        "shelf": "changed"
+      }
+    },
+    {
+      "mode": "can-use-a-tool-of-the-project",
+      "name": "a fixture that keeps files of its own where a tool stands",
+      "why": "A file there would be the tool's and the project's at once.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "shelf"
+          ],
+          "files": [
+            "narrow.txt",
+            "shelf/own.txt",
+            "wide.txt"
+          ]
+        },
+        "files": {
+          "project/shelf/own.txt": "short\n"
+        }
+      },
+      "folders": {
+        "shelf": "changed"
+      }
     },
     {
       "mode": "offers-no-check",

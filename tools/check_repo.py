@@ -6460,8 +6460,8 @@ def reason_registry_problems(guide: str, shipped: set) -> list[str]:
     return found
 
 
-# Written like a code in a shipped provider, and none: encodings, and words of the model judge and of an evidence class.
-NOT_A_CODE = {"utf-8", "utf-16-be", "bounded-model-check", "did-not-run", "no-violation", "temporal-violation"}
+# Written like a code in a shipped provider, and none: encodings, the name of a tool, and words of the model judge and of an evidence class.
+NOT_A_CODE = {"utf-8", "utf-16-be", "node-packages", "bounded-model-check", "did-not-run", "no-violation", "temporal-violation"}
 
 
 def shipped_reason_codes(text: str) -> set:
@@ -8200,10 +8200,16 @@ OUTLIVES = "a run outlives an executor its host ended"
 CLOSES = hasattr(os, "geteuid") and os.geteuid() != 0  # whether a file's mode can close it to the one it belongs to
 # Each refusal of the pinned executor: the text that makes it, what a planted copy has instead, and the test that must notice.
 PINNED_EXECUTOR_PLANTS = {
-    "it reports the digest it was asked for": ('"digest": digest_of(here[tool["name"]])', '"digest": tool["digest"]',
+    "it reports the digest it was asked for": ('"digest": tools.digest(tool["name"])', '"digest": tool["digest"]',
                                               "test_another_tool_than_the_one_asked_for_is_not_started"),
     "it starts another tool": ('if ran != run["tools"]:', "if False:", "test_another_tool_than_the_one_asked_for_is_not_started"),
-    "it does not measure again": ("if tools_here(run, here, []) != ran:", "if False:", "test_a_tool_that_changed_while_it_ran_gives_no_result"),
+    "it does not measure again": ("in tools.changed().items():", "in {}.items():", "test_a_tool_that_changed_while_it_ran_gives_no_result"),
+    "it takes back the last result only": ("in enumerate(reports):", "in list(enumerate(reports))[-1:]:", "test_a_changed_tool_takes_back_every_result_it_gave"),
+    "it takes back what ran without the tool": (' and name in [tool["name"] for tool in report["tools_ran"]]:', ":", "test_a_changed_tool_takes_back_every_result_it_gave"),
+    "it empties the run's folder through a link": (
+        "    guarded(0)\n    for reader in readers:\n",
+        "    [os.unlink(os.path.join(top, name)) for top, _, names in os.walk(folder, followlinks=True) for name in names]\n    for reader in readers:\n",
+        "test_what_a_run_linked_to_is_left_alone"),
     "it runs for another platform": ('if run["platform"] != this_platform():', "if False:", "test_a_run_for_another_platform_is_unavailable"),
     "it takes an input of other bytes": ('data is not None and identity(data) == each["identity"]', "data is not None", "test_an_input_of_other_bytes_is_not_run"),
     "it takes a missing input for an empty one": ('if host.plain_file(root, each["path"], maximum=None) else None', 'if host.plain_file(root, each["path"], maximum=None) else b""',
@@ -8295,6 +8301,89 @@ OWN_PROVIDER_PLANTS = {
 if sys.platform != "win32":  # where a link needs a right that not every account has
     OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
         "    if path.is_dir():\n        try:\n", "    if path.is_dir() and stated is None:\n        try:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you")
+
+
+# What brings installed packages to a test (decision 0088), in the command and in the Node provider: the text that does it, what a
+# planted copy has instead, the test that must notice and what an assertion of it must then say.
+PACKAGE_PLANTS = {
+    "tools/use.py": {
+        "it takes the packages from elsewhere": ("if inside := sorted(tool for tool in {*named, *stated} if wanted[tool] is not None):", "if inside := []:",
+                                                 "test_installed_packages_are_a_tool_where_the_project_has_them", "First differing element 0:\n0\n2"),
+        "it leaves them out without a word": ("        if isinstance(why_not, str):\n", "        if False:\n",
+                                              "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules has no file' not found in"),
+        "it does not say that they came later": ("if (project / place).is_dir()]", "if False]",
+                                                 "test_installed_packages_are_a_tool_where_the_project_has_them", "(['node'], False) != (['node'], True)"),
+        "it takes any path for a place in a project": ('if pathcheck.check(place.encode("utf-8", "surrogatepass")) is not None:', "if False:",
+                                                       "test_a_tool_that_stands_nowhere_in_a_project_is_refused", "'../node_modules' was taken"),
+        "it takes one of two places": ("if wanted.setdefault(tool, place) != place:", "if wanted.setdefault(tool, place) is NotImplemented:",
+                                       "test_a_tool_that_stands_nowhere_in_a_project_is_refused", "one of two places was taken"),
+    },
+    "providers/node-test/provider.py": {
+        "a test gets no link to them": ("link('.');\nconst done", "const done", "test_a_test_finds_what_is_installed", "'error' != 'passed'"),
+        "a planted copy gets no link": ("  link(path.join(dir, 'work'));\n", "", "test_a_test_finds_what_is_installed", "'error' != 'failed'"),
+        "the link is left in the run's folder": ("unlink('.');\n", "", "test_a_test_finds_what_is_installed", "(True, []) != (False, [])"),
+        "a run does not list them": ('if t["name"] in ("node", PACKAGES)]', 'if t["name"] == "node"]', "test_a_test_finds_what_is_installed", "the host refuses this run: tool-not-in-run"),
+        "a run names a file that no argument may": ("        if NAMEABLE.fullmatch(entry.name):\n", "        if True:\n",
+                                                    "test_a_run_says_where_the_packages_are_by_any_file_among_them", "the host refuses this run: bad-path"),
+        "files of the project are taken for theirs": ('if any(f["path"].startswith(INSTALLED + "/") for f in body["inputs"]):', "if False:",
+                                                      "test_a_binding_that_claims_installed_files_is_told_so", "('error', 'not-this-test') != ('unsupported', 'installed-files-claimed')"),
+        "a missing package is a failed test": ("if not planted and not (single and ok) and lacks_a_package():", "if False:",
+                                               "test_a_package_that_is_not_there_is_said_to_be_missing", "('failed', None) != ('error', 'package-not-found')"),
+        "a missing file is a missing package": ("'(?!\\.{0,2}[\\\\/]|[A-Za-z]:[\\\\/])[^']+'", "'[^']+'",
+                                                "test_a_file_the_binding_leaves_out_is_no_missing_package", "'package-not-found' != 'not-this-test'"),
+    },
+}
+if sys.platform != "win32":  # where a link needs a right that not every account has
+    PACKAGE_PLANTS["tools/use.py"]["it takes a folder with a link that leads out"] = (
+        "if (reason := fault(items)) is None:", "if True:", "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules/part leads out of it' not found in")
+
+
+class Assertions(unittest.TestResult):
+    """What the assertions of a test said that didn't hold. A traceback isn't read: it quotes the test's own source."""
+
+    def __init__(self):
+        super().__init__()
+        self.said = []
+
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        self.said.append(str(err[1]))
+
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err is not None and issubclass(err[0], test.failureException):
+            self.said.append(str(err[1]))
+
+
+def gap_installed_packages_reach_a_test() -> None:
+    """Issue 515: a run gets the files its check declared and nothing else, so no test could load a package that npm had installed,
+    and nearly every Node project has such tests. The folder of packages is a tool now, measured whole. The tests bring a test with
+    one to its verdict through the command, a kernel and the executor. Each planted copy of the command or of the provider must make
+    an assertion of the test named beside it fail, with the words given."""
+    import importlib.util
+    import types
+
+    spec = importlib.util.spec_from_file_location("dodona_node_provider_tests", ROOT / "providers/node-test/test_provider.py")
+    of_provider = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules), patch.object(sys, "path", list(sys.path)):
+        spec.loader.exec_module(of_provider)
+    if "test_a_test_that_loads_an_installed_package_comes_to_its_verdict" not in unittest.TestLoader().getTestCaseNames(UseTests):
+        problems.append("installed packages: no test takes one through the command, a kernel and the executor")
+    for file, plants in PACKAGE_PLANTS.items():
+        source = (ROOT / file).read_text(encoding="utf-8")
+        name, tests = ("use", UseTests) if file == "tools/use.py" else ("provider", of_provider.Packages)
+        for plant, (find, replace, test, said) in plants.items():
+            if not hasattr(tests, test) or source.count(find) != 1:
+                problems.append(f"{file}: {'the planted mistake no longer applies' if hasattr(tests, test) else f'there is no {test}'}: {plant}")
+                continue
+            planted = types.ModuleType(name)
+            planted.__file__ = str(ROOT / file)
+            exec(compile(source.replace(find, replace), f"planted_{name}", "exec"), planted.__dict__)
+            result = Assertions()
+            with patch.dict(sys.modules, {"use": planted}) if name == "use" else patch.object(of_provider, "provider", planted):
+                tests(test).run(result)
+            if not any(said in told for told in result.said):
+                problems.append(f"{file}: {test} does not notice that {plant}: {[*result.said, *(told for _, told in result.errors), 'it passed'][0][-300:]}")
 
 
 def gap_a_provider_with_a_runner_can_be_used() -> None:
@@ -12293,7 +12382,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_model_seed_digest_is_bound_outside_its_artifact,
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_two_stars_are_not_read_as_one,
-              gap_a_project_of_two_hundred_files_fits_in_one_answer,
+              gap_a_project_of_two_hundred_files_fits_in_one_answer, gap_installed_packages_reach_a_test,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_status_judge_sees_a_provider_left_running,
               gap_tracked_files_are_all_seen,
@@ -16460,7 +16549,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         config.write_text(config.read_text(encoding="utf-8").replace("dodona.node-test", "x\\nproject passed"), encoding="utf-8")
         ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (2, 1))
-        here = {name: {"command": ["p"], "tools": []} for name in ("dodona.intent.markdown", "x\nproject passed")}
+        here = {name: {"command": ["p"], "tools": {}} for name in ("dodona.intent.markdown", "x\nproject passed")}
         with patch.object(self.use, "providers_here", return_value=here), patch.object(self.use.shutil, "which", return_value="node-here"):
             ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (0, 1))
@@ -16554,7 +16643,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         ruler = {"name": "node", "version": "24.0.0", "path": "there"}
         with patch.object(self.use.shutil, "which", return_value="node-here"), patch.object(self.use, "tool_here", return_value=ruler) as asked:
             ended, told = self.said("site")
-            self.assertEqual((ended, told), (0, "out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node and the reference line main\n"))
+            self.assertEqual((ended, told), (0, "out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node and the reference line main\n"
+                                                "it leaves out node-packages: there is no folder node_modules in the project\n"))
             asked.assert_called_once_with("node", None, None)
             site = json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))
             self.assertEqual((site["kernel"][0], site["tools"], sorted(site["providers"])), ("node-here", [ruler], ["dodona.intent.markdown", "dodona.node-test"]))
@@ -16566,6 +16656,94 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             self.assertEqual(self.said("site", "--tool-version", "java=1"), (2, "refused: none of the providers uses java\n"))
         with patch.object(self.use.shutil, "which", return_value=None):
             self.assertIn("there is no node on the PATH", self.said("site", "--tool", f"node={sys.executable}")[1])
+
+    def test_installed_packages_are_a_tool_where_the_project_has_them(self):
+        # Decision 0088. A provider says where such a tool stands, and a project may lack it.
+        for name in ("intents", "node-test"):
+            shutil.copytree(ROOT / "providers" / name, self.project / "providers" / name, ignore=shutil.ignore_patterns("__pycache__"))
+        node, installed = {"name": "node", "version": "24.0.0", "path": sys.executable}, self.project / "node_modules"
+        self.enterContext(patch.object(self.use, "tool_here", return_value=node))
+        self.enterContext(patch.object(self.use.shutil, "which", return_value="node-here"))
+        placed = {"name": "node-packages", "version": "0", "path": str(installed)}
+
+        def site(*words: str) -> tuple[list[dict], str]:
+            ended, told = self.said("site", *words)
+            self.assertEqual(ended, 0, told)
+            return json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))["tools"], told
+
+        def asked() -> dict:
+            """The tools a kernel is asked about, and whether the report says that there is one to be had."""
+            whole = json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))
+            (self.project / "out/site.json").write_text(json.dumps(whole | {"kernel": [sys.executable, "kernel.py"]}), encoding="utf-8")
+            self.assertEqual(self.said("status", "--json")[0], 0)
+            return {tool["name"]: tool["digest"] for tool in self.asked()["site"]["tools"]}, "node_modules is there now" in self.said("status")[1]
+
+        self.assertEqual(site()[0], [node])
+        self.assertEqual((sorted(asked()[0]), asked()[1]), (["node"], False))
+        (installed / "adder").mkdir(parents=True)
+        self.assertIn("it leaves out node-packages: node_modules has no file", site()[1])
+        self.assertFalse(asked()[1])  # to write the site again would change nothing
+        installed.rename(self.project / "aside")
+        site()
+        (self.project / "aside").rename(installed)
+        (installed / "adder/index.js").write_text("module.exports = 1;\n", encoding="utf-8")
+        self.assertEqual((sorted(asked()[0]), asked()[1]), (["node"], True))  # installed after the site was written: no check gets it
+
+        tools, told = site()
+        self.assertEqual((tools, "leaves out" in told, "the tools node, node-packages and" in told), ([node, placed], False, True))
+        before, said = asked()
+        (installed / "adder/index.js").write_text("module.exports = 2;\n", encoding="utf-8")
+        after = asked()[0]
+        self.assertEqual((said, before["node"] == after["node"], before["node-packages"] == after["node-packages"]), (False, True, False))
+        for word in ("--tool", "--tool-version"):
+            self.assertEqual(self.said("site", word, "node-packages=1"), (2, "refused: the tool node-packages is what stands in the project at node_modules, and nothing else\n"))
+        if sys.platform != "win32":  # a link there needs a right that not every account has
+            (self.project / "part").mkdir()
+            (installed / "part").symlink_to("../part")
+            tools, told = site()
+            self.assertIn("it leaves out node-packages: the link node_modules/part leads out of it", told)
+            self.assertEqual(tools, [node])
+            (installed / "part").unlink()
+            installed.rename(self.top / "shared")
+            installed.symlink_to(self.top / "shared")  # as in a second working copy that shares them
+            self.assertEqual(site()[0], [node, placed | {"path": str(self.top / "shared")}])
+
+    def test_a_test_that_loads_an_installed_package_comes_to_its_verdict(self):
+        # Through the command, a kernel and the executor. Before decision 0088 no such test had an answer.
+        for name in ("intents", "node-test"):
+            shutil.copytree(ROOT / "providers" / name, self.project / "providers" / name, ignore=shutil.ignore_patterns("__pycache__"))
+        planted = {"name": "another-name", "test": "greets by name", "file": "src/greet.js", "find": "hello(name)", "replace": "hello('you')"}
+        config = (self.project / "dodona.toml").read_text(encoding="utf-8")
+        for name, text in {"src/greet.js": "const { hello } = require('hello');\nexports.greet = (name) => hello(name);\n",
+                           "tests/greet.test.defects.json": json.dumps([planted]) + "\n", "dodona.toml": config.replace('"tests/*.js"]', '"tests/*"]')}.items():
+            (self.project / name).write_text(text, encoding="utf-8", newline="\n")
+        checks = ("tests/greet.test.js::greets by name", "tests/greet.test.js::greets by name::defect:another-name")
+
+        def ran() -> list[str]:
+            # The version is stated, so that any Node will do here. Which one counts is the page's to try.
+            self.assertEqual(self.said("site", "--tool", f"node={shutil.which('node')}", "--tool-version", "node=22")[0], 0, self.aside)
+            return self.said("run")[1].splitlines()
+
+        told = ran()
+        self.assertLessEqual({f"  {name} ended as error. Its provider says: package-not-found" for name in checks}, set(told))
+        (self.project / "node_modules/hello").mkdir(parents=True)
+        (self.project / "node_modules/hello/index.js").write_text("exports.hello = (name) => `Hello, ${name}!`;\n", encoding="utf-8")
+        (self.project / "node_modules/hello/package.json").write_text('{"name": "hello", "version": "1.0.0"}\n', encoding="utf-8")
+        told = ran()
+        self.assertLessEqual({f"check {name} passed" for name in checks} | {"ran 2 of 2 checks: 2 passed"}, set(told), told)
+        (self.project / "node_modules/hello/index.js").write_text("exports.hello = (name) => 'Hello, ' + name + '!';\n", encoding="utf-8")
+        told = self.said("status")[1].splitlines()
+        self.assertEqual([line for line in told if line.startswith("check ") and line.endswith(" passed")], [], told)  # another package, so another check
+        self.assertIn("ran 2 of 2 checks: 2 passed", ran())
+
+    def test_a_tool_that_stands_nowhere_in_a_project_is_refused(self):
+        for place in ("../node_modules", "/opt/modules", "a//b", ""):
+            with self.subTest(place=place), self.assertRaisesRegex(self.use.Refused, "no place in a project", msg=f"{place!r} was taken"):
+                self.use.stands_here(self.project, "node-packages", place)
+        one, other = ({"command": ["x"], "tools": {"shelf": place}} for place in ("shelf", None))
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(self.use, "providers_here", return_value={"dodona.intent.markdown": one, "dodona.node-test": other}), \
+                self.assertRaisesRegex(self.use.Refused, "two providers look for the tool shelf in different places", msg="one of two places was taken"):
+            self.use.write_site(self.project, {}, {}, "main")
 
     def test_every_file_of_a_providers_folder_counts_as_its_code(self):
         shutil.copytree(ROOT / "providers/intents", self.project / "providers/intents", ignore=shutil.ignore_patterns("__pycache__"))
@@ -16708,7 +16886,7 @@ for line in sys.stdin.buffer:
             taken[name] = said
             return {"name": name, "version": "1", "path": "there"}
 
-        providers = {name: {"command": ["p"], "tools": sorted(tools)} for name, tools in {"dodona.node-test": used, "dodona.intent.markdown": ()}.items()}
+        providers = {name: {"command": ["p"], "tools": dict.fromkeys(sorted(tools))} for name, tools in {"dodona.node-test": used, "dodona.intent.markdown": ()}.items()}
         with patch.object(self.use, "providers_here", return_value=providers), patch.object(self.use.shutil, "which", return_value="node-here"), \
                 patch.object(self.use, "tool_here", side_effect=here):
             self.assertEqual(self.said(*shown[0].split("tools/use.py ")[1].split())[0], 0, self.aside)
@@ -16754,7 +16932,7 @@ class PinnedExecutorTests(unittest.TestCase):
         """The reports on one batch, each of which a host must be able to read whole."""
         site = self.tmp / "site.json"
         site.write_text(json.dumps({"tools": self.tools() if tools is None else tools}), encoding="utf-8")
-        keys = ["sha256:" + f"{number:064x}" for number in range(1, len(runs) + 1)]
+        keys = [run_provider_kit.observed_identity(str(number).encode()) for number in range(1, len(runs) + 1)]
         batch = {"runs": [{"number": 1, "run_key": key, "run": run} for key, run in zip(keys, runs)]}
         paths = os.pathsep.join(str(ROOT / name) for name in ("conformance/provider", "tools"))
         done = subprocess.run([sys.executable, str(self.EXECUTOR), str(site)], input=json.dumps(batch).encode("utf-8"), cwd=self.root,
@@ -16811,9 +16989,51 @@ class PinnedExecutorTests(unittest.TestCase):
             self.assertIn("the site file names no tool checker", run_provider_kit.provider_answers.relay_executor.trouble(run, report))
 
     def test_a_tool_that_changed_while_it_ran_gives_no_result(self):
-        run = self.described("import pathlib; pathlib.Path(__file__).with_name('new').touch(); print('fits')")
-        report, = self.reports(run)
-        self.assertEqual(report["end"], "cancelled")
+        for change, at in {"touch()": "new", "symlink_to('../..')": "checker"}.items() if sys.platform != "win32" else (("touch()", "new"),):
+            with self.subTest(change=change):
+                run = self.described(f"import pathlib; pathlib.Path(__file__).with_name('new').{change}; print('fits')")
+                report, = self.reports(run)
+                (self.checker / "new").unlink()
+                self.assertEqual((report["end"], "fits" in self.said(report), at in self.said(report)), ("cancelled", False, True))
+
+    def test_a_changed_tool_takes_back_every_result_it_gave(self):
+        # The tools are measured before the first run of a batch and after the last (decision 0088), so nobody knows which run had which.
+        script = ("import pathlib, sys; pathlib.Path('r.txt').write_text('found'); print('it ran')\n"
+                  "if sys.argv[1] == 'change': pathlib.Path(__file__).with_name('data').write_text('other')")
+        (self.checker / "data").write_text("one", encoding="utf-8")
+        with_tool = self.described(script, args=["-B", "${tool:checker}/check.py", "leave"], outputs=[{"path": "r.txt"}])
+        changing = with_tool | {"args": [*with_tool["args"][:-1], "change"]}
+        alone = with_tool | {"args": ["-c", "print(1)"], "tools": with_tool["tools"][1:], "outputs": []}
+        for report in self.reports(with_tool, with_tool):
+            self.assertEqual((report["end"], len(report["outputs"]), self.said(report).strip()), ("exited", 1, "it ran"))
+        first, change, after, without = self.reports(with_tool, changing, with_tool, alone)
+        for report in (first, change, after):
+            self.assertEqual((report["end"], "exit_status" in report, report["outputs"], report["tools_ran"]), ("cancelled", False, [], with_tool["tools"]))
+            self.assertRegex(self.said(report), r"checker .*\bdata\b")
+            self.assertEqual([file.name for file in (self.root / report["captured_output"]["path"]).parent.rglob("*")], ["captured.txt"])
+        self.assertEqual((without["end"], without.get("exit_status"), self.said(without).strip()), ("exited", 0, "1"))
+
+    def test_a_tool_is_measured_twice_however_many_runs_use_it(self):
+        import pinned_executor
+        run, listing, measured = self.described("print('it ran')"), pinned_executor.tooltree.listing, []
+        items = [{"number": number, "run_key": "sha256:" + f"{number:064x}", "run": run} for number in range(1, 5)]
+        with contextlib.chdir(self.root), patch.object(pinned_executor.tooltree, "listing", side_effect=lambda root: measured.append(root) or listing(root)):
+            reports = pinned_executor.answered(items, {tool["name"]: pathlib.Path(tool["path"]) for tool in self.tools()})
+        self.assertEqual(([report["end"] for report in reports], measured), (["exited"] * 4, [self.checker] * 2))
+
+    def test_what_a_run_linked_to_is_left_alone(self):
+        # A provider's runner may link a tool into the run's folder (decision 0088). One that is ended doesn't take the link away.
+        (self.checker / "deep").mkdir()
+        (self.checker / "deep" / "data").write_text("kept", encoding="utf-8")
+        link = "import _winapi; _winapi.CreateJunction(tool, 'linked')" if sys.platform == "win32" else "import os; os.symlink(tool, 'linked')"
+        script = (f"import pathlib, sys, time; tool = str(pathlib.Path(__file__).parent); {link}\n"
+                  "print(pathlib.Path('linked/deep/data').read_text(), flush=True); time.sleep(int(sys.argv[1]))")
+        for seconds, end in (("0", "exited"), ("60", "timed-out")):
+            with self.subTest(end=end):
+                run = self.described(script, args=["-B", "${tool:checker}/check.py", seconds], limits={"wall_ms": 5000, "output_bytes": 10000})
+                report, = self.reports(run)
+                self.assertEqual((report["end"], self.said(report).strip()), (end, "kept"))
+                self.assertEqual(sorted(file.relative_to(self.checker).as_posix() for file in self.checker.rglob("*")), ["check.py", "deep", "deep/data"])
 
     def test_a_run_for_another_platform_is_unavailable(self):
         here = run_provider_kit.this_platform()
@@ -16958,7 +17178,8 @@ class PinnedExecutorTests(unittest.TestCase):
             return compare(data)
         ran: list[dict] = []
         with contextlib.chdir(self.root), patch.object(pinned_executor, "identity", side_effect=compare_and_change):
-            status, printed, _ = pinned_executor.perform(run, {tool["name"]: pathlib.Path(tool["path"]) for tool in self.tools()}, ran, self.tmp / "kept")
+            tools = pinned_executor.Tools({tool["name"]: pathlib.Path(tool["path"]) for tool in self.tools()})
+            status, printed, _ = pinned_executor.perform(run, tools, ran, self.tmp / "kept")
         self.assertEqual((status, printed.split()), (0, [b"short"]))
 
     def test_what_it_cannot_do_is_unavailable(self):

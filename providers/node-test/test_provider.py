@@ -14,10 +14,12 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import chdir
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -587,6 +589,121 @@ TEXT = "\u2716 adds (1.5ms)\n  AssertionError [ERR_ASSERTION]: 4 !== 3\ndodona-d
 OWN, SUM, STOPPED = ("testCodeFailure", "Test"), ("subtestsFailed", None), ("cancelledByParent", None)
 STALE = "dodona-defect: stale\n"
 CLEAN_FAILED = "dodona-defect: clean-copy-failed\n" + TEXT
+
+
+class Packages(unittest.TestCase):
+    """Installed packages as a tool (decision 0088): the described run, done as an executor does it, in a folder that holds only its inputs."""
+
+    USES = {"require": ("const add = require('adder');\n", "test('adds', () => { assert.equal(add(1, 2), 3); });\n"),
+            "import": ("", "test('adds', async () => { const { add } = await import('sums'); assert.equal(add(1, 2), 3); });\n")}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = pathlib.Path(folder.name).resolve()
+        self.root, self.installed = self.tmp / "project", self.tmp / "project" / "node_modules"
+        self.files = {"src/sum.js": "module.exports = 1; // one\n"}
+        self.write(self.installed, {
+            ".package-lock.json": "{}\n", "adder/package.json": '{"name": "adder", "version": "1.0.0"}\n', "adder/index.js": "module.exports = (a, b) => a + b;\n",
+            "sums/package.json": '{"name": "sums", "version": "1.0.0", "type": "module", "exports": "./index.js"}\n',
+            "sums/index.js": "export const add = (a, b) => a + b;\n"})
+
+    def write(self, root: pathlib.Path, files: dict[str, str]) -> None:
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding="utf-8")
+
+    def tree(self) -> dict[str, bytes]:
+        return {p.relative_to(self.installed).as_posix(): p.read_bytes() for p in self.installed.rglob("*") if p.is_file()}
+
+    def written(self, way: str) -> str:
+        head, body = self.USES[way]
+        return "const test = require('node:test');\nconst assert = require('node:assert');\nconst one = require('../src/sum.js');\n" + head + body.replace("1, 2)", "one, 2)")
+
+    def check(self, planted: dict | None = None, tool: bool = True) -> dict:
+        """What the provider says in the end about its test, or about the one mistake `planted` in it."""
+        files = {**self.files, **({"tests/a.test.defects.json": sidecar({**ENTRY, "test": "adds", "file": "src/sum.js", **planted})} if planted else {})}
+        self.write(self.root, files)
+        tools = [{"name": "node", "digest": "sha256:" + "1" * 64}, *([{"name": "node-packages", "digest": "sha256:" + "2" * 64}] if tool else [])]
+        platform = {"os": "linux", "arch": "x86_64"}
+        with chdir(self.root):
+            listed = provider.enumerate_obligations({"files": [{"path": p} for p in sorted(files)]})
+            obligation, = [o for o in listed["obligations"] if ("defect_of" in o) is bool(planted)]
+            inputs = [{"path": p, "identity": "sha256:" + "0" * 64} for p in filled(obligation, files)["inputs"]]
+            self.described = provider.describe_run({"obligation": obligation, "inputs": inputs, "platform": platform, "tools": tools})
+        if "final" in self.described:
+            return self.described["final"]
+        run = self.described["next"]
+        try:
+            host.check_run_description(run, {"tools": [{"name": tool["name"], "constraint": ">=0"} for tool in tools]}, {i["path"]: i["identity"] for i in inputs},
+                                       {tool["name"]: tool["digest"] for tool in tools}, platform, set(obligation["specified_by"]))
+        except host.Refused as err:
+            self.fail(f"the host refuses this run: {err}")
+        before, work, temporary = self.tree(), self.tmp / "run", self.tmp / "temporary"
+        self.write(work, files)
+        temporary.mkdir(exist_ok=True)
+        args = [arg.replace("${tool:node-packages}", str(self.installed)) for arg in run["args"]]
+        done = subprocess.run(["node", *args], cwd=work, capture_output=True, timeout=60, env={**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))})
+        linked = os.path.lexists(work / "node_modules") and not any(path.startswith("node_modules/") for path in files)
+        self.assertEqual((linked, list(temporary.iterdir())), (False, []))  # the link is gone before anybody cleans up
+        shutil.rmtree(work)
+        self.assertEqual(self.tree(), before)
+        printed = self.tmp / "printed.txt"
+        printed.write_bytes(done.stdout + done.stderr)
+        return provider.interpret(obligation, {"captured_output": {"path": str(printed)}, "exit_status": done.returncode})["final"]
+
+    def test_a_test_finds_what_is_installed(self):
+        for way in self.USES:
+            for planted, verdict in ((None, "passed"), ({"find": "= 1;", "replace": "= 7;"}, "passed"), ({"find": "// one", "replace": "// two"}, "failed")):
+                with self.subTest(way=way, planted=planted):
+                    self.files["tests/a.test.js"] = self.written(way)
+                    self.assertEqual(self.check(planted)["verdict"], verdict)
+                    self.assertEqual([tool["name"] for tool in self.described["next"]["tools"]], ["node", "node-packages"])
+
+    def test_a_failing_test_fails_beside_what_is_installed(self):
+        self.files["tests/a.test.js"] = self.written("require").replace(", 3)", ", 4)")
+        self.assertEqual(self.check()["verdict"], "failed")
+
+    def test_a_package_that_is_not_there_is_said_to_be_missing(self):
+        for way in self.USES:
+            for planted in (None, {"find": "= 1;", "replace": "= 7;"}):
+                for tool in (False, True):
+                    with self.subTest(way=way, planted=planted, tool=tool):
+                        self.files["tests/a.test.js"] = self.written(way).replace("'adder'", "'gone'").replace("'sums'", "'@some/gone'") if tool else self.written(way)
+                        final = self.check(planted, tool)
+                        self.assertEqual((final["verdict"], final.get("reason")), ("error", "package-not-found"))
+
+    def test_a_file_the_binding_leaves_out_is_no_missing_package(self):
+        self.files["tests/a.test.js"] = self.written("require").replace("../src/sum.js", "../src/gone.js")
+        self.assertEqual(self.check()["reason"], "not-this-test")
+
+    def test_a_run_says_where_the_packages_are_by_any_file_among_them(self):
+        # Not every installer leaves a file of its own at the top, and a scope's @ may not stand in a run's argument.
+        self.files["tests/a.test.js"] = self.written("require")
+        self.write(self.installed, {"@a/package.json": "{}\n", ".bin/run": "\n"})
+        for left in (".modules.yaml", None):
+            (self.installed / ".package-lock.json").unlink(missing_ok=True)
+            if left is not None:
+                (self.installed / left).touch()
+            for planted in (None, {"find": "= 1;", "replace": "= 7;"}):
+                with self.subTest(left=left, planted=planted):
+                    self.assertEqual((self.check(planted)["verdict"], self.described["next"]["args"][-1]),
+                                     ("passed", "${tool:node-packages}/" + (left or "adder/package.json")))
+            (self.installed / ".modules.yaml").unlink(missing_ok=True)
+        for name in ("adder", "sums"):
+            shutil.rmtree(self.installed / name)
+        self.assertEqual(self.check(), {"verdict": "unsupported", "reason": "no-nameable-package"})
+
+    def test_a_binding_that_claims_installed_files_is_told_so(self):
+        self.files |= {"tests/a.test.js": self.written("require"), "node_modules/adder/index.js": "module.exports = (a, b) => a + b;\n"}
+        final = self.check()
+        self.assertEqual((final["verdict"], final["reason"]), ("unsupported", "installed-files-claimed"))
+        self.files["tests/node_modules/own.js"] = self.files.pop("node_modules/adder/index.js")  # a folder of that name elsewhere is the project's own
+        self.assertEqual(self.check()["verdict"], "passed")
+
+    def test_without_packages_a_run_is_as_before(self):
+        self.files["tests/a.test.js"] = "const test = require('node:test');\ntest('adds', () => {});\n"
+        self.assertEqual((self.check(tool=False)["verdict"], self.described["next"]["args"]), ("passed", ["--test", "--test-reporter=tap", "--", "tests/a.test.js"]))
 
 
 class DefectVerdicts(unittest.TestCase):

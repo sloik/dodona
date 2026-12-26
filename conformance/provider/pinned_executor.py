@@ -8,9 +8,11 @@ standard input. It answers on one line `{"ended": true, "reports": [{"run_key", 
 
 - Each tool the run lists is measured, a folder by its tree digest and a file by its bytes, and reported with the digest
   measured, never the one asked for. If one is another tool than the one asked for, nothing is started, and `tools_ran`
-  still says what was measured, to show which one it was. They are measured again when the run has ended, so a tool that was
-  changed meanwhile gives no result; one that was also put back by then is not noticed. Name the whole folder of a tool
-  that is more than one file: what is not measured is not pinned.
+  still says what was measured, to show which one it was. Name the whole folder of a tool that is more than one file: what
+  is not measured is not pinned.
+- A tool is measured once before the first run of the batch that lists it and once after the last run (decision 0088). If it
+  has changed by then, no run that listed it has a result, because nobody knows which run had which. One that was also put
+  back by then is not noticed. Nothing is answered before that.
 - The program and each `${tool:NAME}/PATH` is one exact file of a tool. A tool that is a single file holds only that one, so
   the last part of PATH must be its name; `.exe` may be left out. Nothing is searched for and no shell is used. A file that
   this platform cannot start by itself needs its runtime as the program.
@@ -42,11 +44,12 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
 import host  # noqa: E402
 import provider_host  # noqa: E402
-from provider_answers import Unseen, measured  # noqa: E402
+import tooltree  # noqa: E402
 from run_provider_kit import observed_identity as identity, this_platform  # noqa: E402
 
 KEPT = pathlib.Path("out") / "pinned-runs"
@@ -83,22 +86,61 @@ def site_tools(site: pathlib.Path) -> dict[str, pathlib.Path]:
     return here
 
 
-def digest_of(tool: pathlib.Path) -> str:
+def measured(name: str, tool: pathlib.Path) -> tuple[str, dict[str, dict]]:
+    """The digest of a tool as the kit measures it, and what it was taken from, by path."""
     try:
-        return measured(tool, identity)
-    except Unseen as err:
-        raise NotRun("unavailable", str(err)) from err
+        if not tool.is_dir():
+            digest = identity(tool.read_bytes())
+            return digest, {tool.name: {"identity": digest}}
+        items = tooltree.listing(tool)
+        return tooltree.digest(items), {item["path"]: item for item in items}
+    except (OSError, tooltree.Unusable) as err:
+        raise NotRun("unavailable", f"the tool {name} could not be measured: {err if isinstance(err, tooltree.Unusable) else type(err).__name__}") from err
 
 
-def tools_here(run: dict, here: dict[str, pathlib.Path], ran: list[dict]) -> list[dict]:
-    """Measure each tool the run lists, and add it to `ran` as it is found."""
+class Tools:
+    """The tools of the site for one batch. Each is measured when a run first lists it and once more when all runs are over."""
+
+    def __init__(self, here: dict[str, pathlib.Path]):
+        self.here = here
+        self.seen: dict[str, tuple[str, dict[str, dict]] | NotRun] = {}
+
+    def digest(self, name: str) -> str:
+        if name not in self.seen:
+            try:
+                self.seen[name] = measured(name, self.here[name])
+            except NotRun as err:
+                self.seen[name] = err
+        seen = self.seen[name]
+        if isinstance(seen, NotRun):
+            raise seen
+        return seen[0]
+
+    def changed(self) -> dict[str, str]:
+        """Each tool that is another now than it was, by name, and what is different about it."""
+        found = {}
+        for name, seen in self.seen.items():
+            if isinstance(seen, NotRun):
+                continue
+            before = seen[1]
+            try:
+                now = measured(name, self.here[name])[1]
+            except NotRun as err:
+                found[name] = f"while the runs went on: {err}"
+                continue
+            if other := sorted(path for path in {**before, **now} if before.get(path) != now.get(path)):
+                found[name] = f"the tool {name} was changed while the runs went on: {', '.join(other[:5])}{f' and {len(other) - 5} more' if other[5:] else ''}"
+        return found
+
+
+def tools_of(run: dict, tools: Tools, ran: list[dict]) -> None:
+    """The digest of each tool the run lists, added to `ran` as it is found."""
     for tool in run["tools"]:
-        if tool["name"] in here:
-            ran.append({"name": tool["name"], "digest": digest_of(here[tool["name"]])})
-    lacking = [tool["name"] for tool in run["tools"] if tool["name"] not in here]
+        if tool["name"] in tools.here:
+            ran.append({"name": tool["name"], "digest": tools.digest(tool["name"])})
+    lacking = [tool["name"] for tool in run["tools"] if tool["name"] not in tools.here]
     if lacking:
         raise NotRun("unavailable", f"the site file names no tool {', '.join(lacking)}")
-    return ran
 
 
 def file_of(run: dict, here: dict[str, pathlib.Path], name: str, inside: str) -> str:
@@ -222,7 +264,7 @@ def watch(command: list[str], folder: pathlib.Path, *, wall_ms: int | None, outp
     return status, printed
 
 
-def perform(run: dict, here: dict[str, pathlib.Path], ran: list[dict], kept: pathlib.Path) -> tuple[int, bytes, list[dict]]:
+def perform(run: dict, tools: Tools, ran: list[dict], kept: pathlib.Path) -> tuple[int, bytes, list[dict]]:
     """Do one run, in the project's root: its exit status, what it printed, and the files it declared."""
     if any(output.get("directory") for output in run["outputs"]):
         raise NotRun("unavailable", "the run keeps a folder, which this executor cannot return")
@@ -230,10 +272,10 @@ def perform(run: dict, here: dict[str, pathlib.Path], ran: list[dict], kept: pat
         raise NotRun("unavailable", "the run sets a memory limit, which this executor cannot hold it to")
     if run["platform"] != this_platform():
         raise NotRun("unavailable", f"the run is for {run['platform']}, and this is {this_platform()}")
-    tools_here(run, here, ran)
+    tools_of(run, tools, ran)
     if ran != run["tools"]:
         raise NotRun("cancelled", "a tool here is not the one the run asks for")
-    command = [file_of(run, here, run["program"]["tool"], run["program"]["path"]), *[argument(run, here, word) for word in run["args"]]]
+    command = [file_of(run, tools.here, run["program"]["tool"], run["program"]["path"]), *[argument(run, tools.here, word) for word in run["args"]]]
     with tempfile.TemporaryDirectory(prefix="dodona-pinned-run-", ignore_cleanup_errors=True) as folder:
         work = pathlib.Path(folder).resolve()
         for each in run["inputs"]:
@@ -246,8 +288,6 @@ def perform(run: dict, here: dict[str, pathlib.Path], ran: list[dict], kept: pat
         if not start.is_dir():
             raise NotRun("cancelled", f"no input is in the folder {run['cwd']}, so the run cannot start there")
         status, printed = watch(command, start, wall_ms=run["limits"]["wall_ms"], output_bytes=run["limits"]["output_bytes"])
-        if tools_here(run, here, []) != ran:
-            raise NotRun("cancelled", "a tool was changed while it ran")
         outputs = []
         for output in run["outputs"]:
             data, target = left_file(work, output), kept / "files" / output["path"]
@@ -258,16 +298,15 @@ def perform(run: dict, here: dict[str, pathlib.Path], ran: list[dict], kept: pat
     return status, printed, outputs
 
 
-def reported(item: dict, here: dict[str, pathlib.Path]) -> dict:
-    """The report on one run, with what it printed or why it did not take place kept beside it."""
+def reported(item: dict, ran: list[dict], work: Callable[[pathlib.Path], tuple[int, bytes, list[dict]]]) -> dict:
+    """The report on one run, with what it printed or why it gave nothing kept beside it. `work` does it, given that folder."""
     name = f"r{item['number']}-{item['run_key'].removeprefix('sha256:')[:16]}"
     kept = KEPT / name
     shutil.rmtree(kept, ignore_errors=True)
     kept.mkdir(parents=True)
-    ran: list[dict] = []
     report = {"handle": name, "platform": this_platform(), "tools_ran": ran, "isolation": "best-effort", "outputs": []}
     try:
-        status, printed, outputs = perform(item["run"], here, ran, kept)
+        status, printed, outputs = work(kept)
         report.update(end="exited", exit_status=status, outputs=outputs)
     except NotRun as err:
         report["end"], printed = err.end, err.printed
@@ -275,6 +314,21 @@ def reported(item: dict, here: dict[str, pathlib.Path]) -> dict:
     captured.write_bytes(printed)
     report["captured_output"] = {"path": captured.as_posix(), "identity": identity(printed)}
     return report
+
+
+def answered(runs: list[dict], here: dict[str, pathlib.Path]) -> list[dict]:
+    """The report on each run of a batch, once all of them are over and their tools were found unchanged."""
+    tools, reports = Tools(here), []
+    for item in runs:
+        ran: list[dict] = []
+        reports.append(reported(item, ran, functools.partial(perform, item["run"], tools, ran)))
+    for name, why in tools.changed().items():
+        def nothing(_kept: pathlib.Path, why: str = why):
+            raise NotRun("cancelled", why)
+        for place, report in enumerate(reports):
+            if report["end"] == "exited" and name in [tool["name"] for tool in report["tools_ran"]]:
+                reports[place] = reported(runs[place], report["tools_ran"], nothing)
+    return reports
 
 
 def main() -> int:
@@ -289,8 +343,8 @@ def main() -> int:
     kept = {name: os.environ[name] for name in INHERITED if name in os.environ}
     os.environ.clear()  # what a run starts inherits what is left here
     os.environ.update(kept)
-    batch = host.strict_load(sys.stdin.buffer.read())
-    reports = [{"run_key": item["run_key"], "report": reported(item, here)} for item in batch["runs"]]
+    runs = host.strict_load(sys.stdin.buffer.read())["runs"]
+    reports = [{"run_key": item["run_key"], "report": report} for item, report in zip(runs, answered(runs, here))]
     sys.stdout.buffer.write(json.dumps({"ended": True, "reports": reports}).encode("utf-8") + b"\n")
     return 0
 

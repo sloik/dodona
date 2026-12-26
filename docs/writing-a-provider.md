@@ -67,6 +67,15 @@ honestly, but do not rely on a consequence:
   is left out by every host today. Put an assumption in the list that describes it, and
   do not expect a reader of the evidence to see it yet.
 
+**A tool that stands in the project** has the field `in_project` in its entry
+in `tools` ([decision 0088](../decisions/0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md)):
+the folder, from the project's root, where an installer puts it. For the
+packages of npm that is `node_modules`. [The command for a
+project](#using-it-on-a-project) takes the tool from there and from nowhere
+else. A project may not have that folder. Then `tools` in the request leaves the
+tool out, and you answer without it: run the check as far as it goes, and let
+the `reason` say what was missing.
+
 ## An example: a verifier
 
 The provider in this example is imaginary. It is called `example.verifier.widthcheck` and checks that no line of a text file is longer than a limit. It uses one tool, `widthcheck`. The messages are shown one at a time; each box is one line on the wire, written as compact JSON with no spaces outside strings, as hosts send it.
@@ -410,7 +419,7 @@ That sidecar could read:
 [{"name": "paid retry left unsettled", "test": "a paid retry settles and a late reply leaves it settled", "file": "checkout.cjs", "find": "const SETTLE_PAID_RETRY = true;", "replace": "const SETTLE_PAID_RETRY = false;"}]
 ```
 
-Each well-formed entry is an obligation `tests/X.test.js::TEST::defect:NAME` beside the test's own, with the whole entry in its `config` and the sidecar among its inputs. A sidecar that is not one JSON array, or repeats a name, is rejected whole (`defects-malformed`); a bad entry is rejected with its reason (`defect-malformed`, `defect-test-unknown`, `defect-file-outside`). The check copies the binding's files into a fresh folder, keeping their relative paths, and runs the test on that unchanged copy first. Only if it passes there does the check copy the files again into a second fresh folder, make the one replacement there and run the test again, so that nothing the clean run wrote can decide the defect run; both folders are removed afterwards and the source files are never changed. The check keeps at most 8 MiB of each of the clean run's output streams, the same number as the run's `output_bytes`; a clean run that prints more is stopped and comes out `clean-copy-failed`. The defect is caught (`passed`) only when the clean copy passed, the test runner then exits 1 with one top-level result, a failure under the test's name, and everything that failed in it was the test's own code or that of its cases ([decision 0081](../decisions/0081-a-node-tests-cases-count-as-its-own-and-a-test-file-without-a-test-is-refused.md)). A defect the test does not notice is `failed`. A `find` that no longer occurs exactly once is `error` (`stale-defect`), as is any other outcome: `clean-copy-failed` (the test did not pass on the unchanged copy, most often because the binding leaves out a file the test reads; add that file to the binding's `match`), `not-this-test`, `defect-broke-loading` (the test or a case could not load or parse something), `not-the-tests-own-failure` (a hook failed, for example, or a case ran out of time), `failure-untraceable` (nothing shows whose failure it was) or `result-and-exit-disagree`.
+Each well-formed entry is an obligation `tests/X.test.js::TEST::defect:NAME` beside the test's own, with the whole entry in its `config` and the sidecar among its inputs. A sidecar that is not one JSON array, or repeats a name, is rejected whole (`defects-malformed`); a bad entry is rejected with its reason (`defect-malformed`, `defect-test-unknown`, `defect-file-outside`). The check copies the binding's files into a fresh folder, keeping their relative paths, and runs the test on that unchanged copy first. Only if it passes there does the check copy the files again into a second fresh folder, make the one replacement there and run the test again, so that nothing the clean run wrote can decide the defect run; both folders are removed afterwards and the source files are never changed. If the project has [installed packages](first-run.md#your-own-project), each copy gets a link to them, which is taken away before the folder is removed. The check keeps at most 8 MiB of each of the clean run's output streams, the same number as the run's `output_bytes`; a clean run that prints more is stopped and comes out `clean-copy-failed`. The defect is caught (`passed`) only when the clean copy passed, the test runner then exits 1 with one top-level result, a failure under the test's name, and everything that failed in it was the test's own code or that of its cases ([decision 0081](../decisions/0081-a-node-tests-cases-count-as-its-own-and-a-test-file-without-a-test-is-refused.md)). A defect the test does not notice is `failed`. A `find` that no longer occurs exactly once is `error` (`stale-defect`), as is any other outcome: `clean-copy-failed` (the test did not pass on the unchanged copy, most often because the binding leaves out a file the test reads; add that file to the binding's `match`), `not-this-test`, `defect-broke-loading` (the test or a case could not load or parse something), `not-the-tests-own-failure` (a hook failed, for example, or a case ran out of time), `failure-untraceable` (nothing shows whose failure it was) or `result-and-exit-disagree`.
 
 **Let the test wait for what it starts.** Node cannot say which test an error belongs to when it is thrown in a timer, a callback, an event's listener, a stream or a worker, when it is a string and not an error, or when a plan is not met. Such a failure ends in `failure-untraceable`, even beside one of the test's own, because a hook's can look the same. Wait for the work in the test and assert on the outcome, for example with `await assert.doesNotReject(…)`, or plant a mistake that gives a wrong answer and does not throw.
 
@@ -469,6 +478,9 @@ gets the same name:
 | `not-the-tests-own-failure` | node-test final `reason` | Something failed that is not the test's own code or a case's: a hook, for example, or a time limit |
 | `failure-untraceable` | node-test final `reason` | The test failed, and nothing shows whose failure it was |
 | `clean-copy-failed` | node-test final `reason` | The clean copy could not be made or run (from #298) |
+| `package-not-found` | node-test final `reason` | Node found no package of a name that the test or its code asks for. What Node printed names it |
+| `installed-files-claimed` | node-test final `reason` | The binding matches files in `node_modules`, where the link to the installed packages has to stand |
+| `no-nameable-package` | node-test final `reason` | The folder of installed packages holds no file that a run could name |
 
 ## Where to look for the exact shape
 
@@ -517,7 +529,7 @@ Only a provider that passes all three parts passes the kit. One that offers no `
 | `same-id` | wire | The answer carries the request's `id`. The kit's ids are not a count from 1 |
 | `in-time` | wire | The answer comes within the request's `deadline_ms` |
 | `unsupported` | wire | A request for a capability your manifest does not offer gets an `error` with the code `unsupported` |
-| `fixture` | answers | Your fixture keeps [every rule of a fixture](#the-fixture-you-ship), and names exactly the tools your manifest needs |
+| `fixture` | answers | Your fixture keeps [every rule of a fixture](#the-fixture-you-ship), and names the tools of your manifest |
 | `enumerated` | answers | You enumerate exactly the obligations your fixture lists, once each, with `defect_of` where it says so. You reject nothing, and every input is sorted and among the files you were given |
 | `verdicts` | answers | Each obligation gets the expected verdict through each kernel. A run a kernel refuses is no verdict |
 | `reach` | answers | Every `passed` and `failed` says how far the check looked, in the final's `reach` ([the rules for checks](#rules-for-checks-that-need-tools) say what to put there). The kit judges that it is there, not whether it is true |
@@ -546,13 +558,14 @@ python conformance/provider/run_provider_kit.py --fixture my_fixture/fixture.jso
 
 The kit measures the `path` of each kernel and tool: a file by its bytes, a folder by its [tree digest](../protocol/tool-tree-digest.md). Name a kernel's whole folder if it is more than one file. The executor is one that a project's run could use: it gets `{"runs": [{"number", "run_key", "run"}]}` on standard input and prints `{"ended": true, "reports": [{"run_key", "report"}]}` on one line, with the digest of the tool it really ran. The kit works on a copy of your fixture's project and never changes yours.
 
-If you have no executor, use the kit's own: `["python", "conformance/provider/pinned_executor.py", "/full/path/to/site.json"]`, where the last word is this same site file. It runs any tool the file names, and then the `path` of each tool must be a full path. Five things to know:
+If you have no executor, use the kit's own: `["python", "conformance/provider/pinned_executor.py", "/full/path/to/site.json"]`, where the last word is this same site file. It runs any tool the file names, and then the `path` of each tool must be a full path. Six things to know:
 
 - A tool that is a single file holds only that file, so the last part of your `program` path must be its name. Name the whole folder of a tool that is more than one file.
 - A program must be one that your platform can start by itself. For a script, name its runtime as the program and the script as `${tool:NAME}/PATH`. A library is a tool too. A folder can't be an argument, so name one file of it, and let your script find the folder from that.
 - Your run finds its declared inputs and nothing else. What it prints comes back with standard output first and standard error after it, and so does each file you declared as an output. A declared file that is missing and not `optional` ends the check in `error`. So does anything at its place that is no plain file, such as a link or a folder, `optional` or not.
 - Your run is over when its program ends. What the program started and left running is ended then, and a file it was still writing comes back half done.
 - A run that keeps a folder or sets `memory_bytes` ends `unavailable`, because this executor can do neither.
+- It measures each tool before the first run that uses it and after the last. If a run changed one, no run that used it has a result, and each says which files are different. So keep caches out of your tools.
 
 **A change you did not declare.** You wrote the fixture, so agreeing with it shows little about files you never saw. Someone else can add `--undeclared FILE` to the command above, once your provider is fixed at a commit. The file holds one change in the shape of the fixture's own `change`, and `becomes` names a file beside it:
 
@@ -612,6 +625,7 @@ A verifier can keep every rule above and still be always wrong. So its author sh
 ```
 
 - `obligations` lists every obligation your provider enumerates on the project, with its final verdict. For a planted defect, `passed` means that it was caught. One your tool misses may be listed as `failed`, beside another of the same obligation that is caught.
+- `tools` names each tool of your manifest. One that [stands in the project](#what-the-manifest-fields-do-today) may be left out, because a project may lack it. If you name it, the kit copies it to its place in the fixture's project, and your project's files may not stand there.
 - `change` gives one input other bytes, those of the file `becomes` names. The verdict on the obligation must then be the one stated, and must come back when the bytes are restored. This shows that your verdict follows the bytes the check was given. The kit asks your provider to enumerate again after every change, and the obligation must still be there.
 - `unanswered` shows a tool that exits without answering the question, which must end in `error`. Leave it out if an obligation of the list already does. If your tool has no such ending, write `{"impossible_because": "..."}` and say why. If your tool writes its report only when it has an answer, declare that file `optional` and answer `error` yourself when it is missing. A file that is not `optional` and does not come back leaves the rule `NOT RUN`.
 
@@ -644,7 +658,7 @@ The exit status is 0 when every rule held and 1 when one was broken. A complete 
 
 **What it reads.** In the project's `dodona.toml`, `provider` is the name your manifest gives, and `match` names the files ([configuration](configuration.md)).
 
-**Where its tools are.** The command takes each tool from the PATH, or from where you say it is, and asks it for its version with `--version`. A tool that can't answer needs its version from you: a runner, a `.jar`, or a program without `--version`, as Go's is. The paths your provider names start where you point: if it starts `bin/python3`, name the folder that holds `bin`. A compiled runner is named by its binary. Build that outside `providers/`, for example into `out/`, and again after every change to its source. Nothing compares the two, so without a new build the old one runs.
+**Where its tools are.** The command takes each tool from the PATH, or from where you say it is, and asks it for its version with `--version`. A tool that can't answer needs its version from you: a runner, a `.jar`, or a program without `--version`, as Go's is. The paths your provider names start where you point: if it starts `bin/python3`, name the folder that holds `bin`. A compiled runner is named by its binary. Build that outside `providers/`, for example into `out/`, and again after every change to its source. Nothing compares the two, so without a new build the old one runs. A tool that [stands in the project](#what-the-manifest-fields-do-today) is taken from there and has no version. If it isn't there or can't be measured whole, the site file leaves it out, and the command says why.
 
 ```console
 $ python3 ../dodona/tools/use.py site --tool python=/opt/python --tool ruler=/opt/ruler --tool ruler-runner=providers/ruler/runner --tool-version ruler-runner=1.0

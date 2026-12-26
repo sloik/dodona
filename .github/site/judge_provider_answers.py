@@ -6,6 +6,8 @@ The shipped provider must pass the kit with its fixture, conformance/provider/no
 one line changed are judged the same way, and each must be refused for the rules named here. Without them a site that
 could not tell a wrong provider from a right one would look the same. The result of the shipped provider is printed whole.
 All of it is done twice: with this site's own executor, and with the kit's executor for any pinned tool, which must agree.
+With the second one the provider is also judged on a project whose code loads an installed package (decision 0088). This
+site's own executor takes no argument that names a file of a tool, and no project here needs that.
 """
 from __future__ import annotations
 
@@ -32,6 +34,16 @@ WRONG = (  # what the copy does, the text changed, what it becomes, and the rule
     ("a result does not say how far it looked", '"strength": STRENGTH, "reach": reach}', '"strength": STRENGTH}', [["reach", "not-stated"]]),
     ("a test that did not run is called failed", UNRUN, 'return final("failed")', [["unanswered", "another-verdict"]]),
     ("it stops when a test did not run", UNRUN, "raise SystemExit(1)", [["unanswered", "refused"]]),
+)
+# The same fixture where the code loads a package, once as each kind of module, and what was installed.
+PACKAGED = {"set": {"tools": ["node", "node-packages"]}, "files": {
+    "project/sum.js": "const same = require('same');\nmodule.exports = (a, b) => same(a + b);\n",
+    "changed/bad.test.js": "const test = require('node:test');\nconst { strictEqual } = require('node:assert');\n\n"
+                           "test('bad', async () => { const same = (await import('same')).default; strictEqual(same(2 + 3), 5); });\n"}}
+INSTALLED = {"same/package.json": '{"name": "same", "version": "1.0.0"}\n', "same/index.js": "module.exports = (what) => what;\n"}
+NO_LINK = (
+    ("a test gets no link to the packages", "link('.');\nconst done", "const done", [["follows-change", "another-verdict"], ["verdicts", "another-verdict"]]),
+    ("a planted copy gets no link to them", "  link(path.join(dir, 'work'));\n", "", [["verdicts", "another-verdict"]]),
 )
 
 
@@ -65,25 +77,33 @@ def main() -> int:
         tmp = pathlib.Path(folder).resolve()
         # No pin: the executor then reports the digest of the Node it ran, which the kit compares with the one measured here.
         (tmp / "executor.json").write_text(json.dumps({"programs": {"node": "node"}, "pins": []}), encoding="utf-8")
+        for name, text in INSTALLED.items():
+            (tmp / "installed" / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / "installed" / name).write_text(text, encoding="utf-8")
+        tools, packages = [{"name": "node", "version": version, "path": str(node)}], [{"name": "node-packages", "version": "0", "path": str(tmp / "installed")}]
         sites = {}
-        for name, executor in (("site", [str(SITE / "local_executor.py"), str(tmp / "executor.json")]),
-                               ("pinned", [str(KIT / "pinned_executor.py"), str(tmp / "pinned.json")])):
+        for name, executor, used in (("site", [str(SITE / "local_executor.py"), str(tmp / "executor.json")], tools),
+                                     ("pinned", [str(KIT / "pinned_executor.py"), str(tmp / "pinned.json")], tools),
+                                     ("packaged", [str(KIT / "pinned_executor.py"), str(tmp / "packaged.json")], tools + packages)):
             sites[name] = tmp / f"{name}.json"
             sites[name].write_text(json.dumps({
                 "kernels": {"first": {"command": [str(kernel)], "path": str(kernel)},
                             "second": {"command": [str(node), str(ROOT / "kernel2" / "dodona-kernel2.js")], "path": str(ROOT / "kernel2")}},
                 "executor": {"command": [sys.executable, *executor], "supplied_by": "this repository's own site"},
-                "tools": [{"name": "node", "version": version, "path": str(node)}]}), encoding="utf-8")
+                "tools": used}), encoding="utf-8")
 
-        (tmp / "fixture").mkdir()
-        fixture = provider_fixture.lay_out(json.loads((KIT / "node-test-fixture.json").read_text(encoding="utf-8")), {}, tmp / "fixture")
+        shipped, fixtures = json.loads((KIT / "node-test-fixture.json").read_text(encoding="utf-8")), {}
+        for name, case in (("plain", {}), ("packaged", PACKAGED)):
+            (tmp / "fixture" / name).mkdir(parents=True)
+            fixtures[name] = provider_fixture.lay_out(shipped, case, tmp / "fixture" / name)
         source = PROVIDER.read_text(encoding="utf-8")
         for name, site in sites.items():
+            fixture, copies = (fixtures["packaged"], NO_LINK) if name == "packaged" else (fixtures["plain"], WRONG)
             status, said, told = judge(PROVIDER, fixture, site)
             print(told)
             if status != 0 or said.get("passes_the_kit") is not True or said.get("judged") != "session, wire and answers judged":
                 wrong.append(f"the shipped provider does not pass the kit with the {name} executor (exit status {status})")
-            for does, text, becomes, rules in WRONG:
+            for does, text, becomes, rules in copies:
                 if source.count(text) != 1:
                     wrong.append(f"{does}: the text to change is in the provider {source.count(text)} times, so nothing was planted")
                     continue
@@ -97,7 +117,7 @@ def main() -> int:
                     print(f"refused as expected with the {name} executor, {does}: {broken}")
     for one in wrong:
         print(f"PROBLEM {one}")
-    print(json.dumps({"provider": "dodona.node-test", "passes_the_kit": not wrong, "executors": len(sites), "wrong_copies": len(WRONG), "problems": len(wrong)}))
+    print(json.dumps({"provider": "dodona.node-test", "passes_the_kit": not wrong, "rounds": len(sites), "wrong_copies": len(WRONG) + len(NO_LINK), "problems": len(wrong)}))
     return 1 if wrong else 0
 
 

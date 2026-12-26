@@ -4,8 +4,9 @@
 
 It judges part 3 of the provider kit (decision 0072), as `planted_provider.py` judges parts 1 and 2, whose session it
 uses. It checks that no line of a text file is longer than ten characters, and plants one defect for `narrow.txt`. In
-the modes `right`, `declares-a-file-it-may-lack` and `leaves-its-lists-out` it must be accepted. Every other mode is wrong in
-one place or asks for what the planted site cannot do, and `answer-cases.json` says what the kit must report of it.
+the modes `right`, `declares-a-file-it-may-lack`, `leaves-its-lists-out` and `can-use-a-tool-of-the-project` it must be
+accepted. Every other mode is wrong in one place or asks for what the planted site cannot do, and `answer-cases.json` says what
+the kit must report of it.
 """
 import pathlib
 import sys
@@ -22,6 +23,8 @@ def manifest() -> dict:
     body.update(name="planted-verifier", tools=[{"name": "ruler", "constraint": ">=1"}])
     if MODE == "needs-a-tool-its-fixture-does-not-name":
         body["tools"].append({"name": "saw", "constraint": ">=1"})
+    if MODE == "can-use-a-tool-of-the-project":
+        body["tools"].append({"name": "shelf", "constraint": ">=0", "in_project": "shelf"})
     if MODE == "offers-no-check":
         body["capabilities"] = [{"capability": "decision.index"}]
     return body
@@ -107,12 +110,14 @@ def answer(request: dict, offered: list, started: dict) -> dict:
             given = {"final": {"verdict": "error", "reason": "no-answer"}}
         elif not body["tools"]:
             given = {"final": {"verdict": "unsupported", "reason": "tool-not-given"}}
+        elif "shelf" in [tool["name"] for tool in body["tools"]] and not pathlib.Path("shelf", "wide.txt").is_file():
+            given = {"final": {"verdict": "unsupported", "reason": "shelf-not-there"}}
         else:
             args = (["--with-a-long-line"] if body["obligation"]["expect"] == "violated" else []) + [path]
             given = {"next": {"program": {"tool": "ruler", "path": "planted_ruler.py"},
                               "args": ["../" + args[0]] if MODE == "describes-a-run-no-host-accepts" else args,
                               "inputs": body["inputs"], "outputs": outputs(), "limits": {"wall_ms": 20000, "output_bytes": 1000},
-                              "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"]]}}
+                              "platform": body["platform"], "tools": [{"name": t["name"], "digest": t["digest"]} for t in body["tools"] if t["name"] != "shelf"]}}
     elif body["check"] in started:
         said = pathlib.Path(body["report"]["captured_output"]["path"]).read_text(encoding="utf-8")
         given = {"final": verdict(started[body["check"]], said)}

@@ -27,6 +27,7 @@ from collections.abc import Callable
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -118,6 +119,7 @@ class Answers:
         self.fixture: dict = {}
         self.site: dict = {}
         self.tools: list[dict] = []
+        self.in_place: dict[str, str] = {}  # the tools of the fixture that stand in its project, and where
         self.checks = 0
         self.reaches = 0  # results that said how far they looked
 
@@ -169,9 +171,15 @@ class Answers:
         self.fixture = fixture
         beside = self.fixture_file.parent
         self.report.evidence["fixture"] += [{"file": name, "identity": self.identity((beside / name).read_bytes())} for name in provider_fixture.named_files(fixture)]
-        needed = {tool["name"] for tool in self.manifest.get("tools", [])}
-        if needed != set(fixture["tools"]):
-            raise Wrong("fixture", "tools", f"the manifest needs {sorted(needed)}, and the fixture names {sorted(fixture['tools'])}")
+        # A project may lack a tool that would stand in it, and so may a fixture (decision 0088).
+        stands = {tool["name"]: tool.get("in_project") for tool in self.manifest.get("tools", [])}
+        needed = {name for name, place in stands.items() if place is None}
+        if not needed <= set(fixture["tools"]) <= set(stands):
+            raise Wrong("fixture", "tools", f"the manifest needs {sorted(needed)} and may use {sorted(set(stands) - needed)}, and the fixture names {sorted(fixture['tools'])}")
+        self.in_place = {name: stands[name] for name in fixture["tools"] if stands[name] is not None}
+        for name, place in self.in_place.items():
+            if taken := [file for file in fixture["files"] if file.startswith(place + "/")]:
+                raise Wrong("fixture", "tools", f"the project has {taken[0]!r} of its own in the folder where the tool {name} stands")
         for name in fixture["files"]:
             self.write(name, (beside / fixture["project"] / name).read_bytes())
 
@@ -202,6 +210,11 @@ class Answers:
         self.tools = [{"name": name, "version": here[name]["version"], "digest": measured(pathlib.Path(here[name]["path"]), self.identity)}
                       for name in canonical.sort_set(self.fixture["tools"])]
         self.report.evidence["tools"] = self.tools
+        for name, place in self.in_place.items():  # where the provider looks for it. What runs is the site's
+            try:
+                shutil.copytree(here[name]["path"], self.project / place, symlinks=True)
+            except OSError as err:
+                raise Unseen(f"the tool {name} could not be put into the project: {type(err).__name__}") from err
 
     def enumerated(self) -> None:
         self.read_site()

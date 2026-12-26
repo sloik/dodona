@@ -108,10 +108,14 @@
           },
           "constraint": {
             "type": "string"
+          },
+          "in_project": {
+            "$ref": "common.schema.json#/$defs/relpath",
+            "description": "The tool stands in the project, in this folder of its root: the packages an installer puts there, for example. A project without that folder is checked without the tool, so the provider has to answer for a check that was not given it."
           }
         }
       },
-      "description": "Tools the provider needs. Resolved and pinned by a tool.resolve provider together with everything they require; the provider never finds tools itself."
+      "description": "Tools the provider needs, and those it uses where a project has them (in_project). Resolved and pinned by a tool.resolve provider together with everything they require; the provider never finds tools itself."
     },
     "trusted_base": {
       "type": "array",
