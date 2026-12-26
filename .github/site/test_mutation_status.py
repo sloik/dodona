@@ -70,6 +70,13 @@ class StatusEvidenceTests(unittest.TestCase):
                 self.assertEqual(mutation_status.shard_source(COMMIT, artifacts),
                                  (artifacts / "cited", "2" * 40, {"inputs": said["inputs"], **said["cited"]}))
             check.assert_called_once_with(artifacts / "cited", COMMIT, mutation_status.ROOT)
+            # A lookup that cites nothing puts a note in the place of what an earlier attempt of the run had cited (issue 481).
+            write(artifacts / "rust/logs/plant-rust-0/shard-0.log", b"own")
+            write(artifacts / "cited/no-citation.json", b'{"cited": false}')
+            with self.assertRaisesRegex(ValueError, "shards of its own beside the ones it cites"):
+                mutation_status.shard_source(COMMIT, artifacts)
+            (artifacts / "cited/citation.json").unlink()
+            self.assertEqual(mutation_status.shard_source(COMMIT, artifacts), (artifacts, COMMIT, None))
 
     def test_binding_claims_the_shards_as_well_as_the_source_identity(self):
         pattern = tomllib.loads(PROJECT)["binding"][0]["match"]

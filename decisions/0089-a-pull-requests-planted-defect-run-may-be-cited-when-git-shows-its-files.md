@@ -7,6 +7,7 @@ governs:
   - .github/site/README.md
   - .github/site/cite_run.py
   - .github/site/intent_trace_status.py
+  - .github/site/mutation_status.py
   - .github/site/reconcile_trace.py
   - .github/workflows/checks.yml
   - .github/workflows/trace-reconciliation.yml
@@ -54,6 +55,8 @@ From what the shards themselves recorded between 24 December 2026, 23:30 UTC and
 
 **6. The lookup and the trace may read pull requests** (`pull-requests: read`). They still write nothing.
 
+**7. A run counts its own shards or cited ones, in every attempt.** All jobs of a run can be run again, and what the earlier attempts left is still there. If one of them planted the defects itself, the lookup cites nothing. If one of them cited and this one doesn't, a note takes the place of the old citation. Until now such a run could end red with nothing wrong ([issue 481](https://github.com/sloik/dodona/issues/481)).
+
 ## What this does not settle
 
 - **Squash merges.** The head of a squashed pull request isn't in `main`'s history. Nothing is cited then, and the shards run as they do today.
@@ -74,7 +77,7 @@ The tests come first and are seen to fail.
 
 1. **`cite_run.py`:** the walk, the question to git, and the misses. Each rule above has a test in a real git repository, and each is taken out once to see that a test objects.
 2. **`reconcile_trace.py` and `intent_trace_status.py`:** a cited run may be a push to `main` or a pull request's run, with both commits. Anything else is refused as before.
-3. **`tools/check_repo.py`:** only the lookup may read other runs and their pull requests, and it may write nothing. The trace's permissions are held to the same.
+3. **`tools/check_repo.py`:** only the lookup may read other runs and their pull requests, and it may write nothing. The trace's permissions are held to the same. A lookup that cites nothing has to leave its note.
 4. **The [site guide](../.github/site/README.md) and [docs/gap-checks.md](../docs/gap-checks.md)** say what may be cited.
 
 This change touches listed files under `.github/`, so by rule 2 it is planted again on `main` when it is merged. The merges after it are the first that can save anything.

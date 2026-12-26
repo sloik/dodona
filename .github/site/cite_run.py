@@ -11,7 +11,8 @@ before. A pull request starts with its own earlier runs, and any other event loo
 pull request's run had, so git has to show that they were these, whichever commit of main the run met. The run's digest must be
 the same, its logs must reconcile again, and no completed miss may be on record for that digest, which is looked up last.
 DIRECTORY then holds the cited receipts and logs and citation.json. Without such a run nothing is written, and the reason is
-printed. That is not a failure: the shards run.
+printed. That is not a failure: the shards run. The same holds for a run (GITHUB_RUN_ID) whose earlier attempt planted the
+defects itself.
 
 `check` verifies DIRECTORY against the commit checked out, without asking anybody.
 
@@ -218,8 +219,10 @@ def check(folder: pathlib.Path, commit: str, root: pathlib.Path = ROOT) -> dict:
     return said
 
 
-def find(record: dict, event: str, folder: pathlib.Path, host, root: pathlib.Path = ROOT, own: list[str] | None = None) -> dict:
-    """Write the run to cite into `folder`, or raise NotCited and leave nothing there."""
+def find(record: dict, event: str, folder: pathlib.Path, host, citing: int, root: pathlib.Path = ROOT, own: list[str] | None = None) -> dict:
+    """Write the run that `citing` may cite into `folder`, or raise NotCited and leave nothing there."""
+    if any(name.startswith("plant-") for name in host.names(citing)):
+        raise NotCited("an earlier attempt of this run planted the defects itself, and a run counts either its own shards or cited ones")
     pulled = before_merging(record["commit"], host, own)
     run = candidate(event, record["commit"], host, pulled)
     held = {}
@@ -362,10 +365,17 @@ class GitHub(History):
         """The jobs of one attempt of a run, or of every attempt."""
         return self._all(f"actions/runs/{number}/{'jobs?filter=all' if attempt is None else f'attempts/{attempt}/jobs'}", "jobs")
 
-    def artifact(self, number: int, name: str) -> dict[str, bytes]:
+    def _kept(self, number: int) -> list[dict]:
         if number not in self._artifacts:
             self._artifacts[number] = self._all(f"actions/runs/{number}/artifacts", "artifacts")
-        named = [each for each in self._artifacts[number] if each["name"] == name]
+        return self._artifacts[number]
+
+    def names(self, number: int) -> list[str]:
+        """What a run has kept so far, in any of its attempts."""
+        return [each["name"] for each in self._kept(number)]
+
+    def artifact(self, number: int, name: str) -> dict[str, bytes]:
+        named = [each for each in self._kept(number) if each["name"] == name]
         if len(named) != 1 or named[0]["expired"] is not False:
             raise NotCited(f"run {number} has no single {name} that is still kept")
         data = github_api(f"actions/artifacts/{named[0]['id']}/zip")
@@ -392,7 +402,8 @@ def main() -> int:
         if args.command == "find":
             event = os.environ.get("GITHUB_EVENT_NAME", "an unnamed event")
             branch = [os.environ["GITHUB_HEAD_REF"]] if os.environ.get("GITHUB_BASE_REF") == "main" else []
-            said = find(shard_tree.load(args.shard_record), event, args.directory, GitHub(), own=branch if event == "pull_request" else None)
+            said = find(shard_tree.load(args.shard_record), event, args.directory, GitHub(), int(os.environ["GITHUB_RUN_ID"]),
+                        own=branch if event == "pull_request" else None)
         elif args.command == "check":
             said = check(args.directory, commit)
         else:

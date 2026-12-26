@@ -79,6 +79,9 @@ class Host(cite_run.History):
     def jobs(self, number, attempt=None):
         return [job for job in self.held[number] if attempt in (None, job["run_attempt"])]
 
+    def names(self, number):
+        return [name for run, name in self.kept if run == number]
+
     def artifact(self, number, name):
         self.asked.append(name)
         if (number, name) not in self.kept:
@@ -164,19 +167,19 @@ class CiteRunTests(unittest.TestCase):
     def output(self, line: str, kernel: str = "rust", **changed) -> str:
         return f"caught   another\n{line}\n{json.dumps(closing(kernel, self.manifests[kernel], 0, shard_caught=False, **changed))}\n"
 
-    def find(self, event: str = "push", record: dict | None = None, own: list[str] | None = None) -> dict:
+    def find(self, event: str = "push", record: dict | None = None, own: list[str] | None = None, citing: int = 99) -> dict:
         folder = self.work / f"cited-{len(list(self.work.iterdir()))}"
         try:
-            said = cite_run.find(record or self.record(self.now), event, folder, self.host, self.root, own)
+            said = cite_run.find(record or self.record(self.now), event, folder, self.host, citing, self.root, own)
         except NotCited:
             self.assertFalse(folder.exists(), "a refused citation left something to use")
             raise
         self.folder = folder
         return said
 
-    def refused(self, why: str, event: str = "push", record: dict | None = None, own: list[str] | None = None) -> None:
+    def refused(self, why: str, event: str = "push", record: dict | None = None, own: list[str] | None = None, citing: int = 99) -> None:
         with self.assertRaisesRegex(NotCited, why):
-            self.find(event, record, own)
+            self.find(event, record, own, citing)
 
     def on_branch(self, name: str, text: str, branch: str = "topic") -> str:
         """One more commit on a branch, which starts where main stands. The checkout is on main again afterwards."""
@@ -252,6 +255,14 @@ class CiteRunTests(unittest.TestCase):
             with self.subTest(name=name, value=value):
                 self.host.listed["push"][0] = good | {name: value}
                 self.refused("no earlier run")
+
+    def test_a_run_whose_earlier_attempt_planted_the_defects_itself_cites_nothing(self):
+        """What counts them would find its shards beside the cited ones, and refuse a run with which nothing is wrong (issue 481)."""
+        self.host.kept[99, "provider-evidence-linux"] = {}
+        self.assertEqual(self.find()["cited"]["run_id"], 2)
+        for name in ("plant-rust-0", "plant-javascript-7"):
+            with self.subTest(name=name), unittest.mock.patch.dict(self.host.kept, {(99, name): {}}):
+                self.refused("an earlier attempt of this run planted the defects itself")
 
     def test_every_shard_and_both_summaries_must_have_succeeded(self):
         self.host.listed["push"].pop(0)
@@ -593,6 +604,13 @@ class GitHubTests(unittest.TestCase):
                              "issues/7/events": events})
             with self.subTest(events=events[-1:]):
                 self.assertEqual(host.opened("argo/topic"), [{"created_at": "2026-12-01T10:00:00Z", "base": "main", "moved": moved}])
+
+    def test_a_run_names_everything_it_has_kept(self):
+        kept = [{"id": number, "name": f"plant-rust-{number}", "expired": False} for number in range(101)]
+        with unittest.mock.patch.object(cite_run, "github_api", lambda path: json.dumps(
+                {"total_count": 101, "artifacts": kept[100 * (int(path.rpartition("=")[2]) - 1):][:100]}).encode("utf-8")
+                if path.startswith("actions/runs/7/artifacts?") else self.fail(path)):
+            self.assertEqual(cite_run.GitHub().names(7), [each["name"] for each in kept])
 
     def test_only_a_merged_pull_request_of_this_repository_into_main_names_its_branch(self):
         merged = {"merge_commit_sha": "a" * 40, "merged_at": "2026-12-01T10:00:00Z", "base": {"ref": "main"},

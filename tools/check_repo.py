@@ -4071,6 +4071,10 @@ LOOKUP_RUN = """python3 .github/site/shard_tree.py build "$RUNNER_TEMP/tree" --r
 python3 .github/site/cite_run.py find "$RUNNER_TEMP/inputs.json" "$RUNNER_TEMP/cited" | tee -a "$GITHUB_STEP_SUMMARY"
 if [ -d "$RUNNER_TEMP/cited" ]; then echo "cited=true" >> "$GITHUB_OUTPUT"; fi
 """
+NOT_CITED = {"if": "${{ !cancelled() && steps.find.outputs.cited != 'true' }}", "shell": "bash", "run": """rm -rf "$RUNNER_TEMP/cited"
+mkdir "$RUNNER_TEMP/cited"
+echo '{"cited": false}' > "$RUNNER_TEMP/cited/no-citation.json"
+"""}
 CITED = "${{ needs.cite.result == 'success' && needs.cite.outputs.cited == 'true' }}"
 CITED_GATE = """if [ "$CITED" = true ]; then ran=skipped; else ran=success; fi
 test "$SHARDS_RESULT" = "$ran"
@@ -4136,9 +4140,12 @@ def shard_input_problems(workflow: dict, listed: dict, exists=lambda path: (ROOT
     steps = lookup.get("steps") or [{}]
     looks = next((step for step in steps if step.get("id") == "find"), {})
     if looks.get("run") != LOOKUP_RUN or looks.get("shell") != "bash" or lookup.get("outputs") != {"cited": "${{ steps.find.outputs.cited }}"} \
-            or (steps[0].get("with") or {}).get("fetch-depth") != 0 or steps[-1].get("if") != "${{ steps.find.outputs.cited == 'true' }}" \
-            or (steps[-1].get("with") or {}).get("name") != "cited-planted-defects" or lookup.get("runs-on") != jobs.get("planted-defects-rust-shards", {}).get("runs-on"):
-        found.append("cite must measure a machine like the shards', look with cite_run.py over the whole history, and keep what it cites")
+            or (steps[0].get("with") or {}).get("fetch-depth") != 0 or lookup.get("runs-on") != jobs.get("planted-defects-rust-shards", {}).get("runs-on"):
+        found.append("cite must measure a machine like the shards', and look with cite_run.py over the whole history")
+    kept = steps[-1].get("with") or {}
+    if {name: value for name, value in steps[-2 % len(steps)].items() if name != "name"} != NOT_CITED or steps[-1].get("if") != "${{ !cancelled() }}" \
+            or kept.get("name") != "cited-planted-defects" or kept.get("path") != "${{ runner.temp }}/cited" or kept.get("overwrite") is not True:
+        found.append("cite must keep what it cites, or a note that it cites nothing in the place of an earlier attempt's citation")
     readers = [name for name, job in jobs.items() if {"actions", "pull-requests"} & set(job.get("permissions") or {})]
     if workflow.get("permissions") != {"contents": "read"} or readers != ["cite"] or lookup["permissions"] != {"contents": "read", "actions": "read", "pull-requests": "read"}:
         found.append("only cite may read other runs and their pull requests, and it may do nothing else")
@@ -4224,6 +4231,10 @@ def gap_shards_run_on_their_declared_inputs() -> None:
     plants["a lookup that sees only the last commit"] = lambda jobs, listed: jobs["cite"]["steps"][0]["with"].pop("fetch-depth")
     plants["a lookup that says it cites whatever it found"] = lambda jobs, listed: step(jobs, "cite", "cite_run.py").update(
         run=LOOKUP_RUN.replace('if [ -d "$RUNNER_TEMP/cited" ]; then echo "cited=true" >> "$GITHUB_OUTPUT"; fi', 'echo "cited=true" >> "$GITHUB_OUTPUT"'))
+    plants["an earlier attempt's citation left beside new shards"] = lambda jobs, listed: jobs["cite"]["steps"].pop(-2)
+    plants["a note that a lookup which failed doesn't leave"] = lambda jobs, listed: jobs["cite"]["steps"][-2].update({"if": "${{ steps.find.outputs.cited != 'true' }}"})
+    plants["only a citation kept"] = lambda jobs, listed: jobs["cite"]["steps"][-1].update({"if": "${{ steps.find.outputs.cited == 'true' }}"})
+    plants["an artifact that an earlier one keeps out"] = lambda jobs, listed: jobs["cite"]["steps"][-1]["with"].pop("overwrite")
     plants["a lookup on another kind of machine"] = lambda jobs, listed: jobs["cite"].update({"runs-on": "ubuntu-26.04-arm"})
     plants["a second job that reads other runs"] = lambda jobs, listed: jobs["planted-defects-rust"].update(permissions={"actions": "read"})
     plants["a lookup that may write"] = lambda jobs, listed: jobs["cite"]["permissions"].update(actions="write")

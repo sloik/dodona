@@ -112,9 +112,9 @@ def stage_receipt(manifest: bytes, downloaded: pathlib.Path, staged: pathlib.Pat
 def shard_source(commit: str, artifacts: pathlib.Path) -> tuple[pathlib.Path, str, dict | None]:
     """Where the shards' evidence of `commit` is, the commit they ran, and the citation that joins the two, if there is one.
 
-    A run has either its own shards or one it cites (decision 0067), never both."""
+    A run has either its own shards or one it cites (decision 0067), never both. A lookup that cites nothing leaves a note."""
     folder = artifacts / "cited"
-    if not folder.is_dir() or not any(folder.iterdir()):
+    if not folder.is_dir() or {path.name for path in folder.iterdir()} <= {"no-citation.json"}:
         return artifacts, commit, None
     if any((artifacts / kernel).is_dir() and any((artifacts / kernel).rglob("*.log")) for kernel in ("rust", "javascript")):
         raise ValueError("the run has shards of its own beside the ones it cites")
