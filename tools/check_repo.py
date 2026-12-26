@@ -2395,6 +2395,7 @@ def gap_workflows_are_safe() -> None:
     text = docs.read_text(encoding="utf-8") if docs.exists() else ""
     for old, new in (("python3 -I tools/check_docs.py diff", "python3 tools/check_docs.py diff"),
                      ("fetch-depth: 0", "fetch-depth: 0\n          ref: ${{ github.event.pull_request.head.sha }}"),
+                     ("fetch-depth: 0", "fetch-depth: 50"),  # then it doesn't know the other branches that a change holds (issue 503)
                      ("contents: read", "contents: write"),
                      ("refs/pull/$PR_NUMBER/head:", "refs/pull/$PR_NUMBER/merge:"),
                      ("PR_HEAD: ${{ github.event.pull_request.head.sha }}", "PR_HEAD: ${{ github.event.pull_request.merge_commit_sha }}"),
@@ -3263,6 +3264,8 @@ def pull_request_target_problems(text: str, enabled: bool = False) -> list[str]:
         found.append("gives the token write access, or uses a secret, under pull_request_target")
     if any(re.search(r"\bpython3?(?! -I)\s", line) for line in text.split("\n") if not line.lstrip().startswith("#")):
         found.append("runs Python without -I under pull_request_target, so a file in the working directory could be imported")
+    if "check_docs.py diff" in text and not re.search(r"^\s+fetch-depth: 0\s*$", text, flags=re.M):
+        found.append("judges a change without the whole history, so the checker can't see which other branches the change holds")
     if re.search(r"refs/pull/[^\s'\"]*/merge|merge_commit_sha", text):
         found.append("uses the pull request's merge commit under pull_request_target, which holds its code")
     runs = run_blocks(text)
