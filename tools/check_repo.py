@@ -509,6 +509,88 @@ def gap_readme_counts() -> None:
         problems.append("spec/CLAIMS.md lists a claim id twice")
 
 
+def intents_as_resolved(project: str) -> dict[str, dict]:
+    """Each intent as a kernel resolves it for `project`, worked out from the files alone, with its baseline.
+
+    A model case is named by its folder and configuration. A test is named by the path in the criterion's pattern, its title
+    and its planted defects: the combined trace stages the file at that path."""
+    import canonical
+    import project_status
+    import status as status_tool
+    names = {f"{path.parent.name}/{case['config'].removesuffix('.cfg')}" for path in (ROOT / "spec").glob("*/expected.json")
+             for case in json.loads(path.read_text(encoding="utf-8"))["cases"]}
+    files = {path.name: path for folder in ("conformance/project", "kernel2") for path in (ROOT / folder).glob("*.test.*")}
+    written = {path.name[:4]: status_tool.intents_tool.read(path)[1] for path in (ROOT / "intents").glob("[0-9]*.md")}
+    for item in (item for items in written.values() for item in items):
+        for pattern in item["scopes"].get(project, []) if "scopes" in item else item.get("checks", []):
+            shown = pattern.removesuffix("*")
+            file = shown.rsplit("/", 1)[-1]
+            if file.endswith(".test.js") and file in files:
+                names.update(f"{shown}::{title}" for title in re.findall(r"^test\('([^'\\]+)'", files[file].read_text(encoding="utf-8"), re.M))
+                planted = json.loads(files[file.removesuffix("js") + "defects.json"].read_text(encoding="utf-8"))
+                names.update(f"{shown}::{entry['test']}::defect:{entry['name']}" for entry in planted)
+    intents = status_tool.read_intents(dict.fromkeys(names, ""))
+    for name, intent in intents.items():
+        for item in written[name]:
+            if "scopes" in item:
+                intent["criteria"][item["id"]].update(
+                    configuration=project, scopes={key: project_status.canonical_sorted(found) for key, found in item["scopes"].items()})
+        intent["baseline"] = canonical.identity({"owner": intent["owner"], "words": intent["words"], "criteria": intent["criteria"],
+                                                 "children": project_status.canonical_sorted(intent["children"])})
+    return intents
+
+
+def shown_status_problems(table: str, readme: str, intents: dict[str, dict], agreed: set[tuple[str, str]]) -> list[str]:
+    """What the table of intents and the README say of dodona's own status that the owner's recorded confirmations do not
+    allow. `agreed` holds the owner and the baseline of each confirmation."""
+    rows = dict(re.findall(r"^\| \[(\d{4})\]\([^)]*\) \|.*\| ([a-z]+) \|$", table, re.M))
+    if set(rows) != set(intents):
+        return ["intents/README.md: the table must give each intent's status today, in one word"]
+    found, met = [], {"fulfilled", "delivered"}
+    for name, intent in sorted(intents.items()):
+        confirmed = (intent["owner"], intent["baseline"]) in agreed
+        if not confirmed and rows[name] != "draft":
+            found.append(f"intents/README.md: {name} is not confirmed as it stands, so it is `draft`, not `{rows[name]}`: its words, "
+                         "its gates or the names of its checks have changed since. records/README.md says how it is confirmed again")
+        if confirmed and rows[name] == "draft":
+            found.append(f"intents/README.md: {name} is confirmed as it stands, so it is not `draft`")
+        if rows[name] in met and any(rows[child] not in met for child in intent["children"]):
+            found.append(f"intents/README.md: {name} is not `{rows[name]}` while a child of it is neither `fulfilled` nor `delivered`")
+    project = "passed" if set(rows.values()) <= met else "unknown"
+    if re.findall(r"project's own status is `([a-z]+)`", readme) != [project]:
+        found.append(f"README.md must say once that the project's own status is `{project}`, as the table in intents/README.md gives it")
+    return found
+
+
+def gap_dodonas_own_status_is_not_overstated() -> None:
+    """Two planted defects were added to the tests behind 0005/3 and 0006/2. A confirmation covers the names of a criterion's
+    checks, so both intents were `draft` from then on, and the README went on saying that every intent was confirmed."""
+    import ledger
+    intents = intents_as_resolved("dodona")
+    acts = [entry["body"] for entry in ledger.read(ROOT / "records/owner.ledger")["entries"] if entry["kind"] == "act"]
+    agreed = {(act["actor"]["id"], act["target"]) for act in acts if act["kind"] == "confirm-baseline" and act["result"] == "agreed"}
+    if not agreed & {(intent["owner"], intent["baseline"]) for intent in intents.values()}:
+        problems.append("no intent is confirmed as it stands: either none is, or this check works out a baseline another way than the kernels")
+    problems.extend(shown_status_problems((ROOT / "intents/README.md").read_text(encoding="utf-8"),
+                                          (ROOT / "README.md").read_text(encoding="utf-8"), intents, agreed))
+    two = {"0001": {"owner": "o", "baseline": "a", "children": ["0002"]}, "0002": {"owner": "o", "baseline": "b", "children": []}}
+    both, one = {("o", "a"), ("o", "b")}, {("o", "a")}
+    for what, statuses, said, given, wanted in (
+            ("two confirmed intents that are met", ("delivered", "fulfilled"), "passed", both, None),
+            ("a child that is `draft`, said openly", ("open", "draft"), "unknown", one, None),
+            ("a child that is no longer confirmed", ("delivered", "fulfilled"), "passed", one, "0002 is not confirmed as it stands"),
+            ("a confirmation by somebody else", ("open", "fulfilled"), "unknown", {("o", "a"), ("p", "b")}, "0002 is not confirmed as it stands"),
+            ("a confirmed intent called `draft`", ("open", "draft"), "unknown", both, "0002 is confirmed as it stands"),
+            ("a parent `delivered` above a `draft`", ("delivered", "draft"), "unknown", one, "while a child of it is"),
+            ("a project `passed` with a `draft` in it", ("open", "draft"), "passed", one, "own status is `unknown`"),
+            ("a project `unknown` with every intent met", ("delivered", "fulfilled"), "unknown", both, "own status is `passed`"),
+            ("a table without one of the intents", ("delivered",), "passed", both, "must give each intent's status")):
+        table = "".join(f"| [{name}]({name}.md) | words | | {status} |\n" for name, status in zip(two, statuses, strict=False))
+        found = shown_status_problems(table, f"Here the project's own status is `{said}`.", two, given)
+        if [text for text in found if wanted is None or wanted not in text] or (wanted is not None and not found):
+            problems.append(f"the check of dodona's own shown status judges {what} wrongly: {found}")
+
+
 def gap_documents_give_a_decisions_present_status() -> None:
     """Three documents went on calling decision 0072 proposed after it was accepted. Where a document links a
     decision and gives its status directly after the link, as `([decision](link), proposed)`, the status must be the
@@ -12611,6 +12693,7 @@ def gap_a_tool_that_a_workflow_takes_alone_runs_alone() -> None:
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
+              gap_dodonas_own_status_is_not_overstated,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,

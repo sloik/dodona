@@ -16,6 +16,7 @@ You are that agent. Nobody expects a particular result. A provider that does not
 4. **A list of tools you may not choose,** because dodona's authors have used or tried them.
 5. **An empty folder** for your work, and the issue where your report goes.
 6. **The name of the session that starts you,** and what it has had to do with dodona. Your report repeats both.
+7. **Your own session's name,** the one the ledger would hold if you record what the trial showed. Your report states it, so that anyone can match the two.
 
 ## What you may read
 
