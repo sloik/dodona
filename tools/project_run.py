@@ -56,6 +56,9 @@ def check_run_input(asked) -> None:
     # Compared as a disk that ignores case and Unicode normalization would: there Records/owner.ledger is the owner's.
     if not ps.relpath_ok(rel) or rel not in listed or (isinstance(owner, str) and same_name(rel, owner)):
         raise Stop("bad-input", "ledger must be a relative path listed among ledgers, and not the owner's ledger")
+    # An entry holds no time, so the ledger read last counts as the latest, and what this run says has to be in it (decision 0080).
+    if listed.index(rel) != len(listed) - 1:
+        raise Stop("bad-input", "ledger must stand once in ledgers, at the end: the last one read says what happened last")
     executor = asked.get("executor")
     if not ps.command_ok(executor):
         raise Stop("bad-input", "executor must be a non-empty list of strings, none holding a NUL")
@@ -117,6 +120,8 @@ def counts_for(entries: list[dict], name: str, preimage: dict, writer: str, plat
         if body.get("verdict") not in ("passed", "failed") or not all(isinstance(body.get(k), str) for k in ("obligation", "platform", "writer", "core_key")) \
                 or not isinstance(body.get("preimage"), dict):
             continue
+        if body["verdict"] == "passed" and "reach" in body and not (isinstance(body["reach"], dict) and body["reach"].get("finished") is True):
+            continue  # a pass that does not say its search was finished (decision 0080)
         try:
             if canonical.identity(body["preimage"]) != body["core_key"]:
                 continue  # rejected: its key is not its own preimage's
@@ -131,24 +136,40 @@ def stable_reason(reason) -> bool:
     return isinstance(reason, str) and re.fullmatch(r"[a-z][a-z0-9-]*", reason) is not None
 
 
-def unsupported_for(entries: list[dict], name: str, preimage: dict, writer: str, platform: str) -> bool:
-    """A scheduling note is usable only for this writer, platform and exact canonical preimage."""
-    key = canonical.identity(preimage)
-    fields = {"obligation", "core_key", "preimage", "platform", "writer", "reason"}
-    for entry in entries:
-        body = entry.get("body")
-        if entry.get("kind") != "unsupported" or not isinstance(body, dict) or set(body) != fields:
+# What an entry holds that says why a check has no verdict (decisions 0042 and 0080), and what one of them is about.
+SUBJECT = ("obligation", "core_key", "writer", "platform")
+EXPLAINS = {"unsupported": {*SUBJECT, "preimage", "reason"}, "undecided": {*SUBJECT, "preimage", "reason", "outcome", "by"}}
+
+
+def latest_explanation(entries: list[dict], about: dict) -> dict | None:
+    """The last entry of either kind for the obligation, key, writer and platform of `about`, or None. One of another
+    shape, or under a key that is not its own preimage's, explains nothing."""
+    for entry in reversed(entries):
+        kind, body = entry.get("kind"), entry.get("body")
+        if kind not in EXPLAINS or not isinstance(body, dict) or set(body) != EXPLAINS[kind]:
             continue
-        if body["obligation"] != name or body["writer"] != writer or body["platform"] != platform or body["core_key"] != key:
+        if any(body[field] != about[field] for field in SUBJECT) or not stable_reason(body["reason"]) or not isinstance(body["preimage"], dict):
             continue
-        if not stable_reason(body["reason"]) or not isinstance(body["preimage"], dict):
+        if kind == "undecided" and (body["outcome"] not in ("error", "unavailable") or body["by"] not in ("host", "provider")):
             continue
         try:
-            if canonical.identity(body["preimage"]) == key:
-                return True
+            if canonical.identity(body["preimage"]) == body["core_key"]:
+                return entry
         except ValueError:
             continue
-    return False
+    return None
+
+
+def unsupported_for(entries: list[dict], name: str, preimage: dict, writer: str, platform: str) -> bool:
+    """A check is left out of a run only while the last word on it is that it is not supported."""
+    last = latest_explanation(entries, {"obligation": name, "core_key": canonical.identity(preimage), "writer": writer, "platform": platform})
+    return last is not None and last["kind"] == "unsupported"
+
+
+def already_said(entries: list[dict], kind: str, body: dict) -> bool:
+    """Whether the last entry on this check says the same: a repeat would tell nothing new (decision 0080)."""
+    last = latest_explanation(entries, body)
+    return last is not None and last["kind"] == kind and all(last["body"].get(field) == body.get(field) for field in ("outcome", "reason", "by"))
 
 
 
@@ -219,6 +240,8 @@ def packed_records(data: bytes, records: list[tuple[str, dict]]) -> tuple[int, b
             if identity in retained:
                 continue
             retained.add(identity)
+        if kind in EXPLAINS and already_said(read["entries"], kind, body):
+            continue
         entry = {"previous": previous, "kind": kind, "body": body}
         raw = canonical.encode(entry).encode("utf-8")
         lines.extend(b"dodona1 %d %s " % (len(raw), hashlib.sha256(raw).hexdigest().encode("ascii")) + raw + b"\n")
@@ -468,17 +491,16 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
     names = sorted(judged["obligations"], key=lambda n: (ps.sort_key(ps.ENUMERATED[n]["binding"]["name"]), ps.sort_key(n)))
     has_samples = any("varying" in criterion for intent in judged["intents"].values() for criterion in intent["criteria"].values())
     samples = planned_samples(scenario_report(kernel, judged)) if kernel and has_samples else {}
-    # Step 10: evidence takes precedence over a scheduling note.
+    # Step 10: a result that counts goes before a scheduling note, so only a check without one is left out for its note.
     plan = []
     reused = known_unsupported = 0
     for name in names:
         preimage = judged["obligations"][name]["preimage"]
-        if name in samples and not unsupported_for(entries, name, preimage, writer, platform):
-            plan.append(name)
-        elif counts_for(entries, name, preimage, writer, platform):
-            reused += 1
-        elif unsupported_for(entries, name, preimage, writer, platform):
+        current = counts_for(entries, name, preimage, writer, platform)
+        if not current and unsupported_for(entries, name, preimage, writer, platform):
             known_unsupported += 1
+        elif current and name not in samples:
+            reused += 1
         else:
             plan.append(name)
     counts = {"obligations": len(names), "reused": reused, "known_unsupported": known_unsupported,
@@ -523,15 +545,15 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
             for r in batch:
                 name = r["name"]
                 if answer == "unavailable":
-                    finals[name] = {"final": {"verdict": "unavailable"}, "unavailable": True}
+                    finals[name] = {"final": {"verdict": "unavailable", "reason": "executor-unavailable"}, "unavailable": True}
                 elif answer == "timed-out":
-                    finals[name] = {"final": {"verdict": "error", "reason": "run-timed-out"}}
+                    finals[name] = {"final": {"verdict": "error", "reason": "batch-timed-out"}}
                 elif answer == "mismatch":
                     finals[name] = {"final": {"verdict": "error", "reason": "batch-report-mismatch"}}
                 elif r["run_key"] not in answer:
                     finals[name] = {"final": {"verdict": "error", "reason": "run-missing"}}
                 elif not isinstance(answer[r["run_key"]], dict):
-                    finals[name] = {"final": {"verdict": "error", "reason": "run-report-not-an-object"}}
+                    finals[name] = {"final": {"verdict": "error", "reason": "run-report-mismatch"}}
                 else:
                     report = answer[r["run_key"]]
                     advance(name, lambda name=name, report=report: steps[name].send(report), steps, waiting, finals, steps[name])
@@ -545,44 +567,51 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
             name for name in started
             if finals[name].get("final", {}).get("verdict") in ("error", "unavailable")
         ]
-    # Step 13: record passed and failed verdicts and stable unsupported reasons, in plan order.
-    # Decision 0082 rule 3: each check that ends without a verdict is named, with the rule that refused it or with its
-    # provider's own words. The two stay apart, so nothing a provider says can be taken for the host's.
+    # Step 13: record passed and failed verdicts, that a provider supports no such check, and why a check that was started
+    # has no answer (decision 0080), in plan order. Decision 0082 rule 3: each check that ends without a verdict is named, with
+    # the host's reason or with its provider's own words. The two stay apart, so nothing a provider says can be taken
+    # for the host's.
     records, silent = [], []
     for name in plan:
         got = finals[name]
         entry = {"binding": ps.ENUMERATED[name]["binding"]["name"], "name": name}
-        if "refused" in got:
-            counts["refused"] += 1
-            silent.append(dict(entry, ended="refused", reason=got["refused"]))
-            continue
         final = got.get("final", {})
-        verdict = "unavailable" if got.get("unavailable") else final["verdict"]
-        reason = final.get("reason")
-        unsupported = verdict == "unsupported" and stable_reason(reason)
-        evidence = verdict in ("passed", "failed")
-        if (evidence or unsupported) and not inputs_unchanged(root, ps.ENUMERATED[name]["inputs"]):
+        ended = "refused" if "refused" in got else "unavailable" if got.get("unavailable") else final["verdict"]
+        reason = got["refused"] if ended == "refused" else final.get("reason")
+        by_provider = got.get("by_provider", False)
+        unsupported = ended == "unsupported"
+        evidence = ended in ("passed", "failed")
+        undecided = ended in ("error", "unavailable", "refused") and got.get("refused") != "check-not-offered"
+        # The key of a check whose inputs changed no longer names what was checked, so nothing is recorded under it.
+        changed = (evidence or unsupported or undecided) and not inputs_unchanged(root, ps.ENUMERATED[name]["inputs"])
+        if changed and not undecided:
             counts["error"] += 1
             silent.append(dict(entry, ended="error"))
             continue
-        counts[verdict] += 1
+        counts[ended] += 1
         if not evidence:
-            words = {"provider_reason": reason} if got.get("by_provider") and isinstance(reason, str) else {}
-            silent.append(dict(entry, ended=verdict, **words))
-        if evidence or unsupported:
+            words = {"reason": reason} if not by_provider else {"provider_reason": reason} if isinstance(reason, str) else {}
+            silent.append(dict(entry, ended=ended, **words))
+        if not changed and (evidence or unsupported or undecided):
             preimage = judged["obligations"][name]["preimage"]
             identity = {"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
                         "platform": platform, "writer": writer}
             if unsupported:
-                records.append(("unsupported", dict(identity, reason=reason)))
+                records.append(("unsupported", dict(identity, reason=reason if stable_reason(reason) else "no-reason-given")))
+            elif undecided:
+                stated = by_provider and stable_reason(reason)
+                records.append(("undecided", dict(identity, outcome="unavailable" if ended == "unavailable" else "error",
+                                                 reason=reason if stated or not by_provider else "no-reason-given",
+                                                 by="provider" if stated else "host")))
             else:
                 strength = final["strength"]
-                records.append(("evidence", dict(identity, verdict=verdict, strength=strength,
+                far = {"reach": final["reach"]} if "reach" in final else {}
+                records.append(("evidence", dict(identity, verdict=ended, strength=strength, **far,
                                                 level=host.LEVEL_OF_RANK.get(strength.get("rank"), "asserted"), runs=receipts[name])))
                 if name in assignments and receipts[name]:
                     assignment = assignments[name]
                     receipt = canonical.identity({"assignment": assignment, "runs": receipts[name]})
-                    records.append(("sample-result", {"assignment": assignment, "writer": writer, "receipt": receipt, "verdict": verdict}))
+                    records.append(("sample-result", {"assignment": assignment, "writer": writer, "receipt": receipt, "verdict": ended}))
     append_project(asked, root, records)
     # Step 14: the ledgers read again, the status view made from them.
     new_entries, note, absent = ps.entries_of(root, asked)

@@ -8,7 +8,8 @@ Executor modes: `runs`; `is-unavailable`, `cancels` and `times-out`, which end e
 reports another digest; `says-nothing`, which prints no answer; `loses-the-output`, which names bytes that are not there;
 `keeps-the-output-elsewhere`, which names them by a path no host reads; `ends-its-caller`, so that no report comes back.
 Host modes: `agrees`; `turns-verdicts`, which answers `passed` for `failed` and the reverse; `stops`, which exits with an
-error; `confirms-no-teardown`, which could not confirm that the provider was ended.
+error; `confirms-no-teardown`, which could not confirm that the provider was ended; `shows-no-reach`, which leaves out
+how far a result looked, as a kernel from before decision 0080 does; `shows-another-reach`, which says it did not finish.
 """
 import hashlib
 import json
@@ -73,6 +74,10 @@ def second_host(mode: str) -> int:
         answer["verdict"] = {"passed": "failed", "failed": "passed"}.get(answer.get("verdict"), answer.get("verdict"))
     if mode == "confirms-no-teardown":
         answer = {"outcome": "verdict", "verdict": "error", "reason": "teardown"}
+    if mode == "shows-no-reach":
+        answer.pop("reach", None)
+    if mode == "shows-another-reach" and "reach" in answer:
+        answer["reach"] = {"finished": False, "stated": {}}
     print(json.dumps(answer))
     return done.returncode
 

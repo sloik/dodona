@@ -75,7 +75,7 @@
         "passed",
         "failed"
       ],
-      "description": "Only reusable verdicts are written to the ledger. Other outcomes are reported and logged, not recorded as evidence."
+      "description": "Only reusable verdicts are recorded as evidence. Other outcomes are reported, and an entry of another kind says why the check has no answer."
     },
     "inputs": {
       "type": "object",
@@ -262,6 +262,9 @@
     "strength": {
       "$ref": "common.schema.json#/$defs/strength",
       "description": "Required for records of checks and of conformance. A build record has none: building shows nothing about correctness."
+    },
+    "reach": {
+      "$ref": "common.schema.json#/$defs/reach"
     },
     "isolation": {
       "$ref": "common.schema.json#/$defs/isolation"

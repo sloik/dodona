@@ -67,11 +67,11 @@ What still holds: the grade is shown as `helper`, an amended criterion is at mos
 
 ## Consequences
 
-Nothing below is built, and until this record is accepted both kernels and the kit keep `apart`. The cases come first and are seen to fail.
+Items 1 to 3 come with the change that builds this record. Until that has merged, both kernels and the kit keep `apart`. The cases come first and are seen to fail.
 
 1. **The kit:** the scenario `a_missing_grant_floor_is_apart` is replaced by one where a missing floor lets an exception at `helper` take effect and refuses one at `self`. A second states `apart` and refuses the one at `helper`. The native cases do the same for a change of policy: the one that refuses an act at `self` with no floor stated keeps its answer and changes its reason, the one that refuses an act at `helper` is turned round, and one that states `apart` refuses it.
 2. **Both kernels and `tools/policy_input.py`** take the new default, each kernel with a planted defect for each way to get it wrong: `self`, and the old `apart`. The kernel files are bound by claim C37, so this needs a recorded run.
 3. **The texts:** [MODEL.md](../MODEL.md) §5, [conformance/README.md](../conformance/README.md) and the description in [protocol/policy.schema.json](../protocol/policy.schema.json), with the repository check that holds these texts and the tool to the same five defaults.
-4. **[Decision 0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md)** is only proposed. It gives `apart` for a reference that states no `change-policy` floor. If both records are accepted, that row reads `helper`.
+4. **[Decision 0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md)** gives a reference that states no `change-policy` floor the default of this record.
 
 This project's own status does not change: its [policy](../policy.toml) states all five floors, and `apart` for these two. That is the same trap, stated by hand, so no exception and no change of policy can be approved here today. Whether this project should state `helper` until the parts above exist is not ruled here. It would gain from that, so it needs a change of its own that says so, approved by a session other than its author's.

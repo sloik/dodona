@@ -172,6 +172,31 @@ def run(body: dict) -> dict:
     return described
 
 
+# What a final says about how far it looked (decision 0080), by mode: the fields in which it differs from a plain pass.
+FAR = {"finished": True, "stated": {"cases": 100, "seed": "a1"}}
+SHORT = dict(FAR, finished=False)
+STOPPED = {"verdict": "error", "reason": "too-many-states"}
+REACH = {
+    "states-its-reach": {"reach": FAR},
+    "states-no-more-than-an-end": {"reach": {"finished": True, "stated": {}}},
+    "unfinished-pass": {"reach": SHORT},
+    "unfinished-failure": {"verdict": "failed", "reach": SHORT},
+    "unfinished-error": dict(STOPPED, reach=SHORT),
+    "unfinished-pass-of-another-class": {"strength": {"class": "proof", "rank": RANK}, "reach": SHORT},
+    "reach-not-an-object": {"reach": "all of it"},
+    "reach-null": {"reach": None},
+    "reach-without-finished": {"reach": {"stated": {}}},
+    "reach-without-stated": {"reach": {"finished": True}},
+    "reach-with-another-field": {"reach": dict(FAR, depth=12)},
+    "reach-finished-is-a-number": {"reach": dict(FAR, finished=1)},
+    "reach-stated-is-a-list": {"reach": dict(FAR, stated=[12])},
+    "reach-states-a-list": {"reach": dict(FAR, stated={"depth": [12]})},
+    "reach-states-a-boolean": {"reach": dict(FAR, stated={"complete": True})},
+    "malformed-reach-on-an-error": dict(STOPPED, reach=None),
+    "two-faults-reach-and-attachment": {"reach": None, "attachments": [{"path": "../outside.txt", "identity": "sha256:" + "f" * 64}]},
+}
+
+
 def main() -> None:
     pidfile = os.environ.get("DODONA_TEST_PIDFILE")
     if pidfile:
@@ -237,6 +262,8 @@ def main() -> None:
                 answer = {"final": {"verdict": "failed", "strength": {"class": "test", "rank": RANK}}}
         else:
             answer = passed
+            if MODE in REACH:
+                answer = {"final": dict(passed["final"], **REACH[MODE])}
             if MODE == "stronger-than-declared":
                 answer = {"final": {"verdict": "passed", "strength": {"class": "test", "rank": "exhaustive"}}}
             if MODE == "failed-stronger-than-declared":
@@ -308,7 +335,7 @@ def main() -> None:
                 answer = {"final": dict(passed["final"], attachments=[{"path": "evidence.txt", "identity": "sha256:" + "f" * 64},
                                                                       {"path": "missing.txt", "identity": "sha256:" + "0" * 64}])}
             if MODE == "final-error-saying-unavailable":
-                answer = {"final": {"verdict": "error", "reason": "run-unavailable"}}
+                answer = {"final": {"verdict": "error", "reason": "executor-unavailable"}}  # the host's own word
             if MODE in ("same-run-twice", "replays-a-continuation-id"):
                 answer = {"next": run(body_of_start)} if body["run"] == 1 else passed  # noqa: F821
             if MODE == "invented-verdict":

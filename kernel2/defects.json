@@ -769,8 +769,8 @@
       "name": "an obligation shows the weakest of its records instead of the strongest",
       "model_case": "(round 3)",
       "file": "status.js",
-      "find": "strongestOf(records.map(statedLevel))",
-      "replace": "weakestOf(records.map(statedLevel))"
+      "find": "status === 'passed' ? strongestOf(records.map(statedLevel))",
+      "replace": "status === 'passed' ? weakestOf(records.map(statedLevel))"
     },
     {
       "name": "a failed or conflicting obligation still shows its level",
@@ -1838,35 +1838,35 @@
       "name": "check: a run that did not exit is passed to the provider",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (report.end !== 'exited') return verdict('error');\n",
+      "find": "  if (CUT_SHORT.includes(report.end)) return error(report.end);\n  if (report.end !== 'exited') return error('run-report-mismatch');\n",
       "replace": ""
     },
     {
       "name": "check: an unavailable run is an error",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (report.end === 'unavailable') return verdict('unavailable');\n",
+      "find": "  if (report.end === 'unavailable') return { verdict: 'unavailable', reason: 'executor-unavailable' };\n",
       "replace": ""
     },
     {
       "name": "check: the report's platform is not compared with the run's",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (identityOf(report.platform === undefined ? null : report.platform) !== identityOf(run.platform)) return verdict('error');\n",
+      "find": "  if (identityOf(report.platform === undefined ? null : report.platform) !== identityOf(run.platform)) return error('run-report-mismatch');\n",
       "replace": ""
     },
     {
       "name": "check: the report's tools are not compared with the run's",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (!sameTools(report.tools_ran, run.tools)) return verdict('error');\n",
+      "find": "  if (!sameTools(report.tools_ran, run.tools)) return error('run-report-mismatch');\n",
       "replace": ""
     },
     {
       "name": "check: an executor that prints no report is passed on",
       "model_case": "(host checks)",
       "file": "check.js",
-      "find": "  if (!isObject(report)) return verdict('error');\n",
+      "find": "  if (!isObject(report)) return error('run-report-mismatch');\n",
       "replace": "  if (!isObject(report)) return null;\n"
     },
     {
@@ -2106,7 +2106,7 @@
       "name": "status step 1: a policy with a field more is accepted",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
+      "find": "if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', ...SOURCES_ASKED, 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {",
       "replace": "if (!isObject(policy) || !POLICY_FIELDS.every((field) => Object.hasOwn(policy, field))) {"
     },
     {
@@ -2750,23 +2750,23 @@
       "name": "unsupported follows another writer",
       "model_case": null,
       "file": "status.js",
-      "find": "typeof body.writer === 'string' && body.writer === self.writer",
-      "replace": "typeof body.writer === 'string'",
+      "find": "typeof entry.body.writer === 'string' && entry.body.writer === self.writer",
+      "replace": "typeof entry.body.writer === 'string'",
       "witness": "run_kit: status/unsupported_reason_belongs_to_the_current_key"
     },
     {
       "name": "unsupported follows a stale key",
       "model_case": null,
       "file": "status.js",
-      "find": "&& body.obligation === name && body.core_key === key",
-      "replace": "&& body.obligation === name && typeof key === 'string'",
+      "find": "&& entry.body.obligation === name && entry.body.core_key === key",
+      "replace": "&& entry.body.obligation === name && typeof key === 'string'",
       "witness": "run_kit: status/unsupported_reason_belongs_to_the_current_key"
     },
     {
       "name": "run drops a valid unsupported reason",
       "model_case": null,
       "file": "project-run.js",
-      "find": "if (verdict === 'unsupported' && validUnsupportedReason(reason)) result.reason = reason;",
+      "find": "if (verdict === 'unsupported' && isReason(reason)) result.reason = reason;",
       "replace": "if (false) result.reason = reason;",
       "witness": "run_run_cases: an unsupported reason is written beside evidence"
     },
@@ -2793,8 +2793,8 @@
       "name": "run treats an executor error as unsupported",
       "model_case": null,
       "file": "project-run.js",
-      "find": "record.end = { outcome: ending.verdict };",
-      "replace": "record.end = ending.verdict === 'error'\n          ? { outcome: 'unsupported', reason: 'reported-as-unsupported' }\n          : { outcome: ending.verdict };",
+      "find": "record.end = { outcome: ending.verdict, reason: ending.reason };",
+      "replace": "record.end = ending.verdict === 'error'\n          ? { outcome: 'unsupported', reason: 'reported-as-unsupported' }\n          : { outcome: ending.verdict, reason: ending.reason };",
       "witness": "run_run_cases: a single invocation recovers after missing-report",
       "model_witnesses": {
         "liveness/mutant_gives_up_on_error": "run_run_cases: a single invocation recovers after missing-report"
@@ -2875,11 +2875,27 @@
       }
     },
     {
+      "name": "a lost submission is recorded as a report that does not match",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "ending = { verdict: 'error', reason: 'lost' };",
+      "replace": "ending = { verdict: 'error', reason: 'run-report-mismatch' };",
+      "witness": "native-executor-recovery: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a run still going is recorded as an executor that is not available",
+      "model_case": null,
+      "file": "resumable-executor.js",
+      "find": "ending = { verdict: 'unavailable', reason: 'still-running' };",
+      "replace": "ending = UNREACHABLE;",
+      "witness": "native-executor-recovery: a continued check resumes both original submissions"
+    },
+    {
       "name": "a finished executor reply is given the requested platform",
       "model_case": null,
       "file": "resumable-executor.js",
-      "find": "        report = result.report;",
-      "replace": "        report = { ...result.report, platform: request.run.platform };",
+      "find": "        ending = { report: result.report };",
+      "replace": "        ending = { report: { ...result.report, platform: request.run.platform } };",
       "witness": "native-executor-recovery: a saved executor report from another platform gives no evidence",
       "model_witnesses": {
         "executor-boundary/mutant_accept_mismatch": "native-executor-recovery: a saved executor report from another platform gives no evidence",
@@ -2890,8 +2906,8 @@
       "name": "a finished executor reply is given the requested tool identities",
       "model_case": null,
       "file": "resumable-executor.js",
-      "find": "        report = result.report;",
-      "replace": "        report = { ...result.report, tools_ran: request.run.tools };",
+      "find": "        ending = { report: result.report };",
+      "replace": "        ending = { report: { ...result.report, tools_ran: request.run.tools } };",
       "witness": "native-executor-recovery: a saved executor report with a different tool digest gives no evidence",
       "model_witnesses": {
         "executor-boundary/mutant_rewrite_tool": "native-executor-recovery: a saved executor report with a different tool digest gives no evidence",
@@ -3154,6 +3170,14 @@
       "witness": "run_run_cases: run records a distinct slot on each invocation until its sample is complete"
     },
     {
+      "name": "run: a pending sample is asked for although its provider cannot do the check",
+      "witness": "run_run_cases: a pending sample is left out while its provider has said nothing but that it cannot",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (samples.has(name) && own(entry, 'reason') !== 'unsupported')",
+      "replace": "if (samples.has(name))"
+    },
+    {
       "name": "run: a sample is submitted without its assignment key",
       "model_case": null,
       "file": "project-run.js",
@@ -3214,7 +3238,7 @@
       "witness": "run_kit: status/a_current_deferred_schedule_stays_open_after_ordinary_evidence",
       "model_case": null,
       "file": "status.js",
-      "find": "const states = liveSchedule && (hasSchedule(criterion) || verdicts.length > 0) ? [observed ? 'passed' : 'unknown']",
+      "find": "const states = liveSchedule && (canBeMet || verdicts.length > 0) ? [observed ? 'passed' : 'unknown']",
       "replace": "const states = liveSchedule && observed ? ['passed']"
     },
     {
@@ -3423,7 +3447,7 @@
       "model_case": null,
       "file": "resumable-executor.js",
       "find": "      if (handle === null) {\n        const accepted =",
-      "replace": "      if (prepared && handle === null) {\n        reports.push({ run_key: request.run_key, report: { end: 'unavailable' } });\n        continue;\n      }\n      if (handle === null) {\n        const accepted =",
+      "replace": "      if (prepared && handle === null) {\n        each.push(UNREACHABLE);\n        continue;\n      }\n      if (handle === null) {\n        const accepted =",
       "witness": "native-executor-recovery: dropped acknowledgment reuses the same submission key",
       "model_witnesses": {
         "executor-boundary/mutant_forget_submission": "native-executor-recovery: dropped acknowledgment reuses the same submission key"
@@ -3711,11 +3735,19 @@
     },
     {
       "name": "status: a missing grant floor lets any grant by the owner count",
-      "witness": "run_kit: status/a_missing_grant_floor_is_apart",
+      "witness": "run_kit: status/a_missing_grant_floor_is_helper",
       "model_case": null,
       "file": "acts.js",
-      "find": "'grant-amendment': 'apart',",
+      "find": "'grant-amendment': 'helper',",
       "replace": "'grant-amendment': 'self',"
+    },
+    {
+      "name": "status: a missing grant floor is apart, which no agent can reach",
+      "witness": "run_kit: status/a_missing_grant_floor_is_helper",
+      "model_case": null,
+      "file": "acts.js",
+      "find": "'grant-amendment': 'helper',",
+      "replace": "'grant-amendment': 'apart',"
     },
     {
       "name": "status: a missing observation floor lets the worker close its own gate",
@@ -3727,11 +3759,19 @@
     },
     {
       "name": "status: a missing policy-change floor lets the author approve its own change",
-      "witness": "run_status_cases: a change of policy by its own author does not count when the policy leaves its floor out",
+      "witness": "run_status_cases: a change of policy by its own author does not count when the reference leaves its floor out",
       "model_case": null,
       "file": "acts.js",
-      "find": "'change-policy': 'apart',",
+      "find": "'change-policy': 'helper',",
       "replace": "'change-policy': 'self',"
+    },
+    {
+      "name": "status: a missing policy-change floor is apart, which no agent can reach",
+      "witness": "run_status_cases: a change of policy at helper counts when the reference leaves its floor out",
+      "model_case": null,
+      "file": "acts.js",
+      "find": "'change-policy': 'helper',",
+      "replace": "'change-policy': 'apart',"
     },
     {
       "name": "status: a passed check not shown able to fail still meets its criterion",
@@ -3786,8 +3826,120 @@
       "witness": "run_status_cases: a change of policy below its floor does not count",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "    && LEVELS.indexOf(levelOf(entry.body, policy)) >= floor);",
-      "replace": "    && LEVELS.indexOf(levelOf(entry.body, policy)) >= 0);"
+      "find": "    && LEVELS.indexOf(levelOf(entry.body, reference)) >= floor);",
+      "replace": "    && LEVELS.indexOf(levelOf(entry.body, reference)) >= 0);"
+    },
+    {
+      "name": "status: a change of policy is judged by the floor it sets itself",
+      "witness": "run_status_cases: a change of policy that lowers its own floor needs the reference's floor",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  const floor = LEVELS.indexOf(floorFor(reference.floors, 'change-policy'));",
+      "replace": "  const floor = LEVELS.indexOf(floorFor(asked.policy.floors, 'change-policy'));"
+    },
+    {
+      "name": "status: a change of policy needs the stricter of the two floors",
+      "witness": "run_status_cases: a change of policy that raises its own floor needs only the reference's floor",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  const floor = LEVELS.indexOf(floorFor(reference.floors, 'change-policy'));",
+      "replace": "  const floor = Math.max(LEVELS.indexOf(floorFor(reference.floors, 'change-policy')), LEVELS.indexOf(floorFor(asked.policy.floors, 'change-policy')));"
+    },
+    {
+      "name": "status: the fact source a reference asks for is not read",
+      "witness": "run_status_cases: a change of policy does not count when the reference asks for attested facts",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;\n",
+      "replace": ""
+    },
+    {
+      "name": "status: checked facts are taken for declared ones",
+      "witness": "run_status_cases: a change of policy does not count when the reference asks for checked facts",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;\n",
+      "replace": "  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source === 'attested') return true;\n"
+    },
+    {
+      "name": "status: a changed policy's own fact source holds it back",
+      "witness": "run_status_cases: a change of policy counts at declared facts, whatever the changed policy asks for",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;\n",
+      "replace": "  if (Object.hasOwn(asked.policy, 'change_policy_source') && asked.policy.change_policy_source !== 'declared') return true;\n"
+    },
+    {
+      "name": "status: any fact source a reference states stops every change",
+      "witness": "run_status_cases: a change of policy counts at declared facts, whatever the changed policy asks for",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;\n",
+      "replace": "  if (Object.hasOwn(reference, 'change_policy_source')) return true;\n"
+    },
+    {
+      "name": "status: a fact source for a change of policy may be any word",
+      "witness": "run_status_cases: a fact source for a change of policy that is no source is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (Object.hasOwn(policy, field) && !['declared', 'attested', 'checked'].includes(policy[field])) {",
+      "replace": "    if (field === 'deferred_observation_source' && Object.hasOwn(policy, field) && !['declared', 'attested', 'checked'].includes(policy[field])) {"
+    },
+    {
+      "name": "status: without a reference policy a change needs only an act at self",
+      "witness": "run_status_cases: a change of policy does not count when the request holds no reference policy",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  const reference = own(asked, 'reference_policy');\n  if (reference === undefined) return true;\n",
+      "replace": "  const reference = own(asked, 'reference_policy') ?? { floors: { 'change-policy': 'self' } };\n"
+    },
+    {
+      "name": "status: without a reference policy the judged policy's floor decides",
+      "witness": "run_status_cases: a change of policy does not count when the request holds no reference policy",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  const reference = own(asked, 'reference_policy');\n  if (reference === undefined) return true;\n",
+      "replace": "  const reference = own(asked, 'reference_policy') ?? asked.policy;\n"
+    },
+    {
+      "name": "status: a floor the reference leaves out is read from the judged policy",
+      "witness": "run_status_cases: a change of policy by its own author does not count when the reference leaves its floor out",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  const floor = LEVELS.indexOf(floorFor(reference.floors, 'change-policy'));",
+      "replace": "  const floor = LEVELS.indexOf(floorFor({ ...asked.policy.floors, ...reference.floors }, 'change-policy'));"
+    },
+    {
+      "name": "status: a reference policy is not compared with the identity the request names",
+      "witness": "run_status_cases: a reference policy that is not the one the request names is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (reference !== identityOf(asked.reference_policy)) throw",
+      "replace": "    if (!isString(reference)) throw"
+    },
+    {
+      "name": "status: a reference policy without any identity is accepted",
+      "witness": "run_status_cases: a reference policy with no identity in the request is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (reference !== identityOf(asked.reference_policy)) throw",
+      "replace": "    if (reference !== undefined && reference !== identityOf(asked.reference_policy)) throw"
+    },
+    {
+      "name": "status: a reference policy beside a null identity is accepted",
+      "witness": "run_status_cases: a reference policy beside a null identity is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (reference !== identityOf(asked.reference_policy)) throw",
+      "replace": "    if (reference !== null && reference !== identityOf(asked.reference_policy)) throw"
+    },
+    {
+      "name": "status: the shape of a reference policy is not looked at",
+      "witness": "run_status_cases: a reference policy that a judged policy could not be is refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const wrong = policyProblem(asked.reference_policy);\n",
+      "replace": "    const wrong = isObject(asked.reference_policy) && isObject(asked.reference_policy.floors) ? null : policyProblem(asked.reference_policy);\n"
     },
     {
       "name": "status: a change of policy for another policy counts",
@@ -3802,16 +3954,16 @@
       "witness": "run_status_cases: a policy that names another line and differs raises only the reference doubt",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);",
-      "replace": "  if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);"
+      "find": "  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);",
+      "replace": "  if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);"
     },
     {
       "name": "status: the reference doubt comes before the criteria doubt",
       "witness": "run_status_cases: the reference doubts come after an unread criterion and before a missing ledger",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "  if (unread) doubts.push(DOUBTS.unread);\n  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);\n",
-      "replace": "  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);\n  if (unread) doubts.push(DOUBTS.unread);\n"
+      "find": "  if (unread) doubts.push(DOUBTS.unread);\n  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);\n",
+      "replace": "  const comparison = Object.hasOwn(asked, 'reference_policy_identity')\n    ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;\n  if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);\n  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);\n  if (unread) doubts.push(DOUBTS.unread);\n"
     },
     {
       "name": "manifest: the protocol version is not compared with the one offered",
@@ -3882,8 +4034,160 @@
       "witness": "run_kit: status/a_deferred_gate_with_no_schedule_and_no_check_is_uncovered",
       "model_case": null,
       "file": "status.js",
-      "find": "liveSchedule && (hasSchedule(criterion) || verdicts.length > 0) ?",
+      "find": "liveSchedule && (canBeMet || verdicts.length > 0) ?",
       "replace": "liveSchedule ?"
+    },
+    {
+      "name": "status: a schedule covers no criterion that nothing checks",
+      "witness": "run_kit: status/a_schedule_covers_a_deferred_criterion_nothing_checks",
+      "model_case": null,
+      "file": "status.js",
+      "find": "liveSchedule && (canBeMet || verdicts.length > 0) ?",
+      "replace": "liveSchedule && verdicts.length > 0 ?"
+    },
+    {
+      "name": "status: a due date is reported before a delivery",
+      "witness": "run_kit: status/a_schedule_covers_a_deferred_criterion_nothing_checks",
+      "model_case": null,
+      "file": "status.js",
+      "find": "else if (delivered === null) state = 'unrecorded';",
+      "replace": "else if (delivered === null) { state = 'unrecorded'; due = Number(seconds); }"
+    },
+    {
+      "name": "status: a schedule covers a hard or a soft criterion",
+      "witness": "run_kit: status/a_schedule_covers_no_hard_or_soft_criterion",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const states = liveSchedule && (canBeMet || verdicts.length > 0) ?",
+      "replace": "const states = hasSchedule(criterion) || liveSchedule && (canBeMet || verdicts.length > 0) ?"
+    },
+    {
+      "name": "status: a criterion covered by its schedule counts as a hard gate",
+      "witness": "run_kit: status/a_schedule_alone_guards_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return { gate: effectiveGate(criterion.gate), met,",
+      "replace": "return { gate: canBeMet && verdicts.length === 0 ? 'hard' : effectiveGate(criterion.gate), met,"
+    },
+    {
+      "name": "status: a condition with no limit covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "canBeMet = !['invalid_schedule', 'policy_blocked'].includes(details.state);",
+      "replace": "canBeMet = !['invalid_schedule', 'policy_blocked'].includes(details.state) || (typeof criterion.condition === 'string' && !Object.hasOwn(criterion, 'limit_days'));"
+    },
+    {
+      "name": "status: an empty condition covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "typeof criterion.condition === 'string' && criterion.condition !== ''\n",
+      "replace": "typeof criterion.condition === 'string'\n"
+    },
+    {
+      "name": "status: a condition that is not a text covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "typeof criterion.condition === 'string' && criterion.condition !== ''\n",
+      "replace": "criterion.condition !== undefined && criterion.condition !== ''\n"
+    },
+    {
+      "name": "status: a limit with no condition covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const valid = typeof criterion.condition === 'string' && criterion.condition !== ''\n",
+      "replace": "const valid = (criterion.condition === undefined || (typeof criterion.condition === 'string' && criterion.condition !== ''))\n"
+    },
+    {
+      "name": "status: a limit of zero days covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "&& wholeSecond(criterion.limit_days) && criterion.limit_days > 0;",
+      "replace": "&& wholeSecond(criterion.limit_days);"
+    },
+    {
+      "name": "status: a negative limit covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "&& wholeSecond(criterion.limit_days) && criterion.limit_days > 0;",
+      "replace": "&& Number.isSafeInteger(criterion.limit_days) && criterion.limit_days !== 0;"
+    },
+    {
+      "name": "status: a limit written as text covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "&& wholeSecond(criterion.limit_days) && criterion.limit_days > 0;",
+      "replace": "&& wholeSecond(Number(criterion.limit_days)) && criterion.limit_days > 0;"
+    },
+    {
+      "name": "status: a limit longer than policy allows covers",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "canBeMet = !['invalid_schedule', 'policy_blocked'].includes(details.state);",
+      "replace": "canBeMet = details.state !== 'invalid_schedule';"
+    },
+    {
+      "name": "status: a limit longer than policy allows and too long for an exact date is not called blocked",
+      "witness": "run_kit: status/a_schedule_no_observation_can_meet_covers_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "criterion.limit_days > maximum) state = 'policy_blocked';",
+      "replace": "criterion.limit_days > maximum\n    && BigInt(criterion.limit_days) * 86400n <= BigInt(Number.MAX_SAFE_INTEGER)) state = 'policy_blocked';"
+    },
+    {
+      "name": "status: after a delivery a due date that is not exact is accepted",
+      "witness": "run_kit: status/a_limit_with_no_exact_due_date_covers_nothing_after_a_delivery",
+      "model_case": null,
+      "file": "status.js",
+      "find": "if (seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';",
+      "replace": "if (delivered === null && seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';"
+    },
+    {
+      "name": "status: before a delivery the limit is tried from second zero",
+      "witness": "run_kit: status/before_a_delivery_the_due_date_is_tried_from_the_time_of_the_report",
+      "model_case": null,
+      "file": "status.js",
+      "find": "BigInt(first ?? asOf ?? 0)",
+      "replace": "BigInt(first ?? 0)"
+    },
+    {
+      "name": "status: a due date on the last exact second is refused",
+      "witness": "run_kit: status/before_a_delivery_the_due_date_is_tried_from_the_time_of_the_report",
+      "model_case": null,
+      "file": "status.js",
+      "find": "if (seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';",
+      "replace": "if (seconds >= BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';"
+    },
+    {
+      "name": "status: with no clock a limit is not tried at all",
+      "witness": "run_kit: status/with_no_clock_the_due_date_is_tried_from_second_zero",
+      "model_case": null,
+      "file": "status.js",
+      "find": "if (seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';",
+      "replace": "if ((first ?? asOf) !== null && seconds > BigInt(Number.MAX_SAFE_INTEGER)) state = 'invalid_schedule';"
+    },
+    {
+      "name": "status: with no clock no schedule covers",
+      "witness": "run_kit: status/with_no_clock_the_due_date_is_tried_from_second_zero",
+      "model_case": null,
+      "file": "status.js",
+      "find": "canBeMet = !['invalid_schedule', 'policy_blocked'].includes(details.state);",
+      "replace": "canBeMet = state.as_of !== null && !['invalid_schedule', 'policy_blocked'].includes(details.state);"
+    },
+    {
+      "name": "status: a delivery dated after the report does not move the start",
+      "witness": "run_kit: status/a_delivery_dated_after_the_report_is_where_the_limit_starts",
+      "model_case": null,
+      "file": "status.js",
+      "find": "BigInt(first ?? asOf ?? 0)",
+      "replace": "BigInt(delivered ?? asOf ?? 0)"
     },
     {
       "name": "status: why a definition was rejected is not given",
@@ -4081,8 +4385,8 @@
       "name": "run: a provider's own error loses its reason when a file changed",
       "model_case": null,
       "file": "project-run.js",
-      "find": "    const unsupported = end.outcome === 'unsupported' && end.reason !== undefined;\n",
-      "replace": "    const unsupported = end.outcome === 'unsupported' && end.reason !== undefined;\n    if (end.outcome === 'error' && !stillTheSame(root, startBody(sessions.find((each) => each.binding.name === end.binding), end.name).inputs)) delete end.said;\n",
+      "find": "      outcomes.push(why?.kind === 'undecided' ? end.outcome : 'error');\n",
+      "replace": "      outcomes.push(why?.kind === 'undecided' ? end.outcome : 'error');\n      if (end.outcome === 'error') delete end.said;\n",
       "witness": "run_run_cases: a provider's own error keeps its reason though a file changed"
     },
     {
@@ -4098,15 +4402,15 @@
       "witness": "run_run_cases: a check asking for a ninth run is refused",
       "model_case": null,
       "file": "project-run.js",
-      "find": "    if (ended === 'refused') entry.reason = end.reason;\n    else if (",
-      "replace": "    if ("
+      "find": "else if (end.reason !== undefined) entry.reason = end.reason;",
+      "replace": "else if (end.reason !== undefined && ended !== 'refused') entry.reason = end.reason;"
     },
     {
       "name": "run: a provider's word teardown refuses the run",
       "witness": "run_run_cases: a provider's word teardown is not the host's",
       "model_case": null,
       "file": "project-run.js",
-      "find": "    if (verdict === 'unsupported' && validUnsupportedReason(reason)) result.reason = reason;\n",
+      "find": "    if (verdict === 'unsupported' && isReason(reason)) result.reason = reason;\n",
       "replace": "    if (isString(reason)) result.reason = reason;\n"
     },
     {
@@ -4146,8 +4450,736 @@
       "witness": "run_run_cases: an unsupported reason for changed inputs is withheld",
       "model_case": null,
       "file": "project-run.js",
-      "find": "else if (ended === end.outcome && end.said !== undefined)",
-      "replace": "else if (end.said !== undefined)"
+      "find": "    if (ended === end.outcome) {\n",
+      "replace": "    if (ended === end.outcome || end.said !== undefined) {\n"
+    },
+    {
+      "name": "status: an undecided check counts as passed",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "else if (last !== undefined) Object.assign(judged, { reason: last.body.outcome, undecided: { reason: last.body.reason, by: last.body.by } });",
+      "replace": "else if (last !== undefined) judged.status = 'passed';"
+    },
+    {
+      "name": "status: an undecided check is called never run",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "else if (last !== undefined) Object.assign(judged, { reason: last.body.outcome, undecided: { reason: last.body.reason, by: last.body.by } });",
+      "replace": ""
+    },
+    {
+      "name": "status: an undecided check does not say who gave the reason",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "else if (last !== undefined) Object.assign(judged, { reason: last.body.outcome, undecided: { reason: last.body.reason, by: last.body.by } });",
+      "replace": "else if (last !== undefined) Object.assign(judged, { reason: last.body.outcome, undecided: { reason: last.body.reason } });"
+    },
+    {
+      "name": "status: an unavailable check is called an error",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "else if (last !== undefined) Object.assign(judged, { reason: last.body.outcome, undecided: { reason: last.body.reason, by: last.body.by } });",
+      "replace": "else if (last !== undefined) Object.assign(judged, { reason: 'error', undecided: { reason: last.body.reason, by: last.body.by } });"
+    },
+    {
+      "name": "status: an undecided entry of another writer says why",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "entry.body.writer === self.writer",
+      "replace": "(entry.kind === 'undecided' || entry.body.writer === self.writer)"
+    },
+    {
+      "name": "status: an undecided entry from another platform says why",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "entry.body.platform === self.platform",
+      "replace": "(entry.kind === 'undecided' || entry.body.platform === self.platform)"
+    },
+    {
+      "name": "status: an undecided entry of another obligation says why",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "entry.body.obligation === name",
+      "replace": "(entry.kind === 'undecided' || entry.body.obligation === name)"
+    },
+    {
+      "name": "status: an undecided entry outlives a change of inputs",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "entry.body.core_key === key",
+      "replace": "(entry.kind === 'undecided' || entry.body.core_key === key)"
+    },
+    {
+      "name": "status: an undecided entry under a key that is not its own says why",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "&& isObject(entry.body.preimage) && !isRejected(entry.body)",
+      "replace": "&& isObject(entry.body.preimage) && (entry.kind === 'undecided' || !isRejected(entry.body))"
+    },
+    {
+      "name": "status: an undecided entry with a field more says why",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return kind === 'undecided' && Object.keys(body).length === 8\n    && vocabulary.OUTCOMES.includes(body.outcome) && vocabulary.STATED_BY.includes(body.by);",
+      "replace": "return kind === 'undecided'\n    && vocabulary.OUTCOMES.includes(body.outcome) && vocabulary.STATED_BY.includes(body.by);"
+    },
+    {
+      "name": "status: an undecided entry with an outcome of its own says why",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return kind === 'undecided' && Object.keys(body).length === 8\n    && vocabulary.OUTCOMES.includes(body.outcome) && vocabulary.STATED_BY.includes(body.by);",
+      "replace": "return kind === 'undecided' && Object.keys(body).length === 8\n    && vocabulary.STATED_BY.includes(body.by);"
+    },
+    {
+      "name": "status: an undecided entry explained by nobody known says why",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return kind === 'undecided' && Object.keys(body).length === 8\n    && vocabulary.OUTCOMES.includes(body.outcome) && vocabulary.STATED_BY.includes(body.by);",
+      "replace": "return kind === 'undecided' && Object.keys(body).length === 8\n    && vocabulary.OUTCOMES.includes(body.outcome);"
+    },
+    {
+      "name": "status: a sentence stands as the reason of an undecided check",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "!vocabulary.isReason(body.reason)",
+      "replace": "!(kind === 'undecided' ? typeof body.reason === 'string' : vocabulary.isReason(body.reason))"
+    },
+    {
+      "name": "status: the first entry says why a check has no answer",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return ledger.findLast((entry) => explains(entry)",
+      "replace": "return ledger.find((entry) => explains(entry)"
+    },
+    {
+      "name": "status: an unsupported entry outweighs a later undecided one",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const last = latestExplanation(ledger, name, details.preimage, state.self);",
+      "replace": "const last = latestExplanation(ledger.filter(({ kind }) => kind === 'unsupported'), name, details.preimage, state.self)\n        ?? latestExplanation(ledger, name, details.preimage, state.self);"
+    },
+    {
+      "name": "status: an undecided entry outweighs a later unsupported one",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const last = latestExplanation(ledger, name, details.preimage, state.self);",
+      "replace": "const last = latestExplanation(ledger.filter(({ kind }) => kind === 'undecided'), name, details.preimage, state.self)\n        ?? latestExplanation(ledger, name, details.preimage, state.self);"
+    },
+    {
+      "name": "status: an undecided entry hides evidence that counts",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const judged = obligationStatus(records);",
+      "replace": "const judged = obligationStatus(latestExplanation(ledger, name, details.preimage, state.self)?.kind === 'undecided' ? [] : records);"
+    },
+    {
+      "name": "status: a check that ends undecided after evidence withdraws it",
+      "witness": "run_kit: status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const judged = obligationStatus(records);",
+      "replace": "const judged = obligationStatus(ledger.at(-1)?.kind === 'undecided' ? [] : records);"
+    },
+    {
+      "name": "status: evidence that does not count hides why a check has no answer",
+      "witness": "run_kit: status/an_undecided_reason_stands_when_later_evidence_does_not_count",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const last = latestExplanation(ledger, name, details.preimage, state.self);",
+      "replace": "const last = ledger.at(-1)?.kind === 'evidence' ? undefined : latestExplanation(ledger, name, details.preimage, state.self);"
+    },
+    {
+      "name": "status: a result does not show how far it looked",
+      "witness": "run_kit: status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "status.js",
+      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(records);",
+      "replace": "}"
+    },
+    {
+      "name": "status: a failure does not show how far it looked",
+      "witness": "run_kit: status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "status.js",
+      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(records);",
+      "replace": "} else if (judged.status === 'passed') judged.reach = statedReach(records);"
+    },
+    {
+      "name": "status: records that disagree show how far one of them looked",
+      "witness": "run_status_cases: two ledgers are read in order",
+      "model_case": null,
+      "file": "status.js",
+      "find": "} else if (judged.status !== 'conflict') judged.reach = statedReach(records);",
+      "replace": "} else judged.reach = statedReach(records);"
+    },
+    {
+      "name": "status: a result that does not say how far it looked is shown as finished",
+      "witness": "run_kit: status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return vocabulary.isReach(reach) ? reach : 'not-stated';",
+      "replace": "return vocabulary.isReach(reach) ? reach : { finished: true, stated: {} };"
+    },
+    {
+      "name": "status: how far a weaker record looked is shown",
+      "witness": "run_kit: status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const { reach } = records.findLast((body) => statedLevel(body) === level);",
+      "replace": "const { reach } = level === undefined ? {} : records.at(-1);"
+    },
+    {
+      "name": "status: the first record of a level says how far the result looked",
+      "witness": "run_kit: status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const { reach } = records.findLast((body) => statedLevel(body) === level);",
+      "replace": "const { reach } = records.find((body) => statedLevel(body) === level);"
+    },
+    {
+      "name": "status: a result borrows how far a weaker record looked",
+      "witness": "run_kit: status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const { reach } = records.findLast((body) => statedLevel(body) === level);",
+      "replace": "const { reach } = records.findLast((body) => statedLevel(body) === level && Object.hasOwn(body, 'reach'))\n    ?? records.findLast((body) => vocabulary.isReach(body.reach)) ?? {};"
+    },
+    {
+      "name": "status: a result borrows how far an earlier record looked",
+      "witness": "run_kit: status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const { reach } = records.findLast((body) => statedLevel(body) === level);",
+      "replace": "const { reach } = records.findLast((body) => statedLevel(body) === level && vocabulary.isReach(body.reach)) ?? {};"
+    },
+    {
+      "name": "status: a malformed reach is shown",
+      "witness": "run_kit: status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return vocabulary.isReach(reach) ? reach : 'not-stated';",
+      "replace": "return reach ?? 'not-stated';"
+    },
+    {
+      "name": "status: only whether the search finished is shown",
+      "witness": "run_kit: status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return vocabulary.isReach(reach) ? reach : 'not-stated';",
+      "replace": "return vocabulary.isReach(reach) ? { finished: reach.finished, stated: {} } : 'not-stated';"
+    },
+    {
+      "name": "status: a name in a reach is lost",
+      "witness": "run_kit: status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return vocabulary.isReach(reach) ? reach : 'not-stated';",
+      "replace": "if (!vocabulary.isReach(reach)) return 'not-stated';\n  const stated = {};\n  for (const [name, value] of Object.entries(reach.stated)) stated[name] = value;\n  return { finished: reach.finished, stated };"
+    },
+    {
+      "name": "status: a pass whose search did not finish counts",
+      "witness": "run_kit: status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "status.js",
+      "find": "\n    && !isUnfinishedPass(body);",
+      "replace": ";"
+    },
+    {
+      "name": "status: a pass that does not say it finished counts",
+      "witness": "run_kit: status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return body.verdict === 'passed' && Object.hasOwn(body, 'reach') && !(isObject(body.reach) && body.reach.finished === true);",
+      "replace": "return body.verdict === 'passed' && body.reach?.finished === false;"
+    },
+    {
+      "name": "status: a pass with the number 1 for finished counts",
+      "witness": "run_kit: status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return body.verdict === 'passed' && Object.hasOwn(body, 'reach') && !(isObject(body.reach) && body.reach.finished === true);",
+      "replace": "return body.verdict === 'passed' && Object.hasOwn(body, 'reach') && !(isObject(body.reach) && Boolean(body.reach.finished));"
+    },
+    {
+      "name": "status: a pass with a null reach counts",
+      "witness": "run_kit: status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return body.verdict === 'passed' && Object.hasOwn(body, 'reach') && !(isObject(body.reach) && body.reach.finished === true);",
+      "replace": "return body.verdict === 'passed' && (body.reach ?? null) !== null && !(isObject(body.reach) && body.reach.finished === true);"
+    },
+    {
+      "name": "status: a failure found before the search was over does not count",
+      "witness": "run_kit: status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "status.js",
+      "find": "return body.verdict === 'passed' && Object.hasOwn(body, 'reach') && !(isObject(body.reach) && body.reach.finished === true);",
+      "replace": "return Object.hasOwn(body, 'reach') && !(isObject(body.reach) && body.reach.finished === true);"
+    },
+    {
+      "name": "status: an unfinished pass is counted as rejected",
+      "witness": "run_kit: status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "status.js",
+      "find": "const checked = ledger.filter(isRecord).map(({ body }) => ({ body, rejected: isRejected(body) }));",
+      "replace": "const checked = ledger.filter((entry) => isRecord(entry) || (entry.kind === 'evidence' && isObject(entry.body) && isUnfinishedPass(entry.body)))\n    .map(({ body }) => ({ body, rejected: isRejected(body) || isUnfinishedPass(body) }));"
+    },
+    {
+      "name": "final: a pass that did not finish is accepted",
+      "witness": "run_check_cases: unfinished-pass (exited) [d685497c461a58af]",
+      "model_case": null,
+      "file": "host-rules.js",
+      "find": "  if (final.verdict === 'passed' && 'reach' in final && !final.reach.finished) return 'unfinished-pass';\n",
+      "replace": ""
+    },
+    {
+      "name": "final: a failure that did not finish is refused",
+      "witness": "run_check_cases: unfinished-failure (exited) [5b9b34fe659e28de]",
+      "model_case": null,
+      "file": "host-rules.js",
+      "find": "  if (final.verdict === 'passed' && 'reach' in final && !final.reach.finished) return 'unfinished-pass';\n",
+      "replace": "  if ('reach' in final && !final.reach.finished) return 'unfinished-pass';\n"
+    },
+    {
+      "name": "final: an error that did not finish is refused",
+      "witness": "run_check_cases: unfinished-error (exited) [41301c5b8e466170]",
+      "model_case": null,
+      "file": "host-rules.js",
+      "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n",
+      "replace": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n  if (final.verdict === 'error' && 'reach' in final && !final.reach.finished) return 'unfinished-pass';\n"
+    },
+    {
+      "name": "final: an unfinished search is looked at before the strength",
+      "witness": "run_check_cases: unfinished-pass-of-another-class (exited) [aea9282c42d6bb32]",
+      "model_case": null,
+      "file": "host-rules.js",
+      "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n",
+      "replace": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n  if (final.verdict === 'passed' && 'reach' in final && !final.reach.finished) return 'unfinished-pass';\n"
+    },
+    {
+      "name": "final: the shape of a reach is not checked",
+      "witness": "run_check_cases: malformed-reach-on-an-error (exited) [7f515a4ac5bb341d]",
+      "model_case": null,
+      "file": "host-rules.js",
+      "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n",
+      "replace": ""
+    },
+    {
+      "name": "final: the shape of a reach is checked only in a pass",
+      "witness": "run_check_cases: malformed-reach-on-an-error (exited) [7f515a4ac5bb341d]",
+      "model_case": null,
+      "file": "host-rules.js",
+      "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n",
+      "replace": "  if (final.verdict === 'passed' && 'reach' in final && !isReach(final.reach)) return 'bad-final';\n"
+    },
+    {
+      "name": "final: a reach of null is read as none",
+      "witness": "run_check_cases: reach-null (exited) [ce5b432987c879b0]",
+      "model_case": null,
+      "file": "host-rules.js",
+      "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n",
+      "replace": "  if (final.reach === null) delete final.reach;\n  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n"
+    },
+    {
+      "name": "final: the path of an attachment is looked at before the shape of a reach",
+      "witness": "run_check_cases: two-faults-reach-and-attachment (exited) [d6c77d14f7655569]",
+      "model_case": null,
+      "file": "host-rules.js",
+      "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n  const attachments = list(final.attachments).map(objectOr);\n  if (!attachments.every((attachment) => passesPathCheck(attachment.path))) return 'bad-path';\n",
+      "replace": "  const attachments = list(final.attachments).map(objectOr);\n  if (!attachments.every((attachment) => passesPathCheck(attachment.path))) return 'bad-path';\n  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n"
+    },
+    {
+      "name": "reach: a field more is accepted",
+      "witness": "run_check_cases: reach-with-another-field (exited) [39b42c9b68c989dd]",
+      "model_case": null,
+      "file": "vocabulary.js",
+      "find": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));",
+      "replace": "Object.keys(value).length >= 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));"
+    },
+    {
+      "name": "reach: whether the search finished may be left out",
+      "witness": "run_check_cases: reach-without-finished (exited) [49cb918b9c2675a6]",
+      "model_case": null,
+      "file": "vocabulary.js",
+      "find": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));",
+      "replace": "[undefined, true, false].includes(value.finished) && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));"
+    },
+    {
+      "name": "reach: what is stated may be left out",
+      "witness": "run_check_cases: reach-without-stated (exited) [0a6c77d69803de5b]",
+      "model_case": null,
+      "file": "vocabulary.js",
+      "find": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));",
+      "replace": "typeof value.finished === 'boolean' && isMap(value.stated ?? {})\n    && Object.values(value.stated ?? {}).every((stated) => isString(stated) || Number.isSafeInteger(stated));"
+    },
+    {
+      "name": "reach: a number says whether the search finished",
+      "witness": "run_check_cases: reach-finished-is-a-number (exited) [3cf971c53975ea28]",
+      "model_case": null,
+      "file": "vocabulary.js",
+      "find": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));",
+      "replace": "Object.keys(value).length === 2 && [true, false, 1, 0].includes(value.finished) && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));"
+    },
+    {
+      "name": "reach: what is stated may be a list",
+      "witness": "run_check_cases: reach-stated-is-a-list (exited) [42f078969d287c6a]",
+      "model_case": null,
+      "file": "vocabulary.js",
+      "find": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));",
+      "replace": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && (isMap(value.stated) || Array.isArray(value.stated))\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));"
+    },
+    {
+      "name": "reach: a stated value may be a list",
+      "witness": "run_check_cases: reach-states-a-list (exited) [041498efeeddc3e0]",
+      "model_case": null,
+      "file": "vocabulary.js",
+      "find": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));",
+      "replace": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Array.isArray(stated) || Number.isSafeInteger(stated));"
+    },
+    {
+      "name": "reach: a stated value may be true or false",
+      "witness": "run_check_cases: reach-states-a-boolean (exited) [bb652461d0b97bf8]",
+      "model_case": null,
+      "file": "vocabulary.js",
+      "find": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));",
+      "replace": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || typeof stated === 'boolean' || Number.isSafeInteger(stated));"
+    },
+    {
+      "name": "reach: a text stands for a reach",
+      "witness": "run_check_cases: reach-not-an-object (exited) [58b5e4804bb9e76e]",
+      "model_case": null,
+      "file": "vocabulary.js",
+      "find": "return isMap(value) && Object",
+      "replace": "return isString(value) || isMap(value) && Object"
+    },
+    {
+      "name": "run: a run stopped at its time limit is called a report that does not match",
+      "witness": "run_run_cases: a run the executor says timed out is an error",
+      "model_case": null,
+      "file": "check.js",
+      "find": "const CUT_SHORT = ['timed-out', 'cancelled', 'limit-exceeded'];",
+      "replace": "const CUT_SHORT = ['cancelled', 'limit-exceeded'];"
+    },
+    {
+      "name": "run: a cancelled run is called a report that does not match",
+      "witness": "run_run_cases: a new reason is added to the ledger",
+      "model_case": null,
+      "file": "check.js",
+      "find": "const CUT_SHORT = ['timed-out', 'cancelled', 'limit-exceeded'];",
+      "replace": "const CUT_SHORT = ['timed-out', 'limit-exceeded'];"
+    },
+    {
+      "name": "run: a run that reached a limit is called a report that does not match",
+      "witness": "run_run_cases: a new reason is added to the ledger",
+      "model_case": null,
+      "file": "check.js",
+      "find": "const CUT_SHORT = ['timed-out', 'cancelled', 'limit-exceeded'];",
+      "replace": "const CUT_SHORT = ['timed-out', 'cancelled'];"
+    },
+    {
+      "name": "run: an executor's own word for an end is given as the host's reason",
+      "witness": "run_run_cases: an end the protocol does not have is a report that does not match",
+      "model_case": null,
+      "file": "check.js",
+      "find": "  if (report.end !== 'exited') return error('run-report-mismatch');\n",
+      "replace": "  if (report.end !== 'exited') return error(report.end);\n"
+    },
+    {
+      "name": "run: a run that could not be started does not say why",
+      "witness": "run_run_cases: runs the executor says are unavailable",
+      "model_case": null,
+      "file": "check.js",
+      "find": "  if (report.end === 'unavailable') return { verdict: 'unavailable', reason: 'executor-unavailable' };\n",
+      "replace": "  if (report.end === 'unavailable') return { verdict: 'unavailable' };\n"
+    },
+    {
+      "name": "run: tools that do not match are called an output that does not match",
+      "witness": "run_run_cases: a report whose tools are not the run's is an error",
+      "model_case": null,
+      "file": "check.js",
+      "find": "  if (!sameTools(report.tools_ran, run.tools)) return error('run-report-mismatch');\n",
+      "replace": "  if (!sameTools(report.tools_ran, run.tools)) return error('run-output-mismatch');\n"
+    },
+    {
+      "name": "run: a check that its run ended does not say why",
+      "witness": "run_run_cases: a run the executor says timed out is an error",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "else if (end.reason !== undefined) entry.reason = end.reason;",
+      "replace": "else if (end.reason !== undefined && ended === 'refused') entry.reason = end.reason;"
+    },
+    {
+      "name": "run: the reason a check was cut short is lost",
+      "witness": "run_run_cases: a run the executor says timed out is an error",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "record.end = { outcome: ending.verdict, reason: ending.reason };",
+      "replace": "record.end = { outcome: ending.verdict };\n        if (ending.reason === 'teardown') record.end.reason = 'teardown';"
+    },
+    {
+      "name": "run: a missing report is called an answer that does not match",
+      "witness": "run_run_cases: a run without a report is an error for its check",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "{ verdict: 'error', reason: 'run-missing' }",
+      "replace": "{ verdict: 'error', reason: 'batch-report-mismatch' }"
+    },
+    {
+      "name": "run: an executor that gives no answer does not say why",
+      "witness": "run_run_cases: an unavailable configured executor does not fall back",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "return all('unavailable', 'executor-unavailable');",
+      "replace": "return all('unavailable');"
+    },
+    {
+      "name": "run: a check without an answer leaves no entry",
+      "witness": "run_run_cases: a run the executor says timed out is an error",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "  if (end.reason === 'check-not-offered' || endedByTeardown(end)) return null;\n",
+      "replace": "  return null;\n"
+    },
+    {
+      "name": "run: a refused check leaves no entry",
+      "witness": "run_run_cases: a pass that did not finish is refused, and a provider can say why it has no answer",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "  if (end.reason === 'check-not-offered' || endedByTeardown(end)) return null;\n",
+      "replace": "  if (end.outcome === 'refused' || end.reason === 'check-not-offered' || endedByTeardown(end)) return null;\n"
+    },
+    {
+      "name": "run: a provider's reason is recorded as the host's",
+      "witness": "run_run_cases: a provider's word teardown is not the host's",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "outcome: end.outcome === 'unavailable' ? 'unavailable' : 'error', reason, by: stated ? 'provider' : 'host'",
+      "replace": "outcome: end.outcome === 'unavailable' ? 'unavailable' : 'error', reason, by: 'host'"
+    },
+    {
+      "name": "run: the host's reason is recorded as the provider's",
+      "witness": "run_run_cases: a run the executor says timed out is an error",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "outcome: end.outcome === 'unavailable' ? 'unavailable' : 'error', reason, by: stated ? 'provider' : 'host'",
+      "replace": "outcome: end.outcome === 'unavailable' ? 'unavailable' : 'error', reason, by: 'provider'"
+    },
+    {
+      "name": "run: an unavailable check is recorded as an error",
+      "witness": "run_run_cases: an unavailable configured executor does not fall back",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "outcome: end.outcome === 'unavailable' ? 'unavailable' : 'error', reason, by: stated ? 'provider' : 'host'",
+      "replace": "outcome: 'error', reason, by: stated ? 'provider' : 'host'"
+    },
+    {
+      "name": "run: a refused check is recorded under an outcome of its own",
+      "witness": "run_run_cases: a pass that did not finish is refused, and a provider can say why it has no answer",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "outcome: end.outcome === 'unavailable' ? 'unavailable' : 'error', reason, by: stated ? 'provider' : 'host'",
+      "replace": "outcome: end.outcome, reason, by: stated ? 'provider' : 'host'"
+    },
+    {
+      "name": "run: a sentence is recorded as the reason of an undecided check",
+      "witness": "run_run_cases: a provider's reason is passed on as it is",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "const stated = end.reason === undefined && isReason(end.said);",
+      "replace": "const stated = end.reason === undefined && isString(end.said);"
+    },
+    {
+      "name": "run: a provider that gives no reason leaves no entry",
+      "witness": "run_run_cases: checks without a verdict are listed by how each ended",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "  const reason = stated ? end.said : end.reason ?? 'no-reason-given';\n",
+      "replace": "  if (!stated && end.reason === undefined) return null;\n  const reason = stated ? end.said : end.reason;\n"
+    },
+    {
+      "name": "run: a check whose file changed leaves an undecided entry",
+      "witness": "run_run_cases: a refused check whose file changed leaves no entry",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (!stillTheSame(root, startBody(session, end.name).inputs)) {",
+      "replace": "if (why?.kind !== 'undecided' && !stillTheSame(root, startBody(session, end.name).inputs)) {"
+    },
+    {
+      "name": "run: a refused check whose file changed is counted as an error",
+      "witness": "run_run_cases: a refused check whose file changed leaves no entry",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "outcomes.push(why?.kind === 'undecided' ? end.outcome : 'error');",
+      "replace": "outcomes.push('error');"
+    },
+    {
+      "name": "run: how far a check looked is not recorded",
+      "witness": "run_run_cases: how far a check looked is kept and shown",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (step.reach !== undefined) record.end.reach = step.reach;",
+      "replace": ""
+    },
+    {
+      "name": "run: how far a failed check looked is not recorded",
+      "witness": "run_run_cases: how far a check looked is kept and shown",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (step.reach !== undefined) record.end.reach = step.reach;",
+      "replace": "if (step.verdict === 'passed' && step.reach !== undefined) record.end.reach = step.reach;"
+    },
+    {
+      "name": "run: a check that does not say how far it looked is recorded as finished",
+      "witness": "run_run_cases: a failed verdict is recorded",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "...(end.reach === undefined ? {} : { reach: end.reach }),",
+      "replace": "reach: end.reach ?? { finished: true, stated: {} },"
+    },
+    {
+      "name": "run: a check that ended in an error is left out of the next run",
+      "witness": "run_run_cases: of an unsupported and an undecided entry the later one decides",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "else if (own(entry, 'reason') === 'unsupported') knownUnsupported += 1;",
+      "replace": "else if (['unsupported', 'error'].includes(own(entry, 'reason'))) knownUnsupported += 1;"
+    },
+    {
+      "name": "run: a check that was unavailable is left out of the next run",
+      "witness": "run_run_cases: an unavailable configured executor does not fall back",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "else if (own(entry, 'reason') === 'unsupported') knownUnsupported += 1;",
+      "replace": "else if (['unsupported', 'unavailable'].includes(own(entry, 'reason'))) knownUnsupported += 1;"
+    },
+    {
+      "name": "ledger: an undecided entry that says nothing new is added",
+      "witness": "run_run_cases: a report whose tools are not the run's is an error",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "    if ((kind === 'undecided' || kind === 'unsupported') && alreadySaid(before, kind, body)) continue;\n",
+      "replace": "    if (kind === 'unsupported' && alreadySaid(before, kind, body)) continue;\n"
+    },
+    {
+      "name": "run: an unsupported answer without a reason leaves no entry",
+      "witness": "run_run_cases: an unsupported verdict without a reason code is recorded as one without a reason",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (end.outcome === 'unsupported') return { kind: 'unsupported', says: { reason: end.reason ?? 'no-reason-given' } };",
+      "replace": "if (end.outcome === 'unsupported') return end.reason === undefined ? null : { kind: 'unsupported', says: { reason: end.reason } };"
+    },
+    {
+      "name": "ledger: an unsupported entry that says nothing new is added",
+      "witness": "run_run_cases: a provider that says once more that it cannot leaves no second entry",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "    if ((kind === 'undecided' || kind === 'unsupported') && alreadySaid(before, kind, body)) continue;\n",
+      "replace": "    if (kind === 'undecided' && alreadySaid(before, kind, body)) continue;\n"
+    },
+    {
+      "name": "ledger: another reason from the same side is a repeat",
+      "witness": "run_run_cases: a provider that cannot for another reason leaves a new entry",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "['outcome', 'reason', 'by'].every(",
+      "replace": "['outcome', 'by'].every("
+    },
+    {
+      "name": "status: between two ledgers the reason in the first one listed counts",
+      "witness": "run_status_cases: between two ledgers the reason in the one listed later counts",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    entries = entries.concat(read.entries.filter((entry) => (['act', 'delivery'].includes(entry.kind)) === source.owner));\n",
+      "replace": "    entries = read.entries.filter((entry) => (['act', 'delivery'].includes(entry.kind)) === source.owner).concat(entries);\n"
+    },
+    {
+      "name": "ledger: a new reason for the same check is not added",
+      "witness": "run_run_cases: a new reason is added to the ledger",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "['outcome', 'reason', 'by'].every(",
+      "replace": "['outcome', 'by'].every("
+    },
+    {
+      "name": "ledger: the same reason from the other side is not added",
+      "witness": "run_run_cases: the same reason from the other side is a new one",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "['outcome', 'reason', 'by'].every(",
+      "replace": "['outcome', 'reason'].every("
+    },
+    {
+      "name": "ledger: another writer's entry is taken for the last word on a check",
+      "witness": "run_run_cases: another writer's, platform's or key's entry stands for nothing here",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "const last = latestExplanation(before.entries, body.obligation, body.preimage, body);",
+      "replace": "const last = before.entries.findLast(({ kind, body: said }) => ['unsupported', 'undecided'].includes(kind) && said.obligation === body.obligation);"
+    },
+    {
+      "name": "ledger: only the last line is looked at for a repeat",
+      "witness": "run_run_cases: another writer's, platform's or key's entry stands for nothing here",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "const last = latestExplanation(before.entries, body.obligation, body.preimage, body);",
+      "replace": "const last = before.entries.at(-1);"
+    },
+    {
+      "name": "check: a result does not show how far it looked",
+      "witness": "run_check_cases: states-its-reach (exited) [a692643708d7bb35]",
+      "model_case": null,
+      "file": "check.js",
+      "find": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : final.reach;",
+      "replace": ""
+    },
+    {
+      "name": "check: a failure does not show how far it looked",
+      "witness": "run_check_cases: unfinished-failure (exited) [5b9b34fe659e28de]",
+      "model_case": null,
+      "file": "check.js",
+      "find": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : final.reach;",
+      "replace": "if (final.verdict === 'passed') answer.reach = final.reach === undefined ? 'not-stated' : final.reach;"
+    },
+    {
+      "name": "check: how far a check without a result looked is shown",
+      "witness": "run_check_cases: unfinished-error (exited) [41301c5b8e466170]",
+      "model_case": null,
+      "file": "check.js",
+      "find": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : final.reach;",
+      "replace": "if (VERDICTS.includes(final.verdict) || final.reach !== undefined) answer.reach = final.reach === undefined ? 'not-stated' : final.reach;"
+    },
+    {
+      "name": "check: a result that does not say how far it looked is shown as finished",
+      "witness": "run_check_cases: well-behaved (exited) [a05c3820fa457e37]",
+      "model_case": null,
+      "file": "check.js",
+      "find": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : final.reach;",
+      "replace": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? { finished: true, stated: {} } : final.reach;"
+    },
+    {
+      "name": "check: only whether the search finished is shown",
+      "witness": "run_check_cases: states-its-reach (exited) [a692643708d7bb35]",
+      "model_case": null,
+      "file": "check.js",
+      "find": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : final.reach;",
+      "replace": "if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : { finished: final.reach.finished, stated: {} };"
     }
   ],
   "unit_defects": [
@@ -4224,8 +5256,8 @@
     {
       "name": "teardown: a batch executor not confirmed gone gives an error that is not marked teardown",
       "file": "project-run.js",
-      "find": "  if (isObject(outcome) && outcome.teardown === true) return runs.map(() => ({ verdict: 'error', reason: 'teardown' }));\n",
-      "replace": "  if (isObject(outcome) && outcome.teardown === true) return all('error');\n",
+      "find": "outcome.teardown === true) return all('error', 'teardown');",
+      "replace": "outcome.teardown === true) return all('error');",
       "unit_witness": "test-run.js: teardown: a check whose batch executor cannot be confirmed gone is not retried; the run records the rest and refuses with teardown"
     },
     {
@@ -4255,6 +5287,55 @@
       "find": "    releaseLock(descriptor, probe);\n",
       "replace": "    fs.closeSync(descriptor);\n",
       "unit_witness": "test.js: ledger: a lock that is refused and unseen is held when its folder takes another file"
+    },
+    {
+      "name": "run: a batch that is not answered in time is called an answer that does not match",
+      "file": "project-run.js",
+      "find": "return all('error', 'batch-timed-out');",
+      "replace": "return all('error', 'batch-report-mismatch');",
+      "unit_witness": "test-run.js: batches: the host says why a batch gave a check no report"
+    },
+    {
+      "name": "run: a check that never started leaves an undecided entry",
+      "file": "project-run.js",
+      "find": "  if (end.reason === 'check-not-offered' || endedByTeardown(end)) return null;\n",
+      "replace": "  if (endedByTeardown(end)) return null;\n",
+      "unit_witness": "test-run.js: recording: why a check has no answer and who says so; nothing for one that never started or may still run"
+    },
+    {
+      "name": "run: a check whose executor may still run leaves an undecided entry",
+      "file": "project-run.js",
+      "find": "  if (end.reason === 'check-not-offered' || endedByTeardown(end)) return null;\n",
+      "replace": "  if (end.reason === 'check-not-offered') return null;\n",
+      "unit_witness": "test-run.js: recording: why a check has no answer and who says so; nothing for one that never started or may still run"
+    },
+    {
+      "name": "ledger: an undecided entry is a repeat although an unsupported one came between",
+      "file": "ledger-file.js",
+      "find": "const last = latestExplanation(before.entries, body.obligation, body.preimage, body);",
+      "replace": "const last = latestExplanation(before.entries.filter((entry) => entry.kind === 'undecided'), body.obligation, body.preimage, body);",
+      "unit_witness": "test-run.js: ledger: why a check has no answer is written only if the last word on it says otherwise"
+    },
+    {
+      "name": "ledger: the same reason with another outcome is a repeat",
+      "file": "ledger-file.js",
+      "find": "['outcome', 'reason', 'by'].every(",
+      "replace": "['reason', 'by'].every(",
+      "unit_witness": "test-run.js: ledger: why a check has no answer is written only if the last word on it says otherwise"
+    },
+    {
+      "name": "run: a run may list its ledger before another one",
+      "file": "project-run.js",
+      "find": "if (ledgers.indexOf(ledger) !== ledgers.length - 1)",
+      "replace": "if (false)",
+      "unit_witness": "test-run.js: ledger: the last of ledgers, relative, and never the owner's by name"
+    },
+    {
+      "name": "run: a run's ledger may stand earlier in the list too",
+      "file": "project-run.js",
+      "find": "ledgers.indexOf(ledger) !== ledgers.length - 1",
+      "replace": "ledgers.lastIndexOf(ledger) !== ledgers.length - 1",
+      "unit_witness": "test-run.js: ledger: the last of ledgers, relative, and never the owner's by name"
     }
   ]
 }

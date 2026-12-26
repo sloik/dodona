@@ -49,6 +49,7 @@ RULES = {
     "fixture": "its fixture keeps every rule of a fixture, and names the tools its manifest needs",
     "enumerated": "enumerates exactly the obligations its fixture lists, each over files it was given",
     "verdicts": "gets the expected verdict on each obligation through each kernel",
+    "reach": "says how far it looked with every passed or failed verdict it gives",
     "unanswered": "ends in error when its tool exits without answering, unless its fixture says why the tool always answers",
     "follows-change": "its verdict follows the declared change, and comes back with the bytes",
 }
@@ -118,6 +119,7 @@ class Answers:
         self.site: dict = {}
         self.tools: list[dict] = []
         self.checks = 0
+        self.reaches = 0  # results that said how far they looked
 
     # What each step found. A step's rule is held only if it came to its end and nothing under it was broken or missed.
     def broke(self, rule: str, reason: str, detail: str) -> None:
@@ -147,7 +149,7 @@ class Answers:
             for rule in (*RULES, *apart):
                 self.report.missed[rule] = "the provider offers no obligation.check, and this part judges verifiers only"
             return
-        after = ("verdicts", "unanswered", "follows-change", *apart)
+        after = ("verdicts", "reach", "unanswered", "follows-change", *apart)
         if not self.step("fixture", self.read_fixture, ("enumerated", *after)) or not self.step("enumerated", self.enumerated, after):
             return
         self.step("verdicts", lambda: self.listed(lambda verdict: verdict != "error", "verdicts"))
@@ -155,6 +157,7 @@ class Answers:
         self.step("unanswered", self.no_answer)
         if apart:
             self.step("undeclared", self.follow_the_undeclared)
+        self.step("reach", self.reached)  # last: every result above was asked for its reach
 
     def read_fixture(self) -> None:
         fixture, judged = provider_fixture.judge(self.fixture_file, self.misfits)
@@ -233,8 +236,8 @@ class Answers:
             found[one["name"]] = one | {"inputs": [identities[path] for path in one["inputs"]]}
         return found
 
-    def through(self, kernel: str, obligation: dict) -> tuple[str, int]:
-        """One check through one kernel: the verdict, or `refused: REASON`, and how many runs it took."""
+    def through(self, kernel: str, obligation: dict) -> tuple[str, int, object]:
+        """One check through one kernel: the verdict, or `refused: REASON`, how many runs it took, and the reach it shows."""
         self.checks += 1
         self.records.mkdir(exist_ok=True)
         record = self.records / f"{self.checks}.jsonl"
@@ -263,10 +266,10 @@ class Answers:
         if answer["outcome"] == "refused":
             if str(reason).startswith(NOT_THE_PROVIDERS):
                 raise Unseen(f"the {kernel} kernel refused the kit's own request or had trouble of its own: {reason}")
-            return f"refused: {reason}", len(runs)
+            return f"refused: {reason}", len(runs), None
         if said not in ("passed", "failed", "error", "unsupported") or (said, reason) == ("error", "teardown"):
             raise Unseen(f"the {kernel} kernel reached no verdict of the provider's: {said}, {reason}")
-        return said, len(runs)
+        return said, len(runs), answer.get("reach")
 
     def verdict(self, rule: str, obligation: dict, expected: str, other: str = "another-verdict", when: str = "") -> None:
         """Take one obligation through both kernels and compare. Every obligation is judged, whatever the one before gave."""
@@ -276,16 +279,37 @@ class Answers:
         except Unseen as err:
             self.report.missed.setdefault(rule, str(err))
             return
-        if first != second:
+        if first[:2] != second[:2]:
             told = f"{name!r}{when}: the first kernel says {first[0]!r} after {first[1]} runs, and the second {second[0]!r} after {second[1]}"
             self.report.disagreements.append(told)
             self.report.missed.setdefault(rule, f"the kernels disagree on {told}")
-        elif first[0].startswith("refused"):
+            return
+        if first[0] in ("passed", "failed"):
+            self.looked(f"{name!r}{when}", first[2], second[2])
+        if first[0].startswith("refused"):
             self.broke(rule, "refused", f"{name!r}{when}: both kernels refuse what it sent ({first[0]})")
         elif first[0] != expected:
             self.broke(rule, other, f"{name!r}{when}: its fixture expects {expected!r}, and it gives {first[0]!r}")
         elif expected == "error" and first[1] == 0:
             self.broke(rule, "no-run", f"{name!r}{when}: it ended in error without running the tool")
+
+    def looked(self, what: str, first, second) -> None:
+        """How far one result looked, as each kernel shows it (decision 0080). It is the provider's own word, so the kit
+        judges that it is there, not whether it is true."""
+        if json.dumps(first, sort_keys=True) != json.dumps(second, sort_keys=True):
+            told = f"{what}: the first kernel shows the reach {json.dumps(first)}, and the second {json.dumps(second)}"
+            self.report.disagreements.append(told)
+            self.report.missed.setdefault("reach", f"the kernels disagree on {told}")
+        elif first is None:
+            self.report.missed.setdefault("reach", f"{what}: neither kernel shows how far a result looked")
+        elif first == "not-stated":
+            self.broke("reach", "not-stated", f"{what}: its result does not say how far it looked")
+        else:
+            self.reaches += 1
+
+    def reached(self) -> None:
+        if not self.reaches:
+            raise Unseen("no result was seen that says how far it looked")
 
     def listed(self, wanted: Callable[[str], bool], rule: str) -> None:
         obligations = self.ask()

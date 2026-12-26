@@ -50,10 +50,11 @@ A run appends one ledger entry of kind `undecided` for each check that it starte
 | `reason` | A stable token, of the same form as in an `unsupported` entry |
 | `by` | `host` or `provider`: who stated the reason |
 
-- **The host states what it saw.** The reason is how the run ended (`timed-out`, `cancelled`, `limit-exceeded`), `executor-unavailable`, or the name of the rule that refused the check. A refused check has the outcome `error`.
+- **The host states what it saw.** The reason is how the run ended (`timed-out`, `cancelled`, `limit-exceeded`, and `lost` for a submitted run, [decision 0043](0043-recover-submissions-by-key-and-handle.md)), `still-running` for a submitted run that hasn't ended, `executor-unavailable`, what is wrong with an executor's answer that can't be used (such as `run-missing`), or the name of the rule that refused the check. The [kit's contract](../conformance/README.md#why-a-check-gave-no-answer) lists them all. The outcome is `unavailable` for `still-running` and `executor-unavailable`, and `error` for every other reason, so also for a refused check.
 - **The provider states a limit of its tool,** as the `reason` of a final `error`. A final `error` with no valid reason is recorded with the reason `no-reason-given`, by `host`.
+- **An `unsupported` answer leaves its entry without a reason too.** 0042 wrote none when the provider's reason was missing or malformed. The next `status` then said `never-run` about a check that had run, and every run asked the provider again. Such an answer is now recorded with the reason `no-reason-given`, and later runs skip the check as they skip any other unsupported one. This amends 0042.
 - **One entry for each check and run,** for the last attempt of that run. Retries within a run ([decision 0041](0041-bounded-rechecks-use-the-same-executor.md)) don't add more.
-- **A repeat adds nothing.** If the latest entry of this writer for the same obligation, platform and key already states the same outcome, reason and `by`, no entry is appended. So the ledger doesn't grow with a check that fails the same way each night. It says that the check is undecided and why, not how often it was tried.
+- **A repeat adds nothing.** If the latest entry of the two kinds in the ledger that the run writes to, for the same obligation, writer, platform and key, already says the same, no entry is appended. The same means the same kind and reason, and for an undecided check also the same outcome and `by`. So the ledger doesn't grow with a check that fails the same way each night. It says that the check is undecided and why, not how often it was tried. Where two executors take turns and fail for different reasons, each run does add an entry, because the latest one has to say why now.
 - **What isn't recorded:** a check whose inputs changed while it ran, because its key no longer names what was checked; a check whose executor could not be confirmed gone ([decision 0051](0051-a-host-reports-a-teardown-it-cannot-confirm.md)), which the run refuses by name; and a run that is refused as a whole, because then nothing in it can be relied on.
 - The entries are written in the same append as the evidence, in the order of the checks.
 
@@ -61,6 +62,7 @@ A run appends one ledger entry of kind `undecided` for each check that it starte
 
 - **An obligation with no evidence that counts stays `unknown`.** Its `reason` is the outcome of the latest matching record, and the report adds `undecided` with the `reason` and `by`. A match needs this writer, this platform and the current key, as in 0042.
 - **The latest of the two kinds wins.** Where `unsupported` and `undecided` entries both match, the later one gives the reason. This amends 0042, which chose among `unsupported` entries only.
+- **Among several ledgers, the one listed last is the latest.** An entry holds no time, so a kernel can't tell which of two ledgers was written later. So a run must list its own ledger last, and once; any other list is refused as `bad-input`. Otherwise an older ledger could explain away what the run has just seen, and the run's report would contradict its own counts.
 - **Evidence comes first.** A `passed` or `failed` that counts is reported as if no undecided entry existed.
 - **The next run tries the check again.** Only `unsupported` lets a run skip a check.
 - **It earns no level, meets no criterion and fails none.** It changes no status of an intent or a project.
@@ -97,21 +99,22 @@ The interim ends with the first protocol version after 0.2: there, a `passed` of
 
 - **A new verdict, `limit-hit`.** 0005 keeps the set closed so that every reader can branch on it. A limit doesn't change what a reader may conclude: nothing was shown.
 - **An `evidence` entry with the verdict `error`.** The kernels already ignore one, so old readers would be safe. But an evidence entry is what a result rests on, and a reader that forgets to look at the verdict would count it.
-- **Only better output from `run`,** with a list of the checks behind each count. [Decision 0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md), proposed, adds one. It helps the agent that ran it and nobody after it. With the ledger entry, the run's own report names the check too, because it is made from the ledger.
+- **Only better output from `run`,** with a list of the checks behind each count. [Decision 0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md) adds one. It helps the agent that ran it and nobody after it. With the ledger entry, the run's own report names the check too, because it is made from the ledger.
 - **One entry for every attempt.** It would show how often a check was tried. The price is a ledger that grows without new information. A project that needs the number can keep transcripts.
 - **Let the kernel compare `reach` with `config`.** The names and units belong to each tool, so the kernel would have to know tools.
 
 ## Consequences
 
 - The ledger document, the three schemas, both kernels and the reference tool change. Files that claim C37 binds are among them, so the change needs a recorded run of that claim.
-- A run's list of checks without an answer ([decision 0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md), proposed) gives no reason for a check that the executor or its report ended. With this record it gives the host's `reason`, as in the entry. A provider's own words stay in that list. The entry holds only a token, because the ledger lasts.
+- A run's list of checks without an answer ([decision 0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md)) gives no reason for a check that the executor or its report ended. With this record it gives the host's `reason`, as in the entry. A provider's own words stay in that list. The entry holds only a token, because the ledger lasts.
 - A kernel without this change ignores `undecided` entries and extra evidence fields, as the contract already says, and reports `never-run` as today. No entry already written changes its meaning.
 - New cases, each with a planted defect in both kernels:
   - an undecided entry read as a pass, or credited with a level;
   - one that stops the next run from trying the check;
   - one that is preferred to evidence that counts;
   - a reason taken from another writer, another platform or an old key;
-  - a repeat that is appended, and a new reason that isn't;
+  - a repeat of either kind that is appended, and a new reason that isn't;
+  - an `unsupported` answer without a reason that leaves no entry;
   - a pass with `finished: false` that counts;
   - `reach` lost between the final and the report, and a missing one shown as finished.
 - The two shipped test and model providers state `reach`: whether the model checker's search was complete, with its count of states; and the number of tests that ran.
