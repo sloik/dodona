@@ -47,7 +47,7 @@ The path check has two reasons. Every platform has to be able to store a project
 
 ## What this does not settle
 
-- **Packages in npm's workspaces.** Their links lead out of `node_modules`, so the folder stays refused.
+- **A tool with a link that leads out of it.** It has no digest, as before. Xcode's developer folder has five such links, `usr/bin/altool` for one, and stays refused. npm links the packages of a workspace from `node_modules` to folders beside it, so that `node_modules` is refused too.
 - **A name that breaks one of the other rules.** Such a tool gets no digest, and `tools/use.py` says which name it is. None of the 193 has one. If one turns up, that is a reason to look at that rule.
 - **A chain that names a link in another case,** on a disk that ignores case. It is read as if there were no link.
 

@@ -17187,7 +17187,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertLessEqual({f"  {name} ended as error. Its provider says: package-not-found" for name in checks}, set(told))
         # Its code stands where pnpm puts it, in a folder whose name is longer than a project's own may be (decision 0090).
         # pnpm makes a link to that folder. Here a file leads there, because a link needs a right on Windows.
-        inner = ".pnpm/hello@1.0.0" + "_a-package-beside-it@1.0.0" * 4 + "/node_modules/hello/index.js"
+        inner = ".pnpm/hello@1.0.0" + "_another-package-beside-it@1.0" * 3 + "/node_modules/hello/index.js"
         self.assertGreater(len(inner.split("/")[1]), 100)
         for name in ("hello/index.js", inner):
             (self.project / "node_modules" / name).parent.mkdir(parents=True)
