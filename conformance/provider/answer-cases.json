@@ -364,6 +364,36 @@
     },
     {
       "mode": "can-use-a-tool-of-the-project",
+      "name": "a fixture with a file whose name begins like the tool's place",
+      "why": "It stands beside the tool, not where the tool stands.",
+      "breaks": [],
+      "exit": 0,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "shelf"
+          ],
+          "files": [
+            "narrow.txt",
+            "shelf.txt",
+            "wide.txt"
+          ],
+          "obligations/3": {
+            "name": "shelf",
+            "verdict": "failed"
+          }
+        },
+        "files": {
+          "project/shelf.txt": "a line that is much too long\n"
+        }
+      },
+      "folders": {
+        "shelf": "changed"
+      }
+    },
+    {
+      "mode": "can-use-a-tool-of-the-project",
       "name": "a fixture that keeps files of its own where a tool stands",
       "why": "A file there would be the tool's and the project's at once.",
       "breaks": [
@@ -398,6 +428,201 @@
       },
       "folders": {
         "shelf": "changed"
+      }
+    },
+    {
+      "mode": "can-use-a-tool-of-the-project",
+      "name": "a fixture with a file of its own exactly where a tool stands",
+      "why": "The tool's folder could not be put there.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "shelf"
+          ],
+          "files": [
+            "narrow.txt",
+            "shelf",
+            "wide.txt"
+          ]
+        },
+        "files": {
+          "project/shelf": "short\n"
+        }
+      },
+      "folders": {
+        "shelf": "changed"
+      }
+    },
+    {
+      "mode": "can-use-a-tool-of-the-project",
+      "name": "a fixture with a file where a tool stands, in another case",
+      "why": "Shelf and shelf are one folder on some machines, and a fixture has to mean the same on all of them.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "shelf"
+          ],
+          "files": [
+            "Shelf/own.txt",
+            "narrow.txt",
+            "wide.txt"
+          ]
+        },
+        "files": {
+          "project/Shelf/own.txt": "short\n"
+        }
+      },
+      "folders": {
+        "shelf": "changed"
+      }
+    },
+    {
+      "mode": "can-use-a-tool-deep-in-the-project",
+      "name": "a fixture with a file above the place where a tool stands",
+      "why": "A file cannot hold the folder that the tool's place needs.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "shelf"
+          ],
+          "files": [
+            "narrow.txt",
+            "shelf",
+            "wide.txt"
+          ]
+        },
+        "files": {
+          "project/shelf": "short\n"
+        }
+      },
+      "folders": {
+        "shelf": "changed"
+      }
+    },
+    {
+      "mode": "looks-for-a-tool-outside-the-project",
+      "name": "a fixture with a tool that would stand outside its project",
+      "why": "The kit would write the tool beside its own private folder. The command for a project refuses such a provider too.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "shelf"
+          ]
+        }
+      },
+      "folders": {
+        "shelf": "changed"
+      }
+    },
+    {
+      "mode": "looks-for-a-tool-outside-the-project",
+      "name": "a manifest with a tool outside the project that its fixture leaves out",
+      "why": "No project can use such a provider, so its author is told even if the fixture does not name the tool.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1
+    },
+    {
+      "mode": "can-use-one-tool-inside-another",
+      "name": "a fixture with one tool that stands inside another",
+      "why": "The kit has each of them apart, and what it put together would be neither of the folders it measured.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "book",
+            "ruler",
+            "shelf"
+          ]
+        }
+      },
+      "folders": {
+        "shelf": "changed",
+        "book": "changed"
       }
     },
     {

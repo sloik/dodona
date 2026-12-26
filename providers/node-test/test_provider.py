@@ -803,8 +803,8 @@ class Packages(unittest.TestCase):
         head, body = self.USES[way]
         return "const test = require('node:test');\nconst assert = require('node:assert');\nconst one = require('../src/sum.js');\n" + head + body.replace("1, 2)", "one, 2)")
 
-    def check(self, planted: dict | None = None, tool: bool = True) -> dict:
-        """What the provider says in the end about its test, or about the one mistake `planted` in it."""
+    def check(self, planted: dict | None = None, tool: bool = True, left: int = 0) -> dict:
+        """What the provider says in the end about its test, or about the one mistake `planted` in it. The run leaves `left` folders."""
         files = {**self.files, **({"tests/a.test.defects.json": sidecar({**ENTRY, "test": "adds", "file": "src/sum.js", **planted})} if planted else {})}
         self.write(self.root, files)
         tools = [{"name": "node", "digest": "sha256:" + "1" * 64}, *([{"name": "node-packages", "digest": "sha256:" + "2" * 64}] if tool else [])]
@@ -813,7 +813,8 @@ class Packages(unittest.TestCase):
             listed = provider.enumerate_obligations({"files": [{"path": p} for p in sorted(files)]})
             obligation, = [o for o in listed["obligations"] if ("defect_of" in o) is bool(planted)]
             inputs = [{"path": p, "identity": "sha256:" + "0" * 64} for p in filled(obligation, files)["inputs"]]
-            self.described = provider.describe_run({"obligation": obligation, "inputs": inputs, "platform": platform, "tools": tools})
+            self.asked = {"obligation": obligation, "inputs": inputs, "platform": platform, "tools": tools}
+            self.described = provider.describe_run(self.asked)
         if "final" in self.described:
             return self.described["final"]
         run = self.described["next"]
@@ -824,11 +825,12 @@ class Packages(unittest.TestCase):
             self.fail(f"the host refuses this run: {err}")
         before, work, temporary = self.tree(), self.tmp / "run", self.tmp / "temporary"
         self.write(work, files)
-        temporary.mkdir(exist_ok=True)
+        shutil.rmtree(temporary, ignore_errors=True)
+        temporary.mkdir()
         args = [arg.replace("${tool:node-packages}", str(self.installed)) for arg in run["args"]]
         done = subprocess.run(["node", *args], cwd=work, capture_output=True, timeout=60, env={**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))})
-        linked = os.path.lexists(work / "node_modules") and not any(path.startswith("node_modules/") for path in files)
-        self.assertEqual((linked, list(temporary.iterdir())), (False, []))  # the link is gone before anybody cleans up
+        linked = os.path.lexists(work / "node_modules") and (work / "node_modules").resolve() != work / "node_modules"
+        self.assertEqual((linked, len(list(temporary.iterdir()))), (False, left))  # the link is gone before anybody cleans up
         shutil.rmtree(work)
         self.assertEqual(self.tree(), before)
         printed = self.tmp / "printed.txt"
@@ -842,6 +844,21 @@ class Packages(unittest.TestCase):
                     self.files["tests/a.test.js"] = self.written(way)
                     self.assertEqual(self.check(planted)["verdict"], verdict)
                     self.assertEqual([tool["name"] for tool in self.described["next"]["tools"]], ["node", "node-packages"])
+
+    def test_a_test_may_put_something_else_where_the_link_was(self):
+        takes = "require('node:fs').unlinkSync('node_modules'); "
+        for name, left in {"nothing": "", "a folder": "require('node:fs').mkdirSync('node_modules/own', {recursive: true}); ",
+                           "a file": "require('node:fs').writeFileSync('node_modules', 'own'); "}.items():
+            for planted, verdict in ((None, "passed"), ({"find": "= 1;", "replace": "= 7;"}, "passed"), ({"find": "// one", "replace": "// two"}, "failed")):
+                with self.subTest(left=name, planted=planted):
+                    self.files["tests/a.test.js"] = self.written("require").replace("=> { ", "=> { " + takes + left)
+                    self.assertEqual(self.check(planted)["verdict"], verdict)
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "nobody is kept out of a folder here")
+    def test_one_copy_that_cannot_be_cleared_away_keeps_no_other(self):
+        shut = "if (one === 1) require('node:fs').chmodSync('.', 0o555); "  # so the unchanged copy stays, and the check has no result
+        self.files["tests/a.test.js"] = self.written("require").replace("=> { ", "=> { " + shut)
+        self.assertEqual(self.check({"find": "= 1;", "replace": "= 7;"}, left=1)["verdict"], "error")
 
     def test_a_failing_test_fails_beside_what_is_installed(self):
         self.files["tests/a.test.js"] = self.written("require").replace(", 3)", ", 4)")
@@ -883,6 +900,11 @@ class Packages(unittest.TestCase):
         self.assertEqual((final["verdict"], final["reason"]), ("unsupported", "installed-files-claimed"))
         self.files["tests/node_modules/own.js"] = self.files.pop("node_modules/adder/index.js")  # a folder of that name elsewhere is the project's own
         self.assertEqual(self.check()["verdict"], "passed")
+        # A file where the link has to stand, and a folder that is the same one where case doesn't count.
+        for path, claimed in (("node_modules", True), ("Node_Modules/own.js", True), ("node_modules.js", False), ("tests/node_modules", False)):
+            with self.subTest(path), chdir(self.root):
+                said = provider.describe_run({**self.asked, "inputs": [*self.asked["inputs"], {"path": path, "identity": "sha256:" + "0" * 64}]})
+                self.assertEqual(said.get("final"), {"verdict": "unsupported", "reason": "installed-files-claimed"} if claimed else None)
 
     def test_without_packages_a_run_is_as_before(self):
         self.files["tests/a.test.js"] = "const test = require('node:test');\ntest('adds', () => {});\n"
