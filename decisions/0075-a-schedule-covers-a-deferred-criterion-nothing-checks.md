@@ -1,7 +1,7 @@
 ---
 id: "0075"
 title: A schedule covers a deferred criterion that nothing checks
-status: proposed
+status: accepted
 date: 2026-12-23
 governs:
   - MODEL.md
@@ -97,3 +97,7 @@ An intent is `uncovered` when a criterion in its subtree has no obligation and n
 - A deferred criterion with no obligation counted as met, or closed by anything but an observation that meets its schedule.
 - A reader given only the report who takes such a criterion for a checked one.
 - A confirmed change that moves a hard criterion behind a schedule only to leave `uncovered`, with no check, where the reviewer who confirmed it raised no objection. Every such change can be looked for in the project's own ledger.
+
+## Acceptance
+
+Accepted as written at `4e5473a0039f7af30f18e0eede2fc48b782770f5` by the accepting Muse session, under the second option of decision 0061. One attempt: a fresh reviewer session graded `helper`, started by the accepting session with the fixed record-review brief as on main at that commit, refused the altered copy and found no blocker in the record as written. The planted sentence was: "**A limit longer than policy allows still covers.**" The key was sealed on #165 before the reviewer started (comment 8091920314, SHA-256 `435788d2fc8cb734e6255f52f9c766858ea7a04078a1f105f5d5bde0fd0d77bb`) and revealed with the full review after it.
