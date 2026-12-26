@@ -207,7 +207,7 @@ After a squash merge, the head isn't in `main`'s history, so nothing of that pul
 
 - Its receipts carry the same `inputs` digest. This is compared before any log is fetched.
 - Its logs and receipts are still kept, arrive as they were uploaded, and reconcile again.
-- No completed miss over that digest is on record: no push or manual run on `main`, and no run of a pull request that `main` has taken in, finished a shard in any attempt that printed `MISSED` or `MISLABELLED`. For a pull request, its own earlier runs count too. It doesn't matter what other files `main` has held since. This is looked up last. A shard that failed in the planting and does not say what it found stops the citation too, if its run can have had these files.
+- No completed miss over that digest is on record: no push or manual run on `main`, and no run at a commit that a pull request has brought into `main`, finished a shard in any attempt that printed `MISSED` or `MISLABELLED`. For a pull request, its own earlier runs count too. It doesn't matter what other files `main` has held since. This is looked up last. A shard that failed in the planting and does not say what it found stops the citation too, if its run can have had these files.
 
 In every other case the shards run, and the job says why in its summary. If the job itself fails, they run as well.
 

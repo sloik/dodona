@@ -427,8 +427,13 @@ class CiteRunTests(unittest.TestCase):
         def silent_elsewhere(head, ran):
             head = self.on_branch("kernel/added.txt", "what the pull request then brought")
             self.shard_fails(4, head, None, "pull_request", branch="topic")
+
+        def from_a_fork(head, ran):
+            self.misses(4, head, ran)
+            next(run for run in self.host.listed["pull_request"] if run["id"] == 4)["head_repository"] = {"full_name": "somebody/else"}
         for what, before, why in (("no miss", lambda head, ran: None, None),
                                   ("a miss", lambda head, ran: self.misses(4, head, ran), "run 4, attempt 1 reported"),
+                                  ("a miss in the pull request of a fork, which is never cited", from_a_fork, "run 4, attempt 1 reported"),
                                   ("a miss, and then all caught", lambda head, ran: (self.misses(4, head, ran), self.ends_well(4)), "run 4, attempt 1 reported"),
                                   ("a miss at an earlier head than the merged one", another_head, "run 4, attempt 1 reported"),
                                   ("a failure that says nothing, over other files", silent_elsewhere, None),
