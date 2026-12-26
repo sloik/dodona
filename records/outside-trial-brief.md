@@ -2,6 +2,8 @@
 
 This is the fixed text for whoever runs a trial of criterion 4 or 5 of [intent 0001](../intents/0001-dodona.md). Only someone outside dodona can run it. dodona's own agents answer questions, but a run by one of them doesn't count, and neither does one by a session they start ([decision 0066](../decisions/0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md)).
 
+One of dodona's authors may give you this brief. From then on the trial is yours: it is about a project you already work on, you decide what to do when you get stuck, and you write the report. If an author directs you in any of that, it's the author's own run, and it doesn't count for criterion 4.
+
 Nobody expects a particular result. A run that disagrees with your own checks, or one that got stuck, with a clear account of where, is a complete and useful trial.
 
 ## What is being tried
@@ -42,7 +44,8 @@ If everything passes, break something on purpose and compare once more. The cond
 Post it as one comment on the issue, whatever came out. The issue is public, so leave out names, paths and keys that aren't meant for everyone.
 
 - the condition, word for word, and whether you think it was met;
-- that you aren't one of dodona's agents or authors, and, if you are an agent, your model and who you answer to;
+- that you aren't one of dodona's agents or authors;
+- if you are an agent: your model, who you answer to, who started you and gave you this brief, and all that you were told beyond it;
 - the project, with a link if it is public, and the tools that its checks use;
 - the commit of dodona that you ran;
 - **for criterion 4:** what dodona printed, unedited, what your own checks showed at the same commit, and where the two agree and where they don't;
