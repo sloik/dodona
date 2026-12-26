@@ -162,16 +162,21 @@ function isPolicyIdentity(value) {
   return isString(value) && value.length === 71 && /^sha256:[0-9a-f]{64}$/u.test(value);
 }
 
+// The fields that say which fact source an observation and a change of policy have to have.
+const SOURCES_ASKED = ['deferred_observation_source', 'change_policy_source'];
+
 // Step 1, the policy as the site hands it over: why it cannot be read, or null.
 function policyProblem(policy) {
-  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', 'deferred_observation_source', 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
+  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', ...SOURCES_ASKED, 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
     return 'the policy must be an object holding exactly required, min_hard_gates, floors and not_applied';
   }
   if (Object.hasOwn(policy, 'max_deferred_days') && (!Number.isSafeInteger(policy.max_deferred_days) || policy.max_deferred_days < 1)) {
     return 'policy.max_deferred_days is not a positive whole number';
   }
-  if (Object.hasOwn(policy, 'deferred_observation_source') && !['declared', 'attested', 'checked'].includes(policy.deferred_observation_source)) {
-    return 'policy.deferred_observation_source is not declared, attested or checked';
+  for (const field of SOURCES_ASKED) {
+    if (Object.hasOwn(policy, field) && !['declared', 'attested', 'checked'].includes(policy[field])) {
+      return `policy.${field} is not declared, attested or checked`;
+    }
   }
   if (Object.hasOwn(policy, 'authored_identity') && !isPolicyIdentity(policy.authored_identity)) {
     return 'policy.authored_identity is not a SHA-256 identity';
@@ -240,6 +245,11 @@ function checkInput(asked) {
   if (Object.hasOwn(asked, 'reference_policy_identity') && reference !== null && !isPolicyIdentity(reference)) {
     throw new Stop('bad-input', 'reference_policy_identity needs a SHA-256 identity or null');
   }
+  if (Object.hasOwn(asked, 'reference_policy')) { // decision 0074: the policy that identity names, in the form the judged one has
+    const wrong = policyProblem(asked.reference_policy);
+    if (wrong !== null) throw new Stop('bad-input', `the reference policy: ${wrong}`);
+    if (reference !== identityOf(asked.reference_policy)) throw new Stop('bad-input', 'reference_policy is not the policy reference_policy_identity names');
+  }
   const root = asked.root;
   if (!isDirectory(root)) throw new Stop('bad-input', 'root is not a directory');
   const providers = Object.entries(asked.site.providers).sort(([a], [b]) => compareUnits(a, b));
@@ -277,11 +287,14 @@ const STRINGS = /"[^"\\]*"/g;
 // two printable ASCII characters other than `/`, `:`, `[`, `\` and `]`.
 const RANGE_END = '[!-.0-9;-Z^-~]';
 const PATTERN_SEGMENT = new RegExp(`^(?:[^\\[\\]\\\\*:]|\\*|\\[${RANGE_END}-${RANGE_END}\\])+$`, 'u');
+// A whole segment that stands for any number of a path's segments; two stars stand next to each other nowhere else.
+const ANY_SEGMENTS = '**';
 const RANGE = /\[(.)-(.)\]/g;
 
 function isPattern(pattern) {
   if (!isString(pattern) || pattern === '' || pattern.startsWith('/')) return false;
   return pattern.split('/').every((segment) => segment !== '.' && segment !== '..' && PATTERN_SEGMENT.test(segment)
+    && (segment === ANY_SEGMENTS || !segment.includes(ANY_SEGMENTS))
     && [...segment.matchAll(RANGE)].every(([, low, high]) => low.codePointAt(0) <= high.codePointAt(0)));
 }
 
@@ -402,9 +415,17 @@ function segmentMatches(pattern, name) {
 }
 
 function pathMatches(pattern, rel) {
-  const wanted = pattern.split('/');
   const parts = rel.split('/');
-  return wanted.length === parts.length && wanted.every((segment, at) => segmentMatches(segment, parts[at]));
+  // can[j]: the pattern's segments so far match the first j segments of the path.
+  let can = parts.map(() => false).concat(false);
+  can[0] = true;
+  for (const segment of pattern.split('/')) {
+    if (segment === ANY_SEGMENTS) {
+      const first = can.indexOf(true);
+      can = can.map((_, j) => first !== -1 && j >= first);
+    } else can = can.map((_, j) => j > 0 && can[j - 1] && segmentMatches(segment, parts[j - 1]));
+  }
+  return can[parts.length];
 }
 
 function claimedFiles(root, files, patterns) {
@@ -530,8 +551,19 @@ function byName(a, b) {
 
 function obligationHasShape(item) {
   return isObject(item) && isString(own(item, 'name')) && item.name !== '' && isString(own(item, 'kind'))
-    && isStrings(own(item, 'specified_by')) && isStrings(own(item, 'targets')) && isString(own(item, 'expect'))
-    && isObject(own(item, 'config')) && Object.hasOwn(item, 'inputs') && (!Object.hasOwn(item, 'defect_of') || isString(item.defect_of));
+    && isStrings(own(item, 'specified_by')) && (!Object.hasOwn(item, 'targets') || isStrings(item.targets)) && isString(own(item, 'expect'))
+    && isObject(own(item, 'config')) && (!Object.hasOwn(item, 'defect_of') || isString(item.defect_of));
+}
+
+// The two lists an obligation may leave out, as if its provider had written them (decision
+// 0086): without `inputs` its check may read every file the request listed, and without
+// `targets` it targets each of its inputs that `specified_by` does not name.
+function fillLists(item, every) {
+  if (!Object.hasOwn(item, 'inputs')) item.inputs = every;
+  if (!Object.hasOwn(item, 'targets')) {
+    const named = new Set(item.specified_by);
+    item.targets = isStrings(item.inputs) ? item.inputs.filter((rel) => !named.has(rel)) : []; // no list of paths is refused next
+  }
 }
 
 // `kept`, given only by the run command, is a list each session of a binding that lists
@@ -557,25 +589,32 @@ async function obligationsOf(root, site, digests, bindings, claims, kept = null,
       || !items.every(obligationHasShape)) {
       throw new Stop('bad-answer', `binding ${binding.name}: the answer does not have the shape the contract gives`);
     }
+    const every = files.map((file) => file.path);
+    for (const item of items) fillLists(item, every);
     for (const item of items) {
       if (!isStrings(item.inputs) || !isSortedSet(item.inputs) || !item.inputs.every((rel) => identities.has(rel))) throw new Stop('bad-inputs', item.name);
     }
     for (const item of items) {
-      if (![...item.specified_by, ...item.targets].every((rel) => item.inputs.includes(rel))) throw new Stop('unknown-file', item.name);
+      const inputs = new Set(item.inputs);
+      if (![...item.specified_by, ...item.targets].every((rel) => inputs.has(rel))) throw new Stop('unknown-file', item.name);
     }
     const version = `${manifest.version}+${digests.get(binding.provider)}+${site.runner}`;
     const uses = new Set(manifest.tools.map((tool) => tool.name));
+    // Decision 0086: a key holds one digest for each list of files, the identity of the sorted list.
+    const contentsOf = (paths) => identityOf(sortedSet(paths.map((rel) => identities.get(rel))));
+    const closureOf = (paths) => identityOf(sortedSet(paths.map((rel) => identityOf({ path: rel, identity: identities.get(rel) }))));
+    let everyClosure = null; // worked out once, for all the obligations that may read every file
     for (const item of items) {
       if (found.has(item.name)) throw new Stop('duplicate-obligation', item.name);
-      const given = item.inputs.map((rel) => ({ path: rel, identity: identities.get(rel) }));
+      if (item.inputs === every && everyClosure === null) everyClosure = closureOf(every);
       found.set(item.name, {
         preimage: {
           obligation: identityOf({ binding: binding.name, name: item.name }),
           kind: 'check',
           inputs: {
-            specified_by: sortedSet(given.filter((file) => item.specified_by.includes(file.path)).map((file) => file.identity)),
-            targets: sortedSet(given.filter((file) => item.targets.includes(file.path)).map((file) => file.identity)),
-            closure: sortedSet(given.map((file) => identityOf({ path: file.path, identity: file.identity }))),
+            specified_by: contentsOf(item.specified_by),
+            targets: contentsOf(item.targets),
+            closure: item.inputs === every ? everyClosure : closureOf(item.inputs),
             // Only the site's tools the provider's manifest names, in the site's order.
             tools: site.tools.filter((tool) => uses.has(tool.name)).map((tool) => ({ name: tool.name, digest: tool.digest })),
             config: identityOf(item.config),
@@ -1117,15 +1156,20 @@ function notCompared(asked, comparison) {
 }
 
 // Decision 0055 rule 2: the policy differs from its reference and the owner's ledger holds no agreed change-policy
-// act whose target is the judged identity, graded like any other act, at or above the change-policy floor. Read only
-// when rule 1 holds nothing back: one request gives at most one of the two.
-function changeUncounted(asked, comparison, entries, policy) {
+// act whose target is the judged identity, at or above the change-policy floor. The reference policy alone says what
+// that floor is and how the act is graded, and without one no act counts (decision 0074). Read only when rule 1 holds
+// nothing back: one request gives at most one of the two.
+function changeUncounted(asked, comparison, entries) {
   if (comparison === null || comparison.comparison !== 'differs') return false;
-  const floor = LEVELS.indexOf(floorFor(asked.policy.floors, 'change-policy'));
+  const reference = own(asked, 'reference_policy');
+  if (reference === undefined) return true;
+  // A policy in this form names no attestor, so an act's facts are declared, and a floor that asks for better is not reached.
+  if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;
+  const floor = LEVELS.indexOf(floorFor(reference.floors, 'change-policy'));
   return !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)
     && entry.body.kind === 'change-policy' && entry.body.result === 'agreed'
     && entry.body.target === comparison.judged_identity
-    && LEVELS.indexOf(levelOf(entry.body, policy)) >= floor);
+    && LEVELS.indexOf(levelOf(entry.body, reference)) >= floor);
 }
 
 // An act's level as the status rules grade it; a record that cannot be understood earns nothing.
@@ -1154,7 +1198,7 @@ function reportOf(asked, {
   const comparison = Object.hasOwn(asked, 'reference_policy_identity')
     ? comparePolicy(asked.policy, asked.reference_policy_identity) : null;
   if (notCompared(asked, comparison)) doubts.push(DOUBTS.notCompared);
-  else if (changeUncounted(asked, comparison, read.entries, judged.policy)) doubts.push(DOUBTS.changeUncounted);
+  else if (changeUncounted(asked, comparison, read.entries)) doubts.push(DOUBTS.changeUncounted);
   if (report.project.amendments_pending > 0) doubts.push(DOUBTS.amendments);
   if (read.note.torn) doubts.push(DOUBTS.torn);
   if (read.absent.length > 0) doubts.push(DOUBTS.absent);
@@ -1203,7 +1247,7 @@ async function projectStatus(bytes) {
 }
 
 module.exports = {
-  projectStatus, readInput, isRelative, isPattern, segmentMatches, readProject, coverageOf, Stop,
+  projectStatus, readInput, isRelative, isPattern, segmentMatches, pathMatches, readProject, fillLists, coverageOf, Stop,
   // Reused by the run command's checks of its own input (project-run.js).
   checkInput, isDirectory, fileId, stepsOf,
   // Reused by its plan: the same steps 2 to 10 and the same output.

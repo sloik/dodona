@@ -48,12 +48,12 @@ Obligations are **enumerated by providers**, not invented by the kernel, because
 | Field | Meaning |
 |---|---|
 | `name` | Stable locator within the binding. Survives edits to the content |
-| `specified_by`, `targets` | Definition or artifact names |
+| `specified_by`, `targets` | Definition or artifact names. Without `targets`, it targets each of its inputs that `specified_by` does not name |
 | `kind` | `check`, `build`, `conformance` or `reproducibility` |
 | `expect` | `holds` or `violated` |
 | `defect_of` | For a planted defect: the obligation whose check it must break |
 | `config` | Bounds, flags, seeds, worker counts and limits |
-| `inputs` | The files a check of it may read. The kernel gives the check these and no others |
+| `inputs` | The files a check of it may read. The kernel gives the check these and no others. Without them, it may read every file the kernel named in its question |
 
 **Planted defects are obligations.** An obligation with `expect: violated` passes when the checker finds the violation it names. Its `defect_of` field ties it to the obligation it guards. This is how dodona's own rule, that a check must be shown able to fail, becomes something the kernel tracks instead of a habit.
 
@@ -82,12 +82,13 @@ A submission with no closing entry is `pending`. Only evidence records are reusa
 | `passed` | At least one reusable record for the current key, all of them `passed` |
 | `failed` | At least one reusable record for the current key, all of them `failed` |
 | `conflict` | Reusable records for the current key disagree |
-| `unknown` | No reusable record for the current key. Carries a reason: `never-run`, `pending`, `unavailable`, `error`, `unsupported` |
+| `unknown` | No reusable record for the current key. Carries a reason: `never-run`, `pending`, `unavailable`, `error`, `unsupported`. For `unavailable` and `error` it also says what stopped the check and who said so, in `undecided` ([decision 0080](decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md)) |
 
 Each status also reports:
 
 - `strength`: the provider's name for its kind of evidence (its evidence class, such as proof, bounded model check, test) together with a **rank** the provider picks from a list the kernel owns: `exhaustive` (all inputs), `bounded` (all inputs within stated bounds), `sampled` (some inputs), `documented` (no check, only a written mapping). Policy sets minimums by rank. A rank maps onto the evidence scale as: exhaustive, `proven`; bounded, `bounded`; sampled, `sampled`; documented, `asserted`. The rank in a provider's manifest is a ceiling, and a result claiming more is lowered to it. A status reports the weakest rank among the records it rests on. No scenario in the kit judges this rule yet, and the project report of both kernels does not carry a rank ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md))
 - `non_vacuous`: `shown` if this obligation has at least one planted defect, an obligation whose `defect_of` names it, and every one is itself `passed`; `not-shown` if any is not; `none-planted` if there are none, which is not `shown`. An obligation that is itself a planted defect carries no `non_vacuous`: it is the showing, and is not asked for defects of its own. With `minimum.non_vacuity` true an obligation counts as passed for a criterion only when it is `passed` and `shown`; with it absent or false `non_vacuous` is reported and nothing is held back ([decision 0055](decisions/0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md) rule 4)
+- `reach`: how far the result looked: whether the search finished, and what the provider states about it, such as a depth or a number of cases. It is the provider's own word, shown and not judged, and `not-stated` where the provider gives none. A pass that says it did not finish is refused ([decision 0080](decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md))
 - `trusted_base`: the union of the kernel's, the provider's and the records' assumptions
 - `isolation`: the weakest isolation level among the runs
 
@@ -122,14 +123,14 @@ This is the layer that answers the question dodona exists for: *was what was def
 | Soft | No; lowers stated assurance | Before delivery |
 | Deferred | No; blocks *fulfilled* | After delivery, by a stated limit, typically on a live system |
 
-Policy sets the floor that an owner's choices cannot go below without it showing: the minimum number or share of hard gates, the longest limit a deferred gate may have, the minimum number of runs and agreement for a check on something that varies, and the least separation at which each kind of act takes effect. A deferred gate is closed only by an observation that meets its schedule, graded for separation like any other act. No check closes it. One that states no condition, no limit or neither has no schedule an observation can meet: it stays open and reports the schedule state `invalid_schedule` ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md) row 10).
+Policy sets the floor that an owner's choices cannot go below without it showing: the minimum number or share of hard gates, the longest limit a deferred gate may have, the minimum number of runs and agreement for a check on something that varies, and the least separation at which each kind of act takes effect. A deferred gate is closed only by an observation that meets its schedule, graded for separation like any other act. No check closes it. One that states no condition, no limit or neither has no schedule an observation can meet, and nor has one with an empty condition or a limit too long for an exact due date: it stays open and reports the schedule state `invalid_schedule` ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md) row 10, [decision 0075](decisions/0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md)).
 
 **Intent status**, always derived:
 
 | Status | Rule |
 |---|---|
 | `draft` | Not confirmed by its owner, or changed since it was |
-| `uncovered` | At least one criterion has no obligation |
+| `uncovered` | At least one criterion has no obligation. A deferred one is covered without any by a schedule that an observation can meet ([decision 0075](decisions/0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md)) |
 | `unguarded` | No hard gate anywhere in the intent or its descendants; or, for the root of a tree, fewer than policy demands counted over the whole tree ([decision 0030](decisions/0030-the-hard-gate-floor-is-counted-over-the-tree.md)). Never becomes delivered |
 | `open` | Covered and guarded; at least one hard gate is not passed, or a hard criterion is below the level policy demands |
 | `delivered` | Every hard gate passed at the demanded level. Reports the open deferred gates |
@@ -205,7 +206,7 @@ Separation is graded for the acts that rest on someone's word:
 | Closing a deferred gate by observation | The gate stays open |
 | Changing policy | The change does not take effect |
 
-A floor that policy does not give is `helper` for confirming and for closing a deferred gate, `apart` for granting an amendment and for changing policy, and `self` for saying that a check tests a criterion ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md), row 6). A level is measured against the worker, so an owner who is not the worker, with a session of their own, confirms at `helper`. An act where the identity or the session of either side is empty is at `self`: it names nobody to be separate from ([decision 0076](decisions/0076-an-empty-identity-earns-no-separation.md)).
+A floor that policy does not give is `helper` for confirming, for closing a deferred gate, for granting an amendment and for changing policy, and `self` for saying that a check tests a criterion ([decision 0077](decisions/0077-a-floor-nobody-stated-is-one-that-agents-can-reach.md)). A floor that policy gives is read as it stands. A change of policy is approved under the policy it changes: the reference policy's floor counts, never the new one's ([decision 0074](decisions/0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md)). A level is measured against the worker, so an owner who is not the worker, with a session of their own, confirms at `helper`. An act where the identity or the session of either side is empty is at `self`: it names nobody to be separate from ([decision 0076](decisions/0076-an-empty-identity-earns-no-separation.md)).
 
 The result of a check anyone can run again from locked inputs is graded on the evidence scale, not here; saying that it tests the criterion is still an act, and is graded. Separation is a separate axis: it is never multiplied into the evidence level. The kernel works out which acts there must be, and one with no record is at `self`. The headline shows the weakest separation among them, which act that is, and a count of acts at `apart` or better out of the number there must be. A criterion whose pairing with a check is below the floor policy sets for `match-check` is at most `asserted`; a pairing at `self` is below every floor above `self`, and a floor of `self` caps nothing ([decision 0063](decisions/0063-the-match-check-cap-applies-below-the-policy-floor-not-at-self.md)). The pairing's level is shown either way, so a level above `asserted` resting on an act at `self` reads as what it is.
 

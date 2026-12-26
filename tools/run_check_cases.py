@@ -12,7 +12,8 @@ standard input (conformance/README.md, "Host checks"):
 The host must take the one obligation through the provider, send each run to
 the executor command, keep every rule a schema cannot express, and print one
 JSON object: {"outcome": "verdict", "verdict": V} or {"outcome": "refused",
-"reason": R}.
+"reason": R}. Beside a passed or a failed verdict it says in `reach` how far
+the check looked: what the provider stated, or `not-stated`.
 
 The judge does not take the host's word for what it did. The misbehaving
 checker records every message it is sent and every run it describes; the fake
@@ -243,7 +244,8 @@ def judge(case: dict, host: list[str], tmp: pathlib.Path) -> tuple[list[str], li
     started = [r for r in given_and_printed if "number" in r]
     printed = [r["printed"] for r in given_and_printed if "printed" in r]
     want = {k: case[k] for k in ("outcome", "verdict", "reason") if k in case}
-    if {k: answer.get(k) for k in want} != want:
+    want["reach"] = case.get("reach", "not-stated") if case.get("verdict") in ("passed", "failed") else None
+    if not same({k: answer.get(k) for k in want}, want):
         problems.append(f"expected {want}, got {{{', '.join(f'{k!r}: {answer.get(k)!r}' for k in want)}}}")
     if case.get("reason") in ("unknown-file", "bad-input"):
         if got_msgs:

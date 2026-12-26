@@ -101,6 +101,7 @@ class ModelRequest(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/main", self.commit)
         status = self.status_request(self.commit)
         self.assertEqual(status["reference_policy_identity"], model_request.canonical.identity(status["policy"]))
+        self.assertEqual(status["reference_policy"], status["policy"])  # handed over whole (decision 0074)
         self.git("update-ref", "-d", "refs/remotes/origin/main")
         with mock.patch.dict(os.environ, {NAMED: self.commit}):
             status = self.status_request(self.commit)
@@ -127,29 +128,37 @@ class ModelRequest(unittest.TestCase):
         status = self.status_request(judged)
         self.assertNotEqual(status["reference_policy_identity"], model_request.canonical.identity(status["policy"]))
         self.assertEqual(status["reference_policy_identity"], model_request.canonical.identity(reference))
+        self.assertEqual(status["reference_policy"], reference)
+        self.assertNotEqual(status["reference_policy"]["authored_identity"], status["policy"]["authored_identity"])
         # The same with the reference commit named by the workflow, and the named commit wins over origin/main.
         self.git("update-ref", "refs/remotes/origin/main", judged)
         with mock.patch.dict(os.environ, {NAMED: self.commit}):
             status = self.status_request(judged)
         self.assertNotEqual(status["reference_policy_identity"], model_request.canonical.identity(status["policy"]))
         self.assertEqual(status["reference_policy_identity"], model_request.canonical.identity(reference))
+        self.assertEqual(status["reference_policy"], reference)
 
     def test_reference_identity_is_null_when_the_reference_line_cannot_be_read(self):
         # Never the judged policy's identity: a reference that cannot be resolved, a reference commit with no
         # policy.toml, and one whose policy cannot be read each give null, which a kernel reports as `unavailable`.
+        # Nor is a policy handed over then: beside a null identity a kernel refuses the request (decision 0074).
+        def unread(status):
+            self.assertIsNone(status["reference_policy_identity"])
+            self.assertNotIn("reference_policy", status)
         judged = self.commit_policy('policy = "0.2"\n[required]\nintents = []\n')
-        self.assertIsNone(self.status_request(judged)["reference_policy_identity"])
+        unread(self.status_request(judged))
         with mock.patch.dict(os.environ, {NAMED: "0" * 40}):
-            self.assertIsNone(self.status_request(judged)["reference_policy_identity"])
+            unread(self.status_request(judged))
         empty = self.git("commit-tree", self.git("mktree"), "-m", "no policy")
         self.git("update-ref", "refs/remotes/origin/main", empty)
-        self.assertIsNone(self.status_request(judged)["reference_policy_identity"])
-        for text in ("policy = [\n", 'policy = "0.2"\nseparation = 3\n', 'policy = "0.1"\n'):
+        unread(self.status_request(judged))
+        # The last can be read as a file, but a kernel would refuse every request that hands it over.
+        for text in ("policy = [\n", 'policy = "0.2"\nseparation = 3\n', 'policy = "0.1"\n', 'policy = "0.2"\n[gates]\nmin_hard = "two"\n'):
             with self.subTest(policy=text):
                 blob = self.git("hash-object", "-w", "--stdin", input_text=text)
                 broken = self.git("commit-tree", self.git("mktree", input_text=f"100644 blob {blob}\tpolicy.toml\n"), "-m", "broken")
                 self.git("update-ref", "refs/remotes/origin/main", broken)
-                self.assertIsNone(self.status_request(judged)["reference_policy_identity"])
+                unread(self.status_request(judged))
 
     def test_self_status_reads_model_evidence_but_writes_only_through_the_local_executor(self):
         pin_path = self.root / model_request.LOCAL_EXECUTOR

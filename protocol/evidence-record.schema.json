@@ -75,7 +75,7 @@
         "passed",
         "failed"
       ],
-      "description": "Only reusable verdicts are written to the ledger. Other outcomes are reported and logged, not recorded as evidence."
+      "description": "Only reusable verdicts are recorded as evidence. Other outcomes are reported, and an entry of another kind says why the check has no answer."
     },
     "inputs": {
       "type": "object",
@@ -93,23 +93,14 @@
       "additionalProperties": false,
       "properties": {
         "specified_by": {
-          "type": "array",
-          "items": {
-            "$ref": "common.schema.json#/$defs/identity"
-          }
+          "$ref": "#/$defs/list_digest"
         },
         "targets": {
-          "type": "array",
-          "items": {
-            "$ref": "common.schema.json#/$defs/identity"
-          }
+          "$ref": "#/$defs/list_digest"
         },
         "closure": {
-          "type": "array",
-          "items": {
-            "$ref": "common.schema.json#/$defs/identity"
-          },
-          "description": "Everything reachable over depends-on. A set, sorted as the canonical encoding sorts keys: by UTF-16 code units."
+          "$ref": "#/$defs/list_digest",
+          "description": "Everything reachable over depends-on."
         },
         "artifacts": {
           "type": "array",
@@ -263,6 +254,9 @@
       "$ref": "common.schema.json#/$defs/strength",
       "description": "Required for records of checks and of conformance. A build record has none: building shows nothing about correctness."
     },
+    "reach": {
+      "$ref": "common.schema.json#/$defs/reach"
+    },
     "isolation": {
       "$ref": "common.schema.json#/$defs/isolation"
     },
@@ -335,6 +329,20 @@
     }
   },
   "$defs": {
+    "list_digest": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/identity"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/identity"
+          }
+        }
+      ],
+      "description": "One digest: the identity of a list of identities, sorted as the canonical encoding sorts keys, by UTF-16 code units, with no member repeated (decision 0086). An entry from before that decision holds the list itself, sorted in the same way."
+    },
     "core_key_preimage": {
       "type": "object",
       "description": "The exact object whose identity is the core key. Every array in it is a set, sorted as the canonical encoding sorts keys, that is by UTF-16 code units, with no member repeated, except where order is stated to matter. A field this definition does not have, such as `platform`, is refused.",

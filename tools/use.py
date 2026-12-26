@@ -20,8 +20,8 @@ kernel.
 `status` and `run` compare your policy.toml with the one on the line the site file names, `main` unless you said `--line`:
 origin's as last fetched, or this clone's own if there is no origin. The report says which. policy.toml names its line
 too, and the two must agree: a change that lowers the bar could also name a line where the bar is lower (decision 0055).
-Whoever can change that line can change the bar. So can whoever changes policy.toml and records an approval, because the
-changed policy itself says how far apart that has to be, until decision 0074 is built. The report says when that happened.
+Whoever can change that line can change the bar. A changed policy.toml counts with an approval that is as far apart from the
+work as the policy on that line asks (decision 0074), and only the approval says that it is. The report tells when one counted.
 
 It exits with 0 if the project is passed, 1 if it is failed, and 2 otherwise, a refusal included. So does `ask` when the
 answer says how a project stands. `site`, and `ask` with any other answer, exit with 0 if it was done and 2 if not.
@@ -44,6 +44,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "conformance" / "provider")]
 import canonical  # noqa: E402
 import host  # noqa: E402
+import pathcheck  # noqa: E402
 import policy_input  # noqa: E402
 import status  # noqa: E402
 import tooltree  # noqa: E402
@@ -104,7 +105,7 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
         name = session.manifest["name"]
         if name in here:
             raise Refused(f"two folders of providers/ hold a provider called {name}")
-        here[name] = {"command": command, "tools": [tool["name"] for tool in session.manifest.get("tools", [])]}
+        here[name] = {"command": command, "tools": {tool["name"]: tool.get("in_project") for tool in session.manifest.get("tools", [])}}
     return here
 
 
@@ -144,6 +145,34 @@ def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     return {"name": name, "version": version[0], "path": str(path)}
 
 
+def stands_here(project: pathlib.Path, name: str, place: str) -> dict | str:
+    """The tool a provider looks for in the project itself, such as the packages an installer put there (decision 0088), or why
+    there is none. It has no version to state: its digest says what is in it."""
+    if pathcheck.check(place.encode("utf-8", "surrogatepass")) is not None:
+        raise Refused(f"a provider looks for the tool {name} at {place}, which is no place in a project")
+    path = (project / place).resolve()
+    if not path.is_dir():
+        return f"there is no folder {place} in the project"
+
+    def fault(items: list[dict]) -> str | None:
+        try:
+            tooltree.digest(items)
+        except tooltree.Unusable as err:
+            return str(err)
+        return None
+
+    try:
+        items = tooltree.listing(path)
+    except tooltree.Unusable as err:
+        return f"{place} cannot be measured whole: {err}"
+    if not items:
+        return f"{place} has no file"
+    if (reason := fault(items)) is None:
+        return {"name": name, "version": "0", "path": str(path)}
+    at = next((f"{place}/{path}" for path in sorted(item["path"] for item in items if fault([item]) == reason)), place)
+    return f"the link {at} leads out of it" if reason == "link-leaves-the-tree" else f"{at} cannot be measured: {reason}"
+
+
 def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, str], line: str) -> None:
     config = tomllib.loads(held(project / "dodona.toml", "Start this in the folder of your project").decode("utf-8"))
     needed = sorted({str(binding.get("provider")) for binding in config.get("binding", []) if ASKED_FOR & set(binding.get("capabilities", []))})
@@ -151,19 +180,30 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
     if lacking := [name for name in needed if name not in here]:
         raise Refused(f"dodona.toml names {', '.join(lacking)}, and no folder in providers/ holds it. Copy it there from dodona's own providers/, "
                       "or put your own there as providers/FOLDER/provider.py")
-    wanted = sorted({tool for name in needed for tool in here[name].pop("tools")})
+    wanted: dict[str, str | None] = {}  # each tool, and where in the project it stands if it does
+    for name in needed:
+        for tool, place in here[name].pop("tools").items():
+            if wanted.setdefault(tool, place) != place:
+                raise Refused(f"two providers look for the tool {tool} in different places")
     if unknown := sorted({*named, *stated} - set(wanted)):
         raise Refused(f"none of the providers uses {', '.join(unknown)}")
+    if inside := sorted(tool for tool in {*named, *stated} if wanted[tool] is not None):
+        raise Refused(f"the tool {inside[0]} is what stands in the project at {wanted[inside[0]]}, and nothing else")
     node = shutil.which("node")
     if node is None:
         raise Refused("there is no node on the PATH, and the kernel used here needs one")
+    found = {name: tool_here(name, named.get(name), stated.get(name)) if place is None else stands_here(project, name, place) for name, place in sorted(wanted.items())}
+    tools = [tool for tool in found.values() if isinstance(tool, dict)]
     site = {"kernel": [node, str(ROOT / "kernel2" / "dodona-kernel2.js")],
             "executor": [sys.executable, str(ROOT / "conformance" / "provider" / "pinned_executor.py"), SITE.as_posix()],
-            "tools": [tool_here(name, named.get(name), stated.get(name)) for name in wanted], "providers": {name: here[name] for name in needed},
-            "reference_line": line}
+            "tools": tools, "providers": {name: here[name] for name in needed}, "reference_line": line,
+            "absent": {name: place for name, place in wanted.items() if place is not None and not (project / place).is_dir()}}
     (project / SITE).parent.mkdir(exist_ok=True)
     (project / SITE).write_text(json.dumps(site, indent=1) + "\n", encoding="utf-8")
-    print(one_line(f"{SITE.as_posix()} names the providers {', '.join(needed)}, the tools {', '.join(wanted) or 'none'} and the reference line {line}"))
+    print(one_line(f"{SITE.as_posix()} names the providers {', '.join(needed)}, the tools {', '.join(tool['name'] for tool in tools) or 'none'} and the reference line {line}"))
+    for name, why_not in found.items():
+        if isinstance(why_not, str):
+            print(one_line(f"it leaves out {name}: {why_not}"))
 
 
 def site_here(project: pathlib.Path) -> dict:
@@ -173,8 +213,8 @@ def site_here(project: pathlib.Path) -> dict:
     return site
 
 
-def reference(project: pathlib.Path, line: str) -> tuple[str, str | None]:
-    """Where the policy of that line is read and its identity, or why there is none and nothing. If there is an origin, it is
+def reference(project: pathlib.Path, line: str) -> tuple[str, dict | None]:
+    """Where the policy of that line is read and that policy, or why there is none and nothing. If there is an origin, it is
     read from origin's line, even if that isn't here or holds no policy: whoever does the work can move this clone's own."""
     def git(*words: str) -> subprocess.CompletedProcess:
         return subprocess.run(["git", "--no-replace-objects", *words], cwd=project, capture_output=True, timeout=60)
@@ -190,7 +230,13 @@ def reference(project: pathlib.Path, line: str) -> tuple[str, str | None]:
     shown = git("show", f"{at}:./policy.toml")
     if shown.returncode != 0:
         return f"{ref} holds no policy.toml", None
-    return ref, canonical.identity(policy_input.from_bytes(shown.stdout, check_schema=True))
+    return ref, policy_input.from_bytes(shown.stdout, check_schema=True)
+
+
+def arrived(project: pathlib.Path, site: dict) -> list[str]:
+    """What the project has now and lacked when the site file was written. No check gets it until that is written again."""
+    return [one_line(f"{place} is there now, and was not when {SITE.as_posix()} was written, so no check gets the tool {name}. Write it again with `use.py site`")
+            for name, place in sorted(site.get("absent", {}).items()) if (project / place).is_dir()]
 
 
 def request(project: pathlib.Path, site: dict) -> tuple[dict, str]:
@@ -203,9 +249,10 @@ def request(project: pathlib.Path, site: dict) -> tuple[dict, str]:
     try:
         tools = [{"name": tool["name"], "version": tool["version"], "digest": measured(pathlib.Path(tool["path"]), identity)} for tool in site["tools"]]
     except Unseen as err:
-        raise Refused(f"{err}. If a tool has moved, write {SITE.as_posix()} again with `use.py site`") from err
+        raise Refused(f"{err}. If a tool has moved or changed, write {SITE.as_posix()} again with `use.py site`") from err
+    against = {"reference_policy_identity": None} if anchor is None else {"reference_policy_identity": canonical.identity(anchor), "reference_policy": anchor}
     return {"root": str(project), "project": "dodona.toml", "policy": policy, "policy_source": "policy.toml", "as_of": int(time.time()),
-            "reference_line": site["reference_line"], "reference_policy_identity": anchor, "owner_ledger": "owner.ledger", "ledgers": ["out/dodona.ledger"],
+            "reference_line": site["reference_line"], **against, "owner_ledger": "owner.ledger", "ledgers": ["out/dodona.ledger"],
             "site": {"platform": this_platform(), "writer": "local", "runner": "pinned", "deadline_ms": 60_000, "tools": tools,
                      "providers": {name: each if "code" in each else {**each, "code": code_of(project, each["command"][1])}
                                    for name, each in site["providers"].items()}}}, where
@@ -234,7 +281,8 @@ def compared(answer: dict, where: str) -> str:
             return f"policy the same as on {where}"
         case "differs":
             return f"policy not the same as on {where}" + ("" if HELD_BACK & set(answer["project_doubts"]) else
-                   ". An approval in the owner's ledger lets it count, and the changed policy itself says how far apart that has to be (decision 0074)")
+                   ". An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
+                   "and nothing but the approval says that it was (decision 0074)")
         case _:
             return f"policy compared with nothing: {where}"
 
@@ -245,7 +293,16 @@ def says(who: str, *words: str | None) -> str:
     return f". {who} says: {': '.join(given)}" if given else ""
 
 
-def short(answer: dict, where: str) -> list[str]:
+def why(check: dict) -> str:
+    """Why a check has no answer, from the ledger. An entry for an unsupported check doesn't say whose reason it holds, and
+    only a host writes that there was none (decision 0080)."""
+    if undecided := check.get("undecided"):
+        return says("The host" if undecided["by"] == "host" else "Its provider", undecided["reason"])
+    reason = check.get("unsupported_reason")
+    return says("The host" if reason == "no-reason-given" else "Its provider", reason)
+
+
+def short(answer: dict, where: str, notes: list[str]) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
     each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation)."""
     report, clean = answer["report"], status.printable_label
@@ -265,9 +322,12 @@ def short(answer: dict, where: str) -> list[str]:
                   for each, criterion in sorted(answer["judged"]["intents"][name]["criteria"].items())
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
-    lines += [f"check {clean(name)} {item['status']}" + (f" ({item['reason']})" if "reason" in item else "") for name, item in sorted(report["obligations"].items())]
-    lines += [f"no check can be made of {clean(name)}" + says("Its provider", row.get("code"), row.get("detail"))
-              for name in answer["not_checkable"] for row in [row for row in answer["not_checkable_why"] if row["name"] == name] or [{}]]
+    lines += [f"check {clean(name)} {item['status']}" + (f" ({item['reason']})" if "reason" in item else "") + why(item) for name, item in sorted(report["obligations"].items())]
+    for name in answer["not_checkable"]:
+        refusals = [row for row in answer["not_checkable_why"] if row["name"] == name]
+        several = len({row["binding"] for row in refusals}) > 1
+        lines += [f"no check can be made of {clean(name)}" + (f" in binding {clean(row['binding'])}" if several else "") + says("Its provider", row.get("code"), row.get("detail"))
+                  for row in refusals or [{}]]
     if counts := answer.get("counts"):
         kept = {"reused": "had a result already", "known_unsupported": "known to be unsupported"}
         ended = ", ".join(f"{counts[how]} {kept.get(how, how)}" for how in ("passed", "failed", "error", "unavailable", "unsupported", "refused", *kept) if counts[how])
@@ -275,7 +335,7 @@ def short(answer: dict, where: str) -> list[str]:
         lines += [f"  {clean(row['name'])} ended as {row['ended']}" + says("Its provider", row.get("provider_reason")) + says("The host", row.get("reason")) for row in answer["not_answered"]]
         if counts["checked"] != counts["passed"]:
             lines.append(f"  what each run printed is in {RUNS}")
-    return [*lines, compared(answer, where)]
+    return [*lines, *notes, compared(answer, where)]
 
 
 def main() -> int:
@@ -320,9 +380,9 @@ def main() -> int:
             raise Refused(f"the kernel refuses this project: {answer['refused']}: {answer['detail']}")
         if args.json:
             print(json.dumps(answer))
-            print(compared(answer, where), file=sys.stderr)
+            print("\n".join([*arrived(project, site), compared(answer, where)]), file=sys.stderr)
         else:
-            print("\n".join(short(answer, where)))
+            print("\n".join(short(answer, where, arrived(project, site))))
         return ended(answer)
     except (Refused, host.Refused, policy_input.NotValid, ValueError, OSError, subprocess.SubprocessError) as err:
         print(f"refused: {one_line(str(err))}", file=sys.stderr)

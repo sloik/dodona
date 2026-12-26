@@ -38,6 +38,19 @@ def planted(checks: dict[str, str]) -> dict[str, list[str]]:
     return {name: [f"{name}::defect:d"] for name in checks.values()}
 
 
+def staged(checks: dict[str, str], inputs: dict[str, bytes]) -> dict[str, str]:
+    """A staged binding's files by path, each with its identity: the test file of each check, and `inputs`."""
+    tests = {name.split("::", 1)[0] for name in checks.values()}
+    return {**{path: trace.raw_identity(path.encode()) for path in tests}, "lib/shared.js": trace.raw_identity(b"shared"),
+            **{path: trace.raw_identity(data) for path, data in inputs.items()}}
+
+
+def reading(checks: dict[str, str], files: dict[str, str]) -> dict[str, dict]:
+    """What the kernel says of each check: its targets are all files but its own test file, as one digest (decision 0086)."""
+    return {name: {"preimage": {"inputs": {"targets": trace.host.set_digest(
+        identity for path, identity in files.items() if path != name.split("::", 1)[0])}}} for name in checks.values()}
+
+
 def prefixed_sidecar(commit: str, prefix: str, rel: str) -> list:
     """A committed sidecar as a combined trace stages it: each file is the copy under the bundle's folder."""
     return [dict(entry, file=f"{prefix}/{entry['file']}") for entry in json.loads(trace.git("show", f"{commit}:{rel}"))]
@@ -219,6 +232,43 @@ class SelfStatusCounting(unittest.TestCase):
                     self.require(status, counts)
 
 
+class ExactTargets(unittest.TestCase):
+    """A key holds one digest for a check's targets, so the trace works it out from the staged files (decision 0086)."""
+
+    CHECKS = {"1": "t/a.test.js::a", "2": "t/b.test.js::b"}
+
+    def test_the_targets_are_the_bindings_files_and_no_others(self):
+        files = staged(self.CHECKS, {"evidence/source.json": b"{}"})
+        name = self.CHECKS["1"]
+        preimage = reading(self.CHECKS, files)[name]["preimage"]
+        self.assertTrue(trace.reads_exactly(preimage, "sample", name, files))
+        for label, other in (
+                ("other bytes", {**files, "evidence/source.json": trace.raw_identity(b"[]")}),
+                ("one file more", {**files, "lib/new.js": trace.raw_identity(b"new")}),
+                ("one file fewer", {path: identity for path, identity in files.items() if path != "lib/shared.js"}),
+                ("a test file that was not staged", {path: identity for path, identity in files.items() if path != "t/a.test.js"})):
+            with self.subTest(label):
+                self.assertFalse(trace.reads_exactly(preimage, "sample", name, other))
+        self.assertFalse(trace.reads_exactly(preimage, "sample", self.CHECKS["2"], files))
+
+    def test_a_list_of_targets_is_refused(self):
+        files = staged(self.CHECKS, {})
+        with self.assertRaisesRegex(ValueError, "sample preimage without input targets"):
+            trace.reads_exactly({"inputs": {"targets": sorted(files.values())}}, "sample", self.CHECKS["1"], files)
+
+    def test_a_staged_binding_is_read_from_its_own_patterns(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for path, data in {"t/a.test.js": b"a", "lib/shared.js": b"shared", "lib/one.json": b"1", "lib/two.json": b"2"}.items():
+                (root / path).parent.mkdir(exist_ok=True)
+                (root / path).write_bytes(data)
+            (root / "dodona.toml").write_text('[[binding]]\nname = "one"\nprovider = "dodona.node-test"\n'
+                                              f"capabilities = {json.dumps(trace.CAPABILITIES)}\n"
+                                              'match = ["t/a.test.js", "lib/*.json"]\n', encoding="utf-8")
+            self.assertEqual(trace.staged_inputs(root, "one"), {
+                "t/a.test.js": trace.raw_identity(b"a"), "lib/one.json": trace.raw_identity(b"1"), "lib/two.json": trace.raw_identity(b"2")})
+
+
 class ProviderGuideReceipt(unittest.TestCase):
     def test_guide_stages_under_a_disjoint_binding(self):
         commit = "1" * 40
@@ -238,50 +288,49 @@ class ProviderGuideReceipt(unittest.TestCase):
         commit = "1" * 40
         source = json.dumps({"commit": commit}).encode()
         validation = json.dumps({"source": trace.raw_identity(source)}).encode()
-        targets = [trace.raw_identity(data) for data in (source, validation)]
-        obligations = {name: {"preimage": {"inputs": {"targets": targets}}} for name in expected.values()}
+        files = staged(expected, {trace.GUIDE_SOURCE: source, trace.GUIDE_VALIDATION: validation})
+        obligations = reading(expected, files)
         report = {"judged": {"obligations": obligations, "intents": {"0003": {"criteria": {
             criterion: {"checked_by": [name]} for criterion, name in expected.items()}}}},
             "report": {"obligations": {name: {"status": "passed"} for name in expected.values()},
                        "intents": {"0003": {"score": {"met": 2, "of": 3},
                                             "criterion_levels": {"1": "sampled", "2": "sampled", "3": "none"}}}}}
         defects = plant(report, expected, "0003")
-        trace.require_provider_guide(report, report, source, validation, commit, defects=defects)
+        trace.require_provider_guide(report, report, source, validation, commit, files=files, defects=defects)
         with self.assertRaisesRegex(ValueError, "different revision"):
-            trace.require_provider_guide(report, report, source, validation, "2" * 40, defects=defects)
+            trace.require_provider_guide(report, report, source, validation, "2" * 40, files=files, defects=defects)
         with self.assertRaisesRegex(ValueError, "different manifest"):
-            trace.require_provider_guide(report, report, source, b'{"source":"stale"}', commit, defects=defects)
+            trace.require_provider_guide(report, report, source, b'{"source":"stale"}', commit, files=files, defects=defects)
         with self.assertRaisesRegex(ValueError, "exact provider guide samples"):
-            trace.require_provider_guide(report, report, source, validation + b"\n", commit, defects=defects)
+            trace.require_provider_guide(report, report, source, validation + b"\n", commit, files=files, defects=defects)
         caught = copy.deepcopy(report)
         caught["report"]["obligations"][defects[references][0]]["status"] = "failed"
         with self.assertRaisesRegex(ValueError, "was not caught"):
-            trace.require_provider_guide(report, caught, source, validation, commit, defects=defects)
+            trace.require_provider_guide(report, caught, source, validation, commit, files=files, defects=defects)
         unlinked = copy.deepcopy(report)
         unlinked["judged"]["intents"]["0003"]["criteria"]["2"]["checked_by"] = [references]
         with self.assertRaisesRegex(ValueError, "exact provider guide samples"):
-            trace.require_provider_guide(report, unlinked, source, validation, commit, defects=defects)
+            trace.require_provider_guide(report, unlinked, source, validation, commit, files=files, defects=defects)
         report["report"]["obligations"][references]["status"] = "unknown"
         with self.assertRaisesRegex(ValueError, "exact provider guide samples"):
-            trace.require_provider_guide(report, report, source, validation, commit, defects=defects)
+            trace.require_provider_guide(report, report, source, validation, commit, files=files, defects=defects)
 
     def test_refuses_a_malformed_provider_guide_preimage(self):
         expected = {"1": trace.GUIDE_CHECKS["1"], "2": trace.GUIDE_CHECKS["2"]}
         commit = "1" * 40
         source = json.dumps({"commit": commit}).encode()
         validation = json.dumps({"source": trace.raw_identity(source)}).encode()
-        obligations = {name: {"preimage": {"inputs": {"targets": []}}} for name in expected.values()}
+        files = staged(expected, {trace.GUIDE_SOURCE: source, trace.GUIDE_VALIDATION: validation})
+        obligations = reading(expected, files)
         obligations[expected["2"]]["preimage"] = {"closure": "no inputs"}
         report = {"judged": {"obligations": obligations, "intents": {"0003": {"criteria": {
             criterion: {"checked_by": [name]} for criterion, name in expected.items()}}}},
             "report": {"obligations": {name: {"status": "passed"} for name in expected.values()},
                        "intents": {"0003": {"score": {"met": 2, "of": 3},
                                             "criterion_levels": {"1": "sampled", "2": "sampled", "3": "none"}}}}}
-        obligations[expected["1"]]["preimage"]["inputs"]["targets"] = [
-            trace.raw_identity(data) for data in (source, validation)]
         defects = plant(report, expected, "0003")
         with self.assertRaisesRegex(ValueError, "provider guide preimage without input targets"):
-            trace.require_provider_guide(report, report, source, validation, commit, defects=defects)
+            trace.require_provider_guide(report, report, source, validation, commit, files=files, defects=defects)
 
 
 class OutputTrialReceipt(unittest.TestCase):
@@ -300,35 +349,36 @@ class OutputTrialReceipt(unittest.TestCase):
         name = trace.TRIAL_CHECKS["3"]
         commit = "1" * 40
         source = json.dumps({"commit": commit}).encode()
-        report = {"judged": {"obligations": {name: {"preimage": {"inputs": {"targets": [trace.raw_identity(source)]}}}},
+        files = staged({"3": name}, {trace.TRIAL_SOURCE: source})
+        report = {"judged": {"obligations": reading({"3": name}, files),
                              "intents": {"0001": {"criteria": {"3": {"gate": "soft", "checked_by": [name]}}}}},
                   "report": {"obligations": {name: {"status": "passed"}},
                              "intents": {"0001": {"criterion_levels": {"3": "sampled"}}}}}
         defects = plant(report, {"3": name}, "0001")
-        trace.require_output_trial(report, report, source, commit, defects=defects)
+        trace.require_output_trial(report, report, source, commit, files=files, defects=defects)
         with self.assertRaisesRegex(ValueError, "different revision"):
-            trace.require_output_trial(report, report, source, "2" * 40, defects=defects)
+            trace.require_output_trial(report, report, source, "2" * 40, files=files, defects=defects)
         with self.assertRaisesRegex(ValueError, "exact output trial sample"):
-            trace.require_output_trial(report, report, source + b"\n", commit, defects=defects)
+            trace.require_output_trial(report, report, source + b"\n", commit, files=files, defects=defects)
         hard = copy.deepcopy(report)
         hard["judged"]["intents"]["0001"]["criteria"]["3"]["gate"] = "hard"
         with self.assertRaisesRegex(ValueError, "exact output trial sample"):
-            trace.require_output_trial(report, hard, source, commit, defects=defects)
+            trace.require_output_trial(report, hard, source, commit, files=files, defects=defects)
         unlinked = copy.deepcopy(report)
         unlinked["judged"]["intents"]["0001"]["criteria"]["3"]["checked_by"] = [name]
         with self.assertRaisesRegex(ValueError, "exact output trial sample"):
-            trace.require_output_trial(report, unlinked, source, commit, defects=defects)
+            trace.require_output_trial(report, unlinked, source, commit, files=files, defects=defects)
         caught = copy.deepcopy(report)
         caught["report"]["obligations"][defects[name][0]]["status"] = "failed"
         with self.assertRaisesRegex(ValueError, "was not caught"):
-            trace.require_output_trial(report, caught, source, commit, defects=defects)
+            trace.require_output_trial(report, caught, source, commit, files=files, defects=defects)
         unsampled = copy.deepcopy(report)
         unsampled["report"]["intents"]["0001"]["criterion_levels"]["3"] = "none"
         with self.assertRaisesRegex(ValueError, "exact output trial sample"):
-            trace.require_output_trial(report, unsampled, source, commit, defects=defects)
+            trace.require_output_trial(report, unsampled, source, commit, files=files, defects=defects)
         report["report"]["obligations"][name]["status"] = "unknown"
         with self.assertRaisesRegex(ValueError, "exact output trial sample"):
-            trace.require_output_trial(report, report, source, commit, defects=defects)
+            trace.require_output_trial(report, report, source, commit, files=files, defects=defects)
 
 
 class PlatformVectorReceipt(unittest.TestCase):
@@ -336,8 +386,7 @@ class PlatformVectorReceipt(unittest.TestCase):
         from vector_status import OBLIGATIONS
 
         checks = {criterion: f"out/platform-vectors/{name}" for criterion, name in OBLIGATIONS.items()}
-        obligations = {name: {"preimage": {"inputs": {"targets": [trace.raw_identity(source)]}}}
-                       for name in checks.values()}
+        obligations = reading(checks, staged(checks, {trace.VECTOR_SOURCE: source}))
         report = {"judged": {"obligations": obligations, "intents": {"0004": {"criteria": {
             criterion: {"checked_by": [name]} for criterion, name in checks.items()}}}},
             "report": {"obligations": {name: {"status": "passed"} for name in checks.values()},
@@ -346,6 +395,10 @@ class PlatformVectorReceipt(unittest.TestCase):
                                             "criterion_levels": {"1": "sampled", "2": "sampled", "3": "sampled"}}}}}
         plant(report, checks, "0004")
         return checks, report
+
+    def require(self, reference, combined, source):
+        trace.require_platform_vectors(reference, combined, source, "current", files=staged(trace.VECTOR_CHECKS, {trace.VECTOR_SOURCE: source}),
+                                        defects=planted(trace.VECTOR_CHECKS))
 
     def test_platform_vectors_stage_under_a_disjoint_binding(self):
         from vector_status import EVIDENCE_PATHS, stage_inputs
@@ -362,16 +415,16 @@ class PlatformVectorReceipt(unittest.TestCase):
         source = b'{"commit":"current"}'
         checks, reference = self.reports(source)
         _, combined = self.reports(source)
-        trace.require_platform_vectors(reference, combined, source, "current", defects=planted(trace.VECTOR_CHECKS))
+        self.require(reference, combined, source)
         combined["judged"]["obligations"][checks["2"]]["preimage"]["inputs"]["new-closure"] = "stale"
         with self.assertRaisesRegex(ValueError, "exact platform vector samples"):
-            trace.require_platform_vectors(reference, combined, source, "current", defects=planted(trace.VECTOR_CHECKS))
+            self.require(reference, combined, source)
 
     def test_refuses_platform_vector_samples_from_another_revision(self):
         source = b'{"commit":"stale"}'
         _, report = self.reports(source)
         with self.assertRaisesRegex(ValueError, "platform vector manifest belongs to a different revision"):
-            trace.require_platform_vectors(report, report, source, "current", defects=planted(trace.VECTOR_CHECKS))
+            self.require(report, report, source)
 
     def test_refuses_unearned_platform_vector_credit(self):
         source = b'{"commit":"current"}'
@@ -379,7 +432,7 @@ class PlatformVectorReceipt(unittest.TestCase):
         _, combined = self.reports(source)
         combined["report"]["obligations"][checks["2"]]["status"] = "unknown"
         with self.assertRaisesRegex(ValueError, "exact platform vector samples"):
-            trace.require_platform_vectors(reference, combined, source, "current", defects=planted(trace.VECTOR_CHECKS))
+            self.require(reference, combined, source)
 
     def test_refuses_a_trace_without_the_windows_criterion(self):
         source = b'{"commit":"current"}'
@@ -389,11 +442,11 @@ class PlatformVectorReceipt(unittest.TestCase):
         intent["score"] = {"met": 2, "of": 3}
         intent["criterion_levels"]["3"] = "none"
         with self.assertRaisesRegex(ValueError, "three hard platform vector criteria"):
-            trace.require_platform_vectors(reference, combined, source, "current", defects=planted(trace.VECTOR_CHECKS))
+            self.require(reference, combined, source)
         _, combined = self.reports(source)
         combined["report"]["obligations"][checks["3"]]["status"] = "failed"
         with self.assertRaisesRegex(ValueError, "exact platform vector samples"):
-            trace.require_platform_vectors(reference, combined, source, "current", defects=planted(trace.VECTOR_CHECKS))
+            self.require(reference, combined, source)
 
     def test_refuses_a_malformed_platform_vector_preimage(self):
         source = b'{"commit":"current"}'
@@ -402,7 +455,7 @@ class PlatformVectorReceipt(unittest.TestCase):
         for report in (reference, combined):
             report["judged"]["obligations"][checks["2"]]["preimage"] = {"closure": "no inputs"}
         with self.assertRaisesRegex(ValueError, "platform vector preimage without input targets"):
-            trace.require_platform_vectors(reference, combined, source, "current", defects=planted(trace.VECTOR_CHECKS))
+            self.require(reference, combined, source)
 
 
 class MutationEvidenceReceipt(unittest.TestCase):
@@ -410,8 +463,7 @@ class MutationEvidenceReceipt(unittest.TestCase):
         from mutation_status import OBLIGATIONS
 
         checks = {criterion: f"out/mutation-evidence/{name}" for criterion, name in OBLIGATIONS.items()}
-        obligations = {name: {"preimage": {"inputs": {"targets": [trace.raw_identity(source)]}}}
-                       for name in checks.values()}
+        obligations = reading(checks, staged(checks, {trace.MUTATION_SOURCE: source}))
         report = {"judged": {"obligations": obligations, "intents": {"0005": {"criteria": {
             criterion: {"checked_by": [name]} for criterion, name in checks.items()}}}},
             "report": {"obligations": {name: {"status": "passed"} for name in checks.values()},
@@ -419,6 +471,10 @@ class MutationEvidenceReceipt(unittest.TestCase):
                                             "criterion_levels": {"1": "sampled", "2": "sampled", "3": "sampled"}}}}}
         plant(report, checks, "0005")
         return checks, report
+
+    def require(self, reference, combined, source):
+        trace.require_mutation_evidence(reference, combined, source, "current", files=staged(trace.MUTATION_CHECKS, {trace.MUTATION_SOURCE: source}),
+                                        defects=planted(trace.MUTATION_CHECKS))
 
     def test_mutation_evidence_stages_inputs_under_a_disjoint_binding(self):
         from kit_adequacy import named_witnesses, select_shard
@@ -526,20 +582,20 @@ class MutationEvidenceReceipt(unittest.TestCase):
         source = b'{"commit":"current"}'
         checks, reference = self.reports(source)
         _, combined = self.reports(source)
-        trace.require_mutation_evidence(reference, combined, source, "current", defects=planted(trace.MUTATION_CHECKS))
+        self.require(reference, combined, source)
         combined["judged"]["obligations"][checks["2"]]["preimage"]["inputs"]["new-closure"] = "stale"
         with self.assertRaisesRegex(ValueError, "exact mutation evidence"):
-            trace.require_mutation_evidence(reference, combined, source, "current", defects=planted(trace.MUTATION_CHECKS))
+            self.require(reference, combined, source)
         _, combined = self.reports(source)
         combined["report"]["intents"]["0005"]["criterion_levels"]["3"] = "none"
         with self.assertRaisesRegex(ValueError, "sampled assurance"):
-            trace.require_mutation_evidence(reference, combined, source, "current", defects=planted(trace.MUTATION_CHECKS))
+            self.require(reference, combined, source)
 
     def test_refuses_a_mutation_receipt_from_another_revision(self):
         source = b'{"commit":"stale"}'
         _, report = self.reports(source)
         with self.assertRaisesRegex(ValueError, "mutation evidence manifest belongs to a different revision"):
-            trace.require_mutation_evidence(report, report, source, "current", defects=planted(trace.MUTATION_CHECKS))
+            self.require(report, report, source)
 
     def test_refuses_a_missing_provider_result(self):
         source = b'{"commit":"current"}'
@@ -547,7 +603,7 @@ class MutationEvidenceReceipt(unittest.TestCase):
         _, combined = self.reports(source)
         del combined["judged"]["obligations"][checks["2"]]
         with self.assertRaisesRegex(ValueError, "exact mutation evidence"):
-            trace.require_mutation_evidence(reference, combined, source, "current", defects=planted(trace.MUTATION_CHECKS))
+            self.require(reference, combined, source)
 
     def test_refuses_a_mutation_obligation_that_did_not_pass(self):
         source = b'{"commit":"current"}'
@@ -555,7 +611,7 @@ class MutationEvidenceReceipt(unittest.TestCase):
         _, combined = self.reports(source)
         combined["report"]["obligations"][checks["2"]]["status"] = "failed"
         with self.assertRaisesRegex(ValueError, "exact mutation evidence"):
-            trace.require_mutation_evidence(reference, combined, source, "current", defects=planted(trace.MUTATION_CHECKS))
+            self.require(reference, combined, source)
 
     def test_refuses_mutation_credit_given_by_another_check(self):
         source = b'{"commit":"current"}'
@@ -563,7 +619,7 @@ class MutationEvidenceReceipt(unittest.TestCase):
         _, combined = self.reports(source)
         combined["judged"]["intents"]["0005"]["criteria"]["3"]["checked_by"] = [checks["1"], f"{checks['1']}::defect:d"]
         with self.assertRaisesRegex(ValueError, "exact mutation evidence"):
-            trace.require_mutation_evidence(reference, combined, source, "current", defects=planted(trace.MUTATION_CHECKS))
+            self.require(reference, combined, source)
 
     def test_refuses_a_mutation_defect_missing_uncaught_or_from_another_run(self):
         source = b'{"commit":"current"}'
@@ -582,8 +638,7 @@ class MutationEvidenceReceipt(unittest.TestCase):
                 _, combined = self.reports(source)
                 change(combined)
                 with self.assertRaisesRegex(ValueError, detail):
-                    trace.require_mutation_evidence(reference, combined, source, "current",
-                                                    defects=planted(trace.MUTATION_CHECKS))
+                    self.require(reference, combined, source)
 
     def test_refuses_a_malformed_mutation_preimage(self):
         source = b'{"commit":"current"}'
@@ -592,7 +647,7 @@ class MutationEvidenceReceipt(unittest.TestCase):
         for report in (reference, combined):
             report["judged"]["obligations"][checks["1"]]["preimage"] = {"closure": "no inputs"}
         with self.assertRaisesRegex(ValueError, "mutation evidence preimage without input targets"):
-            trace.require_mutation_evidence(reference, combined, source, "current", defects=planted(trace.MUTATION_CHECKS))
+            self.require(reference, combined, source)
 
 
 class ClaimCoverageReceipt(unittest.TestCase):

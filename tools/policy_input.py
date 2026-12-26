@@ -20,20 +20,22 @@ import sys
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# The floor of each kind of act the policy leaves out (decision 0050 row 6; the levels are decision 0024's). The kernels
-# hold the same five, so a host that leaves one out cannot lower it.
-FLOOR_DEFAULTS = {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "apart",
-                  "change-policy": "apart", "match-check": "self"}
+# The floor of each kind of act the policy leaves out: levels that agents can reach (decision 0077). The kernels hold
+# the same five, so a host that leaves one out cannot lower it.
+FLOOR_DEFAULTS = {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "helper",
+                  "change-policy": "helper", "match-check": "self"}
 # The reference line a policy names when it leaves `reference` out (protocol/policy.schema.json; issue 247).
 DEFAULT_REFERENCE = "main"
 # What the status rules apply. Every other field present is named in not_applied. Decision 0055 rule 1 reads
-# `reference` and rule 2 the change-policy floor; with them every kind of floor is read by a rule (rule 6).
+# `reference` and rule 2 the change-policy floor; with them every kind of floor is read by a rule (rule 6). Of the fact
+# sources a floor may ask for, two are read: an observation's, and a change of policy's (decision 0074).
 APPLIED = {("policy",), ("reference",), ("required", "intents"), ("gates", "min_hard"), ("gates", "max_deferred_days"),
            ("gates", "varying"), ("gates", "varying", "min_runs"), ("gates", "varying", "min_agree_percent"),
            ("separation", "floor", "confirm-baseline", "level"), ("separation", "floor", "match-check", "level"),
            ("separation", "floor", "grant-amendment", "level"),
            ("separation", "floor", "close-deferred", "level"), ("separation", "floor", "close-deferred", "source"),
-           ("separation", "floor", "change-policy", "level"), ("minimum", "non_vacuity")}
+           ("separation", "floor", "change-policy", "level"), ("separation", "floor", "change-policy", "source"), ("minimum", "non_vacuity")}
+SOURCES = {"close-deferred": "deferred_observation_source", "change-policy": "change_policy_source"}
 
 
 def sort_key(text: str) -> list[int]:
@@ -85,9 +87,7 @@ def reduce(policy: dict) -> dict:
     result = {"required": policy.get("required", {}).get("intents", []), "min_hard_gates": gates.get("min_hard", 1),
               "floors": floors, "not_applied": not_applied, "reference": policy.get("reference", DEFAULT_REFERENCE)}
     result.update({key: gates[key] for key in ("varying", "max_deferred_days") if key in gates})
-    close = rules.get("close-deferred", {})
-    if "source" in close:
-        result["deferred_observation_source"] = close["source"]
+    result.update({field: rules[kind]["source"] for kind, field in SOURCES.items() if "source" in rules.get(kind, {})})
     # Decision 0055 rule 4 reads the non-vacuity minimum, so it is projected as written;
     # absent, it stays absent and the status rules read it as false.
     minimum = policy.get("minimum", {})
@@ -127,7 +127,7 @@ def self_test() -> list[str]:
             pass
     reduced = reduce(good)
     want = {"required": ["i1"], "min_hard_gates": 2,
-            "floors": {"grant-amendment": "apart", "change-policy": "apart", "close-deferred": "helper", "confirm-baseline": "apart",
+            "floors": {"grant-amendment": "helper", "change-policy": "helper", "close-deferred": "helper", "confirm-baseline": "apart",
                        "match-check": "self"},
             "not_applied": ["required.obligations"], "max_deferred_days": 30,
             "varying": {"min_runs": 3, "min_agree_percent": 67}, "reference": "main"}
@@ -163,8 +163,8 @@ def self_test() -> list[str]:
         problems.append("a minimum no rule reads, beside non_vacuity, is not named as not applied")
     # Written out, not read from FLOOR_DEFAULTS: what this tool fills in overrides the kernels' own defaults.
     if reduce({"policy": "0.2"}) != {"required": [], "min_hard_gates": 1, "not_applied": [], "reference": "main",
-                                     "floors": {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "apart",
-                                                "change-policy": "apart", "match-check": "self"}}:
+                                     "floors": {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "helper",
+                                                "change-policy": "helper", "match-check": "self"}}:
         problems.append("an empty policy does not reduce to its defaults")
     if reduce({"policy": "0.2", "x-note": "hi"})["not_applied"] != ["x-note"]:
         problems.append("an x- field is not named as not applied")
@@ -180,17 +180,19 @@ def self_test() -> list[str]:
     schema = json.loads((ROOT / "protocol" / "policy.schema.json").read_text(encoding="utf-8"))
     kinds = schema["properties"]["separation"]["properties"]["floor"]["properties"]
     for kind in kinds:
-        written = {"policy": "0.2", "separation": {"floor": {kind: {"level": "helper"}}}}
+        written = {"policy": "0.2", "separation": {"floor": {kind: {"level": "apart"}}}}  # no kind has this for its default
         validate(written)
         projected = reduce(written)
-        if (projected["floors"][kind], projected["not_applied"]) != ("helper", []):
+        if (projected["floors"][kind], projected["not_applied"]) != ("apart", []):
             problems.append(f"the {kind} floor, which a rule reads, is named as not applied or not projected")
         if any(name.startswith(f"separation.floor.{kind}") for name in reduce({"policy": "0.2"})["not_applied"]):
             problems.append(f"the defaulted {kind} floor is named as not applied")
+    # Decision 0074 reads both parts of the change-policy floor. Without the source, a reference would ask for less than it says.
     sourced = {"policy": "0.2", "separation": {"floor": {"change-policy": {"level": "apart", "source": "attested"}}}}
     validate(sourced)
-    if reduce(sourced)["not_applied"] != ["separation.floor.change-policy.source"]:
-        problems.append("the change-policy floor source, which no rule reads, is not named as not applied")
+    projected = reduce(sourced)
+    if (projected.get("change_policy_source"), projected["not_applied"]) != ("attested", []):
+        problems.append("the change-policy floor's source, which a rule reads, is named as not applied or not projected")
     try:
         reduce({"policy": "9.9"})
         problems.append("a policy version the status rules do not know is reduced")

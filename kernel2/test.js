@@ -387,7 +387,7 @@ test('status validates each ledger record once per report', () => {
   assert.equal(single.rejected, 1);
   assert.equal(many.rejected, 1);
   assert.deepEqual(many.obligations, {
-    a: { status: 'passed', non_vacuous: 'none-planted' },
+    a: { status: 'passed', reach: 'not-stated', non_vacuous: 'none-planted' },
     b: { status: 'unknown', reason: 'never-run', non_vacuous: 'none-planted' },
     c: { status: 'unknown', reason: 'never-run', non_vacuous: 'none-planted' },
   });
@@ -554,7 +554,7 @@ test('status: an obligation named __proto__ is kept as its own name in the repor
   assert.equal(read.refused, undefined);
   const last = runScenario(plain(read.value)).results.at(-1);
   assert.ok(Object.hasOwn(last.obligations, name));
-  assert.equal(JSON.stringify(last.obligations), '{"__proto__":{"status":"passed","non_vacuous":"none-planted"}}');
+  assert.equal(JSON.stringify(last.obligations), '{"__proto__":{"status":"passed","reach":"not-stated","non_vacuous":"none-planted"}}');
   assert.deepEqual(last.intents.i.score, { met: 1, of: 1 });
   assert.equal(last.intents.i.shown.level, 'asserted');
 });
@@ -698,11 +698,11 @@ test('a report ends the check unless the run exited as described', async () => {
   const run = aRun();
   const report = { end: 'exited', platform: PLATFORM, tools_ran: run.tools };
   assert.equal(await reportEnding(report, run), null);
-  assert.deepEqual(await reportEnding(null, run), { outcome: 'verdict', verdict: 'error' });
-  assert.deepEqual(await reportEnding({ ...report, end: 'cancelled' }, run), { outcome: 'verdict', verdict: 'error' });
-  assert.deepEqual(await reportEnding({ ...report, end: 'unavailable' }, run), { outcome: 'verdict', verdict: 'unavailable' });
-  assert.deepEqual(await reportEnding({ ...report, platform: { os: 'linux', arch: 'aarch64' } }, run), { outcome: 'verdict', verdict: 'error' });
-  assert.deepEqual(await reportEnding({ ...report, tools_ran: [] }, run), { outcome: 'verdict', verdict: 'error' });
+  assert.deepEqual(await reportEnding(null, run), { verdict: 'error', reason: 'run-report-mismatch' });
+  assert.deepEqual(await reportEnding({ ...report, end: 'cancelled' }, run), { verdict: 'error', reason: 'cancelled' });
+  assert.deepEqual(await reportEnding({ ...report, end: 'unavailable' }, run), { verdict: 'unavailable', reason: 'executor-unavailable' });
+  assert.deepEqual(await reportEnding({ ...report, platform: { os: 'linux', arch: 'aarch64' } }, run), { verdict: 'error', reason: 'run-report-mismatch' });
+  assert.deepEqual(await reportEnding({ ...report, tools_ran: [] }, run), { verdict: 'error', reason: 'run-report-mismatch' });
 });
 
 test('each run has its own key, which includes its number', () => {
@@ -806,8 +806,8 @@ async function hostCheck(exitStatus, changes = {}, answer = (asked) => underSyst
 }
 
 test('a check is taken through the provider and the executor to the provider\'s verdict', async () => {
-  assert.deepEqual(await hostCheck(0), { outcome: 'verdict', verdict: 'passed' });
-  assert.deepEqual(await hostCheck(1), { outcome: 'verdict', verdict: 'failed' });
+  assert.deepEqual(await hostCheck(0), { outcome: 'verdict', verdict: 'passed', reach: 'not-stated' });
+  assert.deepEqual(await hostCheck(1), { outcome: 'verdict', verdict: 'failed', reach: 'not-stated' });
   assert.deepEqual(await hostCheck(0, { inputs: [] }), { outcome: 'refused', reason: 'unknown-file' });
 });
 
@@ -822,8 +822,8 @@ test('the session and check commands give the answers of the functions behind th
   // stand-in, so on Windows they are left to the provider and check judges.
   if (process.platform === 'win32') return;
   assert.deepEqual(session('well'), { outcome: 'ok', log_bytes: 0, log_truncated: false });
-  assert.deepEqual(await check(0), { outcome: 'verdict', verdict: 'passed' });
-  assert.deepEqual(await check(1), { outcome: 'verdict', verdict: 'failed' });
+  assert.deepEqual(await check(0), { outcome: 'verdict', verdict: 'passed', reach: 'not-stated' });
+  assert.deepEqual(await check(1), { outcome: 'verdict', verdict: 'failed', reach: 'not-stated' });
 });
 
 test('the host\'s own input and a checking manifest have their shapes', () => {
@@ -1177,7 +1177,7 @@ test('teardown: a check whose verdict was reached is not passed after a teardown
       obligation: { binding: 'b', name: 'o', kind: 'check', specified_by: ['a.txt'], targets: ['a.txt'], expect: 'holds', config: {} },
       inputs: [A], tools: [{ name: 'checker', version: '1', digest: `sha256:${'c'.repeat(64)}` }], platform: PLATFORM, deadline_ms: 5000,
     });
-    assert.deepEqual(await underSystem(quietTable(), () => runCheck(asked())), { outcome: 'verdict', verdict: 'passed' }, 'the control: with a table, passed');
+    assert.deepEqual(await underSystem(quietTable(), () => runCheck(asked())), { outcome: 'verdict', verdict: 'passed', reach: 'not-stated' }, 'the control: with a table, passed');
     const restore = processes.useSystem(unreadableTable('exit-status'));
     try {
       assert.deepEqual(await runCheck(asked()), { outcome: 'verdict', verdict: 'error', reason: 'teardown' });
@@ -1299,7 +1299,7 @@ async function witnessCheckTeardown(runCheck, message, failing) {
       }
     };
     const control = tableFailingAt([]);
-    assert.deepEqual(await under(control), { outcome: 'verdict', verdict: 'passed' }, 'the control: every teardown confirmed, passed');
+    assert.deepEqual(await under(control), { outcome: 'verdict', verdict: 'passed', reach: 'not-stated' }, 'the control: every teardown confirmed, passed');
     assert.equal(control.count(), 3, 'the executor, the provider and the reader are each ended once');
     const scripted = tableFailingAt(failing);
     const answer = await under(scripted);
@@ -1342,7 +1342,7 @@ async function witnessSessionExecutorTeardown(module) {
   const store = `sha256:${'e'.repeat(64)}`;
   const asked = { root: os.tmpdir(), executor: [process.execPath, '-e', SESSION_EXECUTOR, store], submission_executor: store, site: { deadline_ms: 5000 } };
   const journal = { read: () => [], append: async () => {} };
-  const ended = { answer: { ended: true, reports: [] } };
+  const ended = { each: [] };
   assert.deepEqual(await underSystem(quietTable(), () => module.executeResumable(asked, { runs: [] }, journal, null)), ended, 'the control: confirmed, answered');
   const restore = processes.useSystem(unreadableTable());
   let answer;
@@ -1456,11 +1456,11 @@ test('the status command reads its input as one JSON object, with at most one li
 });
 
 test('relative paths and match patterns of the status command', () => {
-  const { isRelative, isPattern, segmentMatches } = require('./project-status');
+  const { isRelative, isPattern, segmentMatches, pathMatches } = require('./project-status');
   for (const ok of ['a', 'a/b.txt', '.git/x', 'a..b']) assert.equal(isRelative(ok), true, ok);
   for (const bad of ['', '/a', 'a/', 'a//b', './a', 'a/../b', 'c:x', 'a\\b', 'a\u0000b', 7]) assert.equal(isRelative(bad), false, String(bad));
-  for (const ok of ['m/*.txt', 'intents/[0-9]*.md', '[---]', 'é/*']) assert.equal(isPattern(ok), true, ok);
-  for (const bad of ['', '/m', 'm/../x', 'a:b', '[9-0]', '[a]', '[a-]]', 'a\\b', '[é-z]', '[a-b', 'a]']) assert.equal(isPattern(bad), false, bad);
+  for (const ok of ['m/*.txt', 'intents/[0-9]*.md', '[---]', 'é/*', '**', '**/a', 'a/**', 'a/**/b', '**/**', '*a*', '*[*-*]*']) assert.equal(isPattern(ok), true, ok);
+  for (const bad of ['', '/m', 'm/../x', 'a:b', '[9-0]', '[a]', '[a-]]', 'a\\b', '[é-z]', '[a-b', 'a]', 'a**', '**a', 'a/b**c', '***', 'a/***/b', '**[a-b]', '[a-b]**']) assert.equal(isPattern(bad), false, bad);
   assert.equal(segmentMatches('*.txt', 'a.txt'), true);
   assert.equal(segmentMatches('*.txt', '.txt'), true);
   assert.equal(segmentMatches('*.txt', 'a.txt2'), false);
@@ -1470,6 +1470,45 @@ test('relative paths and match patterns of the status command', () => {
   assert.equal(segmentMatches('?', '?'), true);
   assert.equal(segmentMatches('*', '😀'), true);
   assert.equal(segmentMatches('[a-z]', '😀'), false);
+  // `**` as a plain recursion, the way it is defined: any number of whole segments, none included.
+  const defined = (pattern, parts) => {
+    if (pattern.length === 0) return parts.length === 0;
+    if (pattern[0] === '**') return [...parts, null].some((_, i) => defined(pattern.slice(1), parts.slice(i)));
+    return parts.length > 0 && segmentMatches(pattern[0], parts[0]) && defined(pattern.slice(1), parts.slice(1));
+  };
+  const lists = (segments, most) => {
+    let last = [[]];
+    const all = [];
+    for (let i = 0; i < most; i += 1) {
+      last = last.flatMap((list) => segments.map((segment) => [...list, segment]));
+      all.push(...last);
+    }
+    return all;
+  };
+  const paths = lists(['a', 'b', 'ab'], 5);
+  for (const pattern of lists(['**', 'a', '*', '*b'], 4)) {
+    for (const parts of paths) {
+      assert.equal(pathMatches(pattern.join('/'), parts.join('/')), defined(pattern, parts), `${pattern.join('/')} against ${parts.join('/')}`);
+    }
+  }
+});
+
+test('the two lists of files an obligation may leave out', () => {
+  const { fillLists } = require('./project-status');
+  const every = ['a', 'b', 'c'];
+  const filled = (item) => {
+    fillLists(item, every);
+    return [item.inputs, item.targets];
+  };
+  assert.deepEqual(filled({ specified_by: ['b'] }), [every, ['a', 'c']]);
+  assert.deepEqual(filled({ specified_by: [] }), [every, every]);
+  assert.deepEqual(filled({ specified_by: ['a'], inputs: ['a', 'c'] }), [['a', 'c'], ['c']]);
+  assert.deepEqual(filled({ specified_by: ['a'], targets: ['b'] }), [every, ['b']]);
+  // What is given is not left out: an empty list stays empty, and null is refused by a later rule.
+  assert.deepEqual(filled({ specified_by: ['a'], inputs: [], targets: [] }), [[], []]);
+  assert.deepEqual(filled({ specified_by: ['a'], inputs: null }), [null, []]);
+  // Inputs that are left out are the request's own list, by which one closure serves all such checks.
+  assert.equal(filled({ specified_by: ['a'] })[0], every);
 });
 
 test('the project file is read in the subset of TOML the contract allows', () => {

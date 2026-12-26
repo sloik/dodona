@@ -82,10 +82,13 @@ def exercise(root: pathlib.Path, runner: list[str], readers: tuple[list[str], li
     ledger = root / "checks.ledger"
     read = ask(runner + ["ledger-read"], {"ledger": str(ledger)})
     expected = {named["good"]: "passed", named["bad"]: "failed"}
-    assert len(read.get("entries", [])) == len(expected), read
-    assert {e["body"]["obligation"]: e["body"]["verdict"] for e in read["entries"]} == expected, read
-    for entry in read["entries"]:
-        assert entry["kind"] == "evidence", entry
+    evidence, undecided = ([entry for entry in read.get("entries", []) if entry["kind"] == kind] for kind in ("evidence", "undecided"))
+    assert len(read["entries"]) == len(evidence) + len(undecided) and len(evidence) == len(expected), read
+    assert {e["body"]["obligation"]: e["body"]["verdict"] for e in evidence} == expected, read
+    # The skipped test shows nothing, and the ledger keeps the provider's reason why (decision 0080).
+    assert [[e["body"][key] for key in ("obligation", "outcome", "reason", "by")] for e in undecided] == [
+        [named["skipped"], "error", "not-this-test", "provider"]], read
+    for entry in evidence:
         assert entry["body"]["strength"] == {"class": "test", "rank": "sampled"}, entry
         assert entry["body"]["level"] == "sampled", entry
         assert entry["body"]["preimage"]["inputs"]["tools"] == [{"name": tool["name"], "digest": tool["digest"]}], entry
@@ -101,11 +104,13 @@ def exercise(root: pathlib.Path, runner: list[str], readers: tuple[list[str], li
         result = ask(reader + ["status"], status_request)
         observed = {name: item["status"] for name, item in result["report"]["obligations"].items()}
         assert observed == statuses, result
+        silent = result["report"]["obligations"][named["skipped"]]
+        assert (silent["reason"], silent["undecided"]) == ("error", {"reason": "not-this-test", "by": "provider"}), result
 
     original = ledger.read_bytes()
     second = ask(command, run_request)
     assert second.get("counts") == dict(first["counts"], reused=2, checked=1, passed=0, failed=0), second
-    assert ledger.read_bytes() == original, "the skipped result changed the ledger"
+    assert ledger.read_bytes() == original, "the same reason for the skipped test was recorded again"
     return {"first": first["counts"], "second": second["counts"], "statuses": statuses}
 
 

@@ -1209,6 +1209,160 @@
       "distinct_run_keys": 2,
       "why": "After two completed runs a plausible final verdict names the previous continuation request, so it cannot answer the current one.",
       "runs": 2
+    },
+    {
+      "mode": "states-its-reach",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "reach": {
+        "finished": true,
+        "stated": {
+          "cases": 100,
+          "seed": "a1"
+        }
+      },
+      "runs": 1,
+      "why": "A control: a pass may say how far it looked, and that it looked at everything it was asked to."
+    },
+    {
+      "mode": "states-no-more-than-an-end",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "passed",
+      "reach": {
+        "finished": true,
+        "stated": {}
+      },
+      "runs": 1,
+      "why": "A control: a provider that knows only that its tool finished states no names."
+    },
+    {
+      "mode": "unfinished-pass",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "unfinished-pass",
+      "runs": 1,
+      "why": "A pass needs a finished search. A tool that stopped early has shown nothing about the rest."
+    },
+    {
+      "mode": "unfinished-failure",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "failed",
+      "reach": {
+        "finished": false,
+        "stated": {
+          "cases": 100,
+          "seed": "a1"
+        }
+      },
+      "runs": 1,
+      "why": "A counterexample stands, however much was left to search."
+    },
+    {
+      "mode": "unfinished-error",
+      "run": "exited",
+      "outcome": "verdict",
+      "verdict": "error",
+      "runs": 1,
+      "why": "An error claims nothing, so what its reach says changes nothing."
+    },
+    {
+      "mode": "unfinished-pass-of-another-class",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "strength-class-mismatch",
+      "runs": 1,
+      "why": "The rules for a final in order: whether the search was finished is looked at last."
+    },
+    {
+      "mode": "reach-not-an-object",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Where a final has a reach, it is an object with exactly finished, true or false, and stated, a map from names to whole numbers or strings."
+    },
+    {
+      "mode": "reach-null",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Where a final has a reach, it is an object with exactly finished, true or false, and stated, a map from names to whole numbers or strings. Null is not the same as leaving it out."
+    },
+    {
+      "mode": "reach-without-finished",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Where a final has a reach, it is an object with exactly finished, true or false, and stated, a map from names to whole numbers or strings."
+    },
+    {
+      "mode": "reach-without-stated",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Where a final has a reach, it is an object with exactly finished, true or false, and stated, a map from names to whole numbers or strings."
+    },
+    {
+      "mode": "reach-with-another-field",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Where a final has a reach, it is an object with exactly finished, true or false, and stated, a map from names to whole numbers or strings."
+    },
+    {
+      "mode": "reach-finished-is-a-number",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Where a final has a reach, it is an object with exactly finished, true or false, and stated, a map from names to whole numbers or strings. The number 1 is not true."
+    },
+    {
+      "mode": "reach-stated-is-a-list",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Where a final has a reach, it is an object with exactly finished, true or false, and stated, a map from names to whole numbers or strings."
+    },
+    {
+      "mode": "reach-states-a-list",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Where a final has a reach, it is an object with exactly finished, true or false, and stated, a map from names to whole numbers or strings."
+    },
+    {
+      "mode": "reach-states-a-boolean",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "Where a final has a reach, it is an object with exactly finished, true or false, and stated, a map from names to whole numbers or strings."
+    },
+    {
+      "mode": "malformed-reach-on-an-error",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "The shape of a reach is judged for every verdict."
+    },
+    {
+      "mode": "two-faults-reach-and-attachment",
+      "run": "exited",
+      "outcome": "refused",
+      "reason": "bad-final",
+      "runs": 1,
+      "why": "The rules for a final in order: its shape is looked at before any attachment's path."
     }
   ]
 }

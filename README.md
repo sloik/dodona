@@ -24,15 +24,15 @@ dodona is a tool an AI agent can ask that question, so nobody has to take the ag
 
 ## What the kit checks
 
-- **Behavior.** Both kernels answer the same [239 scenarios](conformance/kernel/). The kit compares each step with its expected result.
+- **Behavior.** Both kernels answer the same [251 scenarios](conformance/kernel/). The kit compares each step with its expected result.
 
-- **Encoding and identity.** The [131 encoding, path and key vectors](conformance/vectors/) cover canonical encoding, path checks and the keys used to identify evidence.
+- **Encoding and identity.** The [132 encoding, path and key vectors](conformance/vectors/) cover canonical encoding, path checks and the keys used to identify evidence.
 
 - **Ledger.** The [judge](tools/run_ledger_cases.py) runs 118 ledger checks, including damage at every byte and two kernels writing at once, and two more where a system can set them up. One needs a folder that cannot be written. The other needs an open lock file marked for deletion whose name is still taken, a state the judge sets up only on Windows. No system sets up both.
 
 - **Provider sessions.** Both kernels host providers. The [23 provider-session cases](conformance/provider/cases.json) exercise the exchanges between the host and a provider.
 
-- **Checker hosts.** The [145 checker-host cases](conformance/provider/check-cases.json) compare what the provider and executor record with what the contract requires the host to send. A host that forges those records can escape detection ([decision 0033](decisions/0033-a-kernel-hosts-providers.md)).
+- **Checker hosts.** The [162 checker-host cases](conformance/provider/check-cases.json) compare what the provider and executor record with what the contract requires the host to send. A host that forges those records can escape detection ([decision 0033](decisions/0033-a-kernel-hosts-providers.md)).
 
 A reference harness starts a checker and both kernels grade what it signs. The kit also [compares the two kernels](conformance/README.md#two-kernels-compared) on a thousand variations of the scenarios, with steps reshuffled and values changed. Both kernels can make the same mistake.
 
@@ -147,7 +147,7 @@ stateDiagram-v2
     direction LR
     [*] --> draft
     draft --> uncovered: owner confirms the criteria and gates
-    uncovered --> open: every criterion has a check
+    uncovered --> open: every criterion has a check or, if deferred, a schedule
     open --> delivered: every hard gate passed
     open --> fulfilled: every hard gate passed, and no gate is deferred
     delivered --> fulfilled: every deferred gate closed

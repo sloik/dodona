@@ -19,7 +19,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from judge import judge  # noqa: E402
+from judge import judge, reach  # noqa: E402
 
 NAME, VERSION, PROTOCOL = "dodona.tla", "0.1.0", "0.2"
 STRENGTH = {"class": "bounded-model-check", "rank": "bounded"}
@@ -166,19 +166,14 @@ def interpret(obligation: dict, report: dict) -> dict:
     status = report.get("exit_status")
     seen = judge(obligation["config"]["case"], status if isinstance(status, int) else None, text)
     summary = {"exit_status": status if isinstance(status, int) else -1}
-    states = [line for line in text.splitlines() if "distinct states found" in line and "Progress" not in line]
-    if states:
-        numbers = [int(part) for part in states[-1].replace(",", "").split() if part.isdigit()]
-        if len(numbers) >= 2:
-            summary.update(states_generated=numbers[0], distinct_states=numbers[1])
     if seen["match"]:
         # For a planted defect this means the violation it must show was found.
-        return {"final": {"verdict": "passed", "strength": STRENGTH, "summary": summary}}
+        return {"final": {"verdict": "passed", "strength": STRENGTH, "reach": reach(seen, text), "summary": summary}}
     if seen["outcome"] in ("did-not-complete", "did-not-run"):
         return {"final": {"verdict": "error", "reason": "did-not-complete"}}
     # The run completed and showed something other than what the obligation expects.
     summary["showed"] = seen["outcome"]
-    return {"final": {"verdict": "failed", "strength": STRENGTH, "summary": summary}}
+    return {"final": {"verdict": "failed", "strength": STRENGTH, "reach": reach(seen, text), "summary": summary}}
 
 
 def main() -> int:

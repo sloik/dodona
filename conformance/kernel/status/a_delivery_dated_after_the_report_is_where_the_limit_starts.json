@@ -1,13 +1,14 @@
 {
   "kind": "status",
-  "name": "a_missing_grant_floor_is_apart",
-  "claim": "C33",
+  "name": "a_delivery_dated_after_the_report_is_where_the_limit_starts",
+  "claim": "C30",
   "covers": [],
-  "why": "Policy gives no floor for granting an amendment, so it is apart (decision 0050, row 6). The owner's own exception, with nothing vouching for it, is at helper and does not count.",
+  "why": "Decision 0075: the ledger holds a delivery dated after the report. It has not happened yet, so the report shows none, but the limit can start no earlier. It fits from the time of the report and not from that delivery, so it covers until the delivery is recorded and not after.",
   "self": {
     "writer": "kernel-a",
     "platform": "p1"
   },
+  "as_of": 1000,
   "policy": {
     "min_hard_gates": 1,
     "required": [
@@ -108,10 +109,10 @@
           ]
         },
         "c2": {
+          "checked_by": [],
           "gate": "deferred",
-          "checked_by": [
-            "ob-b"
-          ]
+          "condition": "The release has run for a week without a report of lost data.",
+          "limit_days": 104249991374
         }
       }
     }
@@ -123,17 +124,17 @@
           "kind": "act",
           "body": {
             "ticket": "t-1",
-            "kind": "grant-amendment",
-            "target": "sha256:9bb9b87246434e272a4faa2b02dcf5bb521a7f521038d1179a829658bbe88648",
+            "kind": "confirm-baseline",
+            "target": "sha256:bf319bbabee39cc879cd1a78a16eadc1afb7af714e860dcedb69a479481896ec",
             "lineage": {
               "intent": "i1",
-              "criterion": "c1",
-              "kind": "grant-amendment"
+              "kind": "confirm-baseline"
             },
             "result": "agreed",
             "actor": {
               "id": "owner-1",
-              "session": "s-owner-1"
+              "session": "s-owner",
+              "started_by": "harness-1"
             },
             "worker": {
               "id": "worker-1",
@@ -154,14 +155,93 @@
           }
         }
       },
+      "expect": {}
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "evidence",
+          "body": {
+            "obligation": "ob-a",
+            "preimage": {
+              "obligation": "sha256:042a022299a9ace7de8d960a2ec8533d627b4b2c375629cf05de0df8894cd907",
+              "kind": "check",
+              "inputs": {
+                "specified_by": [
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "targets": [
+                  "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291"
+                ],
+                "closure": [
+                  "sha256:1cb781ea5c85eae8d095acf5fa607d855a1c34f4bd39ff86afc7a79720955291",
+                  "sha256:d4f02eaafd1a9e9de7d10972ca8e47fa7a985825c3c9c1e249c72683cb3e4f19"
+                ],
+                "tools": [
+                  {
+                    "name": "checker",
+                    "digest": "sha256:8e2e91057aca9cf13077a6a6c1972eca061d27c1f1dbd02ab6389aea2ec6b715"
+                  }
+                ],
+                "config": "sha256:6ba9234898ef38b8d53f1e76040290e0b81415879a366495adfdc8f3653dd8f8",
+                "expect": "holds"
+              },
+              "provider": {
+                "name": "example.checker",
+                "version": "1.0.0",
+                "protocol": "0.2"
+              }
+            },
+            "core_key": "sha256:b191a7573d4b8fd5dc12ec1c0b95ba0f15bd9bbfb7aacc6a5cd93ad7630594bf",
+            "platform": "p1",
+            "verdict": "passed",
+            "writer": "kernel-a"
+          }
+        }
+      },
       "expect": {
         "intents": {
           "i1": {
-            "exceptions": {
-              "counted": 0,
-              "below_floor": 1
+            "status": "delivered",
+            "deferred_schedule": {
+              "c2": {
+                "state": "unrecorded"
+              }
             }
           }
+        },
+        "project": {
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "do": {
+        "append": {
+          "kind": "delivery",
+          "body": {
+            "intent": "i1",
+            "baseline": "sha256:bf319bbabee39cc879cd1a78a16eadc1afb7af714e860dcedb69a479481896ec",
+            "confirmation": "sha256:227148e7a8e1201f892d77d434748ff89a4c229b0a3d8eaaab652ef9865b6bb3",
+            "delivered_at": 27392
+          }
+        }
+      },
+      "expect": {
+        "intents": {
+          "i1": {
+            "status": "uncovered",
+            "deferred_schedule": {
+              "c2": {
+                "state": "invalid_schedule",
+                "delivered_at": null,
+                "due_at": null
+              }
+            }
+          }
+        },
+        "project": {
+          "status": "unknown"
         }
       }
     }

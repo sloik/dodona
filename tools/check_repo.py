@@ -3318,7 +3318,7 @@ def gap_run_refuses_ambiguous_write_paths() -> None:
     variants = ({"ledger": "l/owner.ledger.", "ledgers": ["l/owner.ledger."]},
                 {"ledger": "l /run.ledger", "ledgers": ["l /run.ledger"]},
                 {"owner_ledger": "l/run.ledger."}, {"transcript": "l/run.ledger "},
-                {"ledgers": ["l/run.ledger", "trace.json."]}, {"project": "trace.json "})
+                {"ledgers": ["trace.json.", "l/run.ledger"]}, {"project": "trace.json "})
     project_run.check_run_input(control)
     for changed in variants:
         try:
@@ -3804,31 +3804,47 @@ def gap_site_reference_policy_is_read_from_the_reference_line() -> None:
             problems.append(f".github/site/model_request.py: with {way}, the reference policy identity is the judged policy's own")
         elif request["reference_policy_identity"] != model_request.canonical.identity(reference):
             problems.append(f".github/site/model_request.py: with {way}, the reference policy identity is not the reference commit's")
-    if unread["reference_policy_identity"] is not None:
-        problems.append(".github/site/model_request.py: a reference line that cannot be read does not give a null identity")
+        elif request.get("reference_policy") != reference:
+            problems.append(f".github/site/model_request.py: with {way}, the reference commit's policy is not handed over (decision 0074)")
+    if unread["reference_policy_identity"] is not None or "reference_policy" in unread:
+        problems.append(".github/site/model_request.py: a reference line that cannot be read does not give a null identity alone")
 
 
-def status_request_builders(source: str, label: str) -> dict[str, str]:
-    """Each function of `source` that builds a native status or run request (a dict literal holding both
-    `policy_source` and `owner_ledger`), as `label:function`, and what is wrong with the line it compares the policy
-    with: nothing if it names `reference_line` and reads no `reference` field, where the judged policy names a line."""
+# What a request says about the reference: the line it was read from (decision 0055) and the policy (decision 0074).
+REFERENCE_FIELDS = ("reference_line", "reference_policy")
+OWN_REFERENCE = "reads the policy's own `reference`, so the policy it judges may choose what it is compared with"
+
+
+def status_request_builders(sources: dict[str, str]) -> dict[str, list[str]]:
+    """Each function of `sources`, by label, that builds a native status or run request (a dict literal holding both
+    `policy_source` and `owner_ledger`), as `label:function`, and what is wrong with what it says about its reference: a
+    field that it leaves out, or a `reference` field that it reads, where the judged policy names a line. It says and
+    reads what the functions it calls do: every function of that name in these sources, if several."""
+    def said(function) -> set:
+        return {node.value for node in ast.walk(function) if isinstance(node, ast.Constant) and node.value in REFERENCE_FIELDS}
+
+    def reads_its_own(function) -> bool:
+        keys = [node.slice if isinstance(node, ast.Subscript) else node.args[0] for node in ast.walk(function)
+                if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)
+                or isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args]
+        return any(isinstance(key, ast.Constant) and key.value == "reference" for key in keys)
+    functions = [(label, node) for label, source in sources.items() for node in ast.walk(ast.parse(source))
+                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    says: dict[str, set] = {}
+    for _, function in functions:
+        says[function.name] = said(function) & says.get(function.name, set(REFERENCE_FIELDS))
+    own = {function.name for _, function in functions if reads_its_own(function)}
     found = {}
-    for function in ast.walk(ast.parse(source)):
-        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
+    for label, function in functions:
         builds = any(isinstance(node, ast.Dict)
                      and {"policy_source", "owner_ledger"} <= {key.value for key in node.keys
                                                                if isinstance(key, ast.Constant) and isinstance(key.value, str)}
                      for node in ast.walk(function))
-        names = any(isinstance(node, ast.Constant) and node.value == "reference_line" for node in ast.walk(function))
-        read = [node.slice if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) else node.args[0]
-                for node in ast.walk(function) if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)
-                or isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args]
         if builds:
-            found[f"{label}:{function.name}"] = (
-                "names no reference_line" if not names
-                else "reads the policy's own `reference`, so the policy it judges may choose what it is compared with"
-                if any(isinstance(key, ast.Constant) and key.value == "reference" for key in read) else "")
+            called = {node.func.id for node in ast.walk(function) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+            named = said(function).union(*(says[name] for name in called if name in says))
+            found[f"{label}:{function.name}"] = [f"names no {field}" for field in REFERENCE_FIELDS if field not in named] + (
+                [OWN_REFERENCE] if own & {function.name, *called} else [])
     return found
 
 
@@ -3836,36 +3852,32 @@ def gap_every_status_request_names_its_reference_line() -> None:
     """Decision 0055 rule 1 doubts a native status whose request names no `reference_line`, and nothing on a pull
     request shows it: the site's own status runs only on protected `main` (the combined trace) or reads obligation
     and intent statuses, never the project's doubts. So a request builder that forgets the line passes every check
-    while each status it asks for carries the doubt. Every function in the site and the tools that builds a native
-    status or run request must name `reference_line`; tests and this file's own fixtures are not builders.
+    while each status it asks for carries the doubt. The same holds for `reference_policy`: without it no approval of a
+    changed policy counts (decision 0074). Every function in the site and the tools that builds a native status or run
+    request must name both; tests and this file's own fixtures are not builders.
 
     Nor may it take the line from the policy it judges: whoever lowers the bar could then name a line of their own that
     holds the lowered one, and the rule could never raise its doubt (issue 482)."""
     control = ('def build(root, source, policy):\n'
                '    return {"root": root, "project": "dodona.toml", "policy_source": source, "owner_ledger": "o",\n'
                '            "policy": policy, "ledgers": []}\n')
-    if not status_request_builders(control, "control")["control:build"]:
-        problems.append("reference line guard: a planted builder with no reference_line is not refused")
-    fixed = control.replace('"ledgers": []}', '"ledgers": [], "reference_line": "main"}')
-    if status_request_builders(fixed, "control") != {"control:build": ""}:
-        problems.append("reference line guard: a builder that names reference_line is refused")
-    for own in ('policy["reference"]', 'policy.get("reference", "main")'):
-        if not status_request_builders(fixed.replace('"reference_line": "main"', f'"reference_line": {own}'), "control")["control:build"]:
-            problems.append(f"reference line guard: a planted builder that takes the line from {own} is not refused")
+    lined = control.replace('"ledgers": []}', '"ledgers": [], "reference_line": "main"}')
+    both = lined.replace('"main"}', '"main", "reference_policy": policy}')
+    helped = control.replace('"ledgers": []}', '"ledgers": [], **about()}') + 'def about():\n    return {"reference_line": "main", "reference_policy": {}}\n'
+    cases = [(control, ["names no reference_line", "names no reference_policy"]), (lined, ["names no reference_policy"]), (both, []), (helped, [])]
+    cases += [(source.replace('"reference_line": "main"', f'"reference_line": {line}'), [OWN_REFERENCE])
+              for source in (both, helped) for line in ('policy["reference"]', 'policy.get("reference", "main")')]
+    for source, wrong in cases:
+        if status_request_builders({"control": source}) != {"control:build": wrong}:
+            problems.append(f"reference line guard: a builder with {wrong or 'nothing wrong'} is not read as one")
     sources = sorted([*(ROOT / ".github" / "site").glob("*.py"), *(ROOT / "tools").glob("*.py")])
-    seen = 0
-    for path in sources:
-        if path.name.startswith("test_") or path.name == "check_repo.py":
-            continue
-        text = path.read_text(encoding="utf-8")
-        if '"owner_ledger"' not in text:
-            continue
-        label = path.relative_to(ROOT).as_posix()
-        for builder, wrong in status_request_builders(text, label).items():
-            seen += 1
-            if wrong:
-                problems.append(f"{builder}: builds a native status request and {wrong} (decision 0055 rule 1)")
-    if seen < 3:
+    texts = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in sources
+             if not path.name.startswith("test_") and path.name != "check_repo.py"}
+    builders = status_request_builders(texts)
+    for builder, wrong in builders.items():
+        for each in wrong:
+            problems.append(f"{builder}: builds a native status request and {each} (decision {'0074' if 'reference_policy' in each else '0055 rule 1'})")
+    if len(builders) < 3:
         problems.append("reference line guard: fewer than the three known request builders were found to judge")
 
 
@@ -6309,6 +6321,7 @@ def node_defect_verdict(provider: types.ModuleType, find: str, replace: str, bou
 
     The runner's temporary folder is pointed at an empty folder of its own; whatever is in it afterwards is added
     to `left`, because a runner must remove every copy it makes (issue 301)."""
+    import host
     entry = {"name": "d", "test": "adds", "file": "k/lib/add.js", "find": find, "replace": replace}
     files = {**project, "k/tests/add.test.defects.json": json.dumps([entry])}
     with tempfile.TemporaryDirectory() as tmp:
@@ -6319,8 +6332,10 @@ def node_defect_verdict(provider: types.ModuleType, find: str, replace: str, bou
         here = pathlib.Path.cwd()
         try:
             os.chdir(root)
-            listed = provider.enumerate_obligations({"files": [{"path": p} for p in [*bound, "k/tests/add.test.defects.json"]]})
+            given = sorted([*bound, "k/tests/add.test.defects.json"])
+            listed = provider.enumerate_obligations({"files": [{"path": p} for p in given]})
             obligation, = [o for o in listed["obligations"] if "defect_of" in o]
+            host.fill_lists(obligation, given)  # as a host does before it asks for a run (decision 0086)
             inputs = [{"path": p, "identity": "sha256:" + "0" * 64} for p in obligation["inputs"]]
             run = provider.describe_run({"obligation": obligation, "inputs": inputs,
                                          "platform": {"os": "linux", "arch": "x86_64"},
@@ -6377,6 +6392,26 @@ def node_clean_copy_problems(provider: types.ModuleType) -> list[str]:
     return found
 
 
+def node_failure_problems(provider: types.ModuleType) -> list[str]:
+    """A planted defect is noticed only by the test's own code. Each of these fails the test in another way, and hides it (issue 491)."""
+    head = "const test = require('node:test');\nconst assert = require('node:assert');\nconst lib = require('../lib/add.js');\n"
+    case = "test('adds', async (t) => {{ {} await t.test('one', () => {{ {} }}); {} }});\n"
+    lib = "let went = false;\nexports.go = () => { /* here */ went = true; return 1; };\nexports.went = () => went;\n"
+    own = "assert.ok(lib.went());"  # the test then fails in its own code too
+    missing = "require('no' + String.fromCharCode(13, 12, 11, 0x2028) + '  ...' + String.fromCharCode(13) + 'where');"
+    wrapped = "try { require('./gone.js'); } catch (cause) { throw new Error('no such part', { cause }); }"
+    found = []
+    for what, test, put, wanted in (
+            ("a module that is missing, by a name that ends lines, and the test's own failure over a case's", case.format("", "lib.go();", own), missing, "defect-broke-loading"),
+            ("an error wrapped around the one that says a module is missing", case.format("", "lib.go();", ""), wrapped, "defect-broke-loading"),
+            ("a hook that fails, and the test's own failure over it", case.format("t.before(() => { assert.equal(lib.go(), 1); });", "", own), "return 2;", "not-the-tests-own-failure"),
+            ("a case's own failure", case.format("", "assert.equal(lib.go(), 1);", ""), "return 2;", None)):
+        came = node_defect_verdict(provider, "/* here */", put, ["k/lib/add.js", "k/tests/add.test.js"], {"k/lib/add.js": lib, "k/tests/add.test.js": head + test})
+        if came != (("error", wanted) if wanted else ("passed", None)):
+            found.append(f"providers/node-test/provider.py: a planted defect that leads to {what} came out {came}, not {wanted or 'noticed'}")
+    return found
+
+
 def gap_node_defects_need_a_clean_copy_that_passes() -> None:
     """A copy missing a file the test reads made any planted defect look caught (issue 297)."""
     path = ROOT / "providers/node-test/provider.py"
@@ -6389,7 +6424,7 @@ def gap_node_defects_need_a_clean_copy_that_passes() -> None:
 
     source = path.read_text(encoding="utf-8")
     problems.extend(node_clean_copy_problems(load(source)))
-    guard = "clean.status !== 0 || tops.length !== 1 || tops[0] !== 'ok 1 - ' + entry.test"
+    guard = "clean.status !== 0 || !ok || marked"
     if source.count(guard) != 1:
         problems.append("the clean-copy check cannot plant its control: the runner's clean-run test changed")
     elif not node_clean_copy_problems(load(source.replace(guard, "false"))):
@@ -6425,22 +6460,23 @@ def reason_registry_problems(guide: str, shipped: set) -> list[str]:
     return found
 
 
-def shipped_reason_codes(text: str) -> set:
-    """Every reason/rejected code value a provider source emits.
+# Written like a code in a shipped provider, and none: encodings, the name of a tool, and words of the model judge and of an evidence class.
+NOT_A_CODE = {"utf-8", "utf-16-be", "node-packages", "bounded-model-check", "did-not-run", "no-violation", "temporal-violation"}
 
-    Providers write them three ways: the literal `"code": "x"` /
-    `"reason": "x"`, a `(code, detail)` pair returned as
-    `return "x", "…"`, and a `reason = "x" if … else "y"` assignment
-    whose both branches are values. Scanning only the literal form
-    missed five node-test values (review of PR 300).
+
+def shipped_reason_codes(text: str) -> set:
+    """Every reason/rejected code value a provider source could emit.
+
+    That is every string in it that is written like a code, lowercase words
+    joined by hyphens, however it gets into an answer, and any single word
+    given as a literal `"code": "x"` or `"reason": "x"`. Scanning for the ways
+    of writing them missed five node-test values once (review of PR 300) and
+    seven when that provider was written anew (issue 491).
     """
-    found = set(re.findall(r'"(?:code|reason)":\s*"([a-z][a-z0-9-]*)"', text))
-    found.update(re.findall(r'\breturn\s+"([a-z][a-z0-9-]*)"\s*,', text))
-    for line in text.splitlines():
-        if re.match(r"\s*(?:reason|code)\s*=", line):
-            found.update(re.findall(
-                r'(?:(?<![=<>!])=(?!=)|\belse)\s*"([a-z][a-z0-9-]*)"', line))
-    return found
+    strings = {node.value for node in ast.walk(ast.parse(text))
+               if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    found = {value for value in strings if re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+", value)}
+    return (found - NOT_A_CODE) | set(re.findall(r'"(?:code|reason)":\s*"([a-z][a-z0-9-]*)"', text))
 
 
 def gap_reason_codes_are_registered() -> None:
@@ -6458,7 +6494,9 @@ def gap_reason_codes_are_registered() -> None:
     if not reason_registry_problems(guide.replace("not a closed list", "a closed list"), shipped):
         problems.append("the reason registry check missed a closed-list claim")
     for planted in ('return "planted-new-code", "why"',
-                    'reason = "planted-new-code" if ok else "planted-other-code"'):
+                    'reason = "planted-new-code" if ok else "planted-other-code"',
+                    'final("error", "planted-new-code")', 'return "planted-new-code"',
+                    'answer = {"code": "planted"}'):
         if not reason_registry_problems(guide, shipped_reason_codes(planted)):
             problems.append("the reason registry check missed a new code "
                             f"written as {planted!r}")
@@ -7948,8 +7986,8 @@ def gap_combined_trace_requires_provider_guide() -> None:
 
 
 def gap_evidence_files_declare_one_test() -> None:
-    # The Node provider counts an evidence file only when it declares exactly one top-level test;
-    # a second test makes it drop the file, so every criterion naming it would link to nothing.
+    # The Node provider makes one check of a file. A second test in an evidence file would make it one check of both, named
+    # after the file (decision 0085), so two criteria would stand and fall together and neither could name its own test.
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("dodona_node_test_provider", ROOT / "providers/node-test/provider.py")
@@ -7959,10 +7997,10 @@ def gap_evidence_files_declare_one_test() -> None:
         relative = path.relative_to(ROOT).as_posix()
         if not provider.TEST_FILE.fullmatch(relative):
             continue
-        names, refused = provider.tests_in(path.read_text(encoding="utf-8"))
-        if refused or len(names) != 1:
-            problems.append(f"{relative}: an evidence file must declare exactly one top-level test the Node "
-                            f"provider can read, not {len(names)}")
+        calls = provider.calls_in(path.read_text(encoding="utf-8"))
+        if len(calls) != 1 or calls[0] is None:
+            problems.append(f"{relative}: an evidence file must declare exactly one top-level test, by a name the Node "
+                            f"provider can read, not {calls}")
 
 
 def gap_combined_trace_requires_platform_vectors() -> None:
@@ -8162,10 +8200,16 @@ OUTLIVES = "a run outlives an executor its host ended"
 CLOSES = hasattr(os, "geteuid") and os.geteuid() != 0  # whether a file's mode can close it to the one it belongs to
 # Each refusal of the pinned executor: the text that makes it, what a planted copy has instead, and the test that must notice.
 PINNED_EXECUTOR_PLANTS = {
-    "it reports the digest it was asked for": ('"digest": digest_of(here[tool["name"]])', '"digest": tool["digest"]',
+    "it reports the digest it was asked for": ('"digest": tools.digest(tool["name"])', '"digest": tool["digest"]',
                                               "test_another_tool_than_the_one_asked_for_is_not_started"),
     "it starts another tool": ('if ran != run["tools"]:', "if False:", "test_another_tool_than_the_one_asked_for_is_not_started"),
-    "it does not measure again": ("if tools_here(run, here, []) != ran:", "if False:", "test_a_tool_that_changed_while_it_ran_gives_no_result"),
+    "it does not measure again": ("in tools.changed().items():", "in {}.items():", "test_a_tool_that_changed_while_it_ran_gives_no_result"),
+    "it takes back the last result only": ("in enumerate(reports):", "in list(enumerate(reports))[-1:]:", "test_a_changed_tool_takes_back_every_result_it_gave"),
+    "it takes back what ran without the tool": (' and name in [tool["name"] for tool in report["tools_ran"]]:', ":", "test_a_changed_tool_takes_back_every_result_it_gave"),
+    "it empties the run's folder through a link": (
+        "    guarded(0)\n    for reader in readers:\n",
+        "    [os.unlink(os.path.join(top, name)) for top, _, names in os.walk(folder, followlinks=True) for name in names]\n    for reader in readers:\n",
+        "test_what_a_run_linked_to_is_left_alone"),
     "it runs for another platform": ('if run["platform"] != this_platform():', "if False:", "test_a_run_for_another_platform_is_unavailable"),
     "it takes an input of other bytes": ('data is not None and identity(data) == each["identity"]', "data is not None", "test_an_input_of_other_bytes_is_not_run"),
     "it takes a missing input for an empty one": ('if host.plain_file(root, each["path"], maximum=None) else None', 'if host.plain_file(root, each["path"], maximum=None) else b""',
@@ -8257,6 +8301,142 @@ OWN_PROVIDER_PLANTS = {
 if sys.platform != "win32":  # where a link needs a right that not every account has
     OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
         "    if path.is_dir():\n        try:\n", "    if path.is_dir() and stated is None:\n        try:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you")
+
+
+# What brings installed packages to a test (decision 0088), in the command and in the Node provider: the text that does it, what a
+# planted copy has instead, the test that must notice and what an assertion of it must then say.
+PACKAGE_PLANTS = {
+    "tools/use.py": {
+        "it takes the packages from elsewhere": ("if inside := sorted(tool for tool in {*named, *stated} if wanted[tool] is not None):", "if inside := []:",
+                                                 "test_installed_packages_are_a_tool_where_the_project_has_them", "First differing element 0:\n0\n2"),
+        "it leaves them out without a word": ("        if isinstance(why_not, str):\n", "        if False:\n",
+                                              "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules has no file' not found in"),
+        "it does not say that they came later": ("if (project / place).is_dir()]", "if False]",
+                                                 "test_installed_packages_are_a_tool_where_the_project_has_them", "(['node'], False) != (['node'], True)"),
+        "it takes any path for a place in a project": ('if pathcheck.check(place.encode("utf-8", "surrogatepass")) is not None:', "if False:",
+                                                       "test_a_tool_that_stands_nowhere_in_a_project_is_refused", "'../node_modules' was taken"),
+        "it takes one of two places": ("if wanted.setdefault(tool, place) != place:", "if wanted.setdefault(tool, place) is NotImplemented:",
+                                       "test_a_tool_that_stands_nowhere_in_a_project_is_refused", "one of two places was taken"),
+    },
+    "providers/node-test/provider.py": {
+        "a test gets no link to them": ("link('.');\nconst done", "const done", "test_a_test_finds_what_is_installed", "'error' != 'passed'"),
+        "a planted copy gets no link": ("  link(path.join(dir, 'work'));\n", "", "test_a_test_finds_what_is_installed", "'error' != 'failed'"),
+        "the link is left in the run's folder": ("unlink('.');\n", "", "test_a_test_finds_what_is_installed", "(True, []) != (False, [])"),
+        "a run does not list them": ('if t["name"] in ("node", PACKAGES)]', 'if t["name"] == "node"]', "test_a_test_finds_what_is_installed", "the host refuses this run: tool-not-in-run"),
+        "a run names a file that no argument may": ("        if NAMEABLE.fullmatch(entry.name):\n", "        if True:\n",
+                                                    "test_a_run_says_where_the_packages_are_by_any_file_among_them", "the host refuses this run: bad-path"),
+        "files of the project are taken for theirs": ('if any(f["path"].startswith(INSTALLED + "/") for f in body["inputs"]):', "if False:",
+                                                      "test_a_binding_that_claims_installed_files_is_told_so", "('error', 'not-this-test') != ('unsupported', 'installed-files-claimed')"),
+        "a missing package is a failed test": ("    if lacks_a_package(lines):\n", "    if False:\n",
+                                               "test_a_package_that_is_not_there_is_said_to_be_missing", "('failed', None) != ('error', 'package-not-found')"),
+        "a missing file is a missing package": ("'(?!\\.{0,2}[\\\\/]|[A-Za-z]:[\\\\/])[^']+'", "'[^']+'",
+                                                "test_a_file_the_binding_leaves_out_is_no_missing_package", "'package-not-found' != 'not-this-test'"),
+    },
+}
+if sys.platform != "win32":  # where a link needs a right that not every account has
+    PACKAGE_PLANTS["tools/use.py"]["it takes a folder with a link that leads out"] = (
+        "if (reason := fault(items)) is None:", "if True:", "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules/part leads out of it' not found in")
+
+
+class Assertions(unittest.TestResult):
+    """What the assertions of a test said that didn't hold. A traceback isn't read: it quotes the test's own source."""
+
+    def __init__(self):
+        super().__init__()
+        self.said = []
+
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        self.said.append(str(err[1]))
+
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err is not None and issubclass(err[0], test.failureException):
+            self.said.append(str(err[1]))
+
+
+def gap_installed_packages_reach_a_test() -> None:
+    """Issue 515: a run gets the files its check declared and nothing else, so no test could load a package that npm had installed,
+    and nearly every Node project has such tests. The folder of packages is a tool now, measured whole. The tests bring a test with
+    one to its verdict through the command, a kernel and the executor. Each planted copy of the command or of the provider must make
+    an assertion of the test named beside it fail, with the words given."""
+    of_provider = node_provider_tests()
+    if "test_a_test_that_loads_an_installed_package_comes_to_its_verdict" not in unittest.TestLoader().getTestCaseNames(UseTests):
+        problems.append("installed packages: no test takes one through the command, a kernel and the executor")
+    unnoticed_plants("tools/use.py", PACKAGE_PLANTS["tools/use.py"], [UseTests], lambda planted: patch.dict(sys.modules, {"use": planted}))
+    unnoticed_plants("providers/node-test/provider.py", PACKAGE_PLANTS["providers/node-test/provider.py"], [of_provider.Packages],
+                     lambda planted: patch.object(of_provider, "provider", planted))
+
+
+def node_provider_tests() -> types.ModuleType:
+    """The Node provider's own tests, loaded without leaving anything behind."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("dodona_node_provider_tests", ROOT / "providers/node-test/test_provider.py")
+    tests = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules), patch.object(sys, "path", list(sys.path)):
+        spec.loader.exec_module(tests)
+    return tests
+
+
+def unnoticed_plants(file: str, plants: dict, classes: list[type], put_in_place) -> None:
+    """Plant each of these mistakes alone in a copy of `file`, and name each that no assertion of its test notices with the words given."""
+    source = (ROOT / file).read_text(encoding="utf-8")
+    for plant, (find, replace, test, said) in plants.items():
+        tests = next((each for each in classes if hasattr(each, test)), None)
+        if tests is None or source.count(find) != 1:
+            problems.append(f"{file}: {'the planted mistake no longer applies' if tests else f'there is no {test}'}: {plant}")
+            continue
+        planted = types.ModuleType(pathlib.Path(file).stem)
+        planted.__file__ = str(ROOT / file)
+        exec(compile(source.replace(find, replace), f"planted_{planted.__name__}", "exec"), planted.__dict__)
+        result = Assertions()
+        with put_in_place(planted):
+            tests(test).run(result)
+        if not any(said in told for told in result.said):
+            problems.append(f"{file}: {test} does not notice that {plant}: {[*result.said, *(told for _, told in result.errors), 'it passed'][0][-300:]}")
+
+
+# What makes one check of a test file (decision 0085), written like PACKAGE_PLANTS.
+SEVERAL_PLANTS = {
+    "a file with two tests is named after the first": ("if len(calls) == 1 and calls[0] not in (None, path)", "if calls and calls[0] not in (None, path)",
+        "test_a_file_is_one_check_named_after_its_only_test_or_after_itself", "(['k/x.test.js::a'], []) != (['k/x.test.js'], [])"),
+    "a test file with a name of its own is not mentioned": ("if not TEST_FILE.fullmatch(path) and not LOADS.search(text):", "if not TEST_FILE.fullmatch(path):",
+        "test_a_file_that_loads_node_test_is_a_check_whatever_it_is_called", "([], []) != (['k/adds.mjs::a'], [])"),
+    "a script that only names node:test is run": ("""LOADS = re.compile(r\"\"\"\\b(?:from|import|(?:require|import|getBuiltinModule)\\s*\\()\\s*['"]""", """LOADS = re.compile(r\"\"\"['"]""",
+        "test_a_file_that_loads_node_test_is_a_check_whatever_it_is_called", "(['k/settings.js'], []) != ([], [])"),
+    "one that shows no test is not mentioned": ("if not TEST_FILE.fullmatch(path) and not LOADS.search(text):", "if not LOADS.search(text) and not calls_in(text):",
+        "test_a_file_named_like_a_test_is_a_check_even_if_it_shows_none", "([], []) != (['k/test.js'], [])"),
+    "a name that Node reads as a pattern is taken": ("if PATTERN.search(path):", "if False:", "test_a_name_that_node_reads_as_a_pattern_is_refused",
+        "(['app/[id]/a.test.js::a'], []) != ([], [('app/[id]/a.test.js', 'name-is-pattern')])"),
+    "two test files share the planted defects of one": ("        if len(its) > 1:\n", "        if False:\n", "test_a_sidecar_beside_two_test_files_belongs_to_neither", "1 != 0"),
+    **{what: (find, replace, "test_a_pass_needs_the_results_the_counts_and_the_exit_status_to_agree", said) for what, find, replace, said in (
+        ("a file passes whatever its exit status is", "if status == 0 and passed and not failed", "if passed and not failed", "('passed', None) != ('error', 'result-and-exit-disagree')"),
+        ("a file passes with a failure in it", "if status == 0 and passed and not failed", "if status == 0 and passed", "('passed', None) != ('error', 'result-and-exit-disagree')"),
+        ("a file passes without Node's count", 'count.get("pass", 0) > sum(one.ok for one in outside) and any(', "any(", "('passed', None) != ('error', 'no-test-ran')"),
+        ("what is marked counts as passed", "any(one.ok and not one.marked and not one.suite", "any(one.ok and not one.suite", "('passed', None) != ('error', 'no-test-ran')"),
+        ("a case of what is marked counts as passed", "m.group(3), any(marks), suite", "m.group(3), marks[-1], suite", "('passed', None) != ('error', 'no-test-ran')"),
+        ("a message that looks like a result counts as one", "elif end := BLOCK_END.fullmatch(line):", "elif end := None:", "('passed', None) != ('error', 'no-test-ran')"),
+        ("a suite counts as a test", "any(one.ok and not one.marked and not one.suite", "any(one.ok and not one.marked", "('passed', None) != ('error', 'no-test-ran')"),
+        ("the file's own result counts as a test", "return path == file or re.match(", "return re.match(", "('passed', None) != ('error', 'no-test-ran')"),
+        ("the file's name in full counts as a test", 'and path.endswith("/" + file)', "and False", "('failed', None) != ('error', 'no-test-ran')"),
+        ("a test whose name ends with the file's counts for the file", 'return path == file or re.match(r"(?:[A-Za-z]:)?/", path) is not None and', "return path == file or", "('error', 'no-test-ran') != ('passed', None)"),
+    )},
+    "the unchanged file may fail": ("clean.status !== 0 || !ok || marked", "!ok || marked", "test_the_unchanged_file_has_to_pass_with_the_named_test_in_it_once", "'passed' != 'clean-copy-failed'"),
+    "another test's failure keeps a defect from surviving": ('if told["ok"] and status in (0, 1):', 'if told["ok"] and status == 0:',
+        "test_among_several_tests_the_named_one_decides_about_a_mistake", "'result-and-exit-disagree' != 'failed'"),
+    "what breaks in an earlier test counts as the named one's": ("own = {tests: 0, skipped: 0, todo: 0}; found = [];", "own = {tests: 0, skipped: 0, todo: 0};",
+        "test_what_breaks_in_another_test_says_nothing_about_the_named_one", "'defect-broke-loading' != 'passed'"),
+}
+
+
+def gap_a_test_file_is_judged_as_a_whole() -> None:
+    """Issue 507: the Node provider refused every test file that didn't hold exactly one top-level test, which is nearly every file of
+    any other project. It makes one check of a file now, and says what `node --test` says about it. Each planted copy of the provider
+    must make an assertion of the test named beside it fail, with the words given."""
+    of_provider = node_provider_tests()
+    unnoticed_plants("providers/node-test/provider.py", SEVERAL_PLANTS, [each for each in vars(of_provider).values() if isinstance(each, type) and issubclass(each, unittest.TestCase)],
+                     lambda planted: patch.object(of_provider, "provider", planted))
 
 
 def gap_a_provider_with_a_runner_can_be_used() -> None:
@@ -8890,8 +9070,7 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
             "files": [{"path": "intents/0001-probe.md", "identity": ident}]}},
         "providers/node-test/provider.py": {"capability": "obligation.enumerate", "body": {
             "binding": "tests", "definitions": [],
-            "files": [{"path": "a.test.js", "identity": ident}] + [
-                {"path": f"lib/file-{n:02d}.js", "identity": ident} for n in range(40)]}},
+            "files": [{"path": f"a{n:02d}.test.js", "identity": ident} for n in range(12)]}},
         "providers/tlc/provider.py": {"capability": "obligation.enumerate", "body": {
             "binding": "models", "definitions": [],
             "files": [{"path": "model/expected.json", "identity": ident},
@@ -8964,7 +9143,8 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
             '---\nid: "0001"\ntitle: Sample\nowner: owner\nworker: worker\ncriteria: '
             + json.dumps(criterion) + "\n---\n\n# Sample\n\n" + "word " * 400
             + "\n\n## Criteria\n\n" + table, encoding="utf-8")
-        (root / "a.test.js").write_text("test('t', () => {});\n", encoding="utf-8")
+        for n in range(12):
+            (root / f"a{n:02d}.test.js").write_text("test('t', () => {});\n", encoding="utf-8")
         (root / "model").mkdir()
         (root / "model" / "M.tla").write_text("---- MODULE M ----\n====\n",
                                              encoding="utf-8")
@@ -10459,6 +10639,80 @@ def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
         problems.append("pattern matching control: a planted matcher was not told apart from the definition")
 
 
+def gap_two_stars_are_not_read_as_one() -> None:
+    """Two stars in a `match` pattern were read as one, so `src/**/*.js` left out the files in src and all deeper ones, and
+    nobody was told (issue 516, decision 0087). On a small tree the reference must take exactly the files the plain
+    recursive definition takes, for every pattern of up to four segments, and refuse two stars beside anything else."""
+    import itertools
+    import host
+
+    def plain(pattern: tuple, parts: list) -> bool:
+        """The definition, as the recursion it is: `**` is any number of whole segments, none included."""
+        if not pattern:
+            return not parts
+        if pattern[0] == "**":
+            return any(plain(pattern[1:], parts[i:]) for i in range(len(parts) + 1))
+        return bool(parts) and host.segment_matches(pattern[0], parts[0]) and plain(pattern[1:], parts[1:])
+
+    def one(pattern: tuple, parts: list) -> bool:
+        """What stood here before: two stars are one star, within one segment."""
+        return len(pattern) == len(parts) and all(host.segment_matches(a, b) for a, b in zip(pattern, parts))
+
+    patterns = [p for size in range(1, 5) for p in itertools.product(("**", "a", "*", "*.t"), repeat=size)]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp).resolve()
+        files = ["/".join((*folders, name)) for depth in range(4) for folders in itertools.product("ab", repeat=depth) for name in ("f.t", "g")]
+        for rel in files:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text("", encoding="utf-8")
+        for pattern in patterns:
+            taken, right = host.claimed(root, ["/".join(pattern)]), sorted(rel for rel in files if plain(pattern, rel.split("/")))
+            if taken != right:
+                wrong = sorted(set(taken) ^ set(right))
+                problems.append(f"two stars: {'/'.join(pattern)!r} differs from the definition at {len(wrong)} of {len(files)} files, the first {wrong[0]!r}")
+                break
+    for pattern, good in (("**", True), ("a/**/b", True), ("*a*", True), ("a**", False), ("a/**b", False), ("a**b", False), ("***", False)):
+        if host.pattern_ok(pattern) is not good:
+            problems.append(f"two stars: {pattern!r} is {'refused' if good else 'accepted'}")
+    # The control that the comparison can fail: the older reading takes other files.
+    if all(one(pattern, rel.split("/")) == plain(pattern, rel.split("/")) for pattern in patterns for rel in files):
+        problems.append("two stars control: the reading of two stars as one was not told apart from the definition")
+
+
+def gap_a_project_of_two_hundred_files_fits_in_one_answer() -> None:
+    """The shipped Node provider wrote the binding's whole list of files into every obligation, twice, so for 100 source files
+    with a test each its answer was longer than the longest line a host reads, and the project was refused (issue 514,
+    decision 0086). The answer must be read. With its lists written out it must still be too long, or this project is too
+    small to show anything."""
+    import host
+    provider, transcript = "providers/node-test/provider.py", []
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp).resolve()
+        for number in range(100):
+            for path, text in ((f"src/modules/module_{number:03}.js", "module.exports = 1;\n"),
+                               (f"tests/modules/module_{number:03}.test.js", "test('holds', () => {});\n")):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text, encoding="utf-8")
+        paths = sorted(host.regular_files(root))
+        body = {"binding": "tests", "definitions": [], "files": [host.file_ref(root / path, root) for path in paths]}
+        try:
+            session = host.Session([sys.executable, str(ROOT / provider)], root, transcript)
+            try:
+                obligations = session.ask("obligation.enumerate", body)["obligations"]
+            finally:
+                session.close()
+        except host.Refused as refusal:
+            said = [entry["message"].get("detail") for entry in transcript if entry["message"].get("type") == "error"]
+            problems.append(f"{provider}: its answer for 100 source files with a test each was refused: {refusal}, {said}")
+            return
+    if len(obligations) != 100:
+        problems.append(f"{provider}: 100 source files with a test each gave {len(obligations)} obligations")
+    for obligation in obligations:
+        host.fill_lists(obligation, paths)
+    if len(json.dumps(obligations, separators=(",", ":")).encode()) <= host.MAX_LINE:
+        problems.append("two hundred files control: with every list written out the answer still fits, so the project shows nothing")
+
+
 def gap_status_judge_ends_a_command_that_does_not_answer() -> None:
     """The status judge's unit tests replace the process call, so none noticed that the call carried no time limit:
     a status command that never answers (issue 208) would have held the judge for ever. A real command that sleeps is
@@ -10574,7 +10828,10 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
     """A review found five small tools that took less than they were given for all of it: a tool-tree listing
     naming one path twice got a digest; a property on a `.cfg` continuation line needed no planted defect; a model
     run that explored no state was judged passed; a form feed started a Node test line; an empty intents folder read
-    as every intent readable. And a link to a file differing only in letter case passed on macOS and Windows."""
+    as every intent readable. And a link to a file differing only in letter case passed on macOS and Windows.
+    Later more turned up in the Node provider: a test file in which it found no test was never mentioned, and two things
+    hid that a module could not be loaded: a carriage return inside a message, and the test's own failure over a case's.
+    Then a failed hook and an error wrapped around the load failure hid as much, so these are real runs now."""
     global ROOT
     import tempfile
     import tooltree
@@ -10598,8 +10855,25 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
     spec.loader.exec_module(node_test)
     for text, names in (("test('a', () => {});\n", ["a"]), ("const x = 1;\ftest('a', () => {});\n", []),
                         ("const x = 1;\vtest('a', () => {});\n", [])):
-        if node_test.tests_in(text)[0] != names:
-            problems.append(f"providers/node-test/provider.py: {text!r} was read as declaring {node_test.tests_in(text)[0]}")
+        if node_test.calls_in(text) != names:
+            problems.append(f"providers/node-test/provider.py: {text!r} was read as declaring {node_test.calls_in(text)}")
+    others = (".jsx", ".ts", ".mts", ".cts", ".tsx")
+    with tempfile.TemporaryDirectory(prefix="dodona-node-provider-") as scratch:
+        for ending, expected in (*((own, "a check") for own in (".js", ".mjs", ".cjs")), *((other, "not-js") for other in others), (".json", None), (".JS", None)):
+            silent = pathlib.Path(scratch, "silent.test" + ending)
+            silent.write_text("  test('a', () => {});\n", encoding="utf-8")
+            listed = node_test.enumerate_obligations({"files": [{"path": silent.as_posix()}]})
+            found = [*("a check" for _ in listed["obligations"]), *(item["code"] for item in listed["rejected"])]
+            if found != ([expected] if expected else []):
+                problems.append(f"providers/node-test/provider.py: silent.test{ending}, in which no line shows a test, gives {found}, not {expected}")
+    # What a user is told about such files: the guide's row names each ending, and the first-run page says that the report names them.
+    guide, page = ((ROOT / "docs" / name).read_text(encoding="utf-8") for name in ("writing-a-provider.md", "first-run.md"))
+    row = next((line for line in guide.split("\n") if line.startswith("| `not-js` |")), "")
+    if missing := [other for other in others if f"`{other}`" not in row]:
+        problems.append(f"docs/writing-a-provider.md: the row of `not-js` leaves out {', '.join(missing)}, which the Node test provider refuses")
+    if "`no-test-ran`" not in page:
+        problems.append("docs/first-run.md: does not say how the report names a test file in which no test ran")
+    problems.extend(node_failure_problems(node_test))
     import intents  # noqa: F401  puts the intents provider's reader on the path
     import intents_md
     saved_root, saved_intents_root, saved_problems = ROOT, intents_md.ROOT, list(problems)
@@ -11768,37 +12042,37 @@ def gap_goals_and_brief_are_in_place() -> None:
 
 
 def gap_default_floors_are_the_same_everywhere() -> None:
-    """Decision 0050 row 6: the floor of a kind of act that policy leaves out is stated in both
+    """Decision 0077: the floor of a kind of act that policy leaves out is stated in both
     kernels, in the tool that projects a policy, and in three texts. A copy that drifts would let
     one reader hold an act to a lower level than another, and a tool's copy overrides the kernels'."""
-    ruled = {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "apart",
-             "change-policy": "apart", "match-check": "self"}
+    ruled = {"confirm-baseline": "helper", "close-deferred": "helper", "grant-amendment": "helper",
+             "change-policy": "helper", "match-check": "self"}
     tables = {
         "kernel/src/acts.rs": (r"(?s)const DEFAULT_FLOORS: [^=]*= \[(.*?)\];", r'\("([a-z-]+)", "([a-z-]+)"\)'),
         "kernel2/acts.js": (r"(?s)const DEFAULT_FLOORS = [^{]*\{(.*?)\}", r"'([a-z-]+)': '([a-z-]+)'"),
         "tools/policy_input.py": (r"(?s)FLOOR_DEFAULTS = \{(.*?)\}", r'"([a-z-]+)": "([a-z-]+)"'),
     }
     texts = {
-        "conformance/README.md": "A floor that policy does not give is `helper` for `confirm-baseline` and `close-deferred`, "
-                                 "`apart` for `grant-amendment` and `change-policy`, and `self` for `match-check`",
-        "MODEL.md": "A floor that policy does not give is `helper` for confirming and for closing a deferred gate, `apart` for "
-                    "granting an amendment and for changing policy, and `self` for saying that a check tests a criterion",
-        "protocol/policy.schema.json": "which is helper for confirm-baseline and close-deferred, apart for grant-amendment "
-                                       "and change-policy, and self for match-check",
+        "conformance/README.md": "A floor that policy does not give is `helper` for `confirm-baseline`, `close-deferred`, "
+                                 "`grant-amendment` and `change-policy`, and `self` for `match-check`",
+        "MODEL.md": "A floor that policy does not give is `helper` for confirming, for closing a deferred gate, for granting an "
+                    "amendment and for changing policy, and `self` for saying that a check tests a criterion",
+        "protocol/policy.schema.json": "which is helper for confirm-baseline, close-deferred, grant-amendment and "
+                                       "change-policy, and self for match-check",
     }
 
     def table_problems(name: str, text: str) -> list[str]:
         block, pair = tables[name]
         found = re.search(block, text)
         if found is None:
-            return [f"{name}: no table of default floors was found (decision 0050 row 6)"]
+            return [f"{name}: no table of default floors was found (decision 0077)"]
         stated = re.findall(pair, found[1])
         if len(stated) != len(ruled) or dict(stated) != ruled:
-            return [f"{name}: the default floors are {dict(stated)}, not the ones decision 0050 row 6 rules"]
+            return [f"{name}: the default floors are {dict(stated)}, not the ones decision 0077 rules"]
         return []
 
     def text_problems(name: str, text: str) -> list[str]:
-        return [] if texts[name] in text else [f"{name}: does not state the default floors decision 0050 row 6 rules"]
+        return [] if texts[name] in text else [f"{name}: does not state the default floors decision 0077 rules"]
 
     for names, judge in ((tables, table_problems), (texts, text_problems)):
         for name in names:
@@ -12014,6 +12288,45 @@ def gap_claim_defects_agree_with_the_model_provider() -> None:
     except (OSError, ValueError, KeyError) as error:
         problems.append(f"claim agreement: could not compare the check with the model provider: {error}")
 
+def unbuilt_records_followed(texts: dict[str, str]) -> list[str]:
+    """Records that say nothing in them is built, though a kernel, the kit, the protocol, the model or the ledger's
+    guide goes by them. A text that says "until decision NNNN" speaks of what is still to come."""
+    places = ("MODEL.md", "conformance/", "kernel/", "kernel2/", "protocol/", "records/")
+    found = []
+    for record in sorted(texts):
+        number = re.match(r"decisions/(\d{4})-", record)
+        if number is None or "Nothing below is built" not in texts[record]:
+            continue
+        cited = re.compile(rf"(?<![Uu]ntil )[Dd]ecisions?[ /]\W*(?:\d{{4}}\W+(?:and )?)*{number[1]}\b")
+        if by := [name for name in sorted(texts) if name.startswith(places) and cited.search(texts[name])]:
+            found.append(f"{record}: says that nothing below is built, and {by[0]} goes by it")
+    return found
+
+
+def gap_a_record_says_when_it_is_built() -> None:
+    """The records of decisions 0074 and 0077 still said that nothing in them is built in the changes that built them.
+    Whoever reads such a record takes the old rule for the one in force."""
+    texts = {}
+    for path in repo_files():
+        try:
+            texts[path.relative_to(ROOT).as_posix()] = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+    problems.extend(unbuilt_records_followed(texts))
+    record, named = "decisions/{}-a.md".format, "decision {}".format
+    planted = dict.fromkeys(map(record, range(9001, 9006)), "Nothing below is built.\n") | {
+        record(9006): "Built.\n",
+        "kernel/src/a.rs": f"// Read as {named(9001)} rules.\n",
+        "conformance/README.md": f"([rule](../{record(9002)}))\n",
+        "MODEL.md": f"Decisions {9001} and {9003} say so.\n",
+        "records/README.md": f"Until {named(9004)} is built, nobody asks.\n",
+        "tools/a.py": f"# {named(9005)}\n",
+        "kernel2/a.js": f"// {named(9006)}\n"}
+    found = [problem.split(":", 1)[0] for problem in unbuilt_records_followed(planted)]
+    if found != [record(9001), record(9002), record(9003)]:
+        problems.append(f"the check of records that say nothing is built found {found} among the planted ones")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
@@ -12122,6 +12435,9 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_reconciler_passes_over_a_failed_revision,
               gap_model_seed_digest_is_bound_outside_its_artifact,
               gap_pattern_matching_does_not_backtrack_without_bound,
+              gap_two_stars_are_not_read_as_one,
+              gap_a_project_of_two_hundred_files_fits_in_one_answer, gap_installed_packages_reach_a_test,
+              gap_a_test_file_is_judged_as_a_whole,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_status_judge_sees_a_provider_left_running,
               gap_tracked_files_are_all_seen,
@@ -12165,7 +12481,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_the_first_run_page_is_followed_on_every_system,
               gap_named_witnesses_are_judged,
               gap_only_the_judge_names_a_runs_own_fields,
-              gap_every_table_row_has_its_heads_cells]
+              gap_every_table_row_has_its_heads_cells,
+              gap_a_record_says_when_it_is_built]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -14639,7 +14956,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 145)
+        self.assertEqual(len(cases), 162)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
@@ -15119,13 +15436,13 @@ class RunJudgeTests(unittest.TestCase):
         """The status command says nothing about these fields, so what a later run gave for them was read by nobody."""
         report, told = StatusJudgeTests.right, [{"binding": "b", "name": "o1", "ended": "error", "provider_reason": "tool-error"}]
         counts = {**dict.fromkeys(run_run_cases.COUNT_KEYS, 0), "obligations": 1, "checked": 1, "error": 1}
-        run = dict(report, counts=counts, not_answered=told)
+        run, case = dict(report, counts=counts, not_answered=told), dict(self.case, expect={**self.case["expect"], "undecided": []})
         wrong = {"no list": dict(report, counts=counts), "an empty list": dict(run, not_answered=[]), "a check too many": dict(run, not_answered=[*told, dict(told[0], name="o2")]),
                  "another check": dict(run, not_answered=[dict(told[0], name="o2")]), "another reason": dict(run, not_answered=[dict(told[0], provider_reason="lost")]),
                  "counts that do not add up": dict(run, counts=dict(counts, reused=1))}
         for what, second in {"the right answer": run, **wrong}.items():
             with self.subTest(second=what):
-                code, summary, _ = self.exercise([self.answered(payload) for payload in (run, report, second, run, report, run, {"results": [report["report"]]})])
+                code, summary, _ = self.exercise([self.answered(payload) for payload in (run, report, second, run, report, run, {"results": [report["report"]]})], [case])
                 self.assertEqual((code, summary["matched"], summary["unfinished"]), (0, 1, 0) if second is run else (1, 0, 0))
         for stage in run_run_cases.LATER_RUNS:
             self.assertEqual(run_run_cases.later_run_problems({stage: run}, {stage: run}), [])
@@ -15230,6 +15547,32 @@ class RunJudgeTests(unittest.TestCase):
                 self.assertIn("appended evidence 1", lines[0])
                 validator.is_valid.assert_called_once_with(body)
 
+    def test_an_undecided_entry_is_judged_by_its_own_definition(self):
+        import check_examples
+
+        body, asked = {"obligation": "one"}, []
+
+        def validator(filename, definition=""):
+            asked.append((filename, definition))
+            return mock.Mock(is_valid=lambda value: definition != "undecided")
+
+        replies = iter(self.report_answers())
+
+        def answer(command, *, input, **kwargs):
+            if command == ["kernel", "run"]:
+                request = json.loads(input)
+                path = pathlib.Path(request["root"]) / request["ledger"]
+                if not path.exists():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(run_status_cases.ledger_bytes([{"kind": "undecided", "body": body}]))
+            return next(replies)
+
+        with patch.object(check_examples, "protocol_validator", side_effect=validator):
+            code, summary, lines = self.exercise(answer, record_schema=True)
+        self.assertEqual((code, summary["rejected"]), (1, [self.case["name"]]), lines)
+        self.assertIn("an entry for an undecided check does not match", lines[0])
+        self.assertEqual(asked, [("project-evidence.schema.json", ""), ("project-evidence.schema.json", "undecided")])
+
     def test_unfinished_takes_precedence_but_keeps_completed_names(self):
         rejected = dict(self.case, expect={"refused": "bad-input"})
         unfinished = dict(rejected, name="unfinished case")
@@ -15305,11 +15648,40 @@ class TlcProviderTests(unittest.TestCase):
     """A planted defect of a reachability case is tied to that case, never taken for a design."""
 
     @staticmethod
-    def enumerate(cases: dict[str, str], expected: list[dict], others: dict[str, tuple[dict, list]] | None = None) -> dict:
+    def loaded():
         import importlib.util
         spec = importlib.util.spec_from_file_location("tlc_provider_under_test", ROOT / "providers/tlc/provider.py")
         provider = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(provider)
+        return provider
+
+    def test_a_result_says_how_far_the_search_went(self):
+        """Decision 0080: every result says whether the search finished, and the checker's last count of states. The
+        outputs are ones the checker printed, kept with the runs they belong to."""
+        provider = self.loaded()
+        design, broken = {"config": "d.cfg", "expect": "no-violation", "expect_exit": 0}, {"config": "m.cfg", "expect": "violation", "expect_exit": 12}
+        whole = {"states_generated": 315212, "distinct_states": 38704, "states_left_on_queue": 0}
+        part = {"states_generated": 230, "distinct_states": 120, "states_left_on_queue": 85, "ended_at": "violation"}
+        shown = "run-1-kernel/mutant_key_omits_tool.txt"
+        named = re.search(r"Invariant (\w+) is violated", (ROOT / "spec/runs" / shown).read_text(encoding="utf-8")).group(1)
+        for output, case, status, verdict, reach in (
+                ("run-1-kernel/design_flaky.txt", design, 0, "passed", {"finished": True, "stated": whole}),
+                (shown, dict(broken, of=named), 12, "passed", {"finished": True, "stated": part}),
+                (shown, design, 12, "failed", {"finished": False, "stated": part}),
+                (shown, dict(broken, of="Another"), 12, "failed", {"finished": False, "stated": part}),
+                ("run-1-kernel/design_flaky.txt", dict(broken, of="Another"), 0, "failed", {"finished": True, "stated": whole}),
+                ("run-3-intent/mutant_delivered_ignores_unknown.txt", dict(broken, of="DeliveredSound"), 12, "passed",
+                 {"finished": True, "stated": {"ended_at": "violation"}}),
+                ("run-1-kernel/design.txt", design, 0, "error", None),  # the checker was stopped before its search ended
+                ("run-1-kernel/design.txt", dict(broken, of="Another"), 0, "error", None)):
+            with self.subTest(output=output, case=case):
+                report = {"captured_output": {"path": str(ROOT / "spec/runs" / output)}, "exit_status": status}
+                final = provider.interpret({"config": {"case": case}}, report)["final"]
+                self.assertEqual((final["verdict"], final.get("reach")), (verdict, reach))
+
+    @staticmethod
+    def enumerate(cases: dict[str, str], expected: list[dict], others: dict[str, tuple[dict, list]] | None = None) -> dict:
+        provider = TlcProviderTests.loaded()
         with tempfile.TemporaryDirectory() as work, contextlib.chdir(work):
             files = []
             for model, (configs, listed) in {"m": (cases, expected), **(others or {})}.items():
@@ -16142,11 +16514,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual(self.compared()[0], "policy not the same as on refs/remotes/origin/main")  # the first one, not the tag's
 
     def test_a_changed_policy_that_was_let_in_is_told_and_no_other(self):
-        # until decision 0074 is built, the changed policy itself says how far apart its approval has to be
+        # the policy on the line says how far apart its approval has to be, never the changed one (decision 0074)
         import project_status
 
-        told = ("policy not the same as on refs/heads/main. An approval in the owner's ledger lets it count, and the changed policy itself "
-                "says how far apart that has to be (decision 0074)")
+        held = "policy not the same as on refs/heads/main"
+        told = (f"{held}. An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
+                "and nothing but the approval says that it was (decision 0074)")
         self.assertEqual(self.use.HELD_BACK, {project_status.REFERENCE_DOUBT, project_status.CHANGE_POLICY_DOUBT})
         self.git("init", "-q", "-b", "main")
         self.git("add", "-A")
@@ -16156,14 +16529,24 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             one = {"id": "a", "session": "s"}
             return {"kind": "change-policy", "result": "agreed", "target": self.compared()[2], "actor": one, "worker": one}
 
+        def by_oneself() -> None:
+            with (self.project / "policy.toml").open("a", encoding="utf-8", newline="\n") as file:
+                file.write('\n[separation.floor.change-policy]\nlevel = "self"\n')
+
         self.policy('["0001"]', "[]")
-        self.assertEqual(self.compared(approved())[0], "policy not the same as on refs/heads/main")  # the bar for an approval is where it was
-        with (self.project / "policy.toml").open("a", encoding="utf-8", newline="\n") as file:
-            file.write('\n[separation.floor.change-policy]\nlevel = "self"\n')
-        self.assertEqual(self.compared()[0], "policy not the same as on refs/heads/main")
+        self.assertEqual(self.compared(approved())[0], held)
+        by_oneself()
+        self.assertEqual(self.compared(approved())[0], held)  # a change can't lower the bar for its own approval
+        self.git("checkout", "-q", "HEAD", "--", "inner/greet/policy.toml")
+        by_oneself()
+        self.git("commit", "-q", "-a", "-m", "the line lets one approve alone")
+        self.policy('["0001"]', "[]")
+        self.assertEqual(self.compared()[0], held)
         self.assertEqual(self.compared(approved())[0], told)
+        self.policy('level = "self"', 'level = "apart"')
+        self.assertEqual(self.compared(approved())[0], told)  # nor raise it: what was agreed before is what counts
         self.policy('policy = "0.2"', 'reference = "easy"\npolicy = "0.2"')  # a policy that names another line is not let in by anybody
-        self.assertEqual(self.compared(approved())[0], "policy not the same as on refs/heads/main")
+        self.assertEqual(self.compared(approved())[0], held)
 
     def test_a_run_names_its_ledger_and_its_executor_and_a_status_does_not(self):
         for verb, more in (("status", set()), ("run", {"ledger", "executor", "batch_wait_floor_ms"})):
@@ -16221,7 +16604,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         config.write_text(config.read_text(encoding="utf-8").replace("dodona.node-test", "x\\nproject passed"), encoding="utf-8")
         ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (2, 1))
-        here = {name: {"command": ["p"], "tools": []} for name in ("dodona.intent.markdown", "x\nproject passed")}
+        here = {name: {"command": ["p"], "tools": {}} for name in ("dodona.intent.markdown", "x\nproject passed")}
         with patch.object(self.use, "providers_here", return_value=here), patch.object(self.use.shutil, "which", return_value="node-here"):
             ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (0, 1))
@@ -16245,7 +16628,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
     def test_the_report_says_why_and_whose_words_they_are(self):
         answer = copy.deepcopy(self.ANSWER) | {
-            "project_status": "unknown", "not_checkable": ["two.js", "x"], "not_checkable_why": [{"binding": "b", "name": "two.js", "code": "multiple-tests", "detail": "it holds 2"}, {"binding": "b", "name": "x"}],
+            "project_status": "unknown", "not_checkable": ["both.js", "two.js", "x"], "not_checkable_why": [
+                {"binding": "b", "name": "both.js", "code": "not-mine"}, {"binding": "b", "name": "two.js", "code": "multiple-tests", "detail": "it holds 2"}, {"binding": "b", "name": "x"}, {"binding": "c", "name": "both.js"}],
             "not_matched": [{"intent": "0001", "criterion": "1", "pattern": "gone.js*"}, {"intent": "0002", "criterion": "1", "pattern": "late.js*"}], "counts": {**self.COUNTS, "obligations": 3, "checked": 3, "error": 2, "refused": 1},
             "not_answered": [{"binding": "b", "name": "a", "ended": "error", "provider_reason": "tool-error"}, {"binding": "b", "name": "b", "ended": "error"}, {"binding": "b", "name": "c", "ended": "refused", "reason": "too-many-runs"}]}
         for held in (answer["judged"]["intents"], answer["report"]["intents"]):
@@ -16254,12 +16638,21 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual([line for line in lines if line.startswith("intent ") or " asks for " in line],  # each with its own intent
                          ["intent 0001 fulfilled", "  criterion 1 asks for gone.js*, and no check has such a name",
                           "intent 0002 fulfilled", "  criterion 1 asks for late.js*, and no check has such a name"])
-        for told in (["no check can be made of two.js. Its provider says: multiple-tests: it holds 2", "no check can be made of x"],
+        for told in (["no check can be made of both.js in binding b. Its provider says: not-mine", "no check can be made of both.js in binding c",  # which provider, where there are two
+                      "no check can be made of two.js. Its provider says: multiple-tests: it holds 2", "no check can be made of x"],
                      ["ran 3 of 3 checks: 2 error, 1 refused", "  a ended as error. Its provider says: tool-error", "  b ended as error", "  c ended as refused. The host says: too-many-runs"]):
             at = lines.index(told[0])
             self.assertEqual(lines[at:at + len(told)], told)
         # A status has no run of its own to tell about.
         self.assertNotIn("ended as", self.said("status", answer=run_run_cases.status_part(answer))[1])
+        # Why a check has no answer stands in the ledger, so every report says it, with who said it (decision 0080).
+        answer["report"]["obligations"] = {
+            "a": {"status": "unknown", "reason": "unavailable", "undecided": {"reason": "still-running", "by": "host"}}, "b": {"status": "unknown", "reason": "error", "undecided": {"reason": "no-licence", "by": "provider"}},
+            "c": {"status": "unknown", "reason": "unsupported", "unsupported_reason": "no-build"}, "d": {"status": "unknown", "reason": "unsupported", "unsupported_reason": "no-reason-given"}}
+        for verb, asked in (("run", answer), ("status", run_run_cases.status_part(answer))):
+            self.assertEqual([line for line in self.said(verb, answer=asked)[1].splitlines() if line.startswith("check ")],
+                             ["check a unknown (unavailable). The host says: still-running", "check b unknown (error). Its provider says: no-licence",
+                              "check c unknown (unsupported). Its provider says: no-build", "check d unknown (unsupported). The host says: no-reason-given"])
 
     def test_each_refusal_says_what_to_do(self):
         def lacking(name: str) -> tuple[int, str]:
@@ -16305,7 +16698,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         ruler = {"name": "node", "version": "24.0.0", "path": "there"}
         with patch.object(self.use.shutil, "which", return_value="node-here"), patch.object(self.use, "tool_here", return_value=ruler) as asked:
             ended, told = self.said("site")
-            self.assertEqual((ended, told), (0, "out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node and the reference line main\n"))
+            self.assertEqual((ended, told), (0, "out/site.json names the providers dodona.intent.markdown, dodona.node-test, the tools node and the reference line main\n"
+                                                "it leaves out node-packages: there is no folder node_modules in the project\n"))
             asked.assert_called_once_with("node", None, None)
             site = json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))
             self.assertEqual((site["kernel"][0], site["tools"], sorted(site["providers"])), ("node-here", [ruler], ["dodona.intent.markdown", "dodona.node-test"]))
@@ -16317,6 +16711,94 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             self.assertEqual(self.said("site", "--tool-version", "java=1"), (2, "refused: none of the providers uses java\n"))
         with patch.object(self.use.shutil, "which", return_value=None):
             self.assertIn("there is no node on the PATH", self.said("site", "--tool", f"node={sys.executable}")[1])
+
+    def test_installed_packages_are_a_tool_where_the_project_has_them(self):
+        # Decision 0088. A provider says where such a tool stands, and a project may lack it.
+        for name in ("intents", "node-test"):
+            shutil.copytree(ROOT / "providers" / name, self.project / "providers" / name, ignore=shutil.ignore_patterns("__pycache__"))
+        node, installed = {"name": "node", "version": "24.0.0", "path": sys.executable}, self.project / "node_modules"
+        self.enterContext(patch.object(self.use, "tool_here", return_value=node))
+        self.enterContext(patch.object(self.use.shutil, "which", return_value="node-here"))
+        placed = {"name": "node-packages", "version": "0", "path": str(installed)}
+
+        def site(*words: str) -> tuple[list[dict], str]:
+            ended, told = self.said("site", *words)
+            self.assertEqual(ended, 0, told)
+            return json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))["tools"], told
+
+        def asked() -> dict:
+            """The tools a kernel is asked about, and whether the report says that there is one to be had."""
+            whole = json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))
+            (self.project / "out/site.json").write_text(json.dumps(whole | {"kernel": [sys.executable, "kernel.py"]}), encoding="utf-8")
+            self.assertEqual(self.said("status", "--json")[0], 0)
+            return {tool["name"]: tool["digest"] for tool in self.asked()["site"]["tools"]}, "node_modules is there now" in self.said("status")[1]
+
+        self.assertEqual(site()[0], [node])
+        self.assertEqual((sorted(asked()[0]), asked()[1]), (["node"], False))
+        (installed / "adder").mkdir(parents=True)
+        self.assertIn("it leaves out node-packages: node_modules has no file", site()[1])
+        self.assertFalse(asked()[1])  # to write the site again would change nothing
+        installed.rename(self.project / "aside")
+        site()
+        (self.project / "aside").rename(installed)
+        (installed / "adder/index.js").write_text("module.exports = 1;\n", encoding="utf-8")
+        self.assertEqual((sorted(asked()[0]), asked()[1]), (["node"], True))  # installed after the site was written: no check gets it
+
+        tools, told = site()
+        self.assertEqual((tools, "leaves out" in told, "the tools node, node-packages and" in told), ([node, placed], False, True))
+        before, said = asked()
+        (installed / "adder/index.js").write_text("module.exports = 2;\n", encoding="utf-8")
+        after = asked()[0]
+        self.assertEqual((said, before["node"] == after["node"], before["node-packages"] == after["node-packages"]), (False, True, False))
+        for word in ("--tool", "--tool-version"):
+            self.assertEqual(self.said("site", word, "node-packages=1"), (2, "refused: the tool node-packages is what stands in the project at node_modules, and nothing else\n"))
+        if sys.platform != "win32":  # a link there needs a right that not every account has
+            (self.project / "part").mkdir()
+            (installed / "part").symlink_to("../part")
+            tools, told = site()
+            self.assertIn("it leaves out node-packages: the link node_modules/part leads out of it", told)
+            self.assertEqual(tools, [node])
+            (installed / "part").unlink()
+            installed.rename(self.top / "shared")
+            installed.symlink_to(self.top / "shared")  # as in a second working copy that shares them
+            self.assertEqual(site()[0], [node, placed | {"path": str(self.top / "shared")}])
+
+    def test_a_test_that_loads_an_installed_package_comes_to_its_verdict(self):
+        # Through the command, a kernel and the executor. Before decision 0088 no such test had an answer.
+        for name in ("intents", "node-test"):
+            shutil.copytree(ROOT / "providers" / name, self.project / "providers" / name, ignore=shutil.ignore_patterns("__pycache__"))
+        planted = {"name": "another-name", "test": "greets by name", "file": "src/greet.js", "find": "hello(name)", "replace": "hello('you')"}
+        config = (self.project / "dodona.toml").read_text(encoding="utf-8")
+        for name, text in {"src/greet.js": "const { hello } = require('hello');\nexports.greet = (name) => hello(name);\n",
+                           "tests/greet.test.defects.json": json.dumps([planted]) + "\n", "dodona.toml": config.replace('"tests/*.js"]', '"tests/*"]')}.items():
+            (self.project / name).write_text(text, encoding="utf-8", newline="\n")
+        checks = ("tests/greet.test.js::greets by name", "tests/greet.test.js::greets by name::defect:another-name")
+
+        def ran() -> list[str]:
+            # The version is stated, so that any Node will do here. Which one counts is the page's to try.
+            self.assertEqual(self.said("site", "--tool", f"node={shutil.which('node')}", "--tool-version", "node=22")[0], 0, self.aside)
+            return self.said("run")[1].splitlines()
+
+        told = ran()
+        self.assertLessEqual({f"  {name} ended as error. Its provider says: package-not-found" for name in checks}, set(told))
+        (self.project / "node_modules/hello").mkdir(parents=True)
+        (self.project / "node_modules/hello/index.js").write_text("exports.hello = (name) => `Hello, ${name}!`;\n", encoding="utf-8")
+        (self.project / "node_modules/hello/package.json").write_text('{"name": "hello", "version": "1.0.0"}\n', encoding="utf-8")
+        told = ran()
+        self.assertLessEqual({f"check {name} passed" for name in checks} | {"ran 2 of 2 checks: 2 passed"}, set(told), told)
+        (self.project / "node_modules/hello/index.js").write_text("exports.hello = (name) => 'Hello, ' + name + '!';\n", encoding="utf-8")
+        told = self.said("status")[1].splitlines()
+        self.assertEqual([line for line in told if line.startswith("check ") and line.endswith(" passed")], [], told)  # another package, so another check
+        self.assertIn("ran 2 of 2 checks: 2 passed", ran())
+
+    def test_a_tool_that_stands_nowhere_in_a_project_is_refused(self):
+        for place in ("../node_modules", "/opt/modules", "a//b", ""):
+            with self.subTest(place=place), self.assertRaisesRegex(self.use.Refused, "no place in a project", msg=f"{place!r} was taken"):
+                self.use.stands_here(self.project, "node-packages", place)
+        one, other = ({"command": ["x"], "tools": {"shelf": place}} for place in ("shelf", None))
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(self.use, "providers_here", return_value={"dodona.intent.markdown": one, "dodona.node-test": other}), \
+                self.assertRaisesRegex(self.use.Refused, "two providers look for the tool shelf in different places", msg="one of two places was taken"):
+            self.use.write_site(self.project, {}, {}, "main")
 
     def test_every_file_of_a_providers_folder_counts_as_its_code(self):
         shutil.copytree(ROOT / "providers/intents", self.project / "providers/intents", ignore=shutil.ignore_patterns("__pycache__"))
@@ -16459,7 +16941,7 @@ for line in sys.stdin.buffer:
             taken[name] = said
             return {"name": name, "version": "1", "path": "there"}
 
-        providers = {name: {"command": ["p"], "tools": sorted(tools)} for name, tools in {"dodona.node-test": used, "dodona.intent.markdown": ()}.items()}
+        providers = {name: {"command": ["p"], "tools": dict.fromkeys(sorted(tools))} for name, tools in {"dodona.node-test": used, "dodona.intent.markdown": ()}.items()}
         with patch.object(self.use, "providers_here", return_value=providers), patch.object(self.use.shutil, "which", return_value="node-here"), \
                 patch.object(self.use, "tool_here", side_effect=here):
             self.assertEqual(self.said(*shown[0].split("tools/use.py ")[1].split())[0], 0, self.aside)
@@ -16505,7 +16987,7 @@ class PinnedExecutorTests(unittest.TestCase):
         """The reports on one batch, each of which a host must be able to read whole."""
         site = self.tmp / "site.json"
         site.write_text(json.dumps({"tools": self.tools() if tools is None else tools}), encoding="utf-8")
-        keys = ["sha256:" + f"{number:064x}" for number in range(1, len(runs) + 1)]
+        keys = [run_provider_kit.observed_identity(str(number).encode()) for number in range(1, len(runs) + 1)]
         batch = {"runs": [{"number": 1, "run_key": key, "run": run} for key, run in zip(keys, runs)]}
         paths = os.pathsep.join(str(ROOT / name) for name in ("conformance/provider", "tools"))
         done = subprocess.run([sys.executable, str(self.EXECUTOR), str(site)], input=json.dumps(batch).encode("utf-8"), cwd=self.root,
@@ -16562,9 +17044,51 @@ class PinnedExecutorTests(unittest.TestCase):
             self.assertIn("the site file names no tool checker", run_provider_kit.provider_answers.relay_executor.trouble(run, report))
 
     def test_a_tool_that_changed_while_it_ran_gives_no_result(self):
-        run = self.described("import pathlib; pathlib.Path(__file__).with_name('new').touch(); print('fits')")
-        report, = self.reports(run)
-        self.assertEqual(report["end"], "cancelled")
+        for change, at in {"touch()": "new", "symlink_to('../..')": "checker"}.items() if sys.platform != "win32" else (("touch()", "new"),):
+            with self.subTest(change=change):
+                run = self.described(f"import pathlib; pathlib.Path(__file__).with_name('new').{change}; print('fits')")
+                report, = self.reports(run)
+                (self.checker / "new").unlink()
+                self.assertEqual((report["end"], "fits" in self.said(report), at in self.said(report)), ("cancelled", False, True))
+
+    def test_a_changed_tool_takes_back_every_result_it_gave(self):
+        # The tools are measured before the first run of a batch and after the last (decision 0088), so nobody knows which run had which.
+        script = ("import pathlib, sys; pathlib.Path('r.txt').write_text('found'); print('it ran')\n"
+                  "if sys.argv[1] == 'change': pathlib.Path(__file__).with_name('data').write_text('other')")
+        (self.checker / "data").write_text("one", encoding="utf-8")
+        with_tool = self.described(script, args=["-B", "${tool:checker}/check.py", "leave"], outputs=[{"path": "r.txt"}])
+        changing = with_tool | {"args": [*with_tool["args"][:-1], "change"]}
+        alone = with_tool | {"args": ["-c", "print(1)"], "tools": with_tool["tools"][1:], "outputs": []}
+        for report in self.reports(with_tool, with_tool):
+            self.assertEqual((report["end"], len(report["outputs"]), self.said(report).strip()), ("exited", 1, "it ran"))
+        first, change, after, without = self.reports(with_tool, changing, with_tool, alone)
+        for report in (first, change, after):
+            self.assertEqual((report["end"], "exit_status" in report, report["outputs"], report["tools_ran"]), ("cancelled", False, [], with_tool["tools"]))
+            self.assertRegex(self.said(report), r"checker .*\bdata\b")
+            self.assertEqual([file.name for file in (self.root / report["captured_output"]["path"]).parent.rglob("*")], ["captured.txt"])
+        self.assertEqual((without["end"], without.get("exit_status"), self.said(without).strip()), ("exited", 0, "1"))
+
+    def test_a_tool_is_measured_twice_however_many_runs_use_it(self):
+        import pinned_executor
+        run, listing, measured = self.described("print('it ran')"), pinned_executor.tooltree.listing, []
+        items = [{"number": number, "run_key": "sha256:" + f"{number:064x}", "run": run} for number in range(1, 5)]
+        with contextlib.chdir(self.root), patch.object(pinned_executor.tooltree, "listing", side_effect=lambda root: measured.append(root) or listing(root)):
+            reports = pinned_executor.answered(items, {tool["name"]: pathlib.Path(tool["path"]) for tool in self.tools()})
+        self.assertEqual(([report["end"] for report in reports], measured), (["exited"] * 4, [self.checker] * 2))
+
+    def test_what_a_run_linked_to_is_left_alone(self):
+        # A provider's runner may link a tool into the run's folder (decision 0088). One that is ended doesn't take the link away.
+        (self.checker / "deep").mkdir()
+        (self.checker / "deep" / "data").write_text("kept", encoding="utf-8")
+        link = "import _winapi; _winapi.CreateJunction(tool, 'linked')" if sys.platform == "win32" else "import os; os.symlink(tool, 'linked')"
+        script = (f"import pathlib, sys, time; tool = str(pathlib.Path(__file__).parent); {link}\n"
+                  "print(pathlib.Path('linked/deep/data').read_text(), flush=True); time.sleep(int(sys.argv[1]))")
+        for seconds, end in (("0", "exited"), ("60", "timed-out")):
+            with self.subTest(end=end):
+                run = self.described(script, args=["-B", "${tool:checker}/check.py", seconds], limits={"wall_ms": 5000, "output_bytes": 10000})
+                report, = self.reports(run)
+                self.assertEqual((report["end"], self.said(report).strip()), (end, "kept"))
+                self.assertEqual(sorted(file.relative_to(self.checker).as_posix() for file in self.checker.rglob("*")), ["check.py", "deep", "deep/data"])
 
     def test_a_run_for_another_platform_is_unavailable(self):
         here = run_provider_kit.this_platform()
@@ -16709,7 +17233,8 @@ class PinnedExecutorTests(unittest.TestCase):
             return compare(data)
         ran: list[dict] = []
         with contextlib.chdir(self.root), patch.object(pinned_executor, "identity", side_effect=compare_and_change):
-            status, printed, _ = pinned_executor.perform(run, {tool["name"]: pathlib.Path(tool["path"]) for tool in self.tools()}, ran, self.tmp / "kept")
+            tools = pinned_executor.Tools({tool["name"]: pathlib.Path(tool["path"]) for tool in self.tools()})
+            status, printed, _ = pinned_executor.perform(run, tools, ran, self.tmp / "kept")
         self.assertEqual((status, printed.split()), (0, [b"short"]))
 
     def test_what_it_cannot_do_is_unavailable(self):

@@ -1,5 +1,5 @@
 {
-  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit. `undeclared` hands in a change the fixture's author did not declare: the one at the top of this file, with the fields the case gives instead, or a file that is not there where it gives `null`. `because` is part of why the first of its rules in `not_run` was not run.",
+  "about": "What part 3 of the provider kit must say of planted_verifier.py in each mode, with the fixture of fixture-cases.json, the planted site and two hosts. `breaks` is every rule that must be reported broken, with its reason, and `not_run` every rule that must be reported as not run; no other may be either. `exit` is the kit's exit status. `name` names a case whose mode is not enough to tell it. `edit` changes the fixture as a case of fixture-cases.json does, `second` and `executor` pick a mode of planted_site.py, `tools` replaces the site's tools, `folders` gives it more of them, each a folder of the case, `disagree` says that the kernels must be reported as disagreeing, and `says` is what the result must hold. `whole` says that the case is judged on all three parts and must pass the kit. `undeclared` hands in a change the fixture's author did not declare: the one at the top of this file, with the fields the case gives instead, or a file that is not there where it gives `null`. `because` is part of why the first of its rules in `not_run` was not run.",
   "deadline_ms": 10000,
   "undeclared": {
     "files": {
@@ -64,6 +64,17 @@
       "exit": 1
     },
     {
+      "mode": "does-not-say-how-far-it-looked",
+      "why": "Every verdict is right, and no result says how far it looked (decision 0080). A kernel still counts it.",
+      "breaks": [
+        [
+          "reach",
+          "not-stated"
+        ]
+      ],
+      "exit": 1
+    },
+    {
       "mode": "misses-its-planted-defect",
       "why": "Its check is not shown able to fail.",
       "breaks": [
@@ -109,7 +120,7 @@
     },
     {
       "mode": "describes-a-run-no-host-accepts",
-      "why": "Both kernels refuse the run it describes, so there is no verdict. A refusal is never the `error` a fixture expects.",
+      "why": "Both kernels refuse the run it describes, so there is no verdict, and no result that could say how far it looked. A refusal is never the `error` a fixture expects.",
       "breaks": [
         [
           "verdicts",
@@ -124,6 +135,9 @@
           "refused"
         ]
       ],
+      "not_run": [
+        "reach"
+      ],
       "exit": 1
     },
     {
@@ -137,6 +151,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -153,6 +168,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -169,6 +185,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -185,6 +202,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -201,6 +219,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -217,6 +236,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -233,6 +253,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -249,6 +270,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -265,6 +287,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -282,10 +305,100 @@
       "not_run": [
         "enumerated",
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
       "exit": 1
+    },
+    {
+      "mode": "right",
+      "name": "a fixture that names a tool its provider does not",
+      "why": "The manifest names no such tool, so no run can use it.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "saw"
+          ]
+        }
+      }
+    },
+    {
+      "mode": "can-use-a-tool-of-the-project",
+      "why": "A project need not have such a tool, so a fixture need not either.",
+      "breaks": [],
+      "exit": 0
+    },
+    {
+      "mode": "can-use-a-tool-of-the-project",
+      "name": "a fixture with a tool that stands in its project",
+      "why": "The provider finds it in the project, as in a real one, and its files are none of the project's own.",
+      "breaks": [],
+      "exit": 0,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "shelf"
+          ]
+        }
+      },
+      "folders": {
+        "shelf": "changed"
+      }
+    },
+    {
+      "mode": "can-use-a-tool-of-the-project",
+      "name": "a fixture that keeps files of its own where a tool stands",
+      "why": "A file there would be the tool's and the project's at once.",
+      "breaks": [
+        [
+          "fixture",
+          "tools"
+        ]
+      ],
+      "not_run": [
+        "enumerated",
+        "verdicts",
+        "reach",
+        "unanswered",
+        "follows-change"
+      ],
+      "exit": 1,
+      "edit": {
+        "set": {
+          "tools": [
+            "ruler",
+            "shelf"
+          ],
+          "files": [
+            "narrow.txt",
+            "shelf/own.txt",
+            "wide.txt"
+          ]
+        },
+        "files": {
+          "project/shelf/own.txt": "short\n"
+        }
+      },
+      "folders": {
+        "shelf": "changed"
+      }
     },
     {
       "mode": "offers-no-check",
@@ -295,6 +408,7 @@
         "fixture",
         "enumerated",
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -312,6 +426,7 @@
       "not_run": [
         "enumerated",
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -368,6 +483,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "follows-change"
       ],
       "exit": 2,
@@ -376,11 +492,36 @@
       "disagree": true
     },
     {
+      "mode": "right",
+      "name": "one kernel shows no reach",
+      "why": "A kernel that leaves out how far a result looked. The provider said it, so nothing is found against it.",
+      "second": "shows-no-reach",
+      "breaks": [],
+      "not_run": [
+        "reach"
+      ],
+      "disagree": true,
+      "exit": 2
+    },
+    {
+      "mode": "right",
+      "name": "the kernels show another reach",
+      "why": "Two kernels that pass one provider's word on differently. That is found against them.",
+      "second": "shows-another-reach",
+      "breaks": [],
+      "not_run": [
+        "reach"
+      ],
+      "disagree": true,
+      "exit": 2
+    },
+    {
       "mode": "always-passes",
       "why": "A provider that is wrong is not told so on the word of one kernel.",
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -395,6 +536,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -408,6 +550,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -422,6 +565,7 @@
       "not_run": [
         "enumerated",
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -436,6 +580,7 @@
       "not_run": [
         "enumerated",
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -449,6 +594,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -462,6 +608,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -475,6 +622,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -488,6 +636,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -501,6 +650,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -514,6 +664,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -527,6 +678,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -540,6 +692,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -553,6 +706,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -564,6 +718,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -575,6 +730,13 @@
       "why": "The control for a file that did not come back: one that is `optional` may be missing.",
       "breaks": [],
       "exit": 0
+    },
+    {
+      "mode": "leaves-its-lists-out",
+      "why": "The control for an obligation without `inputs` and `targets`: its check may read every file (decision 0086).",
+      "breaks": [],
+      "exit": 0,
+      "whole": true
     },
     {
       "mode": "right",

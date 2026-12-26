@@ -649,12 +649,21 @@ def check_run_description(run: dict, manifest: dict, known_inputs: dict[str, str
         raise Refused("missing-input")  # a run must be given every file its obligation names
 
 
+def reach_has_its_shape(reach) -> bool:
+    """How far a result says it looked (decision 0080): whether the search was finished, and what the provider states
+    about it, as names with whole numbers or strings."""
+    return (isinstance(reach, dict) and set(reach) == {"finished", "stated"} and isinstance(reach["finished"], bool)
+            and isinstance(reach["stated"], dict) and all(type(value) in (int, str) for value in reach["stated"].values()))
+
+
 def check_final(final: dict, manifest: dict, capability: str, runs_done: int, root: pathlib.Path = ROOT) -> None:
     """The rules a final answer must keep."""
     if not isinstance(final, dict):
         raise Refused("bad-final")
     attachments = final.get("attachments", [])
     if not isinstance(attachments, list) or not all(isinstance(a, dict) and isinstance(a.get("path"), str) and isinstance(a.get("identity"), str) for a in attachments):
+        raise Refused("bad-final")
+    if "reach" in final and not reach_has_its_shape(final["reach"]):
         raise Refused("bad-final")
     # Each rule is checked over every attachment before the next rule.
     for item in attachments:
@@ -673,6 +682,18 @@ def check_final(final: dict, manifest: dict, capability: str, runs_done: int, ro
             raise Refused("strength-above-ceiling")
         if final["strength"].get("class") != declared_strength(manifest, capability).get("class"):
             raise Refused("strength-class-mismatch")  # a test is not a proof, whatever its rank
+        if final["verdict"] == "passed" and "reach" in final and not final["reach"]["finished"]:
+            raise Refused("unfinished-pass")  # a tool that stopped early has shown nothing about the rest
+
+
+# How a run can be cut short, in the protocol's words for an executor's report: each is the host's reason (decision 0080).
+CUT_SHORT = ("timed-out", "cancelled", "limit-exceeded")
+
+
+def verdict_of(driven: dict) -> str:
+    """The verdict of a check that was driven to its end. Only the executor's report makes one `unavailable`: the mark
+    stands outside the final, so no reason that a provider gives can set it."""
+    return "unavailable" if driven.get("unavailable") else driven["final"]["verdict"]
 
 
 def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], platform: dict,
@@ -707,11 +728,12 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
         keys.append(run_key(check_key, runs + 1, body["next"]))
         report = yield (runs + 1, body["next"], keys[-1])
         runs += 1
-        if report.get("end") != "exited":
+        end = report.get("end")
+        if end != "exited":
             # Only the executor's report makes a check unavailable, so the mark is kept outside the final,
             # where nothing a provider says can set it.
-            return {"final": {"verdict": "error", "reason": "run-" + str(report.get("end"))}, "runs": runs, "run_keys": keys,
-                    "unavailable": report.get("end") == "unavailable"}
+            reason = "executor-unavailable" if end == "unavailable" else end if end in CUT_SHORT else "run-report-mismatch"
+            return {"final": {"verdict": "error", "reason": reason}, "runs": runs, "run_keys": keys, "unavailable": end == "unavailable"}
         # What the executor says ran must be what was asked for: another platform or another tool is an
         # error, never a result (protocol/messages.schema.json, run_report).
         # Compared as JSON text, so that names of any type sort without failing.
@@ -757,12 +779,12 @@ PATTERN_SEGMENT = re.compile(rf"(?:[^\[\]\\*:]|\*|\[{RANGE_END}-{RANGE_END}\])+"
 
 def pattern_ok(pattern) -> bool:
     """A match pattern as the project file may hold it: a relative path whose segments are not empty, `.` or
-    `..`, hold no backslash or colon, and use `[` only as a range `[a-b]` of two printable ASCII characters other than
-    `/`, `:`, `[`, `\\` and `]`, a no later than b."""
+    `..`, hold no backslash or colon, hold two stars next to each other only as the whole segment `**`, and use `[` only
+    as a range `[a-b]` of two printable ASCII characters other than `/`, `:`, `[`, `\\` and `]`, a no later than b."""
     if not isinstance(pattern, str) or not pattern or pattern.startswith("/"):
         return False
     for seg in pattern.split("/"):
-        if seg in ("", ".", "..") or not PATTERN_SEGMENT.fullmatch(seg):
+        if seg in ("", ".", "..") or not PATTERN_SEGMENT.fullmatch(seg) or ("**" in seg and seg != "**"):
             return False
         for low, high in re.findall(r"\[(.)-(.)\]", seg):
             if low > high:
@@ -772,7 +794,7 @@ def pattern_ok(pattern) -> bool:
 
 def segment_matches(pattern: str, name: str) -> bool:
     """One path segment against one pattern segment: `*` is any run of characters, `[a-b]` one character from a
-    to b, anything else itself. There is no `?`, no `**`, and no escape. The pattern is one pattern_ok accepts.
+    to b, anything else itself. There is no `?` and no escape; `**` is path_matches' own. The pattern is one pattern_ok accepts.
     The cost is the length of the pattern times the length of the name, whatever the number of stars: the matcher
     keeps the set of positions in the pattern that the name read so far can have reached, and never tries a split twice."""
     tokens: list[tuple[str, str, str]] = []
@@ -812,6 +834,23 @@ def segment_matches(pattern: str, name: str) -> bool:
     return len(tokens) in reached
 
 
+def path_matches(pattern: str, rel: str) -> bool:
+    """A path against a pattern, both split at `/`: a segment `**` stands for any number of whole segments, none
+    included, and every other segment for one that segment_matches accepts. The cost is the number of the pattern's
+    segments times the number of the path's: `reached` holds how many of the path's segments the pattern read so far
+    can have taken, and no split is tried twice."""
+    parts = rel.split("/")
+    reached = {0}
+    for segment in pattern.split("/"):
+        if segment == "**":
+            reached = set(range(min(reached), len(parts) + 1))
+        else:
+            reached = {at + 1 for at in reached if at < len(parts) and segment_matches(segment, parts[at])}
+        if not reached:
+            return False
+    return len(parts) in reached
+
+
 def is_junction(path) -> bool:
     """A Windows junction, a link that is_symlink does not report."""
     check = getattr(pathlib.Path(path), "is_junction", None)
@@ -848,13 +887,8 @@ def regular_files(root: pathlib.Path) -> list[str]:
 
 
 def claimed(root: pathlib.Path, patterns: list[str]) -> list[str]:
-    """The regular files under root, by relative path, that one of the patterns matches segment by segment."""
-    found = set()
-    for rel in regular_files(root):
-        parts = rel.split("/")
-        if any(len(p.split("/")) == len(parts) and all(segment_matches(a, b) for a, b in zip(p.split("/"), parts)) for p in patterns):
-            found.add(rel)
-    return sorted(found)
+    """The regular files under root, by relative path, that one of the patterns matches."""
+    return sorted({rel for rel in regular_files(root) if any(path_matches(pattern, rel) for pattern in patterns)})
 
 
 def binding(name: str) -> dict:
@@ -872,7 +906,8 @@ def list_project(session: Session, root: pathlib.Path) -> tuple[list[dict], list
     for wire_obligation in body["obligations"]:
         # Keep the recorded provider message intact when making the host's internal obligation.
         o = dict(wire_obligation, binding="kernel-models")
-        declared = o.pop("inputs", None)
+        fill_lists(o, paths)
+        declared = o.pop("inputs")
         if not isinstance(declared, list) or not all(isinstance(p, str) for p in declared) \
                 or declared != sorted(set(declared)) or not set(declared) <= set(paths):
             raise Refused("bad-inputs")
@@ -926,13 +961,29 @@ def tool_faults(pinned: dict, measured: dict, versions: dict) -> tuple[list, lis
     return unmeasured, mismatched
 
 
+def fill_lists(obligation: dict, files: list[str]) -> None:
+    """The two lists an obligation may leave out (decision 0086), as if its provider had written them: without `inputs` its
+    check may read every file the request listed, and without `targets` it targets each of its inputs that `specified_by`
+    does not name. Where `inputs` is no list of paths there is nothing to take the targets from, and it is refused next."""
+    inputs = obligation.setdefault("inputs", files)
+    if "targets" not in obligation:
+        named = set(obligation["specified_by"])
+        paths = isinstance(inputs, list) and all(isinstance(path, str) for path in inputs)
+        obligation["targets"] = [path for path in inputs if path not in named] if paths else []
+
+
+def set_digest(members) -> str:
+    """What a key holds for a list of files: the identity of the list, sorted and each member once (decision 0086)."""
+    return canonical.identity(canonical.sort_set(list(members)))
+
+
 def preimage(obligation: dict, inputs: list[dict], tools: list[dict], manifest: dict) -> dict:
     """The inputs a result depends on (conformance/vectors/core-key.json)."""
     return {"obligation": canonical.identity({"binding": obligation["binding"], "name": obligation["name"]}), "kind": "check",
-            "inputs": {"specified_by": canonical.sort_set([f["identity"] for f in inputs if f["path"] in obligation["specified_by"]]),
-                       "targets": canonical.sort_set([f["identity"] for f in inputs if f["path"] in obligation["targets"]]),
+            "inputs": {"specified_by": set_digest(f["identity"] for f in inputs if f["path"] in obligation["specified_by"]),
+                       "targets": set_digest(f["identity"] for f in inputs if f["path"] in obligation["targets"]),
                        # A file is its name and its content: renaming or swapping two files is a change.
-                       "closure": canonical.sort_set([canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in inputs]),
+                       "closure": set_digest(canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in inputs),
                        "tools": [{"name": t["name"], "digest": t["digest"]} for t in tools], "config": canonical.identity(obligation["config"]), "expect": obligation["expect"]},
             # The version a provider states is its word; its code is what ran. Both are in the key.
             "provider": {"name": manifest["name"], "version": f"{manifest['version']}+{provider_code()}+{runner_code()}", "protocol": manifest["protocol"]}}
@@ -1224,7 +1275,7 @@ def conclude(args) -> int:
                                                        "body": {"obligation": name, "verdict": "error", "reason": "provider-" + str(err)}})
                 continue
             final = got["final"]
-            verdict = "unavailable" if final.get("reason") == "run-unavailable" else final["verdict"]
+            verdict = verdict_of(got)
             counts[verdict] += 1
             if verdict in ("passed", "failed"):
                 key = kernel(args.kernel, "key", made_with)["core_key"]
@@ -1320,8 +1371,10 @@ def check(args) -> int:
                 raise Refused("output-reader-not-ready") from err
         session = Session(asked["provider"], root, [], deadline_ms=asked.get("deadline_ms", 60000))
         driven = drive_check(session, asked["obligation"], asked["inputs"], asked["tools"], report_for, root, reader=reader)
-        verdict = "unavailable" if driven.get("unavailable") else driven["final"]["verdict"]
+        verdict = verdict_of(driven)
         answer = {"outcome": "verdict", "verdict": verdict}
+        if verdict in ("passed", "failed"):
+            answer["reach"] = driven["final"].get("reach", "not-stated")  # how far it looked, as its provider says (decision 0080)
     except Refused as err:
         answer = {"outcome": "refused", "reason": str(err)}
     finally:

@@ -46,12 +46,15 @@ def protocol_schemas(root: pathlib.Path = ROOT) -> tuple[dict, object]:
     return schemas, registry
 
 
-def protocol_validator(filename: str):
+def protocol_validator(filename: str, definition: str = ""):
+    """The validator of a protocol schema, or of one definition in its `$defs`."""
     from jsonschema import Draft202012Validator
 
     schemas, registry = protocol_schemas()
     schema = schemas[filename]
     Draft202012Validator.check_schema(schema)
+    if definition:
+        schema = {"$ref": f"{schema['$id']}#/$defs/{definition}"}
     return Draft202012Validator(schema, registry=registry)
 
 
@@ -244,6 +247,11 @@ def evidence_strength_problems(validator) -> list[str]:
         "origin": {"writer": "fixture"}, "runs": [{"exit_status": 0, "output": digest, "tools_ran": []}],
     }
     problems = []
+    lists = {name: digest for name in ("specified_by", "targets", "closure")}  # one digest for each list (decision 0086)
+    stated = dict(record, kind="check", strength={"class": "test", "rank": "sampled"})
+    for label, inputs, valid in (("one digest for each list", lists, True), ("a cut digest for its targets", {"targets": digest[:-1]}, False)):
+        if validator.is_valid(dict(stated, inputs=dict(stated["inputs"], **inputs))) != valid:
+            problems.append(f"evidence with {label}: {'refused' if valid else 'accepted'} by evidence-record.schema.json")
     for kind, needs_strength in (("check", True), ("conformance", True), ("build", False)):
         without_strength = dict(record, kind=kind)
         with_strength = dict(without_strength, strength={"class": "test", "rank": "sampled"})
@@ -649,6 +657,7 @@ def main() -> int:
     problems.extend(status_policy_problems(status))
     problems.extend(status_absence_problems(status))
     problems.extend(status_strength_problems(status))
+    problems.extend(status_reach_problems(status))
     native_status = jsonschema.Draft202012Validator(schemas["project-status.schema.json"], registry=registry)
     problems.extend(native_status_problems(native_status))
     messages = jsonschema.Draft202012Validator(schemas["messages.schema.json"], registry=registry)
@@ -697,6 +706,34 @@ def main() -> int:
     return 1 if problems else 0
 
 
+def reach_problems(validator, body: dict) -> list[str]:
+    """What a run keeps of how far a check looked, and of a check without an answer (decision 0080)."""
+    far = {"finished": True, "stated": {"depth": 12, "engine": "breadth-first"}}
+    short = dict(far, finished=False)
+    said = {field: body[field] for field in ("obligation", "preimage", "core_key", "platform", "writer")}
+    said |= {"outcome": "error", "reason": "timed-out", "by": "host"}
+    undecided = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/undecided"})
+    problems = []
+    for label, judge, example, valid in (
+        ("a pass that finished", validator, dict(body, reach=far), True),
+        ("a pass that stopped early", validator, dict(body, reach=short), False),
+        ("a failure that stopped early", validator, dict(body, verdict="failed", reach=short), True),
+        ("a reach without its end", validator, dict(body, reach={"stated": {}}), False),
+        ("a reach that states a list", validator, dict(body, reach=dict(far, stated={"depth": [12]})), False),
+        ("a reach that states a boolean", validator, dict(body, reach=dict(far, stated={"complete": True})), False),
+        ("an undecided check", undecided, said, True),
+        ("an undecided check the provider explains", undecided, dict(said, reason="too-many-states", by="provider"), True),
+        ("an undecided check with a verdict", undecided, dict(said, verdict="passed"), False),
+        ("an undecided check that passed", undecided, dict(said, outcome="passed"), False),
+        ("an undecided check with prose for a reason", undecided, dict(said, reason="The tool broke."), False),
+        ("an undecided check with a line break in its reason", undecided, dict(said, reason="timed-out\n"), False),
+        ("an undecided check explained by nobody known", undecided, dict(said, by="executor"), False),
+    ):
+        if judge.is_valid(example) != valid:
+            problems.append(f"native evidence: {label} is {'refused' if valid else 'accepted'} by project-evidence.schema.json")
+    return problems
+
+
 def native_evidence_problems(validator, stage0) -> list[str]:
     """Distinguish native evidence from the two retained Stage-0 shapes."""
     digest = "sha256:" + "0" * 64
@@ -713,6 +750,15 @@ def native_evidence_problems(validator, stage0) -> list[str]:
     for verdict in ("passed", "failed"):
         if not validator.is_valid(dict(body, verdict=verdict)):
             problems.append(f"native evidence {verdict}: rejected by project-evidence.schema.json")
+    lists = {name: digest for name in ("specified_by", "targets", "closure")}  # one digest for each list (decision 0086)
+    digests = dict(body, preimage=dict(body["preimage"], inputs=dict(body["preimage"]["inputs"], **lists)))
+    if not validator.is_valid(digests):
+        problems.append("native evidence with one digest for each list: rejected by project-evidence.schema.json")
+    for name in lists:
+        for label, wrong in (("a cut digest", digest[:-1]), ("null", None), ("a list that holds a number", [1])):
+            inputs = dict(digests["preimage"]["inputs"], **{name: wrong})
+            if validator.is_valid(dict(digests, preimage=dict(digests["preimage"], inputs=inputs))):
+                problems.append(f"native evidence whose {name} is {label}: accepted by project-evidence.schema.json")
     no_strength = dict(body)
     del no_strength["strength"]
     for label, invalid, rule, path in (
@@ -723,6 +769,7 @@ def native_evidence_problems(validator, stage0) -> list[str]:
         errors = list(validator.iter_errors(invalid))
         if len(errors) != 1 or (errors[0].validator, list(errors[0].absolute_path)) != (rule, path):
             problems.append(f"native evidence {label}: expected rejection at {'.'.join(path) or 'the root'}")
+    problems.extend(reach_problems(validator, body))
     older = dict(body, executor="fixture-executor", summary={"states": 3}, unpinned_tools=[])
     measured = dict(older, tools_measured={"java": {"digest": "0" * 64, "version": "25.0.1"},
                                           "tla2tools": {"digest": "1" * 64, "version": None}})
@@ -776,6 +823,20 @@ def native_status_problems(validator) -> list[str]:
         "separation": {"weakest": "self", "act": "confirm-baseline", "apart_or_better": 0, "of": 1,
                        "independence_verified": False},
     }
+    shown = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/obligation"})
+    why = {"status": "unknown", "reason": "error", "undecided": {"reason": "timed-out", "by": "host"}}
+    for label, example, valid in (
+        ("an undecided check", why, True), ("an unavailable check", dict(why, reason="unavailable"), True),
+        ("an undecided check that does not say why", {"status": "unknown", "reason": "error"}, False),
+        ("a check never run with a reason", dict(why, reason="never-run"), False),
+        ("a pass that does not say how far it looked", {"status": "passed"}, False),
+        ("a pass that says it does not know", {"status": "passed", "reach": "not-stated"}, True),
+        ("a failure with its reach", {"status": "failed", "reach": {"finished": False, "stated": {"cases": 17}}}, True),
+        ("a pass with another word for its reach", {"status": "passed", "reach": "finished"}, False),
+        ("a conflict with a reach", {"status": "conflict", "reach": "not-stated"}, False),
+    ):
+        if shown.is_valid(example) != valid:
+            problems.append(f"native status: {label} is {'refused' if valid else 'accepted'} by project-status.schema.json")
     intent_status = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/intent"})
     if not intent_status.is_valid(intent):
         problems.append("native status schema refuses a complete intent headline")
@@ -919,6 +980,34 @@ def status_strength_problems(validator) -> list[str]:
             problems.append(f"status undecided obligation {label}: refused")
     if not errors(dict(decided, kind="compile")):
         problems.append("status obligation of an unknown kind: accepted")
+    return problems
+
+
+def status_reach_problems(validator) -> list[str]:
+    """A status may say why a check has no answer, and how far a result looked, each only where it means something
+    (decision 0080)."""
+    shown = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/obligation_status"})
+    named = {"binding": "widths", "name": "one", "platform": {"os": "linux", "arch": "x86_64"}}
+    why = {"reason": "timed-out", "by": "host"}
+    unknown = dict(named, status="unknown", reason="error", undecided=why)
+    decided = dict(named, status="passed", strength={"class": "fixture", "rank": "sampled"}, non_vacuous="none-planted",
+                   isolation="none", trusted_base=[], reach={"finished": True, "stated": {"cases": 17}})
+    problems = []
+    for label, example, valid in (
+        ("an undecided check", unknown, True), ("an unavailable check", dict(unknown, reason="unavailable"), True),
+        ("an undecided check explained by nobody known", dict(unknown, undecided=dict(why, by="executor")), False),
+        ("an undecided check with prose for a reason", dict(unknown, undecided=dict(why, reason="It broke.")), False),
+        ("a check never run with a reason", dict(unknown, reason="never-run"), False),
+        ("a check a provider cannot serve with a second reason", dict(unknown, reason="unsupported"), False),
+        ("a pass with a reason for having no answer", dict(decided, undecided=why), False),
+        ("a pass with its reach", decided, True), ("a pass that says it does not know", dict(decided, reach="not-stated"), True),
+        ("a pass with another word for its reach", dict(decided, reach="finished"), False),
+        ("a failure that stopped early", dict(decided, status="failed", reach={"finished": False, "stated": {}}), True),
+        ("an undecided check with a reach", dict(unknown, reach="not-stated"), False),
+        ("a conflict with a reach", dict(decided, status="conflict"), False),
+    ):
+        if shown.is_valid(example) != valid:
+            problems.append(f"status: {label} is {'refused' if valid else 'accepted'} by status.schema.json")
     return problems
 
 
