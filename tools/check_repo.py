@@ -27,6 +27,7 @@ import sys
 import time
 import tomllib
 import types
+import unicodedata
 import unittest
 import zipfile
 from unittest import mock
@@ -330,6 +331,19 @@ def gap_the_readme_counts_the_ledger_checks() -> None:
 
 def gap_readme_kit_counts_can_change_separately() -> None:
     """Issue 317: two unrelated kit changes needed a new merge and another run for one README line."""
+    def partial(text: str, start: int) -> bool:
+        # Look back past any number of separators. A word, line break or opening link starts fresh.
+        for i in range(start - 1, -1, -1):
+            char = text[i]
+            if char in "\r\n[":
+                break
+            if char.isalnum():
+                return char.isdecimal()
+            category = unicodedata.category(char)
+            if category == "Sm" or (category == "Pd" and i == start - 1):  # mathematical sign or attached dash
+                return True
+        return False
+
     def wrong(text: str, sessions: int, checks: int) -> list[str]:
         # The documentation judge counts scenarios and vectors. The ledger judge's check is above.
         found = []
@@ -341,7 +355,9 @@ def gap_readme_kit_counts_can_change_separately() -> None:
                 found.append(f"give the count of {label} once")
                 continue
             match = matches[0]
-            if expected is not None and int(match[1]) != expected:
+            if partial(text, match.start()):
+                found.append(f"write the count of {label} without a sign or separators")
+            elif expected is not None and int(match[1]) != expected:
                 found.append(f"the kit lists {expected} {label}")
             rows.append((text.count("\n", 0, match.start()), label))
         rows.sort(key=lambda row: row[0])
@@ -357,10 +373,19 @@ def gap_readme_kit_counts_can_change_separately() -> None:
         problems.append(f"README.md: {reason}")
 
     good = "10 scenarios\n\n2 encoding, path and key vectors\n\n3 ledger checks\n\n4 provider-session cases\n\n5 checker-host cases"
-    if wrong(good, 4, 5):
+    if wrong(good, 4, 5) or wrong(good.replace("4 provider", "1234 provider"), 1234, 5):
         problems.append("README kit counts: refused separate, current counts")
+    for prefix in ("- ", "Step 1: [", "1. [", "1\n", "There are "):
+        if wrong(prefix + good, 4, 5):
+            problems.append(f"README kit counts: refused a count after {prefix!r}")
+    for prefix in ("1,,", "1, ", "1  ", "1..", "1 .", "1: ", "~", "≈", "±", "–", "—", "<", ">", "≤ ", "− "):
+        if wrong(prefix + good, 4, 5) != ["write the count of scenarios without a sign or separators"]:
+            problems.append(f"README kit counts: missed the prefix {prefix!r} before a count")
     for bad in (good.replace("\n\n", ", ", 1), good.replace("\n\n", "\n", 1),
                 good.replace("4 provider", "6 provider"), good.replace("5 checker", "6 checker"),
+                good.replace("10 scenarios", "1,234 scenarios"), good.replace("2 encoding", "1 002 encoding"),
+                good.replace("3 ledger", "-3 ledger"), good.replace("4 provider", "1.004 provider"),
+                good.replace("5 checker", "1\u202f005 checker"),
                 good.replace("3 ledger checks", ""), good + "\n\n3 ledger checks"):
         if len(wrong(bad, 4, 5)) != 1:
             problems.append(f"README kit counts: expected one problem with {bad!r}")
