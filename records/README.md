@@ -2,7 +2,7 @@
 
 `owner.ledger` holds the acts of owners: confirmations that an intent's criteria and gates are what was meant. It is written only by `tools/confirm.py`, run by the owner at a terminal, and committed like any other change, so every entry can be seen before it reaches the protected branch ([decision 0028](../decisions/0028-a-confirmation-is-the-owners-word-graded-like-any-act.md)).
 
-Its first entries are round 1 of the confirmation round (#387): the confirmations of intents 0003, 0004 and 0006 and the delivery of 0003, each recorded by that intent's two confirming reviewers. Results of checks are not kept here: they come from runs.
+Its first entries are round 1 of the confirmation round (#387): the confirmations of intents 0003, 0004 and 0006 and the delivery of 0003, each recorded by that intent's two confirming reviewers. Its first observation is that of criterion 0003/3, recorded by the session that ran the trial ([its report](https://github.com/sloik/dodona/issues/274#issuecomment-8087354337), [the second session's report](https://github.com/sloik/dodona/issues/274#issuecomment-8087426286)). Results of checks are not kept here: they come from runs.
 
 ## Recording a confirmation
 
@@ -100,7 +100,9 @@ The observation's time is the second the report that is the trial was posted. Fo
 
 So an outside report that was posted within the limit counts, even if it is recorded after the limit has passed. A session that one of dodona's agents starts is not outside.
 
-`--check-only` previews the observation and records nothing. The command refuses:
+`--check-only` previews the observation and records nothing. An entry gets a new ticket each time, so the identity in a preview is never the recorded one. The one printed after `Recorded` is, and the ledger's line holds it.
+
+The command refuses:
 
 - a session that a commit up to the traced one names, because who worked on the project does not observe it;
 - a trial whose report is from before the delivery, or from after the trace's clock;
@@ -113,3 +115,5 @@ The command cannot tell who really ran the trial. It knows a session only by the
 Every trial is run from a fixed text. A trial of 0003/3 is run by two sessions, from [the brief for the one that writes the provider](provider-trial-brief.md) and [the brief for the one that judges its fixture](fixture-review-brief.md). Whoever tries 0001/4 or 0001/5 from outside gets [a brief of their own](outside-trial-brief.md).
 
 An observation of 0003/3 rests on two reports ([decision 0072](../decisions/0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md)). The session that wrote the provider also wrote the fixture it is judged with, so a second session judges whether that fixture is right about its tool, and makes a change the first did not declare. Add `--reports TRIAL_REPORT FIXTURE_REPORT` before `--kernel`, the links to where each was posted. The command refuses the observation without both, or with one link given twice, before a kernel is asked. It shows both links before anything is recorded and again afterwards. The entry cannot hold them, because both kernels refuse a field they do not know, so the change that commits the ledger links them. The command cannot judge the reports. Whoever reviews that change checks that the second one supports every expected verdict and that the provider got the undeclared change right.
+
+The second session may have been given a copy of the fixture with altered verdicts, as its brief says. Its report then calls those verdicts unsupported, and may say that the condition is not met on its copy. In that case the change also links the digest of what was altered, posted before the report, and the altered copy that was revealed after it. The reviewer checks that the unsupported verdicts are exactly the altered ones and that the tool showed what the real fixture expects there.
