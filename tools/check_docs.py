@@ -24,7 +24,10 @@ the change saying why none is needed:
 Only a line that starts exactly so is a waiver. It is the author's own word,
 and it is printed as such for whoever reviews the change. A change is judged
 by the map where it branched off and by the rules of the map where it goes, so
-the map it brings cannot loosen the rule it is judged by; a file
+the map it brings cannot loosen the rule it is judged by. With --head and
+without --merged, a change that holds other branches of origin not merged yet,
+or that git finds several common ancestors for, is also judged as main will see
+it once the others are in; a file
 new to the map must be bound by a rule the change brings, and an exemption or
 known drift the change adds fails it. `pins-only` says whether a change
 touches nothing but workflow lines pinning actions and runner images.
@@ -1383,6 +1386,37 @@ def diff(root: pathlib.Path, base: str, head: str | None, pr_body: str | None,
     return problems, notes
 
 
+def as_main_will_see_it(root: pathlib.Path, base: str, head: str, env: dict | None = None) -> tuple[str, list[str]]:
+    """Why this change has to be judged once more as main will see it, or nothing, and what is wrong with it then.
+
+    A pull request is compared with the commit where it left main. If it was built on another open pull request, that one's
+    documents count for it too. When the other one is merged first, main sees only the rest, and fails there (issue 503).
+    The same happens after that merge: the two have several commits in common, and git compares with one of them.
+    So main is put together here as it will be before and after, in commits that no branch points to, and judged like a push."""
+    def ask(*args, ok_codes=(0,)) -> list[str]:
+        return git(root, *args, ok_codes=ok_codes, env=env).decode("utf-8", "replace").splitlines()
+
+    head = ask("rev-parse", "--verify", head + "^{commit}")[0]
+    known = [line.split(" ", 1) for line in ask("for-each-ref", f"--merged={head}", f"--no-merged={base}",
+                                                "--format=%(objectname) %(refname:lstrip=3)", "refs/remotes/origin")]
+    held = {name: commit for commit, name in known if commit != head}
+    if held:
+        why = f"it holds {', '.join(sorted(held))}, not merged yet"
+    elif len(ask("merge-base", "--all", base, head)) > 1:
+        why = "it was built on branches that have been merged since"
+    else:
+        return "", []
+    before = after = base
+    for commit in [*(ask("merge-base", "--independent", *held.values()) if held else []), head]:
+        tree, *clashing = ask("merge-tree", "--write-tree", "--no-messages", "--name-only", after, commit, ok_codes=(0, 1))
+        if clashing:
+            raise CannotRun(f"this change can't be judged as main will see it: {why}, and git can't merge {commit} by itself "
+                            f"({', '.join(sorted(set(clashing)))})")
+        before, after = after, ask("-c", "user.name=check_docs", "-c", "user.email=check_docs@example.invalid", "commit-tree", tree,
+                                   "-p", after, "-p", commit, "-m", "main as it will be")[0]
+    return why, as_merged(*diff(root, before, after, None, env=env))[0]
+
+
 # ---------------------------------------------------------------------------
 # The self-test: every check must be seen to fail.
 
@@ -1692,6 +1726,51 @@ def _git_case(problems: list[str]) -> None:
             run("commit", "-q", "-am", "more")
             if pins_only(root, pinned, "HEAD", env=env):
                 problems.append("self-test: a change of a command was taken for a change of pinned versions")
+
+            # `second` was built on the open pull request `first`. It changes code, and only `first` changes a guide (issue 503).
+            def commit(name: str, start: str, files: dict[str, str], *also: str) -> str:
+                """A branch with one commit, and what it merges first."""
+                run("checkout", "-q", "-B", name, start)
+                for each in also:
+                    run("merge", "-q", "--no-edit", each)
+                for path, text in files.items():
+                    write(path, text)
+                run("add", "-A")
+                run("commit", "-q", "-m", name)
+                return git(root, "rev-parse", "HEAD", env=env).decode().strip()
+
+            two_guides = '[[rule]]\nid = "a"\ncode = ["src/a.py"]\ndocs = ["docs/a.md", "docs/b.md"]\nwhy = "both describe it"\n'
+            start = commit("start", base, {MAP_FILE: two_guides, "docs/b.md": "# B\n\nx is a number.\n"})
+            first = commit("first", start, {"docs/a.md": "# A\n\nx is one, as before.\n"})
+            other = commit("other", start, {"docs/b.md": "# B\n\nx is a small number.\n"})
+            moved = commit("moved", start, {"docs/b.md": "# B\n\nx is a whole number.\n"})
+            clash = commit("clash", start, {"docs/a.md": "# A\n\nx is one, says main.\n"})
+            code = {"src/a.py": "x = 5\n"}
+            run("checkout", "-q", "-B", "merged", start)
+            for each in (first, other):
+                run("merge", "-q", "--no-ff", "--no-edit", each)
+            merged = git(root, "rev-parse", "HEAD", env=env).decode().strip()
+            one, two = "it holds argo/first, not merged yet", "it holds argo/first, argo/other, not merged yet"
+            guided = {**code, "docs/b.md": "# B\n\nx is five.\n"}
+            # The command is run as the hosted job runs it, but what it finds here must not get into that job's summary.
+            plain = {key: value for key, value in env.items() if not key.startswith(("GITHUB_", "DODONA_"))}
+            for name, onto, head, why, status, wanted in (
+                    ("built on another pull request", start, commit("second", first, code), one, 1, "rule a:"),
+                    ("built on two others", start, commit("both", first, code, other), two, 1, "rule a:"),
+                    ("built on another one, with main merged into it", moved, commit("newer", first, code, moved), one, 1, "rule a:"),
+                    ("built on another one, with a guide of its own", start, commit("whole", first, guided), one, 0, "agree"),
+                    ("built on two others, merged since", merged, commit("since", first, code, other), "it was built on branches that have been merged since", 1, "rule a:"),
+                    ("built on nothing else", start, commit("alone", start, guided), "", 0, "agree"),
+                    ("built on one that main can't take as it is", clash, commit("stuck", first, code), one, 2, "docs/a.md")):
+                for branch, at_commit in (("argo/first", first), ("argo/other", other), ("argo/this-one", head)):
+                    run("update-ref", f"refs/remotes/origin/{branch}", at_commit)
+                if judge(root, onto, head, None)[0]:
+                    problems.append(f"self-test: a change {name} already fails by itself, so this case shows nothing")
+                ran = subprocess.run([sys.executable, "-I", __file__, "diff", "--repo", str(root), "--base", onto, "--head", head],
+                                     capture_output=True, env=plain)
+                said = (ran.stdout + ran.stderr).decode("utf-8", "replace")
+                if ran.returncode != status or wanted not in said or (f"as main will see it: {why}" in said) != bool(why):
+                    problems.append(f"self-test: a change {name} isn't judged as main will see it: exit {ran.returncode}, {said.strip()!r}")
     except CannotRun as err:
         problems.append(f"self-test: the end-to-end case could not run: {err}")
 
@@ -2076,6 +2155,11 @@ def main() -> int:
             found, notes = diff(args.repo.resolve(), args.base, args.head, body)
             if args.merged:
                 found, notes = as_merged(found, notes)
+            elif args.head:
+                why, later = as_main_will_see_it(args.repo.resolve(), args.base, args.head)
+                if why:
+                    notes.append(f"this change was also judged as main will see it: {why}")
+                    found += [f"{each} (as main will see it: {why})" for each in later if each not in found]
         except (CannotRun, OSError) as err:
             show_findings(args, [str(err)], unfinished=True)
             print("documents and code: not judged")
