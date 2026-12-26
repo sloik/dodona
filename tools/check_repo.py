@@ -7984,6 +7984,9 @@ PINNED_EXECUTOR_PLANTS = {
     "it forgets a memory limit": ('if "memory_bytes" in run["limits"]:', "if False:", "test_what_it_cannot_do_is_unavailable"),
     "it takes a tool from wherever it was started": ('if not pathlib.Path(tool["path"]).is_absolute():', "if False:", "test_a_site_file_it_cannot_trust_is_refused"),
 }
+if sys.platform != "win32":  # where a script does not start by itself and a link may need a privilege
+    PINNED_EXECUTOR_PLANTS["it starts no program that is a link"] = (
+        "    if not full.is_file():", "    if full.is_symlink() or not full.is_file():", "test_a_program_may_be_a_link_inside_its_tool")
 
 if CLOSES:
     PINNED_EXECUTOR_PLANTS["it takes a folder it may not look into for an empty one"] = (
@@ -15977,6 +15980,15 @@ class PinnedExecutorTests(unittest.TestCase):
                 self.assertEqual(report["end"], "cancelled")
                 self.assertNotIn("outside\n", self.said(report))
         self.assertEqual(self.reports(run | {"program": {"tool": "runtime", "path": "bin/another"}})[0]["end"], "cancelled")
+
+    @unittest.skipIf(sys.platform == "win32", "a script does not start by itself there, and a link may need a privilege")
+    def test_a_program_may_be_a_link_inside_its_tool(self):
+        # The provider guide says so, and many builds of Python have bin/python3 as a link (issue 274).
+        (self.checker / "real").write_text(f"#!{self.PYTHON}\nprint('it ran')\n", encoding="utf-8")
+        (self.checker / "real").chmod(0o755)
+        (self.checker / "start").symlink_to("real")
+        report, = self.reports(self.described("", program={"tool": "checker", "path": "start"}, args=[]))
+        self.assertEqual((report["end"], self.said(report).strip()), ("exited", "it ran"))
 
     def test_a_run_past_its_time_is_ended_with_all_it_started(self):
         beats = self.tmp / "beats"
