@@ -4206,6 +4206,22 @@
       "replace": "    else if (body.result === 'refused' && thisChange) approved = false;\n    if (thisChange) break;\n"
     },
     {
+      "name": "status: an approval that names no change of policy is passed over",
+      "witness": "run_status_cases: an approval that names no change of policy ends the one before it",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    // An act that agrees to this change once more takes nothing back.\n",
+      "replace": "    if (body.target === undefined) continue;\n    // An act that agrees to this change once more takes nothing back.\n"
+    },
+    {
+      "name": "status: a refusal that names no change of policy ends the approval",
+      "witness": "run_status_cases: a refusal that names no change of policy ends no approval",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    else if (body.result === 'refused' && thisChange) approved = false;\n",
+      "replace": "    else if (body.result === 'refused' && (thisChange || body.target === undefined)) approved = false;\n"
+    },
+    {
       "name": "status: both reference doubts are raised at once",
       "witness": "run_status_cases: a policy that names another line and differs raises only the reference doubt",
       "model_case": "(project status)",
