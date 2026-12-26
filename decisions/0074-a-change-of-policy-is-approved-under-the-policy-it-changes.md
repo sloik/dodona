@@ -70,7 +70,7 @@ Both kernels follow the contract, so this is a fault in the rule. A kernel also 
 
 ## Consequences
 
-Everything below is built in the change that brought this sentence. Before it, both kernels and the kit followed 0055 rule 2 as it stood. The cases came first, and the ones that ask for something new were seen to fail.
+Everything below comes with the change that builds this record. Until that has merged, both kernels and the kit follow 0055 rule 2 as it stands. The cases come first, and the ones that ask for something new are seen to fail.
 
 1. **The kit:** the contract's request shape and that doubt, `tools/project_status.py`, and a native case for each row of the table and for each `bad-input`. The trial's case, a floor lowered from `apart` to `self` and approved at `self`, is the first.
 2. **Both kernels,** each with planted defects: one reads the judged policy's floor, one takes the stricter of the two, one treats a missing `reference_policy` as `self`, one reads a missing floor as `self`, one leaves the floor's fact source unread, and one skips the identity check. The floor's level and its fact source are the only things about who may approve that a native status reads from a policy today, and for each there is a case where the judged policy says something else. A policy file can also name the attestors it trusts, and no status is given them. The change that makes a status read such a field adds with it the case where the two policies differ in that field, and a planted defect that reads it from the judged policy.

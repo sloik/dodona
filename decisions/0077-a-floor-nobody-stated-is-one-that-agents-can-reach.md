@@ -67,7 +67,7 @@ What still holds: the grade is shown as `helper`, an amended criterion is at mos
 
 ## Consequences
 
-Items 1 to 3 are built in the change that brought this sentence. Before it, both kernels and the kit kept `apart`. The cases came first and were seen to fail.
+Items 1 to 3 come with the change that builds this record. Until that has merged, both kernels and the kit keep `apart`. The cases come first and are seen to fail.
 
 1. **The kit:** the scenario `a_missing_grant_floor_is_apart` is replaced by one where a missing floor lets an exception at `helper` take effect and refuses one at `self`. A second states `apart` and refuses the one at `helper`. The native cases do the same for a change of policy: the one that refuses an act at `self` with no floor stated keeps its answer and changes its reason, the one that refuses an act at `helper` is turned round, and one that states `apart` refuses it.
 2. **Both kernels and `tools/policy_input.py`** take the new default, each kernel with a planted defect for each way to get it wrong: `self`, and the old `apart`. The kernel files are bound by claim C37, so this needs a recorded run.
