@@ -16733,7 +16733,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         _, told = self.said("run", answer={**self.ANSWER, "judged": judged, "project_status": "unknown", "project_doubts": ["a doubt"], "not_checkable": ["x"], "policy_not_applied": ["minimum.x"],
                                            "report": {"intents": {"0001": draft}, "obligations": {"t": {"status": "unknown", "reason": "never-run"}}},
                                            "counts": {**counts, "obligations": 2, "checked": 1, "error": 1}})
-        for line in ("  doubt: a doubt", "intent 0002 is required, and no intent has that id", "intent 0001 draft, not shown: criteria 1, 2, 3", "check t unknown (never-run: no result yet for these exact files)",
+        for line in ("  doubt: a doubt", "intent 0002 is required, and no intent has that id", "intent 0001 draft, not shown: criteria 1, 2, 3", "check t unknown (never-run: no result yet for these exact files, tools and provider)",
                      "policy.toml states minimum.x, and no rule applies it", "  no confirmation counts for this intent and its checks as they are now: sha256:b", "  criterion 1 is linked to no check: none has a name it asks for",
                      "no check can be made of x", "ran 1 of 2 checks: 1 error"):
             self.assertIn(line, told.splitlines())

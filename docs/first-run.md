@@ -56,8 +56,8 @@ project unknown
 intent 0001 draft, not shown: criterion 1
   evidence: none, separation: self (confirm-baseline), 0 of 3 acts apart or better
   no confirmation counts for this intent and its checks as they are now: sha256:cf313eebed37d250a74c4202660cc0485416f804452d5ae5ad77d2b88caa014c
-check tests/greet.test.js::greets by name unknown (never-run: no result yet for these exact files)
-check tests/greet.test.js::greets by name::defect:the name is forgotten unknown (never-run: no result yet for these exact files)
+check tests/greet.test.js::greets by name unknown (never-run: no result yet for these exact files, tools and provider)
+check tests/greet.test.js::greets by name::defect:the name is forgotten unknown (never-run: no result yet for these exact files, tools and provider)
 policy the same as on refs/heads/main
 ```
 
@@ -133,8 +133,8 @@ $ python3 ../dodona/tools/use.py status
 project unknown
 intent 0001 open, not shown: criterion 1
   evidence: none, separation: self (match-check), 0 of 3 acts apart or better
-check tests/greet.test.js::greets by name unknown (never-run: no result yet for these exact files)
-check tests/greet.test.js::greets by name::defect:the name is forgotten unknown (never-run: no result yet for these exact files)
+check tests/greet.test.js::greets by name unknown (never-run: no result yet for these exact files, tools and provider)
+check tests/greet.test.js::greets by name::defect:the name is forgotten unknown (never-run: no result yet for these exact files, tools and provider)
 policy the same as on refs/heads/main
 $ python3 ../dodona/tools/use.py run
 project failed
@@ -328,7 +328,7 @@ policy the same as on refs/heads/main
 |---|---|
 | check `passed`, `failed` | What the test gave for exactly these files, this tool and this provider |
 | check `…::defect:…` | What the test gave with that mistake planted in a copy. `passed` means that the test noticed it |
-| check `unknown` | There is no such result. In brackets is why: nothing has run on these exact files yet (`never-run`), or their last run gave no answer (`error`, `unavailable` or `unsupported`) |
+| check `unknown` | There is no such result. In brackets is why: nothing has run yet with exactly these files, tools and provider (`never-run`), or their last run gave no answer (`error`, `unavailable` or `unsupported`) |
 | intent `draft` | Nobody has agreed to it and its checks as they are now, or what they wrote doesn't count (step 5). Its criteria are judged all the same, and one that isn't shown is named |
 | intent `open` | Agreed, and at least one criterion that must hold isn't shown |
 | intent `fulfilled` | Agreed, and every criterion that must hold is shown. A softer one that isn't is named after `not shown` |
