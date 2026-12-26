@@ -125,3 +125,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0086](0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md) | An answer may leave its file lists out, and a key holds one digest for each list | proposed |
 | [0087](0087-two-stars-in-a-pattern-stand-for-any-number-of-folders.md) | Two stars in a pattern stand for any number of folders | proposed |
 | [0088](0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md) | Installed packages are a tool that stands in the project's own folder | proposed |
+| [0089](0089-a-pull-requests-planted-defect-run-may-be-cited-when-git-shows-its-files.md) | A pull request's planted-defect run may be cited when git shows its files | proposed |

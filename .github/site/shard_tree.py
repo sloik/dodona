@@ -60,9 +60,9 @@ def tracked(root: pathlib.Path, commit: str = "HEAD") -> dict[str, tuple[str, st
     return found
 
 
-def listed(root: pathlib.Path, commit: str = "HEAD") -> list[str]:
+def listed(root: pathlib.Path, commit: str = "HEAD", here: dict[str, tuple[str, str]] | None = None) -> list[str]:
     """The files to copy, in order. An entry that names nothing is refused: it would say more than the tree holds."""
-    here = tracked(root, commit)
+    here = here or tracked(root, commit)
     if LIST not in here:
         raise Refused(f"{LIST} is not tracked")
     said = json.loads(git(root, "cat-file", "blob", here[LIST][1]).decode("utf-8"))
@@ -112,10 +112,12 @@ def of_commit(root: pathlib.Path, commit: str = "HEAD") -> str:
     return digest([[path, mode, hashlib.sha256(data).hexdigest()] for path, mode, data in contents(root, commit)])
 
 
-def objects(root: pathlib.Path, commit: str) -> str | None:
-    """What tells two commits with the same listed files from others, without reading the files. None when there is no list."""
+def objects(root: pathlib.Path, commit: str, under: str = "") -> str | None:
+    """What tells two commits with the same listed files from others, without reading the files. None when there is no list.
+
+    With `under`, only the listed files in that folder count."""
     here = tracked(root, commit)
-    return canonical.identity([[path, *here[path]] for path in listed(root, commit)]) if LIST in here else None
+    return canonical.identity([[path, *here[path]] for path in listed(root, commit, here) if path.startswith(under)]) if LIST in here else None
 
 
 def of_tree(tree: pathlib.Path) -> str:

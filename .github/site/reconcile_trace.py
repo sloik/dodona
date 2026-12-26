@@ -53,6 +53,7 @@ WORKFLOW_CHECKS = "checks.yml"
 WORKFLOW_MODELS = "models.yml"
 CHECKS_PATH = ".github/workflows/checks.yml"
 EVENT_PUSH = "push"
+EVENT_PULL_REQUEST = "pull_request"
 REPOSITORY = "sloik/dodona"
 RECONCILER_WORKFLOW = ".github/workflows/trace-reconciliation.yml"
 RECONCILER_EVENTS = ("schedule", "workflow_dispatch")
@@ -98,7 +99,7 @@ def trace_state(artifacts: list[dict], sha: str) -> str:
     return "present"
 
 
-def validate_producer(record: dict, *, workflow: str, sha: str) -> dict:
+def validate_producer(record: dict, *, workflow: str, sha: str, started_by: str = EVENT_PUSH) -> dict:
     """Check one producer record against its expected source, or refuse it."""
     if not isinstance(record, dict):
         raise ReconciliationError("a producer record must be an object")
@@ -109,8 +110,8 @@ def validate_producer(record: dict, *, workflow: str, sha: str) -> dict:
     if source != workflow:
         raise ReconciliationError(f"the {workflow} producer must come from {workflow}, not {source!r}")
     event = record.get("event")
-    if event != EVENT_PUSH:
-        raise ReconciliationError(f"the {workflow} producer must come from a push event, not {event!r}")
+    if event != started_by:
+        raise ReconciliationError(f"the {workflow} producer must come from a {started_by} event, not {event!r}")
     head_sha = record.get("head_sha")
     if head_sha != sha:
         raise ReconciliationError(f"the {workflow} producer is for revision {head_sha!r}, not {sha!r}")
@@ -120,7 +121,7 @@ def validate_producer(record: dict, *, workflow: str, sha: str) -> dict:
     conclusion = record.get("conclusion")
     if conclusion != "success":
         raise ReconciliationError(f"the {workflow} producer run concluded {conclusion!r}, not success")
-    return {"run_id": run_id, "workflow": workflow, "event": EVENT_PUSH,
+    return {"run_id": run_id, "workflow": workflow, "event": started_by,
             "head_sha": sha, "status": "completed", "conclusion": "success"}
 
 
@@ -133,6 +134,18 @@ def require_unpublished(artifacts: list[dict], sha: str) -> None:
         raise ReconciliationError(f"the trace for {sha} expired before it could be reconciled")
 
 
+def validate_cited(record: dict, sha: str) -> dict:
+    """The record of a cited run, held to the checks of a producer. A push to main ran the commit it was started for, and a pull
+    request's run a merge of its head with main (decision 0089)."""
+    head, ran, event = record.get("head_sha"), record.get("commit"), record.get("event")
+    if not all(FULL_SHA.fullmatch(str(each)) and each != sha for each in (head, ran)):
+        raise ReconciliationError("the cited run must name the earlier commit it ran, and the head it was started for")
+    if event not in (EVENT_PUSH, EVENT_PULL_REQUEST) or (ran == head) != (event == EVENT_PUSH):
+        raise ReconciliationError(f"a cited run started by {event!r} for {head} did not run {ran}")
+    return {**validate_producer(record, workflow=WORKFLOW_CHECKS, sha=head, started_by=event),
+            "commit": ran, "run_attempt": record.get("run_attempt"), "inputs": record.get("inputs")}
+
+
 def bind_cited(citation: dict, run: dict, sha: str) -> dict:
     """The run whose planted-defect shards `sha` cites, held to the checks of a producer of the commit it ran."""
     if not isinstance(citation, dict) or not isinstance(run, dict) or not isinstance(citation.get("cited"), dict):
@@ -142,13 +155,12 @@ def bind_cited(citation: dict, run: dict, sha: str) -> dict:
     cited, inputs = citation["cited"], citation.get("inputs")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(inputs)):
         raise ReconciliationError("the citation has no digest of its inputs")
-    if (run.get("id"), run.get("run_attempt")) != (cited.get("run_id"), cited.get("run_attempt")):
-        raise ReconciliationError("the facts are of another run or attempt than the one cited")
-    if run.get("path") != CHECKS_PATH or run.get("head_branch") != "main":
-        raise ReconciliationError("the cited run is not the checks workflow on main")
-    record = {name: run.get(name) for name in ("event", "head_sha", "status", "conclusion")}
-    return {**validate_producer({**record, "run_id": run["id"], "workflow": WORKFLOW_CHECKS}, workflow=WORKFLOW_CHECKS, sha=cited.get("commit")),
-            "run_attempt": run["run_attempt"], "inputs": inputs}
+    if (run.get("id"), run.get("run_attempt"), run.get("head_sha")) != (cited.get("run_id"), cited.get("run_attempt"), cited.get("head")):
+        raise ReconciliationError("the facts are of another run, attempt or head than the one cited")
+    if run.get("path") != CHECKS_PATH or (run.get("head_branch") == "main") != (run.get("event") == EVENT_PUSH):
+        raise ReconciliationError("the cited run is neither the checks workflow on main nor that of a pull request")
+    record = {name: run.get(name) for name in ("event", "head_sha", "status", "conclusion", "run_attempt")}
+    return validate_cited({**record, "run_id": run["id"], "workflow": WORKFLOW_CHECKS, "commit": cited.get("commit"), "inputs": inputs}, sha)
 
 
 def bind_producers(*, model: dict, repository: dict, sha: str, artifacts: list[dict],
@@ -176,11 +188,7 @@ def check_producers_record(record: dict, sha: str) -> dict:
     binding = {"schema": SCHEMA, "sha": sha, "model": model, "repository": repository}
     if "cited" not in record:
         return binding
-    cited = record["cited"] if isinstance(record["cited"], dict) else {}
-    if cited.get("head_sha") == sha or not FULL_SHA.fullmatch(str(cited.get("head_sha"))):
-        raise ReconciliationError("the cited run must name the earlier commit it ran")
-    return {**binding, "cited": {**validate_producer(cited, workflow=WORKFLOW_CHECKS, sha=cited["head_sha"]),
-                                 "run_attempt": cited.get("run_attempt"), "inputs": cited.get("inputs")}}
+    return {**binding, "cited": validate_cited(record["cited"] if isinstance(record["cited"], dict) else {}, sha)}
 
 
 def is_protected_reconciler_run(run: object) -> bool:

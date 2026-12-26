@@ -53,7 +53,7 @@ class StatusEvidenceTests(unittest.TestCase):
         self.assertEqual(len(str(told.exception).splitlines()), 1)
 
     def test_a_run_stages_its_own_shards_or_the_ones_it_cites_and_never_both(self):
-        said = {"inputs": "sha256:" + "3" * 64, "cited": {"run_id": 7, "run_attempt": 1, "commit": "2" * 40}}
+        said = {"inputs": "sha256:" + "3" * 64, "cited": {"run_id": 7, "run_attempt": 1, "commit": "2" * 40, "head": "4" * 40}}
         with tempfile.TemporaryDirectory() as work:
             artifacts = pathlib.Path(work)
             write(artifacts / "rust/logs/plant-rust-0/shard-0.log", b"own")

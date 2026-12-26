@@ -187,25 +187,33 @@ Not prevented: a read by absolute path, from the home folder or over the network
 
 ## When a run cites another run's planted defects
 
-The planted defects are most of the work of a full run, and many runs repeat them over inputs that did not change. So the job `Look for a run to cite` runs first ([decision 0067](../../decisions/0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md)). It measures its own machine, builds the same tree as a shard, and looks at one run:
+The planted defects are most of the work of a full run, and many runs repeat them over inputs that did not change. So the job `Look for a run to cite` runs first (decisions [0067](../../decisions/0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md) and [0089](../../decisions/0089-a-pull-requests-planted-defect-run-may-be-cited-when-git-shows-its-files.md)). It measures its own machine, builds the same tree as a shard, and looks at one run, the nearest that planted its own defects and succeeded:
 
-| This run | The run it may cite |
+| This run | Where it looks |
 |---|---|
-| A push to `main` | The nearest first-parent ancestor whose push planted its own defects and succeeded |
-| A pull request | The newest push to `main` that planted its own defects and succeeded |
-| A manual run | None. It always plants every defect |
+| A push to `main` | Back through `main`'s first parents, as long as the listed files are the same. At each commit: its push, then what the pull request merged there had run before |
+| A pull request | The same, beginning with its own earlier runs |
+| A manual run | Nowhere. It always plants every defect |
 
-`cite_run.py` cites that run only if all of this holds:
+GitHub names only the head of a pull request's run, not the merge that ran. Such a run is passed over unless git shows which files it had:
+
+- The head, merged with each commit of `main` it can have met, always gives exactly the listed files of the commit that cites.
+- None of those commits of `main` differs in a listed file under `.github/`. So a pull request can't vouch for itself with a changed workflow or script.
+- No pull request from that branch ever went anywhere but into `main`.
+
+After a squash merge, the head isn't in `main`'s history, so nothing of that pull request is cited.
+
+`cite_run.py` cites the run only if all of this holds:
 
 - Its receipts carry the same `inputs` digest. This is compared before any log is fetched.
 - Its logs and receipts are still kept, arrive as they were uploaded, and reconcile again.
-- No completed miss over that digest is on record: no push or manual run on `main`, in any attempt, finished a shard that printed `MISSED` or `MISLABELLED`. This is looked up last. A shard that failed in the planting and does not say what it found stops the citation too.
+- No completed miss over that digest is on record: no push or manual run on `main`, and no pull request's run that could be cited here, finished a shard in any attempt that printed `MISSED` or `MISLABELLED`. This is looked up last. A shard that failed in the planting and does not say what it found stops the citation too.
 
 In every other case the shards run, and the job says why in its summary. If the job itself fails, they run as well.
 
-**What a citing run leaves.** It keeps the cited receipts and logs as its own artifact, `cited-planted-defects`, with `citation.json`: this commit, its digest and toolchain, and the cited run's number, attempt and commit. Nothing in the receipts or logs is rewritten, so they still name the commit that ran. The two planted-defect summaries pass over the skipped shards only when the lookup succeeded in the same run and `cite_run.py check` accepts the artifact again. The collectors of the mutation and self-grant evidence read that artifact in place of the run's own shards, and refuse a run that has both.
+**What a citing run leaves.** It keeps the cited receipts and logs as its own artifact, `cited-planted-defects`, with `citation.json`: this commit, its digest and toolchain, and the cited run's number, attempt, commit and head. The commit is what the receipts name: for a pull request that is the merge that ran, and the head is what GitHub names. Nothing in the receipts or logs is rewritten, so they still name the commit that ran. The two planted-defect summaries pass over the skipped shards only when the lookup succeeded in the same run and `cite_run.py check` accepts the artifact again. The collectors of the mutation and self-grant evidence read that artifact in place of the run's own shards, and refuse a run that has both.
 
-**In the trace.** The reconciler asks GitHub again for the cited run and for a miss that was on record when the citing run looked. It then binds the cited run beside the two producers, under `cited`. A trace whose shards were cited from any other run is refused.
+**In the trace.** The reconciler asks GitHub again for the cited run and for a miss that was on record when the citing run looked, and asks git again about a pull request's run. It then binds the cited run beside the two producers, under `cited`. A trace whose shards were cited from any other run is refused.
 
 **Known limits.** A miss older than 90 days cannot be found, because GitHub no longer keeps it. A miss that finishes after the lookup does not undo that citation, but stops the next one. To see a digest's result fresh, start the workflow by hand.
 

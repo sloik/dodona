@@ -418,8 +418,9 @@ jobs:
           test "$KERNEL_QUALIFIED" = kernel
           test "$PROJECT_QUALIFIED" = project
 
-  # Decision 0067: a run over the same inputs as an earlier push to main may cite that run's planted defects. Whatever
-  # stops this job, the shards then run. It is the only job here that may read other runs.
+  # Decisions 0067 and 0089: a run over the same inputs as an earlier one may cite that run's planted defects. The earlier one is
+  # a push to main, or a pull request's run when git shows which files it had. Whatever stops this job, the shards then run. It is
+  # the only job here that may read other runs, and the pull requests they belong to.
   cite:
     needs: scope
     if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' && github.event_name != 'workflow_dispatch' }}
@@ -429,6 +430,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       cited: ${{ steps.find.outputs.cited }}
     steps:

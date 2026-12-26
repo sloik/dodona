@@ -1,0 +1,87 @@
+---
+id: "0089"
+title: A pull request's planted-defect run may be cited when git shows its files
+status: proposed
+date: 2026-12-26
+governs:
+  - .github/site/README.md
+  - .github/site/cite_run.py
+  - .github/site/intent_trace_status.py
+  - .github/site/reconcile_trace.py
+  - .github/workflows/checks.yml
+  - .github/workflows/trace-reconciliation.yml
+  - docs/gap-checks.md
+  - tools/check_repo.py
+supersedes: []
+amends:
+  - "0067"
+---
+
+# 0089. A pull request's planted-defect run may be cited when git shows its files
+
+## Context
+
+[Decision 0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md) lets a run cite an earlier one over the same inputs instead of planting every defect again. It leaves pull requests out: "A pull request's run is never a candidate, because a pull request can change the workflow that vouches for it."
+
+So a change to a kernel is planted twice over the same files, first in the pull request and then by the push that merges it. Every push that follows before that one has ended plants them once more ([issue 519](https://github.com/sloik/dodona/issues/519)).
+
+From what the shards themselves recorded between 24 December 2026, 23:30 UTC and 26 December, 17:00 UTC:
+
+- 19 runs planted all defects to the end. Nine of them did it over files and tools that an earlier complete run had covered. That took 158 of 325 machine hours.
+- In all nine cases the first of these runs was a pull request's.
+
+0067's reason is right, and this record keeps it. What a run says about itself is still not believed. But three facts let git answer in its place:
+
+- **GitHub runs a pull request on a merge of its head with `main`.** Afterwards it names only the head. The receipts name the merge, but the run wrote them itself.
+- **What vouches for a run is among its inputs.** The workflow, the list of inputs, and every script that builds the tree, computes the digest or verifies a citation are listed files (0067). Whoever knows which listed files a run had knows these too.
+- **A run can have met another branch than `main`.** A pull request's base can be changed, and one branch can serve several pull requests.
+
+## Decision
+
+**1. Where the lookup goes.** It walks back through `main`'s first parents from the commit checked out, as long as the listed files stay the same. At each commit it looks at the push to `main`, and then at the runs that the pull request merged there had made before, the newest first. A pull request begins with its own earlier runs. The nearest run that planted its own defects and succeeded is the one candidate. That is 0067's rule for a push, and it now holds for a pull request too.
+
+**2. When a pull request's run may be cited.** Only if git shows that it ran the listed files of the commit that cites:
+
+- Nobody can say for certain which merge it ran. So each one it can have been is made again: the head with every commit of `main` that it doesn't hold, and with the newest one that it does. All of them have to give exactly these listed files.
+- No listed file under `.github/` may differ in any of these commits of `main`. So a pull request that changes the workflow, or a script that vouches for a run, can't vouch for itself. Such a change is planted again on `main`.
+- Every pull request that had been opened from the branch by then goes into `main`, and its base was never another branch or rewritten.
+
+**3. Everything else in 0067 stays.** The run is this repository's `checks.yml`, from one of its own branches. It succeeded with all its shards and both summaries. Its receipts carry the same digest, tools included, and reconcile again from their logs. Citations don't chain, and a manual run cites nothing.
+
+**4. A miss in a pull request's run counts now,** if the run can have had these files. 0067 left it out only because such a run could never be cited.
+
+**5. A citation names two commits:** `commit`, which the receipts name, and `head`, which GitHub names. For a push they are the same. The trace asks for everything above once more before it counts a cited run, and it binds the run with its event and both commits.
+
+**6. The lookup and the trace may read pull requests** (`pull-requests: read`). They still write nothing.
+
+## What this does not settle
+
+- **Squash merges.** The head of a squashed pull request isn't in `main`'s history. Nothing is cited then, and the shards run as they do today.
+- **A push that comes while `main` itself still plants.** After a squash merge, or a change to the workflow, `main` has to plant for itself. Whatever is merged before that run has ended finds nothing to cite and plants as well. So nothing should be merged in that time.
+- **A pull request that changes a judge, or the tool that plants the defects.** Its run can be cited. The run on `main` would use the same changed tool and say the same, so planting again would show nothing new. The review of the change has to judge it.
+- **Somebody who may change `main`'s own rules.** Nothing in this repository stops them.
+- **Old misses, and misses that finish after the lookup.** Both limits of 0067 stay.
+
+## Alternatives considered
+
+- **Believe the receipts.** They name the merge that ran. But the run writes them, and that is what 0067 objects to.
+- **Allow a merge only when the branch holds the newest `main`.** Then there is only one merge to look at. But every other merge asks for a new head, and every new head plants all defects again.
+- **Merge nothing until `main`'s run has ended.** This is what we do today. It avoids the repeats of later pushes, but not the one after the merge itself, and each merge costs nearly two hours of waiting.
+
+## Consequences
+
+The tests come first and are seen to fail.
+
+1. **`cite_run.py`:** the walk, the question to git, and the misses. Each rule above has a test in a real git repository, and each is taken out once to see that a test objects.
+2. **`reconcile_trace.py` and `intent_trace_status.py`:** a cited run may be a push to `main` or a pull request's run, with both commits. Anything else is refused as before.
+3. **`tools/check_repo.py`:** only the lookup may read other runs and their pull requests, and it may write nothing. The trace's permissions are held to the same.
+4. **The [site guide](../.github/site/README.md) and [docs/gap-checks.md](../docs/gap-checks.md)** say what may be cited.
+
+This change touches listed files under `.github/`, so by rule 2 it is planted again on `main` when it is merged. The merges after it are the first that can save anything.
+
+## What would show this wrong
+
+- A cited run whose shards had other files than the commit that cites it.
+- A planted defect counted as caught through such a citation, which a fresh run of the citing commit doesn't catch.
+- A cited run of a pull request that changed the workflow or a listed script under `.github/`.
+- A push that merges a pull request with a merge commit, over files that this pull request's last complete run had, and that plants them all again although nothing in the list above stood in the way.

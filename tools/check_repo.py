@@ -4136,9 +4136,9 @@ def shard_input_problems(workflow: dict, listed: dict, exists=lambda path: (ROOT
             or (steps[0].get("with") or {}).get("fetch-depth") != 0 or steps[-1].get("if") != "${{ steps.find.outputs.cited == 'true' }}" \
             or (steps[-1].get("with") or {}).get("name") != "cited-planted-defects" or lookup.get("runs-on") != jobs.get("planted-defects-rust-shards", {}).get("runs-on"):
         found.append("cite must measure a machine like the shards', look with cite_run.py over the whole history, and keep what it cites")
-    readers = [name for name, job in jobs.items() if "actions" in (job.get("permissions") or {})]
-    if workflow.get("permissions") != {"contents": "read"} or readers != ["cite"] or lookup["permissions"] != {"contents": "read", "actions": "read"}:
-        found.append("only cite may read other runs, and it may do nothing else")
+    readers = [name for name, job in jobs.items() if {"actions", "pull-requests"} & set(job.get("permissions") or {})]
+    if workflow.get("permissions") != {"contents": "read"} or readers != ["cite"] or lookup["permissions"] != {"contents": "read", "actions": "read", "pull-requests": "read"}:
+        found.append("only cite may read other runs and their pull requests, and it may do nothing else")
     unchanged = "\n".join(str(step.get("run", "")) for step in jobs.get("unchanged-kernels", {}).get("steps") or [])
     for kernel, runner in (("rust", "python3 -u tools/kit_adequacy.py"), ("javascript", "node kernel2/plant.js")):
         kept = f'"$RUNNER_TEMP/unchanged/{kernel}.json"'
@@ -4224,6 +4224,8 @@ def gap_shards_run_on_their_declared_inputs() -> None:
     plants["a lookup on another kind of machine"] = lambda jobs, listed: jobs["cite"].update({"runs-on": "ubuntu-26.04-arm"})
     plants["a second job that reads other runs"] = lambda jobs, listed: jobs["planted-defects-rust"].update(permissions={"actions": "read"})
     plants["a lookup that may write"] = lambda jobs, listed: jobs["cite"]["permissions"].update(actions="write")
+    plants["a second job that reads pull requests"] = lambda jobs, listed: jobs["planted-defects-rust"].update(permissions={"pull-requests": "read"})
+    plants["a lookup that may change a pull request"] = lambda jobs, listed: jobs["cite"]["permissions"].update({"pull-requests": "write"})
     plants["a listed path that no longer exists"] = lambda jobs, listed: listed["files"].append("tools/gone.py")
     for script in (".github/site/shard_tree.py", ".github/site/withhold_inputs.py", ".github/site/cite_run.py", ".github/site/reconcile_trace.py", ".github/workflows/checks.yml", ".github/site/shard-inputs.json", "tools/kit_adequacy.py"):
         plants[f"{script} left out of the list"] = lambda jobs, listed, script=script: listed["files"].remove(script)
@@ -7261,7 +7263,7 @@ def gap_combined_intent_trace_runs_on_protected_main() -> None:
     fetch = [step for step in steps if step.get("name") == "Fetch this protected revision's Model receipt"]
     if (job.get("if") != RECONCILER_REF_IF or job.get("needs")
             or job.get("runs-on") != "ubuntu-26.04-arm" or job.get("continue-on-error")
-            or job.get("permissions") != {"actions": "read", "contents": "read"}
+            or job.get("permissions") != {"actions": "read", "contents": "read", "pull-requests": "read"}
             or len(fetch) != 1 or len(bind) != 1 or len(qualify) != 1 or len(publish) != 1
             or not steps.index(bind[0]) < steps.index(fetch[0]) < steps.index(qualify[0]) < steps.index(publish[0])
             or any(step.get("if") != READY_IF for step in (fetch[0], bind[0], qualify[0], publish[0]))
@@ -7643,7 +7645,7 @@ def gap_combined_trace_reconciles_both_orders() -> None:
         failures.append("the reconciler must run on a schedule and accept a required SHA by dispatch")
     if not reconciler_never_cancels(workflow):
         failures.append("the reconciler needs its own concurrency group that never cancels a run in progress")
-    if workflow.get("permissions") != {"contents": "read", "actions": "read"}:
+    if workflow.get("permissions") != {"contents": "read", "actions": "read", "pull-requests": "read"}:
         failures.append("the reconciler must run with read-only permissions")
     if not reconciler_discovers_protected_runs(steps):
         failures.append("discovery must filter to protected main runs of both producers by exact SHA and "

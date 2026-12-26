@@ -1,4 +1,4 @@
-"""Controls for citing a completed planted-defect run (decision 0067).
+"""Controls for citing a completed planted-defect run (decisions 0067 and 0089).
 
     python .github/site/test_cite_run.py
 """
@@ -7,9 +7,11 @@ from __future__ import annotations
 import copy
 import json
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 import cite_run
 import shard_tree
@@ -18,6 +20,7 @@ from kit_adequacy import reconcile_shards, select_shard, select_unit_shard
 
 MACHINE = {"ImageOS": "test", "ImageVersion": "1", "cargo": "c", "node": "n", "python": "p", "rustc": "r"}
 START, END = "2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z"
+SCRIPT = ".github/site/script.py"
 
 
 def git(root: pathlib.Path, *words: str) -> str:
@@ -37,16 +40,18 @@ def closing(kernel: str, manifest: dict, index: int, **changed) -> dict:
     return said | changed
 
 
-class Host:
-    """A host whose answers are plain data, so one of them can be made wrong at a time."""
+class Host(cite_run.History):
+    """A host whose answers are plain data, so one of them can be made wrong at a time. What git says comes from a real repository."""
 
     def __init__(self, root: pathlib.Path):
-        self.root, self.listed, self.held, self.kept = root, {"push": [], "workflow_dispatch": []}, {}, {}
+        super().__init__(root)
+        self.listed, self.held, self.kept = {"push": [], "workflow_dispatch": [], "pull_request": []}, {}, {}
         self.asked: list[str] = []
-        self.known: dict[str, str | None] = {}
+        self.merges: dict[str, list[str]] = {}
+        self.pulls: dict[str, list[dict]] = {}
 
-    def add(self, number: int, commit: str, event: str = "push", conclusion: str = "success", ended: str = "success") -> dict:
-        run = {"id": number, "path": cite_run.WORKFLOW, "event": event, "head_branch": "main", "head_sha": commit, "status": "completed",
+    def add(self, number: int, commit: str, event: str = "push", conclusion: str = "success", ended: str = "success", branch: str = "main") -> dict:
+        run = {"id": number, "path": cite_run.WORKFLOW, "event": event, "head_branch": branch, "head_sha": commit, "status": "completed",
                "conclusion": conclusion, "run_attempt": 1, "created_at": f"2026-12-01T{number:02}:00:00Z",
                "repository": {"full_name": cite_run.REPOSITORY}, "head_repository": {"full_name": cite_run.REPOSITORY}}
         self.listed.setdefault(event, []).append(run)
@@ -59,8 +64,14 @@ class Host:
                 "steps": [{"name": "Copy the declared inputs", "conclusion": "success"},
                           {"name": "Plant the defects assigned to this shard", "conclusion": planting or conclusion}]}
 
-    def runs(self, event):
-        return self.listed[event]
+    def runs(self, event, branch="main"):
+        return [run for run in self.listed[event] if branch == "main" or run["head_branch"] == branch]
+
+    def merged(self, commit):
+        return self.merges.get(commit, [])
+
+    def opened(self, branch):
+        return self.pulls.get(branch, [])
 
     def run(self, number, attempt):
         return next(run for runs in self.listed.values() for run in runs if (run["id"], run["run_attempt"]) == (number, attempt))
@@ -74,21 +85,27 @@ class Host:
             raise NotCited(f"run {number} has no {name}")
         return self.kept[number, name]
 
-    def first_parents(self, commit):
-        return git(self.root, "rev-list", "--first-parent", commit).split()
-
-    def files(self, commit):
-        if commit not in self.known:
-            self.known[commit] = shard_tree.objects(self.root, commit)
-        return self.known[commit]
-
 
 class CiteRunTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        """What every test starts from is made once, because each call of git is a process to start."""
+        work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(work.cleanup)
+        cls.start = cls()
+        cls.start.begin(pathlib.Path(work.name).resolve())
+
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.work = pathlib.Path(work.name).resolve()
-        self.root = self.work / "checkout"
+        self.root = pathlib.Path(shutil.copytree(self.start.root, self.work / "checkout"))
+        self.manifests, self.old, self.ran, self.now = self.start.manifests, self.start.old, self.start.ran, self.start.now
+        self.host = Host(self.root)
+        self.host.listed, self.host.held, self.host.kept = copy.deepcopy((self.start.host.listed, self.start.host.held, self.start.host.kept))
+
+    def begin(self, work: pathlib.Path) -> None:
+        self.work, self.root = work, work / "checkout"
         self.manifests = {}
         (self.root / ".github/site").mkdir(parents=True)
         for kernel, (_, _, path) in KERNELS.items():
@@ -96,7 +113,8 @@ class CiteRunTests(unittest.TestCase):
                                       "unit_defects": [{"name": f"{kernel} unit", "unit_witness": "a test"}]}
             (self.root / path).parent.mkdir()
             (self.root / path).write_text(json.dumps(self.manifests[kernel]), encoding="utf-8")
-        (self.root / shard_tree.LIST).write_text(json.dumps({"directories": ["kernel", "kernel2"], "files": [shard_tree.LIST]}), encoding="utf-8")
+        (self.root / shard_tree.LIST).write_text(json.dumps({"directories": ["kernel", "kernel2"], "files": [SCRIPT, shard_tree.LIST]}), encoding="utf-8")
+        (self.root / SCRIPT).write_text("one\n", encoding="utf-8")
         git(self.root, "init", "-q", "-b", "main")
         self.old = self.commit("notes.md", "one")
         self.ran = self.commit("notes.md", "two")
@@ -134,36 +152,66 @@ class CiteRunTests(unittest.TestCase):
             receipt = reconcile_shards(self.root / KERNELS[kernel][2], logs, kernel, SHARDS, commit=commit)
             self.host.kept[number, f"mutation-receipt-{kernel}"] = {"mutation-receipt.json": json.dumps(receipt).encode("utf-8")}
 
-    def fail(self, number: int, commit: str, output: str | None, event: str = "push", machine: dict = MACHINE, **job) -> None:
-        """A run whose first Rust shard failed and printed `output`, or kept nothing."""
-        self.host.add(number, commit, event, "failure")
+    def shard_fails(self, number: int, commit: str, output: str | None, event: str = "push", machine: dict = MACHINE, branch: str = "main",
+                    ran: str | None = None, **job) -> None:
+        """A run whose first Rust shard failed and printed `output`, or kept nothing. `ran` is the commit it checked out, if that is another."""
+        self.host.add(number, commit, event, "failure", branch=branch)
         self.host.held[number][0] = self.host.job("Rust planted defects (shard 1)", "failure", **job)
         if output is not None:
             self.host.kept[number, f"shard-outcome-rust-0-{job.get('attempt', 1)}"] = {
-                "inputs.json": json.dumps(self.record(commit, machine)).encode("utf-8"), "output.log": output.encode("utf-8")}
+                "inputs.json": json.dumps(self.record(ran or commit, machine)).encode("utf-8"), "output.log": output.encode("utf-8")}
 
     def output(self, line: str, kernel: str = "rust", **changed) -> str:
         return f"caught   another\n{line}\n{json.dumps(closing(kernel, self.manifests[kernel], 0, shard_caught=False, **changed))}\n"
 
-    def find(self, event: str = "push", record: dict | None = None) -> dict:
+    def find(self, event: str = "push", record: dict | None = None, own: list[str] | None = None) -> dict:
         folder = self.work / f"cited-{len(list(self.work.iterdir()))}"
         try:
-            said = cite_run.find(record or self.record(self.now), event, folder, self.host, self.root)
+            said = cite_run.find(record or self.record(self.now), event, folder, self.host, self.root, own)
         except NotCited:
             self.assertFalse(folder.exists(), "a refused citation left something to use")
             raise
         self.folder = folder
         return said
 
-    def refused(self, why: str, event: str = "push", record: dict | None = None) -> None:
+    def refused(self, why: str, event: str = "push", record: dict | None = None, own: list[str] | None = None) -> None:
         with self.assertRaisesRegex(NotCited, why):
-            self.find(event, record)
+            self.find(event, record, own)
+
+    def on_branch(self, name: str, text: str, branch: str = "topic") -> str:
+        """One more commit on a branch, which starts where main stands. The checkout is on main again afterwards."""
+        there = git(self.root, "branch", "--list", branch)
+        git(self.root, "checkout", "-q", *([] if there else ["-b"]), branch)
+        head = self.commit(name, text)
+        git(self.root, "checkout", "-q", "main")
+        return head
+
+    def trial_merge(self, head: str) -> str:
+        """What the host makes and tests for a pull request: a merge of its head with main as it stands, which no branch holds."""
+        tree = git(self.root, "merge-tree", "--write-tree", "main", head)
+        return git(self.root, "commit-tree", tree, "-p", "main", "-p", head, "-m", "a test merge")
+
+    def planted(self, name: str = "kernel/added.txt", text: str = "a change to a listed file", number: int = 3) -> tuple[str, str]:
+        """A pull request from the branch `topic`, and its run, which planted its own defects: the head, and the test merge it ran."""
+        head = self.on_branch(name, text)
+        ran = self.trial_merge(head)
+        self.host.pulls["topic"] = [{"base": "main", "moved": False, "created_at": "2026-12-01T00:00:00Z"}]
+        self.host.add(number, head, "pull_request", branch="topic")
+        self.keep(number, ran)
+        return head, ran
+
+    def merge(self) -> dict:
+        """The commit that merges `topic` into main, as the record a run of it starts from."""
+        git(self.root, "merge", "-q", "--no-ff", "-m", "merge topic", "topic")
+        commit = git(self.root, "rev-parse", "HEAD")
+        self.host.merges[commit] = ["topic"]
+        return self.record(commit)
 
     # Which run
 
     def test_a_push_cites_its_nearest_ancestor_that_planted_its_own_defects(self):
         said = self.find()
-        self.assertEqual(said["cited"], {"run_id": 2, "run_attempt": 1, "commit": self.ran})
+        self.assertEqual(said["cited"], {"run_id": 2, "run_attempt": 1, "commit": self.ran, "head": self.ran})
         self.assertEqual(cite_run.check(self.folder, self.now, self.root), said)
 
     def test_a_citing_run_is_never_cited_and_the_walk_goes_on_past_it(self):
@@ -171,6 +219,11 @@ class CiteRunTests(unittest.TestCase):
             if job["name"] in SHARD_JOBS:
                 job["conclusion"] = "skipped"
         self.assertEqual(self.find()["cited"]["run_id"], 1)
+
+    def test_a_push_never_cites_another_run_of_its_own_commit(self):
+        self.host.add(3, self.now)
+        self.keep(3, self.now)
+        self.assertEqual(self.find()["cited"]["run_id"], 2)
 
     def test_only_the_nearest_such_ancestor_is_looked_at(self):
         self.keep_other_inputs(2)
@@ -198,7 +251,7 @@ class CiteRunTests(unittest.TestCase):
                             ("repository", {"full_name": "someone/else"}), ("head_repository", {"full_name": "someone/else"})):
             with self.subTest(name=name, value=value):
                 self.host.listed["push"][0] = good | {name: value}
-                self.refused("no earlier push to main")
+                self.refused("no earlier run")
 
     def test_every_shard_and_both_summaries_must_have_succeeded(self):
         self.host.listed["push"].pop(0)
@@ -206,18 +259,145 @@ class CiteRunTests(unittest.TestCase):
             with self.subTest(name=name):
                 kept = self.host.held[2]
                 self.host.held[2] = [job for job in kept if job["name"] != name]
-                self.refused("no earlier push to main")
+                self.refused("no earlier run")
                 self.host.held[2] = [job | {"conclusion": "failure"} if job["name"] == name else job for job in kept]
-                self.refused("no earlier push to main")
+                self.refused("no earlier run")
                 self.host.held[2] = kept
+
+    # A pull request's run
+
+    def test_a_push_cites_what_the_pull_request_it_merges_had_run(self):
+        head, ran = self.planted()
+        merged = self.merge()
+        said = self.find(record=merged)
+        self.assertEqual(said["cited"], {"run_id": 3, "run_attempt": 1, "commit": ran, "head": head})
+        self.assertEqual(cite_run.check(self.folder, merged["commit"], self.root), said)
+
+    def test_the_newest_run_of_a_pull_request_that_planted_its_own_defects_is_the_one(self):
+        self.planted()
+        head, ran = self.planted("notes.md", "a page that no shard reads", 4)
+        for job in self.host.held[self.host.add(5, self.on_branch("notes.md", "accepted"), "pull_request", branch="topic")["id"]]:
+            if job["name"] in SHARD_JOBS:
+                job["conclusion"] = "skipped"
+        self.assertEqual(self.find(record=self.merge())["cited"], {"run_id": 4, "run_attempt": 1, "commit": ran, "head": head})
+
+    def test_a_pull_request_cites_its_own_earlier_run_and_only_when_it_goes_into_main(self):
+        self.planted()
+        record = self.record(self.trial_merge(self.on_branch("notes.md", "accepted")))
+        self.assertEqual(self.find("pull_request", record, ["topic"])["cited"]["run_id"], 3)
+        self.refused("no earlier run", "pull_request", record, [])
+
+    def test_a_later_merge_of_prose_cites_it_too_while_mains_own_run_goes_on(self):
+        self.planted()
+        self.host.add(4, self.merge()["commit"])
+        self.host.listed["push"][-1] |= {"status": "in_progress", "conclusion": None}
+        self.assertEqual(self.find(record=self.record(self.commit("notes.md", "four")))["cited"]["run_id"], 3)
+
+    def test_prose_that_main_gained_meanwhile_does_not_matter(self):
+        self.planted()
+        self.commit("other.md", "a page that no shard reads")
+        self.assertEqual(self.find(record=self.merge())["cited"]["run_id"], 3)
+
+    def test_a_listed_file_that_main_changed_meanwhile_may_be_missing_from_the_run(self):
+        self.planted()
+        self.commit("kernel2/other.txt", "main's own change")
+        self.refused("run 3 .*git does not show", record=self.merge())
+
+    def test_a_conflict_in_prose_that_the_branch_has_settled_since_does_not_matter(self):
+        self.on_branch("notes.md", "the branch's words")
+        self.planted()
+        self.commit("notes.md", "main's words")
+        git(self.root, "checkout", "-q", "topic")
+        git(self.root, "merge", "-q", "-X", "ours", "-m", "main merged in", "main")
+        git(self.root, "checkout", "-q", "main")
+        self.assertEqual(self.find(record=self.merge())["cited"]["run_id"], 3)
+
+    def test_a_conflict_in_a_listed_file_with_a_commit_the_run_can_have_met_shows_nothing(self):
+        self.planted()
+        self.commit("kernel/added.txt", "another text")
+        git(self.root, "rm", "-q", "kernel/added.txt")
+        git(self.root, "commit", "-q", "-m", "taken back")
+        self.refused("run 3 .*git does not show", record=self.merge())
+
+    def test_a_pull_request_cannot_vouch_for_itself_with_a_changed_script_of_the_site(self):
+        self.planted(SCRIPT, "two\n")
+        self.refused("run 3 .*git does not show", record=self.merge())
+        self.refused("run 3 .*git does not show", record=self.record(self.commit("notes.md", "four")))
+
+    def test_the_same_change_to_a_script_made_on_main_meanwhile_does_not_help(self):
+        self.planted(SCRIPT, "two\n")
+        (self.root / "notes.md").write_text("not the same commit as the branch's", encoding="utf-8")
+        self.commit(SCRIPT, "two\n")
+        self.refused("run 3 .*git does not show", record=self.merge())
+
+    def test_a_run_that_can_have_met_another_branch_than_main_is_not_cited(self):
+        self.planted()
+        merged, main = self.merge(), self.host.pulls["topic"][0]
+        for what, opened in (("another base", [main | {"base": "other"}]), ("a base that was changed", [main | {"moved": True}]),
+                             ("an earlier pull request elsewhere", [main | {"base": "other"}, main]), ("no pull request at all", []),
+                             ("only one opened later", [main | {"created_at": "2026-12-02T00:00:00Z"}])):
+            with self.subTest(what=what):
+                self.host.pulls["topic"] = opened
+                self.refused("run 3 .*another branch than main", record=merged)
+        self.host.pulls["topic"] = [main, main | {"base": "other", "created_at": "2026-12-02T00:00:00Z"}]
+        self.assertEqual(self.find(record=merged)["cited"]["run_id"], 3)
+
+    def test_only_runs_of_a_pull_request_that_the_commit_merged_are_looked_at(self):
+        self.planted()
+        merged = self.merge()
+        self.host.merges.clear()
+        self.refused("no earlier run", record=merged)
+
+    def test_a_squashed_pull_request_leaves_nothing_to_cite(self):
+        self.planted()
+        git(self.root, "merge", "-q", "--squash", "topic")
+        git(self.root, "commit", "-q", "-m", "squashed")
+        commit = git(self.root, "rev-parse", "HEAD")
+        self.host.merges[commit] = ["topic"]
+        self.refused("no earlier run", record=self.record(commit))
+
+    def test_a_branch_that_is_used_again_after_its_merge_has_runs_that_met_a_later_main(self):
+        self.planted()
+        self.merge()
+        self.planted("notes.md", "the next pull request from this branch", 4)
+        self.assertEqual(self.find(record=self.record(self.commit("other.md", "main goes on")))["cited"]["run_id"], 3)
+
+    def test_a_pull_requests_run_needs_the_same_facts_as_a_push(self):
+        self.planted()
+        merged, good = self.merge(), copy.deepcopy(self.host.listed["pull_request"][0])
+        for name, value in (("path", ".github/workflows/other.yml"), ("event", "pull_request_target"), ("status", "in_progress"), ("conclusion", "failure"),
+                            ("repository", {"full_name": "someone/else"}), ("head_repository", {"full_name": "someone/else"})):
+            with self.subTest(name=name, value=value):
+                self.host.listed["pull_request"][0] = good | {name: value}
+                self.refused("no earlier run", record=merged)
+        self.host.listed["pull_request"][0] = good
+        self.host.held[3].pop()
+        self.refused("no earlier run", record=merged)
+
+    def test_a_pull_requests_run_on_another_machine_is_not_cited(self):
+        self.planted()
+        self.refused("ran other inputs", record=self.merge() | self.record(git(self.root, "rev-parse", "HEAD"), MACHINE | {"ImageVersion": "2"}))
+
+    def test_a_miss_in_any_run_of_the_pull_request_over_these_files_counts(self):
+        head, ran = self.planted()
+        miss = self.output("MISSED   a defect: accepted")
+        self.shard_fails(4, head, miss, "pull_request", branch="topic", ran=ran)
+        self.refused("was missed, over the same inputs", record=self.merge())
+        for what, change in (("another machine", {"machine": MACHINE | {"node": "other"}}), ("a run of a pull request that is still open", {"branch": "open"})):
+            with self.subTest(what=what):
+                self.host.listed["pull_request"].pop()
+                self.shard_fails(4, head, miss, "pull_request", **({"branch": "topic", "ran": ran} | change))
+                self.assertEqual(self.find(record=self.record(git(self.root, "rev-parse", "HEAD")))["cited"]["run_id"], 3)
 
     # What it ran
 
     def test_another_machine_or_another_input_is_not_cited_and_no_log_is_fetched(self):
         self.refused("ran other inputs", record=self.record(self.now, MACHINE | {"ImageVersion": "2"}))
-        changed = self.commit("kernel/added.txt", "a file under a listed folder")
-        self.refused("ran other inputs", record=self.record(changed))
         self.assertFalse([name for name in self.host.asked if name.startswith("plant-")])
+        self.host.asked.clear()
+        changed = self.commit("kernel/added.txt", "a file under a listed folder")
+        self.refused("no earlier run", record=self.record(changed))
+        self.assertFalse(self.host.asked)
 
     def test_shards_that_did_not_all_run_the_same_are_not_cited(self):
         name = (2, "mutation-receipt-rust")
@@ -246,18 +426,18 @@ class CiteRunTests(unittest.TestCase):
                 ("push", "MISSED   a defect: accepted", {"unfinished": 1})), 10):
             with self.subTest(line=line, event=event):
                 runs = copy.deepcopy(self.host.listed)
-                self.fail(number, self.now, self.output(line, **output), event)
+                self.shard_fails(number, self.now, self.output(line, **output), event)
                 self.refused("was missed, over the same inputs")
                 self.host.listed = runs
 
     def test_a_miss_in_an_earlier_attempt_counts_though_the_run_then_succeeded(self):
-        self.fail(10, self.old, self.output("MISSED   a defect: accepted"))
+        self.shard_fails(10, self.old, self.output("MISSED   a defect: accepted"))
         self.host.listed["push"][-1] |= {"conclusion": "success", "run_attempt": 2}
         self.host.held[10] += [self.host.job(name, "success", attempt=2, started="2026-12-01T12:00:00Z") for name in SHARD_JOBS]
         self.refused("attempt 1 reported a planted defect that was missed")
 
     def test_a_job_a_rerun_only_lists_again_is_looked_at_under_the_attempt_that_ran_it(self):
-        self.fail(10, self.old, self.output("UNFINISHED a defect: the judge stopped", unfinished=1))
+        self.shard_fails(10, self.old, self.output("UNFINISHED a defect: the judge stopped", unfinished=1))
         self.host.held[10] += [job | {"run_attempt": 2} for job in self.host.held[10]]
         self.assertEqual(self.find()["cited"]["run_id"], 2)
 
@@ -266,14 +446,14 @@ class CiteRunTests(unittest.TestCase):
         unfinished = self.output("MISSED   a defect: accepted", "javascript", finished=False)
         other = self.commit("kernel/added.txt", "other files")
         for number, (what, change) in enumerate((
-                ("only unfinished work", lambda n: self.fail(n, self.now, self.output("UNFINISHED a defect: stopped", unfinished=1))),
-                ("a shard that stopped after a miss", lambda n: self.fail(n, self.now, miss.rsplit("\n", 2)[0] + "\n")),
-                ("a runner that says it did not finish", lambda n: self.fail(n, self.now, unfinished)),
-                ("another machine", lambda n: self.fail(n, self.now, miss, machine=MACHINE | {"node": "other"})),
-                ("other files", lambda n: self.fail(n, other, miss)),
-                ("a silent failure over other files", lambda n: self.fail(n, other, None)),
-                ("a failure outside the planting", lambda n: self.fail(n, self.now, None, planting="skipped")),
-                ("a shard stopped in the planting", lambda n: self.fail(n, self.now, None, planting="cancelled"))), 10):
+                ("only unfinished work", lambda n: self.shard_fails(n, self.now, self.output("UNFINISHED a defect: stopped", unfinished=1))),
+                ("a shard that stopped after a miss", lambda n: self.shard_fails(n, self.now, miss.rsplit("\n", 2)[0] + "\n")),
+                ("a runner that says it did not finish", lambda n: self.shard_fails(n, self.now, unfinished)),
+                ("another machine", lambda n: self.shard_fails(n, self.now, miss, machine=MACHINE | {"node": "other"})),
+                ("other files", lambda n: self.shard_fails(n, other, miss)),
+                ("a silent failure over other files", lambda n: self.shard_fails(n, other, None)),
+                ("a failure outside the planting", lambda n: self.shard_fails(n, self.now, None, planting="skipped")),
+                ("a shard stopped in the planting", lambda n: self.shard_fails(n, self.now, None, planting="cancelled"))), 10):
             with self.subTest(what=what):
                 runs = copy.deepcopy(self.host.listed)
                 change(number)
@@ -281,13 +461,13 @@ class CiteRunTests(unittest.TestCase):
                 self.host.listed = runs
 
     def test_a_shard_no_machine_took_is_no_miss_and_one_that_cannot_tell_stops_the_citation(self):
-        self.fail(10, self.now, None)
+        self.shard_fails(10, self.now, None)
         self.refused("does not say what it found")
         self.host.held[10][0]["steps"] = []
         self.assertEqual(self.find()["cited"]["run_id"], 2)
 
     def test_a_miss_in_a_pull_requests_run_does_not_count(self):
-        self.fail(10, self.now, self.output("MISSED   a defect: accepted"), "pull_request")
+        self.shard_fails(10, self.now, self.output("MISSED   a defect: accepted"), "pull_request")
         self.host.listed["push"].append(self.host.listed.pop("pull_request")[0])
         self.assertEqual(self.find()["cited"]["run_id"], 2)
 
@@ -307,6 +487,8 @@ class CiteRunTests(unittest.TestCase):
                             ("do not reconcile", {"cited": said["cited"] | {"commit": self.old}}),
                             ("does not name one attempt", {"cited": said["cited"] | {"run_id": 0}}),
                             ("does not name one attempt", {"cited": {"run_id": 2}}),
+                            ("does not name one attempt", {"cited": said["cited"] | {"head": "main"}}),
+                            ("does not name one attempt", {"cited": {name: value for name, value in said["cited"].items() if name != "head"}}),
                             ("is not a citation", {"schema": "other"}), ("is not a citation", {"note": "more"})):
             with self.subTest(change=change):
                 file.write_text(json.dumps(said | change), encoding="utf-8")
@@ -334,9 +516,50 @@ class CiteRunTests(unittest.TestCase):
                 with self.assertRaisesRegex(NotCited, "the cited run is not"):
                     cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
 
+    def name_the_head(self, head: str) -> None:
+        path = self.folder / "citation.json"
+        said = json.loads(path.read_text(encoding="utf-8"))
+        said["cited"]["head"] = head
+        path.write_text(json.dumps(said), encoding="utf-8")
+
+    def test_the_trace_refuses_a_citation_that_names_another_head_than_the_run_had(self):
+        self.citing()
+        self.name_the_head("e" * 40)
+        with self.assertRaisesRegex(NotCited, "or the head the citation names"):
+            cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
+
+    def test_the_trace_refuses_a_push_that_did_not_run_its_own_head(self):
+        self.citing()
+        self.name_the_head(self.old)
+        self.host.listed["push"][1]["head_sha"] = self.old
+        with self.assertRaisesRegex(NotCited, "the cited run is not a successful one"):
+            cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
+
+    def test_the_trace_asks_again_for_a_pull_requests_run(self):
+        head, _ = self.planted()
+        commit = self.merge()["commit"]
+        self.find(record=self.record(commit))
+        self.host.add(4, commit, ended="skipped")
+        self.host.held[4].append(self.host.job(LOOKUP, "success", started="2026-12-02T10:00:00Z"))
+        said = cite_run.recheck(self.folder, commit, 4, self.host, self.root)
+        self.assertEqual((said["id"], said["event"], said["head_branch"], said["head_sha"]), (3, "pull_request", "topic", head))
+        good, opened, merges = copy.deepcopy(self.host.listed["pull_request"][0]), self.host.pulls["topic"], dict(self.host.merges)
+        for what, change in (("another head", lambda: self.host.listed["pull_request"].append(good | {"head_sha": self.old})),
+                             ("a failure", lambda: self.host.listed["pull_request"].append(good | {"conclusion": "failure"})),
+                             ("another base", lambda: self.host.pulls.update(topic=[opened[0] | {"base": "other"}])),
+                             ("another pull request", lambda: self.host.merges.clear())):
+            with self.subTest(what=what):
+                self.host.listed["pull_request"].clear()
+                change()
+                self.host.listed["pull_request"] = self.host.listed["pull_request"] or [good]
+                with self.assertRaisesRegex(NotCited, "the cited run is not"):
+                    cite_run.recheck(self.folder, commit, 4, self.host, self.root)
+                self.host.listed["pull_request"], self.host.pulls["topic"], self.host.merges = [good], opened, dict(merges)
+        self.assertEqual(cite_run.recheck(self.folder, commit, 4, self.host, self.root)["id"], 3)
+
     def test_the_trace_refuses_a_miss_that_was_on_record_and_not_a_later_one(self):
         self.citing()
-        self.fail(10, self.now, self.output("MISSED   a defect: accepted"))
+        self.shard_fails(10, self.now, self.output("MISSED   a defect: accepted"))
         with self.assertRaisesRegex(NotCited, "was missed, over the same inputs"):
             cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
         self.host.held[10][0]["completed_at"] = "2026-12-03T10:00:00Z"
@@ -347,6 +570,37 @@ class CiteRunTests(unittest.TestCase):
         self.host.held[3].pop()
         with self.assertRaisesRegex(NotCited, "no completed lookup"):
             cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
+
+
+class GitHubTests(unittest.TestCase):
+    """What is asked of the host, and what is made of its answers."""
+
+    def ask(self, said: dict):
+        """A host that gives these answers by path, a page at a time, and fails on any other question."""
+        def answer(path):
+            asked, _, page = path.rpartition("per_page=100&page=")
+            return json.dumps(said[asked.rstrip("?&")][100 * (int(page) - 1):100 * int(page)]).encode("utf-8")
+        patched = unittest.mock.patch.object(cite_run, "github_api", answer)
+        patched.start()
+        self.addCleanup(patched.stop)
+        return cite_run.GitHub()
+
+    def test_a_pull_request_tells_whether_main_was_always_its_base(self):
+        plain = [{"event": "ready_for_review"}] * 100
+        for events, moved in (([], False), (plain, False), ([*plain, {"event": "base_ref_changed"}], True), ([{"event": "automatic_base_change_succeeded"}], True),
+                              ([{"event": "automatic_base_change_failed"}], False), ([{"event": "base_ref_force_pushed"}], True)):
+            host = self.ask({"pulls?state=all&head=sloik:argo%2Ftopic": [{"number": 7, "created_at": "2026-12-01T10:00:00Z", "base": {"ref": "main"}}],
+                             "issues/7/events": events})
+            with self.subTest(events=events[-1:]):
+                self.assertEqual(host.opened("argo/topic"), [{"created_at": "2026-12-01T10:00:00Z", "base": "main", "moved": moved}])
+
+    def test_only_a_merged_pull_request_of_this_repository_into_main_names_its_branch(self):
+        merged = {"merge_commit_sha": "a" * 40, "merged_at": "2026-12-01T10:00:00Z", "base": {"ref": "main"},
+                  "head": {"ref": "topic", "repo": {"full_name": cite_run.REPOSITORY}}}
+        for change, branches in (({}, ["topic"]), ({"merge_commit_sha": "b" * 40}, []), ({"merged_at": None}, []), ({"base": {"ref": "other"}}, []),
+                                 ({"head": {"ref": "topic", "repo": {"full_name": "somebody/dodona"}}}, []), ({"head": {"ref": "topic", "repo": None}}, [])):
+            with self.subTest(change=change):
+                self.assertEqual(self.ask({f"commits/{'a' * 40}/pulls": [merged | change]}).merged("a" * 40), branches)
 
 
 if __name__ == "__main__":

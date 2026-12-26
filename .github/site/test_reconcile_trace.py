@@ -140,16 +140,32 @@ class ReconcileTrace(unittest.TestCase):
         """A binding whose Repository run cites run 9 of an earlier commit."""
         facts = {"id": 9, "run_attempt": 1, "path": ".github/workflows/checks.yml", "head_branch": "main", "event": "push",
                  "head_sha": OTHER_SHA, "status": "completed", "conclusion": "success"}
-        citation = {"commit": SHA, "inputs": "sha256:" + "3" * 64, "cited": {"run_id": 9, "run_attempt": 1, "commit": OTHER_SHA}}
+        citation = {"commit": SHA, "inputs": "sha256:" + "3" * 64, "cited": {"run_id": 9, "run_attempt": 1, "commit": OTHER_SHA, "head": OTHER_SHA}}
         return reconcile.bind_producers(model=producer("models.yml"), repository=producer("checks.yml"), sha=SHA, artifacts=[],
                                         citation=citation | changed, cited_run=facts | (run or {}))
 
     def test_a_cited_run_is_bound_beside_the_producers_and_shown_as_cited(self):
         binding = self.cited()
         self.assertEqual(binding["cited"], {"run_id": 9, "run_attempt": 1, "workflow": "checks.yml", "event": "push", "head_sha": OTHER_SHA,
-                                            "status": "completed", "conclusion": "success", "inputs": "sha256:" + "3" * 64})
+                                            "commit": OTHER_SHA, "status": "completed", "conclusion": "success", "inputs": "sha256:" + "3" * 64})
         self.assertEqual(reconcile.check_producers_record(binding, SHA), binding)
         self.assertNotIn("cited", reconcile.bind_producers(model=producer("models.yml"), repository=producer("checks.yml"), sha=SHA, artifacts=[]))
+
+    def pull_request(self, run=None, **changed):
+        """A binding whose Repository run cites the run of a pull request: its head, and the merge of it that ran (decision 0089)."""
+        cited = {"run_id": 9, "run_attempt": 1, "commit": "d" * 40, "head": "e" * 40}
+        return self.cited({"event": "pull_request", "head_branch": "topic", "head_sha": "e" * 40} | (run or {}), cited=cited | changed)
+
+    def test_a_cited_run_of_a_pull_request_is_bound_with_its_head_and_the_merge_it_ran(self):
+        binding = self.pull_request()
+        self.assertEqual([binding["cited"][name] for name in ("event", "head_sha", "commit")], ["pull_request", "e" * 40, "d" * 40])
+        self.assertEqual(reconcile.check_producers_record(binding, SHA), binding)
+        for change in ({"head_branch": "main"}, {"event": "push"}, {"event": "pull_request_target"}, {"conclusion": "failure"}, {"head_sha": "d" * 40}):
+            with self.subTest(change=change), self.assertRaises(reconcile.ReconciliationError):
+                self.pull_request(change)
+        for change in ({"commit": "e" * 40}, {"commit": SHA}, {"head": SHA}, {"commit": "x"}):
+            with self.subTest(change=change), self.assertRaises(reconcile.ReconciliationError):
+                self.pull_request({"head_sha": change["head"]} if "head" in change else None, **change)
 
     def test_refuses_a_cited_run_that_is_not_a_successful_push_to_main_of_the_checks_workflow(self):
         for change in ({"event": "workflow_dispatch"}, {"event": "pull_request"}, {"conclusion": "failure"}, {"status": "in_progress"},
@@ -166,7 +182,7 @@ class ReconcileTrace(unittest.TestCase):
 
     def test_a_stored_binding_whose_cited_run_was_changed_is_refused(self):
         binding = self.cited()
-        for change in ({"conclusion": "failure"}, {"event": "schedule"}, {"head_sha": SHA}, {"head_sha": "x"}, {"run_id": 0}):
+        for change in ({"conclusion": "failure"}, {"event": "schedule"}, {"event": "pull_request"}, {"head_sha": SHA}, {"head_sha": "x"}, {"commit": "d" * 40}, {"run_id": 0}):
             with self.subTest(change=change), self.assertRaises(reconcile.ReconciliationError):
                 reconcile.check_producers_record(binding | {"cited": binding["cited"] | change}, SHA)
         with self.assertRaises(reconcile.ReconciliationError):

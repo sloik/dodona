@@ -77,6 +77,8 @@ A declared list of 407 files left 52 of the same 77 pushes unchanged. That is an
 
 Citations never chain, because a candidate must have run its own shards. A pull request's run is never a candidate, because a pull request can change the workflow that vouches for it.
 
+[Amended by 0089](0089-a-pull-requests-planted-defect-run-may-be-cited-when-git-shows-its-files.md), once that record is accepted: a pull request's run is a candidate too, if git alone shows that it ran the same listed files. The lookup goes back from the commit checked out for both, and a miss in such a run counts.
+
 **A miss withdraws the digest.** No run is cited for a digest while a push or manual run on `main`, in any attempt, finished a shard over that digest and reported a planted defect as MISSED or MISLABELLED. The shards then run on every push until an input changes. A shard that was cancelled, timed out, lost its runner, reported only UNFINISHED work or failed outside the planting is not a miss. So that a miss can be found, every shard job keeps its closing summary with the digest and the attempt, whether it passes or fails, under a name the shard-log patterns do not match. If the lookup for misses cannot finish, the shards run. A miss in a pull request's run does not withdraw the digest, for the reason such a run is never a candidate: the pull request can change what reports it. It is a finding to look into on `main`, where a manual run settles it. Two known limits: a miss older than the host keeps artifacts cannot be found, and one that finishes after the lookup does not undo a citation already made, but stops the next one.
 
 **The citing workflow verifies the cited run itself.** A citation job, the only job given `actions: read`, checks:
