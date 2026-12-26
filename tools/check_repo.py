@@ -16996,7 +16996,8 @@ for line in sys.stdin.buffer:
 
     def test_a_provider_whose_lines_the_protocol_refuses_is_told_why(self):
         (self.project / "providers/ruler").mkdir(parents=True)
-        for why, lines in {"carriage return": "print('{}')\n", "sys.stdin.buffer": self.RULER.replace("sys.stdin.buffer", "sys.stdin")}.items():
+        # Both read their greeting first: one that ends without it can be gone before a busy machine has sent it, and is then `closed`.
+        for why, lines in {"carriage return": "sys.stdin.readline(); print('{}')\n", "sys.stdin.buffer": self.RULER.replace("sys.stdin.buffer", "sys.stdin")}.items():
             with self.subTest(why):
                 (self.project / "providers/ruler/provider.py").write_text(self.TEXT_AS_ON_WINDOWS + lines, encoding="utf-8")
                 ended, told = self.said("site")
