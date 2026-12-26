@@ -334,14 +334,18 @@ def gap_readme_kit_counts_can_change_separately() -> None:
         # The documentation judge counts scenarios and vectors. The ledger judge's check is above.
         found = []
         rows = []
+        # Keep a sign and any groups of digits together so that 1,234 cannot pass as 234.
+        number = r"(?<!\w)([-+\u2212]?\d+(?:[^\w\r\n]\d+)*)"
         for label, expected in (("scenarios", None), ("encoding, path and key vectors", None),
                                 ("ledger checks", None), ("provider-session cases", sessions), ("checker-host cases", checks)):
-            matches = list(re.finditer(rf"\b(\d+) {re.escape(label)}\b", text))
+            matches = list(re.finditer(rf"{number} {re.escape(label)}\b", text))
             if len(matches) != 1:
                 found.append(f"give the count of {label} once")
                 continue
             match = matches[0]
-            if expected is not None and int(match[1]) != expected:
+            if not match[1].isdecimal():
+                found.append(f"write the count of {label} without a sign or separators")
+            elif expected is not None and int(match[1]) != expected:
                 found.append(f"the kit lists {expected} {label}")
             rows.append((text.count("\n", 0, match.start()), label))
         rows.sort(key=lambda row: row[0])
@@ -357,10 +361,13 @@ def gap_readme_kit_counts_can_change_separately() -> None:
         problems.append(f"README.md: {reason}")
 
     good = "10 scenarios\n\n2 encoding, path and key vectors\n\n3 ledger checks\n\n4 provider-session cases\n\n5 checker-host cases"
-    if wrong(good, 4, 5):
+    if wrong(good, 4, 5) or wrong(good.replace("4 provider", "1234 provider"), 1234, 5):
         problems.append("README kit counts: refused separate, current counts")
     for bad in (good.replace("\n\n", ", ", 1), good.replace("\n\n", "\n", 1),
                 good.replace("4 provider", "6 provider"), good.replace("5 checker", "6 checker"),
+                good.replace("10 scenarios", "1,234 scenarios"), good.replace("2 encoding", "1 002 encoding"),
+                good.replace("3 ledger", "-3 ledger"), good.replace("4 provider", "1.004 provider"),
+                good.replace("5 checker", "1\u202f005 checker"),
                 good.replace("3 ledger checks", ""), good + "\n\n3 ledger checks"):
         if len(wrong(bad, 4, 5)) != 1:
             problems.append(f"README kit counts: expected one problem with {bad!r}")
