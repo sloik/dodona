@@ -37,8 +37,8 @@ pairs in all ten answers. Three of them add a sentence after the JSON, which the
 Another name, `evidence` with `weakest` and `criterion` (`tried-1`), brought the right pairs in six.
 
 The long report still leaves the reason to the reader. About the held-back project the smallest model is right in 9 of
-10 answers with the new name, as it was with the old one, and the one wrong answer allows the delivery. The short report
-and `tools/use.py status` are the ones to give to a reader.
+10 answers, with the new name as with the old one. With the old name the wrong answer named no reason. With the new one
+it allowed the delivery. The short report and `tools/use.py status` are the ones to give to a reader.
 
 ## Every series
 
