@@ -12562,9 +12562,10 @@ def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
                 problems.append(f"tools/status.py: {name}: the short report says {said}, not {wanted}")
 
 
-# Decision 0079, rule 7: the confirmations made before it. Their worker's session is a text that names nobody.
-CONFIRMED_WITHOUT_SESSIONS = frozenset({"owner-e0bc133f5f393be6", "owner-cee9dbde280e5a13", "owner-90ee0ed2c033f31f",
-                                        "owner-a726853a6d324fc1", "owner-55c04eab28cd5360", "owner-c6110b63c7a0a877"})
+# Decision 0079, rule 7: the entries made before it was built. Their worker's session is a text that names nobody.
+MADE_WITHOUT_SESSIONS = frozenset({"owner-e0bc133f5f393be6", "owner-cee9dbde280e5a13", "owner-90ee0ed2c033f31f",
+                                   "owner-a726853a6d324fc1", "owner-55c04eab28cd5360", "owner-c6110b63c7a0a877",
+                                   "observation-5a2eca08d173b044"})
 WHOSE_WORK = "### Commits whose maker is not known"
 
 
@@ -12601,7 +12602,7 @@ def whose_work_problems(entries: list[dict], page: str) -> list[str]:
             if shown:
                 found.append(f"{ticket} names nobody whose work it judges, so it needs no row")
         elif worker == "not-recorded":
-            if ticket not in CONFIRMED_WITHOUT_SESSIONS:
+            if ticket not in MADE_WITHOUT_SESSIONS:
                 found.append(f"{ticket} says `not-recorded` where the sessions stand that did the work (decision 0079)")
             elif shown != ["not recorded"]:
                 found.append(f"{ticket} needs one row that says `not recorded`, and has {shown}")
@@ -12633,7 +12634,7 @@ def gap_every_entry_says_whose_work_it_judges() -> None:
         return whose_work_problems(acts, f"\n{WHOSE_WORK}\n\n| Entries | Intent | Commits |\n|---|---|---|\n" + "\n".join(rows) + "\n")
 
     matches = [act(f"match-{number}", actor="d", kind="match-check") for number in (1, 2)]
-    sound, old = [act("owner-1"), *matches, act("owner-2", "")], min(CONFIRMED_WITHOUT_SESSIONS)
+    sound, old = [act("owner-1"), *matches, act("owner-2", "")], max(MADE_WITHOUT_SESSIONS)
     one, two, former = "| `owner-1` | 0001 | 3 |", "| `match-1` to `match-2` (2) | 0001 | 0 |", f"| `{old}` | 0001 | not recorded |"
     if refused := found_in([*sound, act(old, "not-recorded")], [one, two, former]):
         problems.append(f"the check of whose work each entry judges refuses sound entries: {refused}")

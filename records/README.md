@@ -45,8 +45,9 @@ An unknown maker could be one of the reviewers. So before an entry is made the c
 | `owner-a726853a6d324fc1` | 0002 | not recorded |
 | `owner-55c04eab28cd5360` | 0005 | not recorded |
 | `owner-c6110b63c7a0a877` | 0001 | not recorded |
+| `observation-5a2eca08d173b044` | 0003 | not recorded |
 
-The six entries above were made before decision 0079. Their worker's session is the text `not-recorded`. A kernel takes it for a name that differs from the reviewers', and grades the entries `helper`. That grade rests on the reviewers' word alone: the brief asks each of them never to have worked on this repository, and nothing compared them with the history. The entries stay as they are until their intent is next confirmed, and no other entry may hold that text.
+The entries with `not recorded` were made before decision 0079 was built. Their worker's session is the text `not-recorded`. A kernel takes it for a name that differs from the reviewers', and grades the entries `helper`. That grade rests on the word of whoever judged: a brief asks each of them never to have worked on this repository, and nothing compared them with the history. A confirmation stays as it is until its intent is next confirmed, and an observation stays for good. No other entry may hold that text.
 
 ## When a confirming review is repeated
 
