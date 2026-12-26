@@ -2005,15 +2005,63 @@
       "name": "status step 4: a pattern matches a path with more segments",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "    p.len() == r.len()\n        && p.iter()",
-      "replace": "    p.len() <= r.len()\n        && p.iter()"
+      "find": "    reach[parts.len()]\n}\n",
+      "replace": "    reach.contains(&true)\n}\n"
     },
     {
       "name": "status step 4: * matches no empty run",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                seen |= *r;\n                *r = seen;\n",
-      "replace": "                let was = *r;\n                *r = seen;\n                seen |= was;\n"
+      "find": "        seen |= *r;\n        *r = seen;\n",
+      "replace": "        let was = *r;\n        *r = seen;\n        seen |= was;\n"
+    },
+    {
+      "name": "status step 4: two stars stand for exactly one folder",
+      "model_case": null,
+      "witness": "status-judge: two stars take files at every depth",
+      "file": "src/project_status.rs",
+      "find": "        if segment == \"**\" {\n",
+      "replace": "        if segment == \"***\" {\n"
+    },
+    {
+      "name": "status step 4: two stars stand for at least one folder",
+      "model_case": null,
+      "witness": "status-judge: two stars take files at every depth",
+      "file": "src/project_status.rs",
+      "find": "        if segment == \"**\" {\n            run_on(&mut reach);\n",
+      "replace": "        if segment == \"**\" {\n            run_on(&mut reach);\n            if let Some(first) = reach.iter().position(|r| *r) {\n                reach[first] = false;\n            }\n"
+    },
+    {
+      "name": "status step 4: two stars stand for one folder at most",
+      "model_case": null,
+      "witness": "status-judge: two stars take files at every depth",
+      "file": "src/project_status.rs",
+      "find": "        if segment == \"**\" {\n            run_on(&mut reach);\n",
+      "replace": "        if segment == \"**\" {\n            for j in (1..reach.len()).rev() {\n                reach[j] |= reach[j - 1];\n            }\n"
+    },
+    {
+      "name": "status step 4: two stars last in a pattern stand for at least one segment",
+      "model_case": null,
+      "witness": "status-judge: two stars last in a pattern stand for no segment too",
+      "file": "src/project_status.rs",
+      "find": "    reach[parts.len()]\n}\n",
+      "replace": "    reach[parts.len()] && !pattern.strip_suffix(\"/**\").is_some_and(|folder| matches(folder, rel))\n}\n"
+    },
+    {
+      "name": "status step 2: two stars may stand beside other characters",
+      "model_case": null,
+      "witness": "status-judge: two stars before other characters in a segment",
+      "file": "src/project_status.rs",
+      "find": "    if seg.contains(\"**\") {\n        return seg == \"**\";\n    }\n",
+      "replace": ""
+    },
+    {
+      "name": "status step 2: three stars may be a segment",
+      "model_case": null,
+      "witness": "status-judge: three stars as a segment",
+      "file": "src/project_status.rs",
+      "find": "        return seg == \"**\";\n",
+      "replace": "        return seg.chars().all(|c| c == '*');\n"
     },
     {
       "name": "status step 4: a file claimed twice for one capability is not an overlap",

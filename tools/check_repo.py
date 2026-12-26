@@ -10494,6 +10494,46 @@ def gap_pattern_matching_does_not_backtrack_without_bound() -> None:
         problems.append("pattern matching control: a planted matcher was not told apart from the definition")
 
 
+def gap_two_stars_are_not_read_as_one() -> None:
+    """Two stars in a `match` pattern were read as one, so `src/**/*.js` left out the files in src and all deeper ones, and
+    nobody was told (issue 516, decision 0087). On a small tree the reference must take exactly the files the plain
+    recursive definition takes, for every pattern of up to four segments, and refuse two stars beside anything else."""
+    import itertools
+    import host
+
+    def plain(pattern: tuple, parts: list) -> bool:
+        """The definition, as the recursion it is: `**` is any number of whole segments, none included."""
+        if not pattern:
+            return not parts
+        if pattern[0] == "**":
+            return any(plain(pattern[1:], parts[i:]) for i in range(len(parts) + 1))
+        return bool(parts) and host.segment_matches(pattern[0], parts[0]) and plain(pattern[1:], parts[1:])
+
+    def one(pattern: tuple, parts: list) -> bool:
+        """What stood here before: two stars are one star, within one segment."""
+        return len(pattern) == len(parts) and all(host.segment_matches(a, b) for a, b in zip(pattern, parts))
+
+    patterns = [p for size in range(1, 5) for p in itertools.product(("**", "a", "*", "*.t"), repeat=size)]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp).resolve()
+        files = ["/".join((*folders, name)) for depth in range(4) for folders in itertools.product("ab", repeat=depth) for name in ("f.t", "g")]
+        for rel in files:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text("", encoding="utf-8")
+        for pattern in patterns:
+            taken, right = host.claimed(root, ["/".join(pattern)]), sorted(rel for rel in files if plain(pattern, rel.split("/")))
+            if taken != right:
+                wrong = sorted(set(taken) ^ set(right))
+                problems.append(f"two stars: {'/'.join(pattern)!r} differs from the definition at {len(wrong)} of {len(files)} files, the first {wrong[0]!r}")
+                break
+    for pattern, good in (("**", True), ("a/**/b", True), ("*a*", True), ("a**", False), ("a/**b", False), ("a**b", False), ("***", False)):
+        if host.pattern_ok(pattern) is not good:
+            problems.append(f"two stars: {pattern!r} is {'refused' if good else 'accepted'}")
+    # The control that the comparison can fail: the older reading takes other files.
+    if all(one(pattern, rel.split("/")) == plain(pattern, rel.split("/")) for pattern in patterns for rel in files):
+        problems.append("two stars control: the reading of two stars as one was not told apart from the definition")
+
+
 def gap_status_judge_ends_a_command_that_does_not_answer() -> None:
     """The status judge's unit tests replace the process call, so none noticed that the call carried no time limit:
     a status command that never answers (issue 208) would have held the judge for ever. A real command that sleeps is
@@ -12215,6 +12255,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_reconciler_passes_over_a_failed_revision,
               gap_model_seed_digest_is_bound_outside_its_artifact,
               gap_pattern_matching_does_not_backtrack_without_bound,
+              gap_two_stars_are_not_read_as_one,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_status_judge_sees_a_provider_left_running,
               gap_tracked_files_are_all_seen,

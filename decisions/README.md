@@ -120,3 +120,4 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0080](0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md) | A check that ended without an answer leaves a record that says why | proposed |
 | [0081](0081-a-node-tests-cases-count-as-its-own-and-a-test-file-without-a-test-is-refused.md) | A Node test's cases count as its own, and a test file without a test is refused | proposed |
 | [0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md) | A report says why something was refused, missed or left without an answer | accepted |
+| [0087](0087-two-stars-in-a-pattern-stand-for-any-number-of-folders.md) | Two stars in a pattern stand for any number of folders | proposed |

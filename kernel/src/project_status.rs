@@ -584,6 +584,10 @@ fn forbidden(c: char) -> bool {
 /// characters other than `/ : [ \ ]` with `a` no later than `b`, and any other
 /// character but `[`, `]`, `\` and `/`.
 fn pattern_segment(seg: &str) -> bool {
+    // Two stars next to each other are a whole segment, or no pattern.
+    if seg.contains("**") {
+        return seg == "**";
+    }
     let end = |c: char| ('\u{21}'..='\u{7e}').contains(&c) && !"/:[\\]".contains(c);
     let chars: Vec<char> = seg.chars().collect();
     let mut i = 0;
@@ -804,6 +808,16 @@ fn regular_files(root: &Path) -> Step<Vec<Found>> {
     Ok(found)
 }
 
+/// A star: a run of any length, the empty run included, so every place after
+/// one that is reached is reached too.
+fn run_on(reach: &mut [bool]) {
+    let mut seen = false;
+    for r in reach.iter_mut() {
+        seen |= *r;
+        *r = seen;
+    }
+}
+
 /// One segment of a path against one segment of a pattern: `*` is any run of
 /// characters, `[a-b]` one character from `a` to `b`, anything else itself.
 /// `[` opens a range only when the five characters of one are left.
@@ -817,12 +831,7 @@ fn segment_matches(pattern: &[char], name: &[char]) -> bool {
     let mut rest = pattern;
     while let Some(&first) = rest.first() {
         if first == '*' {
-            // A run of any length, the empty run included.
-            let mut seen = false;
-            for r in reach.iter_mut() {
-                seen |= *r;
-                *r = seen;
-            }
+            run_on(&mut reach);
             rest = &rest[1..];
             continue;
         }
@@ -838,16 +847,25 @@ fn segment_matches(pattern: &[char], name: &[char]) -> bool {
     }
     reach[name.len()]
 }
-/// A pattern and a path have the same number of segments, and each segment matches.
+/// A path against a pattern, segment by segment: `**` stands for any number of
+/// whole segments, none included, and every other segment for one that matches it.
 fn matches(pattern: &str, rel: &str) -> bool {
-    let (p, r): (Vec<&str>, Vec<&str>) = (pattern.split('/').collect(), rel.split('/').collect());
-    p.len() == r.len()
-        && p.iter().zip(&r).all(|(a, b)| {
-            segment_matches(
-                &a.chars().collect::<Vec<_>>(),
-                &b.chars().collect::<Vec<_>>(),
-            )
-        })
+    let parts: Vec<Vec<char>> = rel.split('/').map(|part| part.chars().collect()).collect();
+    // reach[j]: the pattern's segments so far match the first j segments of the path.
+    let mut reach = vec![false; parts.len() + 1];
+    reach[0] = true;
+    for segment in pattern.split('/') {
+        if segment == "**" {
+            run_on(&mut reach);
+            continue;
+        }
+        let segment: Vec<char> = segment.chars().collect();
+        for j in (1..reach.len()).rev() {
+            reach[j] = reach[j - 1] && segment_matches(&segment, &parts[j - 1]);
+        }
+        reach[0] = false;
+    }
+    reach[parts.len()]
 }
 
 #[cfg(test)]
@@ -904,6 +922,55 @@ mod pattern_tests {
             }
         }
     }
+    /// The same for a whole path: `**` stands for any number of its segments.
+    fn path_defined(pattern: &[&str], parts: &[&str]) -> bool {
+        match pattern.first() {
+            None => parts.is_empty(),
+            Some(&"**") => (0..=parts.len()).any(|i| path_defined(&pattern[1..], &parts[i..])),
+            Some(segment) => {
+                !parts.is_empty()
+                    && defined(&chars(segment), &chars(parts[0]))
+                    && path_defined(&pattern[1..], &parts[1..])
+            }
+        }
+    }
+    /// Every list of one to `most` of these segments.
+    fn lists(segments: &[&'static str], most: usize) -> Vec<Vec<&'static str>> {
+        let mut all: Vec<Vec<&str>> = vec![Vec::new()];
+        let mut last = all.clone();
+        for _ in 0..most {
+            last = last
+                .iter()
+                .flat_map(|list| segments.iter().map(|s| [&list[..], &[*s]].concat()))
+                .collect();
+            all.extend(last.clone());
+        }
+        all.into_iter().filter(|list| !list.is_empty()).collect()
+    }
+    #[test]
+    fn two_stars_agree_with_the_definition() {
+        let paths = lists(&["a", "b", "ab"], 5);
+        for pattern in lists(&["**", "a", "*", "*b"], 4) {
+            for path in &paths {
+                assert_eq!(
+                    matches(&pattern.join("/"), &path.join("/")),
+                    path_defined(&pattern, path),
+                    "{pattern:?} against {path:?}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn two_stars_are_a_whole_segment() {
+        for ok in ["**", "**/a", "a/**", "a/**/b", "**/**", "*a*", "*[*-*]*"] {
+            assert!(pattern_ok(ok), "{ok}");
+        }
+        for bad in [
+            "a**", "**a", "a/b**c", "***", "a/***/b", "**[a-b]", "[a-b]**",
+        ] {
+            assert!(!pattern_ok(bad), "{bad}");
+        }
+    }
     #[test]
     fn many_stars_answer_at_once() {
         // Issue 208: thirteen stars against 45 letters never finished.
@@ -911,6 +978,9 @@ mod pattern_tests {
         let started = std::time::Instant::now();
         assert!(!matches(&format!("m/{stars}*b"), &name));
         assert!(matches(&format!("m/{stars}*"), &name));
+        let (folders, path) = ("**/a/".repeat(13), "a/".repeat(45));
+        assert!(!matches(&format!("{folders}b"), &format!("{path}c")));
+        assert!(matches(&format!("{folders}b"), &format!("{path}b")));
         let long = format!("{}b", "a".repeat(400));
         assert!(segment_matches(&chars(&"*".repeat(500)), &chars(&long)));
         assert!(!segment_matches(

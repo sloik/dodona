@@ -2216,6 +2216,70 @@
       "replace": ": token.low <= code && code < token.high;"
     },
     {
+      "name": "status step 4: a pattern matches a path with more segments",
+      "witness": "run_status_cases: a star matches within one segment only",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  return can[parts.length];\n",
+      "replace": "  return can.includes(true);\n"
+    },
+    {
+      "name": "status step 4: two stars stand for exactly one folder",
+      "witness": "run_status_cases: two stars take files at every depth",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (segment === ANY_SEGMENTS) {\n",
+      "replace": "    if (segment === '***') {\n"
+    },
+    {
+      "name": "status step 4: two stars stand for at least one folder",
+      "witness": "run_status_cases: two stars take files at every depth",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      can = can.map((_, j) => first !== -1 && j >= first);\n",
+      "replace": "      can = can.map((_, j) => first !== -1 && j > first);\n"
+    },
+    {
+      "name": "status step 4: two stars stand for one folder at most",
+      "witness": "run_status_cases: two stars take files at every depth",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      can = can.map((_, j) => first !== -1 && j >= first);\n",
+      "replace": "      can = can.map((_, j) => first !== -1 && (can[j] || (j > 0 && can[j - 1])));\n"
+    },
+    {
+      "name": "status step 4: two stars bring back a pattern that has failed",
+      "witness": "run_status_cases: two stars take files at every depth",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      can = can.map((_, j) => first !== -1 && j >= first);\n",
+      "replace": "      can = can.map((_, j) => j >= first);\n"
+    },
+    {
+      "name": "status step 4: two stars last in a pattern stand for at least one segment",
+      "witness": "run_status_cases: two stars last in a pattern stand for no segment too",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  return can[parts.length];\n",
+      "replace": "  return can[parts.length] && !(pattern.endsWith('/**') && pathMatches(pattern.slice(0, -3), rel));\n"
+    },
+    {
+      "name": "status step 2: two stars may stand beside other characters",
+      "witness": "run_status_cases: two stars before other characters in a segment",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    && (segment === ANY_SEGMENTS || !segment.includes(ANY_SEGMENTS))\n",
+      "replace": ""
+    },
+    {
+      "name": "status step 2: three stars may be a segment",
+      "witness": "run_status_cases: three stars as a segment",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "(segment === ANY_SEGMENTS || !segment.includes(ANY_SEGMENTS))",
+      "replace": "(/^\\*+$/.test(segment) || !segment.includes(ANY_SEGMENTS))"
+    },
+    {
       "name": "status step 4: two bindings may claim one file for one capability",
       "model_case": "(project status)",
       "file": "project-status.js",

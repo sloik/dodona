@@ -1456,11 +1456,11 @@ test('the status command reads its input as one JSON object, with at most one li
 });
 
 test('relative paths and match patterns of the status command', () => {
-  const { isRelative, isPattern, segmentMatches } = require('./project-status');
+  const { isRelative, isPattern, segmentMatches, pathMatches } = require('./project-status');
   for (const ok of ['a', 'a/b.txt', '.git/x', 'a..b']) assert.equal(isRelative(ok), true, ok);
   for (const bad of ['', '/a', 'a/', 'a//b', './a', 'a/../b', 'c:x', 'a\\b', 'a\u0000b', 7]) assert.equal(isRelative(bad), false, String(bad));
-  for (const ok of ['m/*.txt', 'intents/[0-9]*.md', '[---]', 'é/*']) assert.equal(isPattern(ok), true, ok);
-  for (const bad of ['', '/m', 'm/../x', 'a:b', '[9-0]', '[a]', '[a-]]', 'a\\b', '[é-z]', '[a-b', 'a]']) assert.equal(isPattern(bad), false, bad);
+  for (const ok of ['m/*.txt', 'intents/[0-9]*.md', '[---]', 'é/*', '**', '**/a', 'a/**', 'a/**/b', '**/**', '*a*', '*[*-*]*']) assert.equal(isPattern(ok), true, ok);
+  for (const bad of ['', '/m', 'm/../x', 'a:b', '[9-0]', '[a]', '[a-]]', 'a\\b', '[é-z]', '[a-b', 'a]', 'a**', '**a', 'a/b**c', '***', 'a/***/b', '**[a-b]', '[a-b]**']) assert.equal(isPattern(bad), false, bad);
   assert.equal(segmentMatches('*.txt', 'a.txt'), true);
   assert.equal(segmentMatches('*.txt', '.txt'), true);
   assert.equal(segmentMatches('*.txt', 'a.txt2'), false);
@@ -1470,6 +1470,27 @@ test('relative paths and match patterns of the status command', () => {
   assert.equal(segmentMatches('?', '?'), true);
   assert.equal(segmentMatches('*', '😀'), true);
   assert.equal(segmentMatches('[a-z]', '😀'), false);
+  // `**` as a plain recursion, the way it is defined: any number of whole segments, none included.
+  const defined = (pattern, parts) => {
+    if (pattern.length === 0) return parts.length === 0;
+    if (pattern[0] === '**') return [...parts, null].some((_, i) => defined(pattern.slice(1), parts.slice(i)));
+    return parts.length > 0 && segmentMatches(pattern[0], parts[0]) && defined(pattern.slice(1), parts.slice(1));
+  };
+  const lists = (segments, most) => {
+    let last = [[]];
+    const all = [];
+    for (let i = 0; i < most; i += 1) {
+      last = last.flatMap((list) => segments.map((segment) => [...list, segment]));
+      all.push(...last);
+    }
+    return all;
+  };
+  const paths = lists(['a', 'b', 'ab'], 5);
+  for (const pattern of lists(['**', 'a', '*', '*b'], 4)) {
+    for (const parts of paths) {
+      assert.equal(pathMatches(pattern.join('/'), parts.join('/')), defined(pattern, parts), `${pattern.join('/')} against ${parts.join('/')}`);
+    }
+  }
 });
 
 test('the project file is read in the subset of TOML the contract allows', () => {

@@ -779,12 +779,12 @@ PATTERN_SEGMENT = re.compile(rf"(?:[^\[\]\\*:]|\*|\[{RANGE_END}-{RANGE_END}\])+"
 
 def pattern_ok(pattern) -> bool:
     """A match pattern as the project file may hold it: a relative path whose segments are not empty, `.` or
-    `..`, hold no backslash or colon, and use `[` only as a range `[a-b]` of two printable ASCII characters other than
-    `/`, `:`, `[`, `\\` and `]`, a no later than b."""
+    `..`, hold no backslash or colon, hold two stars next to each other only as the whole segment `**`, and use `[` only
+    as a range `[a-b]` of two printable ASCII characters other than `/`, `:`, `[`, `\\` and `]`, a no later than b."""
     if not isinstance(pattern, str) or not pattern or pattern.startswith("/"):
         return False
     for seg in pattern.split("/"):
-        if seg in ("", ".", "..") or not PATTERN_SEGMENT.fullmatch(seg):
+        if seg in ("", ".", "..") or not PATTERN_SEGMENT.fullmatch(seg) or ("**" in seg and seg != "**"):
             return False
         for low, high in re.findall(r"\[(.)-(.)\]", seg):
             if low > high:
@@ -794,7 +794,7 @@ def pattern_ok(pattern) -> bool:
 
 def segment_matches(pattern: str, name: str) -> bool:
     """One path segment against one pattern segment: `*` is any run of characters, `[a-b]` one character from a
-    to b, anything else itself. There is no `?`, no `**`, and no escape. The pattern is one pattern_ok accepts.
+    to b, anything else itself. There is no `?` and no escape; `**` is path_matches' own. The pattern is one pattern_ok accepts.
     The cost is the length of the pattern times the length of the name, whatever the number of stars: the matcher
     keeps the set of positions in the pattern that the name read so far can have reached, and never tries a split twice."""
     tokens: list[tuple[str, str, str]] = []
@@ -834,6 +834,23 @@ def segment_matches(pattern: str, name: str) -> bool:
     return len(tokens) in reached
 
 
+def path_matches(pattern: str, rel: str) -> bool:
+    """A path against a pattern, both split at `/`: a segment `**` stands for any number of whole segments, none
+    included, and every other segment for one that segment_matches accepts. The cost is the number of the pattern's
+    segments times the number of the path's: `reached` holds how many of the path's segments the pattern read so far
+    can have taken, and no split is tried twice."""
+    parts = rel.split("/")
+    reached = {0}
+    for segment in pattern.split("/"):
+        if segment == "**":
+            reached = set(range(min(reached), len(parts) + 1))
+        else:
+            reached = {at + 1 for at in reached if at < len(parts) and segment_matches(segment, parts[at])}
+        if not reached:
+            return False
+    return len(parts) in reached
+
+
 def is_junction(path) -> bool:
     """A Windows junction, a link that is_symlink does not report."""
     check = getattr(pathlib.Path(path), "is_junction", None)
@@ -870,13 +887,8 @@ def regular_files(root: pathlib.Path) -> list[str]:
 
 
 def claimed(root: pathlib.Path, patterns: list[str]) -> list[str]:
-    """The regular files under root, by relative path, that one of the patterns matches segment by segment."""
-    found = set()
-    for rel in regular_files(root):
-        parts = rel.split("/")
-        if any(len(p.split("/")) == len(parts) and all(segment_matches(a, b) for a, b in zip(p.split("/"), parts)) for p in patterns):
-            found.add(rel)
-    return sorted(found)
+    """The regular files under root, by relative path, that one of the patterns matches."""
+    return sorted({rel for rel in regular_files(root) if any(path_matches(pattern, rel) for pattern in patterns)})
 
 
 def binding(name: str) -> dict:

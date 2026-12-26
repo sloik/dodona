@@ -287,11 +287,14 @@ const STRINGS = /"[^"\\]*"/g;
 // two printable ASCII characters other than `/`, `:`, `[`, `\` and `]`.
 const RANGE_END = '[!-.0-9;-Z^-~]';
 const PATTERN_SEGMENT = new RegExp(`^(?:[^\\[\\]\\\\*:]|\\*|\\[${RANGE_END}-${RANGE_END}\\])+$`, 'u');
+// A whole segment that stands for any number of a path's segments; two stars stand next to each other nowhere else.
+const ANY_SEGMENTS = '**';
 const RANGE = /\[(.)-(.)\]/g;
 
 function isPattern(pattern) {
   if (!isString(pattern) || pattern === '' || pattern.startsWith('/')) return false;
   return pattern.split('/').every((segment) => segment !== '.' && segment !== '..' && PATTERN_SEGMENT.test(segment)
+    && (segment === ANY_SEGMENTS || !segment.includes(ANY_SEGMENTS))
     && [...segment.matchAll(RANGE)].every(([, low, high]) => low.codePointAt(0) <= high.codePointAt(0)));
 }
 
@@ -412,9 +415,17 @@ function segmentMatches(pattern, name) {
 }
 
 function pathMatches(pattern, rel) {
-  const wanted = pattern.split('/');
   const parts = rel.split('/');
-  return wanted.length === parts.length && wanted.every((segment, at) => segmentMatches(segment, parts[at]));
+  // can[j]: the pattern's segments so far match the first j segments of the path.
+  let can = parts.map(() => false).concat(false);
+  can[0] = true;
+  for (const segment of pattern.split('/')) {
+    if (segment === ANY_SEGMENTS) {
+      const first = can.indexOf(true);
+      can = can.map((_, j) => first !== -1 && j >= first);
+    } else can = can.map((_, j) => j > 0 && can[j - 1] && segmentMatches(segment, parts[j - 1]));
+  }
+  return can[parts.length];
 }
 
 function claimedFiles(root, files, patterns) {
@@ -1218,7 +1229,7 @@ async function projectStatus(bytes) {
 }
 
 module.exports = {
-  projectStatus, readInput, isRelative, isPattern, segmentMatches, readProject, coverageOf, Stop,
+  projectStatus, readInput, isRelative, isPattern, segmentMatches, pathMatches, readProject, coverageOf, Stop,
   // Reused by the run command's checks of its own input (project-run.js).
   checkInput, isDirectory, fileId, stepsOf,
   // Reused by its plan: the same steps 2 to 10 and the same output.
