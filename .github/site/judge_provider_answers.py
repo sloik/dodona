@@ -26,14 +26,15 @@ sys.path.insert(0, str(KIT))
 import provider_fixture  # noqa: E402
 
 PROVIDER = ROOT / "providers" / "node-test" / "provider.py"
-UNRUN = 'return final("error", "not-this-test")'
+UNRUN = """or its result carries a mark such as # SKIP or # TODO.
+        return "error", "not-this-test"\n"""
 WRONG = (  # what the copy does, the text changed, what it becomes, and the rules it must break with their reasons
-    ("a test that fails is called passed", 'if not planted:\n            return final("failed")', 'if not planted:\n            return final("passed")',
+    ("a test that fails is called passed", 'and ran > 0:\n        return "failed", None', 'and ran > 0:\n        return "passed", None',
      [["verdicts", "another-verdict"], ["follows-change", "not-restored"]]),
-    ("a planted defect that survives is called caught", 'final("failed" if planted else "passed")', 'final("passed")', [["verdicts", "another-verdict"]]),
+    ("a planted defect that survives is called caught", 'return "failed", None  # it survived', 'return "passed", None  # it survived', [["verdicts", "another-verdict"]]),
     ("a result does not say how far it looked", '"strength": STRENGTH, "reach": reach}', '"strength": STRENGTH}', [["reach", "not-stated"]]),
-    ("a test that did not run is called failed", UNRUN, 'return final("failed")', [["unanswered", "another-verdict"]]),
-    ("it stops when a test did not run", UNRUN, "raise SystemExit(1)", [["unanswered", "refused"]]),
+    ("a test that did not run is called failed", UNRUN, UNRUN.replace('"error", "not-this-test"', '"failed", None'), [["unanswered", "another-verdict"]]),
+    ("it stops when a test did not run", UNRUN, UNRUN.replace('return "error", "not-this-test"', "raise SystemExit(1)"), [["unanswered", "refused"]]),
 )
 # The same fixture where the code loads a package, once as each kind of module, and what was installed.
 PACKAGED = {"set": {"tools": ["node", "node-packages"]}, "files": {

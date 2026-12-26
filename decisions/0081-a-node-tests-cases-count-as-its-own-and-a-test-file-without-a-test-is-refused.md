@@ -14,6 +14,8 @@ amends:
 
 # 0081. A Node test's cases count as its own, and a test file without a test is refused
 
+[Amended by 0085](0085-each-node-test-file-is-one-check-and-its-verdict-is-nodes-own.md), once that record is accepted: a test file in which no line shows a test is no longer refused but run, and its run says whether it holds one.
+
 ## Context
 
 [Decision 0035](0035-a-test-runner-provider.md) allows one top-level test per evidence file. A file with several cases keeps them as subtests of that one test:

@@ -14,6 +14,8 @@ supersedes: []
 
 [Amended by 0081](0081-a-node-tests-cases-count-as-its-own-and-a-test-file-without-a-test-is-refused.md), once that record is accepted: every failure in the test decides, its own and those of its cases, and Node is asked about each instead of its printed report being read.
 
+[Amended by 0085](0085-each-node-test-file-is-one-check-and-its-verdict-is-nodes-own.md), once that record is accepted: a sidecar may stand beside any test file, and in a file with several tests an entry names the one that has to notice the mistake.
+
 ## Context
 
 Decision 0055, rule 4, counts a check toward a hard criterion only when it is passed and shown able to fail: it has planted defects (`defect_of`) and every one of them was caught. The model provider (`providers/tlc/provider.py`) already names planted defects: a `mutant_` or `unreach_` configuration becomes an obligation that expects `violated`, with `defect_of` naming a design. The Node test provider (`providers/node-test/provider.py`, decision 0035) names none. In the combined trace of `2074b8a6`, none of the 200 obligations has a `defect_of`, so once rule 4 is in force every hard criterion backed by Node tests is held back as having no planted defect.

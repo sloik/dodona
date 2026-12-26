@@ -19,7 +19,7 @@ A person or an agent can try the first. The second needs an agent.
 
 - **A project of your own,** with checks that you already run and trust.
 - **[A first run on a project of your own](../docs/first-run.md).** It leads from a copy of dodona to its report on a small example, and then [says what to change](../docs/first-run.md#your-own-project) for your project.
-- **A provider for each tool that your checks use.** dodona has one for Node's test runner and one for TLC. The one for Node takes a test file only if it holds exactly one test, which few projects do ([issue 507](https://github.com/sloik/dodona/issues/507)). For another tool, or for such files, you write one: [the guide](../docs/writing-a-provider.md) says how, and a kit judges it.
+- **A provider for each tool that your checks use.** dodona has one for Node's own test runner (`node --test`) and one for TLC. For another tool you write one: [the guide](../docs/writing-a-provider.md) says how, and a kit judges it.
 
 Ask on the issue if you get stuck. Your report then says what you asked, because a question that the documents should have answered is a finding.
 

@@ -6424,7 +6424,7 @@ def gap_node_defects_need_a_clean_copy_that_passes() -> None:
 
     source = path.read_text(encoding="utf-8")
     problems.extend(node_clean_copy_problems(load(source)))
-    guard = "clean.status !== 0 || results !== 1 || name !== entry.test || !ok || marked"
+    guard = "clean.status !== 0 || !ok || marked"
     if source.count(guard) != 1:
         problems.append("the clean-copy check cannot plant its control: the runner's clean-run test changed")
     elif not node_clean_copy_problems(load(source.replace(guard, "false"))):
@@ -7986,8 +7986,8 @@ def gap_combined_trace_requires_provider_guide() -> None:
 
 
 def gap_evidence_files_declare_one_test() -> None:
-    # The Node provider counts an evidence file only when it declares exactly one top-level test;
-    # a second test makes it drop the file, so every criterion naming it would link to nothing.
+    # The Node provider makes one check of a file. A second test in an evidence file would make it one check of both, named
+    # after the file (decision 0085), so two criteria would stand and fall together and neither could name its own test.
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("dodona_node_test_provider", ROOT / "providers/node-test/provider.py")
@@ -7997,10 +7997,10 @@ def gap_evidence_files_declare_one_test() -> None:
         relative = path.relative_to(ROOT).as_posix()
         if not provider.TEST_FILE.fullmatch(relative):
             continue
-        names, refused = provider.tests_in(path.read_text(encoding="utf-8"))
-        if refused or len(names) != 1:
-            problems.append(f"{relative}: an evidence file must declare exactly one top-level test the Node "
-                            f"provider can read, not {len(names)}")
+        calls = provider.calls_in(path.read_text(encoding="utf-8"))
+        if len(calls) != 1 or calls[0] is None:
+            problems.append(f"{relative}: an evidence file must declare exactly one top-level test, by a name the Node "
+                            f"provider can read, not {calls}")
 
 
 def gap_combined_trace_requires_platform_vectors() -> None:
@@ -8327,7 +8327,7 @@ PACKAGE_PLANTS = {
                                                     "test_a_run_says_where_the_packages_are_by_any_file_among_them", "the host refuses this run: bad-path"),
         "files of the project are taken for theirs": ('if any(f["path"].startswith(INSTALLED + "/") for f in body["inputs"]):', "if False:",
                                                       "test_a_binding_that_claims_installed_files_is_told_so", "('error', 'not-this-test') != ('unsupported', 'installed-files-claimed')"),
-        "a missing package is a failed test": ("if not planted and not (single and ok) and lacks_a_package():", "if False:",
+        "a missing package is a failed test": ("    if lacks_a_package(lines):\n", "    if False:\n",
                                                "test_a_package_that_is_not_there_is_said_to_be_missing", "('failed', None) != ('error', 'package-not-found')"),
         "a missing file is a missing package": ("'(?!\\.{0,2}[\\\\/]|[A-Za-z]:[\\\\/])[^']+'", "'[^']+'",
                                                 "test_a_file_the_binding_leaves_out_is_no_missing_package", "'package-not-found' != 'not-this-test'"),
@@ -8360,30 +8360,83 @@ def gap_installed_packages_reach_a_test() -> None:
     and nearly every Node project has such tests. The folder of packages is a tool now, measured whole. The tests bring a test with
     one to its verdict through the command, a kernel and the executor. Each planted copy of the command or of the provider must make
     an assertion of the test named beside it fail, with the words given."""
-    import importlib.util
-    import types
-
-    spec = importlib.util.spec_from_file_location("dodona_node_provider_tests", ROOT / "providers/node-test/test_provider.py")
-    of_provider = importlib.util.module_from_spec(spec)
-    with patch.dict(sys.modules), patch.object(sys, "path", list(sys.path)):
-        spec.loader.exec_module(of_provider)
+    of_provider = node_provider_tests()
     if "test_a_test_that_loads_an_installed_package_comes_to_its_verdict" not in unittest.TestLoader().getTestCaseNames(UseTests):
         problems.append("installed packages: no test takes one through the command, a kernel and the executor")
-    for file, plants in PACKAGE_PLANTS.items():
-        source = (ROOT / file).read_text(encoding="utf-8")
-        name, tests = ("use", UseTests) if file == "tools/use.py" else ("provider", of_provider.Packages)
-        for plant, (find, replace, test, said) in plants.items():
-            if not hasattr(tests, test) or source.count(find) != 1:
-                problems.append(f"{file}: {'the planted mistake no longer applies' if hasattr(tests, test) else f'there is no {test}'}: {plant}")
-                continue
-            planted = types.ModuleType(name)
-            planted.__file__ = str(ROOT / file)
-            exec(compile(source.replace(find, replace), f"planted_{name}", "exec"), planted.__dict__)
-            result = Assertions()
-            with patch.dict(sys.modules, {"use": planted}) if name == "use" else patch.object(of_provider, "provider", planted):
-                tests(test).run(result)
-            if not any(said in told for told in result.said):
-                problems.append(f"{file}: {test} does not notice that {plant}: {[*result.said, *(told for _, told in result.errors), 'it passed'][0][-300:]}")
+    unnoticed_plants("tools/use.py", PACKAGE_PLANTS["tools/use.py"], [UseTests], lambda planted: patch.dict(sys.modules, {"use": planted}))
+    unnoticed_plants("providers/node-test/provider.py", PACKAGE_PLANTS["providers/node-test/provider.py"], [of_provider.Packages],
+                     lambda planted: patch.object(of_provider, "provider", planted))
+
+
+def node_provider_tests() -> types.ModuleType:
+    """The Node provider's own tests, loaded without leaving anything behind."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("dodona_node_provider_tests", ROOT / "providers/node-test/test_provider.py")
+    tests = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules), patch.object(sys, "path", list(sys.path)):
+        spec.loader.exec_module(tests)
+    return tests
+
+
+def unnoticed_plants(file: str, plants: dict, classes: list[type], put_in_place) -> None:
+    """Plant each of these mistakes alone in a copy of `file`, and name each that no assertion of its test notices with the words given."""
+    source = (ROOT / file).read_text(encoding="utf-8")
+    for plant, (find, replace, test, said) in plants.items():
+        tests = next((each for each in classes if hasattr(each, test)), None)
+        if tests is None or source.count(find) != 1:
+            problems.append(f"{file}: {'the planted mistake no longer applies' if tests else f'there is no {test}'}: {plant}")
+            continue
+        planted = types.ModuleType(pathlib.Path(file).stem)
+        planted.__file__ = str(ROOT / file)
+        exec(compile(source.replace(find, replace), f"planted_{planted.__name__}", "exec"), planted.__dict__)
+        result = Assertions()
+        with put_in_place(planted):
+            tests(test).run(result)
+        if not any(said in told for told in result.said):
+            problems.append(f"{file}: {test} does not notice that {plant}: {[*result.said, *(told for _, told in result.errors), 'it passed'][0][-300:]}")
+
+
+# What makes one check of a test file (decision 0085), written like PACKAGE_PLANTS.
+SEVERAL_PLANTS = {
+    "a file with two tests is named after the first": ("if len(calls) == 1 and calls[0] not in (None, path)", "if calls and calls[0] not in (None, path)",
+        "test_a_file_is_one_check_named_after_its_only_test_or_after_itself", "(['k/x.test.js::a'], []) != (['k/x.test.js'], [])"),
+    "a test file with a name of its own is not mentioned": ("if not TEST_FILE.fullmatch(path) and not LOADS.search(text):", "if not TEST_FILE.fullmatch(path):",
+        "test_a_file_that_loads_node_test_is_a_check_whatever_it_is_called", "([], []) != (['k/adds.mjs::a'], [])"),
+    "a script that only names node:test is run": ("""LOADS = re.compile(r\"\"\"\\b(?:from|import|(?:require|import|getBuiltinModule)\\s*\\()\\s*['"]""", """LOADS = re.compile(r\"\"\"['"]""",
+        "test_a_file_that_loads_node_test_is_a_check_whatever_it_is_called", "(['k/settings.js'], []) != ([], [])"),
+    "one that shows no test is not mentioned": ("if not TEST_FILE.fullmatch(path) and not LOADS.search(text):", "if not LOADS.search(text) and not calls_in(text):",
+        "test_a_file_named_like_a_test_is_a_check_even_if_it_shows_none", "([], []) != (['k/test.js'], [])"),
+    "a name that Node reads as a pattern is taken": ("if PATTERN.search(path):", "if False:", "test_a_name_that_node_reads_as_a_pattern_is_refused",
+        "(['app/[id]/a.test.js::a'], []) != ([], [('app/[id]/a.test.js', 'name-is-pattern')])"),
+    "two test files share the planted defects of one": ("        if len(its) > 1:\n", "        if False:\n", "test_a_sidecar_beside_two_test_files_belongs_to_neither", "1 != 0"),
+    **{what: (find, replace, "test_a_pass_needs_the_results_the_counts_and_the_exit_status_to_agree", said) for what, find, replace, said in (
+        ("a file passes whatever its exit status is", "if status == 0 and passed and not failed", "if passed and not failed", "('passed', None) != ('error', 'result-and-exit-disagree')"),
+        ("a file passes with a failure in it", "if status == 0 and passed and not failed", "if status == 0 and passed", "('passed', None) != ('error', 'result-and-exit-disagree')"),
+        ("a file passes without Node's count", 'count.get("pass", 0) > sum(one.ok for one in outside) and any(', "any(", "('passed', None) != ('error', 'no-test-ran')"),
+        ("what is marked counts as passed", "any(one.ok and not one.marked and not one.suite", "any(one.ok and not one.suite", "('passed', None) != ('error', 'no-test-ran')"),
+        ("a case of what is marked counts as passed", "m.group(3), any(marks), suite", "m.group(3), marks[-1], suite", "('passed', None) != ('error', 'no-test-ran')"),
+        ("a message that looks like a result counts as one", "elif end := BLOCK_END.fullmatch(line):", "elif end := None:", "('passed', None) != ('error', 'no-test-ran')"),
+        ("a suite counts as a test", "any(one.ok and not one.marked and not one.suite", "any(one.ok and not one.marked", "('passed', None) != ('error', 'no-test-ran')"),
+        ("the file's own result counts as a test", "return path == file or re.match(", "return re.match(", "('passed', None) != ('error', 'no-test-ran')"),
+        ("the file's name in full counts as a test", 'and path.endswith("/" + file)', "and False", "('failed', None) != ('error', 'no-test-ran')"),
+        ("a test whose name ends with the file's counts for the file", 'return path == file or re.match(r"(?:[A-Za-z]:)?/", path) is not None and', "return path == file or", "('error', 'no-test-ran') != ('passed', None)"),
+    )},
+    "the unchanged file may fail": ("clean.status !== 0 || !ok || marked", "!ok || marked", "test_the_unchanged_file_has_to_pass_with_the_named_test_in_it_once", "'passed' != 'clean-copy-failed'"),
+    "another test's failure keeps a defect from surviving": ('if told["ok"] and status in (0, 1):', 'if told["ok"] and status == 0:',
+        "test_among_several_tests_the_named_one_decides_about_a_mistake", "'result-and-exit-disagree' != 'failed'"),
+    "what breaks in an earlier test counts as the named one's": ("own = {tests: 0, skipped: 0, todo: 0}; found = [];", "own = {tests: 0, skipped: 0, todo: 0};",
+        "test_what_breaks_in_another_test_says_nothing_about_the_named_one", "'defect-broke-loading' != 'passed'"),
+}
+
+
+def gap_a_test_file_is_judged_as_a_whole() -> None:
+    """Issue 507: the Node provider refused every test file that didn't hold exactly one top-level test, which is nearly every file of
+    any other project. It makes one check of a file now, and says what `node --test` says about it. Each planted copy of the provider
+    must make an assertion of the test named beside it fail, with the words given."""
+    of_provider = node_provider_tests()
+    unnoticed_plants("providers/node-test/provider.py", SEVERAL_PLANTS, [each for each in vars(of_provider).values() if isinstance(each, type) and issubclass(each, unittest.TestCase)],
+                     lambda planted: patch.object(of_provider, "provider", planted))
 
 
 def gap_a_provider_with_a_runner_can_be_used() -> None:
@@ -10802,23 +10855,24 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
     spec.loader.exec_module(node_test)
     for text, names in (("test('a', () => {});\n", ["a"]), ("const x = 1;\ftest('a', () => {});\n", []),
                         ("const x = 1;\vtest('a', () => {});\n", [])):
-        if node_test.tests_in(text)[0] != names:
-            problems.append(f"providers/node-test/provider.py: {text!r} was read as declaring {node_test.tests_in(text)[0]}")
-    others = (".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
+        if node_test.calls_in(text) != names:
+            problems.append(f"providers/node-test/provider.py: {text!r} was read as declaring {node_test.calls_in(text)}")
+    others = (".jsx", ".ts", ".mts", ".cts", ".tsx")
     with tempfile.TemporaryDirectory(prefix="dodona-node-provider-") as scratch:
-        for ending, codes in ((".js", ["no-test"]), *((other, ["not-js"]) for other in others), (".json", []), (".JS", [])):
+        for ending, expected in (*((own, "a check") for own in (".js", ".mjs", ".cjs")), *((other, "not-js") for other in others), (".json", None), (".JS", None)):
             silent = pathlib.Path(scratch, "silent.test" + ending)
-            silent.write_text("describe('d', () => { test('a', () => {}); });\n", encoding="utf-8")
+            silent.write_text("  test('a', () => {});\n", encoding="utf-8")
             listed = node_test.enumerate_obligations({"files": [{"path": silent.as_posix()}]})
-            if (found := [item["code"] for item in listed["rejected"]]) != codes:
-                problems.append(f"providers/node-test/provider.py: silent.test{ending}, in which it finds no test, is refused with {found}, not with {codes}")
+            found = [*("a check" for _ in listed["obligations"]), *(item["code"] for item in listed["rejected"])]
+            if found != ([expected] if expected else []):
+                problems.append(f"providers/node-test/provider.py: silent.test{ending}, in which no line shows a test, gives {found}, not {expected}")
     # What a user is told about such files: the guide's row names each ending, and the first-run page says that the report names them.
     guide, page = ((ROOT / "docs" / name).read_text(encoding="utf-8") for name in ("writing-a-provider.md", "first-run.md"))
     row = next((line for line in guide.split("\n") if line.startswith("| `not-js` |")), "")
     if missing := [other for other in others if f"`{other}`" not in row]:
         problems.append(f"docs/writing-a-provider.md: the row of `not-js` leaves out {', '.join(missing)}, which the Node test provider refuses")
-    if not re.search(r"a file that holds two of them, or none, .{1,200} The report names each of them\b", page) or "nothing about a file without" in page:
-        problems.append("docs/first-run.md: does not say that the report names a test file in which no test is found")
+    if "`no-test-ran`" not in page:
+        problems.append("docs/first-run.md: does not say how the report names a test file in which no test ran")
     problems.extend(node_failure_problems(node_test))
     import intents  # noqa: F401  puts the intents provider's reader on the path
     import intents_md
@@ -12383,6 +12437,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_two_stars_are_not_read_as_one,
               gap_a_project_of_two_hundred_files_fits_in_one_answer, gap_installed_packages_reach_a_test,
+              gap_a_test_file_is_judged_as_a_whole,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_status_judge_sees_a_provider_left_running,
               gap_tracked_files_are_all_seen,

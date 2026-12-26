@@ -399,7 +399,7 @@ The kernel sends that report in `run.result`, where `check` names the original s
 
 ## Planted defects for Node tests
 
-Where the policy sets `minimum.non_vacuity`, a check counts toward a hard criterion only when it has been shown able to fail: it has planted defects, obligations with `expect` set to `violated` and a `defect_of` naming it, and each of them was caught. Without that setting a check counts without them. The reference Node test provider, `dodona.node-test`, reads a test's planted defects from a sidecar file ([decision 0056](../decisions/0056-a-node-test-names-its-planted-defects-in-a-sidecar.md)). A test file `X.test.js` may have a sidecar `X.test.defects.json` beside it; a plain `test.js` has none.
+Where the policy sets `minimum.non_vacuity`, a check counts toward a hard criterion only when it has been shown able to fail: it has planted defects, obligations with `expect` set to `violated` and a `defect_of` naming it, and each of them was caught. Without that setting a check counts without them. The reference Node test provider, `dodona.node-test`, reads a test's planted defects from a sidecar file ([decision 0056](../decisions/0056-a-node-test-names-its-planted-defects-in-a-sidecar.md)). A sidecar stands beside its test file and is called like it, with `.defects.json` in place of the ending: `add.test.defects.json` beside `add.test.js`.
 
 **A sidecar counts only if the binding matches it.** The provider sees only the binding's files, so a sidecar the binding's `match` does not select is never read, and its test stays with no planted defect. A pattern such as `tests/*.test.js` does not select the sidecar `settlement.test.defects.json` beside `examples/checkout-retry/tests/settlement.test.js`; name the sidecars too. For the [checkout example](../examples/checkout-retry/dodona.toml):
 
@@ -411,7 +411,7 @@ capabilities = ["obligation.enumerate", "obligation.check"]
 match = ["checkout.cjs", "tests/*.cjs", "tests/*.test.js", "tests/*.test.defects.json"]
 ```
 
-The sidecar is one JSON array. Each entry has exactly five string fields: `name`, unique in the sidecar, non-empty and without `#`, `\` or `:`; `test`, the literal name of the file's top-level test; `file`, a path among the binding's files; `find`, a non-empty text that occurs exactly once in `file`; and `replace`, the text that takes its place.
+The sidecar is one JSON array. Each entry has exactly five string fields: `name`, unique in the sidecar, non-empty and without `#`, `\` or `:`; `test`, the name of the top-level test or suite that has to notice the mistake; `file`, a path among the binding's files; `find`, a non-empty text that occurs exactly once in `file`; and `replace`, the text that takes its place.
 
 That sidecar could read:
 
@@ -419,7 +419,7 @@ That sidecar could read:
 [{"name": "paid retry left unsettled", "test": "a paid retry settles and a late reply leaves it settled", "file": "checkout.cjs", "find": "const SETTLE_PAID_RETRY = true;", "replace": "const SETTLE_PAID_RETRY = false;"}]
 ```
 
-Each well-formed entry is an obligation `tests/X.test.js::TEST::defect:NAME` beside the test's own, with the whole entry in its `config` and the sidecar among its inputs. A sidecar that is not one JSON array, or repeats a name, is rejected whole (`defects-malformed`); a bad entry is rejected with its reason (`defect-malformed`, `defect-test-unknown`, `defect-file-outside`). The check copies the binding's files into a fresh folder, keeping their relative paths, and runs the test on that unchanged copy first. Only if it passes there does the check copy the files again into a second fresh folder, make the one replacement there and run the test again, so that nothing the clean run wrote can decide the defect run; both folders are removed afterwards and the source files are never changed. If the project has [installed packages](first-run.md#your-own-project), each copy gets a link to them, which is taken away before the folder is removed. The check keeps at most 8 MiB of each of the clean run's output streams, the same number as the run's `output_bytes`; a clean run that prints more is stopped and comes out `clean-copy-failed`. The defect is caught (`passed`) only when the clean copy passed, the test runner then exits 1 with one top-level result, a failure under the test's name, and everything that failed in it was the test's own code or that of its cases ([decision 0081](../decisions/0081-a-node-tests-cases-count-as-its-own-and-a-test-file-without-a-test-is-refused.md)). A defect the test does not notice is `failed`. A `find` that no longer occurs exactly once is `error` (`stale-defect`), as is any other outcome: `clean-copy-failed` (the test did not pass on the unchanged copy, most often because the binding leaves out a file the test reads; add that file to the binding's `match`), `not-this-test`, `defect-broke-loading` (the test or a case could not load or parse something), `not-the-tests-own-failure` (a hook failed, for example, or a case ran out of time), `failure-untraceable` (nothing shows whose failure it was) or `result-and-exit-disagree`.
+Each well-formed entry is an obligation beside the test file's own, called like that one with `::defect:NAME` after it, with the whole entry in its `config` and the sidecar among its inputs. A sidecar that is not one JSON array, or repeats a name, is rejected whole (`defects-malformed`), and so is one that stands beside two test files (`defects-of-two-files`); a bad entry is rejected with its reason (`defect-malformed`, `defect-test-unknown`, `defect-file-outside`). The check copies the binding's files into a fresh folder, keeping their relative paths, and runs the test file on that unchanged copy first. Only if it passes there, with the entry's test in it, does the check copy the files again into a second fresh folder, make the one replacement there and run the file again, so that nothing the clean run wrote can decide the defect run; both folders are removed afterwards and the source files are never changed. If the project has [installed packages](first-run.md#your-own-project), each copy gets a link to them, which is taken away before the folder is removed. The check keeps at most 8 MiB of each of the clean run's output streams, the same number as the run's `output_bytes`; a clean run that prints more is stopped and comes out `clean-copy-failed`. The defect is caught (`passed`) only when the clean copy passed, the entry's test then failed, and everything that failed in it was its own code or that of its cases ([decision 0081](../decisions/0081-a-node-tests-cases-count-as-its-own-and-a-test-file-without-a-test-is-refused.md)). A defect that this test does not notice is `failed`, whatever the other tests of its file do ([decision 0085](../decisions/0085-each-node-test-file-is-one-check-and-its-verdict-is-nodes-own.md)). A `find` that no longer occurs exactly once is `error` (`stale-defect`), as is any other outcome: `clean-copy-failed` (the file did not pass on the unchanged copy, most often because the binding leaves out a file a test reads; add that file to the binding's `match`), `defect-test-unknown` (no test of that name ran, or more than one), `not-this-test`, `defect-broke-loading` (the test or a case could not load or parse something), `not-the-tests-own-failure` (a hook failed, for example, or a case ran out of time), `failure-untraceable` (nothing shows whose failure it was) or `result-and-exit-disagree`.
 
 **Let the test wait for what it starts.** Node cannot say which test an error belongs to when it is thrown in a timer, a callback, an event's listener, a stream or a worker, when it is a string and not an error, or when a plan is not met. Such a failure ends in `failure-untraceable`, even beside one of the test's own, because a hook's can look the same. Wait for the work in the test and assert on the outcome, for example with `await assert.doesNotReject(…)`, or plant a mistake that gives a wrong answer and does not throw.
 
@@ -455,23 +455,20 @@ gets the same name:
 | `not-an-intent` | intents `rejected` | The path is not `intents/` followed by a number and `.md` |
 | `read-more-than-one-way` | intents `rejected` | The intent file reads more than one way |
 | `no-id` | intents `rejected` | The front matter gives no `id` |
-| `name-not-literal` | node-test `rejected` | A test named by anything but one plain string literal |
-| `name-unreadable` | node-test `rejected` | An empty test name, or one holding `#` or a backslash |
-| `name-twice` | node-test `rejected` | The test name is used twice in the file |
-| `multiple-tests` | node-test `rejected` | More than one test where one obligation was expected |
-| `no-test` | node-test `rejected` | A file named like a test in which no top-level test is found |
-| `not-js` | node-test `rejected` | A file named like a test that ends in `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx`, not in `.js` |
-| `name-is-file` | node-test `rejected` | The test name is the file itself |
+| `not-js` | node-test `rejected` | A file named like a test that ends in `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx`, not in `.js`, `.mjs` or `.cjs` |
+| `name-is-pattern` | node-test `rejected` | A test file whose name Node reads as a pattern, such as `[id].test.js`, so that it might run another file |
 | `defect-that-removes-nothing` | tlc `rejected` | A planted defect whose removal changes nothing |
 | `defect-of-nothing` | tlc `rejected` | A planted defect of no obligation |
 | `for-not-followed` | tlc `rejected` | `"for"` on a case not named `mutant_` or `unreach_`, where it would be ignored |
 | `planted-not-understood` | tlc `rejected` | `"planted"` with a value other than `true`, or on a case that must find no violation and is not an `unreach_` case |
-| `not-this-test` | node-test final `reason` | The run's result is not this test's |
+| `not-this-test` | node-test final `reason` | The test the check is named after is not among the results, is there twice, or is marked as skipped, to do or expected to fail |
+| `no-test-ran` | node-test final `reason` | No test ran in the file, or all that did are marked |
 | `result-and-exit-disagree` | node-test final `reason` | The reported result and the exit status disagree |
 | `did-not-complete` | tlc final `reason` | The tool did not complete |
 | `defects-malformed` | node-test `rejected` | A sidecar that is not one JSON array, or repeats a name, rejected whole |
 | `defect-malformed` | node-test `rejected` | A sidecar entry that is not well-formed |
-| `defect-test-unknown` | node-test `rejected` | A sidecar entry naming no top-level test in the file |
+| `defects-of-two-files` | node-test `rejected` | A sidecar beside two test files, such as `X.defects.json` beside `X.js` and `X.mjs` |
+| `defect-test-unknown` | node-test `rejected`, node-test final `reason` | A sidecar entry naming no top-level test of the file, or a name that not exactly one of them has |
 | `defect-file-outside` | node-test `rejected` | A sidecar entry naming a file outside the binding |
 | `stale-defect` | node-test final `reason` | A planted defect's `find` no longer occurs exactly once |
 | `defect-broke-loading` | node-test final `reason` | With the defect planted, the test or a case could not load or parse something |

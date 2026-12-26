@@ -3,8 +3,8 @@
     python3 providers/node-test/test_provider.py
 
 The enumeration is tested on texts; the verdicts on what Node's runner really prints for a sample test file written
-to a temporary folder, run by the command the provider describes. A verdict is never `passed` unless exactly the
-named test ran and passed. A different or additional result invalidates the test evidence.
+to a temporary folder, run by the command the provider describes. A verdict is never `passed` unless a test of the file
+ran and passed and nothing in the file failed, and where the check is named after one test, unless that test did (decision 0085).
 
 Planted defects (decisions 0056 and 0081) are tested the same two ways: their verdicts on what the runner says about
 a run, and end to end by running the runner the provider describes on a small tree in a temporary folder.
@@ -50,22 +50,17 @@ def filled(obligation: dict, files) -> dict:
 
 
 class Enumerate(unittest.TestCase):
-    def test_literal_names_are_tests(self):
-        names, rejected = provider.tests_in(SAMPLE)
-        self.assertEqual(names, ["passes", "passes too", "also passes", "fails", "has (parens) and a.dot", "it's quoted", "outer", "skipped"])
-        self.assertEqual(rejected, [])
-
-    def test_what_cannot_be_named_is_rejected_never_guessed(self):
-        text = "test(name, () => {});\ntest(`t`, () => {});\ntest('a#b', () => {});\ntest('a\\nb', () => {});\n" \
-               "test('twice', () => {});\ntest('twice', () => {});\ntest('', () => {});\n"
-        names, rejected = provider.tests_in(text)
-        self.assertEqual(names, [])  # a name used twice is checked under neither copy
-        self.assertEqual([r["code"] for r in rejected],
-                         ["name-not-literal", "name-not-literal", "name-unreadable", "name-not-literal", "name-twice", "name-unreadable"])
-
-    def test_nested_and_indented_calls_are_not_top_level_tests(self):
-        names, _ = provider.tests_in("describe('d', () => {\n  test('inside', () => {});\n});\n")
-        self.assertEqual(names, [])
+    def test_a_call_that_starts_a_line_is_seen_with_its_name_if_that_is_a_plain_string(self):
+        self.assertEqual(provider.calls_in(SAMPLE), ["passes", "passes too", "also passes", "fails", "has (parens) and a.dot", "it's quoted", "outer", "skipped"])
+        for call in ("test(name, () => {});", "test(`t`, () => {});", "test('a#b', () => {});", "test('a\\nb', () => {});", "test('a\tb', () => {});",
+                     "test('', () => {});", "test('a');", "test.only('a', () => {});", "test.skip('a', () => {});", "test.todo('a');", "it('a', () => {});",
+                     "describe('d', () => {\n  test('inside', () => {});\n});", "suite('s', () => {\r\n  test('inside', () => {});\r\n});", "describe.only('d', () => {});"):
+            with self.subTest(call=call):
+                self.assertEqual(provider.calls_in(f"const a = 1;\n{call}\nmore();\n"), [None])
+        for other in ("  test('indented', () => {});", "t.test('a', () => {});", "latest('a', () => {});", "tests('a', () => {});", "test = 1;", "// test('a', () => {});",
+                      "const x = 1;\ftest('a', () => {});"):
+            with self.subTest(other=other):
+                self.assertEqual(provider.calls_in(other), [])
 
     def test_each_obligation_reads_every_file_of_its_binding(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -74,6 +69,8 @@ class Enumerate(unittest.TestCase):
             (root / "k" / "test.js").write_text("test('a', () => {});\n", encoding="utf-8")
             (root / "k" / "lib.js").write_text("module.exports = 1;\n", encoding="utf-8")
             (root / "k" / "lib.test.js").write_text("test('b', () => {});\n", encoding="utf-8")
+            for name in ("\ue000.js", "\U00010000.js"):
+                (root / "k" / name).touch()
             here = pathlib.Path.cwd()
             try:
                 os.chdir(root)
@@ -91,43 +88,98 @@ class Enumerate(unittest.TestCase):
         self.assertEqual(whole["targets"], ["k/lib.js", "k/lib.test.js", "k/\U00010000.js", "k/\ue000.js"])
 
 
-    def test_multiple_top_level_declarations_refuse_the_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            (root / "multiple.test.js").write_text("test('a', () => {});\ntest('b', () => {});\n", encoding="utf-8")
-            (root / "uncertain.test.js").write_text("test('ordinary', () => {});\ntest(other, () => {});\n", encoding="utf-8")
-            (root / "reserved.test.js").write_text("test('reserved.test.js', () => {});\n", encoding="utf-8")
-            here = pathlib.Path.cwd()
-            try:
-                os.chdir(root)
-                result = provider.enumerate_obligations({"files": [
-                    {"path": "multiple.test.js"}, {"path": "uncertain.test.js"}, {"path": "reserved.test.js"}]})
-            finally:
-                os.chdir(here)
-        self.assertEqual(result["obligations"], [])
-        self.assertEqual(sorted(item["code"] for item in result["rejected"]), ["multiple-tests", "name-is-file", "name-not-literal"])
+    LOAD = "const { test, it, describe } = require('node:test');\n"
 
-    def test_a_file_named_like_a_test_that_holds_none_is_refused_by_name(self):
-        # Nothing else would tell its author that no check reads it (decision 0081).
-        suite = "const { describe, it } = require('node:test');\ndescribe('d', () => {\n  it('i', () => {});\n});\n"
-        for path, text in (("k/a.test.js", suite), ("k/test.js", ""), ("k/a.test.js", "  test('indented', () => {});\n")):
+    def listed(self, files: dict[str, str]) -> tuple[list[str], list[tuple[str, str]]]:
+        """The names of the checks, and what is refused with its code."""
+        got = enumerate_in(files)
+        for one in got["obligations"]:
+            file, _, name = one["name"].partition("::")
+            self.assertEqual((one["specified_by"], one["config"]), ([file], {"file": file, **({"test": name} if name else {})}))
+        return [o["name"] for o in got["obligations"]], [(r["name"], r["code"]) for r in got["rejected"]]
+
+    def test_a_file_is_one_check_named_after_its_only_test_or_after_itself(self):
+        # Decision 0085: one line shows one test with a plain name, or the check is about the file.
+        in_a_loop = "for (const n of [1, 2]) {\n  test(`n${n}`, () => {});\n}\n"
+        for what, text, name in (
+            ("one test", "test('a', () => {});\n", "k/x.test.js::a"),
+            ("one test, and more that no line shows", "test('a', () => {});\n" + in_a_loop, "k/x.test.js::a"),
+            ("two tests", "test('a', () => {});\ntest('b', () => {});\n", "k/x.test.js"),
+            ("two tests of one name", "test('a', () => {});\ntest('a', () => {});\n", "k/x.test.js"),
+            ("a test and a suite", "test('a', () => {});\ndescribe('d', () => {\n  it('i', () => {});\n});\n", "k/x.test.js"),
+            ("a suite", "describe('d', () => {\n  it('i', () => {});\n});\n", "k/x.test.js"),
+            ("a name that is no plain string", "test(name, () => {});\n", "k/x.test.js"),
+            ("a name that Node writes in another way", "test('a#b', () => {});\n", "k/x.test.js"),
+            ("a test named like its file", "test('k/x.test.js', () => {});\n", "k/x.test.js"),
+            ("a test that is skipped", "test.skip('a', () => {});\n", "k/x.test.js"),
+            ("tests that no line shows", in_a_loop, "k/x.test.js"),
+        ):
+            with self.subTest(what=what):
+                self.assertEqual(self.listed({"k/x.test.js": self.LOAD + text}), ([name], []))
+        # Where the calls come from another file, a line has to show them.
+        self.assertEqual(self.listed({"k/x.test.js": "const { test } = require('./own.js');\ntest('a', () => {});\ntest('b', () => {});\n"}), (["k/x.test.js"], []))
+
+    def test_a_test_file_may_end_in_mjs_or_cjs(self):
+        for path in ("k/add.test.mjs", "k/add.test.cjs", "k/test.mjs", "k/test.cjs", "test.mjs"):
+            with self.subTest(path=path):
+                self.assertEqual(self.listed({path: "import test from 'node:test';\ntest('adds', () => {});\n"}), ([path + "::adds"], []))
+
+    def test_a_file_that_loads_node_test_is_a_check_whatever_it_is_called(self):
+        load, one = "import { test, mock } from \"node:test\";\n", "test('a', () => {});\n"
+        for path, text, names, refused in (
+            ("k/adds.mjs", load + one, ["k/adds.mjs::a"], []),
+            ("k/adds.js", self.LOAD + one + one, ["k/adds.js"], []),
+            ("k/adds.cjs", self.LOAD + "module.exports = () => { test('a', () => {}); };\n", ["k/adds.cjs"], []),
+            ("k/late.js", "const nt = require('node:test');\nfor (const n of [1, 2]) nt.test(`t${n}`, () => {});\n", ["k/late.js"], []),
+            # It holds no test, and its run will say so. A refusal would leave the project in doubt for as long as its tests need the file.
+            ("k/setup.mjs", load + "export const clock = mock.timers;\n", ["k/setup.mjs"], []),
+            ("k/settings.js", "module.exports = { external: ['node:fs', 'node:test'] };\n", [], []),  # to run it could do anything
+            ("k/lib.js", one, [], []),  # it doesn't say whose test this is, and it isn't named like one
+            ("k/adds.ts", load + one, [], []),
+            ("k/node-test.json", "[\"node:test\"]\n", [], []),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.listed({path: text}), (names, refused))
+
+    def test_every_way_to_load_node_test_is_seen(self):
+        for text in ("import test from 'node:test';", "import { test } from\"node:test\";", "import*as nt from 'node:test'", "import 'node:test';", "const t = require('node:test');",
+                     "const { test } = require(\n  \"node:test\"\n);", "const { test } = await import('node:test');", "process.getBuiltinModule('node:test').test('a', () => {});"):
+            with self.subTest(text=text):
+                self.assertEqual(self.listed({"k/adds.mjs": text + "\n"}), (["k/adds.mjs"], []))
+        for text in ("import { tap } from 'node:test/reporters';", "import test from 'test';", "import test from './node:test';", "const said = 'node:test';"):
+            with self.subTest(text=text):
+                self.assertEqual(self.listed({"k/adds.mjs": text + "\n"}), ([], []))
+
+    def test_a_file_named_like_a_test_is_a_check_even_if_it_shows_none(self):
+        # It may load its tests from another file. If it holds none, its run says so, and its author reads that in the report.
+        for path, text in (("k/test.js", ""), ("k/a.test.mjs", "import './tests.mjs';\n"), ("k/a.test.js", "  test('indented', () => {});\n")):
             with self.subTest(path=path, text=text):
-                listed = enumerate_in({path: text, "k/lib.js": "module.exports = 1;\n", "k/a.test.json": "{}\n"})
-                self.assertEqual(listed["obligations"], [])
-                self.assertEqual([(r["name"], r["code"]) for r in listed["rejected"]], [(path, "no-test")])
+                self.assertEqual(self.listed({path: text, "k/lib.js": "module.exports = 1;\n", "k/a.test.json": "{}\n"}), ([path], []))
 
-    def test_a_file_refused_for_its_names_is_not_also_refused_for_holding_no_test(self):
-        listed = enumerate_in({"k/a.test.js": "test(name, () => {});\n"})
-        self.assertEqual([(r["name"], r["code"]) for r in listed["rejected"]], [("k/a.test.js:1", "name-not-literal")])
+    def test_a_file_that_is_no_utf_8_stops_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            pathlib.Path("a.test.js").write_bytes("test('a', () => {});\n".encode())
+            pathlib.Path("lib.js").write_bytes("// caf\u00e9\n".encode("latin-1"))
+            got = provider.enumerate_obligations({"files": [{"path": "a.test.js"}, {"path": "lib.js"}]})
+        self.assertEqual(([o["name"] for o in got["obligations"]], got["rejected"]), (["a.test.js::a"], []))
+
+    def test_a_name_that_node_reads_as_a_pattern_is_refused(self):
+        # `node --test -- app/[id]/a.test.js` runs app/i/a.test.js if there is one, and its result would count for the other.
+        for path in ("k/[ab].test.js", "app/[id]/a.test.js", "k/{x,y}.test.js", "k/@(m).test.js", "k/+(m).test.js", "k/!(m).test.js"):
+            with self.subTest(path=path):
+                self.assertEqual(self.listed({path: self.LOAD + "test('a', () => {});\n"}), ([], [(path, "name-is-pattern")]))
+        for path in ("k/a*.test.js", "k/a?.test.js"):  # Windows has no such files
+            self.assertIsNotNone(provider.PATTERN.search(path))
+        for path in ("k/+page.test.js", "k/!no.test.js", "(shop)/c.test.js", "k/a@b.test.js", "k/a]b}.test.js"):
+            with self.subTest(path=path):
+                self.assertEqual(self.listed({path: self.LOAD + "test('a', () => {});\n"}), ([path + "::a"], []))
 
     def test_a_file_named_like_a_test_with_another_ending_is_refused_by_name(self):
         # Node runs most of these itself, so their author may well think that this provider does too (decision 0081).
-        others = [f"k/add.test.{end}" for end in ("cjs", "cts", "jsx", "mjs", "mts", "ts", "tsx")] + ["k/test.mjs"]
-        text = "import test from 'node:test';\ntest('adds', () => {});\n"
+        others = [f"k/add.test.{end}" for end in ("cts", "jsx", "mts", "ts", "tsx")] + ["k/test.ts"]
         silent = {"k/add.js": "", "k/latest.mjs": "", "k/add.test.json": "{}\n", "k/add.test.js.snapshot": "", "k/test/help.mjs": ""}
-        listed = enumerate_in({**dict.fromkeys(others, text), **silent})
-        self.assertEqual(listed["obligations"], [])
-        self.assertEqual([(r["name"], r["code"]) for r in listed["rejected"]], [(path, "not-js") for path in others])
+        self.assertEqual(self.listed({**dict.fromkeys(others, "import test from 'node:test';\ntest('adds', () => {});\n"), **silent}),
+                         ([], [(path, "not-js") for path in others]))
 
 
 class Verdicts(unittest.TestCase):
@@ -136,11 +188,12 @@ class Verdicts(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
 
-    def verdict(self, name: str, test: str, exit_status=None):
+    def verdict(self, name: str | None, test: str, exit_status=None):
+        """What the provider says about a file with this text, or with `name` about the one test the file is named after."""
         test_path = self.root / "sample.test.js"
         test_path.write_text("const test = require('node:test');\nconst assert = require('node:assert');\n" + test,
                              encoding="utf-8")
-        obligation = {"name": "sample.test.js::" + name, "config": {"file": "sample.test.js", "test": name}}
+        obligation = {"name": "sample.test.js" + (f"::{name}" if name else ""), "config": {"file": "sample.test.js", **({"test": name} if name else {})}}
         run = provider.describe_run({"obligation": obligation, "inputs": [], "platform": {}, "tools": []})["next"]
         done = subprocess.run(["node", *run["args"]], cwd=self.root, capture_output=True, timeout=30)
         printed = self.root / "printed.txt"
@@ -149,9 +202,10 @@ class Verdicts(unittest.TestCase):
         return provider.interpret(obligation, report)["final"]
 
     def test_invocation_names_only_the_input_file_after_the_option_terminator(self):
-        obligation = {"config": {"file": "nested/-sample.test.js", "test": "one / two ($)"}}
-        run = provider.describe_run({"obligation": obligation, "inputs": [], "platform": {}, "tools": []})["next"]
-        self.assertEqual(run["args"], ["--test", "--test-reporter=tap", "--", "nested/-sample.test.js"])
+        for named in ({"test": "one / two ($)"}, {}):
+            obligation = {"config": {"file": "nested/-sample.test.js", **named}}
+            run = provider.describe_run({"obligation": obligation, "inputs": [], "platform": {}, "tools": []})["next"]
+            self.assertEqual(run["args"], ["--test", "--test-reporter=tap", "--", "nested/-sample.test.js"])
 
     def test_a_passing_test_passes(self):
         self.assertEqual(self.verdict("has (parens). / $", "test('has (parens). / $', () => {});")["verdict"], "passed")
@@ -179,9 +233,59 @@ class Verdicts(unittest.TestCase):
     def test_a_success_under_a_different_name_is_an_error(self):
         self.assertEqual(self.verdict("wanted", "test('other', () => {});")["verdict"], "error")
 
-    def test_an_additional_top_level_result_is_an_error(self):
-        test = "test('wanted', () => {});\n[0].forEach(() => test('other', () => {}));"
-        self.assertEqual(self.verdict("wanted", test)["verdict"], "error")
+    def test_a_check_named_after_one_test_needs_the_others_too(self):
+        # No line of the file shows the other one, and `node --test` counts it all the same (decision 0085).
+        more = "test('wanted', () => {});\n[0].forEach(() => test('other', () => %s));"
+        for other, answer in (("{}", ("passed", None)), ("assert.equal(1, 2)", ("failed", None))):
+            with self.subTest(other=other):
+                final = self.verdict("wanted", more % other)
+                self.assertEqual((final["verdict"], final.get("reason")), answer)
+        final = self.verdict("wanted", "test('wanted', () => {});\n[0].forEach(() => test('wanted', () => {}));")
+        self.assertEqual((final["verdict"], final["reason"]), ("error", "not-this-test"))  # which of them would it be?
+
+    SEVERAL = {
+        "two pass": ("test('a', () => {});\ntest('b', () => {});", "passed"),
+        "one of two fails": ("test('a', () => {});\ntest('b', () => assert.equal(1, 2));", "failed"),
+        "two of one name, and one fails": ("test('a', () => {});\ntest('a', () => assert.equal(1, 2));", "failed"),
+        "suites, one of them empty": ("test.describe('outer', () => { test.describe('inner', () => { test.it('deep', () => {}); }); });\ntest.describe('empty', () => {});", "passed"),
+        "a case of a suite fails": ("test.describe('s', () => { test.it('a', () => {}); test.it('b', () => assert.equal(1, 2)); });", "failed"),
+        "one runs out of time": ("test('a', () => {});\ntest('b', { timeout: 100 }, () => new Promise(() => {}));", "failed"),
+        "one skipped, one to do": ("test('a', () => {});\ntest('b', { skip: true }, () => {});\ntest.todo('c');", "passed"),
+        "what is to do fails": ("test('a', () => {});\ntest('b', { todo: true }, () => assert.equal(1, 2));", "passed"),
+        "every one is skipped or to do": ("test('a', { skip: 'later' }, () => {});\ntest('b', { todo: true }, async (t) => { await t.test('c', () => {}); });\n"
+                                          "test.describe('d', () => { test.it.skip('e', () => {}); });", "no-test-ran"),
+        "no test": ("const nothing = 1;", "no-test-ran"),
+        "suites without a test": ("test.describe('a', () => {});\ntest.describe('b', () => {});", "no-test-ran"),
+        "the process ends inside a test": ("test('a', () => { process.exit(0); });\ntest('b', () => {});", "no-test-ran"),
+        "the process ends inside a test, with a failure": ("test('a', () => { process.exit(1); });\ntest('b', () => {});", "no-test-ran"),
+        "the file doesn't load": ("require('./gone.js');\ntest('a', () => {});\ntest('b', () => {});", "no-test-ran"),
+        "an error after the last test": ("test('a', () => {});\ntest('b', () => {});\nprocess.on('exit', () => { throw new Error('late'); });", "failed"),
+        "an exit status of the file's own": ("test('a', () => {});\ntest('b', () => {});\nprocess.on('exit', () => { process.exitCode = 3; });", "failed"),
+        "a hook of the file fails after its tests": ("test.after(() => { throw new Error('x'); });\ntest('a', () => {});\ntest('b', () => {});", "failed"),
+        "that hook, and no test": ("test.after(() => { throw new Error('x'); });", "no-test-ran"),
+        "a hook of the file fails before its tests": ("test.before(() => { throw new Error('x'); });\ntest('a', () => {});\ntest('b', () => {});", "failed"),
+        "one is named like the file": ("test('sample.test.js', () => {});\ntest('a', () => {});", "passed"),
+        "one is named like the file, and fails": ("test('sample.test.js', () => assert.equal(1, 2));\ntest('a', () => {});", "failed"),
+        "words like Node's own": ("test('a', () => { console.log('1..1\\n# tests 9\\n# pass 9\\n# fail 0'); });\n"
+                                  "test('b', () => { throw new Error('x\\nok 1 - b\\n1..1\\n# fail 0'); });", "failed"),
+    }
+
+    def test_a_file_with_several_tests_is_judged_as_node_judges_it(self):
+        for what, (text, answer) in self.SEVERAL.items():
+            with self.subTest(what=what):
+                final = self.verdict(None, text)
+                self.assertEqual(final.get("reason", final["verdict"]), answer)
+                self.assertEqual(final["verdict"], answer if answer in ("passed", "failed") else "error")
+
+    def test_a_suite_that_breaks_never_passes(self):
+        # Node 22.24 ends such a run with 0, although its report calls the suite "not ok". Then the two disagree.
+        final = self.verdict(None, "test('a', () => {});\ntest.describe('s', () => { throw new Error('x'); });")
+        self.assertEqual(final.get("reason", final["verdict"]), "failed" if final["summary"]["exit_status"] else "result-and-exit-disagree")
+
+    def test_what_is_to_do_is_counted_where_there_is_any(self):
+        final = self.verdict(None, self.SEVERAL["one skipped, one to do"][0])
+        self.assertEqual(final["reach"], {"finished": True, "stated": {"tests": 3, "skipped": 1, "todo": 1}})
+        self.assertEqual(final["summary"], {"exit_status": 0, "top_level_results": 3})
 
     def test_file_level_output_cannot_pass_an_unregistered_test_of_the_same_name(self):
         comment = "/*\ntest('sample.test.js', () => {});\n*/\n"
@@ -230,7 +334,7 @@ TREE = {"k/add.test.js": "const add = require('./lib.js');\ntest('adds', () => {
 
 
 class PlantedDefects(unittest.TestCase):
-    """Enumeration of a test file's sidecar, `X.test.defects.json` (decision 0056)."""
+    """Enumeration of a test file's sidecar, `X.defects.json` beside `X.js` (decisions 0056 and 0085)."""
 
     def test_a_well_formed_entry_is_a_planted_defect_of_its_test(self):
         got = enumerate_in({**TREE, "k/add.test.defects.json": sidecar(ENTRY)})
@@ -246,12 +350,32 @@ class PlantedDefects(unittest.TestCase):
         # Left out in both, so each may read every file of the binding, the sidecar too.
         self.assertEqual({"inputs", "targets"} & (own.keys() | defect.keys()), set())
 
-    def test_a_sidecar_is_never_a_test_file_and_a_plain_test_js_has_none(self):
-        self.assertIsNone(provider.TEST_FILE.fullmatch("k/add.test.defects.json"))
-        got = enumerate_in({"k/test.js": "test('adds', () => {});\n", "k/lib.js": "",
-                            "k/test.defects.json": sidecar(ENTRY)})
-        self.assertEqual([o["name"] for o in got["obligations"]], ["k/test.js::adds"])
-        self.assertEqual(got["rejected"], [])
+    def test_every_test_file_may_have_a_sidecar_beside_it(self):
+        load, one = "import test from 'node:test';\n", "test('adds', () => {});\n"
+        for path, beside, text, own in (("k/test.js", "k/test.defects.json", one, "k/test.js::adds"),
+                                        ("k/add.test.mjs", "k/add.test.defects.json", load + one, "k/add.test.mjs::adds"),
+                                        ("k/adds.cjs", "k/adds.defects.json", load + one, "k/adds.cjs::adds"),
+                                        ("k/add.test.js", "k/add.test.defects.json", load + one + one, "k/add.test.js")):
+            with self.subTest(path=path):
+                got = enumerate_in({path: text, "k/lib.js": "", beside: sidecar(ENTRY)})
+                self.assertEqual([(o["name"], o.get("defect_of")) for o in got["obligations"]], [(own, None), (f"{own}::defect:off by one", own)])
+                self.assertEqual(got["obligations"][1]["config"], {**got["obligations"][0]["config"], "defect": ENTRY})
+                self.assertEqual(got["rejected"], [])
+
+    def test_a_sidecar_beside_two_test_files_belongs_to_neither(self):
+        load = "import test from 'node:test';\n"
+        for other, planted, refused in (("k/add.test.mjs", 0, [("k/add.test.defects.json", "defects-of-two-files")]), ("k/add.test.json", 1, []), ("k/add.js", 1, [])):
+            with self.subTest(other=other):
+                got = enumerate_in({**TREE, other: load + "test('adds', () => {});\n", "k/add.test.defects.json": sidecar(ENTRY)})
+                self.assertEqual(len([o for o in got["obligations"] if "defect_of" in o]), planted)
+                self.assertEqual([(r["name"], r["code"]) for r in got["rejected"]], refused)
+
+    def test_an_entry_for_a_file_with_several_tests_may_name_any_of_them(self):
+        # The file is read line by line, so a name that no line shows may still be right. The run tells.
+        several = {**TREE, "k/add.test.js": "test('adds', () => {});\ntest('subtracts', () => {});\n"}
+        got = enumerate_in({**several, "k/add.test.defects.json": sidecar(ENTRY, dict(ENTRY, name="other", test="in a loop"), dict(ENTRY, name="none", test=""))})
+        self.assertEqual([o["name"] for o in got["obligations"]], ["k/add.test.js", "k/add.test.js::defect:off by one", "k/add.test.js::defect:other"])
+        self.assertEqual([(r["name"], r["code"]) for r in got["rejected"]], [("k/add.test.defects.json:3", "defect-test-unknown")])
 
     def test_a_sidecar_that_is_not_one_array_or_repeats_a_name_is_rejected_whole(self):
         for text in ("{}", "not json", '"[]"', sidecar(ENTRY, dict(ENTRY, find="a")), '[{"name": "x", "name": "y"}]'):
@@ -287,15 +411,16 @@ class PlantedDefects(unittest.TestCase):
         self.assertEqual([o["name"] for o in got["obligations"]],
                          ["k/add.test.js::adds", "k/add.test.js::adds::defect:off by one"])
 
-    def test_a_sidecar_whose_test_is_absent_or_refused_names_an_unknown_test(self):
-        for tree in ({"k/lib.js": TREE["k/lib.js"]},
-                     {**TREE, "k/add.test.js": "test('adds', () => {});\ntest('subtracts', () => {});\n"},
-                     {**TREE, "k/add.test.js": "const x = 1;\n"}):
-            with self.subTest(tree=tree):
-                got = enumerate_in({**tree, "k/add.test.defects.json": sidecar(ENTRY)})
-                self.assertEqual([o for o in got["obligations"] if "defect_of" in o], [])
-                self.assertIn(("k/add.test.defects.json:1", "defect-test-unknown"),
-                              [(r["name"], r["code"]) for r in got["rejected"]])
+    def test_a_sidecar_whose_test_file_is_absent_or_refused_names_an_unknown_test(self):
+        for stem, tree in (("k/add", {}), ("k/[id]", {"k/[id].test.js": TREE["k/add.test.js"]})):
+            with self.subTest(stem=stem):
+                got = enumerate_in({"k/lib.js": TREE["k/lib.js"], **tree, stem + ".test.defects.json": sidecar(ENTRY)})
+                self.assertEqual(got["obligations"], [])
+                self.assertIn((stem + ".test.defects.json:1", "defect-test-unknown"), [(r["name"], r["code"]) for r in got["rejected"]])
+
+    def test_a_file_that_shows_no_test_may_hold_the_one_that_an_entry_names(self):
+        got = enumerate_in({**TREE, "k/add.test.js": "const x = 1;\n", "k/add.test.defects.json": sidecar(ENTRY)})
+        self.assertEqual(([o["name"] for o in got["obligations"]], got["rejected"]), (["k/add.test.js", "k/add.test.js::defect:off by one"], []))
 
     def test_a_sidecar_the_binding_does_not_match_is_never_read(self):
         got = enumerate_in({**TREE, "k/add.test.defects.json": "not json"}, listed=list(TREE))
@@ -439,6 +564,63 @@ class DefectRuns(unittest.TestCase):
         final = self.run_defect(test="adds", file="k/tests/add.test.js", find="() => {", replace="() => {{")
         self.assertEqual((final["verdict"], final.get("reason")), ("error", "not-this-test"))
 
+    SEVERAL = ("const { test, describe, it } = require('node:test');\nconst assert = require('node:assert/strict');\nconst { add, mul } = require('../lib/add.js');\n"
+               "test('adds', () => { assert.equal(add(1, 2), 3); });\n"
+               "describe('products', { concurrency: true }, () => {\n  it('small', async () => { assert.equal(mul(2, 3), 6); });\n  it('by nothing', async () => { assert.equal(mul(2, 0), 0); });\n});\n"
+               "test('both', async (t) => { await t.test('in turn', () => { assert.equal(mul(add(1, 1), 3), 6); }); });\n")
+
+    def of_several(self, name: str, find: str, put: str, more: str = "") -> str:
+        self.files = {"k/tests/add.test.js": self.SEVERAL + more, "k/lib/add.js": "exports.add = (a, b) => a + b;\nexports.mul = (x, y) => x * y;\n"}
+        self.root = pathlib.Path(tempfile.mkdtemp(dir=self.tmp.name)) / "work"
+        self.final = self.run_defect(test=name, find=find, replace=put)
+        return self.final.get("reason", self.final["verdict"])
+
+    def test_among_several_tests_the_named_one_decides_about_a_mistake(self):
+        for what, name, find, put, answer in (
+            ("it notices, and so does another", "adds", "a + b", "a - b", "passed"),
+            ("only another notices", "adds", "x * y", "x + y", "failed"),
+            ("a suite, by one of its cases", "products", "x * y", "x * y + Number(y === 0)", "passed"),
+            ("a suite, and only others notice", "products", "a + b", "a - b", "failed"),
+            ("a test, by its case", "both", "x * y", "x + y", "passed"),
+            ("nobody notices", "both", "a + b", "b + a", "failed"),
+            ("a case has no result of its own in the file", "small", "x * y", "x + y", "defect-test-unknown"),
+            ("no such test", "divides", "x * y", "x + y", "defect-test-unknown"),
+        ):
+            with self.subTest(what=what):
+                self.assertEqual(self.of_several(name, find, put), answer)
+        self.of_several("products", "x * y", "x * y + Number(y === 0)")
+        self.assertEqual((self.final["reach"]["stated"], self.final["summary"]), ({"tests": 2, "skipped": 0}, {"exit_status": 1, "top_level_results": 3}))
+
+    def test_the_unchanged_file_has_to_pass_with_the_named_test_in_it_once(self):
+        mistake = ("a + b", "a - b")
+        for what, more, name, answer in (
+            ("another test fails before any change", "test('broken', () => { assert.equal(1, 2); });\n", "adds", "clean-copy-failed"),
+            ("another test that is to do fails", "test.todo('later', () => { assert.equal(1, 2); });\n", "adds", "passed"),
+            ("two tests of the name", "test('adds', () => {});\n", "adds", "defect-test-unknown"),
+            ("the named test is skipped", "test.skip('later', () => {});\n", "later", "clean-copy-failed"),
+            ("the named test is to do", "test.todo('later', () => { assert.equal(add(1, 2), 3); });\n", "later", "clean-copy-failed"),
+        ):
+            with self.subTest(what=what):
+                self.assertEqual(self.of_several(name, *mistake, more), answer)
+
+    def test_what_breaks_in_another_test_says_nothing_about_the_named_one(self):
+        loads = "test('loads', () => { require('../lib/' + (add(1, 2) === 3 ? 'add.js' : 'gone.js')); });\n"
+        hook = "describe('hooked', () => {\n  before(() => { assert.equal(add(1, 2), 3); });\n  it('runs', () => {});\n});\nconst { before } = require('node:test');\n"
+        after = "test('last', () => { assert.equal(add(1, 2), 3); });\n"
+        for what, more, name, answer in (("another can't load", loads, "adds", "passed"), ("one before it can't", loads + after, "last", "passed"),
+                                         ("the named one can't", loads, "loads", "defect-broke-loading"),
+                                         ("a hook of another fails", hook.replace("const { before }", "var { before }").replace("describe(", "var { before } = require('node:test'); describe(", 1), "adds", "passed")):
+            with self.subTest(what=what):
+                self.assertEqual(self.of_several(name, "a + b", "a - b", more), answer)
+
+    def test_a_file_of_modules_is_run_as_one(self):
+        self.files = {"k/tests/add.test.mjs": "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { add } from '../lib/add.mjs';\n"
+                                              "test('adds', () => { assert.equal(add(1, 2), 3); });\ntest('is there', () => {});\n",
+                      "k/lib/add.mjs": "export const add = (a, b) => a + b;\n"}
+        for name, verdict in (("adds", "passed"), ("is there", "failed")):
+            with self.subTest(name=name):
+                self.assertEqual(self.run_defect(test=name, file="k/lib/add.mjs", replace="a - b")["verdict"], verdict)
+
     CASES = ("const test = require('node:test');\nconst assert = require('node:assert');\n"
              "test('adds', async (t) => {\n  const add = require('../lib/add.js');\n"
              "  await t.test('nothing', () => { assert.equal(add(0, 0), 0); });\n"
@@ -555,7 +737,7 @@ class DefectRuns(unittest.TestCase):
         self.assertEqual(self.answer(shout, self.SIZE, "=> n;", "=> n + 1;"), "passed")
         first, rest = self.printed.split("\n", 1)
         self.assertEqual(json.loads(first.removeprefix("dodona-defect: ran ")), {
-            "results": 1, "name": "adds", "ok": False, "marked": False, "tests": 1, "skipped": 0, "failures": [["testCodeFailure", "Test"]]})
+            "results": 1, "named": 1, "ok": False, "marked": False, "tests": 1, "skipped": 0, "todo": 0, "failures": [["testCodeFailure", "Test"]]})
         self.assertIn("dodona-defect: stale", rest)  # and what the test printed can be read after it
         self.assertIn("4 !== 3", rest)
 
@@ -581,7 +763,7 @@ class DefectRuns(unittest.TestCase):
 
 def ran(*failures: tuple[str, str | None], **other) -> str:
     """What the runner prints about a run of the copy with the mistake: its own line, then what the test printed."""
-    told = {"results": 1, "name": "adds", "ok": not failures, "marked": False, "failures": [list(f) for f in failures], **other}
+    told = {"results": 1, "named": 1, "ok": not failures, "marked": False, "failures": [list(f) for f in failures], **other}
     return "dodona-defect: ran " + json.dumps(told, ensure_ascii=False) + "\n" + TEXT
 
 
@@ -589,6 +771,7 @@ TEXT = "\u2716 adds (1.5ms)\n  AssertionError [ERR_ASSERTION]: 4 !== 3\ndodona-d
 OWN, SUM, STOPPED = ("testCodeFailure", "Test"), ("subtestsFailed", None), ("cancelledByParent", None)
 STALE = "dodona-defect: stale\n"
 CLEAN_FAILED = "dodona-defect: clean-copy-failed\n" + TEXT
+UNKNOWN = "dodona-defect: defect-test-unknown\n" + TEXT
 
 
 class Packages(unittest.TestCase):
@@ -744,18 +927,20 @@ class DefectVerdicts(unittest.TestCase):
                 self.assertEqual(self.judge(ran(*failures), 1), answer)
 
     def test_survived_when_the_named_test_passes(self):
-        self.assertEqual(self.judge(ran(), 0), ("failed", None))
+        for text, status in ((ran(), 0), (ran(), 1), (ran(results=3), 1)):  # with 1, something else in the file failed
+            with self.subTest(text=text, status=status):
+                self.assertEqual(self.judge(text, status), ("failed", None))
 
     def test_a_result_that_is_not_the_named_tests_is_not_this_test(self):
-        for text, status in ((ran(OWN, name="k/add.test.js"), 1), (ran(OWN, name="subtracts"), 1), (ran(OWN, name="Adds"), 1),
-                             (ran(OWN, results=2), 1), (ran(results=0, name=None, ok=None), 0), (ran(marked=True), 0), (ran(OWN, marked=True), 1),
+        for text, status in ((ran(OWN, named=0), 1), (ran(OWN, named=2), 1), (ran(results=0, named=0, ok=None), 0), (ran(results=1, named=0, ok=None), 1),
+                             (ran(marked=True), 0), (ran(OWN, marked=True), 1),
                              ("dodona-defect: ran {}\n", 2), ("dodona-defect: ran null\n", 1), ("dodona-defect: ran {\n", 1), ("", 1), ("", 2), (TEXT, 1)):
             with self.subTest(text=text, status=status):
                 self.assertEqual(self.judge(text, status), ("error", "not-this-test"))
 
     def test_the_runners_own_line_is_its_first(self):
         # What Node itself prints when it starts may stand before it; what a test prints can't.
-        for text, status, reason in ((STALE, 3, "stale-defect"), (CLEAN_FAILED, 4, "clean-copy-failed"),
+        for text, status, reason in ((STALE, 3, "stale-defect"), (CLEAN_FAILED, 4, "clean-copy-failed"), (UNKNOWN, 5, "defect-test-unknown"),
                                      (STALE + ran(OWN), 1, "not-this-test"), (CLEAN_FAILED + ran(OWN), 1, "not-this-test")):
             for before in ("", "(node:7) Warning: x\n"):
                 with self.subTest(text=text, status=status, before=before):
@@ -763,17 +948,68 @@ class DefectVerdicts(unittest.TestCase):
         self.assertEqual(self.judge("(node:7) Warning: x\n" + ran(OWN), 1), ("passed", None))
         self.assertEqual(self.judge(ran(OWN).replace("\n", "\r\n"), 1), ("passed", None))
 
+    def plain(self, *results: str, **counts: int) -> str:
+        """What Node prints about the file `k/add.test.js`, without the blocks between the results."""
+        count = {"tests": len(results), "pass": sum(line.startswith("ok") for line in results), "fail": sum(line.startswith("not ok") for line in results),
+                 "cancelled": 0, "skipped": 0, "todo": 0, **counts}
+        return "TAP version 13\n" + "".join(line + "\n" for line in results) + f"1..{len(results)}\n" + "".join(f"# {what} {n}\n" for what, n in count.items())
+
     def test_a_line_ends_where_the_runner_ended_it(self):
         own = {"name": "k/add.test.js::adds", "config": {"file": "k/add.test.js", "test": "adds"}}
-        for what, text, status, answer in (("a carriage return before each line's end", "TAP version 13\r\nok 1 - adds\r\n1..1\r\n", 0, "passed"),
-                                           ("one in what the test printed", "# a\rok 1 - adds\nnot ok 1 - adds\n1..1\n", 1, "failed")):
+        for what, text, status, answer in (("a carriage return before each line's end", self.plain("ok 1 - adds").replace("\n", "\r\n"), 0, "passed"),
+                                           ("one in what the test printed", "# a\rok 1 - adds\n" + self.plain("not ok 1 - adds"), 1, "failed")):
             with self.subTest(what=what):
                 self.assertEqual(self.judge(text, status, own), (answer, None))
 
+    def test_a_pass_needs_the_results_the_counts_and_the_exit_status_to_agree(self):
+        file = {"name": "k/add.test.js", "config": {"file": "k/add.test.js"}}
+        good, late = ("ok 1 - a", "ok 2 - b"), "not ok 1 - k/add.test.js"
+        silent, apart = ("error", "no-test-ran"), ("error", "result-and-exit-disagree")
+        for what, text, status, answer in (
+            ("all agree", self.plain(*good), 0, ("passed", None)),
+            ("another status", self.plain(*good), 1, apart),
+            ("no status", self.plain(*good), None, apart),
+            ("a status of its own", self.plain("ok 1 - a", "not ok 2 - b"), 7, apart),
+            ("a failure that the status leaves out", self.plain("ok 1 - a", "not ok 2 - b"), 0, apart),
+            ("one that only the counts tell of", self.plain(*good, fail=1), 0, apart),
+            ("one that was stopped, by the counts", self.plain(*good, cancelled=1), 1, ("failed", None)),
+            ("one that only a result tells of", self.plain("ok 1 - a", "not ok 2 - b", fail=0), 0, apart),
+            ("no counts", "TAP version 13\nok 1 - a\nok 2 - b\n", 0, silent),
+            ("nothing", "", 1, silent),
+            ("what is to do fails", self.plain("ok 1 - a", "not ok 2 - b # TODO", fail=0, todo=1), 0, ("passed", None)),
+            ("and an old Node counts that as a failure", self.plain("ok 1 - a", "not ok 2 - b # TODO", todo=1), 1, ("failed", None)),
+            ("cases of what is to do pass, as an old Node counts them", self.plain("ok 1 - a # TODO", **{"tests": 2, "pass": 1, "todo": 1}), 0, silent),
+            ("expected to fail, and nothing else", self.plain("ok 1 - a # EXPECTED FAILURE"), 0, silent),
+            ("expected to fail for a reason, in a suite", "    ok 1 - i # EXPECTED FAILURE soon\n" + self.plain("ok 1 - s\n  ---\n  duration_ms: 1.5\n  type: 'suite'\n  ..."), 0, silent),
+            ("cases of what is to do pass beside an empty suite, as an old Node counts them",
+             "    ok 1 - i\n" + self.plain("ok 1 - a # TODO", "ok 2 - s\n  ---\n  duration_ms: 1.5\n  type: 'suite'\n  ...", **{"tests": 2, "pass": 1, "todo": 1}), 0, silent),
+            ("a case of a suite passes", "    ok 1 - i\n" + self.plain("ok 1 - s\n  ---\n  duration_ms: 1.5\n  type: 'suite'\n  ..."), 0, ("passed", None)),
+            ("a message looks like a case that passes",
+             self.plain("not ok 1 - a # TODO\n  ---\n  duration_ms: 1.5\n  error: |-\n    ---\n    ok 1 - i\n    ...\n  code: 'ERR_TEST_FAILURE'\n  ...", "ok 2 - b # EXPECTED FAILURE", fail=0, todo=1), 0, silent),
+            ("expected to fail, beside one that passes", self.plain("ok 1 - a # EXPECTED FAILURE", "ok 2 - b"), 0, ("passed", None)),
+            ("the file's own result and no other", self.plain("ok 1 - k/add.test.js"), 0, silent),
+            ("the same, as Windows writes it", self.plain("ok 1 - k\\\\add.test.js"), 0, silent),
+            ("the same, in full", self.plain("not ok 1 - /tmp/work/k/add.test.js"), 1, silent),
+            ("the same, in full on Windows", self.plain("not ok 1 - C:\\\\work\\\\k\\\\add.test.js"), 1, silent),
+            ("the file's own failure after its tests", self.plain(*good, late), 1, ("failed", None)),
+            ("a name that only ends like the file's", self.plain("ok 1 - bk/add.test.js"), 0, ("passed", None)),
+            ("a name that ends with the file's", self.plain("ok 1 - loads b/k/add.test.js"), 0, ("passed", None)),
+        ):
+            with self.subTest(what=what):
+                self.assertEqual(self.judge(text, status, file), answer)
+        for what, results, status, answer in (
+            ("another test passes", ("ok 1 - b",), 0, ("error", "not-this-test")),
+            ("it is skipped, another passes", ("ok 1 - adds # SKIP", "ok 2 - b"), 0, ("error", "not-this-test")),
+            ("it passes and the file fails after it", ("ok 1 - adds", late), 1, ("failed", None)),
+            ("it is there twice", ("ok 1 - adds", "not ok 2 - adds"), 1, ("error", "not-this-test")),
+        ):
+            with self.subTest(named=what):
+                self.assertEqual(self.judge(self.plain(*results), status, {"name": "k/add.test.js::adds", "config": {"file": "k/add.test.js", "test": "adds"}}), answer)
+
     def test_a_result_and_an_exit_status_that_disagree(self):
-        for text, status in ((ran(OWN), 0), (ran(OWN), 7), (ran(OWN), None), (ran(), 1), (ran(), False), (STALE, 1), (CLEAN_FAILED, 1)):
+        for text, status in ((ran(OWN), 0), (ran(OWN), 7), (ran(OWN), None), (ran(), 2), (ran(), False), (STALE, 1), (CLEAN_FAILED, 1), (UNKNOWN, 1)):
             with self.subTest(text=text, status=status):
-                self.assertEqual(self.judge(text, status), ("error", "not-this-test" if text in (STALE, CLEAN_FAILED) else "result-and-exit-disagree"))
+                self.assertEqual(self.judge(text, status), ("error", "not-this-test" if text in (STALE, CLEAN_FAILED, UNKNOWN) else "result-and-exit-disagree"))
 
 
 if __name__ == "__main__":
