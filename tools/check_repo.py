@@ -328,6 +328,44 @@ def gap_the_readme_counts_the_ledger_checks() -> None:
             problems.append(f"the ledger-count check misses a wrong count: {text}")
 
 
+def gap_readme_kit_counts_can_change_separately() -> None:
+    """Issue 317: two unrelated kit changes needed a new merge and another run for one README line."""
+    def wrong(text: str, sessions: int, checks: int) -> list[str]:
+        # The documentation judge counts scenarios and vectors. The ledger judge's check is above.
+        found = []
+        rows = []
+        for label, expected in (("scenarios", None), ("encoding, path and key vectors", None),
+                                ("ledger checks", None), ("provider-session cases", sessions), ("checker-host cases", checks)):
+            matches = list(re.finditer(rf"\b(\d+) {re.escape(label)}\b", text))
+            if len(matches) != 1:
+                found.append(f"give the count of {label} once")
+                continue
+            match = matches[0]
+            if expected is not None and int(match[1]) != expected:
+                found.append(f"the kit lists {expected} {label}")
+            rows.append((text.count("\n", 0, match.start()), label))
+        rows.sort(key=lambda row: row[0])
+        for (first, a), (second, b) in zip(rows, rows[1:]):
+            if second - first < 2:
+                found.append(f"leave a line between the counts of {a} and {b} so independent changes can merge")
+        return found
+
+    provider = ROOT / "conformance" / "provider"
+    sessions = json.loads((provider / "cases.json").read_text(encoding="utf-8"))["cases"]
+    checks = json.loads((provider / "check-cases.json").read_text(encoding="utf-8"))["cases"]
+    for reason in wrong((ROOT / "README.md").read_text(encoding="utf-8"), len(sessions), len(checks)):
+        problems.append(f"README.md: {reason}")
+
+    good = "10 scenarios\n\n2 encoding, path and key vectors\n\n3 ledger checks\n\n4 provider-session cases\n\n5 checker-host cases"
+    if wrong(good, 4, 5):
+        problems.append("README kit counts: refused separate, current counts")
+    for bad in (good.replace("\n\n", ", ", 1), good.replace("\n\n", "\n", 1),
+                good.replace("4 provider", "6 provider"), good.replace("5 checker", "6 checker"),
+                good.replace("3 ledger checks", ""), good + "\n\n3 ledger checks"):
+        if len(wrong(bad, 4, 5)) != 1:
+            problems.append(f"README kit counts: expected one problem with {bad!r}")
+
+
 def run_files_current(run: dict, root: pathlib.Path = ROOT) -> bool:
     """Whether every file a run was recorded against still has its recorded hash, and each planted defect
     its `listed_defects` binds still has the content recorded (decision 0058, item 3)."""
@@ -11531,6 +11569,7 @@ def gap_claim_defects_agree_with_the_model_provider() -> None:
         problems.append(f"claim agreement: could not compare the check with the model provider: {error}")
 
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
+              gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
