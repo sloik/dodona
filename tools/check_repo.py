@@ -14832,6 +14832,24 @@ class RunJudgeTests(unittest.TestCase):
         return [cls.answered(payload) for payload in
                 (run, report, run, run, report, run, {"results": [report["report"]]})]
 
+    def test_every_run_is_held_to_what_only_a_run_says(self):
+        """The status command says nothing about these fields, so what a later run gave for them was read by nobody."""
+        report, told = StatusJudgeTests.right, [{"binding": "b", "name": "o1", "ended": "error", "provider_reason": "tool-error"}]
+        counts = {**dict.fromkeys(run_run_cases.COUNT_KEYS, 0), "obligations": 1, "checked": 1, "error": 1}
+        run = dict(report, counts=counts, not_answered=told)
+        wrong = {"no list": dict(report, counts=counts), "an empty list": dict(run, not_answered=[]), "a check too many": dict(run, not_answered=[*told, dict(told[0], name="o2")]),
+                 "another check": dict(run, not_answered=[dict(told[0], name="o2")]), "another reason": dict(run, not_answered=[dict(told[0], provider_reason="lost")]),
+                 "counts that do not add up": dict(run, counts=dict(counts, reused=1))}
+        for what, second in {"the right answer": run, **wrong}.items():
+            with self.subTest(second=what):
+                code, summary, _ = self.exercise([self.answered(payload) for payload in (run, report, second, run, report, run, {"results": [report["report"]]})])
+                self.assertEqual((code, summary["matched"], summary["unfinished"]), (0, 1, 0) if second is run else (1, 0, 0))
+        for stage in run_run_cases.LATER_RUNS:
+            self.assertEqual(run_run_cases.later_run_problems({stage: run}, {stage: run}), [])
+            for what, answer in wrong.items():
+                with self.subTest(stage=stage, answer=what):
+                    self.assertTrue(run_run_cases.later_run_problems({stage: answer}, {stage: run}))
+
     def test_complete_reports_and_expected_refusals_match(self):
         code, summary, _ = self.exercise(self.report_answers())
         self.assertEqual(code, 0)
