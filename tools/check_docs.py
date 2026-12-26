@@ -1064,6 +1064,7 @@ ACCEPTANCE = re.compile(r"^## Acceptance$.*?(?=^## |\Z)", re.M | re.S)
 def text_and_acceptance(record: str) -> tuple[str, str]:
     """The text of a decision record that an acceptance rests on, and its Acceptance section, which says who read it and at which
     commit. Its header is in neither, and nor is a note that another record amends it: both change while the decision stays the same.
+    White space is all one, so a line may break elsewhere.
     A section below the acceptance is text like any other, because an amendment that stands there changes the decision."""
     body = re.sub(r"\A---\n.*?\n---\n", "", record.replace("\r\n", "\n"), count=1, flags=re.S)
     accepted = ACCEPTANCE.search(body)
@@ -1074,7 +1075,7 @@ def text_and_acceptance(record: str) -> tuple[str, str]:
 def unread_record(path: str, before: str | None, now: str | None, at) -> str | None:
     """What is wrong with a change that accepts a record, or alters one that main has accepted. A review counts for the version it
     read (decision 0054), so the Acceptance section must name a commit that holds the very text the record has now. `before` is the
-    record on main as it is, not where the change branched off: it may have been accepted since. `at` gives a file at a commit, or
+    record on main as it is now, not where the change branched off: it may have been accepted since. The caller has to give that one. `at` gives a file at a commit, or
     None if there is no such file or no such commit: a number in that section need not be a commit at all."""
     accepted = front_matter(before or "").get("status") == "accepted"
     if not accepted and front_matter(now or "").get("status") != "accepted":
@@ -1431,14 +1432,17 @@ def as_main_will_see_it(root: pathlib.Path, base: str, head: str, env: dict | No
     A pull request is compared with the commit where it left main. If it was built on another open pull request, that one's
     documents count for it too. When the other one is merged first, main sees only the rest, and fails there (issue 503).
     The same happens after that merge: the two have several commits in common, and git compares with one of them.
-    So main is put together here as it will be before and after, in commits that no branch points to, and judged like a push."""
+    So main is put together here as it will be before and after, in commits that no branch points to, and judged like a push.
+    Before a second push, origin still holds this branch as it was pushed before. That is this change, and no other one."""
     def ask(*args, ok_codes=(0,)) -> list[str]:
         return git(root, *args, ok_codes=ok_codes, env=env).decode("utf-8", "replace").splitlines()
 
     head = ask("rev-parse", "--verify", head + "^{commit}")[0]
     known = [line.split(" ", 1) for line in ask("for-each-ref", f"--merged={head}", f"--no-merged={base}",
                                                 "--format=%(objectname) %(refname:lstrip=3)", "refs/remotes/origin")]
-    held = {name: commit for commit, name in known if commit != head}
+    standing = ask("rev-parse", "--quiet", "--verify", "HEAD^{commit}", ok_codes=(0, 1)) == [head]
+    own = ask("symbolic-ref", "--quiet", "HEAD", ok_codes=(0, 1)) if standing else []
+    held = {name: commit for commit, name in known if commit != head and f"refs/heads/{name}" not in own}
     if held:
         why = f"it holds {', '.join(sorted(held))}, not merged yet"
     elif len(ask("merge-base", "--all", base, head)) > 1:
@@ -1768,10 +1772,10 @@ def _git_case(problems: list[str]) -> None:
 
             # `second` was built on the open pull request `first`. It changes code, and only `first` changes a guide (issue 503).
             def commit(name: str, start: str, files: dict[str, str], *also: str) -> str:
-                """A branch with one commit, and what it merges first."""
+                """A branch with one commit, and what it merges first. Where the two clash, its own side stays."""
                 run("checkout", "-q", "-B", name, start)
                 for each in also:
-                    run("merge", "-q", "--no-edit", each)
+                    run("merge", "-q", "--no-edit", "-X", "ours", each)
                 for path, text in files.items():
                     write(path, text)
                 run("add", "-A")
@@ -1784,6 +1788,7 @@ def _git_case(problems: list[str]) -> None:
             other = commit("other", start, {"docs/b.md": "# B\n\nx is a small number.\n"})
             moved = commit("moved", start, {"docs/b.md": "# B\n\nx is a whole number.\n"})
             clash = commit("clash", start, {"docs/a.md": "# A\n\nx is one, says main.\n"})
+            crossed = commit("crossed", start, {"docs/a.md": "# A\n\nx is one, says another.\n"})
             code = {"src/a.py": "x = 5\n"}
             run("checkout", "-q", "-B", "merged", start)
             for each in (first, other):
@@ -1793,16 +1798,7 @@ def _git_case(problems: list[str]) -> None:
             guided = {**code, "docs/b.md": "# B\n\nx is five.\n"}
             # The command is run as the hosted job runs it, but what it finds here must not get into that job's summary.
             plain = {key: value for key, value in env.items() if not key.startswith(("GITHUB_", "DODONA_"))}
-            for name, onto, head, why, status, wanted in (
-                    ("built on another pull request", start, commit("second", first, code), one, 1, "rule a:"),
-                    ("built on two others", start, commit("both", first, code, other), two, 1, "rule a:"),
-                    ("built on another one, with main merged into it", moved, commit("newer", first, code, moved), one, 1, "rule a:"),
-                    ("built on another one, with a guide of its own", start, commit("whole", first, guided), one, 0, "agree"),
-                    ("built on two others, merged since", merged, commit("since", first, code, other), "it was built on branches that have been merged since", 1, "rule a:"),
-                    ("built on nothing else", start, commit("alone", start, guided), "", 0, "agree"),
-                    ("built on one that main can't take as it is", clash, commit("stuck", first, code), one, 2, "docs/a.md")):
-                for branch, at_commit in (("argo/first", first), ("argo/other", other), ("argo/this-one", head)):
-                    run("update-ref", f"refs/remotes/origin/{branch}", at_commit)
+            def told(name: str, onto: str, head: str, why: str, status: int, wanted: str) -> None:
                 if judge(root, onto, head, None)[0]:
                     problems.append(f"self-test: a change {name} already fails by itself, so this case shows nothing")
                 ran = subprocess.run([sys.executable, "-I", __file__, "diff", "--repo", str(root), "--base", onto, "--head", head],
@@ -1810,6 +1806,40 @@ def _git_case(problems: list[str]) -> None:
                 said = (ran.stdout + ran.stderr).decode("utf-8", "replace")
                 if ran.returncode != status or wanted not in said or (f"as main will see it: {why}" in said) != bool(why):
                     problems.append(f"self-test: a change {name} isn't judged as main will see it: exit {ran.returncode}, {said.strip()!r}")
+
+            for name, onto, head, why, status, wanted in (
+                    ("built on another pull request", start, commit("second", first, code), one, 1, "rule a:"),
+                    ("built on two others", start, commit("both", first, code, other), two, 1, "rule a:"),
+                    ("built on another one, with main merged into it", moved, commit("newer", first, code, moved), one, 1, "rule a:"),
+                    ("built on another one, with a guide of its own", start, commit("whole", first, guided), one, 0, "agree"),
+                    ("built on two others, merged since", merged, commit("since", first, code, other), "it was built on branches that have been merged since", 1, "rule a:"),
+                    ("built on nothing else", start, commit("alone", start, guided), "", 0, "agree"),
+                    ("built on one that main can't take as it is", clash, commit("stuck", first, code), one, 2, "docs/a.md"),
+                    ("built on two that clash with each other", start, commit("joined", first, code, crossed), "it holds argo/crossed, argo/first, not merged yet", 2, "docs/a.md")):
+                for branch, at_commit in (("argo/first", first), ("argo/other", other), ("argo/crossed", crossed), ("argo/this-one", head)):
+                    run("update-ref", f"refs/remotes/origin/{branch}", at_commit)
+                run("checkout", "-q", "--detach", onto)  # where the hosted job stands
+                told(name, onto, head, why, status, wanted)
+            # Before a second push, origin still holds this branch as it was pushed first. That is the change itself, and no other one.
+            for name, onto, pushed, then, why, status, wanted in (
+                    ("pushed once before", start, commit("argo/again", start, {**code, "docs/a.md": "# A\n\nx is five.\n"}), {"src/a.py": "x = 6\n"}, "", 0, "agree"),
+                    ("pushed once before and joined with main since", clash, commit("argo/again", start, {**code, "docs/a.md": "# A\n\nx is five.\n"}), None, "", 0, "agree"),
+                    ("pushed once before, on another pull request", start, commit("argo/again", first, code), {"README.md": "# Again\n\nA sentence.\n"}, one, 1, "rule a:")):
+                run("update-ref", "refs/remotes/origin/argo/again", pushed)
+                run("checkout", "-q", "-B", "argo/again", pushed)
+                if then is None:
+                    run("merge", "-q", "--no-edit", "-X", "ours", onto)
+                else:
+                    commit("argo/again", pushed, then)
+                told(name, onto, "HEAD", why, status, wanted)
+            # Another branch counts all the same: one that ends where this one was pushed, and one that happens to be checked out.
+            run("update-ref", "refs/remotes/origin/argo/copy", pushed)
+            told("pushed once before, beside another branch at the same commit", start, "HEAD", "it holds argo/copy, argo/first, not merged yet", 0, "agree")
+            for branch in ("again", "copy"):
+                run("update-ref", "-d", f"refs/remotes/origin/argo/{branch}")
+            behind = commit("second", first, code)
+            run("checkout", "-q", "-B", "argo/first", first)
+            told("judged while the other pull request is checked out", start, behind, one, 1, "rule a:")
 
             # A record that main has accepted keeps the text that was read, or names the commit where the new one was read (issue 509).
             def record(name: str, start: str, status: str, text: str, read_at: str = "", note: str = "", below: str = "") -> str:
