@@ -14,6 +14,7 @@ import unittest
 import model_results
 from model_results import canonical, host
 from intents import table
+from run_run_cases import status_part
 
 
 def stage_self_status_defect(bundle) -> str:
@@ -70,7 +71,7 @@ class ModelResults(unittest.TestCase):
         self.status["policy_comparison"] = {"judged_identity": self.policy_identity,
                                             "reference_identity": self.policy_identity, "comparison": "same"}
         self.run = {**copy.deepcopy(self.status),
-                    "counts": dict.fromkeys(("failed", "error", "unavailable", "unsupported", "refused", "not_checkable"), 0)
+                    "not_answered": [], "counts": dict.fromkeys(("failed", "error", "unavailable", "unsupported", "refused", "not_checkable"), 0)
                     | {"obligations": 2, "checked": 1, "passed": 1, "reused": 1}}
         self.start = {"op": "start", "obligation": {"name": "example/design", "binding": "kernel-models"},
                       "inputs": self.inputs}
@@ -199,7 +200,7 @@ class ModelResults(unittest.TestCase):
               patch.object(self_status, "read", return_value=staged),
               patch.object(self_status, "protocol_validator") as schema):
             schema.return_value.is_valid.return_value = True
-            self_status.require_counted(self.root, self.commit, {**status, "counts": counts}, status)
+            self_status.require_counted(self.root, self.commit, {**status, "counts": counts, "not_answered": []}, status)
             for change in ("different criterion earned the credit", "unrelated check linked to criterion 2"):
                 with self.subTest(change=change):
                     altered = copy.deepcopy(status)
@@ -208,7 +209,7 @@ class ModelResults(unittest.TestCase):
                     else:
                         altered["judged"]["intents"]["0001"]["criteria"]["2"]["checked_by"] = ["example/design", defect]
                     with self.assertRaisesRegex(ValueError, "criterion 2"):
-                        self_status.require_counted(self.root, self.commit, {**altered, "counts": counts}, altered)
+                        self_status.require_counted(self.root, self.commit, {**altered, "counts": counts, "not_answered": []}, altered)
 
     def test_equal_reports_cannot_use_different_intent_words(self):
         for view in (self.run, self.status):
@@ -294,7 +295,7 @@ class ModelResults(unittest.TestCase):
         self.status["report"]["obligations"]["example/design"]["status"] = "failed"
         with self.assertRaisesRegex(ValueError, "status"):
             self.verify()
-        self.status = {k: copy.deepcopy(v) for k, v in self.run.items() if k != "counts"}
+        self.status = copy.deepcopy(status_part(self.run))
         self.run["ledger"]["torn"] = self.status["ledger"]["torn"] = True
         with self.assertRaisesRegex(ValueError, "ledger"):
             self.verify()

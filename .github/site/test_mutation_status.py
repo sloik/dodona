@@ -45,6 +45,13 @@ class StatusEvidenceTests(unittest.TestCase):
             commit = "2" * 40 if mode == "wrong-source" else COMMIT
             return stage_receipt(manifest.read_bytes(), root, root / "stage", "rust", commit, 1)
 
+    def test_a_refusals_words_stay_on_one_line(self):
+        """They can be a provider's (decision 0082, rule 4), and a line of its own could read as this script's."""
+        with self.assertRaises(ValueError) as told:
+            extract_report({"refused": "intent-unreadable", "detail": "a.md\nall caught"}, {}, {}, defects={})
+        self.assertIn("intent-unreadable: 'a.md\\nall caught'", str(told.exception))
+        self.assertEqual(len(str(told.exception).splitlines()), 1)
+
     def test_a_run_stages_its_own_shards_or_the_ones_it_cites_and_never_both(self):
         said = {"inputs": "sha256:" + "3" * 64, "cited": {"run_id": 7, "run_attempt": 1, "commit": "2" * 40}}
         with tempfile.TemporaryDirectory() as work:
@@ -146,7 +153,7 @@ class StatusEvidenceTests(unittest.TestCase):
     def test_report_counts_the_named_criteria(self):
         status, defects = planted_status()
         result = status["report"]["intents"]["0005"]
-        run = dict(status, counts={"passed": 6})
+        run = dict(status, counts={"passed": 6}, not_answered=[])
         self.assertEqual(extract_report(run, status, status, defects=defects), result)
         with self.assertRaisesRegex(ValueError, "must agree"):
             extract_report(run, status, {}, defects=defects)
@@ -178,11 +185,11 @@ class PlantedDefects(unittest.TestCase):
         status, defects = planted_status()
         change(status, defects)
         with self.assertRaisesRegex(ValueError, detail):
-            extract_report(dict(status, counts={}), status, status, defects=defects)
+            extract_report(dict(status, counts={}, not_answered=[]), status, status, defects=defects)
 
     def test_every_planted_defect_caught_counts_each_criterion_once(self):
         status, defects = planted_status()
-        self.assertEqual(extract_report(dict(status, counts={}), status, status, defects=defects),
+        self.assertEqual(extract_report(dict(status, counts={}, not_answered=[]), status, status, defects=defects),
                          {"score": {"met": 3, "of": 3}})
 
     def test_a_missing_planted_defect_refuses(self):

@@ -191,11 +191,18 @@ function vouchedFacts(record, policy) {
   return vouched;
 }
 
+// Whether the record leaves an identity or a session empty: it then names nobody to compare with (decision 0076).
+function isNameless({ actor, worker }) {
+  return actor.id === '' || worker.id === '' || actor.session === '' || worker.session === '';
+}
+
 // Grades a record. Returns { claims, level, source }.
 function gradeAct(record, policy) {
   if (isMalformed(record)) return { claims: 'self', level: 'self', source: 'declared' };
   const facts = factsOf(record, policy);
   const claims = claimedLevel(facts);
+  // The claim is kept and shown; it earns nothing.
+  if (isNameless(record)) return { claims, level: 'self', source: 'declared' };
   const vouched = vouchedFacts(record, policy);
   let level = 'self';
   for (const candidate of GRADED_LEVELS) {

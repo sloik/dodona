@@ -239,6 +239,12 @@ def compared(answer: dict, where: str) -> str:
             return f"policy compared with nothing: {where}"
 
 
+def says(who: str, *words: str | None) -> str:
+    """Somebody else's words, on this line and under the name of who said them (decision 0082, rule 4)."""
+    given = [status.printable_label(word) for word in words if word is not None]
+    return f". {who} says: {': '.join(given)}" if given else ""
+
+
 def short(answer: dict, where: str) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
     each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation)."""
@@ -258,12 +264,15 @@ def short(answer: dict, where: str) -> list[str]:
         lines += [f"  criterion {clean(each)} is linked to no check: none has a name it asks for"
                   for each, criterion in sorted(answer["judged"]["intents"][name]["criteria"].items())
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
+        lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
     lines += [f"check {clean(name)} {item['status']}" + (f" ({item['reason']})" if "reason" in item else "") for name, item in sorted(report["obligations"].items())]
-    lines += [f"no check can be made of {clean(name)}" for name in answer["not_checkable"]]
+    lines += [f"no check can be made of {clean(name)}" + says("Its provider", row.get("code"), row.get("detail"))
+              for name in answer["not_checkable"] for row in [row for row in answer["not_checkable_why"] if row["name"] == name] or [{}]]
     if counts := answer.get("counts"):
         kept = {"reused": "had a result already", "known_unsupported": "known to be unsupported"}
         ended = ", ".join(f"{counts[how]} {kept.get(how, how)}" for how in ("passed", "failed", "error", "unavailable", "unsupported", "refused", *kept) if counts[how])
         lines.append(f"ran {counts['checked']} of {counts['obligations']} checks" + (f": {ended}" if ended else ""))
+        lines += [f"  {clean(row['name'])} ended as {row['ended']}" + says("Its provider", row.get("provider_reason")) + says("The host", row.get("reason")) for row in answer["not_answered"]]
         if counts["checked"] != counts["passed"]:
             lines.append(f"  what each run printed is in {RUNS}")
     return [*lines, compared(answer, where)]

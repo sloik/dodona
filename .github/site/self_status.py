@@ -21,6 +21,7 @@ from model_results import (
 
 from check_examples import protocol_validator
 from mutation_status import linked, planted_defects, require_caught
+from run_run_cases import status_part
 
 OBLIGATION = f"{SELF_STATUS}/self-status.test.js::both kernels derive every protected intent status"
 # The test's planted defects (decision 0056). The test is staged from kernel2/, which this change leaves alone, so
@@ -107,7 +108,7 @@ def require_ready(root: pathlib.Path, commit: str, status: dict) -> None:
 def require_counted(root: pathlib.Path, commit: str, run: dict, status: dict,
                     *, git_root: pathlib.Path | None = None) -> None:
     sealed = checked_seal(root, commit, status, git_root=git_root)
-    if {key: value for key, value in run.items() if key != "counts"} != status:
+    if status_part(run) != status:
         raise ValueError("the independent status disagrees with the self-status run")
     validator = protocol_validator("project-status.schema.json")
     if not validator.is_valid(status):

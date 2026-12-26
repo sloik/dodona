@@ -6,7 +6,8 @@ than one way, and answers each intent with its whole text, its owner and worker,
 its touched paths and criteria. Each criterion names the obligations that check it: the obligations the request
 lists whose names its `checks` patterns match. A selected pattern's authored sample counts are
 attached to every matching link. For a criterion with project scopes (decision 0048) the answer repeats
-the scopes and each link names the authored patterns it matched. The kernel matches no patterns.
+the scopes and each link names the authored patterns it matched. For one without, `unmatched` names the
+patterns that matched none of the obligations (decision 0082). The kernel matches no patterns.
 
     python providers/intents/provider.py
 """
@@ -21,7 +22,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from intents_md import Unreadable, read as read_intent, resolved_checks  # noqa: E402
 
-NAME, VERSION, PROTOCOL = "dodona.intent.markdown", "0.1.0", "0.2"
+NAME, VERSION, PROTOCOL = "dodona.intent.markdown", "0.2.0", "0.2"
 
 
 MAX_LINE_BYTES: int | None = None
@@ -109,6 +110,8 @@ def index(body: dict) -> dict:
             criterion = {"id": item["id"], "statement": item["words"], "gate": item["gate"], "links": links}
             if "scopes" in item:
                 criterion["scopes"] = item["scopes"]
+            else:  # with scopes the links tell it, and a kernel refuses to be told twice
+                criterion["unmatched"] = [p for p in sorted(set(item.get("checks", []))) if not any(fnmatch.fnmatchcase(name, p) for name in matches)]
             if item["gate"] == "deferred":  # the reader requires both on a deferred criterion
                 criterion["condition"], criterion["limit_days"] = item["condition"], item["limit_days"]
             criteria.append(criterion)

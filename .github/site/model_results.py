@@ -20,6 +20,7 @@ from check_models import state_counts  # noqa: E402
 from intents import Unreadable, read as read_intent  # noqa: E402
 from judge import judge  # noqa: E402
 from model_request import git, policy_at, policy_source  # noqa: E402
+from run_run_cases import status_part  # noqa: E402
 
 
 def expected_cases(root: pathlib.Path) -> dict:
@@ -185,7 +186,7 @@ def verify(root: pathlib.Path, run: dict, status: dict, events: list, *,
            expected_policy_source: str, expected_policy_identity: str, commit: str) -> dict:
     root = root.resolve()
     cases = expected_cases(root)
-    if "refused" in run or "refused" in status or {k: v for k, v in run.items() if k != "counts"} != status:
+    if "refused" in run or "refused" in status or status_part(run) != status:
         raise ValueError("the independent status disagrees with the native run")
     require_policy_report(status, expected_policy_source, expected_policy_identity)
     require_intent_report(status, protected_intent_documents(root, commit))

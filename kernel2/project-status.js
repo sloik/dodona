@@ -5,7 +5,8 @@
 //
 // In:  one JSON object on standard input (the contract gives its fields).
 // Out: {"judged", "report", "coverage", "policy_source", "ledger", "not_served",
-//       "not_checkable", "policy_not_applied", "project_doubts", "project_status"},
+//       "not_checkable", "not_checkable_why", "not_matched", "policy_not_applied", "project_doubts",
+//       "project_status"},
 //      or {"refused": REASON, "detail": TEXT}. Either way the command exits 0.
 //
 // The steps run in the contract's order; the first rule broken gives the reason and
@@ -46,6 +47,7 @@ const DOUBTS = {
   unchecked: 'obligations the provider could not make into checks',
   unknownScope: 'a scoped criterion declares no scope for this project',
   unresolvedScope: 'a scoped check pattern matches no obligation in this project',
+  unmatched: 'a check pattern matches no obligation, though its criterion has a check',
   clock: "a deferred gate's clock has not started or cannot run",
   runs: 'runs that must agree are not complete',
   unread: 'a criterion declares what no status rule reads',
@@ -538,7 +540,7 @@ function obligationHasShape(item) {
 async function obligationsOf(root, site, digests, bindings, claims, kept = null, record = null) {
   const found = new Map();
   const listed = [];
-  let unchecked = [];
+  const refused = [];
   for (const binding of bindings.filter((b) => b.capabilities.includes('obligation.enumerate')).sort(byName)) {
     const files = claims.get(binding.name);
     const identities = new Map(files.map((file) => [file.path, file.identity]));
@@ -604,10 +606,15 @@ async function obligationsOf(root, site, digests, bindings, claims, kept = null,
         offers_check: manifest.capabilities.some((entry) => entry.capability === 'obligation.check'),
       });
     }
-    unchecked = unchecked.concat(rejected.map((entry) => entry.name));
+    // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.
+    for (const entry of rejected) {
+      const why = { binding: binding.name, name: entry.name };
+      for (const key of ['code', 'detail']) if (isString(own(entry, key))) why[key] = entry[key];
+      refused.push(why);
+    }
   }
   listed.sort((a, b) => compareUnits(a.binding, b.binding) || compareUnits(a.name, b.name));
-  return { found, listed, unchecked: sortedSet(unchecked) };
+  return { found, listed, unchecked: sortedSet(refused.map((why) => why.name)), why: canonicalSet(refused) };
 }
 
 // Step 7. Intents.
@@ -633,18 +640,21 @@ function varyingLinks(links) {
 
 // Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
 // authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns.
+// Decision 0082: only it may name the authored patterns that matched nothing; for a scoped one the links say it already.
 function scopedLinksShaped(criterion) {
-  const distinct = (items) => Array.isArray(items) && items.length > 0 && items.every((x) => isString(x) && x !== '')
-    && new Set(items).size === items.length;
+  const patterns = (items) => Array.isArray(items) && items.every((x) => isString(x) && x !== '') && new Set(items).size === items.length;
+  const distinct = (items) => patterns(items) && items.length > 0;
   if (!Object.hasOwn(criterion, 'scopes')) {
-    return !criterion.links.some((link) => isObject(link) && Object.hasOwn(link, 'patterns'));
+    return (!Object.hasOwn(criterion, 'unmatched') || patterns(criterion.unmatched))
+      && !criterion.links.some((link) => isObject(link) && Object.hasOwn(link, 'patterns'));
   }
+  if (Object.hasOwn(criterion, 'unmatched')) return false;
   const scopes = criterion.scopes;
   if (!isObject(scopes) || Object.keys(scopes).length === 0) return false;
   const declared = new Set();
-  for (const [name, patterns] of Object.entries(scopes)) {
-    if (name === '' || !distinct(patterns)) return false;
-    patterns.forEach((pattern) => declared.add(pattern));
+  for (const [name, authored] of Object.entries(scopes)) {
+    if (name === '' || !distinct(authored)) return false;
+    authored.forEach((pattern) => declared.add(pattern));
   }
   return criterion.links.every((link) => distinct(own(link, 'patterns')) && link.patterns.every((pattern) => declared.has(pattern)));
 }
@@ -719,6 +729,12 @@ function touchReport(definitions, touches) {
   return { collisions, unresolved: [...unresolved] };
 }
 
+// A file its provider refused, for a person: the path, then the provider's own code and words, which nobody else knows.
+function refusedFile(entry) {
+  const said = [own(entry, 'code'), own(entry, 'detail')].filter((word) => isString(word) && word !== '');
+  return said.length > 0 ? `${entry.path} (${said.join(': ')})` : entry.path;
+}
+
 async function intentsOf(root, site, bindings, listed, claims, record, requireTouches, projectName = null) {
   const answers = [];
   const authored = [];
@@ -732,7 +748,7 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
         ? isStrings(item.touches) && item.touches.every((reference) => reference !== '') : !requireTouches))) {
       throw new Stop('bad-answer', `binding ${binding.name}: the answer does not have the shape the contract gives`);
     }
-    if (rejected.length > 0) throw new Stop('intent-unreadable', rejected.map((entry) => entry.path).join(', '));
+    if (rejected.length > 0) throw new Stop('intent-unreadable', rejected.map(refusedFile).join(', '));
     answers.push(...items);
     for (const amendment of amendments) authored.push(amendment);
   }
@@ -754,12 +770,16 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
   const intents = new Map();
   let unknownScope = false;
   let unresolvedScope = false;
+  let unmatched = false;
+  const missing = []; // decision 0082 rule 2: the patterns that match no obligation of this project
   for (const it of answers) {
     if (intents.has(it.name)) throw new Stop('duplicate-intent', it.name);
     const criteria = {};
     for (const criterion of it.criteria) {
       // Decision 0048: only the judged project's scope earns credit, and every pattern in it must resolve.
       let links = criterion.links;
+      let lost = own(criterion, 'unmatched') ?? [];
+      if (lost.length > 0 && links.length > 0) unmatched = true;
       const scoped = Object.hasOwn(criterion, 'scopes');
       if (scoped) {
         const active = projectName !== null && Object.hasOwn(criterion.scopes, projectName) ? criterion.scopes[projectName] : null;
@@ -767,10 +787,12 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
           unknownScope = true;
           links = [];
         } else {
-          if (active.some((pattern) => !links.some((link) => link.patterns.includes(pattern)))) unresolvedScope = true;
+          lost = active.filter((pattern) => !criterion.links.some((link) => link.patterns.includes(pattern)));
+          if (lost.length > 0) unresolvedScope = true;
           links = links.filter((link) => link.patterns.some((pattern) => active.includes(pattern)));
         }
       }
+      for (const pattern of lost) missing.push({ intent: it.name, criterion: criterion.id, pattern });
       const item = { words: criterion.statement, gate: criterion.gate, checked_by: sortedSet(links.map((link) => link.obligation)) };
       for (const key of ['condition', 'limit_days']) {
         if (Object.hasOwn(criterion, key)) item[key] = criterion[key];
@@ -809,7 +831,7 @@ async function intentsOf(root, site, bindings, listed, claims, record, requireTo
     }
   }
   const touches = new Map(answers.map((item) => [item.name, item.touches ?? []]));
-  return { intents, parent, touches, unread, authored, unknownScope, unresolvedScope };
+  return { intents, parent, touches, unread, authored, unknownScope, unresolvedScope, unmatched, missing: canonicalSet(missing) };
 }
 
 // Step 8. Ledgers.
@@ -1021,7 +1043,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   const definitions = await definitionsOf(root, site, bindings, claims, record);
   // Steps 5 to 7.
   const obligations = await obligationsOf(root, site, digests, bindings, claims, kept, record);
-  const { intents, parent, touches, unread, authored, unknownScope, unresolvedScope } = await intentsOf(
+  const { intents, parent, touches, unread, authored, unknownScope, unresolvedScope, unmatched, missing } = await intentsOf(
     root, site, bindings, obligations.listed, claims, record, definitions !== null, projectName,
   );
   // Step 8.
@@ -1054,7 +1076,9 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
   };
   const report = ownReport(judged);
   const touchCollisions = definitions === null ? null : touchReport(definitions, touches);
-  return { judged, report, policy, obligations, intents, parent, unread, unknownScope, unresolvedScope, read, notServed, touchCollisions };
+  return {
+    judged, report, policy, obligations, intents, parent, unread, unknownScope, unresolvedScope, unmatched, missing, read, notServed, touchCollisions,
+  };
 }
 
 function requiredTreeHasUndefinedChild(required, intents) {
@@ -1115,7 +1139,7 @@ function levelOf(record, policy) {
 
 // The output, from a snapshot: doubts, coverage (step 11) and the status as stated.
 function reportOf(asked, {
-  judged, report, policy, obligations, intents, parent, unread, unknownScope, unresolvedScope, read, notServed, touchCollisions,
+  judged, report, policy, obligations, intents, parent, unread, unknownScope, unresolvedScope, unmatched, missing, read, notServed, touchCollisions,
 }) {
   const doubts = [];
   if (asked.policy.not_applied.length > 0) doubts.push(DOUBTS.policy);
@@ -1123,6 +1147,7 @@ function reportOf(asked, {
   if (obligations.unchecked.length > 0) doubts.push(DOUBTS.unchecked);
   if (unknownScope) doubts.push(DOUBTS.unknownScope);
   if (unresolvedScope) doubts.push(DOUBTS.unresolvedScope);
+  if (unmatched) doubts.push(DOUBTS.unmatched);
   if (clockUnresolved(report)) doubts.push(DOUBTS.clock);
   if (report.project.varying_unresolved === true) doubts.push(DOUBTS.runs);
   if (unread) doubts.push(DOUBTS.unread);
@@ -1143,6 +1168,8 @@ function reportOf(asked, {
     ledger: read.note,
     not_served: notServed,
     not_checkable: obligations.unchecked,
+    not_checkable_why: obligations.why,
+    not_matched: missing,
     policy_not_applied: asked.policy.not_applied,
     project_doubts: doubts,
     project_status: doubts.length > 0 && (status === 'passed' || status === 'nothing-required') ? 'unknown' : status,
@@ -1180,5 +1207,5 @@ module.exports = {
   // Reused by the run command's checks of its own input (project-run.js).
   checkInput, isDirectory, fileId, stepsOf,
   // Reused by its plan: the same steps 2 to 10 and the same output.
-  snapshotOf, reportOf, endSession, teardownStop, rereadOf, openHello, recordOn, MAX_LINE_BYTES, MAX_LOG_BYTES,
+  snapshotOf, reportOf, endSession, teardownStop, rereadOf, openHello, recordOn, canonicalSet, MAX_LINE_BYTES, MAX_LOG_BYTES,
 };

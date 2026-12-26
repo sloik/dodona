@@ -170,7 +170,7 @@ Had the check needed another run, you would have answered `next` again with a se
 {"type":"shutdown"}
 ```
 
-**When you cannot decide a check,** answer `final` with the verdict `unsupported` and a `reason` if your tool cannot express or check this obligation, or with the verdict `error` and a `reason` if it did not reach an answer, for example because the tool said "unknown". Neither needs a run behind it. Both leave the other checks of the run alone, and an `unsupported` reason is kept for that exact key.
+**When you cannot decide a check,** answer `final` with the verdict `unsupported` and a `reason` if your tool cannot express or check this obligation, or with the verdict `error` and a `reason` if it did not reach an answer, for example because the tool said "unknown". Neither needs a run behind it. Both leave the other checks of the run alone, and an `unsupported` reason is kept for that exact key. The run's report passes your `reason` on, in `not_answered` under `provider_reason`.
 
 **An `error` message is not a verdict.** It says that you could not handle the request at all, and it carries the request's `id`. Whatever its code, a host takes it as a broken session (`provider-error`): the check ends `refused`, with no verdict, and a project run or status command is refused whole. The code and `detail` are for the log.
 
@@ -245,9 +245,17 @@ linked to the exact obligation. Empty amendment and rejection lists mean there
 are no amendments or unreadable files in this exchange. The kernel computes the
 baseline identity and derives status from recorded acts and results.
 
+`unmatched` lists the check patterns of a criterion that match none of the
+obligations given, here none. The kernel matches no patterns, so only you can
+say this. The report then names each of them in `not_matched`, and a project
+whose criterion has a check beside such a pattern doesn't pass ([decision
+0082](../decisions/0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md)).
+Leave `unmatched` out for a criterion with `scopes`: the `patterns` on its
+links tell it already, for each project apart.
+
 ```json
 {"type":"request","id":"1","deadline_ms":30000,"capability":"intent.index","body":{"binding":"intents","files":[{"path":"intents/0001-intro.md","identity":"sha256:611296b209c65ef130aae2e646816e72487018d633982eec7ce54c8e6bc38e5e"}],"obligations":[{"binding":"widths","name":"width/docs/intro.txt"}]}}
-{"type":"result","id":"1","capability":"intent.index","body":{"intents":[{"name":"0001","file":"intents/0001-intro.md","statement":"The introduction stays readable","text":"---\nid: \"0001\"\ntitle: The introduction stays readable\nowner: documentation reviewer\nworker: documentation writer\nparent: \"\"\ntouches:\n  - docs/intro.txt\ncriteria: [{\"id\":\"1\",\"words\":\"No line exceeds 80 columns\",\"gate\":\"hard\",\"checks\":[\"width/docs/intro.txt\"]}]\n---\n\n# The introduction stays readable\n\n<!-- criteria: written by tools/intents.py from the front matter; do not edit -->\n| # | Criterion | Gate | Checked by | Observed after delivery |\n|---|---|---|---|---|\n| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |\n<!-- end of criteria -->\n","owner":{"id":"documentation reviewer"},"criteria":[{"id":"1","statement":"No line exceeds 80 columns","gate":"hard","links":[{"binding":"widths","obligation":"width/docs/intro.txt"}]}],"children":[],"touches":["docs/intro.txt"],"worker":{"id":"documentation writer"}}],"amendments":[],"rejected":[]}}
+{"type":"result","id":"1","capability":"intent.index","body":{"intents":[{"name":"0001","file":"intents/0001-intro.md","statement":"The introduction stays readable","text":"---\nid: \"0001\"\ntitle: The introduction stays readable\nowner: documentation reviewer\nworker: documentation writer\nparent: \"\"\ntouches:\n  - docs/intro.txt\ncriteria: [{\"id\":\"1\",\"words\":\"No line exceeds 80 columns\",\"gate\":\"hard\",\"checks\":[\"width/docs/intro.txt\"]}]\n---\n\n# The introduction stays readable\n\n<!-- criteria: written by tools/intents.py from the front matter; do not edit -->\n| # | Criterion | Gate | Checked by | Observed after delivery |\n|---|---|---|---|---|\n| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |\n<!-- end of criteria -->\n","owner":{"id":"documentation reviewer"},"criteria":[{"id":"1","statement":"No line exceeds 80 columns","gate":"hard","links":[{"binding":"widths","obligation":"width/docs/intro.txt"}],"unmatched":[]}],"children":[],"touches":["docs/intro.txt"],"worker":{"id":"documentation writer"}}],"amendments":[],"rejected":[]}}
 ```
 
 ### An authored amendment
@@ -260,7 +268,7 @@ gate, reason, grantor and ticket. The ticket names the corresponding
 a kernel grades.
 
 ```json
-{"type":"result","id":"1","capability":"intent.index","body":{"intents":[{"name":"0001","file":"intents/0001-intro.md","statement":"The introduction stays readable","text":"---\nid: \"0001\"\ntitle: The introduction stays readable\nowner: documentation reviewer\nworker: documentation writer\nparent: \"\"\ntouches:\n  - docs/intro.txt\ncriteria: [{\"id\":\"1\",\"words\":\"No line exceeds 80 columns\",\"gate\":\"hard\",\"checks\":[\"width/docs/intro.txt\"]}]\n---\n\n# The introduction stays readable\n\n<!-- criteria: written by tools/intents.py from the front matter; do not edit -->\n| # | Criterion | Gate | Checked by | Observed after delivery |\n|---|---|---|---|---|\n| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |\n<!-- end of criteria -->\n","owner":{"id":"documentation reviewer"},"criteria":[{"id":"1","statement":"No line exceeds 80 columns","gate":"hard","links":[{"binding":"widths","obligation":"width/docs/intro.txt"}]}],"children":[],"touches":["docs/intro.txt"],"worker":{"id":"documentation writer"}}],"amendments":[{"name":"width-limit-advisory","intent":"0001","changes":[{"what":"criteria/1/gate","from":"hard","to":"soft"}],"reason":"The introduction width check is advisory for this release.","granted_by":"documentation reviewer","ticket":"width-limit-advisory-grant"}],"rejected":[]}}
+{"type":"result","id":"1","capability":"intent.index","body":{"intents":[{"name":"0001","file":"intents/0001-intro.md","statement":"The introduction stays readable","text":"---\nid: \"0001\"\ntitle: The introduction stays readable\nowner: documentation reviewer\nworker: documentation writer\nparent: \"\"\ntouches:\n  - docs/intro.txt\ncriteria: [{\"id\":\"1\",\"words\":\"No line exceeds 80 columns\",\"gate\":\"hard\",\"checks\":[\"width/docs/intro.txt\"]}]\n---\n\n# The introduction stays readable\n\n<!-- criteria: written by tools/intents.py from the front matter; do not edit -->\n| # | Criterion | Gate | Checked by | Observed after delivery |\n|---|---|---|---|---|\n| 1 | No line exceeds 80 columns | hard | checks named `width/docs/intro.txt` |  |\n<!-- end of criteria -->\n","owner":{"id":"documentation reviewer"},"criteria":[{"id":"1","statement":"No line exceeds 80 columns","gate":"hard","links":[{"binding":"widths","obligation":"width/docs/intro.txt"}],"unmatched":[]}],"children":[],"touches":["docs/intro.txt"],"worker":{"id":"documentation writer"}}],"amendments":[{"name":"width-limit-advisory","intent":"0001","changes":[{"what":"criteria/1/gate","from":"hard","to":"soft"}],"reason":"The introduction width check is advisory for this release.","granted_by":"documentation reviewer","ticket":"width-limit-advisory-grant"}],"rejected":[]}}
 ```
 
 For a gate move, record the original gate in the intent. Save the complete delta under `amendment` on the owner ledger act, after confirmation and with the same ticket, intent and worker. The target is the canonical identity of the confirmed `baseline` and saved `amendment`. The saved delta stays effective if the provider later omits it. A matching refusal or a grant below the policy floor leaves the original gate in force. A provider-only proposal, a different copy under the same ticket or an unsupported delta remains a project doubt. A move to `deferred` needs an observation condition and time limit.
@@ -409,7 +417,13 @@ are stable machine-readable values: lowercase words joined by hyphens.
 They are **not a closed list** to pick from. A provider coins the value
 that names its own situation, keeps it stable once shipped (a reader may
 match on it), and puts the human explanation in `detail` or `summary`,
-never only in the code. Reuse a value below when it means the same thing;
+never only in the code. A report passes on the `code` and the `detail` of each
+refused definition, in `not_checkable_why`, and a run's report a final's
+`reason`, in `not_answered` ([decision
+0082](../decisions/0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md)).
+It leaves out the `summary` of a check that ended without a verdict, so choose
+a `reason` that tells the reader enough to go on.
+Reuse a value below when it means the same thing;
 coin a new one rather than stretching a value to a second meaning. The
 host does not interpret a provider's reason beyond carrying it: an
 `unsupported` reason is recorded as the scheduling reason for that exact

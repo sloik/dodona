@@ -279,6 +279,14 @@ pub fn grade(r: &Value, p: &Value) -> Grade {
         };
     }
     let claims = claims(r, p);
+    let none = Value::Null;
+    let a = r.opt("actor").unwrap_or(&none);
+    let w = r.opt("worker").unwrap_or(&none);
+    // An empty name names nobody to compare with (decision 0076). The claim is kept and shown; it earns nothing.
+    let nameless = [text(a, "id"), text(w, "id"), text(a, "session"), text(w, "session")].contains(&Some(""));
+    if nameless {
+        return Grade { claims, level: 0 };
+    }
     let covered = covered(r, p);
     let vouched = |names: &[&str]| names.iter().all(|n| covered.iter().any(|x| x == n));
     // What the facts of each level above `helper` read, in order.

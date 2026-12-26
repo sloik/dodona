@@ -528,7 +528,7 @@ match = ["intents/[0-9]*.md"]
         combined_checks = new_samples | {self_status.OBLIGATION, *self_defects}
         before = answer([str(kernel.resolve()), "status"], status)
         if "refused" in before:
-            raise ValueError(f"the combined trace inputs were refused: {before['refused']}: {before.get('detail', '')}")
+            raise ValueError(f"the combined trace inputs were refused: {before['refused']}: {before.get('detail', '')!r}")
         require_model_rows(reference, before, extra=combined_checks)
         require_self_status(self_report, before, defects=self_defects)
         require_trace_model_criterion(root, before)

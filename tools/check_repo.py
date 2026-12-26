@@ -4276,6 +4276,109 @@ def gap_absent_floor_has_intent_and_tree_witnesses() -> None:
             problems.append(f"{witness} must omit the floor and stay unguarded on confirmation and after a pass")
 
 
+def unjudged_witnesses(kernel: str, defects: list[dict], judges: set[str], cases: dict[str, set[str]]) -> list[str]:
+    """Each named witness that its judge does not run when defects are planted. `judges` are the ones the planter
+    has, and `cases` what those of them run whose cases stand in a file."""
+    out = []
+    for defect in defects:
+        for witness in (defect.get("witness"), *(defect.get("model_witnesses") or {}).values()):
+            if witness is None:
+                continue
+            judge, named, case = witness.partition(": ")
+            if not named:  # the first kernel's planter names a scenario without its judge
+                judge, case = "", witness
+            if judge not in judges:
+                out.append(f"{kernel}: {defect['name']}: the planter has no judge {judge!r} to run {case!r}")
+            elif case not in cases.get(judge, {case}):
+                out.append(f"{kernel}: {defect['name']}: {judge or 'the kit'} does not run {case!r} when defects are planted")
+    return out
+
+
+def gap_named_witnesses_are_judged() -> None:
+    """A witness can be a sound case that the planting job leaves out, which that job says only hours later."""
+    import kit_adequacy
+    import run_check_cases
+    from run_run_cases import project_cases
+
+    def cases_in(path: str) -> dict:
+        return json.loads((ROOT / "conformance" / path).read_text(encoding="utf-8"))
+
+    kit = {path.relative_to(ROOT / "conformance/kernel").with_suffix("").as_posix() for path in (ROOT / "conformance/kernel").rglob("*.json")}
+    status = {case["name"] for case in cases_in("project/cases.json")["cases"]}
+    runs = {case["name"] for case in project_cases(cases_in("project/run-cases.json"), receipts_only=True)}
+    hosts = {f"{case['mode']} ({case['run']}) [{run_check_cases.case_id(case)}]" for case in cases_in("provider/check-cases.json")["cases"]}
+    planter = (ROOT / "kernel2/plant.js").read_text(encoding="utf-8")
+    for kernel, judges, cases in (
+        ("kernel", {"", *(f"{label}-judge" for label, *_ in kit_adequacy.JUDGES)},
+         {"": kit, "status-judge": status, "run-receipts-judge": runs, "host-check-judge": hosts}),
+        ("kernel2", set(re.findall(r"^  \{ name: '([\w-]+)', ", planter, re.M)),
+         {"run_kit": kit, "run_status_cases": status, "run_run_cases": runs, "run_check_cases": hosts}),
+    ):
+        defects = json.loads((ROOT / kernel / "defects.json").read_text(encoding="utf-8"))["defects"]
+        problems.extend(unjudged_witnesses(kernel, defects, judges, cases))
+        for judge in cases:
+            planted = [{"name": "control", "witness": f"{judge}: {case}" if judge else case} for case in (next(iter(cases[judge])), "no such case")]
+            if len(unjudged_witnesses(kernel, planted, judges, cases)) != 1:
+                problems.append(f"{kernel}: the check of named witnesses does not tell a case that {judge or 'the kit'} runs from one it does not")
+        if len(unjudged_witnesses(kernel, [{"name": "control", "witness": "no-such-judge: a case"}], judges, cases)) != 1:
+            problems.append(f"{kernel}: the check of named witnesses accepts a judge the planter does not have")
+
+
+def run_fields_taken_by_name(source: str) -> list[int]:
+    """The lines that take `counts` away from an answer by its name: a comprehension's condition, a `pop` or a `del`."""
+    def named(node) -> bool:
+        parts = node.elts if isinstance(node, (ast.Tuple, ast.List, ast.Set)) else [node]
+        return any(isinstance(part, ast.Constant) and part.value == "counts" for part in parts)
+
+    return [node.lineno for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Compare) and any(isinstance(op, (ast.NotEq, ast.NotIn)) for op in node.ops) and any(map(named, (node.left, *node.comparators)))
+            or isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "pop" and any(map(named, node.args))
+            or isinstance(node, ast.Delete) and any(isinstance(target, ast.Subscript) and named(target.slice) for target in node.targets)]
+
+
+def gap_only_the_judge_names_a_runs_own_fields() -> None:
+    """A run answers what the status command does and more. Whoever compares the two has to leave out all that is more."""
+    for path in sorted((*ROOT.glob(".github/site/*.py"), *ROOT.glob("tools/*.py"), *ROOT.glob("conformance/**/*.py"))):
+        for line in run_fields_taken_by_name(path.read_text(encoding="utf-8")):
+            problems.append(f"{path.relative_to(ROOT).as_posix()}:{line}: takes `counts` out of a run's answer by name; "
+                            "tools/run_run_cases.py has status_part, which takes out every field only a run has")
+    for source, found in (('{k: v for k, v in run.items() if k != "counts"}', 1), ('{k: v for k, v in run.items() if k not in ("counts", "more")}', 1),
+                          ('run.pop("counts", None)', 1), ('del run["counts"]', 1), ('status_part(run) != status', 0), ('run["counts"] != expected', 0),
+                          ('run.get("counts", {}).get("passed") != 2', 0)):
+        if len(run_fields_taken_by_name(source)) != found:
+            problems.append(f"the check of a run's own fields misreads {source!r}")
+
+
+def uneven_rows(page: str) -> list[int]:
+    """The lines of a page where a table's row has more or fewer cells than its head. A reader never sees a cell too many."""
+    def cells(line: str) -> int:
+        return len(re.split(r"(?<!\\)\|", line.strip().removeprefix("|").removesuffix("|")))
+    lines, wrong, head, fenced = page.split("\n"), [], None, False
+    for number, line in enumerate(lines, 1):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced, head = not fenced, None
+        elif fenced or not line.lstrip().startswith("|"):
+            head = None
+        elif head is None:
+            under = lines[number] if number < len(lines) else ""
+            head = cells(line) if re.fullmatch(r"[\s|:-]*-[\s|:-]*", under) else None
+        elif cells(line) != head:
+            wrong.append(number)
+    return wrong
+
+
+def gap_every_table_row_has_its_heads_cells() -> None:
+    """A row of docs/gap-checks.md had a third cell in a table of two, so the page showed what went wrong and not what the check asks for."""
+    for path in repo_files("**/*.md"):
+        for line in uneven_rows(path.read_text(encoding="utf-8")):
+            problems.append(f"{path.relative_to(ROOT).as_posix()}:{line}: this row has more or fewer cells than its table's head")
+    head = "| a | b |\n|---|:-:|\n"
+    for page, wrong in ((head + "| 1 | 2 |\n", []), (head + "| 1 | 2 | 3 |\n", [3]), (head + "| 1 |\n| 1 | 2 |\n", [3]), (head + "| 1 | x \\| y |\n", []),
+                        ("```\n" + head + "| 1 |\n```\n", []), ("| no table |\n| 1 | 2 |\n", []), (head + "\n" + head.replace(" b |", " b | c |").replace(":-:|", ":-:|-|") + "| 1 | 2 | 3 |\n", [])):
+        if uneven_rows(page) != wrong:
+            problems.append(f"the check of table rows misreads {page!r}: {uneven_rows(page)}")
+
+
 def gap_ledger_guards_have_named_witnesses() -> None:
     """A reviewed append must be refused if the ledger head or its tail changed."""
     name = "ledger: a conditional append ignores the reviewed head"
@@ -6675,6 +6778,59 @@ def gap_evidence_strength_follows_kind() -> None:
     ):
         if {"if": {"properties": {"kind": kinds}}, "then": requirement} not in conditions:
             problems.append(f"evidence-record.schema.json: no strength condition for {kinds}")
+
+
+def gap_status_strength_follows_kind() -> None:
+    """The status schema asked a build for a strength, which a build record may not have (decision 0050, row 3)."""
+    schema = json.loads((ROOT / "protocol" / "status.schema.json").read_text(encoding="utf-8"))
+    obligation = schema["$defs"]["obligation_status"]
+    conditions = obligation.get("allOf", [])
+    if obligation["properties"].get("kind", {}).get("$ref") != "evidence-record.schema.json#/properties/kind":
+        problems.append("status.schema.json: an obligation's kind is not the evidence record's own list")
+    if any("strength" in condition.get("else", {}).get("required", []) for condition in conditions):
+        problems.append("status.schema.json: every decided obligation must state a strength, builds included")
+    # No `required` on kind in the first condition: an obligation that names none is held to what a check must state.
+    for name, condition in (
+        ("a decided check", {"if": {"properties": {"status": {"not": {"const": "unknown"}},
+                                                   "kind": {"enum": ["check", "conformance"]}}},
+                             "then": {"required": ["strength"]}}),
+        ("a build", {"if": {"properties": {"kind": {"const": "build"}}, "required": ["kind"]},
+                     "then": {"not": {"required": ["strength"]}}}),
+    ):
+        if condition not in conditions:
+            problems.append(f"status.schema.json: no strength condition for {name}")
+
+
+def unnamed_request_fields(contract: str, reference: str, kernel: str) -> list[str]:
+    """The fields of a status or run request that the reference or the second kernel reads and the contract names in no code span."""
+    read = set(re.findall(r"""\basked(?:\.get\(|\[)["']([a-z_]+)["']""", reference)) | set(re.findall(r"""["']([a-z_]+)["'] in asked\b""", reference))
+    read |= set(re.findall(r"\basked\.([a-z_]+)\b", kernel)) | set(re.findall(r"hasOwn\(asked, '([a-z_]+)'\)", kernel))
+    if not {"root", "policy", "ledgers", "executor"} <= read:
+        raise ValueError(f"the programs no longer read a request as this check expects: found {sorted(read)}")
+    # Line by line, and by a run of backticks and its like: one odd backtick elsewhere must not shift every pair after it.
+    spans = [span for line in contract.splitlines() for _, span in re.findall(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", line)]
+    return sorted(read - set(re.findall(r"[a-z_]+", " ".join(spans))))
+
+
+def gap_the_contract_names_every_request_field() -> None:
+    """The contract says that a field it does not name is ignored, and it did not name `as_of`, the request's clock."""
+    contract = (ROOT / "conformance/README.md").read_text(encoding="utf-8")
+    reference = "\n".join((ROOT / "tools" / name).read_text(encoding="utf-8") for name in ("project_status.py", "project_run.py"))
+    kernel = "\n".join((ROOT / "kernel2" / name).read_text(encoding="utf-8") for name in ("project-status.js", "project-run.js"))
+    try:
+        missing = unnamed_request_fields(contract, reference, kernel)
+        # Each program alone must be enough to notice a field, and a name outside a code span is no description of one.
+        controls = (unnamed_request_fields(contract, reference + "\nasked.get('new_one')", kernel),
+                    unnamed_request_fields(contract + "\nnew_one", reference, kernel + "\nif (asked.new_one) {}"))
+        shifted = unnamed_request_fields("an odd ` here\n" + contract + "\nand `new_one: 1`", reference + "\nasked.get('new_one')", kernel)
+    except ValueError as err:
+        problems.append(f"check_repo.py: {err}")
+        return
+    if any("new_one" not in found for found in controls):
+        problems.append("check_repo.py: a request field the contract does not name went unnoticed")
+    if shifted != missing:
+        problems.append("check_repo.py: a request field the contract names was not found there")
+    problems.extend(f"conformance/README.md: `{name}` is read from a request, and the contract does not name it" for name in missing)
 
 
 def gap_no_generated_files_are_tracked() -> None:
@@ -9257,6 +9413,12 @@ def gap_markdown_scoped_checks_are_exercised() -> None:
     problems.extend(check_intents_provider.check_scoped_markdown())
 
 
+def gap_markdown_unmatched_checks_are_named() -> None:
+    """The Markdown provider must name each check pattern that nothing answers to, or a check drops out in silence (issue 488)."""
+    import check_intents_provider
+    problems.extend(check_intents_provider.check_unmatched_markdown())
+
+
 def gap_project_intent_criteria_have_a_schema() -> None:
     """The shape of the criteria in a project file differs from the provider's wire format."""
     if not (ROOT / "protocol/project-intent-criteria.schema.json").is_file():
@@ -10553,7 +10715,7 @@ def gap_project_doubts_agree_everywhere() -> None:
     import project_status as reference  # noqa: PLC0415 - read only by this check
     out = {"policy_not_applied": ["x"], "not_checkable": ["o"],
            "judged": {"policy": {"required": ["a"], "min_hard_gates": 1}, "intents": {"a": {"children": ["b"]}}}}
-    out["project_doubts"] = reference.doubts(out, True, True, [reference.UNKNOWN_SCOPE_DOUBT, reference.UNRESOLVED_SCOPE_DOUBT],
+    out["project_doubts"] = reference.doubts(out, True, True, [reference.UNKNOWN_SCOPE_DOUBT, reference.UNRESOLVED_SCOPE_DOUBT, reference.UNMATCHED_DOUBT],
                                              [reference.DEFERRED_UNJUDGED, reference.VARYING_UNJUDGED]) \
         + reference.ledger_doubts({"torn": True}, ["l"])
     # Decision 0055 rules 1 and 2 give at most one of their two doubts to one request; both are put in place here
@@ -10579,6 +10741,9 @@ def gap_project_doubts_agree_everywhere() -> None:
                         ("kernel2/project-status.js", javascript)):
         if found != listed:
             problems.append(f"project doubts: {name} holds {found}, the contract lists {listed}")
+    # A doubt that decision 0082 put in the middle gave the ones after it other numbers.
+    for number in re.findall(r"\b(?:doubts?|items?) \(?\d+(?: and \d+)?|\b\w+ of the `project_doubts`", contract):
+        problems.append(f"conformance/README.md: `{number}` names a doubt by its number, which the next new doubt can shift; name it by its words")
 
 
 def gap_deferred_clock_doubt_follows_the_schedule_state() -> None:
@@ -11736,6 +11901,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_absent_floor_has_intent_and_tree_witnesses,
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
+              gap_status_strength_follows_kind,
+              gap_the_contract_names_every_request_field,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
               gap_provider_cases_match_the_provider, gap_provider_kit_shows_every_rule, gap_provider_fixture_shows_every_rule, gap_provider_answers_show_every_rule, gap_session_probe_fits_the_message_schema, gap_executor_fixture_keeps_accepted_submissions, gap_native_executor_replays_both_rounds,
               gap_native_executor_rejects_mismatched_finished_reports,
@@ -11811,7 +11978,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_native_status_lists_unshown_criteria, gap_reader_trial_scorer_is_strict, gap_native_status_schema_is_exercised, gap_native_evidence_schema_is_exercised,
               gap_retry_inputs_are_checked_at_start,
               gap_capture_identity_is_checked_before_passback,
-              gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
+              gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_markdown_unmatched_checks_are_named, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
               gap_js_project_status_renders_only_final_report,
               gap_reference_provider_writer_finishes_at_shutdown,
               gap_status_statements_match_the_tree,
@@ -11865,7 +12032,10 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_wall_ms_choice_is_stated,
               gap_site_executor_splits_long_batches, gap_every_gap_check_is_listed,
               gap_protocol_names_every_part_of_the_provider_kit,
-              gap_the_first_run_page_is_followed_on_every_system]
+              gap_the_first_run_page_is_followed_on_every_system,
+              gap_named_witnesses_are_judged,
+              gap_only_the_judge_names_a_runs_own_fields,
+              gap_every_table_row_has_its_heads_cells]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -14498,6 +14668,26 @@ class PlantJsTests(unittest.TestCase):
                 self.assertFalse(self.registered(workflow.replace(self.command, replacement)))
 
 
+class RefusedIntentTests(unittest.TestCase):
+    """Only the provider knows why it refuses a goal file, so the refusal keeps its code and its words (issue 486).
+    The first kernel's own test asks the same of it."""
+
+    def test_the_refusal_keeps_what_the_provider_said(self):
+        spec = json.loads(run_status_cases.CASES.read_text(encoding="utf-8"))
+        case = copy.deepcopy(next(case for case in spec["cases"] if case["name"] == "an unreadable intent file"))
+        case["providers"]["t.intents"]["answers"]["intent.index"]["rejected"] = [
+            {"path": "intents/1.md", "code": "table-differs", "detail": "the table is not what the front matter says"},
+            {"path": "intents/2.md", "code": "read-more-than-one-way"}, {"path": "intents/3.md", "detail": "no word for it"},
+            {"path": "intents/4.md"}, {"path": "intents/5.md", "code": 5, "detail": ""}]
+        for name, command in (("the reference", run_status_cases.REFERENCE), ("the second kernel", ["node", str(ROOT / "kernel2" / "dodona-kernel2.js"), "status"])):
+            with self.subTest(name), tempfile.TemporaryDirectory() as place:
+                asked, _, _ = run_status_cases.set_up(case, spec["site"], pathlib.Path(place), {})
+                done = subprocess.run(command, input=asked, capture_output=True, timeout=run_status_cases.COMMAND_TIMEOUT)
+                self.assertEqual(json.loads(done.stdout), {"refused": "intent-unreadable", "detail": (
+                    "intents/1.md (table-differs: the table is not what the front matter says), intents/2.md (read-more-than-one-way), "
+                    "intents/3.md (no word for it), intents/4.md, intents/5.md")})
+
+
 class StatusJudgeTests(unittest.TestCase):
     """A project status mismatch requires three completed processes and a sound reference premise."""
 
@@ -14527,7 +14717,8 @@ class StatusJudgeTests(unittest.TestCase):
     reference = {"judged": {"kind": "status", "name": "this-project", "self": {}, "policy": {"min_hard_gates": 1},
                             "obligations": {}, "intents": {}, "steps": [{}]},
                  "coverage": {"intents": {}, "thinnest": {}}, "ledger": {},
-                 "not_served": [], "not_checkable": [], "policy_not_applied": [], "policy_source": "policy",
+                 "not_served": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [],
+                 "policy_not_applied": [], "policy_source": "policy",
                  "project_doubts": []}
     report = {"obligations": {}, "intents": {}, "project": {"status": "nothing-required"}, "rejected": 0}
     right = dict(reference, report=report, project_status="nothing-required")
@@ -14790,9 +14981,27 @@ class RunJudgeTests(unittest.TestCase):
     def report_answers(cls):
         report = StatusJudgeTests.right
         counts = dict.fromkeys(run_run_cases.COUNT_KEYS, 0)
-        run = dict(report, counts=counts)
+        run = dict(report, counts=counts, not_answered=[])
         return [cls.answered(payload) for payload in
                 (run, report, run, run, report, run, {"results": [report["report"]]})]
+
+    def test_every_run_is_held_to_what_only_a_run_says(self):
+        """The status command says nothing about these fields, so what a later run gave for them was read by nobody."""
+        report, told = StatusJudgeTests.right, [{"binding": "b", "name": "o1", "ended": "error", "provider_reason": "tool-error"}]
+        counts = {**dict.fromkeys(run_run_cases.COUNT_KEYS, 0), "obligations": 1, "checked": 1, "error": 1}
+        run = dict(report, counts=counts, not_answered=told)
+        wrong = {"no list": dict(report, counts=counts), "an empty list": dict(run, not_answered=[]), "a check too many": dict(run, not_answered=[*told, dict(told[0], name="o2")]),
+                 "another check": dict(run, not_answered=[dict(told[0], name="o2")]), "another reason": dict(run, not_answered=[dict(told[0], provider_reason="lost")]),
+                 "counts that do not add up": dict(run, counts=dict(counts, reused=1))}
+        for what, second in {"the right answer": run, **wrong}.items():
+            with self.subTest(second=what):
+                code, summary, _ = self.exercise([self.answered(payload) for payload in (run, report, second, run, report, run, {"results": [report["report"]]})])
+                self.assertEqual((code, summary["matched"], summary["unfinished"]), (0, 1, 0) if second is run else (1, 0, 0))
+        for stage in run_run_cases.LATER_RUNS:
+            self.assertEqual(run_run_cases.later_run_problems({stage: run}, {stage: run}), [])
+            for what, answer in wrong.items():
+                with self.subTest(stage=stage, answer=what):
+                    self.assertTrue(run_run_cases.later_run_problems({stage: answer}, {stage: run}))
 
     def test_complete_reports_and_expected_refusals_match(self):
         code, summary, _ = self.exercise(self.report_answers())
@@ -15636,8 +15845,9 @@ class UseTests(unittest.TestCase):
               "report": {"intents": {"0001": {"status": "fulfilled", "baseline": "sha256:b", "shown": {"level": "sampled", "criterion": "1"},
                                               "separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 2},
                                               "exceptions": {"counted": 0, "below_floor": 0, "records": []}}}, "obligations": {"t": {"status": "passed"}}},
-              "project_status": "passed", "project_doubts": [], "policy_not_applied": [], "not_checkable": [], "policy_source": "policy.toml",
-              "policy_comparison": {"comparison": "same"}}
+              "project_status": "passed", "project_doubts": [], "policy_not_applied": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [],
+              "not_answered": [], "policy_source": "policy.toml", "policy_comparison": {"comparison": "same"}}
+    COUNTS = dict.fromkeys(("obligations", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "reused", "known_unsupported"), 0)
     KERNEL = """import pathlib, sys
 pathlib.Path("asked.json").write_bytes(sys.stdin.buffer.read())
 sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
@@ -15865,11 +16075,13 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         judged["intents"] = {bad: {"criteria": {bad: {"gate": "hard", "checked_by": []}}}}
         report["intents"] = {bad: {**report["intents"]["0001"], "status": "draft"}}
         report["obligations"] = {bad: {"status": "unknown", "reason": "never-run"}}
-        answer |= {"project_status": "unknown", "policy_not_applied": [bad], "not_checkable": [bad]}
-        told = self.said("status", answer=answer)[1]
+        answer |= {"project_status": "unknown", "policy_not_applied": [bad], "not_checkable": [bad], "counts": {**self.COUNTS, "obligations": 2, "checked": 2, "error": 1, "refused": 1},
+                   "not_checkable_why": [{"binding": bad, "name": bad, "code": bad, "detail": bad}], "not_matched": [{"intent": bad, "criterion": bad, "pattern": bad}],
+                   "not_answered": [{"binding": bad, "name": bad, "ended": "error", "provider_reason": bad}, {"binding": bad, "name": bad, "ended": "refused", "reason": "too-many-runs"}]}
+        told = self.said("run", answer=answer)[1]
         self.assertEqual([line for line in told.splitlines() if "\x9b" in line or line.startswith("project")], ["project unknown"])
         self.assertTrue(all(char.isprintable() or char == "\n" for char in told))
-        self.assertEqual(told.count("x\\nproject passed"), 7)
+        self.assertEqual(told.count("x\\nproject passed"), 14)
         self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line=bad)
         self.assertEqual(self.said("status", answer={**self.ANSWER, "policy_comparison": {}})[1].splitlines()[-1], "policy compared with nothing: refs/heads/x\\nproject passed\\x1b[2K\\x9b2K\\u2028 is not here")
         for words, answer in ((("status", "--json"), answer), (("ask", "status", "policy.toml"), {"detail": bad})):
@@ -15888,7 +16100,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         nothing = {"gate": "hard", "checked_by": []}
         judged = {"kind": "status", "policy": {"required": ["0001", "0002"]}, "intents": {"0001": {"criteria": {"1": nothing, "2": nothing, "3": {**nothing, "gate": "deferred"}}}}}
         draft = {**self.ANSWER["report"]["intents"]["0001"], "status": "draft"}
-        counts = dict.fromkeys(("obligations", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "reused", "known_unsupported"), 0)
+        counts = self.COUNTS
         _, told = self.said("run", answer={**self.ANSWER, "judged": judged, "project_status": "unknown", "project_doubts": ["a doubt"], "not_checkable": ["x"], "policy_not_applied": ["minimum.x"],
                                            "report": {"intents": {"0001": draft}, "obligations": {"t": {"status": "unknown", "reason": "never-run"}}},
                                            "counts": {**counts, "obligations": 2, "checked": 1, "error": 1}})
@@ -15900,6 +16112,24 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         _, told = self.said("run", answer={**self.ANSWER, "counts": {**counts, "obligations": 3, "checked": 1, "passed": 1, "reused": 1, "known_unsupported": 1}})
         self.assertIn("ran 1 of 3 checks: 1 passed, 1 had a result already, 1 known to be unsupported", told.splitlines())
         self.assertNotIn("out/pinned-runs/", told)
+
+    def test_the_report_says_why_and_whose_words_they_are(self):
+        answer = copy.deepcopy(self.ANSWER) | {
+            "project_status": "unknown", "not_checkable": ["two.js", "x"], "not_checkable_why": [{"binding": "b", "name": "two.js", "code": "multiple-tests", "detail": "it holds 2"}, {"binding": "b", "name": "x"}],
+            "not_matched": [{"intent": "0001", "criterion": "1", "pattern": "gone.js*"}, {"intent": "0002", "criterion": "1", "pattern": "late.js*"}], "counts": {**self.COUNTS, "obligations": 3, "checked": 3, "error": 2, "refused": 1},
+            "not_answered": [{"binding": "b", "name": "a", "ended": "error", "provider_reason": "tool-error"}, {"binding": "b", "name": "b", "ended": "error"}, {"binding": "b", "name": "c", "ended": "refused", "reason": "too-many-runs"}]}
+        for held in (answer["judged"]["intents"], answer["report"]["intents"]):
+            held["0002"] = held["0001"]
+        lines = self.said("run", answer=answer)[1].splitlines()
+        self.assertEqual([line for line in lines if line.startswith("intent ") or " asks for " in line],  # each with its own intent
+                         ["intent 0001 fulfilled", "  criterion 1 asks for gone.js*, and no check has such a name",
+                          "intent 0002 fulfilled", "  criterion 1 asks for late.js*, and no check has such a name"])
+        for told in (["no check can be made of two.js. Its provider says: multiple-tests: it holds 2", "no check can be made of x"],
+                     ["ran 3 of 3 checks: 2 error, 1 refused", "  a ended as error. Its provider says: tool-error", "  b ended as error", "  c ended as refused. The host says: too-many-runs"]):
+            at = lines.index(told[0])
+            self.assertEqual(lines[at:at + len(told)], told)
+        # A status has no run of its own to tell about.
+        self.assertNotIn("ended as", self.said("status", answer=run_run_cases.status_part(answer))[1])
 
     def test_each_refusal_says_what_to_do(self):
         def lacking(name: str) -> tuple[int, str]:
@@ -17754,6 +17984,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(HarnessJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ProviderJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckHostJudgeTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(RefusedIntentTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(StatusJudgeTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(NativeConfirmationTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(MatchActTests))

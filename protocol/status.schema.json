@@ -214,6 +214,10 @@
         "platform": {
           "$ref": "common.schema.json#/$defs/platform"
         },
+        "kind": {
+          "$ref": "evidence-record.schema.json#/properties/kind",
+          "description": "The kind of record that decides this obligation. Left out, the obligation is held to what a check must state."
+        },
         "status": {
           "$ref": "common.schema.json#/$defs/status"
         },
@@ -229,7 +233,7 @@
         },
         "strength": {
           "$ref": "common.schema.json#/$defs/strength",
-          "description": "The provider's class with the weakest rank among the records it rests on."
+          "description": "The provider's class with the weakest rank among the records it rests on. Required once a check or a conformance obligation is decided. A build has none: building shows nothing about correctness (decision 0050, row 3)."
         },
         "non_vacuous": {
           "enum": [
@@ -278,11 +282,51 @@
               ]
             },
             "required": [
-              "strength",
               "non_vacuous",
               "isolation",
               "trusted_base"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "not": {
+                  "const": "unknown"
+                }
+              },
+              "kind": {
+                "enum": [
+                  "check",
+                  "conformance"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "strength"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "build"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "strength"
+              ]
+            }
           }
         }
       ]

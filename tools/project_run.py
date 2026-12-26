@@ -5,9 +5,9 @@
 It follows conformance/README.md, "How a project's run is judged": the status command's steps 1 to 9 (done by
 tools/project_status.py, with the sessions of bindings that check kept open), then a plan of what has no current
 result, checks through those same sessions with their runs sent to the site's executor in batches, the verdicts
-appended to the ledger, and the status report made again from what the ledgers now hold, with counts. Like the
-status reference it holds no status rules: the plan reads whether a record counts as the status rules define it,
-and the report comes from a kernel's `scenario`.
+appended to the ledger, and the status report made again from what the ledgers now hold, with counts and why a check
+gave no verdict. Like the status reference it holds no status rules: the plan reads whether a record counts as the
+status rules define it, and the report comes from a kernel's `scenario`.
 """
 from __future__ import annotations
 
@@ -504,7 +504,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
             sess = ps.KEEP_OPEN.get(binding["name"])
             offered = {c.get("capability") for c in sess.manifest.get("capabilities", []) if isinstance(c, dict)} if sess else set()
             if sess is None or "obligation.check" not in offered:
-                finals[name] = {"refused": "no-check"}  # the binding or its provider does not check
+                finals[name] = {"refused": "check-not-offered"}  # the binding or its provider does not check
                 continue
             item = {k: v for k, v in ps.ENUMERATED[name]["item"].items() if k != "inputs"}
             uses = {t.get("name") for t in sess.manifest.get("tools", []) if isinstance(t, dict)}  # the tools it says it uses
@@ -546,11 +546,15 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
             if finals[name].get("final", {}).get("verdict") in ("error", "unavailable")
         ]
     # Step 13: record passed and failed verdicts and stable unsupported reasons, in plan order.
-    records = []
+    # Decision 0082 rule 3: each check that ends without a verdict is named, with the rule that refused it or with its
+    # provider's own words. The two stay apart, so nothing a provider says can be taken for the host's.
+    records, silent = [], []
     for name in plan:
         got = finals[name]
+        entry = {"binding": ps.ENUMERATED[name]["binding"]["name"], "name": name}
         if "refused" in got:
             counts["refused"] += 1
+            silent.append(dict(entry, ended="refused", reason=got["refused"]))
             continue
         final = got.get("final", {})
         verdict = "unavailable" if got.get("unavailable") else final["verdict"]
@@ -559,8 +563,12 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
         evidence = verdict in ("passed", "failed")
         if (evidence or unsupported) and not inputs_unchanged(root, ps.ENUMERATED[name]["inputs"]):
             counts["error"] += 1
+            silent.append(dict(entry, ended="error"))
             continue
         counts[verdict] += 1
+        if not evidence:
+            words = {"provider_reason": reason} if got.get("by_provider") and isinstance(reason, str) else {}
+            silent.append(dict(entry, ended=verdict, **words))
         if evidence or unsupported:
             preimage = judged["obligations"][name]["preimage"]
             identity = {"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
@@ -585,6 +593,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
     ps.set_amendment_doubt(doubts, ps.has_authored_amendments(judged.get("amendments"), new_entries))
     doubts.extend(ps.ledger_doubts(note, absent))
     out["counts"] = counts
+    out["not_answered"] = ps.canonical_set(silent)
     return out
 
 

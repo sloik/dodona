@@ -26,7 +26,7 @@ The kernel reads one JSON value on standard input, takes the command as its one 
 | `session --deadline-ms N --max-line N --max-log N -- <provider>` | Holds one session with the provider command and reports `ok` or the reason it failed. Reads no input |
 | `check` | Takes one obligation through the provider command to a verdict, giving each run to the executor command, or refuses the check with the reason |
 | `status` | Reports the status of a whole project from its project file, its providers and its ledgers, or refuses it with the reason. Runs nothing |
-| `run` | Does what `status` does, checks every obligation with no current result through its provider and the executor command in batches, records the verdicts in the run's ledger, and reports as `status` does with `counts`; or refuses with the reason |
+| `run` | Does what `status` does, checks every obligation with no current result through its provider and the executor command in batches, records the verdicts in the run's ledger, and reports as `status` does, with `counts` and `not_answered`; or refuses with the reason |
 
 A refusal the contract names is an answer, with exit status 0. Anything else the kernel cannot handle (an unknown command or kind, input of the wrong shape, a file it cannot read or write) prints nothing on standard output and ends with a status that is not 0.
 
@@ -45,7 +45,7 @@ The kernel answers every step. A step that has nothing to act on changes nothing
 - `tree.rs` validates the parent links in a tree scenario, counts hard gates over each subtree and removes a branch with all its descendants.
 - The separation levels are `acts::LEVELS`; the assurance scale is `assurance::SCALE`. The level a status report shows for an intent is on that scale, and an exception in it is graded by `acts::grade` like every other act.
 - Identity, core keys and hexadecimal are in `canonical.rs`. A preimage with a field that the definition does not have is refused as `unknown-field`, at every level the definition closes: the top level, `inputs` (which allows names that start with `x-`), `provider`, and each entry of `inputs.tools` and `inputs.artifacts` (`canonical::unknown_field`). In status scenarios an evidence record whose preimage cannot be keyed is rejected, and an entry that is not a record at all is neither counted nor rejected.
-- An act record that is malformed is graded `self`. Nothing above `helper` is granted unless the check value also covers `kind`, `target`, `result` and `lineage`.
+- An act record that is malformed is graded `self`. So is one in which the `id` or the `session` of the actor or of the worker is empty, because it names nobody to be separate from; its claim is kept ([decision 0076](../decisions/0076-an-empty-identity-earns-no-separation.md)). Nothing above `helper` is granted unless the check value also covers `kind`, `target`, `result` and `lineage`.
 
 ## Hosting providers
 

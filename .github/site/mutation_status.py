@@ -26,6 +26,7 @@ import cite_run  # noqa: E402
 import host  # noqa: E402
 from kit_adequacy import reconcile_shards  # noqa: E402
 from policy_input import NotValid  # noqa: E402
+from run_run_cases import status_part  # noqa: E402
 
 RECEIPT_TEST = "conformance/project/mutation-receipt.test.js"
 MODEL_TEST = "conformance/project/model-witnesses.test.js"
@@ -260,9 +261,9 @@ def require_caught(status: dict, checks: dict[str, str], defects: dict[str, list
 def extract_report(run: dict, first: dict, second: dict, *, intent: str = "0005",
                    checks: dict[str, str] = OBLIGATIONS, defects: dict[str, list[str]],
                    gates: dict[str, int] | None = None) -> dict:
-    status = {name: value for name, value in run.items() if name != "counts"}
+    status = status_part(run)
     if "refused" in status:
-        raise ValueError(f"the native evidence project refused with {status['refused']}: {status.get('detail', '')}")
+        raise ValueError(f"the native evidence project refused with {status['refused']}: {status.get('detail', '')!r}")
     if any(canonical.encode(reader) != canonical.encode(status) for reader in (first, second)):
         raise ValueError("the native project run and both status readers must agree")
     report = status["report"]

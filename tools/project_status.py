@@ -350,6 +350,7 @@ def touch_report(definitions: list[dict], touches: dict) -> dict:
 
 
 def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict) -> tuple[dict, list, list]:
+    """What each provider lists, and what it could not make into a check, with its own words (decision 0082 rule 1)."""
     found, listed, unchecked = {}, [], []
     for binding in sorted((b for b in bindings if "obligation.enumerate" in b["capabilities"]), key=lambda b: sort_key(b["name"])):
         files = claims[binding["name"]]
@@ -398,9 +399,10 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
                 **({"defect_of": item["defect_of"]} if "defect_of" in item else {})}
             listed.append({"binding": binding["name"], "name": item["name"]})
             ENUMERATED[item["name"]] = {"binding": binding, "item": item, "inputs": given}
-        unchecked += [r["name"] for r in rejected]
+        unchecked += [{"binding": binding["name"], "name": r["name"], **{key: r[key] for key in ("code", "detail") if isinstance(r.get(key), str)}}
+                      for r in rejected]
     listed.sort(key=lambda o: (sort_key(o["binding"]), sort_key(o["name"])))
-    return found, listed, canonical_sorted(unchecked)
+    return found, listed, canonical_set(unchecked)
 
 
 # Step 7. Intents.
@@ -435,9 +437,14 @@ def project_name_of(project: dict) -> str | None:
 
 def scoped_links_shaped(criterion: dict) -> bool:
     """Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
-    authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns."""
+    authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns. Decision 0082:
+    only it may name the authored patterns that matched nothing; for a scoped one the links say it already."""
     if "scopes" not in criterion:
-        return not any(isinstance(link, dict) and "patterns" in link for link in criterion["links"])
+        lost = criterion.get("unmatched", [])
+        return strings(lost) and all(lost) and len(set(lost)) == len(lost) \
+            and not any(isinstance(link, dict) and "patterns" in link for link in criterion["links"])
+    if "unmatched" in criterion:
+        return False
     scopes = criterion["scopes"]
     if not isinstance(scopes, dict) or not scopes or not all(
             isinstance(name, str) and name != "" and isinstance(patterns, list) and patterns
@@ -464,8 +471,14 @@ def intent_shape(it) -> bool:
             for c in it["criteria"])
 
 
+def refused_file(entry: dict) -> str:
+    """A file its provider refused, for a person: the path, then the provider's own code and words, which nobody else knows."""
+    said = ": ".join(word for word in (entry.get("code"), entry.get("detail")) if isinstance(word, str) and word)
+    return f"{entry['path']} ({said})" if said else entry["path"]
+
+
 def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: list, claims: dict,
-               *, require_touches: bool, project_name: str | None = None) -> tuple[dict, dict, bool, list, list]:
+               *, require_touches: bool, project_name: str | None = None) -> tuple[dict, dict, bool, list, list, list]:
     answers = []
     authored = []
     for binding in sorted((b for b in bindings if "intent.index" in b["capabilities"]), key=lambda b: sort_key(b["name"])):
@@ -482,7 +495,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
                            and strings(it.get("touches", [])) and all(it.get("touches", [])) for it in items):
             raise Stop("bad-answer", f"binding {binding['name']}: the answer does not have the shape the contract gives")
         if rejected:
-            raise Stop("intent-unreadable", ", ".join(r["path"] for r in rejected))
+            raise Stop("intent-unreadable", ", ".join(map(refused_file, rejected)))
         answers += items
         authored.extend(amendments)
     unread_criteria = any("not_applicable" in c or (c["gate"] != "deferred" and ("condition" in c or "limit_days" in c))
@@ -499,6 +512,7 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
                     raise Stop("unknown-link", f"{it['name']} criterion {c['id']}: {link['binding']}/{link['obligation']}")
     intents = {}
     scope_doubts: set = set()
+    missing = []  # decision 0082 rule 2: the patterns that match no obligation of this project
     for it in answers:
         if it["name"] in intents:
             raise Stop("duplicate-intent", it["name"])
@@ -506,6 +520,9 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
         for criterion in it["criteria"]:
             links = criterion["links"]
             scopes = criterion["scopes"] if "scopes" in criterion else None
+            lost = criterion.get("unmatched", [])
+            if lost and links:
+                scope_doubts.add(UNMATCHED_DOUBT)
             if scopes is not None:
                 # Decision 0048: only the judged project's scope earns credit, and every pattern in it must resolve.
                 active = scopes.get(project_name) if project_name is not None else None
@@ -513,9 +530,11 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
                     scope_doubts.add(UNKNOWN_SCOPE_DOUBT)
                     links = []
                 else:
-                    if any(not any(pattern in link["patterns"] for link in links) for pattern in active):
+                    lost = [pattern for pattern in active if not any(pattern in link["patterns"] for link in links)]
+                    if lost:
                         scope_doubts.add(UNRESOLVED_SCOPE_DOUBT)
                     links = [link for link in links if set(link["patterns"]) & set(active)]
+            missing += [{"intent": it["name"], "criterion": criterion["id"], "pattern": pattern} for pattern in lost]
             item = {"words": criterion["statement"], "gate": criterion["gate"],
                     "checked_by": canonical_sorted(link["obligation"] for link in links)}
             if scopes is not None:
@@ -546,8 +565,8 @@ def intents_of(root: pathlib.Path, site: dict, bindings: list[dict], listed: lis
                 raise Stop("intent-cycle", name)
             seen.add(here)
     touches = {intent["name"]: intent.get("touches", []) for intent in answers}
-    ordered = [doubt for doubt in (UNKNOWN_SCOPE_DOUBT, UNRESOLVED_SCOPE_DOUBT) if doubt in scope_doubts]
-    return intents, touches, unread_criteria, authored, ordered
+    ordered = [doubt for doubt in (UNKNOWN_SCOPE_DOUBT, UNRESOLVED_SCOPE_DOUBT, UNMATCHED_DOUBT) if doubt in scope_doubts]
+    return intents, touches, unread_criteria, authored, ordered, canonical_set(missing)
 
 
 # Step 8. Ledgers.
@@ -697,6 +716,7 @@ def required_tree_has_undefined_child(required: list, intents: dict) -> bool:
 AMENDMENT_DOUBT = "an authored amendment has no native status judgement"
 UNKNOWN_SCOPE_DOUBT = "a scoped criterion declares no scope for this project"
 UNRESOLVED_SCOPE_DOUBT = "a scoped check pattern matches no obligation in this project"
+UNMATCHED_DOUBT = "a check pattern matches no obligation, though its criterion has a check"
 CLOCK_DOUBT = "a deferred gate's clock has not started or cannot run"
 RUNS_DOUBT = "runs that must agree are not complete"
 CRITERIA_DOUBT = "a criterion declares what no status rule reads"
@@ -760,11 +780,13 @@ def act_malformed(r) -> bool:
 def native_act_level(r) -> int:
     """An act's level as the status rules grade it in native status, as a place on LEVELS. Native status hands the
     rules no attestors (step 9), so nothing is vouched for and no act grades above `helper`: `helper` when the record
-    is well formed and its actor and worker are distinct in both id and session, `self` otherwise."""
+    is well formed and its actor and worker are distinct in both id and session, `self` otherwise. An empty id or
+    session on either side names nobody to be distinct from (decision 0076)."""
     if act_malformed(r):
         return 0
     actor, worker = r["actor"], r["worker"]
-    return 1 if actor["id"] != worker["id"] and actor["session"] != worker["session"] else 0
+    named = all((actor["id"], actor["session"], worker["id"], worker["session"]))
+    return 1 if named and actor["id"] != worker["id"] and actor["session"] != worker["session"] else 0
 
 
 def policy_doubts(asked: dict, comparison: dict | None, entries: list) -> list[str]:
@@ -899,7 +921,7 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
                     owners[f["path"]] = b["name"]
     definitions = definitions_of(root, site, bindings, claims)
     obligations, listed, unchecked = obligations_of(root, site, bindings, claims)
-    intents, touches, unread_criteria, authored, scope_doubts = intents_of(
+    intents, touches, unread_criteria, authored, scope_doubts, missing = intents_of(
         root, site, bindings, listed, claims, require_touches=definitions is not None,
         project_name=project_name_of(project))
     entries, ledger_note, absent = entries_of(root, asked)
@@ -913,8 +935,8 @@ def run(asked, *, include_ledger_doubts: bool = True) -> dict:
     if "as_of" in asked:
         judged["as_of"] = asked["as_of"]
     out = {"judged": judged, "coverage": coverage(intents, policy["min_hard_gates"]), "policy_source": asked["policy_source"],
-           "ledger": ledger_note, "not_served": not_served, "not_checkable": unchecked,
-           "policy_not_applied": asked["policy"]["not_applied"]}
+           "ledger": ledger_note, "not_served": not_served, "not_checkable": canonical_sorted(item["name"] for item in unchecked),
+           "not_checkable_why": unchecked, "not_matched": missing, "policy_not_applied": asked["policy"]["not_applied"]}
     if comparison is not None:
         out["policy_comparison"] = comparison
     criteria = [criterion for intent in intents.values() for criterion in intent["criteria"].values()]

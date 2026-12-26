@@ -69,6 +69,10 @@ def main() -> int:
     if script.get("restart_probe") in ("before-acceptance", "after-acceptance"):
         return stop_before_reply(script["restart_probe"], asked, Path(sys.argv[1]).parent, Path(script["run_ledger"]))
     mode = script.get("mode", "")
+    if "works_for_batches" in script:  # the mode breaks only the batches after these
+        with open(sys.argv[2], encoding="utf-8") as record:
+            if sum(1 for _ in record) <= script["works_for_batches"]:
+                mode = ""
     if "recover_after_batches" in script:
         with open(sys.argv[2], encoding="utf-8") as record:
             batch = sum(1 for _ in record)

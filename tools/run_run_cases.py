@@ -12,8 +12,9 @@ reference, tools/project_run.py, run on their own copies. Most of what is judged
 - the batches the executor was sent, the verdicts appended to the ledger, the counts and the statuses the case
   writes by hand must hold;
 - the counts must add up: reused and checked to the obligations, the verdicts and refusals to checked;
-- the report, but for its counts, must equal what the STATUS command reports on the same project straight after;
+- the report, but for what only a run says, must equal what the STATUS command reports on the same project straight after;
 - run a second time, the command must send the executor nothing and check nothing;
+- what only a run says, its counts and the checks without an answer, must hold in every run of a case;
 - what it judged, the ledger it wrote and what it asked its providers must equal the reference's;
 - the report must be what KERNEL's `scenario` command gives for what it judged (KERNEL other than the one judged).
 
@@ -45,9 +46,17 @@ EXECUTOR = ROOT / "conformance" / "project" / "fake_batch_executor.py"
 REFERENCE = [sys.executable, str(ROOT / "tools" / "project_run.py")]
 REFERENCE_STATUS = [sys.executable, str(ROOT / "tools" / "project_status.py")]
 TIMEOUT = 300
-COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "policy_not_applied", "project_doubts", "touch_collisions",
-            "policy_comparison", "counts")
+COMPARED = ("judged", "coverage", "ledger", "not_served", "not_checkable", "not_checkable_why", "not_matched", "policy_not_applied",
+            "project_doubts", "touch_collisions", "policy_comparison", "counts", "not_answered")
+RUN_KEYS = {"counts", "not_answered"}  # what a run's output has beside the status command's (status_part takes them out)
+LATER_RUNS = {"again": "the second run", "settled": "the run after the sample was complete", "edited_run": "the run after the edit"}
+WITHOUT_VERDICT = ("error", "unavailable", "unsupported", "refused")
 COUNT_KEYS = ("obligations", "reused", "known_unsupported", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "not_checkable")
+
+
+def status_part(answer: dict) -> dict:
+    """What a run's answer has in common with the status command's: everything but the fields only a run has."""
+    return {key: value for key, value in answer.items() if key not in RUN_KEYS}
 
 
 def large_directory_report(root: pathlib.Path, count: int) -> dict:
@@ -398,8 +407,7 @@ def recovery_problems(expect: dict, got: dict, obligations: int) -> list[str]:
     again = got["again"]
     if not isinstance(again, dict) or not same(again.get("counts"), expected):
         return problems + ["recovery did not pass every missing check and reuse each completed result"]
-    after = {key: value for key, value in again.items() if key != "counts"}
-    if not same(after, got["after_retry"]):
+    if not same(status_part(again), got["after_retry"]):
         problems.append("recovered status differs from the second run")
     if not same(expect["recorded"], got["recorded_after_retry"]):
         problems.append("the recovered ledger does not record exactly the expected verdicts")
@@ -501,17 +509,62 @@ def sample_problems(got: dict, expect: dict) -> list[str]:
     return []
 
 
-def observations(case: dict, got: dict) -> list[str]:
-    """Check what both the candidate and the reference must actually do."""
-    expect, first, problems = case["expect"], got["first"], []
-    counts = first.get("counts", {})
+def not_answered_problems(answers, counts: dict) -> list[str]:
+    """Decision 0082 rule 3, from the text alone: every check counted without a verdict is named once under that count, the
+    host's `reason` stands on every refused check and on no other, and a provider's words only where it could give them."""
+    if not isinstance(answers, list) or not all(
+            isinstance(item, dict) and {"binding", "name", "ended"} <= set(item) <= {"binding", "name", "ended", "reason", "provider_reason"}
+            and all(isinstance(value, str) for value in item.values()) for item in answers):
+        return ["not_answered must be a list of objects, each with a binding, a name, how it ended, and at most a reason or a provider_reason"]
+    problems = []
+    if Counter(item["ended"] for item in answers) != Counter({ended: counts[ended] for ended in WITHOUT_VERDICT if counts[ended]}):
+        problems.append(f"not_answered does not name exactly the checks counted without a verdict: {answers}")
+    if len({item["name"] for item in answers}) != len(answers):
+        problems.append("not_answered names a check twice")
+    if any(("reason" in item) != (item["ended"] == "refused") for item in answers):
+        problems.append("a refused check gives the rule that refused it, and only a refused one does")
+    if any("provider_reason" in item and item["ended"] not in ("error", "unsupported") for item in answers):
+        problems.append("a provider's reason stands on a check its provider did not end")
+    return problems
+
+
+def own_problems(answer: dict) -> tuple[bool, list[str]]:
+    """What only a run's answer holds, judged by itself: whether it has whole counts, and what is wrong with them or with its
+    list of the checks they count without a verdict."""
+    counts, problems = answer.get("counts", {}), []
     if not isinstance(counts, dict) or set(counts) != set(COUNT_KEYS) or not all(type(counts[k]) is int for k in COUNT_KEYS):
-        return [f"counts must hold exactly {list(COUNT_KEYS)}, as whole numbers"]
+        return False, [f"counts must hold exactly {list(COUNT_KEYS)}, as whole numbers"]
     if counts["reused"] + counts["known_unsupported"] + counts["checked"] != counts["obligations"] or \
             sum(counts[v] for v in ("passed", "failed", "error", "unavailable", "unsupported", "refused")) != counts["checked"]:
         problems.append(f"the counts do not add up: {counts}")
+    return True, problems + not_answered_problems(answer.get("not_answered"), counts)
+
+
+def later_run_problems(got: dict, reference: dict) -> list[str]:
+    """The status command after a run cannot show what only a run says. So each later run of a case is held to the same rules
+    as the first, and to what the reference answered there."""
+    problems = []
+    for stage, name in LATER_RUNS.items():
+        mine, its = got.get(stage) or {}, reference.get(stage) or {}
+        if mine and "refused" not in mine:
+            problems += [f"{name}: {problem}" for problem in own_problems(mine)[1]]
+        differ = [field for field in COMPARED if not same(mine.get(field), its.get(field))]
+        if differ or mine.get("refused") != its.get("refused"):
+            problems.append(f"{name} differs from the reference's, in {differ or ['refused']}")
+    return problems
+
+
+def observations(case: dict, got: dict) -> list[str]:
+    """Check what both the candidate and the reference must actually do."""
+    expect, first = case["expect"], got["first"]
+    whole, problems = own_problems(first)
+    if not whole:
+        return problems
+    counts = first["counts"]
     if "counts" in expect and not same(counts, dict(counts, **expect["counts"])):
         problems.append(f"counts: expected {expect['counts']}, got {counts}")
+    if "not_answered" in expect and not same(first.get("not_answered"), expect["not_answered"]):
+        problems.append(f"not_answered: expected {expect['not_answered']}, got {first.get('not_answered')}")
     if "batches" in expect:
         shape = [sorted(r["run"]["inputs"][0]["path"] if r["run"]["inputs"] else "" for r in b["runs"]) for b in got["sent"]]
         if len(got["sent"]) != expect["batches"]:
@@ -535,7 +588,7 @@ def observations(case: dict, got: dict) -> list[str]:
     if not isinstance(after, dict) or "refused" in after:
         problems.append(f"the status command straight after did not report ({after})")
     else:
-        mine = {k: v for k, v in first.items() if k != "counts"}
+        mine = status_part(first)
         if case.get("files_change_during_run"):
             # The project's files changed under the run, so the status straight after keys them anew and cannot
             # equal the run's view; what the run withheld is judged by the case's own "recorded".
@@ -579,7 +632,7 @@ def observations(case: dict, got: dict) -> list[str]:
 def reference_report(case: dict, ref: dict, kernel: list[str]) -> dict:
     """Check the reference before its observations can be used to name a mismatch."""
     answer = ref["first"]
-    if set(answer) != rsc.output_keys(answer) | {"counts"} or not isinstance(answer.get("touch_collisions", {}), dict) or any(
+    if set(answer) != rsc.output_keys(answer) | RUN_KEYS or not isinstance(answer.get("touch_collisions", {}), dict) or any(
             not isinstance(answer[field], kind) for field, kind in rsc.REFERENCE_FIELDS.items()):
         raise Unfinished("the reference gave no complete run premise")
     view = answer["judged"]
@@ -664,6 +717,9 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
             problems.append("the providers started or asked differ from the reference's")
         return problems
     report = reference_report(case, ref, kernel)
+    wrong_reference = later_run_problems(ref, ref)
+    if wrong_reference:
+        raise Unfinished("; ".join(wrong_reference))
     if "refused" in first:
         return problems + [f"refused {first['refused']} ({first.get('detail')}), expected a report"]
     problems.extend(observations(case, got))
@@ -674,6 +730,7 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
     for field in COMPARED:
         if not same(first.get(field), ref["first"].get(field)):
             problems.append(f"{field} differs from the reference")
+    problems.extend(later_run_problems(got, ref))
     if got["ledger_bytes"] != ref["ledger_bytes"]:
         problems.append("the ledger it wrote differs, byte for byte, from the reference's")
     if not same(got["asked"], ref["asked"]):
