@@ -10391,13 +10391,21 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
                         ("const x = 1;\vtest('a', () => {});\n", [])):
         if node_test.tests_in(text)[0] != names:
             problems.append(f"providers/node-test/provider.py: {text!r} was read as declaring {node_test.tests_in(text)[0]}")
+    others = (".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx")
     with tempfile.TemporaryDirectory(prefix="dodona-node-provider-") as scratch:
-        for ending, code in ((".js", "no-test"), (".mjs", "not-js"), (".ts", "not-js")):
+        for ending, codes in ((".js", ["no-test"]), *((other, ["not-js"]) for other in others), (".json", []), (".JS", [])):
             silent = pathlib.Path(scratch, "silent.test" + ending)
             silent.write_text("describe('d', () => { test('a', () => {}); });\n", encoding="utf-8")
             listed = node_test.enumerate_obligations({"files": [{"path": silent.as_posix()}]})
-            if [item["code"] for item in listed["rejected"]] != [code]:
-                problems.append(f"providers/node-test/provider.py: silent.test{ending}, in which it finds no test, is neither listed nor refused")
+            if (found := [item["code"] for item in listed["rejected"]]) != codes:
+                problems.append(f"providers/node-test/provider.py: silent.test{ending}, in which it finds no test, is refused with {found}, not with {codes}")
+    # What a user is told about such files: the guide's row names each ending, and the first-run page says that the report names them.
+    guide, page = ((ROOT / "docs" / name).read_text(encoding="utf-8") for name in ("writing-a-provider.md", "first-run.md"))
+    row = next((line for line in guide.split("\n") if line.startswith("| `not-js` |")), "")
+    if missing := [other for other in others if f"`{other}`" not in row]:
+        problems.append(f"docs/writing-a-provider.md: the row of `not-js` leaves out {', '.join(missing)}, which the Node test provider refuses")
+    if not re.search(r"a file that holds two of them, or none, .{1,200} The report names each of them\b", page) or "nothing about a file without" in page:
+        problems.append("docs/first-run.md: does not say that the report names a test file in which no test is found")
     problems.extend(node_failure_problems(node_test))
     import intents  # noqa: F401  puts the intents provider's reader on the path
     import intents_md

@@ -59,7 +59,7 @@ Only the calls are read, below the message, so no text in a message can pass for
 
 **3. The two runs differ in the replacement and in nothing else.** Both are made by the same command, and each gets a fresh copy and an empty folder for temporary files. A run that prints more than 8 MiB is stopped, as under 0056, and counts for nothing. 0056 takes it to have no exit status then. But Node's test runner catches the signal and ends with 1, as if the test had failed, so the provider's runner now goes by the stop itself.
 
-**4. A test file in which the provider finds no test is refused by name**, with the code `no-test`. A test file is, as in 0035, one named `test.js` or ending in `.test.js`. One that is named like it with another ending (`.mjs`, `.cjs`, `.ts` and the like) is refused with the code `not-js`.
+**4. A test file in which the provider finds no test is refused by name**, with the code `no-test`. A test file is, as in 0035, one named `test.js` or ending in `.test.js`. One named like it that ends in `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx` instead is refused with the code `not-js`. Any other name is no test file here: not `x.test.json`, and not `x.Test.js` either, because letter case counts.
 
 Everything else in 0056 stays: the clean copy passes first, the one top-level result names the test, and the exit status is 1. An ordinary check of a test is read as before, from the printed report.
 
@@ -101,4 +101,4 @@ Rule 4 is stricter. A project whose binding takes in a test file without a reada
 - A test that asserts in its own function or in a case's, waits for the work it starts, and still doesn't get its planted defect counted.
 - A text that a test prints or puts into a message, and that changes the answer.
 - A supported version of Node that names the calls in another way. No planted defect would count there any more, so it would be noticed. For this record, 176 ways for a test to pass or fail under a planted defect were tried on five versions, from 22.0.0 to a preview of 27. Each ended as the rules say. The provider from before answers 140 of them otherwise: it counts 27 as caught though nothing shows it, and refuses 64 that the test did catch.
-- A test file that neither an obligation nor a refusal names.
+- A file with a name that rule 4 lists, and that neither an obligation nor a refusal names.

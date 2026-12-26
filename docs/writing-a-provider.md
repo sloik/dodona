@@ -446,7 +446,7 @@ gets the same name:
 | `name-twice` | node-test `rejected` | The test name is used twice in the file |
 | `multiple-tests` | node-test `rejected` | More than one test where one obligation was expected |
 | `no-test` | node-test `rejected` | A file named like a test in which no top-level test is found |
-| `not-js` | node-test `rejected` | A file named like a test, but with another ending than `.js`, such as `.mjs` or `.ts` |
+| `not-js` | node-test `rejected` | A file named like a test that ends in `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx`, not in `.js` |
 | `name-is-file` | node-test `rejected` | The test name is the file itself |
 | `defect-that-removes-nothing` | tlc `rejected` | A planted defect whose removal changes nothing |
 | `defect-of-nothing` | tlc `rejected` | A planted defect of no obligation |
