@@ -198,7 +198,7 @@ A visitor who gives a name hears it when they leave.
 
 A test file holds exactly one top-level test, and cases that belong together go inside it. The report gives them one line, and `captured.txt` says which case failed.
 
-The criteria that count are the ones between the two `---` lines. In `checks`, `*` stands for any text. The two comments must be there word for word, although they name a script of dodona's own: `--write` puts a table between them that shows people the same criteria.
+The criteria that count are the ones between the two `---` lines. In `checks`, a name takes letters, digits, `_`, `/`, `.` and `-`. `*` stands for any text and `?` for one character, also for what a name can't hold there, such as the `::` and the spaces in the report. The two comments must be there word for word, although they name a script of dodona's own: `--write` puts a table between them that shows people the same criteria.
 
 Require the goal in `policy.toml`, then run:
 

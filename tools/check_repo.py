@@ -11502,6 +11502,52 @@ def first_run_problems(workflow: dict, page: str) -> list[str]:
     return found
 
 
+def check_name_problems(pages: dict[str, str], reader) -> list[str]:
+    """Where somebody who copies a check's name from a report into a goal is left without help, by the pages that describe a goal
+    or by what the reader says when it refuses that name."""
+    found, taken = [], {each for each in map(chr, range(32, 127)) if reader.PATTERN.fullmatch(each) and not each.isalnum()}
+    for where, page in pages.items():
+        told = re.search(r"In `checks`, a name takes letters, digits((?:,| and) `[^`]`)+\.", page)
+        if told is None or set(re.findall(r"`([^`])`", told[0])) | {"*", "?"} != taken:
+            found.append(f"{where} does not say which characters a name takes")
+    for name, odd in (("tests/test_cart.py::test_total", ":"), ("tests/greet.test.js::greets by name", " :"), ("tests/test_cart.py::test_total[2-7]", ":[]")):
+        try:
+            reader.criteria_of({"criteria": json.dumps([{"id": "1", "words": "The total is right", "gate": "hard", "checks": ["tests/*", name]}])})
+            found.append(f"the reader takes {name!r}, so this check has nothing to judge")
+        except reader.Unreadable as err:
+            said = str(err)
+            if repr(name) not in said or any(repr(each) not in said for each in odd) or "`*`" not in said:
+                found.append(f"the refusal of {name!r} does not say what is wrong with it and what to write: {said}")
+    return found
+
+
+def gap_a_refused_check_name_says_what_to_write() -> None:
+    """A fresh session tried dodona on a project with pytest (issue 360) and copied its checks' names into `checks` as the report
+    shows them, with `::`. The reader refused them with "checks must be a list of name patterns", though they stood in a list, and
+    no document said which characters a name may hold. It found out from the reader's source."""
+    import types
+
+    pages = {where: (ROOT / where).read_text(encoding="utf-8") for where in ("docs/first-run.md", "intents/README.md")}
+    source = (ROOT / "providers/intents/intents_md.py").read_text(encoding="utf-8")
+
+    def reader(find: str = "", replace: str = ""):
+        made = types.ModuleType("planted_intents_md")
+        made.__file__ = str(ROOT / "providers/intents/intents_md.py")
+        exec(compile(source.replace(find, replace) if find else source, "planted_intents_md", "exec"), made.__dict__)
+        return made
+
+    problems.extend(f"names in `checks`: {each}" for each in check_name_problems(pages, reader()))
+    for plant, page, find, replace in (
+            ("a page that names no characters", "docs/first-run.md", "In `checks`, a name takes ", "In `checks`, write a name. It takes "),
+            ("a page that promises one character more", "intents/README.md", "a name takes letters, digits, ", "a name takes letters, digits, `:`, "),
+            ("a refusal that names no character", None, " holds {', '.join(map(repr, odd))},", " is no name pattern,"),
+            ("a refusal that names no pattern", None, "{name!r} in checks", "a name in checks")):
+        if (pages[page] if page else source).count(find) != 1:
+            problems.append(f"names in `checks`: the planted mistake no longer applies: {plant}")
+        elif not check_name_problems({**pages, page: pages[page].replace(find, replace)} if page else pages, reader() if page else reader(find, replace)):
+            problems.append(f"names in `checks`: {plant} is not noticed")
+
+
 def gap_the_first_run_page_is_followed_on_every_system() -> None:
     """Nothing led anyone from a copy of dodona to an answer about their own project, though two criteria wait for somebody
     who does just that (issue 482). A page that does is wrong as soon as one command on it prints something else."""
@@ -11675,7 +11721,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail, gap_pinned_executor_refusals_can_fail, gap_an_observation_names_the_reports_it_rests_on,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
-              gap_a_provider_with_a_runner_can_be_used,
+              gap_a_provider_with_a_runner_can_be_used, gap_a_refused_check_name_says_what_to_write,
               gap_js_plant_cli_uses_supervisor, gap_rust_plant_cli_uses_supervisor,
               gap_js_planted_defect_anchors_exist, gap_js_provider_cleanup_plant_targets_shutdown,
               gap_rust_planted_defect_anchors_exist, gap_metrics_self_test_anchors_exist,
@@ -15562,7 +15608,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         text = answer if isinstance(answer, str) else json.dumps(answer or self.ANSWER)
         (self.project / "answer.json").write_text(text, encoding="utf-8")
         told, aside = io.StringIO(), io.StringIO()
-        with patch.object(pathlib.Path, "cwd", return_value=self.project), patch.object(sys, "argv", ["use.py", *words]), \
+        with contextlib.chdir(self.project), patch.object(sys, "argv", ["use.py", *words]), \
                 contextlib.redirect_stdout(told), contextlib.redirect_stderr(aside):
             ended = self.use.main()
         self.aside = aside.getvalue()
@@ -15957,7 +16003,6 @@ for line in sys.stdin:
                            '[project]\nname = "lines"\nconfig = "0.2"\neol = "lf"\nbom = "forbidden"\n\n[[binding]]\nname = "widths"\nprovider = "trial.ruler"\n'
                            'capabilities = ["obligation.enumerate", "obligation.check"]\nmatch = ["*.txt"]\n'}.items():
             (self.project / name).write_text(text, encoding="utf-8", newline="\n")
-        self.enterContext(contextlib.chdir(self.project))
         named = ("site", "--tool", f"python={sys.executable}", "--tool", "ruler-runner=providers/ruler/runner")
         self.assertIn("--tool-version ruler-runner=VERSION", self.said(*named)[1])
         self.assertEqual(self.said(*named, "--tool-version", "ruler-runner=1.0")[0], 0, self.aside)
