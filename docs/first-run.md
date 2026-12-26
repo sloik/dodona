@@ -186,7 +186,7 @@ project failed
 intent 0001 open, not shown: criterion 1
   evidence: none, separation: self (match-check), 0 of 3 acts apart or better
 check tests/greet.test.js::greets by name passed
-  it does not count: not every mistake planted for it was noticed
+  it does not count: a check with a mistake planted for it has not passed
 check tests/greet.test.js::greets by name::defect:the name is forgotten failed
   what it printed is in out/pinned-runs/r1-…/captured.txt
 ran 2 of 2 checks: 1 passed, 1 failed

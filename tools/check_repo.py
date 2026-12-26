@@ -10907,8 +10907,8 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
     row = next((line for line in guide.split("\n") if line.startswith("| `not-js` |")), "")
     if missing := [other for other in others if f"`{other}`" not in row]:
         problems.append(f"docs/writing-a-provider.md: the row of `not-js` leaves out {', '.join(missing)}, which the Node test provider refuses")
-    if "A file in which no test ran gets no answer, and the report says `no-test-ran`." not in page:
-        problems.append("docs/first-run.md: does not say how the report names a test file in which no test ran")
+    if "if no test ran in its file, which the report calls `no-test-ran`, or if the test it is called after didn't run, which it calls `not-this-test`." not in page:
+        problems.append("docs/first-run.md: does not say how the report names a check in which no test ran, or not the one it is called after")
     problems.extend(node_failure_problems(node_test))
     import intents  # noqa: F401  puts the intents provider's reader on the path
     import intents_md
