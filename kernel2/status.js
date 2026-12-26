@@ -6,7 +6,7 @@ const strictJson = require('./strict-json');
 const vocabulary = require('./vocabulary');
 const { SCALE } = require('./assurance');
 const { floorFor, gradeAct, isMalformed } = require('./acts');
-const { LEVELS, rank } = require('./intent');
+const { LEVELS, rank, hardGateFloor } = require('./intent');
 const { projectSample, validDeclaration, policyViolations } = require('./varying');
 
 const CONFIRM = 'confirm-baseline';
@@ -643,7 +643,7 @@ function report(state, ledger) {
   }
   const shown = {};
   for (const [id, judged] of Object.entries(reports)) {
-    const minimum = parents.has(id) ? 1 : Math.max(1, state.policy.min_hard_gates);
+    const minimum = parents.has(id) ? 1 : hardGateFloor(state.policy);
     judged.status = treeStatus(judged, minimum);
     put(shown, id, {
       status: judged.status, baseline: judged.baseline, gates: judged.gates, score: judged.score, shown: judged.shown, exceptions: judged.exceptions, separation: judged.separation,
@@ -678,6 +678,11 @@ function withDefaults(intents) {
   return intents;
 }
 
+// Checked before any step is taken, so that the refusal is not mistaken for a step that threw.
+function validate(scenario) {
+  hardGateFloor(scenario.policy);
+}
+
 function runScenario(scenario, { finalOnly = false } = {}) {
   const state = {
     self: scenario.self,
@@ -698,4 +703,4 @@ function runScenario(scenario, { finalOnly = false } = {}) {
   return results;
 }
 
-module.exports = { baselineOf, pairingTarget, levelFor, report, runScenario, validUnsupportedReason };
+module.exports = { baselineOf, pairingTarget, levelFor, report, validate, runScenario, validUnsupportedReason };

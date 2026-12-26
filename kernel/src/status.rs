@@ -738,18 +738,18 @@ fn tree_order(intents: &Value) -> (BTreeMap<&str, &str>, Vec<&str>) {
 }
 
 /// The report after the last step alone, which is all a project's status reads (step 10).
-pub fn last(v: &Value) -> Option<Value> {
-    reports(v, true).pop()
+pub fn last(v: &Value) -> Result<Option<Value>, String> {
+    Ok(reports(v, true)?.pop())
 }
 
-pub fn run(v: &Value) -> Vec<Value> {
+pub fn run(v: &Value) -> Result<Vec<Value>, String> {
     reports(v, false)
 }
 
 /// The report after each step, or with `last_only` after the last step alone. Every step
 /// is applied either way, and a report reads only what the steps so far have made, never
 /// another report, so leaving the earlier reports unbuilt changes nothing in the last.
-fn reports(v: &Value, last_only: bool) -> Vec<Value> {
+fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
     let mut obligations = v.get("obligations").clone();
     let mut intents = v.get("intents").clone();
     let policy = v.get("policy");
@@ -760,7 +760,7 @@ fn reports(v: &Value, last_only: bool) -> Vec<Value> {
     let floor = floor(policy, "confirm-baseline");
     let maximum = policy.opt("max_deferred_days").and_then(whole_second).filter(|days| *days > 0);
     let sampling_floor = policy.opt("varying").map_or(Some((1, 0)), varying::policy);
-    let min = policy.get("min_hard_gates").number().max(1);
+    let min = intent::hard_gate_floor(policy)?;
     let (parents, tree_order) = tree_order(v.get("intents"));
     let amendments = list(v.opt("amendments"));
     let mut ledger: Vec<(String, Value)> = Vec::new();
@@ -1170,7 +1170,7 @@ fn reports(v: &Value, last_only: bool) -> Vec<Value> {
             ("rejected", count(rejected)),
         ]));
     }
-    out
+    Ok(out)
 }
 #[cfg(test)]
 mod tests {
@@ -1518,9 +1518,9 @@ mod tests {
     fn the_last_report_is_the_report_after_every_step() {
         for entries in [0, 1, 7, 40] {
             let v = long_ledger(entries);
-            let every = run(&v);
+            let every = run(&v).unwrap();
             assert_eq!(
-                last(&v).map(|r| json::encode(&r)),
+                last(&v).unwrap().map(|r| json::encode(&r)),
                 every.last().map(json::encode),
                 "{entries} entries"
             );
@@ -1533,7 +1533,7 @@ mod tests {
                 }
             }
         }
-        assert!(run(&none).is_empty() && last(&none).is_none());
+        assert!(run(&none).unwrap().is_empty() && last(&none).unwrap().is_none());
     }
     #[test]
     fn the_last_report_is_run_at_every_step_of_every_status_case() {
@@ -1549,7 +1549,7 @@ mod tests {
                 continue;
             }
             let case = json::parse(&std::fs::read(&path).unwrap()).unwrap();
-            let every = run(&case);
+            let every = run(&case).unwrap();
             let steps = case.get("steps").array().to_vec();
             assert_eq!(every.len(), steps.len(), "{}", path.display());
             for (k, report) in every.iter().enumerate() {
@@ -1562,7 +1562,7 @@ mod tests {
                     }
                 }
                 assert_eq!(
-                    last(&prefix).map(|r| json::encode(&r)),
+                    last(&prefix).unwrap().map(|r| json::encode(&r)),
                     Some(json::encode(report)),
                     "{} after step {k}",
                     path.display()
@@ -1582,7 +1582,7 @@ mod tests {
         let large_ledger = long_ledger(800);
         let read = |v: &Value| {
             let start = std::time::Instant::now();
-            assert!(last(v).is_some());
+            assert!(last(v).unwrap().is_some());
             start.elapsed()
         };
         let mut pair = (std::time::Duration::ZERO, std::time::Duration::MAX);
@@ -1634,7 +1634,7 @@ mod tests {
                          {"do":{"append":{"kind":"act","body":7}}},
                          {"do":{"append":{"kind":"evidence","body":{"obligation":"ob","platform":"p","writer":"k","core_key":"sha256:00","preimage":{"inputs":{}},"verdict":"passed"}}}}]}"#,
         );
-        let results = run(&scenario);
+        let results = run(&scenario).unwrap();
         assert_eq!(results.len(), 12);
         for r in &results[1..11] {
             assert_eq!(json::encode(r), json::encode(&results[0]));

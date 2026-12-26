@@ -15,10 +15,13 @@ pub fn gate_as_read(gate: Option<&Value>) -> &'static str {
 }
 /// The hard-gate floor of a policy: its `min_hard_gates`, at least 1, and 1
 /// where the policy gives none. An intent with no hard gate is never delivered.
-pub fn hard_gate_floor(policy: &Value) -> i64 {
+/// A `min_hard_gates` that is not a whole number makes the scenario invalid
+/// (issue 237): reading it as 1 could only weaken the floor the policy stated.
+pub fn hard_gate_floor(policy: &Value) -> Result<i64, String> {
     match policy.opt("min_hard_gates") {
-        Some(floor) => floor.number().max(1),
-        None => 1,
+        Some(Value::Number(floor)) => Ok((*floor).max(1)),
+        Some(_) => Err("min_hard_gates is not a whole number".into()),
+        None => Ok(1),
     }
 }
 /// What the check behind a criterion can say.
@@ -44,7 +47,7 @@ impl Criterion {
         !self.checks.is_empty() && !self.lacking()
     }
 }
-pub fn run(input: &Value) -> Vec<Value> {
+pub fn run(input: &Value) -> Result<Vec<Value>, String> {
     let mut criteria: BTreeMap<String, Criterion> = input
         .get("criteria")
         .object()
@@ -53,7 +56,7 @@ pub fn run(input: &Value) -> Vec<Value> {
         .collect();
     let policy = input.get("policy");
     let floor = rank(policy.get("exception_separation").str());
-    let min = hard_gate_floor(policy);
+    let min = hard_gate_floor(policy)?;
     let mut confirmed = false;
     let mut results = Vec::new();
     for step in input.get("steps").array() {
@@ -101,7 +104,7 @@ pub fn run(input: &Value) -> Vec<Value> {
         }
         results.push(json::object(result));
     }
-    results
+    Ok(results)
 }
 /// The criterion a step names, if the intent has it.
 fn named<'a>(
@@ -178,10 +181,11 @@ pub fn status(confirmed: bool, criteria: &[&Criterion], min: i64) -> &'static st
         "fulfilled"
     }
 }
-pub fn states(input: &Value) -> Vec<Value> {
+pub fn states(input: &Value) -> Result<Vec<Value>, String> {
     let policy = input.get("policy");
     let floor = rank(policy.get("exception_separation").str());
-    input
+    let min = hard_gate_floor(policy)?;
+    Ok(input
         .get("states")
         .array()
         .iter()
@@ -211,13 +215,13 @@ pub fn states(input: &Value) -> Vec<Value> {
                     json::string(status(
                         confirmed,
                         &criteria.iter().collect::<Vec<_>>(),
-                        hard_gate_floor(policy),
+                        min,
                     )),
                 ),
                 ("amendments", Value::Array(amendments)),
             ])
         })
-        .collect()
+        .collect())
 }
 #[cfg(test)]
 mod tests {
@@ -244,27 +248,33 @@ mod tests {
     }
     #[test]
     fn the_floor_is_at_least_one() {
-        let floor = |text: &str| hard_gate_floor(&json::parse(text.as_bytes()).unwrap());
+        let floor = |text: &str| hard_gate_floor(&json::parse(text.as_bytes()).unwrap()).unwrap();
         assert_eq!(floor("{}"), 1);
         assert_eq!(floor(r#"{"exception_separation":"helper"}"#), 1);
         assert_eq!(floor(r#"{"min_hard_gates":0}"#), 1);
         assert_eq!(floor(r#"{"min_hard_gates":-3}"#), 1);
         assert_eq!(floor(r#"{"min_hard_gates":1}"#), 1);
         assert_eq!(floor(r#"{"min_hard_gates":3}"#), 3);
+        // A floor that is not a whole number is refused, not read as 1 (issue 237).
+        for odd in [r#"{"min_hard_gates":"2"}"#, r#"{"min_hard_gates":true}"#,
+                    r#"{"min_hard_gates":null}"#, r#"{"min_hard_gates":[]}"#,
+                    r#"{"min_hard_gates":{}}"#] {
+            assert!(hard_gate_floor(&json::parse(odd.as_bytes()).unwrap()).is_err(), "{odd}");
+        }
         // A policy with no floor holds an intent with no hard gate (issue 205).
         let input = json::parse(
             br#"{"criteria":{"c":{"gate":"soft"}},"policy":{"exception_separation":"helper"},"steps":[
                 {"do":{"confirm":{}}},{"do":{"check":{"criterion":"c","status":"passed"}}}]}"#,
         )
         .unwrap();
-        let got: Vec<String> = run(&input).iter().map(json::encode).collect();
+        let got: Vec<String> = run(&input).unwrap().iter().map(json::encode).collect();
         assert_eq!(got, [r#"{"status":"unguarded"}"#; 2]);
         let input = json::parse(
             br#"{"policy":{"exception_separation":"helper"},"states":[
                 {"confirmed":true,"criteria":{"c":{"gate":"soft","check":"passed"}},"amendments":[]}]}"#,
         )
         .unwrap();
-        assert_eq!(states(&input)[0].get("status").str(), "unguarded");
+        assert_eq!(states(&input).unwrap()[0].get("status").str(), "unguarded");
     }
     #[test]
     fn unreadable_gates() {
@@ -303,7 +313,7 @@ mod tests {
                 {"confirmed":true,"criteria":{"c":{"gate":"hard","check":"passed"},"d":{"gate":"deferred","check":"failed"}},"amendments":[]}]}"#,
         )
         .unwrap();
-        let got: Vec<String> = states(&input).iter().map(json::encode).collect();
+        let got: Vec<String> = states(&input).unwrap().iter().map(json::encode).collect();
         assert_eq!(
             got,
             [
@@ -328,7 +338,7 @@ mod tests {
                 {"do":{"amend":{"criterion":"c","to":"soft","by":"owner"}}}]}"#,
         )
         .unwrap();
-        let got = run(&input);
+        let got = run(&input).unwrap();
         for r in &got[1..12] {
             assert_eq!(r.get("status").str(), "fulfilled");
         }
