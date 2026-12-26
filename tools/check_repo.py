@@ -6374,7 +6374,7 @@ def gap_native_status_lists_unshown_criteria() -> None:
                "7": {"good": {"verdict": "passed", "completed": [1, 2, 3]}}}
     levels = {"1": "sampled", "2": "none", "3": "none", "4": "none", "5": "none", "6": "asserted",
               "7": "sampled", "8": "none"}
-    judged = {"kind": "status", "intents": {"i": {"criteria": criteria}}}
+    judged = {"kind": "status", "policy": {"required": ["i"]}, "intents": {"i": {"criteria": criteria}}}
     native = {"intents": {"i": {"status": "overdue", "criterion_levels": levels, "varying_samples": samples,
                                "deferred_schedule": observations, "amended_criteria": {
                                    "3": dict(ordinary, words="Replacement", checked_by=["replacement"]),
@@ -6405,7 +6405,8 @@ def gap_native_status_lists_unshown_criteria() -> None:
                     "criterion_levels": levels, "varying_samples": samples, "deferred_schedule": observations}
         fields = ("project_status", "policy_source", "policy_comparison", "project_doubts")
         unshown = [{"intent": "i", "criterion": name} for name in expected["criteria_not_shown"]]
-        if actual != {**{key: report[key] for key in fields}, "criteria_not_shown": unshown, "intents": [expected]}:
+        because = ["doubt: fixture doubt", "intent i is overdue"]
+        if actual != {**{key: report[key] for key in fields}, "criteria_not_shown": unshown, "not_passed_because": because, "intents": [expected]}:
             problems.append("tools/status.py must preserve the effective links, samples, observations and reported levels")
         del native["intents"]["i"]["criterion_levels"]
         legacy = invoke(report)
@@ -6445,7 +6446,8 @@ def gap_native_status_lists_unshown_criteria() -> None:
 
 def gap_reader_trial_scorer_is_strict() -> None:
     """The output-only reader trial (issue 270) could score a wrong reading as right,
-    or leak its expected answers into the reader's input, and nothing would notice."""
+    leak its expected answers into the reader's input, or report other numbers than its
+    recorded answers give, and nothing would notice."""
     scorer = ROOT / "conformance/project/reader_trial.py"
     for command, said in (("verify", "fixtures agree"), ("self-test", "refused every planted")):
         got = subprocess.run([sys.executable, str(scorer), command], cwd=ROOT,
@@ -6456,6 +6458,12 @@ def gap_reader_trial_scorer_is_strict() -> None:
     inputs = (ROOT / "conformance/project/reader-trial-inputs.json").read_text(encoding="utf-8")
     if '"may_deliver"' in inputs or '"blocker_tokens"' in inputs:
         problems.append("the reader trial inputs hold expected answers a reader must not see")
+    report = ROOT / "docs/reviews/2026-12-26-output-only-reader-trial-measured.md"
+    said = [line for line in report.read_text(encoding="utf-8").splitlines() if line.startswith("| `b")] if report.is_file() else []
+    got = subprocess.run([sys.executable, str(scorer), "record"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    if got.returncode != 0 or not said or said != got.stdout.splitlines():
+        problems.append(f"{report.relative_to(ROOT).as_posix()} must hold exactly the rows that reader_trial.py record prints: "
+                        f"{got.stderr.strip()[:300] or f'{len(said)} rows there, {len(got.stdout.splitlines())} printed'}")
 
 
 def gap_native_status_schema_is_exercised() -> None:
@@ -11568,6 +11576,61 @@ def gap_claim_defects_agree_with_the_model_provider() -> None:
     except (OSError, ValueError, KeyError) as error:
         problems.append(f"claim agreement: could not compare the check with the model provider: {error}")
 
+def gap_the_short_report_says_why_a_project_is_not_passed() -> None:
+    """The short report gave the final status and left it to the reader to find what holds the project back. A small model
+    named nothing in 5 of 10 tries and allowed the delivery in one (issue 270)."""
+    hard = {"gate": "hard", "checked_by": ["good"]}
+    bad = {"gate": "hard", "checked_by": ["bad", "good"]}
+    goals = {"i": {"children": ["child"], "criteria": {"1": hard}}, "child": {"children": [], "criteria": {"1": hard}},
+             "other": {"children": [], "criteria": {"1": bad}}}
+    shown = {name: {"status": "fulfilled", "criterion_levels": {"1": "sampled"}} for name in goals}
+    checks = {"good": {"status": "passed"}, "bad": {"status": "failed"}, "split": {"status": "conflict"}}
+
+    def report(final: str, inner: str, required=("i",), doubts=(), unapplied=(), goal=None, criterion=None, amended=None, **statuses) -> dict:
+        intents, answers = json.loads(json.dumps(goals)), json.loads(json.dumps(shown))
+        if goal:
+            intents[goal]["criteria"]["1"] = criterion
+        if amended:
+            answers[goal]["amended_criteria"] = {"1": amended}
+        for name, status in statuses.items():
+            answers[name]["status"] = status
+        return {"judged": {"kind": "status", "policy": {"required": list(required)}, "intents": intents},
+                "report": {"intents": answers, "obligations": checks, "project": {"status": inner}},
+                "project_status": final, "policy_source": "fixture", "project_doubts": list(doubts), "policy_not_applied": list(unapplied)}
+
+    timed = {"gate": "deferred", "checked_by": ["split"], "condition": "See the live result.", "limit_days": 2}
+    sampled = {"gate": "hard", "checked_by": ["good"], "varying": {"good": {"runs": 3, "agree": 2}}}
+    wrong_sample = report("failed", "failed", goal="i", criterion=sampled, i="open")
+    wrong_sample["report"]["intents"]["i"]["varying_samples"] = {"1": {"good": {"verdict": "failed", "completed": [1, 2, 3]}}}
+    cases = {
+        "a passed project": (report("passed", "passed"), []),
+        "a doubt and a policy field nobody applies": (
+            report("unknown", "passed", doubts=["policy no status rule applies"], unapplied=["required.obligations"]),
+            ["doubt: policy no status rule applies", "policy states required.obligations, and no rule applies it"]),
+        "a required intent that is not there": (report("unknown", "unknown", required=("i", "gone")), ["intent gone is required, and no intent has that id"]),
+        "a draft": (report("unknown", "unknown", i="draft"), ["intent i is draft"]),
+        "an intent nobody requires": (report("passed", "passed", other="draft"), []),
+        "a failed check in a child": (report("failed", "failed", goal="child", criterion=bad, i="open"),
+                                      ["intent i is open", "check bad is failed: intent child, criterion 1"]),
+        "a conflict after the delivery": (report("failed", "failed", goal="i", criterion=timed, i="delivered"),
+                                          ["check split is conflict: intent i, criterion 1"]),
+        "a failed sample": (wrong_sample, ["intent i is open", "check good is failed: intent i, criterion 1"]),
+        "a check an exception took away": (report("unknown", "unknown", goal="i", criterion=bad, amended=hard, i="draft"), ["intent i is draft"]),
+        "a failed check that holds nothing back": (report("unknown", "unknown", goal="i", criterion={**bad, "gate": "soft"}, i="draft"), ["intent i is draft"]),
+        "nothing required": (report("nothing-required", "nothing-required", required=()), ["the policy requires no intent"]),
+        "a status with no reason in the report": (report("unknown", "passed"), ["the project is unknown, and the report does not say why"]),
+    }
+    with tempfile.TemporaryDirectory() as temp:
+        path = pathlib.Path(temp) / "native-report.json"
+        for name, (native, wanted) in cases.items():
+            path.write_text(json.dumps(native), encoding="utf-8")
+            got = subprocess.run([sys.executable, str(ROOT / "tools/status.py"), "--from-native-report", str(path)],
+                                 cwd=temp, capture_output=True, text=True, timeout=30)
+            said = json.loads(got.stdout).get("not_passed_because") if got.returncode == 0 else got.stderr.strip()
+            if said != wanted:
+                problems.append(f"tools/status.py: {name}: the short report says {said}, not {wanted}")
+
+
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
@@ -11712,7 +11775,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_wall_ms_choice_is_stated,
               gap_site_executor_splits_long_batches, gap_every_gap_check_is_listed,
               gap_protocol_names_every_part_of_the_provider_kit,
-              gap_the_first_run_page_is_followed_on_every_system]
+              gap_the_first_run_page_is_followed_on_every_system,
+              gap_the_short_report_says_why_a_project_is_not_passed]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):

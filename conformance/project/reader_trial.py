@@ -3,6 +3,7 @@
     python conformance/project/reader_trial.py verify
     python conformance/project/reader_trial.py self-test
     python conformance/project/reader_trial.py score --case CASE --answer FILE
+    python conformance/project/reader_trial.py record
 
 The reader being measured is given exactly one case from reader-trial-inputs.json:
 its question and its report. It must never see reader-trial-expected.json or this
@@ -11,18 +12,25 @@ against the expected answers, so a kernel or fixture mistake is told apart from 
 reader mistake. `self-test` plants wrong answers and requires the scorer to refuse
 every one, and the exact answers and requires it to accept them. `score` judges one
 recorded reader answer: exit 0 accepts, 1 refuses, 2 is a usage or input error.
+`record` scores every answer in reader-trial-record.json again and prints how many
+of each series were right, as the rows of the report's table.
 Only a completed, exact answer is accepted; an incomplete run is never a pass.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
+import subprocess
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 INPUTS = HERE / "reader-trial-inputs.json"
 EXPECTED = HERE / "reader-trial-expected.json"
+RECORD = HERE / "reader-trial-record.json"
+STATUS = HERE.parents[1] / "tools/status.py"
 
 
 class Refused(Exception):
@@ -130,6 +138,24 @@ def load() -> tuple[dict, dict]:
             json.loads(EXPECTED.read_text(encoding="utf-8")))
 
 
+def compact(native: dict) -> dict:
+    """The short report that tools/status.py makes of a native one now."""
+    with tempfile.TemporaryDirectory(prefix="dodona-reader-trial-") as work:
+        path = pathlib.Path(work) / "native.json"
+        path.write_text(json.dumps(native), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(STATUS), "--from-native-report", str(path)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=30)
+    return json.loads(done.stdout) if done.returncode == 0 else {"refused": done.stderr.strip()}
+
+
+def score_case(text: str, base: str, expected: dict) -> None:
+    """Judge one answer to a question about this base case; Refused says what is wrong with it."""
+    if base in expected["pair_cases"]:
+        score_pairs(text, expected["pair_cases"][base]["pairs"])
+    else:
+        score_decision(text, expected["decision_cases"][base])
+
+
 def verify() -> list[str]:
     """Fixture problems: where a report and the expected answer disagree, or the
     reader-visible inputs leak the answers. These are kernel or fixture mistakes,
@@ -168,7 +194,52 @@ def verify() -> list[str]:
                 if case["report"].get("criteria_not_shown") != want["pairs"]:
                     problems.append(f"{case['id']}: the compact report's unshown pairs are not the "
                                     "expected pairs")
+    native = {case["base_case"]: case["report"] for case in inputs["cases"] if case["presentation"] == "native"}
+    for case in inputs["cases"]:
+        if case["presentation"] == "compact" and case["report"] != compact(native[case["base_case"]]):
+            problems.append(f"{case['id']}: the compact report is not what tools/status.py makes of the native one now")
     return problems
+
+
+def given(record: dict, question: str, report) -> str:
+    """The exact text a reader was given, as the record says it was put together."""
+    text = report if isinstance(report, str) else json.dumps(report, ensure_ascii=False, indent=1)
+    return record["prompt"].replace("{question}", question).replace("{report}", text)
+
+
+def tally(record: dict) -> tuple[list[str], list[str]]:
+    """The rows of the report's table, scored again from the answers, and what is wrong with the record."""
+    inputs, expected = load()
+    cases = {case["id"]: case for case in inputs["cases"]}
+    rows, problems, seen = [], [], set()
+    for series in record["series"]:
+        name, kept = series["report"], record["reports"].get(series["report"])
+        case = cases.get(kept["case"] if kept else name)
+        if case is None:
+            problems.append(f"{name}: neither the inputs nor the record hold this report")
+            continue
+        if kept and name in cases:
+            problems.append(f"{name}: the inputs and the record both hold a report of this name")
+        text = given(record, case["question"], kept["report"] if kept else case["report"])
+        if "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest() != series["given"]:
+            problems.append(f"{name}: {series['model']} was given another text than this one. Measure it again, "
+                            "or keep the report it was given under `reports`")
+        if (name, series["model"]) in seen:
+            problems.append(f"{name}: {series['model']} has two series")
+        seen.add((name, series["model"]))
+        right = asked = 0
+        for answer in series["answers"]:
+            if type(answer["times"]) is not int or answer["times"] < 1:
+                problems.append(f"{name}: {series['model']} has an answer given {answer['times']!r} times")
+                continue
+            asked += answer["times"]
+            try:
+                score_case(answer["text"], case["base_case"], expected)
+                right += answer["times"]
+            except Refused:
+                pass
+        rows.append(f"| `{name}` | `{series['model']}` | {right} of {asked} |")
+    return rows, problems
 
 
 def self_test() -> list[str]:
@@ -234,6 +305,26 @@ def self_test() -> list[str]:
             score_decision(text, want)
         except Refused as err:
             problems.append(f"the scorer refused an exact decision answer: {err.detail}")
+    raw = RECORD.read_text(encoding="utf-8")
+    rows, wrong = tally(json.loads(raw))
+    problems += [f"the record: {each}" for each in wrong]
+    planted = {
+        "another text than the one given": lambda r: r.update(prompt=r["prompt"] + " "),
+        "a changed kept report": lambda r: next(iter(r["reports"].values()))["report"].update(project_status="passed"),
+        "a report nobody holds": lambda r: r["series"][0].update(report="b9-unknown"),
+        "a kept report under a name the inputs have": lambda r: r["reports"].update({r["series"][0]["report"]: next(iter(r["reports"].values()))}),
+        "a series twice": lambda r: r["series"].append(r["series"][0]),
+        "an answer given no times": lambda r: r["series"][0]["answers"][0].update(times=0),
+    }
+    for name, change in planted.items():
+        record = json.loads(raw)
+        change(record)
+        if not tally(record)[1]:
+            problems.append(f"the record was accepted with a planted fault: {name}")
+    record = json.loads(raw)
+    record["series"][0]["answers"][0]["text"] = "[]"
+    if tally(record)[0] == rows:
+        problems.append("a changed answer in the record leaves its row as it was")
     return problems
 
 
@@ -242,6 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("verify", help="check the fixtures against the expected answers")
     sub.add_parser("self-test", help="plant wrong answers and require the scorer to refuse them")
+    sub.add_parser("record", help="score every recorded answer again and print the table's rows")
     score = sub.add_parser("score", help="judge one recorded reader answer")
     score.add_argument("--case", required=True, help="a case id from reader-trial-inputs.json")
     score.add_argument("--answer", required=True, type=pathlib.Path, help="the reader's exact answer")
@@ -255,6 +347,12 @@ def main(argv: list[str] | None = None) -> int:
         print("reader trial fixtures agree with the expected answers" if args.command == "verify"
               else "reader trial scorer refused every planted wrong answer and accepted the exact ones")
         return 0
+    if args.command == "record":
+        rows, problems = tally(json.loads(RECORD.read_text(encoding="utf-8")))
+        print("\n".join(rows))
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        return 1 if problems else 0
     inputs, expected = load()
     case = next((c for c in inputs["cases"] if c["id"] == args.case), None)
     if case is None:
@@ -266,10 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cannot read the answer: {err}", file=sys.stderr)
         return 2
     try:
-        if case["base_case"] in expected["pair_cases"]:
-            score_pairs(text, expected["pair_cases"][case["base_case"]]["pairs"])
-        else:
-            score_decision(text, expected["decision_cases"][case["base_case"]])
+        score_case(text, case["base_case"], expected)
     except Refused as err:
         print(json.dumps({"case": case["id"], "accepted": False, "kind": err.kind, "detail": err.detail}))
         return 1
