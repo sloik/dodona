@@ -8041,9 +8041,9 @@ def gap_pinned_executor_refusals_can_fail() -> None:
             problems.append(f"pinned executor: {test} does not notice that {plant}: {(result.errors or [('', 'it passed')])[0][1][-300:]}")
 
 
-# What `tools/use.py site` does about a tool that can't say its version: the text that makes it, what a planted copy has
+# What `tools/use.py site` does about a provider of one's own and its tools: the text that makes it, what a planted copy has
 # instead, and the test that must notice.
-STATED_VERSION_PLANTS = {
+OWN_PROVIDER_PLANTS = {
     "it asks a tool whose version was stated": ("    if stated is not None:\n", "    if False:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
     "it takes a word for a version": ('    if stated is not None and not re.fullmatch(r"[0-9]+(\\.[0-9]+)*", stated):', "    if False:",
                                       "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
@@ -8051,9 +8051,10 @@ STATED_VERSION_PLANTS = {
     "it loses the version on the way": ("stated.get(name)", "None", "test_a_provider_with_a_runner_comes_to_its_verdicts"),
     "it passes over the version of a tool nobody uses": ("sorted({*named, *stated} - set(wanted))", "sorted(set(named) - set(wanted))",
                                                          "test_the_site_file_names_this_machine_and_nothing_that_is_not_used"),
+    "it refuses a line's end and doesn't say so": ('if str(err) == "framing"', "if False", "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
-    STATED_VERSION_PLANTS["it does not measure a folder whose version was stated"] = (
+    OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
         "    if path.is_dir():\n        try:\n", "    if path.is_dir() and stated is None:\n        try:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you")
 
 
@@ -8061,14 +8062,15 @@ def gap_a_provider_with_a_runner_can_be_used() -> None:
     """Issue 274: the provider guide tells an author to bring a script in a folder, the runner, as a tool of its own, and
     `tools/use.py site` took only a tool that names its version itself. So no provider laid out like that could be used on a
     project, nor any for a program without --version. The tests take such a provider to its verdicts and read the command
-    the guide shows. Each planted copy of the command must fail the test named beside it."""
+    the guide shows. They run it with the line ends that Windows gives printed text, which the protocol refuses: written with
+    `print`, it failed there and nowhere else. Each planted copy of the command must fail the test named beside it."""
     import types
 
     source = (ROOT / "tools/use.py").read_text(encoding="utf-8")
     tests = class_tests((ROOT / "tools/check_repo.py").read_text(encoding="utf-8"), "UseTests")
     if "test_the_command_the_provider_guide_shows_is_taken" not in tests:
         problems.append("tools/use.py: no test takes the command the provider guide shows")
-    for plant, (find, replace, test) in STATED_VERSION_PLANTS.items():
+    for plant, (find, replace, test) in OWN_PROVIDER_PLANTS.items():
         if test not in tests or source.count(find) != 1:
             problems.append(f"tools/use.py: {'the planted mistake no longer applies' if test in tests else f'there is no {test}'}: {plant}")
             continue
@@ -15965,6 +15967,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.assertRaisesRegex(self.use.Refused, "link-leaves-the-tree"):
                 self.use.tool_here("ruler", str(runner), "1.0")
 
+    # On Windows a carriage return comes before each line feed of a printed text. With this first line it does on every system.
+    TEXT_AS_ON_WINDOWS = "import sys; sys.stdout.reconfigure(newline='\\r\\n')\n"
     # A provider for the guide's `ruler`, laid out as the guide says: its program and its runner in one folder of providers/.
     RULER = """import json, pathlib, sys
 
@@ -15991,13 +15995,14 @@ for line in sys.stdin:
         body = {"final": {"verdict": {"fits": "passed", "too long": "failed"}.get(said, "error"), "strength": {"class": "ruler", "rank": "sampled"}}}
     if asked["type"] != "hello":
         told = {"type": "result", "id": asked["id"], "capability": asked["capability"], "body": body}
-    print(json.dumps(told), flush=True)
+    sys.stdout.buffer.write(json.dumps(told).encode("utf-8") + b"\\n")
+    sys.stdout.buffer.flush()
 """
 
     def test_a_provider_with_a_runner_comes_to_its_verdicts(self):
         runner = self.project / "providers/ruler/runner"
         runner.mkdir(parents=True)
-        (runner.parent / "provider.py").write_text(self.RULER, encoding="utf-8")
+        (runner.parent / "provider.py").write_text(self.TEXT_AS_ON_WINDOWS + self.RULER, encoding="utf-8")
         (runner / "run.py").write_text("import sys\nprint('fits' if len(open(sys.argv[1]).read()) < 10 else 'too long')\n", encoding="utf-8")
         for name, text in {"narrow.txt": "short\n", "wide.txt": "a line that is too long\n", "dodona.toml":
                            '[project]\nname = "lines"\nconfig = "0.2"\neol = "lf"\nbom = "forbidden"\n\n[[binding]]\nname = "widths"\nprovider = "trial.ruler"\n'
@@ -16008,6 +16013,13 @@ for line in sys.stdin:
         self.assertEqual(self.said(*named, "--tool-version", "ruler-runner=1.0")[0], 0, self.aside)
         told = self.said("run")[1].splitlines()
         self.assertEqual([line for line in told if line.startswith(("check ", "ran "))], ["check narrow.txt passed", "check wide.txt failed", "ran 2 of 2 checks: 1 passed, 1 failed"], told)
+
+    def test_a_provider_whose_lines_the_protocol_refuses_is_told_why(self):
+        (self.project / "providers/ruler").mkdir(parents=True)
+        (self.project / "providers/ruler/provider.py").write_text(self.TEXT_AS_ON_WINDOWS + "print('{}')\n", encoding="utf-8")
+        ended, told = self.said("site")
+        self.assertEqual(ended, 2)
+        self.assertIn("carriage return", told)
 
     def test_the_command_the_provider_guide_shows_is_taken(self):
         guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")

@@ -93,7 +93,9 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
         try:
             session = host.Session(command, project, [])
         except host.Refused as err:
-            raise Refused(f"{command[1]} does not answer as a provider does: {err}") from err
+            why = (". A line it wrote ends with a carriage return or starts with a byte-order mark. On Windows, Python's print adds the "
+                   "carriage return, so write bytes") if str(err) == "framing" else ""
+            raise Refused(f"{command[1]} does not answer as a provider does: {err}{why}") from err
         session.close()
         name = session.manifest["name"]
         if name in here:
