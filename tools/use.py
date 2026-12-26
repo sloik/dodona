@@ -1,6 +1,6 @@
 """Use dodona on a project of your own. Stage-0 helper (decision 0023).
 
-    python ../dodona/tools/use.py site [--tool NAME=PATH] [--line NAME]   # write down what this machine has, in out/site.json
+    python ../dodona/tools/use.py site [--tool NAME=PATH] [--tool-version NAME=VERSION] [--line NAME]   # write down what this machine has, in out/site.json
     python ../dodona/tools/use.py status [--json]           # what is shown for the files as they are now; runs nothing
     python ../dodona/tools/use.py run [--json]              # run the checks that have no result yet, then report the same
     python ../dodona/tools/use.py ask VERB FILE             # hand a request you wrote to the kernel, and print its answer
@@ -13,8 +13,9 @@ short. The kernel judges, and nothing here does. It confirms nothing either: an 
 `site` starts each providers/*/provider.py in your project once, to read its name and which tools it needs, and takes each
 tool from the PATH unless you name it. A result is kept for the exact bytes of a tool, so what is not measured can change
 unnoticed. A small program loads the rest of itself from elsewhere, as Homebrew's Node and every Java do, so it is not
-taken from the PATH: name a build that is one file, or a folder that holds all of it. The site file is yours to edit, for
-another kernel or a tool that is no program.
+taken from the PATH: name a build that is one file, or a folder that holds all of it. A tool is asked for its version with
+--version. For one that can't say it, such as a script in a folder, you say it. The site file is yours to edit, for another
+kernel.
 
 `status` and `run` compare your policy.toml with the one on the line the site file names, `main` unless you said `--line`:
 origin's as last fetched, or this clone's own if there is no origin. The report says which. policy.toml names its line
@@ -101,16 +102,20 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
     return here
 
 
-def tool_here(name: str, named: str | None) -> dict:
-    """Where a tool is, and the version it says it has."""
-    found = named or shutil.which(name)
+def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
+    """Where a tool is, and the version it says it has, or the one you state for a tool that can't say it."""
+    found, state_it = named or shutil.which(name), f"If that is the right one, say it with --tool-version {name}=VERSION"
+    if stated is not None and not re.fullmatch(r"[0-9]+(\.[0-9]+)*", stated):  # as a lock holds one, and a constraint is read against it
+        raise Refused(f"{stated} is no version: it has to be numbers with dots between them, such as 1.0")
     if found is None:
         raise Refused(f"there is no {name} on the PATH. Name it with --tool {name}=PATH")
     path = pathlib.Path(found).resolve()
     inside = [path] if path.is_file() else [path / part for part in (f"bin/{name}", f"bin/{name}.exe", name, f"{name}.exe")]
     program = next((each for each in inside if each.is_file()), None)
-    if program is None:
-        raise Refused(f"{found} is neither a program nor a folder that holds {name}")
+    if not path.exists():
+        raise Refused(f"there is nothing at {found}")
+    if program is None and stated is None:
+        raise Refused(f"{found} is neither a program nor a folder that holds one called {name}, so nothing there can say its version. {state_it}")
     if path.is_file() and program.stat().st_size < SMALL:
         if named is None:
             raise Refused(f"{program} is a small file that loads the rest of {name} from elsewhere, so nobody would notice when that changes. "
@@ -121,28 +126,34 @@ def tool_here(name: str, named: str | None) -> dict:
             tooltree.digest(tooltree.listing(path))
         except tooltree.Unusable as err:
             raise Refused(f"the folder {path} does not hold all of {name}, or cannot be read whole: {err}") from err
-    said = subprocess.run([str(program), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    if stated is not None:
+        return {"name": name, "version": stated, "path": str(path)}
+    try:
+        said = subprocess.run([str(program), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    except OSError as err:
+        raise Refused(f"{program} cannot be started by itself ({type(err).__name__}), so it cannot say its version. {state_it}") from err
     version = re.search(r"\d+(\.\d+)+", said.stdout + said.stderr)
     if version is None:
-        raise Refused(f"{program} --version names no version")
+        raise Refused(f"{program} --version names no version. {state_it}")
     return {"name": name, "version": version[0], "path": str(path)}
 
 
-def write_site(project: pathlib.Path, named: dict[str, str], line: str) -> None:
+def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, str], line: str) -> None:
     config = tomllib.loads(held(project / "dodona.toml", "Start this in the folder of your project").decode("utf-8"))
     needed = sorted({str(binding.get("provider")) for binding in config.get("binding", []) if ASKED_FOR & set(binding.get("capabilities", []))})
     here = providers_here(project)
     if lacking := [name for name in needed if name not in here]:
-        raise Refused(f"dodona.toml names {', '.join(lacking)}, and no folder in providers/ holds it. Copy it there from dodona's own providers/")
+        raise Refused(f"dodona.toml names {', '.join(lacking)}, and no folder in providers/ holds it. Copy it there from dodona's own providers/, "
+                      "or put your own there as providers/FOLDER/provider.py")
     wanted = sorted({tool for name in needed for tool in here[name].pop("tools")})
-    if unknown := sorted(set(named) - set(wanted)):
+    if unknown := sorted({*named, *stated} - set(wanted)):
         raise Refused(f"none of the providers uses {', '.join(unknown)}")
     node = shutil.which("node")
     if node is None:
         raise Refused("there is no node on the PATH, and the kernel used here needs one")
     site = {"kernel": [node, str(ROOT / "kernel2" / "dodona-kernel2.js")],
             "executor": [sys.executable, str(ROOT / "conformance" / "provider" / "pinned_executor.py"), SITE.as_posix()],
-            "tools": [tool_here(name, named.get(name)) for name in wanted], "providers": {name: here[name] for name in needed},
+            "tools": [tool_here(name, named.get(name), stated.get(name)) for name in wanted], "providers": {name: here[name] for name in needed},
             "reference_line": line}
     (project / SITE).parent.mkdir(exist_ok=True)
     (project / SITE).write_text(json.dumps(site, indent=1) + "\n", encoding="utf-8")
@@ -257,6 +268,7 @@ def main() -> int:
     verbs = ap.add_subparsers(dest="verb", required=True)
     for_site = verbs.add_parser("site")
     for_site.add_argument("--tool", action="append", default=[], metavar="NAME=PATH", help="a tool that the PATH does not lead to")
+    for_site.add_argument("--tool-version", action="append", default=[], metavar="NAME=VERSION", help="the version of a tool that cannot say it itself")
     for_site.add_argument("--line", default="main", metavar="NAME", help="the line whose policy.toml yours is compared with, if it isn't main")
     for_status = verbs.add_parser("status")
     for_status.add_argument("--json", action="store_true", help="print the kernel's whole answer")
@@ -273,10 +285,12 @@ def main() -> int:
         sys.path.insert(0, str(project / VALIDATOR))
     try:
         if args.verb == "site":
-            named = dict(each.partition("=")[::2] for each in args.tool)
+            named, stated = (dict(each.partition("=")[::2] for each in said) for said in (args.tool, args.tool_version))
             if not all(named.values()):
                 ap.error("--tool takes NAME=PATH")
-            write_site(project, named, args.line)
+            if not all(stated.values()):
+                ap.error("--tool-version takes NAME=VERSION")
+            write_site(project, named, stated, args.line)
             return 0
         site = site_here(project)
         if args.verb == "ask":

@@ -612,6 +612,24 @@ python conformance/provider/run_provider_kit.py --fixture my_fixture/fixture.jso
 
 The exit status is 0 when every rule held and 1 when one was broken. A complete fixture is reported as `fixture complete; no provider was run`: nothing was started, and it says nothing about your provider. The fixture is your own claim. The kit cannot tell whether the verdicts you expect are the right ones for your tool.
 
+### Using it on a project
+
+`tools/use.py`, the command [a first run](first-run.md) shows, runs a project with your provider too.
+
+**Where it goes.** Copy the provider's folder into the project's `providers/` and leave the fixture out. Its program has to be called `provider.py`, because the command starts that name, with Python. A provider in another language can't be used with it yet. Every file in the folder counts as the provider's code, the runner included.
+
+**What it reads.** In the project's `dodona.toml`, `provider` is the name your manifest gives, and `match` names the files ([configuration](configuration.md)).
+
+**Where its tools are.** The command takes each tool from the PATH, or from where you say it is, and asks it for its version with `--version`. A tool that can't answer needs its version from you: a runner, a `.jar`, or a program without `--version`, as Go's is.
+
+```console
+$ python3 ../dodona/tools/use.py site --tool python=/opt/python --tool ruler=/opt/ruler --tool ruler-runner=providers/ruler/runner --tool-version ruler-runner=1.0
+```
+
+A tool counts only if it can be measured whole. Homebrew's Python and a virtual environment load the rest of themselves from other folders. A build that stands alone does not, such as the folder that `uv python install` makes.
+
+Go on with [step 3 of the page](first-run.md#3-commit-and-ask).
+
 ### Other checks
 
 Use the [canonical encoding](../protocol/canonical-encoding.md) and

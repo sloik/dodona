@@ -291,7 +291,7 @@ Do step 1 under another name, put your own files in place of `src/` and `tests/`
 - **Tests.** The provider reads files named `*.test.js`, and in each the one test that starts a line with `test('a name', …)`, the name in plain quotes. The report names a file that holds two, but doesn't say why no check can be made of it. **It says nothing about a file without such a line**, for example one that uses `describe`, `it` or `test.only`. Nor does it tell you when a name in `checks` matches nothing while another one there does. So look for each of your test files in the report. If a criterion `is linked to no check`, compare its `checks` with the names in the report.
 - **What a test loads.** Each test runs in a folder that holds only the files its binding matches, for two minutes at most. They run one after another, and dodona waits up to a day for all of them. So `match` must name everything the test loads, `package.json` included.
 - **Parts.** When a file changes, all tests of its binding have to run again. To keep two parts apart, give each a binding. No file may be in both, so each part needs a folder of its own, with its own `package.json`.
-- **Another test tool.** It needs a provider of its own: [writing a provider](writing-a-provider.md).
+- **Another test tool.** It needs a provider of its own: [writing a provider](writing-a-provider.md), and how to [use it on a project](writing-a-provider.md#using-it-on-a-project).
 
 ## What this does not show
 
