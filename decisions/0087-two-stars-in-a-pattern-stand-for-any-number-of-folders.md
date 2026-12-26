@@ -24,8 +24,6 @@ A binding's `match` says which files are its own. A pattern and a path need the 
 
 That is the wrong way to fail. A file that is left out isn't part of any key, so a check goes on counting after that file has changed. And whoever writes the file will try `**` first, because the shell, git, most build tools and most editors know it.
 
-`tools/use.py` refuses `**` until this is built. A project that asks a kernel without it gets no warning.
-
 ## Decision
 
 **1. A segment that is exactly `**` stands for any number of whole segments, also for none.** `src/**/*.js` takes the `.js` files in `src` itself and in every folder below it. `src/**` takes every file below `src`. `**/*.test.js` takes such files anywhere, also at the top.
@@ -41,7 +39,7 @@ That is the wrong way to fail. A file that is left out isn't part of any key, so
 
 ## Alternatives considered
 
-- **Refuse `**` for good.** Honest, and `tools/use.py` does it today. But then each depth needs its own pattern, and a folder that somebody adds one level deeper is left out without a word. That is the same silence again.
+- **Refuse `**` for good.** Honest, and easy to build. But then each depth needs its own pattern, and a folder that somebody adds one level deeper is left out without a word. That is the same silence again.
 - **`*` crosses a `/`.** Then `src/*.js` would take more files than it does today, and projects that exist would change.
 - **`src/**` doesn't take a file that is itself called `src`.** Rule 1 says that it does, since `**` can stand for nothing. An exception for this would be one more rule for a case that hardly comes up.
 
@@ -51,7 +49,7 @@ The cases come first and are seen to fail.
 
 1. **Fifteen project cases.** `**` stands first, in the middle, last and twice in one pattern, and takes files at depth zero to three. The check in each case names the files that have to be taken, and a second binding claims those that must not be, so a kernel that takes too few or too many is refused. A link and a `.git` folder below `**` stay out. Two bindings overlap through `**`. Two or three stars beside other characters are refused in each place of a segment. Thirteen `**` against 45 folders are answered in the usual time.
 2. **Both kernels and `tools/host.py`.** Planted defects in each kernel: `**` stands for exactly one segment, for at least one, or for one at most; last in a pattern it needs at least one; it may stand beside other characters; three stars may be a segment. The kernels' own tests and the repository check compare the matcher with a plain recursive definition on all short patterns and paths.
-3. **[docs/configuration.md](../docs/configuration.md) and [docs/first-run.md](../docs/first-run.md)** explain it, and `tools/use.py` stops refusing it.
+3. **[docs/configuration.md](../docs/configuration.md) and [docs/first-run.md](../docs/first-run.md)** explain it.
 4. **Claim C37** needs a recorded run, because its files change.
 
 No project in this repository uses `**`, so no key changes here.

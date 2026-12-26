@@ -476,7 +476,7 @@ gets the same name:
 | `failure-untraceable` | node-test final `reason` | The test failed, and nothing shows whose failure it was |
 | `clean-copy-failed` | node-test final `reason` | The clean copy could not be made or run (from #298) |
 | `package-not-found` | node-test final `reason` | Node found no package of a name that the test or its code asks for. What Node printed names it |
-| `installed-files-claimed` | node-test final `reason` | The binding matches files in `node_modules`, where the link to the installed packages has to stand |
+| `installed-files-claimed` | node-test final `reason` | The binding matches `node_modules` itself or files in it, in upper or lower case, where the link to the installed packages has to stand |
 | `no-nameable-package` | node-test final `reason` | The folder of installed packages holds no file that a run could name |
 
 ## Where to look for the exact shape
@@ -562,7 +562,7 @@ If you have no executor, use the kit's own: `["python", "conformance/provider/pi
 - Your run finds its declared inputs and nothing else. What it prints comes back with standard output first and standard error after it, and so does each file you declared as an output. A declared file that is missing and not `optional` ends the check in `error`. So does anything at its place that is no plain file, such as a link or a folder, `optional` or not.
 - Your run is over when its program ends. What the program started and left running is ended then, and a file it was still writing comes back half done.
 - A run that keeps a folder or sets `memory_bytes` ends `unavailable`, because this executor can do neither.
-- It measures each tool before the first run that uses it and after the last. If a run changed one, no run that used it has a result, and each says which files are different. So keep caches out of your tools.
+- It measures each tool before the first run that uses it and after the last. If a run changed one, every run that listed it is `cancelled`, however it had ended, and says which files are different. So keep caches out of your tools.
 
 **A change you did not declare.** You wrote the fixture, so agreeing with it shows little about files you never saw. Someone else can add `--undeclared FILE` to the command above, once your provider is fixed at a commit. The file holds one change in the shape of the fixture's own `change`, and `becomes` names a file beside it:
 
@@ -622,7 +622,7 @@ A verifier can keep every rule above and still be always wrong. So its author sh
 ```
 
 - `obligations` lists every obligation your provider enumerates on the project, with its final verdict. For a planted defect, `passed` means that it was caught. One your tool misses may be listed as `failed`, beside another of the same obligation that is caught.
-- `tools` names each tool of your manifest. One that [stands in the project](#what-the-manifest-fields-do-today) may be left out, because a project may lack it. If you name it, the kit copies it to its place in the fixture's project, and your project's files may not stand there.
+- `tools` names each tool of your manifest. One that [stands in the project](#what-the-manifest-fields-do-today) may be left out, because a project may lack it. If you name it, the kit copies it to its place in the fixture's project. That place has to be in the project, and neither a file of yours nor another such tool may stand there.
 - `change` gives one input other bytes, those of the file `becomes` names. The verdict on the obligation must then be the one stated, and must come back when the bytes are restored. This shows that your verdict follows the bytes the check was given. The kit asks your provider to enumerate again after every change, and the obligation must still be there.
 - `unanswered` shows a tool that exits without answering the question, which must end in `error`. Leave it out if an obligation of the list already does. If your tool has no such ending, write `{"impossible_because": "..."}` and say why. If your tool writes its report only when it has an answer, declare that file `optional` and answer `error` yourself when it is missing. A file that is not `optional` and does not come back leaves the rule `NOT RUN`.
 

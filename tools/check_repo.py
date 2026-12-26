@@ -4876,6 +4876,23 @@ def gap_model_defects_have_native_witnesses() -> None:
                 problems.append(f"{directory}: {case} needs a planted defect with a named conformance scenario")
 
 
+def uncovered_model_cases(defects: list[dict], covered: set[str]) -> list[str]:
+    """What is wrong with the first kernel's planted defects whose model case no scenario says it covers."""
+    return [f"kernel/defects.json: {defect['name']}: no scenario covers its model case {defect['model_case']}, so its runner never counts it as caught"
+            for defect in defects if defect.get("model_case") and defect["model_case"] not in covered]
+
+
+def gap_a_planted_model_case_is_covered_by_a_scenario() -> None:
+    """A planted defect gave `(project status)` as its model case, which no scenario covers. `tools/kit_adequacy.py` can
+    only call such a defect mislabelled, and that showed after an hour of planting (#520)."""
+    covered = {case for path in (ROOT / "conformance/kernel").glob("*/*.json")
+               for case in json.loads(path.read_text(encoding="utf-8")).get("covers", [])}
+    problems.extend(uncovered_model_cases(json.loads((ROOT / "kernel/defects.json").read_text(encoding="utf-8"))["defects"], covered))
+    for case, wanted in (("(project status)", 1), (None, 0), (max(covered, default=None), 0)):
+        if len(uncovered_model_cases([{"name": "planted", "model_case": case}], covered)) != wanted:
+            problems.append(f"the check of the planted defects' model cases judges {case} wrongly")
+
+
 def gap_tree_depth_plants_are_registered() -> None:
     """A model can catch the lost grandchild while a kernel's own plants never try it."""
     model = json.loads((ROOT / "spec/tree-depth/expected.json").read_text(encoding="utf-8"))
@@ -6434,7 +6451,7 @@ def gap_node_defects_need_a_clean_copy_that_passes() -> None:
         problems.append("the clean-copy check cannot plant its control: the runner's second copy changed")
     elif not node_clean_copy_problems(load(source.replace(fresh, "const fresh = dir;"))):
         problems.append("the clean-copy check missed a runner whose defect run reuses the clean run's folder")
-    removal = "for (const dir of dirs) fs.rmSync(dir, {recursive: true, force: true});"
+    removal = "fs.rmSync(dir, {recursive: true, force: true});"
     if source.count(removal) != 1:
         problems.append("the clean-copy check cannot plant its control: the runner's removal of its copies changed")
     elif not node_clean_copy_problems(load(source.replace(removal, "fs.rmSync(dirs[0], {recursive: true, force: true});"))):
@@ -8203,9 +8220,15 @@ PINNED_EXECUTOR_PLANTS = {
     "it reports the digest it was asked for": ('"digest": tools.digest(tool["name"])', '"digest": tool["digest"]',
                                               "test_another_tool_than_the_one_asked_for_is_not_started"),
     "it starts another tool": ('if ran != run["tools"]:', "if False:", "test_another_tool_than_the_one_asked_for_is_not_started"),
-    "it does not measure again": ("in tools.changed().items():", "in {}.items():", "test_a_tool_that_changed_while_it_ran_gives_no_result"),
-    "it takes back the last result only": ("in enumerate(reports):", "in list(enumerate(reports))[-1:]:", "test_a_changed_tool_takes_back_every_result_it_gave"),
-    "it takes back what ran without the tool": (' and name in [tool["name"] for tool in report["tools_ran"]]:', ":", "test_a_changed_tool_takes_back_every_result_it_gave"),
+    "it does not measure again": ("changed = tools.changed()", "changed = {}", "test_a_tool_that_changed_while_it_ran_gives_no_result"),
+    "it takes back the last result only": ("in enumerate(zip(runs, reports)):", "in list(enumerate(zip(runs, reports)))[-1:]:",
+                                           "test_a_changed_tool_takes_back_every_result_it_gave"),
+    "it takes back what ran without the tool": ('changed[tool["name"]] for tool in item["run"]["tools"] if tool["name"] in changed', "changed[name] for name in changed",
+                                                "test_a_changed_tool_takes_back_every_result_it_gave"),
+    "it takes back only what exited": ('if tool["name"] in changed):', 'if tool["name"] in changed) * (report["end"] == "exited"):',
+                                       "test_a_changed_tool_takes_back_a_run_however_it_ended"),
+    "it names one of two changed tools": ('if tool["name"] in changed):', 'if tool["name"] in list(changed)[:1]):', "test_a_changed_tool_takes_back_a_run_however_it_ended"),
+    "it forgets why a run had no result": ('before = pathlib.Path(report["captured_output"]["path"]).read_bytes()', 'before = b""', "test_a_changed_tool_takes_back_a_run_however_it_ended"),
     "it empties the run's folder through a link": (
         "    guarded(0)\n    for reader in readers:\n",
         "    [os.unlink(os.path.join(top, name)) for top, _, names in os.walk(folder, followlinks=True) for name in names]\n    for reader in readers:\n",
@@ -8311,8 +8334,13 @@ PACKAGE_PLANTS = {
                                                  "test_installed_packages_are_a_tool_where_the_project_has_them", "First differing element 0:\n0\n2"),
         "it leaves them out without a word": ("        if isinstance(why_not, str):\n", "        if False:\n",
                                               "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules has no file' not found in"),
-        "it does not say that they came later": ("if (project / place).is_dir()]", "if False]",
+        "it does not say that they came later": ("if isinstance(stands_here(project, name, place), dict)]", "if False]",
                                                  "test_installed_packages_are_a_tool_where_the_project_has_them", "(['node'], False) != (['node'], True)"),
+        "it says so of a folder that is of no use yet": ("if isinstance(stands_here(project, name, place), dict)]", "if (project / place).is_dir()]",
+                                                         "test_installed_packages_are_a_tool_where_the_project_has_them", "True is not false"),
+        "it forgets a folder that was of no use": ("for name, tool in found.items() if not isinstance(tool, dict)}}",
+                                                   "for name, tool in found.items() if not isinstance(tool, dict) and not (project / wanted[name]).exists()}}",
+                                                   "test_installed_packages_are_a_tool_where_the_project_has_them", "(['node'], False) != (['node'], True)"),
         "it takes any path for a place in a project": ('if pathcheck.check(place.encode("utf-8", "surrogatepass")) is not None:', "if False:",
                                                        "test_a_tool_that_stands_nowhere_in_a_project_is_refused", "'../node_modules' was taken"),
         "it takes one of two places": ("if wanted.setdefault(tool, place) != place:", "if wanted.setdefault(tool, place) is NotImplemented:",
@@ -8321,12 +8349,17 @@ PACKAGE_PLANTS = {
     "providers/node-test/provider.py": {
         "a test gets no link to them": ("link('.');\nconst done", "const done", "test_a_test_finds_what_is_installed", "'error' != 'passed'"),
         "a planted copy gets no link": ("  link(path.join(dir, 'work'));\n", "", "test_a_test_finds_what_is_installed", "'error' != 'failed'"),
-        "the link is left in the run's folder": ("unlink('.');\n", "", "test_a_test_finds_what_is_installed", "(True, []) != (False, [])"),
+        "the link is left in the run's folder": ("unlink('.');\n", "", "test_a_test_finds_what_is_installed", "(True, 0) != (False, 0)"),
         "a run does not list them": ('if t["name"] in ("node", PACKAGES)]', 'if t["name"] == "node"]', "test_a_test_finds_what_is_installed", "the host refuses this run: tool-not-in-run"),
         "a run names a file that no argument may": ("        if NAMEABLE.fullmatch(entry.name):\n", "        if True:\n",
                                                     "test_a_run_says_where_the_packages_are_by_any_file_among_them", "the host refuses this run: bad-path"),
-        "files of the project are taken for theirs": ('if any(f["path"].startswith(INSTALLED + "/") for f in body["inputs"]):', "if False:",
+        "files of the project are taken for theirs": ('if any(f["path"].split("/")[0].casefold() == INSTALLED for f in body["inputs"]):', "if False:",
                                                       "test_a_binding_that_claims_installed_files_is_told_so", "('error', 'not-this-test') != ('unsupported', 'installed-files-claimed')"),
+        "a file in the link's place is not seen": ('f["path"].split("/")[0].casefold() == INSTALLED', 'f["path"].casefold().startswith(INSTALLED + "/")',
+                                                   "test_a_binding_that_claims_installed_files_is_told_so", "None != {'verdict': 'unsupported', 'reason': 'installed-files-claimed'}"),
+        "a folder of that name in another case is not seen": ('.split("/")[0].casefold() == INSTALLED', '.split("/")[0] == INSTALLED',
+                                                              "test_a_binding_that_claims_installed_files_is_told_so", "None != {'verdict': 'unsupported', 'reason': 'installed-files-claimed'}"),
+        "what a test put there is taken for the link": (" && there.isSymbolicLink()) fs.", ") fs.", "test_a_test_may_put_something_else_where_the_link_was", "'error' != 'passed'"),
         "a missing package is a failed test": ("    if lacks_a_package(lines):\n", "    if False:\n",
                                                "test_a_package_that_is_not_there_is_said_to_be_missing", "('failed', None) != ('error', 'package-not-found')"),
         "a missing file is a missing package": ("'(?!\\.{0,2}[\\\\/]|[A-Za-z]:[\\\\/])[^']+'", "'[^']+'",
@@ -8336,6 +8369,9 @@ PACKAGE_PLANTS = {
 if sys.platform != "win32":  # where a link needs a right that not every account has
     PACKAGE_PLANTS["tools/use.py"]["it takes a folder with a link that leads out"] = (
         "if (reason := fault(items)) is None:", "if True:", "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules/part leads out of it' not found in")
+if CLOSES:
+    PACKAGE_PLANTS["providers/node-test/provider.py"]["a copy that stays keeps the other"] = (
+        "      status = 2;\n    }\n", "      status = 2;\n      break;\n    }\n", "test_one_copy_that_cannot_be_cleared_away_keeps_no_other", "(False, 2) != (False, 1)")
 
 
 class Assertions(unittest.TestResult):
@@ -10871,7 +10907,7 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
     row = next((line for line in guide.split("\n") if line.startswith("| `not-js` |")), "")
     if missing := [other for other in others if f"`{other}`" not in row]:
         problems.append(f"docs/writing-a-provider.md: the row of `not-js` leaves out {', '.join(missing)}, which the Node test provider refuses")
-    if "`no-test-ran`" not in page:
+    if "A file in which no test ran gets no answer, and the report says `no-test-ran`." not in page:
         problems.append("docs/first-run.md: does not say how the report names a test file in which no test ran")
     problems.extend(node_failure_problems(node_test))
     import intents  # noqa: F401  puts the intents provider's reader on the path
@@ -11311,6 +11347,25 @@ def gap_provider_fixture_shows_every_rule() -> None:
 PROVIDER_ANSWER_RULES = [*run_provider_kit.provider_answers.RULES, "undeclared"]
 
 
+# Where the kit puts a tool that stands in the project (decision 0088): the text that refuses a place, what a planted copy has instead,
+# and the case of answer-cases.json that must notice.
+KIT_PLACE_PLANTS = {
+    "any path is a place in a project": ('if place is not None and pathcheck.check(place.encode("utf-8", "surrogatepass")) is not None:', "if False:",
+                                         "a fixture with a tool that would stand outside its project"),
+    "only the fixture's tools are looked at": ("if place is not None and pathcheck.check(", 'if place is not None and name in fixture["tools"] and pathcheck.check(',
+                                               "a manifest with a tool outside the project that its fixture leaves out"),
+    "only a file inside the place is in the way": ("if meet(file, place)]", 'if file.startswith(place + "/")]', "a fixture with a file of its own exactly where a tool stands"),
+    "a file above the place is not in the way": ("if meet(file, place)]", 'if (pathcheck.fold(file) + "/").startswith(pathcheck.fold(place) + "/")]',
+                                                 "a fixture with a file above the place where a tool stands"),
+    "upper and lower case are two places": ('zip(pathcheck.fold(one).split("/"), pathcheck.fold(other).split("/"))', 'zip(one.split("/"), other.split("/"))',
+                                            "a fixture with a file where a tool stands, in another case"),
+    "one tool may stand inside another": ("if other != name and meet(there, place)]", "if False]", "a fixture with one tool that stands inside another"),
+    "a name that begins alike is in the way": ('all(mine == yours for mine, yours in zip(pathcheck.fold(one).split("/"), pathcheck.fold(other).split("/")))',
+                                               "pathcheck.fold(one).startswith(pathcheck.fold(other)) or pathcheck.fold(other).startswith(pathcheck.fold(one))",
+                                               "a fixture with a file whose name begins like the tool's place"),
+}
+
+
 def provider_answer_problems(cases: list[dict], verifier: str, site: str) -> list[str]:
     """What would let a rule of part 3 of the provider kit go unshown (decision 0072)."""
     found = []
@@ -11458,6 +11513,21 @@ def gap_provider_answers_show_every_rule() -> None:
         with patch.object(kit.provider_answers.Answers, "broke", silent):
             if not kit.answer_cases(alone, fixtures)[0]:
                 problems.append(f"provider answers: without the rule {rule}, its case still comes out as expected")
+
+    source, by_name = (folder / "provider_answers.py").read_text(encoding="utf-8"), {c.get("name", c["mode"]): c for c in cases}
+    for plant, (find, replace, name) in KIT_PLACE_PLANTS.items():
+        if name not in by_name or source.count(find) != 1:
+            problems.append(f"provider answers: {f'there is no case of {name}' if name not in by_name else 'the planted mistake no longer applies'}: {plant}")
+            continue
+        planted = types.ModuleType("provider_answers")
+        planted.__file__ = str(folder / "provider_answers.py")
+        exec(compile(source.replace(find, replace), "planted_provider_answers", "exec"), planted.__dict__)
+        alone = {**spec, "cases": [by_name[name]]}
+        wrong, unfinished = kit.answer_cases(alone, fixtures)
+        problems.extend(f"provider answers: {each}: {why}" for each, why in (wrong | unfinished).items())
+        with patch.object(kit, "provider_answers", planted):
+            if not kit.answer_cases(alone, fixtures)[0]:
+                problems.append(f"provider answers: the case of {name} does not notice that {plant}")
 
 
 def provider_kit_problems(cases: list[dict], planted: str, workflow: str, guide: str, readme: str) -> list[str]:
@@ -12341,6 +12411,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_path_check_matches_its_vectors, gap_path_vector_judge_is_strict,
               gap_repository_paths_are_portable, gap_lock_platform_pins_are_unique, gap_canonical_vectors_are_consistent,
               gap_every_modelled_case_has_a_scenario, gap_model_defects_have_native_witnesses, gap_tree_depth_plants_are_registered,
+              gap_a_planted_model_case_is_covered_by_a_scenario,
               gap_absent_floor_has_intent_and_tree_witnesses,
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
@@ -16810,18 +16881,20 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             whole = json.loads((self.project / "out/site.json").read_text(encoding="utf-8"))
             (self.project / "out/site.json").write_text(json.dumps(whole | {"kernel": [sys.executable, "kernel.py"]}), encoding="utf-8")
             self.assertEqual(self.said("status", "--json")[0], 0)
-            return {tool["name"]: tool["digest"] for tool in self.asked()["site"]["tools"]}, "node_modules is there now" in self.said("status")[1]
+            return {tool["name"]: tool["digest"] for tool in self.asked()["site"]["tools"]}, "node_modules can be used now" in self.said("status")[1]
 
         self.assertEqual(site()[0], [node])
         self.assertEqual((sorted(asked()[0]), asked()[1]), (["node"], False))
         (installed / "adder").mkdir(parents=True)
-        self.assertIn("it leaves out node-packages: node_modules has no file", site()[1])
-        self.assertFalse(asked()[1])  # to write the site again would change nothing
-        installed.rename(self.project / "aside")
-        site()
-        (self.project / "aside").rename(installed)
+        self.assertFalse(asked()[1])  # a folder with no file: to write the site again would change nothing
+        for before in ("no folder", "no file"):  # installed after the site was written, so no check gets it
+            with self.subTest(before=before):
+                (installed / "adder/index.js").write_text("module.exports = 1;\n", encoding="utf-8")
+                self.assertEqual((sorted(asked()[0]), asked()[1]), (["node"], True))
+                (installed / "adder/index.js").unlink()
+                self.assertIn("it leaves out node-packages: node_modules has no file", site()[1])
+                self.assertFalse(asked()[1])
         (installed / "adder/index.js").write_text("module.exports = 1;\n", encoding="utf-8")
-        self.assertEqual((sorted(asked()[0]), asked()[1]), (["node"], True))  # installed after the site was written: no check gets it
 
         tools, told = site()
         self.assertEqual((tools, "leaves out" in told, "the tools node, node-packages and" in told), ([node, placed], False, True))
@@ -16836,8 +16909,9 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             (installed / "part").symlink_to("../part")
             tools, told = site()
             self.assertIn("it leaves out node-packages: the link node_modules/part leads out of it", told)
-            self.assertEqual(tools, [node])
+            self.assertEqual((tools, asked()[1]), ([node], False))
             (installed / "part").unlink()
+            self.assertTrue(asked()[1])  # it can be measured now, and could not before
             installed.rename(self.top / "shared")
             installed.symlink_to(self.top / "shared")  # as in a second working copy that shares them
             self.assertEqual(site()[0], [node, placed | {"path": str(self.top / "shared")}])
@@ -17002,7 +17076,8 @@ for line in sys.stdin.buffer:
 
     def test_a_provider_whose_lines_the_protocol_refuses_is_told_why(self):
         (self.project / "providers/ruler").mkdir(parents=True)
-        for why, lines in {"carriage return": "print('{}')\n", "sys.stdin.buffer": self.RULER.replace("sys.stdin.buffer", "sys.stdin")}.items():
+        # Both read their greeting first: one that ends without it can be gone before a busy machine has sent it, and is then `closed`.
+        for why, lines in {"carriage return": "sys.stdin.readline(); print('{}')\n", "sys.stdin.buffer": self.RULER.replace("sys.stdin.buffer", "sys.stdin")}.items():
             with self.subTest(why):
                 (self.project / "providers/ruler/provider.py").write_text(self.TEXT_AS_ON_WINDOWS + lines, encoding="utf-8")
                 ended, told = self.said("site")
@@ -17147,6 +17222,32 @@ class PinnedExecutorTests(unittest.TestCase):
             self.assertRegex(self.said(report), r"checker .*\bdata\b")
             self.assertEqual([file.name for file in (self.root / report["captured_output"]["path"]).parent.rglob("*")], ["captured.txt"])
         self.assertEqual((without["end"], without.get("exit_status"), self.said(without).strip()), ("exited", 0, "1"))
+
+    def test_a_changed_tool_takes_back_a_run_however_it_ended(self):
+        shelf = self.tmp / "shelf"
+        shelf.mkdir()
+        (shelf / "wide.txt").write_text("wide", encoding="utf-8")
+        listed = [*self.tools(), {"name": "shelf", "version": "1", "path": str(shelf)}]
+        script = ("import pathlib, sys, time; print('it ran', flush=True); how = sys.argv[1]\n"
+                  "if how == 'change': pathlib.Path(__file__).with_name('data').write_text('other'); pathlib.Path(sys.argv[2], 'book').write_text('new')\n"
+                  "if how == 'wait': time.sleep(60)\n"
+                  "if how == 'talk': print('x' * 20000)")
+        (self.checker / "data").write_text("one", encoding="utf-8")
+        plain = self.described(script, args=["-B", "${tool:checker}/check.py", "end"])
+        both = plain | {"tools": [*plain["tools"], {"name": "shelf", "digest": run_provider_kit.provider_answers.measured(shelf, run_provider_kit.observed_identity)}]}
+        runs = {"exited": both, "timed-out": both | {"args": [*both["args"][:-1], "wait"], "limits": {"wall_ms": 3000, "output_bytes": 10000}},
+                "limit-exceeded": both | {"args": [*both["args"][:-1], "talk"]}, "cancelled": both | {"outputs": [{"path": "r.txt"}]},
+                "unavailable": both | {"limits": both["limits"] | {"memory_bytes": 1 << 30}}}
+        self.assertEqual([report["end"] for report in self.reports(*runs.values(), tools=listed)], list(runs))
+        change = both | {"args": ["-B", "${tool:checker}/check.py", "change", str(shelf)]}
+        for end, report in zip(runs, self.reports(*runs.values(), change, tools=listed)):
+            with self.subTest(end=end):
+                self.assertEqual((report["end"], "exit_status" in report), ("cancelled", False))
+                first, _, rest = self.said(report).partition("\n")
+                self.assertRegex(first, r"the tool checker was changed .*: data; the tool shelf was changed .*: book")
+                self.assertEqual(f"ended as {end}" in first, end != "exited")
+                self.assertEqual("it ran" in rest, end in ("timed-out", "limit-exceeded"))  # what it had said is told with it
+                self.assertEqual("memory limit" in rest, end == "unavailable")
 
     def test_a_tool_is_measured_twice_however_many_runs_use_it(self):
         import pinned_executor
