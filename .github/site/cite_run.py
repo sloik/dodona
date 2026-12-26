@@ -9,7 +9,8 @@ history from the commit checked out, as long as the listed files are the same, a
 defects and succeeded. At each commit that is its push to main, or else a run which the pull request merged there had made
 before. A pull request starts with its own earlier runs, and any other event looks at none. GitHub does not say which files a
 pull request's run had, so git has to show that they were these, whichever commit of main the run met. The run's digest must be
-the same, its logs must reconcile again, and no completed miss may be on record for that digest, which is looked up last.
+the same, its logs must reconcile again, and no completed miss may be on record for that digest. That is looked up last, in every
+run on main and of every pull request that main has taken in, however many other files main has held since.
 DIRECTORY then holds the cited receipts and logs and citation.json. Without such a run nothing is written, and the reason is
 printed. That is not a failure: the shards run. The same holds for a run (GITHUB_RUN_ID) whose earlier attempt planted the
 defects itself.
@@ -50,6 +51,7 @@ KERNELS = {"rust": ("Rust planted defects (shard {})", "planted defects (first k
 SHARD_JOBS = {shard.format(index + 1): (kernel, index) for kernel, (shard, _, _) in KERNELS.items() for index in range(SHARDS)}
 SUMMARIES = tuple(summary for _, summary, _ in KERNELS.values())
 KEPT_DAYS = 90  # how long the host keeps artifacts: a miss older than that cannot be found
+LISTED = 1000  # the host lists no more runs than this for one question, however many there are
 BASE_CHANGES = ("base_ref_changed", "automatic_base_change_succeeded", "base_ref_force_pushed")  # after one of these, a run met what main does not hold
 SHA = re.compile(r"[0-9a-f]{40}")
 FACTS = ("id", "path", "event", "head_branch", "head_sha", "status", "conclusion", "run_attempt")
@@ -57,6 +59,10 @@ FACTS = ("id", "path", "event", "head_branch", "head_sha", "status", "conclusion
 
 class NotCited(Exception):
     """No run may be cited, so the shards run. The message says why."""
+
+
+class TooMany(NotCited):
+    """There are more runs than the host lists for one question."""
 
 
 def is_ours(run: dict, *events: str) -> bool:
@@ -89,12 +95,11 @@ def before_merging(commit: str, host, own: list[str] | None = None) -> list[tupl
     """The runs that pull requests had made before main took them in, each with the commit that did, the nearest first.
 
     When `commit` is a pull request's test merge, `own` names its branch, or nothing if the pull request goes elsewhere than into main."""
-    found = []
+    found, taken = [], host.taken(commit)
     for here in same_files(commit, host):
-        brought = host.brought(here)
-        branches = [] if not brought else own if here == commit and own is not None else host.merged(here)
-        runs = [run for branch in branches for run in host.runs("pull_request", branch)
-                if is_ours(run, "pull_request") and run["head_branch"] == branch and run["head_sha"] in brought]
+        branches = [] if here not in taken.values() else own if here == commit and own is not None else host.merged(here)
+        runs = [run for run in (host.runs("pull_request") if branches else [])
+                if is_ours(run, "pull_request") and run["head_branch"] in branches and taken.get(run["head_sha"]) == here]
         found += [(here, run) for run in sorted(runs, key=lambda run: run["created_at"], reverse=True)]
     return found
 
@@ -156,15 +161,17 @@ def shard_runs(jobs: list[dict]) -> list[dict]:
     return list(ran.values())
 
 
-def require_no_miss(inputs: str, commit: str, host, pulled: list[tuple[str, dict]], *, before: str | None = None) -> None:
-    """Refuse when a push or manual run on main, or a pull request's run that may be cited, in any attempt, finished a shard over `inputs`
-    and reported a miss.
+def require_no_miss(inputs: str, commit: str, host, *, before: str | None = None) -> None:
+    """Refuse when a push or manual run on main, or the run of a pull request that main has taken in, finished a shard over `inputs` in any
+    attempt and reported a miss. It doesn't matter how long ago that was, or what main has held since.
 
     A shard that failed without saying what it ran or found may be a miss, so it is refused as well. With `before`, only
     shards that ended before that moment count: a later miss stops the next citation, not one already made."""
-    ours = host.files(commit)
+    ours, taken = host.files(commit), host.taken(commit)
     runs = [run for event in ("push", "workflow_dispatch") for run in host.runs(event) if on_main(run, event) and host.files(run["head_sha"]) == ours]
-    runs += [run for here, run in pulled if any(host.files(tree) == ours for _, tree in host.tested(run["head_sha"], here))]
+    runs += [run for run in host.runs("pull_request")
+             if run["head_sha"] in taken and (run["conclusion"] != "success" or run["run_attempt"] > 1)  # what ended well at once has no failed shard
+             and host.may_have_had(run["head_sha"], taken[run["head_sha"]], commit)]
     for run in runs:
         for job in shard_runs(host.jobs(run["id"])):
             if job["conclusion"] != "failure" or before is not None and job["completed_at"] > before:
@@ -221,7 +228,7 @@ def check(folder: pathlib.Path, commit: str, root: pathlib.Path = ROOT) -> dict:
 
 def find(record: dict, event: str, folder: pathlib.Path, host, citing: int, root: pathlib.Path = ROOT, own: list[str] | None = None) -> dict:
     """Write the run that `citing` may cite into `folder`, or raise NotCited and leave nothing there."""
-    if any(name.startswith("plant-") for name in host.names(citing)):
+    if any(name.startswith(("plant-", "shard-outcome-")) for name in host.names(citing)):
         raise NotCited("an earlier attempt of this run planted the defects itself, and a run counts either its own shards or cited ones")
     pulled = before_merging(record["commit"], host, own)
     run = candidate(event, record["commit"], host, pulled)
@@ -244,7 +251,7 @@ def find(record: dict, event: str, folder: pathlib.Path, host, citing: int, root
         (building / name).parent.mkdir(parents=True, exist_ok=True)
         (building / name).write_bytes(data)
     check(building, record["commit"], root)
-    require_no_miss(record["inputs"], record["commit"], host, pulled)
+    require_no_miss(record["inputs"], record["commit"], host)
     building.rename(folder)
     return said
 
@@ -265,7 +272,7 @@ def recheck(folder: pathlib.Path, commit: str, citing: int, host, root: pathlib.
     looked = [job for job in host.jobs(citing) if job["name"] == LOOKUP and job["conclusion"] == "success"]
     if not looked:
         raise NotCited("the citing run has no completed lookup")
-    require_no_miss(said["inputs"], commit, host, pulled, before=max(job["started_at"] for job in looked))
+    require_no_miss(said["inputs"], commit, host, before=max(job["started_at"] for job in looked))
     return {name: run[name] for name in FACTS}
 
 
@@ -275,6 +282,8 @@ class History:
     def __init__(self, root: pathlib.Path = ROOT):
         self.root = root
         self._files: dict[tuple[str, str], str | None] = {}
+        self._others: dict[tuple[str, str], set[tuple[str, str, str]]] = {}
+        self._listed: dict[str, dict[str, tuple[str, str]]] = {}
 
     def first_parents(self, commit: str) -> list[str]:
         return git(self.root, "rev-list", "--first-parent", commit).decode("ascii").split()
@@ -285,19 +294,46 @@ class History:
             self._files[commit, under] = shard_tree.objects(self.root, commit, under)
         return self._files[commit, under]
 
-    def brought(self, commit: str) -> set[str]:
-        """The commits that `commit` merged into what stood before it. None for a commit that is no merge of two."""
-        parents = git(self.root, "rev-list", "--parents", "-1", commit).decode("ascii").split()[1:]
-        return set(git(self.root, "rev-list", parents[1], f"^{parents[0]}").decode("ascii").split()) if len(parents) == 2 else set()
+    def taken(self, commit: str) -> dict[str, str]:
+        """Each commit that main's history, up to `commit`, got from a branch, and the commit of main that merged it."""
+        parents = {each: rest for each, *rest in map(str.split, git(self.root, "rev-list", "--parents", commit).decode("ascii").splitlines())}
+        main = self.first_parents(commit)
+        own, found = set(main), {}
+        for here in reversed(main):
+            waiting = parents[here][1:]
+            while waiting:
+                each = waiting.pop()
+                if each not in own and each not in found:
+                    found[each] = here
+                    waiting += parents[each]
+        return found
+
+    def met(self, head: str, here: str) -> list[str]:
+        """The commits of main with which `head` can have been merged for a test before `here` took it in: each that `head` does not hold,
+        and the newest that it does."""
+        main = self.first_parents(here)[1:]
+        return main[:len(git(self.root, "rev-list", "--first-parent", main[0], f"^{head}").decode("ascii").split()) + 1]
 
     def tested(self, head: str, here: str) -> list[tuple[str, str]]:
-        """Every merge with main that can have been tested for `head` before `here` took it in: the commit of main, and the tree.
+        """Every such merge: the commit of main, and the tree. Where the two conflict, the files in question hold both sides, with git's
+        marks. So such a merge gives the same listed files only if the conflict is in none of them."""
+        return [(base, self._merged(base, head)) for base in self.met(head, here)]
 
-        That is each commit of main which `head` does not hold, and the newest that it does. Where the two conflict, the files in
-        question hold both sides, with git's marks. So such a merge gives the same listed files only if the conflict is in none of them."""
-        main = self.first_parents(here)[1:]
-        missing = git(self.root, "rev-list", "--first-parent", main[0], f"^{head}").decode("ascii").split()
-        return [(base, self._merged(base, head)) for base in main[:len(missing) + 1]]
+    def may_have_had(self, head: str, here: str, commit: str) -> bool:
+        """Whether one of these merges has the listed files of `commit`. What main and `head` have alike, their merge has too. So if that
+        is another version of one of these files, the merge isn't made: there are hundreds, and nearly all are settled by this."""
+        return any(not self._otherwise(base, commit) & self._otherwise(head, commit) and self.files(self._merged(base, head)) == self.files(commit)
+                   for base in self.met(head, here))
+
+    def _otherwise(self, one: str, commit: str) -> set[tuple[str, str, str]]:
+        """The listed files of `commit` that `one` has too, but in another version."""
+        if (one, commit) not in self._others:
+            if commit not in self._listed:
+                held = shard_tree.tracked(self.root, commit)
+                self._listed[commit] = {path: held[path] for path in shard_tree.listed(self.root, commit, held)}
+            there = shard_tree.tracked(self.root, one)
+            self._others[one, commit] = {(path, *there[path]) for path, held in self._listed[commit].items() if there.get(path, held) != held}
+        return self._others[one, commit]
 
     def _merged(self, base: str, head: str) -> str:
         done = subprocess.run(["git", "merge-tree", "--write-tree", "--no-messages", base, head], cwd=self.root, capture_output=True, check=False)
@@ -311,7 +347,7 @@ class GitHub(History):
 
     def __init__(self, root: pathlib.Path = ROOT):
         super().__init__(root)
-        self._runs: dict[tuple[str, str], list[dict]] = {}
+        self._runs: dict[str, list[dict]] = {}
         self._artifacts: dict[int, list[dict]] = {}
         self._opened: dict[str, list[dict]] = {}
 
@@ -319,6 +355,8 @@ class GitHub(History):
         found: list[dict] = []
         for page in range(1, 100):
             said = json.loads(github_api(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}"))
+            if key == "workflow_runs" and said["total_count"] > LISTED:
+                raise TooMany(f"the host lists {LISTED} runs at most, and there are {said['total_count']}")
             found += said[key]
             if len(found) >= said["total_count"] or not said[key]:
                 break
@@ -336,12 +374,23 @@ class GitHub(History):
                 return found
         raise NotCited(f"the host's answer to {path} does not end")
 
-    def runs(self, event: str, branch: str = "main") -> list[dict]:
-        if (event, branch) not in self._runs:
-            since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=KEPT_DAYS)).strftime("%Y-%m-%d")
-            self._runs[event, branch] = self._all(
-                f"actions/workflows/checks.yml/runs?branch={urllib.parse.quote(branch, safe='')}&event={event}&created=%3E%3D{since}", "workflow_runs")
-        return self._runs[event, branch]
+    def runs(self, event: str) -> list[dict]:
+        """Every run that this event started until now, as far back as the host keeps artifacts: for a pull request on any branch, else on main."""
+        if event not in self._runs:
+            now = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+            self._runs[event] = self._started(f"event={event}{'' if event == 'pull_request' else '&branch=main'}", now - KEPT_DAYS * 86400, now)
+        return self._runs[event]
+
+    def _started(self, which: str, first: int, last: int) -> list[dict]:
+        """The runs that were started from one second to another. If there are more than the host lists, it is asked about each half of that time."""
+        start, end = (datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") for at in (first, last))
+        try:
+            return self._all(f"actions/workflows/checks.yml/runs?{which}&created={start}..{end}", "workflow_runs")
+        except TooMany:
+            if first == last:
+                raise
+            half = (first + last) // 2
+            return self._started(which, first, half) + self._started(which, half + 1, last)
 
     def merged(self, commit: str) -> list[str]:
         """The branches of this repository whose pull request into main ended with this very commit."""

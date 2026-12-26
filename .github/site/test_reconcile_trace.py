@@ -188,6 +188,19 @@ class ReconcileTrace(unittest.TestCase):
         with self.assertRaises(reconcile.ReconciliationError):
             reconcile.check_producers_record(binding | {"cited": None}, SHA)
 
+    def test_a_cited_run_needs_its_attempt_and_the_digest_of_its_inputs(self):
+        attempts, digests = (None, 0, -1, True, 1.0, "1"), (None, 0, "3" * 64, "sha256:3", "sha256:" + "G" * 64)
+        for binding in (self.cited(), self.pull_request()):
+            for name, values in (("run_attempt", attempts), ("inputs", digests)):
+                with self.subTest(name=name), self.assertRaisesRegex(reconcile.ReconciliationError, "attempt|digest"):
+                    reconcile.check_producers_record(binding | {"cited": {each: held for each, held in binding["cited"].items() if each != name}}, SHA)
+                for value in values:
+                    with self.subTest(name=name, value=value), self.assertRaisesRegex(reconcile.ReconciliationError, "attempt|digest"):
+                        reconcile.check_producers_record(binding | {"cited": binding["cited"] | {name: value}}, SHA)
+        for value in attempts:  # the citation and the run agree, and neither names an attempt
+            with self.subTest(both=value), self.assertRaisesRegex(reconcile.ReconciliationError, "attempt"):
+                self.cited({"run_attempt": value}, cited={"run_id": 9, "run_attempt": value, "commit": OTHER_SHA, "head": OTHER_SHA})
+
 
 REPO = reconcile.REPOSITORY
 

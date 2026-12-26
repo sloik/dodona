@@ -49,13 +49,13 @@ From what the shards themselves recorded between 24 December 2026, 23:30 UTC and
 
 **3. Everything else in 0067 stays.** The run is this repository's `checks.yml`, from one of its own branches. It succeeded with all its shards and both summaries. Its receipts carry the same digest, tools included, and reconcile again from their logs. Citations don't chain, and a manual run cites nothing.
 
-**4. A miss in a pull request's run counts now,** if the run can have had these files. 0067 left it out only because such a run could never be cited.
+**4. A miss in a pull request's run counts now,** if the run can have had these files. 0067 left it out only because such a run could never be cited. The lookup asks about the runs of every pull request that `main` has taken in, and about the citing one's own, for as long as GitHub keeps what they found. Neither has to be near: a miss counts at an earlier head of the branch as well, and also if `main` has held other files in between.
 
 **5. A citation names two commits:** `commit`, which the receipts name, and `head`, which GitHub names. For a push they are the same. The trace asks for everything above once more before it counts a cited run, and it binds the run with its event and both commits.
 
 **6. The lookup and the trace may read pull requests** (`pull-requests: read`). They still write nothing.
 
-**7. A run counts its own shards or cited ones, in every attempt.** All jobs of a run can be run again, and what the earlier attempts left is still there. If one of them planted the defects itself, the lookup cites nothing. If one of them cited and this one doesn't, a note takes the place of the old citation. Until now such a run could end red with nothing wrong ([issue 481](https://github.com/sloik/dodona/issues/481)).
+**7. A run counts its own shards or cited ones, in every attempt.** All jobs of a run can be run again, and what the earlier attempts left is still there. If one of them planted the defects itself, the lookup cites nothing, even if all that is left is what a failed shard had found. If one of them cited and this one doesn't, a note takes the place of the old citation. Until now such a run could end red with nothing wrong ([issue 481](https://github.com/sloik/dodona/issues/481)).
 
 ## What this does not settle
 
@@ -63,6 +63,7 @@ From what the shards themselves recorded between 24 December 2026, 23:30 UTC and
 - **A push that comes while `main` itself still plants.** After a squash merge, or a change to the workflow, `main` has to plant for itself. Whatever is merged before that run has ended finds nothing to cite and plants as well. So nothing should be merged in that time.
 - **A pull request that changes a judge, or the tool that plants the defects.** Its run can be cited. The run on `main` would use the same changed tool and say the same, so planting again would show nothing new. The review of the change has to judge it.
 - **Somebody who may change `main`'s own rules.** Nothing in this repository stops them.
+- **A miss in a pull request that isn't merged.** It isn't looked for, just as such a run can't be cited.
 - **Old misses, and misses that finish after the lookup.** Both limits of 0067 stay.
 
 ## Alternatives considered
