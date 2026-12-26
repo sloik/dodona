@@ -16,7 +16,7 @@ WORKFLOW = 426770049
 REQUIRED_CHECKS = [
     {"context": name, "integration_id": 15368}
     for name in ("checks (macos)", "checks (linux)", "checks (windows)",
-                 "planted defects (first kernel)", "planted defects (second kernel)", "lint",
+                 "planted defects (first kernel)", "planted defects (second kernel)", "lint", "first run",
                  "documents follow code (judged by main)", "metrics only go up (judged by main)")
 ]
 BRANCH = {"protected": True, "commit": {"sha": BASE}, "protection": {

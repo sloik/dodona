@@ -22,6 +22,7 @@ WORKFLOWS = {
         "planted defects (first kernel)", "planted defects (second kernel)",
     )),
     "lint.yml": (426770049, ("lint",)),
+    "first-run.yml": (468259843, ("first run",)),
     "docs.yml": (425852254, ("documents follow code (judged by main)",)),
     "metrics.yml": (425853186, ("metrics only go up (judged by main)",)),
     "metrics-self-test.yml": (424635110, (

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the name is forgotten",
+    "test": "greets by name",
+    "file": "src/greet.js",
+    "find": "${name}",
+    "replace": "you"
+  }
+]

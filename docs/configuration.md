@@ -89,6 +89,8 @@ version    = number { "." number }
 
 There is no *or*, no wildcard and no spaces. Which version the resolver picks when several satisfy the constraint is not decided. Whatever it picks is written to the lock as an exact version and does not change until the project asks to resolve again.
 
+**Nothing compares a tool's version with a constraint today**, neither with this one nor with the one in a provider's manifest ([issue 485](https://github.com/sloik/dodona/issues/485)). A result made with a version outside of both still counts. It stays bound to the exact bytes of the tool that made it, so it is never taken for a result of another version. What a tool outside its constraint should lead to is not decided.
+
 ### Generate a draft lock from staged releases
 
 `python tools/resolve_staged_lock.py RELEASES.json LOCK.json` writes a draft 0.2 lock for exact releases that have already been selected and staged. Paths are relative to the release declaration. Supply the publisher's executable, a ZIP with its complete staged tree, or a self-contained executable verified against one member of a publisher TAR. On a filesystem with an owner-execute bit, set that bit on the staged programs.

@@ -9,7 +9,8 @@ strictly, so that no command on it is left out without a word:
 
 - ```console: a line that starts with `$ ` is a command, and the lines under it are what it prints, all of it. Where none
   are shown, it must print nothing. It must exit with 0. A report is the exception: its first line is `project STATUS`,
-  and it must exit with 0 for `passed`, 1 for `failed` and 2 for the rest.
+  and it must exit with 0 for `passed`, 1 for `failed` and 2 for the rest. A run's folder is named after its exact files and
+  tools, so it has another name on every machine: the page shows r1-…, and the file named in it must be there.
 - ```diff: the change is made as `git apply` makes it.
 - ```js NAME, ```json NAME and ```markdown NAME: the new file NAME is written.
 - ```text and ```toml are shown and not followed, so no line of theirs may start with `$ `.
@@ -42,6 +43,7 @@ SHOWN_ONLY = {"text", "toml"}
 NEW_FILE = re.compile(r"(?:js|json|markdown) ((?:[\w-][\w.-]*/)*[\w-][\w.-]*)")  # no part starts with a dot, so none leads out
 NEEDS_A_SHELL = re.compile(r"[|&;<>$`*?~\\]")
 SECONDS = 600  # the longest one command may take
+RUN_FOLDER = re.compile(r"\b(r[1-9][0-9]*-)[0-9a-f]{16}(?=/)")
 SETTINGS = {"GIT_AUTHOR_NAME": "a reader", "GIT_AUTHOR_EMAIL": "reader@example.org", "GIT_COMMITTER_NAME": "a reader", "GIT_COMMITTER_EMAIL": "reader@example.org",
             "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgsign", "GIT_CONFIG_VALUE_0": "false",
             "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_ROOT_USER_ACTION": "ignore"}  # a newer pip would be announced below a command that shows nothing
@@ -148,7 +150,9 @@ def follow(text: str, folder: pathlib.Path, say=print) -> int:
                     raise Differs(f"line {at}: `{command}`: {err}") from err
                 if now is None:
                     said, ended = started(words, folder)
-                    printed = said.splitlines()
+                    if lost := [name for name in re.findall(r"out/pinned-runs/\S+", said) if not (folder / name).is_file()]:
+                        raise Differs(f"line {at}: `{command}` names {lost[0]}, and there is no such file")
+                    printed = RUN_FOLDER.sub(r"\1…", said).splitlines()
                 folder, count = now or folder, count + 1
                 report = re.fullmatch(r"project (\S+)", shown[0]) if shown else None
                 wanted = {"passed": 0, "failed": 1}.get(report[1], 2) if report else 0
@@ -174,6 +178,9 @@ def main() -> int:
             if ended != 0:
                 raise OSError(f"dodona could not be cloned: {said.strip()}")
             count = follow((args.page or folder / "dodona" / "docs" / "first-run.md").read_text(encoding="utf-8"), folder)
+            left, ended = started(["git", "status", "--porcelain", "--ignored"], folder / "dodona")
+            if (left, ended) != ("", 0):
+                raise Differs(f"dodona's own folder is not as it was cloned any more:\n{left}")
         except Differs as err:
             print(f"DIFFERS {err}")
             return 1

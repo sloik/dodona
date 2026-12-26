@@ -2300,7 +2300,7 @@ def github_action_controls() -> list[str]:
 # The checks that main's ruleset requires. This runs offline, so .github/site/required_checks.py asks GitHub whether it still does.
 REQUIRED_CHECK_NAMES = frozenset({
     "checks (linux)", "checks (macos)", "checks (windows)",
-    "planted defects (first kernel)", "planted defects (second kernel)", "lint",
+    "planted defects (first kernel)", "planted defects (second kernel)", "lint", "first run",
     "documents follow code (judged by main)", "metrics only go up (judged by main)",
 })
 
@@ -16496,6 +16496,34 @@ project STATUS
         with self.assertRaisesRegex(check_first_run.Differs, "no command"):
             self.followed("Nothing to do.\n")
 
+    def test_a_runs_folder_has_another_name_on_every_machine(self):
+        import check_first_run
+
+        folder = "out/pinned-runs/r1-0123456789abcdef"
+        page = (f"```console\n$ mkdir out\n$ mkdir out/pinned-runs\n$ mkdir {folder}\n```\n```json {folder}/captured.txt\n1\n```\n"
+                f"```console\n$ python3 -c \"print('it is in {folder}/captured.txt')\"\nit is in out/pinned-runs/r1-…/captured.txt\n```\n")
+        self.assertEqual(self.followed(page), 4)
+        for name, (find, put, why) in {
+            "the name it has here": ("r1-…", "r1-0123456789abcdef", "it printed"),
+            "a file that is not there": ("in {folder}/captured.txt')".replace("{folder}", folder), "in out/pinned-runs/r1-0123456789abcdee/captured.txt')", "there is no such file"),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(page.count(find), 1)
+                with self.assertRaisesRegex(check_first_run.Differs, re.escape(why)):
+                    self.followed(page.replace(find, put))
+        with self.assertRaisesRegex(check_first_run.Differs, "it printed"):  # the second run of a check, where the page shows the first
+            self.followed(page.replace("r1-0", "r2-0"))
+
+    def test_whoever_follows_the_page_finds_dodona_as_it_was_cloned(self):
+        import check_first_run
+
+        for left, wanted in (("", 0), ("!! tools/__pycache__/\n", 1), (" M README.md\n", 1)):
+            with self.subTest(left=left), patch.object(sys, "argv", ["check_first_run.py", "--page", str(ROOT / "docs/first-run.md")]), \
+                    patch.object(check_first_run, "started", side_effect=[("", 0), (left, 0)]), contextlib.redirect_stdout(io.StringIO()) as told, \
+                    patch.object(check_first_run, "follow", return_value=1):
+                self.assertEqual(check_first_run.main(), wanted)
+                self.assertIn(left.strip(), told.getvalue())
+
     def test_what_could_not_start_is_not_told_as_a_page_that_is_wrong(self):
         import check_first_run
 
@@ -16791,6 +16819,19 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (0, 1))
 
+    def test_a_passed_check_that_does_not_count_says_why(self):
+        asks, silent = {"required": ["0001"], "non_vacuity": True}, {"required": ["0001"]}
+        none, some = ("  it does not count: no mistake is planted for it, and policy.toml asks for one", "  it does not count: not every mistake planted for it was noticed")
+        for policy, status, shown, wanted in ((asks, "passed", "none-planted", [none]), (asks, "passed", "not-shown", [some]), (asks, "passed", "shown", []),
+                                              (asks, "failed", "not-shown", []), (asks, "unknown", "none-planted", []), (silent, "passed", "not-shown", []),
+                                              ({**silent, "non_vacuity": False}, "passed", "none-planted", [])):
+            with self.subTest(policy=policy, status=status, shown=shown):
+                answer = {**self.ANSWER, "judged": {**self.ANSWER["judged"], "policy": policy},
+                          "report": {**self.ANSWER["report"], "obligations": {"t": {"status": status, "non_vacuous": shown}}}}
+                lines = self.said("status", answer=answer)[1].splitlines()
+                self.assertEqual(lines[lines.index(f"check t {status}") + 1:-1], wanted)
+                self.assertEqual([line for line in lines if "does not count" in line], wanted)  # said once, and of this check
+
     def test_the_report_names_what_is_missing(self):
         nothing = {"gate": "hard", "checked_by": []}
         judged = {"kind": "status", "policy": {"required": ["0001", "0002"]}, "intents": {"0001": {"criteria": {"1": nothing, "2": nothing, "3": {**nothing, "gate": "deferred"}}}}}
@@ -16799,14 +16840,65 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         _, told = self.said("run", answer={**self.ANSWER, "judged": judged, "project_status": "unknown", "project_doubts": ["a doubt"], "not_checkable": ["x"], "policy_not_applied": ["minimum.x"],
                                            "report": {"intents": {"0001": draft}, "obligations": {"t": {"status": "unknown", "reason": "never-run"}}},
                                            "counts": {**counts, "obligations": 2, "checked": 1, "error": 1}})
-        for line in ("  doubt: a doubt", "intent 0002 is required, and no intent has that id", "intent 0001 draft, not shown: criteria 1, 2, 3", "check t unknown (never-run)",
-                     "policy.toml states minimum.x, and no rule applies it", "  no confirmation counts for this intent as it is now: sha256:b", "  criterion 1 is linked to no check: none has a name it asks for",
-                     "no check can be made of x", "ran 1 of 2 checks: 1 error", "  what each run printed is in out/pinned-runs/"):
+        for line in ("  doubt: a doubt", "intent 0002 is required, and no intent has that id", "intent 0001 draft, not shown: criteria 1, 2, 3", "check t unknown (never-run: no result yet for these exact files)",
+                     "policy.toml states minimum.x, and no rule applies it", "  no confirmation counts for this intent and its checks as they are now: sha256:b", "  criterion 1 is linked to no check: none has a name it asks for",
+                     "no check can be made of x", "ran 1 of 2 checks: 1 error"):
             self.assertIn(line, told.splitlines())
         self.assertNotIn("criterion 3 is linked", told)  # what is judged after delivery needs no check
         _, told = self.said("run", answer={**self.ANSWER, "counts": {**counts, "obligations": 3, "checked": 1, "passed": 1, "reused": 1, "known_unsupported": 1}})
         self.assertIn("ran 1 of 3 checks: 1 passed, 1 had a result already, 1 known to be unsupported", told.splitlines())
         self.assertNotIn("out/pinned-runs/", told)
+
+    def test_what_did_not_pass_names_the_file_with_what_it_printed(self):
+        """Two newcomers searched every folder in out/pinned-runs/ for the one of the check that had failed (issue 490)."""
+        runs = self.project / "out/pinned-runs"
+        now, before = {"inputs": {"closure": "now"}}, {"inputs": {"closure": "before"}}
+
+        def keep(*marks: str) -> None:
+            for mark in marks:
+                (runs / f"r1-{mark * 16}").mkdir(parents=True, exist_ok=True)
+                (runs / f"r1-{mark * 16}/captured.txt").write_text("not ok 1", encoding="utf-8")
+
+        def result(preimage: dict, verdict: str, mark: str) -> dict:
+            body = {"core_key": self.use.canonical.identity(preimage), "verdict": verdict, "runs": [{"number": 1, "key": "sha256:" + mark * 64}]}
+            return {"do": {"append": {"kind": "evidence", "body": body}}}
+
+        def where(*marks: str) -> str:
+            return " and ".join(f"out/pinned-runs/r1-{mark * 16}/captured.txt" for mark in marks)
+
+        def told(verb: str, answer: dict) -> list[str]:
+            """The checks' lines of the report, and those about a file with what was printed."""
+            return [line for line in self.said(verb, answer=answer)[1].splitlines() if line.startswith("check ") or "pinned-runs" in line]
+
+        failed = copy.deepcopy(self.ANSWER) | {"project_status": "failed", "counts": {**self.COUNTS, "obligations": 2, "reused": 2}}
+        failed["report"]["obligations"] = {"t": {"status": "failed"}, "u": {"status": "passed"}}
+        failed["judged"] |= {"obligations": {"t": {"preimage": now}, "u": {"preimage": before}},
+                             "steps": [{"do": {"set_gate": {}}}, result(now, "failed", "a"), result(now, "passed", "b"), result(before, "failed", "c"), result(before, "passed", "d")]}
+        self.assertEqual(told("run", failed), ["check t failed", "check u passed"])  # nothing is kept here, as for a result from another machine
+        keep("a", "b", "c", "d")
+        for verb in ("run", "status"):  # neither the pass of the same files nor the failure of other bytes
+            self.assertEqual(told(verb, failed), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
+
+        # A check without an answer has no result to name its run, so what this run wrote and no result names is told.
+        lost = [{"binding": "b", "name": name, "ended": "error"} for name in ("v", "w")]
+        for ended, words in ((lost, "they"), (lost[:1], "it")):
+            shutil.rmtree(runs / ("r1-" + "f" * 16), ignore_errors=True)
+            keep("e", "9")  # one that is run again, and one that an earlier run left
+            (self.project / "kernel.py").write_text(self.KERNEL + "import os\nfor at, mark in enumerate('afe', 1):\n    folder = pathlib.Path('out/pinned-runs/r1-' + mark * 16)\n"
+                                                    "    folder.mkdir(exist_ok=True)\n    (folder / 'captured.txt').write_text('not ok 2')\n    os.utime(folder / 'captured.txt', (at, at))\n", encoding="utf-8")
+            answer = failed | {"not_answered": ended, "counts": {**self.COUNTS, "obligations": 4, "checked": 1 + len(ended), "failed": 1, "error": len(ended)}}
+            self.assertEqual(told("run", answer), ["check t failed", f"  what it printed is in {where('a')}", "check u passed", f"  what {words} printed is in {where('f', 'e')}"])  # in the order they ran
+        self.assertEqual(told("status", run_run_cases.status_part(answer)), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
+
+    def test_it_leaves_no_compiled_file_where_it_reads_or_starts_one(self):
+        (self.project / "helper.py").write_text("", encoding="utf-8")
+        (self.project / "kernel.py").write_text("import helper\n" + self.KERNEL, encoding="utf-8")
+        (self.project / "answer.json").write_text("{}", encoding="utf-8")
+        compiled = self.top / "compiled"  # where Python puts them instead when it is told a place
+        done = subprocess.run([sys.executable, str(ROOT / "tools/use.py"), "ask", "status", "policy.toml"], cwd=self.project, capture_output=True, text=True, timeout=60,
+                              env={name: value for name, value in os.environ.items() if name != "PYTHONDONTWRITEBYTECODE"} | {"PYTHONPYCACHEPREFIX": str(compiled)})
+        self.assertEqual((done.returncode, done.stdout), (0, "{}\n"), done.stderr)
+        self.assertEqual([path.name for path in compiled.rglob("*.pyc") if path.name.partition(".")[0] in ("canonical", "host", "policy_input", "helper")], [])
 
     def test_the_report_says_why_and_whose_words_they_are(self):
         answer = copy.deepcopy(self.ANSWER) | {
@@ -17011,8 +17103,9 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         small = self.top / "tool" / "bin" / "ruler"
         small.parent.mkdir(parents=True)
         small.write_text("a starter\n", encoding="utf-8")
-        with patch.object(self.use.shutil, "which", return_value=str(small)), self.assertRaisesRegex(self.use.Refused, "small file that loads the rest"):
-            self.use.tool_here("ruler", None)
+        for name, advice in (("ruler", "--tool ruler=PATH$"), ("node", "bin/node or node.exe, in a download from nodejs.org$")):
+            with patch.object(self.use.shutil, "which", return_value=str(small)), self.assertRaisesRegex(self.use.Refused, f"small file that loads the rest.*{advice}"):
+                self.use.tool_here(name, None)
         with patch.object(self.use.shutil, "which", return_value=None), self.assertRaisesRegex(self.use.Refused, "--tool ruler=PATH"):
             self.use.tool_here("ruler", None)
         with self.assertRaisesRegex(self.use.Refused, "neither a program nor a folder"):
