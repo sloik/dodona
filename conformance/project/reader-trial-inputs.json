@@ -215,7 +215,7 @@
        },
        "shown": {
         "level": "asserted",
-        "criterion": "1"
+        "weakest_criterion": "1"
        },
        "exceptions": {
         "counted": 0,
@@ -495,7 +495,7 @@
        },
        "shown": {
         "level": "asserted",
-        "criterion": "1"
+        "weakest_criterion": "1"
        },
        "exceptions": {
         "counted": 0,
@@ -1092,7 +1092,7 @@
        },
        "shown": {
         "level": "none",
-        "criterion": "2"
+        "weakest_criterion": "2"
        },
        "exceptions": {
         "counted": 0,
@@ -1128,7 +1128,7 @@
        },
        "shown": {
         "level": "none",
-        "criterion": "1"
+        "weakest_criterion": "1"
        },
        "exceptions": {
         "counted": 0,

@@ -894,6 +894,22 @@
       "replace": "let level = criteria.iter().filter(|(_, c, _)| c.gate != \"soft\").map(|(_, _, l)| *l).min().unwrap_or(0);"
     },
     {
+      "name": "status: the headline names a criterion that is shown better than the weakest",
+      "model_case": null,
+      "witness": "status/the_headline_shows_the_weakest_link",
+      "file": "src/status.rs",
+      "find": "        .filter(|(_, _, l)| *l == level)\n        .map(|(name, _, _)| *name)",
+      "replace": "        .map(|(name, _, _)| *name)"
+    },
+    {
+      "name": "status: of several weakest criteria the headline names the last",
+      "model_case": null,
+      "witness": "status/the_headline_shows_the_weakest_link",
+      "file": "src/status.rs",
+      "find": "        .min_by(|a, b| json::key_order(a, b));\n    (level, criterion)",
+      "replace": "        .max_by(|a, b| json::key_order(a, b));\n    (level, criterion)"
+    },
+    {
       "name": "status: a record from another platform raises the level shown",
       "model_case": null,
       "file": "src/status.rs",

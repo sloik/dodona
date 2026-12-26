@@ -358,9 +358,9 @@ test('status: the level shown is the weakest criterion, an exception counts only
     ],
   };
   const results = status.runScenario(scenario);
-  assert.deepEqual(results[0].intents.i.shown, { level: 'none', criterion: 'c2' });
-  assert.deepEqual(results[1].intents.i.shown, { level: 'bounded', criterion: 'c2' });
-  assert.deepEqual(results[2].intents.i.shown, { level: 'bounded', criterion: 'c2' }); // the strongest record counts
+  assert.deepEqual(results[0].intents.i.shown, { level: 'none', weakest_criterion: 'c2' });
+  assert.deepEqual(results[1].intents.i.shown, { level: 'bounded', weakest_criterion: 'c2' });
+  assert.deepEqual(results[2].intents.i.shown, { level: 'bounded', weakest_criterion: 'c2' }); // the strongest record counts
   assert.deepEqual(results[2].intents.i.exceptions, { counted: 0, below_floor: 0, records: [] });
 });
 

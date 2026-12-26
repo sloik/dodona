@@ -787,6 +787,22 @@
       "replace": "Object.keys(intent.criteria).sort().filter((name) => intent.criteria[name].gate !== 'soft').map((name) => {"
     },
     {
+      "name": "the headline names a criterion that is shown better than the weakest",
+      "model_case": "(round 3)",
+      "witness": "run_kit: status/the_headline_shows_the_weakest_link",
+      "file": "status.js",
+      "find": "(criterionLevels.find((item) => item.level === shownLevel) || { name: null }).name",
+      "replace": "(criterionLevels[0] || { name: null }).name"
+    },
+    {
+      "name": "of several weakest criteria the headline names the last",
+      "model_case": "(round 3)",
+      "witness": "run_kit: status/the_headline_shows_the_weakest_link",
+      "file": "status.js",
+      "find": "(criterionLevels.find((item) => item.level === shownLevel) || { name: null }).name",
+      "replace": "(criterionLevels.filter((item) => item.level === shownLevel).at(-1) || { name: null }).name"
+    },
+    {
       "name": "a record from another platform raises the level shown",
       "model_case": "(round 3)",
       "file": "status.js",

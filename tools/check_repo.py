@@ -12901,7 +12901,7 @@ class KitAdequacyTests(unittest.TestCase):
             "project": {"status": "unknown"}, "obligations": {},
             "intents": {"i1": {
                 "status": "draft", "gates": {"hard": 1, "soft": 0, "deferred": 0, "deferred_open": 0},
-                "score": {"met": 0, "of": 1}, "shown": {"level": "none", "criterion": "c1"},
+                "score": {"met": 0, "of": 1}, "shown": {"level": "none", "weakest_criterion": "c1"},
                 "exceptions": grants[2]["exceptions"], "separation": independence[0]["separation"],
             }},
         }
@@ -16344,7 +16344,7 @@ class UseTests(unittest.TestCase):
     Here is what the page never comes to: what is refused and with which advice, and what must not read as a pass."""
 
     ANSWER = {"judged": {"kind": "status", "policy": {"required": ["0001"]}, "intents": {"0001": {"criteria": {"1": {"gate": "hard", "checked_by": ["t"]}}}}},
-              "report": {"intents": {"0001": {"status": "fulfilled", "baseline": "sha256:b", "shown": {"level": "sampled", "criterion": "1"},
+              "report": {"intents": {"0001": {"status": "fulfilled", "baseline": "sha256:b", "shown": {"level": "sampled", "weakest_criterion": "1"},
                                               "separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 2},
                                               "exceptions": {"counted": 0, "below_floor": 0, "records": []}}}, "obligations": {"t": {"status": "passed"}}},
               "project_status": "passed", "project_doubts": [], "policy_not_applied": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [],

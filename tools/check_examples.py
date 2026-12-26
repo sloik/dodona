@@ -816,7 +816,7 @@ def native_status_problems(validator) -> list[str]:
     intent = {
         "status": "draft", "baseline": "sha256:" + "a" * 64,
         "gates": {"hard": 1, "soft": 0, "deferred": 0, "deferred_open": 0},
-        "score": {"met": 0, "of": 1}, "shown": {"level": "none", "criterion": "1"},
+        "score": {"met": 0, "of": 1}, "shown": {"level": "none", "weakest_criterion": "1"},
         "exceptions": {"counted": 0, "below_floor": 1, "records": [
             {"ticket": "fixture-grant", "target": None, "actor": "worker", "separation": "self", "counted": False}
         ]},

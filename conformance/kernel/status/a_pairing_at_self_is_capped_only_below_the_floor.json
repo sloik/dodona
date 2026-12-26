@@ -215,7 +215,7 @@
           "i1": {
             "shown": {
               "level": "none",
-              "criterion": "c2"
+              "weakest_criterion": "c2"
             },
             "criterion_levels": {
               "c1": "bounded",
@@ -273,7 +273,7 @@
           "i1": {
             "shown": {
               "level": "bounded",
-              "criterion": "c1"
+              "weakest_criterion": "c1"
             },
             "criterion_levels": {
               "c1": "bounded",

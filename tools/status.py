@@ -244,7 +244,7 @@ def render(report: dict, torn: bool, entries: int, note: str) -> str:
         below = f" and {asked['below_floor']} below the floor" if asked.get("below_floor") else ""
         lines.append(f"{ident}  {item['status']} · gates: {gates['hard']} hard, {gates['soft']} soft, {gates['deferred']} deferred"
                      f" ({gates['deferred_open']} open) · met: {score['met']} of {score['of']}"
-                     f" · shown: {shown.get('level', '?')} (weakest: criterion {shown.get('criterion', '?')})"
+                     f" · shown: {shown.get('level', '?')} (weakest: criterion {shown.get('weakest_criterion', '?')})"
                      f" · exceptions: {asked.get('counted', '?')}{below}"
                      f" · separation: {apart['weakest']} ({apart['act']}), {apart['apart_or_better']} of {apart['of']} acts apart or better")
         if "independence_verified" in apart:

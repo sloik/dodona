@@ -510,7 +510,7 @@ function judgeIntent(id, intent, obligations, levels, ledger, state) {
   const shownLevel = criterionLevels.length === 0 ? 'none' : weakestOf(criterionLevels.map((item) => item.level));
   const shown = {
     level: shownLevel,
-    criterion: (criterionLevels.find((item) => item.level === shownLevel) || { name: null }).name,
+    weakest_criterion: (criterionLevels.find((item) => item.level === shownLevel) || { name: null }).name,
   };
 
   // Keep the ledger order within each group of agreed grants.

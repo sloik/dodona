@@ -412,11 +412,11 @@
         },
         "shown": {
           "type": "object",
-          "required": ["level", "criterion"],
+          "required": ["level", "weakest_criterion"],
           "additionalProperties": false,
           "properties": {
             "level": { "$ref": "common.schema.json#/$defs/assurance" },
-            "criterion": { "type": ["string", "null"] }
+            "weakest_criterion": { "type": ["string", "null"], "description": "The first criterion at that level, so the least well shown one. It is not the one criterion that is shown." }
           }
         },
         "exceptions": {
