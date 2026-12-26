@@ -624,6 +624,10 @@
         },
         "strength": {
           "$ref": "common.schema.json#/$defs/strength"
+        },
+        "reach": {
+          "$ref": "common.schema.json#/$defs/reach",
+          "description": "How far the check looked. A pass whose search did not finish is refused with unfinished-pass; a failure may be unfinished. A provider that leaves it out is shown as not-stated, never as finished."
         }
       },
       "if": {

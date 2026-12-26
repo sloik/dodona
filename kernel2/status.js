@@ -159,11 +159,17 @@ function isObject(value) {
 const RECORD_FIELDS = ['obligation', 'platform', 'writer', 'core_key', 'preimage'];
 
 // An evidence entry is a record only if its body is an object with a verdict of
-// passed or failed and all the named fields. Anything else is neither counted nor rejected.
+// passed or failed and all the named fields, and is no pass that states how far it looked
+// without saying that it finished (decision 0080). Anything else is neither counted nor rejected.
 function isRecord(entry) {
   const body = entry.body;
   return entry.kind === 'evidence' && isObject(body) && vocabulary.VERDICTS.includes(body.verdict)
-    && RECORD_FIELDS.every((field) => (field === 'preimage' ? isObject(body[field]) : typeof body[field] === 'string'));
+    && RECORD_FIELDS.every((field) => (field === 'preimage' ? isObject(body[field]) : typeof body[field] === 'string'))
+    && !isUnfinishedPass(body);
+}
+
+function isUnfinishedPass(body) {
+  return body.verdict === 'passed' && Object.hasOwn(body, 'reach') && !(isObject(body.reach) && body.reach.finished === true);
 }
 
 // A record is rejected if its core key is not the identity of its own preimage,
@@ -213,21 +219,32 @@ function obligationStatus(records) {
   return { status: 'conflict' };
 }
 
-function validUnsupportedReason(reason) {
-  return typeof reason === 'string' && /^[a-z]/.test(reason) && !/[^a-z0-9-]/.test(reason);
+// What an entry that explains a missing verdict holds: `unsupported` (decision 0042) has
+// six fields, `undecided` (decision 0080) eight. An entry of another shape explains nothing.
+function explains({ kind, body }) {
+  if (!isObject(body) || !vocabulary.isReason(body.reason)) return false;
+  if (kind === 'unsupported') return Object.keys(body).length === 6;
+  return kind === 'undecided' && Object.keys(body).length === 8
+    && vocabulary.OUTCOMES.includes(body.outcome) && vocabulary.STATED_BY.includes(body.by);
 }
 
-// Scheduling notes explain a missing verdict. The writer must be the one scheduling this invocation.
-function currentUnsupportedReason(ledger, name, preimage, self) {
+// The entry that says why `name` has no verdict: the latest of either kind for its current
+// key, by the writer scheduling this invocation on this platform.
+function latestExplanation(ledger, name, preimage, self) {
   const key = identityOf(preimage);
-  const last = ledger.findLast(({ kind, body }) => kind === 'unsupported'
-    && isObject(body) && Object.keys(body).length === 6
-    && validUnsupportedReason(body.reason)
-    && typeof body.writer === 'string' && body.writer === self.writer
-    && typeof body.platform === 'string' && body.platform === self.platform
-    && body.obligation === name && body.core_key === key
-    && isObject(body.preimage) && !isRejected(body));
-  return last?.body.reason;
+  return ledger.findLast((entry) => explains(entry)
+    && typeof entry.body.writer === 'string' && entry.body.writer === self.writer
+    && typeof entry.body.platform === 'string' && entry.body.platform === self.platform
+    && entry.body.obligation === name && entry.body.core_key === key
+    && isObject(entry.body.preimage) && !isRejected(entry.body));
+}
+
+// How far the result looked that an obligation shows: the reach of the latest record that
+// gives its level, word for word, or that none is stated (decision 0080).
+function statedReach(records) {
+  const level = strongestOf(records.map(statedLevel));
+  const { reach } = records.findLast((body) => statedLevel(body) === level);
+  return vocabulary.isReach(reach) ? reach : 'not-stated';
 }
 
 // The level an obligation shows: the strongest of its counting records if it passed, otherwise none.
@@ -619,9 +636,10 @@ function report(state, ledger) {
     const records = countingRecords(name, details.preimage, usable, state);
     const judged = obligationStatus(records);
     if (judged.status === 'unknown') {
-      const reason = currentUnsupportedReason(ledger, name, details.preimage, state.self);
-      if (reason !== undefined) Object.assign(judged, { reason: 'unsupported', unsupported_reason: reason });
-    }
+      const last = latestExplanation(ledger, name, details.preimage, state.self);
+      if (last?.kind === 'unsupported') Object.assign(judged, { reason: 'unsupported', unsupported_reason: last.body.reason });
+      else if (last !== undefined) Object.assign(judged, { reason: last.body.outcome, undecided: { reason: last.body.reason, by: last.body.by } });
+    } else if (judged.status !== 'conflict') judged.reach = statedReach(records);
     put(obligations, name, judged);
     put(levels, name, obligationLevel(judged.status, records));
   }
@@ -709,4 +727,4 @@ function runScenario(scenario, { finalOnly = false } = {}) {
   return results;
 }
 
-module.exports = { baselineOf, pairingTarget, levelFor, report, validate, runScenario, validUnsupportedReason };
+module.exports = { baselineOf, pairingTarget, levelFor, report, validate, runScenario, latestExplanation };

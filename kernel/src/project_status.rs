@@ -3044,6 +3044,10 @@ mod run_input {
         if !ledgers.contains(&ledger) {
             return bad("ledger must be one of ledgers, so that what this run records the next run reads");
         }
+        // An entry holds no time, so the ledger read last counts as the latest, and what this run says has to be in it (decision 0080).
+        if ledgers.iter().position(|listed| *listed == ledger) != Some(ledgers.len() - 1) {
+            return bad("ledger must stand once in ledgers, at the end: the last one read says what happened last");
+        }
         if owner.is_some_and(|o| disk_name(o) == disk_name(&ledger)) {
             return bad("ledger is the owner's ledger, as a disk that ignores case and normalization compares names");
         }
@@ -3357,9 +3361,10 @@ mod run_input {
         /// `strength` as the provider gave it (null when it gave none). For
         /// `passed` and `failed`, `host::final_verdict` has bounded it by the
         /// manifest's class and rank; step 13 records it with the verdict.
-        /// `said` is the final's `reason` as the provider wrote it, where it
-        /// gives no verdict (decision 0082 rule 3).
-        Verdict { verdict: String, strength: Value, reason: Option<String>, said: Option<String> },
+        /// `reach` is the final's own, as given (decision 0080). `said` is the
+        /// final's `reason` as the provider wrote it, where it gives no verdict
+        /// (decision 0082 rule 3).
+        Verdict { verdict: String, strength: Value, reach: Option<Value>, reason: Option<String>, said: Option<String> },
         /// The check ends with no verdict, and is counted as `refused`.
         Refused(&'static str),
     }
@@ -3372,9 +3377,12 @@ mod run_input {
                     Answer::Run { number: b, run_key: l, run: s },
                 ) => a == b && k == l && json::encode(r) == json::encode(s),
                 (
-                    Answer::Verdict { verdict: a, strength: s, reason: x, said: v },
-                    Answer::Verdict { verdict: b, strength: t, reason: y, said: w },
-                ) => a == b && x == y && v == w && json::encode(s) == json::encode(t),
+                    Answer::Verdict { verdict: a, strength: s, reach: p, reason: x, said: v },
+                    Answer::Verdict { verdict: b, strength: t, reach: q, reason: y, said: w },
+                ) => {
+                    let same = |c: &Option<Value>, d: &Option<Value>| c.as_ref().map(json::encode) == d.as_ref().map(json::encode);
+                    a == b && x == y && v == w && json::encode(s) == json::encode(t) && same(p, q)
+                }
                 (Answer::Refused(a), Answer::Refused(b)) => a == b,
                 _ => false,
             }
@@ -3423,11 +3431,12 @@ mod run_input {
                 return Ok(match host::final_verdict(&check.given, check.runs, f, root) {
                     Ok(verdict) => Answer::Verdict {
                         reason: f.text("reason").filter(|reason| {
-                            verdict == "unsupported" && crate::status::valid_unsupported_reason(reason)
+                            verdict == "unsupported" && crate::status::is_reason(reason)
                         }).map(str::to_owned),
                         said: f.text("reason").filter(|_| verdict != "passed" && verdict != "failed").map(str::to_owned),
                         verdict,
                         strength: f.opt("strength").cloned().unwrap_or(Value::Null),
+                        reach: f.opt("reach").cloned(),
                     },
                     Err(reason) => Answer::Refused(reason),
                 })
@@ -3475,6 +3484,10 @@ mod run_input {
         TimedOut,
         /// The object it printed as its first line.
         Answered(Value),
+        /// What each run came to, in the batch's order, from an executor on the
+        /// session transport (resumable_executor.rs). This kernel makes it from
+        /// the answers it asked for; nothing an executor prints becomes one.
+        Each(Vec<Fate>),
         /// Its first line feed did not come within `host::REPORT_CAP` bytes:
         /// it answered and broke the format (issue 211).
         TooLong,
@@ -3493,36 +3506,37 @@ mod run_input {
         fn batch(&mut self, runs: &Value, wait: Duration) -> Step<Batch>;
     }
 
-    /// What a batch gives one of its runs: a verdict that ends its check, or a
-    /// report to read as the host checks read one.
-    #[derive(Debug)]
+    /// What a batch gives one of its runs: a verdict that ends its check, with
+    /// the host's reason for it (decision 0080), or a report to read as the host
+    /// checks read one.
+    #[derive(Clone, Debug)]
     pub(super) enum Fate {
-        Verdict(&'static str),
+        Verdict(&'static str, &'static str),
         Report(Value),
-        /// The verdict `error` with the reason `teardown`: a result of its
-        /// own, which no automatic retry takes (`ended_by_teardown`).
-        Teardown,
     }
 
     /// Step 12, for each run of a batch, given by its key in the batch's order.
     /// The batch as a whole first: an executor not confirmed gone, `error`
-    /// with the reason `teardown` for every run; not answered in time, `error` for every run;
+    /// with the reason `teardown` for every run, which no automatic retry takes
+    /// (`ended_by_teardown`); not answered in time, `error` for every run;
     /// failed, or an answer that is not an object with `ended` true and a list
     /// `reports`, `unavailable` for every run; an item that is not an object
     /// with a string `run_key` of the batch and a `report`, or a key given
-    /// twice, `error` for every run. Then each run: no report, or a report that
-    /// is not an object, `error` for its own check.
+    /// twice, `error` for every run. Then each run: no report, `error` for its
+    /// own check. A report is judged by `host::report_fault`.
     pub(super) fn fates(batch: &Batch, keys: &[String]) -> Vec<Fate> {
-        let all = |v: &'static str| -> Vec<Fate> { keys.iter().map(|_| Fate::Verdict(v)).collect() };
+        let all = |v, why| -> Vec<Fate> { keys.iter().map(|_| Fate::Verdict(v, why)).collect() };
         let answer = match batch {
-            Batch::Teardown => return keys.iter().map(|_| Fate::Teardown).collect(),
-            Batch::TimedOut | Batch::TooLong => return all("error"),
-            Batch::Failed => return all("unavailable"),
+            Batch::Teardown => return all("error", "teardown"),
+            Batch::TimedOut => return all("error", "batch-timed-out"),
+            Batch::TooLong => return all("error", "batch-report-mismatch"),
+            Batch::Failed => return all("unavailable", "executor-unavailable"),
+            Batch::Each(each) => return each.clone(),
             Batch::Answered(a) => a,
         };
         let reports = match (answer.opt("ended"), list(answer.opt("reports"))) {
             (Some(Value::Bool(true)), Some(r)) if is_object(Some(answer)) => r,
-            _ => return all("unavailable"),
+            _ => return all("unavailable", "executor-unavailable"),
         };
         let mut seen: Vec<&str> = Vec::new();
         for item in reports {
@@ -3531,7 +3545,7 @@ mod run_input {
                 && item.opt("report").is_some()
                 && key.is_some_and(|k| keys.iter().any(|x| x == k) && !seen.contains(&k));
             if !fits {
-                return all("error");
+                return all("error", "batch-report-mismatch");
             }
             seen.extend(key);
         }
@@ -3542,8 +3556,8 @@ mod run_input {
                     .find(|r| r.text("run_key") == Some(k.as_str()))
                     .map(|r| r.get("report"));
                 match report {
-                    Some(r @ Value::Object(_)) => Fate::Report(r.clone()),
-                    _ => Fate::Verdict("error"),
+                    Some(r) => Fate::Report(r.clone()),
+                    None => Fate::Verdict("error", "run-missing"),
                 }
             })
             .collect()
@@ -3562,11 +3576,20 @@ mod run_input {
     #[derive(Debug)]
     pub(super) enum Ended {
         /// A verdict, from the provider's `final` or from the executor, with
-        /// the final's strength as the rules accepted it (null otherwise) and
-        /// the final's own words for giving no verdict.
-        Verdict { verdict: String, strength: Value, reason: Option<String>, said: Option<String> },
+        /// the final's strength as the rules accepted it (null otherwise), the
+        /// reach it states and its own words for giving no verdict (`said`).
+        /// `reason` is why there is none: the host's own (`by_host`), or that of
+        /// a provider that does not support the check (decision 0042).
+        Verdict { verdict: String, strength: Value, reach: Option<Value>, reason: Option<String>, said: Option<String> },
         /// No verdict: counted as `refused`.
         Refused(&'static str),
+    }
+    impl Ended {
+        /// An ending no final gave, with the host's reason if it has one.
+        fn by_host(verdict: &str, reason: Option<&str>) -> Ended {
+            let reason = reason.map(str::to_owned);
+            Ended::Verdict { verdict: verdict.to_owned(), strength: Value::Null, reach: None, reason, said: None }
+        }
     }
 
     /// One planned check, ended: everything step 13 records it from.
@@ -3589,15 +3612,18 @@ mod run_input {
         run: Value,
     }
 
-    /// What one answer leaves: a check still open, or how it ended.
-    fn settle(answer: Answer, plan: usize, lane: usize, check: Check) -> Result<Open, (usize, Ended, usize)> {
-        match answer {
-            Answer::Run { number, run_key, run } => Ok(Open { plan, lane, check, number, run_key, run }),
-            Answer::Verdict { verdict, strength, reason, said } => {
-                Err((plan, Ended::Verdict { verdict, strength, reason, said }, check.runs))
-            }
-            Answer::Refused(reason) => Err((plan, Ended::Refused(reason), check.runs)),
-        }
+    /// How each planned check ended, with how many runs it had; none while it is open.
+    type Endings = [Option<(Ended, usize)>];
+
+    /// What one answer leaves: the check, still open, or how it ended, kept in `ended`.
+    fn settle(answer: Answer, plan: usize, lane: usize, check: Check, ended: &mut Endings) -> Option<Open> {
+        let how = match answer {
+            Answer::Run { number, run_key, run } => return Some(Open { plan, lane, check, number, run_key, run }),
+            Answer::Verdict { verdict, strength, reach, reason, said } => Ended::Verdict { verdict, strength, reach, reason, said },
+            Answer::Refused(reason) => Ended::Refused(reason),
+        };
+        ended[plan] = Some((how, check.runs));
+        None
     }
 
     type ReadIdentity<'a> = dyn FnMut(&str) -> Option<String> + 'a;
@@ -3640,10 +3666,7 @@ mod run_input {
             let lane = &mut lanes[l];
             let mut check = start(&mut *lane.channel, c, &lane.declared, &lane.ceiling).map_err(session_broke)?;
             let a = answer(&mut *lane.channel, &mut check, root).map_err(session_broke)?;
-            match settle(a, i, l, check) {
-                Ok(o) => open.push(o),
-                Err((p, e, runs)) => ended[p] = Some((e, runs)),
-            }
+            open.extend(settle(a, i, l, check, &mut ended));
         }
         while !open.is_empty() {
             for active in &mut open {
@@ -3678,27 +3701,15 @@ mod run_input {
             let mut next = Vec::new();
             for (mut o, fate) in std::mem::take(&mut open).into_iter().zip(fates(&batch, &keys)) {
                 let report = match fate {
-                    Fate::Verdict(v) => {
-                        let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None, said: None };
-                        ended[o.plan] = Some((e, o.check.runs));
-                        continue;
-                    }
-                    Fate::Teardown => {
-                        let e = Ended::Verdict {
-                            verdict: "error".to_owned(),
-                            strength: Value::Null,
-                            reason: Some("teardown".to_owned()),
-                            said: None,
-                        };
-                        ended[o.plan] = Some((e, o.check.runs));
+                    Fate::Verdict(v, why) => {
+                        ended[o.plan] = Some((Ended::by_host(v, Some(why)), o.check.runs));
                         continue;
                     }
                     Fate::Report(r) => r,
                 };
                 // Read as the host checks read a report, before the provider sees it.
-                if let Some(v) = host::report_fault(root, &o.run, Some(&report), reader.as_deref_mut()) {
-                    let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None, said: None };
-                    ended[o.plan] = Some((e, o.check.runs));
+                if let Some((v, why)) = host::report_fault(root, &o.run, Some(&report), reader.as_deref_mut()) {
+                    ended[o.plan] = Some((Ended::by_host(v, Some(why)), o.check.runs));
                     continue;
                 }
                 let mut fields = vec![
@@ -3714,10 +3725,7 @@ mod run_input {
                 pass_back(channel, &mut o.check, o.number, report).map_err(session_broke)?;
                 receipts[o.plan].push(receipt);
                 let a = answer(channel, &mut o.check, root).map_err(session_broke)?;
-                match settle(a, o.plan, o.lane, o.check) {
-                    Ok(still) => next.push(still),
-                    Err((p, e, runs)) => ended[p] = Some((e, runs)),
-                }
+                next.extend(settle(a, o.plan, o.lane, o.check, &mut ended));
             }
             open = next;
         }
@@ -4004,8 +4012,33 @@ mod run_input {
         check.inputs.iter().all(|(path, id)| identity_of(path).as_deref() == Some(id.as_str()))
     }
 
-    /// Prepare evidence and unsupported scheduling records in check order. A record
-    /// stands only while every input still has the identity under which the check ran.
+    /// What the ledger says of a check that ended without a verdict, as the
+    /// entry's kind and its own fields: `unsupported` (decision 0042),
+    /// `undecided` (decision 0080), or nothing, for a provider that supports no
+    /// such check and gives no reason, a check that never started, and one whose
+    /// executor could not be confirmed gone. A provider's words are its reason
+    /// only if they are a stable word.
+    fn explanation(e: &Ended) -> Option<(&'static str, Vec<(&'static str, Value)>)> {
+        let undecided = |outcome: &str, reason: &str, by: &str| {
+            Some(("undecided", vec![("outcome", json::string(outcome)), ("reason", json::string(reason)), ("by", json::string(by))]))
+        };
+        match e {
+            Ended::Refused("check-not-offered") => None,
+            Ended::Refused(reason) => undecided("error", reason, "host"),
+            Ended::Verdict { .. } if ended_by_teardown(e) => None,
+            Ended::Verdict { verdict, reason, said, .. } => match (verdict.as_str(), reason, said) {
+                ("unsupported", reason, _) => reason.as_ref().map(|r| ("unsupported", vec![("reason", json::string(r))])),
+                (outcome, Some(reason), _) => undecided(outcome, reason, "host"),
+                (outcome, None, Some(word)) if crate::status::is_reason(word) => undecided(outcome, word, "provider"),
+                (outcome, None, _) => undecided(outcome, "no-reason-given", "host"),
+            },
+        }
+    }
+
+    /// Prepare the entries that keep each verdict, or why a check has none, in
+    /// check order. One stands only while every input still has the identity
+    /// under which the check ran: the key of a check whose inputs changed no
+    /// longer names what was checked, so nothing is kept under it.
     pub(super) fn records(
         finished: &mut [Finished],
         checks: &[Checkable],
@@ -4015,28 +4048,32 @@ mod run_input {
     ) -> Vec<(&'static str, Value)> {
         let mut bodies = Vec::new();
         for f in finished.iter_mut() {
-            let Ended::Verdict { verdict, strength, reason, .. } = &f.ended else {
-                continue;
-            };
-            let (kind, extra) = match (verdict.as_str(), reason) {
-                ("unsupported", Some(reason)) => ("unsupported", vec![("reason", json::string(reason))]),
-                ("passed" | "failed", _) => {
+            let (kind, extra) = match &f.ended {
+                Ended::Verdict { verdict, strength, reach, .. } if verdict == "passed" || verdict == "failed" => {
                     let Some(level) = level_of(strength) else {
-                        f.ended = Ended::Verdict { verdict: "error".to_owned(), strength: Value::Null, reason: None, said: None };
+                        f.ended = Ended::by_host("error", None);
                         continue;
                     };
-                    ("evidence", vec![
+                    let mut fields = vec![
                         ("verdict", json::string(verdict)),
                         ("strength", strength.clone()),
                         ("level", json::string(level)),
-                        ("runs", Value::Array(f.receipts.clone())),
-                    ])
+                    ];
+                    fields.extend(reach.clone().map(|reach| ("reach", reach)));
+                    fields.push(("runs", Value::Array(f.receipts.clone())));
+                    ("evidence", fields)
                 }
-                _ => continue,
+                without => match explanation(without) {
+                    Some(says) => says,
+                    None => continue,
+                },
             };
             let checkable = checks.iter().find(|c| c.binding == f.binding && c.name == f.name);
             let Some(c) = checkable.filter(|c| inputs_still_match(c, identity_of)) else {
-                f.ended = Ended::Verdict { verdict: "error".to_owned(), strength: Value::Null, reason: None, said: None };
+                // A check without an answer keeps the outcome it had.
+                if kind != "undecided" {
+                    f.ended = Ended::by_host("error", None);
+                }
                 continue;
             };
             let mut fields = vec![
@@ -4388,11 +4425,12 @@ mod run_input {
     }
 
     /// `not_answered` (decision 0082 rule 3): each check of this run without a
-    /// verdict, under the outcome `counts` has for it. A refused check gives the
-    /// rule that refused it, which is the host's to say. One that its provider's
-    /// own final ended gives that final's words under a name of their own, so
-    /// that nothing a provider says can stand as the host's. `records` drops
-    /// them where the host changed the outcome because a file had changed.
+    /// verdict, under the outcome `counts` has for it. A check that was refused,
+    /// or that its run or the report of it ended, gives the host's reason. One
+    /// that its provider's own final ended gives that final's words under a name
+    /// of their own, so that nothing a provider says can stand as the host's.
+    /// `records` drops either where the host changed the outcome because a file
+    /// had changed.
     pub(super) fn not_answered(finished: &[Finished]) -> Value {
         let entries: Vec<Value> = finished
             .iter()
@@ -4400,8 +4438,9 @@ mod run_input {
                 let (ended, why) = match &f.ended {
                     Ended::Refused(reason) => ("refused", Some(("reason", *reason))),
                     Ended::Verdict { verdict, .. } if verdict == "passed" || verdict == "failed" => return None,
-                    Ended::Verdict { verdict, said, .. } => {
-                        (verdict.as_str(), said.as_deref().map(|words| ("provider_reason", words)))
+                    Ended::Verdict { verdict, reason, said, .. } => {
+                        let words = said.as_deref().map(|words| ("provider_reason", words));
+                        (verdict.as_str(), words.or(reason.as_deref().map(|reason| ("reason", reason))))
                     }
                 };
                 let mut fields = vec![
@@ -4547,17 +4586,17 @@ mod run_input {
             Finished { binding: "t".to_owned(), name: name.to_owned(), runs: 1, receipts: vec![receipt], ended: e }
         }
         fn verdict(v: &str, strength: Value) -> Ended {
-            Ended::Verdict { verdict: v.to_owned(), strength, reason: None, said: None }
+            Ended::Verdict { verdict: v.to_owned(), strength, reach: None, reason: None, said: None }
         }
-        /// Decision 0082 rule 3. The kit judges the same through whole runs; here each ending stands alone.
+        /// What a provider's own final leaves that gives no verdict.
+        fn said(v: &str, words: Option<&str>) -> Ended {
+            let words = words.map(str::to_owned);
+            let reason = words.clone().filter(|w| v == "unsupported" && crate::status::is_reason(w));
+            Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reach: None, reason, said: words }
+        }
+        /// Decisions 0080 and 0082 rule 3. The kit judges the same through whole runs; here each ending stands alone.
         #[test]
         fn an_ending_without_a_verdict_says_who_gave_its_reason() {
-            let said = |v: &str, words: Option<&str>| Ended::Verdict {
-                verdict: v.to_owned(),
-                strength: Value::Null,
-                reason: None,
-                said: words.map(str::to_owned),
-            };
             let finished = vec![
                 ended("o1", verdict("passed", Value::Null)),
                 ended("o2", said("unsupported", Some("no-build"))),
@@ -4565,21 +4604,56 @@ mod run_input {
                 ended("o4", said("error", Some("teardown"))),
                 ended("o5", said("unavailable", None)),
                 ended("o6", verdict("failed", Value::Null)),
+                ended("o7", Ended::by_host("error", Some("timed-out"))),
             ];
             let expected = v(r#"[{"binding":"t","ended":"error","name":"o4","provider_reason":"teardown"},
+                {"binding":"t","ended":"error","name":"o7","reason":"timed-out"},
                 {"binding":"t","ended":"refused","name":"o3","reason":"bad-verdict"},
                 {"binding":"t","ended":"unavailable","name":"o5"},
                 {"binding":"t","ended":"unsupported","name":"o2","provider_reason":"no-build"}]"#);
             assert_eq!(json::encode(&not_answered(&finished)), json::encode(&expected));
         }
-        /// Every check of the scripted run, ended every way a check can end.
+        /// Decision 0080. Two of these endings no kit case brings about: a batch that is not answered in
+        /// time takes a minute, and an executor that cannot be confirmed gone needs a broken system.
+        #[test]
+        fn why_a_check_has_no_answer_is_recorded_unless_it_never_started_or_may_still_run() {
+            let left = |e: Ended, now: &str| {
+                let (mut finished, checks) = (vec![ended("o1", e)], [checkable("o1", &[("a.txt", A)])]);
+                let bodies = records(&mut finished, &checks, "linux/x86_64", "w", &mut files(&[("a.txt", Some(now))]));
+                let whose = |body: &Value| ["obligation", "platform", "writer"].map(|f| body.text(f).unwrap().to_owned());
+                assert!(bodies.iter().all(|(_, body)| whose(body) == ["o1", "linux/x86_64", "w"] && body.object().len() == 8));
+                let says = bodies.iter().map(|(kind, body)| [kind, body.get("outcome").str(), body.get("reason").str(), body.get("by").str()].join(" "));
+                (verdict_of(&finished[0]).to_owned(), says.collect::<Vec<_>>())
+            };
+            for (e, ends, says) in [
+                (Ended::by_host("error", Some("batch-timed-out")), "error", "undecided error batch-timed-out host"),
+                (Ended::by_host("unavailable", Some("executor-unavailable")), "unavailable", "undecided unavailable executor-unavailable host"),
+                (Ended::Refused("bad-final"), "bad-final", "undecided error bad-final host"),
+                (said("error", Some("too-many-states")), "error", "undecided error too-many-states provider"),
+                (said("error", Some("Too many states.")), "error", "undecided error no-reason-given host"),
+                (said("error", None), "error", "undecided error no-reason-given host"),
+                // The host's words from a provider are the provider's, and mean nothing of what they mean for the host.
+                (said("error", Some("teardown")), "error", "undecided error teardown provider"),
+                (said("error", Some("check-not-offered")), "error", "undecided error check-not-offered provider"),
+                (Ended::by_host("error", Some("teardown")), "error", ""),
+                (Ended::Refused("check-not-offered"), "check-not-offered", ""),
+                (said("unsupported", Some("No.")), "unsupported", ""),
+            ] {
+                let says: Vec<String> = [says].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect();
+                assert_eq!(left(e, A), (ends.to_owned(), says));
+            }
+            // The key of a check whose file changed no longer names what was checked. How it ended stands as it was counted.
+            assert_eq!(left(Ended::Refused("bad-final"), B), ("bad-final".to_owned(), vec![]));
+            assert_eq!(left(Ended::by_host("unavailable", Some("executor-unavailable")), B), ("unavailable".to_owned(), vec![]));
+        }
+        /// Every check of the scripted run, ended every way a check can end that leaves no entry, or evidence.
         fn run() -> (Vec<Finished>, Vec<Checkable>) {
             let finished = vec![
                 ended("o1", verdict("passed", v(r#"{"class":"model","rank":"bounded","note":"n"}"#))),
                 ended("o2", verdict("failed", v(r#"{"class":"model","rank":"documented"}"#))),
-                ended("o3", Ended::Refused("neither-or-both")),
-                ended("o4", verdict("error", Value::Null)),
-                ended("o5", verdict("unavailable", Value::Null)),
+                ended("o3", Ended::Refused("check-not-offered")),
+                ended("o4", Ended::by_host("error", Some("teardown"))),
+                ended("o5", verdict("unsupported", Value::Null)),
                 ended("o6", verdict("unsupported", Value::Null)),
             ];
             let checks = ["o1", "o2", "o3", "o4", "o5", "o6"]
@@ -4642,7 +4716,7 @@ mod run_input {
             assert_eq!(json::encode(first.get("runs")), json::encode(&Value::Array(finished[0].receipts.clone())));
             // Nothing else changed its verdict.
             let left: Vec<&str> = finished.iter().map(verdict_of).collect();
-            assert_eq!(left, ["passed", "failed", "neither-or-both", "error", "unavailable", "unsupported"]);
+            assert_eq!(left, ["passed", "failed", "check-not-offered", "error", "unsupported", "unsupported"]);
         }
 
         #[test]
@@ -5111,6 +5185,7 @@ mod run_input {
                 Batch::Failed => "failed".into(),
                 Batch::TimedOut => "timed-out".into(),
                 Batch::Answered(v) => json::encode(v),
+                Batch::Each(each) => format!("{each:?}"),
                 Batch::TooLong => "too-long".into(),
                 Batch::Teardown => "teardown".into(),
             }
@@ -5223,7 +5298,7 @@ mod run_input {
             // No way to give the input at all is the same.
             let (mut f, _, _) = fake(Some((Duration::ZERO, true)));
             assert_eq!(awaited(&mut f, None, out(ANSWER), b"{}", soon()).0, "failed");
-            assert!(matches!(fates(&Batch::Failed, &["k".to_owned()])[0], Fate::Verdict("unavailable")));
+            assert!(matches!(fates(&Batch::Failed, &["k".to_owned()])[0], Fate::Verdict("unavailable", "executor-unavailable")));
         }
 
         #[test]
@@ -5255,7 +5330,7 @@ mod run_input {
             let (b, joined) = awaited(&mut f, stdin, out(ANSWER), b"{}", soon());
             assert_eq!(b, "timed-out");
             assert!(ended.load(AtomicOrdering::SeqCst) && joined);
-            assert!(matches!(fates(&Batch::TimedOut, &["k".to_owned()])[0], Fate::Verdict("error")));
+            assert!(matches!(fates(&Batch::TimedOut, &["k".to_owned()])[0], Fate::Verdict("error", "batch-timed-out")));
         }
 
         #[test]
@@ -5472,7 +5547,7 @@ mod run_input {
             let strength = v(r#"{"class":"model","rank":"bounded"}"#);
             assert_eq!(
                 answer(&mut ch, &mut check, Path::new(".")),
-                Ok(Answer::Verdict { verdict: "passed".into(), strength, reason: None, said: None })
+                Ok(Answer::Verdict { verdict: "passed".into(), strength, reach: None, reason: None, said: None })
             );
         }
 
@@ -5508,8 +5583,14 @@ mod run_input {
             let error = r#"{"final":{"verdict":"error"}}"#;
             assert_eq!(
                 after_one_run(error),
-                Ok(Answer::Verdict { verdict: "error".into(), strength: Value::Null, reason: None, said: None })
+                Ok(Answer::Verdict { verdict: "error".into(), strength: Value::Null, reach: None, reason: None, said: None })
             );
+            // How far the search looked is kept word for word.
+            let looked = r#"{"final":{"verdict":"failed","strength":{"class":"model","rank":"sampled"},"reach":{"finished":false,"stated":{"n":3}}}}"#;
+            match after_one_run(looked) {
+                Ok(Answer::Verdict { reach: Some(reach), .. }) => assert_eq!(json::encode(&reach), r#"{"finished":false,"stated":{"n":3}}"#),
+                other => panic!("{other:?}"),
+            }
         }
 
         #[test]
@@ -5724,32 +5805,33 @@ mod run_input {
                 fates(&b, &keys)
                     .into_iter()
                     .map(|f| match f {
-                        Fate::Verdict(v) => v.to_owned(),
+                        Fate::Verdict(v, why) => format!("{v} {why}"),
                         Fate::Report(_) => "report".to_owned(),
-                        Fate::Teardown => "teardown".to_owned(),
                     })
                     .collect()
             };
             let answer = |s: &str| Batch::Answered(v(s));
             // An executor not confirmed gone, whatever it answered (decision 0051).
-            assert_eq!(named(Batch::Teardown), ["teardown", "teardown"]);
-            assert_eq!(named(Batch::TimedOut), ["error", "error"]);
+            assert_eq!(named(Batch::Teardown), ["error teardown"; 2]);
+            assert_eq!(named(Batch::TimedOut), ["error batch-timed-out"; 2]);
             // An answer past the cap: the executor broke the format (issue 211).
-            assert_eq!(named(Batch::TooLong), ["error", "error"]);
-            assert_eq!(named(Batch::Failed), ["unavailable", "unavailable"]);
-            assert_eq!(named(answer(r#"{"ended":false,"reports":[]}"#)), ["unavailable", "unavailable"]);
-            assert_eq!(named(answer(r#"{"ended":true}"#)), ["unavailable", "unavailable"]);
-            assert_eq!(named(answer(r#"{"ended":"true","reports":[]}"#)), ["unavailable", "unavailable"]);
+            assert_eq!(named(Batch::TooLong), ["error batch-report-mismatch"; 2]);
+            let unavailable = ["unavailable executor-unavailable"; 2];
+            assert_eq!(named(Batch::Failed), unavailable);
+            assert_eq!(named(answer(r#"{"ended":false,"reports":[]}"#)), unavailable);
+            assert_eq!(named(answer(r#"{"ended":true}"#)), unavailable);
+            assert_eq!(named(answer(r#"{"ended":"true","reports":[]}"#)), unavailable);
             // A malformed item, a key not of the batch, or one given twice: the whole batch.
-            assert_eq!(named(answer(r#"{"ended":true,"reports":[1]}"#)), ["error", "error"]);
-            assert_eq!(named(answer(r#"{"ended":true,"reports":[{"run_key":"k9","report":{}}]}"#)), ["error", "error"]);
-            assert_eq!(named(answer(r#"{"ended":true,"reports":[{"run_key":"k1"}]}"#)), ["error", "error"]);
+            let mismatch = ["error batch-report-mismatch"; 2];
+            assert_eq!(named(answer(r#"{"ended":true,"reports":[1]}"#)), mismatch);
+            assert_eq!(named(answer(r#"{"ended":true,"reports":[{"run_key":"k9","report":{}}]}"#)), mismatch);
+            assert_eq!(named(answer(r#"{"ended":true,"reports":[{"run_key":"k1"}]}"#)), mismatch);
             let twice = r#"{"ended":true,"reports":[{"run_key":"k1","report":{}},{"run_key":"k1","report":{}}]}"#;
-            assert_eq!(named(answer(twice)), ["error", "error"]);
-            // A run with no report, or a report that is not an object: that run's check alone.
-            assert_eq!(named(answer(r#"{"ended":true,"reports":[{"run_key":"k1","report":{}}]}"#)), ["report", "error"]);
+            assert_eq!(named(answer(twice)), mismatch);
+            // A run with no report: that run's check alone. `host::report_fault` judges the rest.
+            assert_eq!(named(answer(r#"{"ended":true,"reports":[{"run_key":"k1","report":{}}]}"#)), ["report", "error run-missing"]);
             let not_object = r#"{"ended":true,"reports":[{"run_key":"k2","report":"x"},{"run_key":"k1","report":{}}]}"#;
-            assert_eq!(named(answer(not_object)), ["report", "error"]);
+            assert_eq!(named(answer(not_object)), ["report", "report"]);
         }
 
         #[test]
@@ -6139,7 +6221,7 @@ mod run_input {
             let manifest = executor_manifest();
             let none = v(r#"{"runs":[]}"#);
             let kind = |b: Step<Batch>| match b {
-                Ok(Batch::Answered(_)) => "answered".to_owned(),
+                Ok(Batch::Each(_)) => "answered".to_owned(),
                 Ok(Batch::Teardown) => "teardown".to_owned(),
                 Ok(_) => "other".to_owned(),
                 Err(s) => format!("refused {}", s.reason),
@@ -6278,7 +6360,7 @@ mod run_input {
         #[test]
         fn a_refusal_after_recording_keeps_what_was_appended() {
             let root = scratch_root("after");
-            let run = run_input_at(&root, &["l/run.ledger", "l/other.ledger"], "l/run.ledger");
+            let run = run_input_at(&root, &["l/other.ledger", "l/run.ledger"], "l/run.ledger");
             let (done, _) = finished_with(&run, &mut unchanged);
             assert!(done.is_ok());
             // Another listed ledger turns out corrupt when step 14 reads them again.
@@ -6773,14 +6855,14 @@ mod run_input {
             // Without a transcript, other listed ledgers and the project file are
             // the status command's to read as they are spelt.
             let others = |f: Vec<(String, Value)>| {
-                let f = with(f, "ledgers", strs(&["l/run.ledger", "x/other.ledger."]));
+                let f = with(f, "ledgers", strs(&["x/other.ledger.", "l/run.ledger"]));
                 with(f, "project", json::string("dodona.toml "))
             };
             assert_eq!(reason(others(fields(&root))).0, "ok");
             // With one, every path the transcript must not land on is judged too.
             let t = |f: Vec<(String, Value)>, p: &str| with(f, "transcript", json::string(p));
             refused(t(others(fields(&root)), "t.json"));
-            refused(t(with(fields(&root), "ledgers", strs(&["l/run.ledger", "x/other.ledger."])), "t.json"));
+            refused(t(with(fields(&root), "ledgers", strs(&["x/other.ledger.", "l/run.ledger"])), "t.json"));
             refused(t(with(fields(&root), "project", json::string("dodona.toml.")), "t.json"));
             refused(t(fields(&root), "t.json."));
             refused(t(fields(&root), "out /t.json"));
@@ -6821,6 +6903,11 @@ mod run_input {
             let root = scratch("unlisted");
             let f = with(fields(&root), "ledger", json::string("l/other.ledger"));
             assert_eq!(reason(f).0, "bad-input");
+            // Cases: "a run's ledger listed before another is refused", "a run's ledger listed first and last is refused".
+            for listed in [&["l/run.ledger", "l/other.ledger"][..], &["l/run.ledger", "l/other.ledger", "l/run.ledger"]] {
+                assert_eq!(reason(with(fields(&root), "ledgers", strs(listed))).0, "bad-input");
+            }
+            assert_eq!(reason(with(fields(&root), "ledgers", strs(&["l/other.ledger", "l/run.ledger"]))).0, "ok");
             // Case: "ledgers that are not a list": refused, never a crash.
             let f = with(fields(&root), "ledgers", Value::Number(5));
             assert_eq!(reason(f).0, "bad-input");

@@ -13,7 +13,7 @@ const { isObject } = require('./wire');
 const { compareUnits } = require('./canonical');
 const { identityOf } = require('./identity');
 const rules = require('./host-rules');
-const { validUnsupportedReason } = require('./status');
+const { isReason } = require('./vocabulary');
 const {
   answerProblem, shapeProblem, runKey, isRegularFile, fileIdentity, namedFiles, reportEnding, openOutputReader, readReport, firstLineReader,
 } = require('./check');
@@ -118,6 +118,8 @@ function checkRunInput(asked) {
   if (!isRelative(ledger)) refuse('ledger is not a relative path');
   // Membership is by the path as given: what this run records is what the next run reads.
   if (!ledgers.includes(ledger)) refuse('ledger is not one of ledgers');
+  // An entry holds no time, so the ledger read last counts as the latest, and what this run says has to be in it (decision 0080).
+  if (ledgers.indexOf(ledger) !== ledgers.length - 1) refuse('ledger must stand once in ledgers, at the end: the last one read says what happened last');
   if (!isRelative(ownerRel)) refuse('owner_ledger is not a relative path');
   // The ledger written and the owner's it must not be: each spelt as no disk would alter it.
   if (endsInDotOrSpace(ledger) || endsInDotOrSpace(ownerRel)) refuse('ledger or owner_ledger has a segment ending in a dot or a space');
@@ -258,17 +260,20 @@ function countsOf(plan, outcomes) {
 }
 
 // `not_answered` (decision 0082 rule 3): each check of this run without a verdict, under the outcome `counts` has for
-// it. A refused check gives the rule that refused it, which is the host's to say. One that its provider's own final
-// ended gives that final's words, `said`, under a name of its own, so that nothing a provider says can stand as the
-// host's. An outcome the host changed after the final, because a file had changed, is not what the provider spoke of.
+// it. A check that was refused, or that its run or the report of it ended, gives the host's reason. One that its
+// provider's own final ended gives that final's words, `said`, under a name of its own, so that nothing a provider says
+// can stand as the host's. An outcome the host changed after the final, because a file had changed, is not what the
+// provider spoke of.
 function notAnswered(ends, outcomes) {
   const entries = [];
   for (const [at, end] of ends.entries()) {
     const ended = outcomes[at];
     if (ended === 'passed' || ended === 'failed') continue;
     const entry = { binding: end.binding, name: end.name, ended };
-    if (ended === 'refused') entry.reason = end.reason;
-    else if (ended === end.outcome && end.said !== undefined) entry.provider_reason = end.said;
+    if (ended === end.outcome) {
+      if (end.said !== undefined) entry.provider_reason = end.said;
+      else if (end.reason !== undefined) entry.reason = end.reason;
+    }
     entries.push(entry);
   }
   return canonicalSet(entries);
@@ -386,9 +391,10 @@ async function exchange(check, body) {
   if ('final' in reply) {
     const problem = rules.finalProblem(reply.final, check.rules);
     if (problem !== null) return { outcome: 'refused', reason: problem };
-    const { verdict, strength, reason } = reply.final;
+    const { verdict, strength, reason, reach } = reply.final;
     const result = { outcome: 'final', verdict, strength };
-    if (verdict === 'unsupported' && validUnsupportedReason(reason)) result.reason = reason;
+    if (reach !== undefined) result.reach = reach;
+    if (verdict === 'unsupported' && isReason(reason)) result.reason = reason;
     if (verdict !== 'passed' && verdict !== 'failed' && isString(reason)) result.said = reason;
     return result;
   }
@@ -440,8 +446,10 @@ function batchWait(runs, floorMs = 0) {
 }
 
 // What the executor's answer to one batch gives each run of it, in the batch's order:
-// `{report}` to be read as the host checks read one, or `{verdict}` for its check. The
-// executor's outcome is `{timedOut: true}`, `{overCap: true}` (its first line, line feed
+// `{report}` to be read as the host checks read one, or `{verdict, reason}` for its check,
+// the reason being the host's (decision 0080). The
+// executor's outcome is `{each}` from one on the session transport (resumable-executor.js: this
+// kernel makes it, and nothing an executor prints becomes it), `{timedOut: true}`, `{overCap: true}` (its first line, line feed
 // included, longer than 16 MiB: it answered and broke the format, so error, never
 // unavailable; issue 211), `{teardown: true}` (its processes could not be confirmed gone,
 // whatever it answered: error with the reason `teardown`, never passed, and never retried;
@@ -449,19 +457,21 @@ function batchWait(runs, floorMs = 0) {
 // executor having exited with 0), or anything else (it could not start, exited otherwise,
 // or printed nothing that can be read).
 function batchReports(runs, outcome) {
-  const all = (verdict) => runs.map(() => ({ verdict }));
-  if (isObject(outcome) && outcome.teardown === true) return runs.map(() => ({ verdict: 'error', reason: 'teardown' }));
-  if (isObject(outcome) && (outcome.timedOut === true || outcome.overCap === true)) return all('error');
+  const all = (verdict, reason) => runs.map(() => ({ verdict, reason }));
+  if (isObject(outcome) && outcome.teardown === true) return all('error', 'teardown');
+  if (isObject(outcome) && outcome.timedOut === true) return all('error', 'batch-timed-out');
+  if (isObject(outcome) && outcome.overCap === true) return all('error', 'batch-report-mismatch');
+  if (isObject(outcome) && Array.isArray(outcome.each)) return outcome.each;
   const answer = isObject(outcome) ? outcome.answer : undefined;
-  if (!isObject(answer) || answer.ended !== true || !Array.isArray(answer.reports)) return all('unavailable');
+  if (!isObject(answer) || answer.ended !== true || !Array.isArray(answer.reports)) return all('unavailable', 'executor-unavailable');
   const keys = new Set(runs.map((run) => run.run_key));
   const reports = new Map();
   for (const item of answer.reports) {
-    if (!isObject(item) || !isString(item.run_key) || !keys.has(item.run_key) || !Object.hasOwn(item, 'report')) return all('error');
-    if (reports.has(item.run_key)) return all('error');
+    if (!isObject(item) || !isString(item.run_key) || !keys.has(item.run_key) || !Object.hasOwn(item, 'report')) return all('error', 'batch-report-mismatch');
+    if (reports.has(item.run_key)) return all('error', 'batch-report-mismatch');
     reports.set(item.run_key, item.report);
   }
-  return runs.map((run) => (reports.has(run.run_key) ? { report: reports.get(run.run_key) } : { verdict: 'error' }));
+  return runs.map((run) => (reports.has(run.run_key) ? { report: reports.get(run.run_key) } : { verdict: 'error', reason: 'run-missing' }));
 }
 
 // The executor command for one batch (step 12), in `root`, in a process group (job) of its
@@ -551,7 +561,10 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
       record.end = { outcome: step.verdict, strength: step.strength };
       if (step.reason !== undefined) record.end.reason = step.reason;
       if (step.said !== undefined) record.end.said = step.said;
-      if (step.verdict === 'passed' || step.verdict === 'failed') record.end.runs = record.receipts;
+      if (step.verdict === 'passed' || step.verdict === 'failed') {
+        record.end.runs = record.receipts;
+        if (step.reach !== undefined) record.end.reach = step.reach;
+      }
     } else if (step.outcome === 'refused') record.end = { outcome: 'refused', reason: step.reason };
   };
   open.forEach(endOf);
@@ -568,9 +581,8 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
       const record = waiting[at];
       const ending = given[at].verdict !== undefined ? given[at] : await reportEnding(given[at].report, record.step.run, reader, root);
       if (ending !== null) {
-        record.end = { outcome: ending.verdict };
         // Only the host gives a reason here: a provider's final is not read on this path.
-        if (ending.reason === 'teardown') record.end.reason = 'teardown';
+        record.end = { outcome: ending.verdict, reason: ending.reason };
         continue;
       }
       const report = given[at].report;
@@ -596,6 +608,18 @@ function endedByTeardown(end) {
   return end !== null && end.outcome === 'error' && end.reason === 'teardown';
 }
 
+// What the ledger says of a check that ended without a verdict: `unsupported` (decision
+// 0042), `undecided` (decision 0080), or nothing (null): for a provider that supports no
+// such check and gives no reason, a check that never started, and one whose executor could
+// not be confirmed gone. A provider's words are its reason only if they are a stable token.
+function explanationOf(end) {
+  if (end.outcome === 'unsupported') return end.reason === undefined ? null : { kind: 'unsupported', says: { reason: end.reason } };
+  if (end.reason === 'check-not-offered' || endedByTeardown(end)) return null;
+  const stated = end.reason === undefined && isReason(end.said);
+  const reason = stated ? end.said : end.reason ?? 'no-reason-given';
+  return { kind: 'undecided', says: { outcome: end.outcome === 'unavailable' ? 'unavailable' : 'error', reason, by: stated ? 'provider' : 'host' } };
+}
+
 // Step 13: recording.
 
 // The level an evidence entry states, from the final's rank as the host checks read it.
@@ -615,21 +639,22 @@ function stillTheSame(root, inputs) {
   });
 }
 
-// Keep accepted verdicts and unsupported scheduling reasons for the inputs measured.
+// Keep accepted verdicts, and why a check has none, for the inputs measured: the key of a
+// check whose inputs changed no longer names what was checked, so nothing is kept under it.
 // Append records together in check order. Return each check's outcome for countsOf.
 function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_MS, io = fs, release, assignments } = {}) {
   const { root, site } = asked;
   const outcomes = [];
   const entries = [];
   for (const end of ends) {
-    const unsupported = end.outcome === 'unsupported' && end.reason !== undefined;
-    if (!unsupported && end.outcome !== 'passed' && end.outcome !== 'failed') {
+    const why = end.outcome === 'passed' || end.outcome === 'failed' ? null : explanationOf(end);
+    if (why === null && end.outcome !== 'passed' && end.outcome !== 'failed') {
       outcomes.push(end.outcome);
       continue;
     }
     const session = sessions.find((each) => each.binding.name === end.binding);
     if (!stillTheSame(root, startBody(session, end.name).inputs)) {
-      outcomes.push('error');
+      outcomes.push(why?.kind === 'undecided' ? end.outcome : 'error');
       continue;
     }
     outcomes.push(end.outcome);
@@ -641,8 +666,8 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
       platform: `${site.platform.os}/${site.platform.arch}`,
       writer: site.writer,
     };
-    if (unsupported) {
-      entries.push({ kind: 'unsupported', body: { ...identity, reason: end.reason } });
+    if (why !== null) {
+      entries.push({ kind: why.kind, body: { ...identity, ...why.says } });
     } else {
       entries.push({
         kind: 'evidence',
@@ -651,6 +676,7 @@ function recordVerdicts(asked, sessions, snapshot, ends, { waitMs = LEDGER_WAIT_
           verdict: end.outcome,
           strength: end.strength,
           level: LEVEL_OF_RANK[end.strength.rank],
+          ...(end.reach === undefined ? {} : { reach: end.reach }),
           runs: end.runs,
         },
       });

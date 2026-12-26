@@ -82,12 +82,13 @@ A submission with no closing entry is `pending`. Only evidence records are reusa
 | `passed` | At least one reusable record for the current key, all of them `passed` |
 | `failed` | At least one reusable record for the current key, all of them `failed` |
 | `conflict` | Reusable records for the current key disagree |
-| `unknown` | No reusable record for the current key. Carries a reason: `never-run`, `pending`, `unavailable`, `error`, `unsupported` |
+| `unknown` | No reusable record for the current key. Carries a reason: `never-run`, `pending`, `unavailable`, `error`, `unsupported`. For `unavailable` and `error` it also says what stopped the check and who said so, in `undecided` ([decision 0080](decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md)) |
 
 Each status also reports:
 
 - `strength`: the provider's name for its kind of evidence (its evidence class, such as proof, bounded model check, test) together with a **rank** the provider picks from a list the kernel owns: `exhaustive` (all inputs), `bounded` (all inputs within stated bounds), `sampled` (some inputs), `documented` (no check, only a written mapping). Policy sets minimums by rank. A rank maps onto the evidence scale as: exhaustive, `proven`; bounded, `bounded`; sampled, `sampled`; documented, `asserted`. The rank in a provider's manifest is a ceiling, and a result claiming more is lowered to it. A status reports the weakest rank among the records it rests on. No scenario in the kit judges this rule yet, and the project report of both kernels does not carry a rank ([decision 0050](decisions/0050-which-text-governs-where-the-normative-texts-disagree.md))
 - `non_vacuous`: `shown` if this obligation has at least one planted defect, an obligation whose `defect_of` names it, and every one is itself `passed`; `not-shown` if any is not; `none-planted` if there are none, which is not `shown`. An obligation that is itself a planted defect carries no `non_vacuous`: it is the showing, and is not asked for defects of its own. With `minimum.non_vacuity` true an obligation counts as passed for a criterion only when it is `passed` and `shown`; with it absent or false `non_vacuous` is reported and nothing is held back ([decision 0055](decisions/0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md) rule 4)
+- `reach`: how far the result looked: whether the search finished, and what the provider states about it, such as a depth or a number of cases. It is the provider's own word, shown and not judged, and `not-stated` where the provider gives none. A pass that says it did not finish is refused ([decision 0080](decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md))
 - `trusted_base`: the union of the kernel's, the provider's and the records' assumptions
 - `isolation`: the weakest isolation level among the runs
 

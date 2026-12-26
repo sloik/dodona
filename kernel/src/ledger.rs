@@ -424,6 +424,19 @@ pub fn append_kinds_if<'a>(
     Ok(appended)
 }
 
+/// Whether the last entry that says why this check has no answer says the same,
+/// so that a repeat would tell nothing new (decision 0080). `contents` is the
+/// ledger as it was read under the lock that is held.
+fn already_said(contents: &Contents, body: &Value) -> bool {
+    let (Some(name), Some(key)) = (body.text("obligation"), body.text("core_key")) else {
+        return false;
+    };
+    let entries = contents.entries.iter().filter_map(|entry| Some((entry.text("kind")?, entry.opt("body")?)));
+    crate::status::latest_explanation(entries, name, key, body).is_some_and(|(kind, last)| {
+        kind == "undecided" && ["outcome", "reason", "by"].iter().all(|field| last.text(field) == body.text(field))
+    })
+}
+
 fn pack<'a>(
     contents: &Contents,
     entries: impl Iterator<Item = (&'a str, &'a Value)>,
@@ -441,6 +454,9 @@ fn pack<'a>(
             if !retained.insert(canonical::identity(body)) {
                 continue;
             }
+        }
+        if kind == "undecided" && already_said(contents, body) {
+            continue;
         }
         let entry = json::object(vec![
             (
@@ -664,6 +680,39 @@ mod tests {
             out.push(e);
         }
         (out, text)
+    }
+    /// Decision 0080: a repeat of the last word on a check tells nothing new.
+    #[test]
+    fn an_undecided_entry_is_left_out_only_if_the_last_word_on_its_check_says_the_same() {
+        let preimage = json::parse(br#"{"obligation":"sha256:0","inputs":{"targets":["sha256:1"]}}"#).unwrap();
+        let body = |more: &[(&str, &str)]| {
+            let mut fields = vec![
+                ("obligation", json::string("o")),
+                ("preimage", preimage.clone()),
+                ("core_key", json::string(&canonical::core_key(&preimage).unwrap())),
+                ("platform", json::string("linux/x86_64")),
+                ("writer", json::string("w")),
+            ];
+            fields.extend(more.iter().map(|(key, word)| (*key, json::string(word))));
+            json::object(fields)
+        };
+        let undecided = |outcome, reason, by| ("undecided", body(&[("outcome", outcome), ("reason", reason), ("by", by)]));
+        let left = |given: &[(&str, Value)]| {
+            let mut text = String::new();
+            for (kind, body) in given {
+                text += &pack(&parse(text.as_bytes()).unwrap(), std::iter::once((*kind, body))).0;
+            }
+            parse(text.as_bytes()).unwrap().entries.len()
+        };
+        let late = undecided("error", "timed-out", "host");
+        assert_eq!(left(&[late.clone(), late.clone()]), 1);
+        assert_eq!(left(&[late.clone(), undecided("unavailable", "timed-out", "host")]), 2, "another outcome");
+        assert_eq!(left(&[late.clone(), undecided("error", "cancelled", "host")]), 2, "another reason");
+        assert_eq!(left(&[late.clone(), undecided("error", "timed-out", "provider")]), 2, "said by another");
+        let unsupported = ("unsupported", body(&[("reason", "timed-out")]));
+        assert_eq!(left(&[late.clone(), unsupported, late.clone()]), 3, "an unsupported entry came between");
+        let evidence = ("evidence", json::object(vec![("obligation", json::string("o"))]));
+        assert_eq!(left(&[late.clone(), evidence, late]), 2, "evidence says nothing about why");
     }
     #[test]
     fn line_format() {

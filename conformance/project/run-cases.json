@@ -687,7 +687,8 @@
           1,
           1
         ],
-        "sample_results": 0
+        "sample_results": 0,
+        "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
       },
       "executor": {
         "observe_ledger": "l/run.ledger",
@@ -1474,7 +1475,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": [["o1", "error", "run-output-mismatch", "host"], ["o2", "error", "run-output-mismatch", "host"]]
    }
   },
   {
@@ -2562,7 +2564,8 @@
      "obligations": {
       "o2": "unknown"
      }
-    }
+    },
+    "undecided": [["o2", "error", "no-reason-given", "host"]]
    }
   },
   {
@@ -3132,12 +3135,14 @@
      {
       "binding": "checks",
       "ended": "unavailable",
-      "name": "o1"
+      "name": "o1",
+      "reason": "executor-unavailable"
      },
      {
       "binding": "checks",
       "ended": "unavailable",
-      "name": "o2"
+      "name": "o2",
+      "reason": "executor-unavailable"
      }
     ],
     "batches": 1,
@@ -3164,7 +3169,8 @@
       "o1": "passed",
       "o2": "passed"
      }
-    }
+    },
+    "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
    }
   },
   {
@@ -3344,6 +3350,254 @@
      "reused": 0,
      "checked": 2,
      "unavailable": 2
+    },
+    "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/c.txt": "c\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [
+        {
+         "name": "checker",
+         "constraint": "=1"
+        }
+       ],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        },
+        {
+         "name": "o2",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/c.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 2
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/c.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      },
+      "checks": {}
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            },
+            {
+             "binding": "checks",
+             "obligation": "o2"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/other.ledger",
+     "entries": [
+      {
+       "kind": "undecided",
+       "body": {
+        "obligation": "o1",
+        "preimage": "$preimage:o1",
+        "core_key": "$key:o1",
+        "platform": "linux/x86_64",
+        "writer": "w",
+        "outcome": "error",
+        "reason": "timed-out",
+        "by": "host"
+       }
+      },
+      {
+       "kind": "undecided",
+       "body": {
+        "obligation": "o2",
+        "preimage": "$preimage:o2",
+        "core_key": "$key:o2",
+        "platform": "linux/x86_64",
+        "writer": "w",
+        "outcome": "error",
+        "reason": "timed-out",
+        "by": "host"
+       }
+      }
+     ]
+    },
+    {
+     "path": "l/run.ledger",
+     "absent": true
+    }
+   ],
+   "owner_ledger": null,
+   "executor": {
+    "mode": "exit-1"
+   },
+   "name": "a run's own reason is shown, not one that an older ledger holds",
+   "why": "Another ledger says that both checks timed out. This run found no executor, and its report says the same as its list of checks without an answer.",
+   "expect": {
+    "batches": 1,
+    "recorded": {},
+    "counts": {
+     "obligations": 2,
+     "not_checkable": 0,
+     "reused": 0,
+     "checked": 2,
+     "unavailable": 2
+    },
+    "undecided": [
+     [
+      "o1",
+      "unavailable",
+      "executor-unavailable",
+      "host"
+     ],
+     [
+      "o2",
+      "unavailable",
+      "executor-unavailable",
+      "host"
+     ]
+    ],
+    "status": {
+     "obligations": {
+      "o1": {
+       "status": "unknown",
+       "reason": "unavailable",
+       "undecided": {
+        "reason": "executor-unavailable",
+        "by": "host"
+       },
+       "non_vacuous": "none-planted"
+      },
+      "o2": {
+       "status": "unknown",
+       "reason": "unavailable",
+       "undecided": {
+        "reason": "executor-unavailable",
+        "by": "host"
+       },
+       "non_vacuous": "none-planted"
+      }
+     }
     }
    }
   },
@@ -3524,7 +3778,8 @@
      "reused": 0,
      "checked": 2,
      "unavailable": 2
-    }
+    },
+    "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
    }
   },
   {
@@ -3700,12 +3955,14 @@
      {
       "binding": "checks",
       "ended": "unavailable",
-      "name": "o1"
+      "name": "o1",
+      "reason": "executor-unavailable"
      },
      {
       "binding": "checks",
       "ended": "unavailable",
-      "name": "o2"
+      "name": "o2",
+      "reason": "executor-unavailable"
      }
     ],
     "batches": 1,
@@ -3716,7 +3973,9 @@
      "reused": 0,
      "checked": 2,
      "unavailable": 2
-    }
+    },
+    "written_kinds": ["undecided", "undecided"],
+    "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
    }
   },
   {
@@ -3896,7 +4155,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": [["o1", "error", "batch-report-mismatch", "host"], ["o2", "error", "batch-report-mismatch", "host"]]
    }
   },
   {
@@ -4076,7 +4336,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": [["o1", "error", "batch-report-mismatch", "host"], ["o2", "error", "batch-report-mismatch", "host"]]
    }
   },
   {
@@ -4252,7 +4513,8 @@
      {
       "binding": "checks",
       "ended": "error",
-      "name": "o1"
+      "name": "o1",
+      "reason": "run-missing"
      }
     ],
     "batches": 1,
@@ -4278,7 +4540,9 @@
       "o1": "passed",
       "o2": "passed"
      }
-    }
+    },
+    "undecided": [["o1", "error", "run-missing", "host"]],
+    "written_kinds": ["undecided", "evidence"]
    }
   },
   {
@@ -4454,12 +4718,14 @@
      {
       "binding": "checks",
       "ended": "error",
-      "name": "o1"
+      "name": "o1",
+      "reason": "run-report-mismatch"
      },
      {
       "binding": "checks",
       "ended": "error",
-      "name": "o2"
+      "name": "o2",
+      "reason": "run-report-mismatch"
      }
     ],
     "batches": 1,
@@ -4470,7 +4736,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": [["o1", "error", "run-report-mismatch", "host"], ["o2", "error", "run-report-mismatch", "host"]]
    }
   },
   {
@@ -6444,12 +6711,14 @@
      {
       "binding": "checks",
       "ended": "error",
-      "name": "o1"
+      "name": "o1",
+      "reason": "timed-out"
      },
      {
       "binding": "checks",
       "ended": "error",
-      "name": "o2"
+      "name": "o2",
+      "reason": "timed-out"
      }
     ],
     "batches": 1,
@@ -6476,7 +6745,9 @@
       "o1": "passed",
       "o2": "passed"
      }
-    }
+    },
+    "undecided": [["o1", "error", "timed-out", "host"], ["o2", "error", "timed-out", "host"]],
+    "written_kinds": ["undecided", "undecided"]
    }
   },
   {
@@ -6648,7 +6919,7 @@
    "name": "a report whose tools are not the run's is an error",
    "why": "The executor in mode tools-ran-empty.",
    "expect": {
-    "written_kinds": [],
+    "written_kinds": ["undecided", "undecided"],
     "batches": 1,
     "recorded": {},
     "counts": {
@@ -6657,7 +6928,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": [["o1", "error", "run-report-mismatch", "host"], ["o2", "error", "run-report-mismatch", "host"]]
    }
   },
   {
@@ -6840,7 +7112,8 @@
      "checked": 2,
      "error": 1,
      "passed": 1
-    }
+    },
+    "undecided": [["o1", "error", "run-report-mismatch", "host"]]
    }
   },
   {
@@ -7020,7 +7293,8 @@
      "reused": 0,
      "checked": 2,
      "unavailable": 2
-    }
+    },
+    "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
    }
   },
   {
@@ -7585,7 +7859,8 @@
      "passed": 1,
      "refused": 1
     },
-    "written_kinds": ["evidence"]
+    "written_kinds": ["undecided", "evidence"],
+    "undecided": [["o1", "error", "too-many-runs", "host"]]
    }
   },
   {
@@ -7967,7 +8242,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "strength-above-ceiling", "host"]]
    }
   },
   {
@@ -8158,7 +8434,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "tool-not-in-run", "host"]]
    }
   },
   {
@@ -9272,7 +9549,7 @@
    ],
    "owner_ledger": null,
    "name": "the run's ledger second of two",
-   "why": "Verdicts go to the ledger named, wherever it is listed.",
+   "why": "Verdicts go to the ledger named, and not to another one in the list.",
    "expect": {
     "recorded": {
      "o1": "passed",
@@ -9285,6 +9562,356 @@
      "checked": 2,
      "passed": 2
     }
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/c.txt": "c\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [
+        {
+         "name": "checker",
+         "constraint": "=1"
+        }
+       ],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        },
+        {
+         "name": "o2",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/c.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 2
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/c.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      },
+      "checks": {}
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            },
+            {
+             "binding": "checks",
+             "obligation": "o2"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "absent": true
+    },
+    {
+     "path": "l/other.ledger",
+     "absent": true
+    }
+   ],
+   "owner_ledger": null,
+   "name": "a run's ledger listed before another is refused",
+   "why": "An entry holds no time, so between two ledgers the one listed later counts as the later. What this run says last has to be read last.",
+   "expect": {
+    "refused": "bad-input"
+   }
+  },
+  {
+   "files": {
+    "dodona.toml": "[project]\nname = \"p\"\nconfig = \"0.2\"\n\n[[binding]]\nname = \"checks\"\ncapabilities = [\"obligation.enumerate\", \"obligation.check\"]\nprovider = \"t.check\"\nmatch = [\"m/*.txt\"]\n\n[[binding]]\nname = \"intents\"\ncapabilities = [\"intent.index\"]\nprovider = \"t.intents\"\nmatch = [\"intents/[0-9]*.md\"]\n",
+    "m/a.txt": "a\n",
+    "m/b.txt": "b\n",
+    "m/c.txt": "c\n",
+    "intents/1.md": "one\n",
+    "code/check.py": "print(1)\n",
+    "code/intents.py": "print(2)\n"
+   },
+   "providers": {
+    "t.check": {
+     "code": [
+      "code/check.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.check",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "obligation.enumerate",
+         "determinism": "deterministic"
+        },
+        {
+         "capability": "obligation.check",
+         "determinism": "deterministic",
+         "strength": {
+          "class": "c",
+          "rank": "bounded"
+         }
+        }
+       ],
+       "tools": [
+        {
+         "name": "checker",
+         "constraint": "=1"
+        }
+       ],
+       "trusted_base": []
+      },
+      "obligation.enumerate": {
+       "obligations": [
+        {
+         "name": "o1",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/b.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 1
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/b.txt"
+         ]
+        },
+        {
+         "name": "o2",
+         "kind": "check",
+         "specified_by": [
+          "m/a.txt"
+         ],
+         "targets": [
+          "m/c.txt"
+         ],
+         "expect": "holds",
+         "config": {
+          "n": 2
+         },
+         "inputs": [
+          "m/a.txt",
+          "m/c.txt"
+         ]
+        }
+       ],
+       "rejected": []
+      },
+      "checks": {}
+     }
+    },
+    "t.intents": {
+     "code": [
+      "code/intents.py"
+     ],
+     "answers": {
+      "manifest": {
+       "protocol": "0.2",
+       "name": "t.intents",
+       "version": "1.0.0",
+       "capabilities": [
+        {
+         "capability": "intent.index",
+         "determinism": "deterministic"
+        }
+       ],
+       "tools": [],
+       "trusted_base": []
+      },
+      "intent.index": {
+       "intents": [
+        {
+         "name": "i1",
+         "file": "intents/1.md",
+         "statement": "s",
+         "text": "the intent as written",
+         "owner": {
+          "id": "owner"
+         },
+         "worker": {
+          "id": "worker"
+         },
+         "criteria": [
+          {
+           "id": "1",
+           "statement": "c",
+           "gate": "hard",
+           "links": [
+            {
+             "binding": "checks",
+             "obligation": "o1"
+            },
+            {
+             "binding": "checks",
+             "obligation": "o2"
+            }
+           ]
+          }
+         ],
+         "children": [],
+         "touches": []
+        }
+       ],
+       "amendments": [],
+       "rejected": []
+      }
+     }
+    }
+   },
+   "policy": {
+    "required": [
+     "i1"
+    ],
+    "min_hard_gates": 1,
+    "floors": {
+     "grant-amendment": "apart",
+     "change-policy": "apart",
+     "close-deferred": "helper"
+    },
+    "not_applied": []
+   },
+   "ledgers": [
+    {
+     "path": "l/run.ledger",
+     "absent": true
+    },
+    {
+     "path": "l/other.ledger",
+     "absent": true
+    },
+    {
+     "path": "l/run.ledger",
+     "absent": true
+    }
+   ],
+   "owner_ledger": null,
+   "name": "a run's ledger listed first and last is refused",
+   "why": "A ledger is read where it is listed first, so the second place changes nothing: another ledger would still be read after it.",
+   "expect": {
+    "refused": "bad-input"
    }
   },
   {
@@ -9474,7 +10101,8 @@
      "reused": 0,
      "checked": 2,
      "refused": 2
-    }
+    },
+    "undecided": []
    }
   },
   {
@@ -10566,7 +11194,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": [["o1", "error", "run-report-mismatch", "host"], ["o2", "error", "run-report-mismatch", "host"]]
    }
   },
   {
@@ -10757,7 +11386,8 @@
      "checked": 2,
      "passed": 1,
      "error": 1
-    }
+    },
+    "undecided": []
    }
   },
   {
@@ -11653,7 +12283,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "verdict-without-run", "host"]]
    }
   },
   {
@@ -11844,7 +12475,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "strength-class-mismatch", "host"]]
    }
   },
   {
@@ -12035,7 +12667,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "tool-digest-mismatch", "host"]]
    }
   },
   {
@@ -12226,7 +12859,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "identity-mismatch", "host"]]
    }
   },
   {
@@ -12417,7 +13051,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "input-not-in-key", "host"]]
    }
   },
   {
@@ -12608,7 +13243,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "missing-input", "host"]]
    }
   },
   {
@@ -12799,7 +13435,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "neither-or-both", "host"]]
    }
   },
   {
@@ -12990,7 +13627,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "platform-mismatch", "host"]]
    }
   },
   {
@@ -13181,7 +13819,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "bad-verdict", "host"]]
    }
   },
   {
@@ -14331,7 +14970,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": [["o1", "error", "run-report-mismatch", "host"], ["o2", "error", "run-report-mismatch", "host"]]
    }
   },
   {
@@ -15225,7 +15865,8 @@
      "reused": 0,
      "checked": 2,
      "refused": 2
-    }
+    },
+    "undecided": []
    }
   },
   {
@@ -17860,7 +18501,8 @@
      "reused": 0,
      "checked": 2,
      "unavailable": 2
-    }
+    },
+    "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
    }
   },
   {
@@ -18040,7 +18682,8 @@
      "reused": 0,
      "checked": 2,
      "unavailable": 2
-    }
+    },
+    "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
    }
   },
   {
@@ -18220,7 +18863,8 @@
      "reused": 0,
      "checked": 2,
      "unavailable": 2
-    }
+    },
+    "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
    }
   },
   {
@@ -18400,7 +19044,8 @@
      "reused": 0,
      "checked": 2,
      "unavailable": 2
-    }
+    },
+    "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
    }
   },
   {
@@ -18580,7 +19225,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": [["o1", "error", "run-report-mismatch", "host"], ["o2", "error", "run-report-mismatch", "host"]]
    }
   },
   {
@@ -18772,7 +19418,8 @@
      "checked": 2,
      "passed": 1,
      "error": 1
-    }
+    },
+    "undecided": []
    }
   },
   {
@@ -19492,7 +20139,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": []
    }
   },
   {
@@ -19674,7 +20322,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": []
    }
   },
   {
@@ -20849,7 +21498,8 @@
       "o2": "unknown",
       "o1": "passed"
      }
-    }
+    },
+    "undecided": [["o2", "error", "run-output-mismatch", "host"]]
    },
    "executor": {
     "outputs_by_input": {
@@ -21029,7 +21679,8 @@
       "o1": "unknown",
       "o2": "passed"
      }
-    }
+    },
+    "undecided": [["o1", "error", "run-output-mismatch", "host"]]
    }
   },
   {
@@ -21236,7 +21887,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "output-overwrites-input", "host"]]
    }
   },
   {
@@ -21443,7 +22095,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "output-overwrites-input", "host"]]
    }
   },
   {
@@ -21750,7 +22403,8 @@
      "obligations": {
       "o1": "unknown"
      }
-    }
+    },
+    "undecided": [["o1", "error", "run-output-mismatch", "host"]]
    },
    "executor": {
     "outputs_by_input": {
@@ -21906,7 +22560,8 @@
       "o1": "unknown",
       "o2": "unknown"
      }
-    }
+    },
+    "undecided": [["o1", "error", "run-output-mismatch", "host"], ["o2", "error", "run-output-mismatch", "host"]]
    },
    "executor": {
     "outputs_by_input": {
@@ -22364,7 +23019,8 @@
         "non_vacuous": "none-planted"
        }
      }
-    }
+    },
+    "undecided": []
    },
    "files_change_during_run": true
   },
@@ -22540,6 +23196,7 @@
    "name": "a provider's own error keeps its reason though a file changed",
    "why": "o1 ends in the provider's own error, and its input changed meanwhile. The host took nothing back, so the provider's reason stays.",
    "expect": {
+    "undecided": [],
     "not_answered": [
      {
       "binding": "checks",
@@ -24366,7 +25023,8 @@
      "checked": 2,
      "passed": 1,
      "refused": 1
-    }
+    },
+    "undecided": [["o1", "error", "neither-or-both", "host"]]
    }
   },
   {
@@ -24725,12 +25383,14 @@
      {
       "binding": "checks",
       "ended": "error",
-      "name": "o1"
+      "name": "o1",
+      "reason": "batch-report-mismatch"
      },
      {
       "binding": "checks",
       "ended": "error",
-      "name": "o2"
+      "name": "o2",
+      "reason": "batch-report-mismatch"
      }
     ],
     "batches": 1,
@@ -24741,7 +25401,8 @@
      "reused": 0,
      "checked": 2,
      "error": 2
-    }
+    },
+    "undecided": [["o1", "error", "batch-report-mismatch", "host"], ["o2", "error", "batch-report-mismatch", "host"]]
    }
   }
  ],
@@ -24807,7 +25468,8 @@
        "o2": "passed"
       }
      },
-     "alternate_executor_batches": 0
+     "alternate_executor_batches": 0,
+     "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
     }
    }
   },
@@ -25007,7 +25669,8 @@
        "m/a.txt",
        "m/c.txt"
       ]
-     ]
+     ],
+     "undecided": [["o1", "unavailable", "executor-unavailable", "host"], ["o2", "unavailable", "executor-unavailable", "host"]]
     },
     "run_input_edit": [
      [
@@ -25050,7 +25713,8 @@
      "automatic_retry_inputs": [],
      "recorded_first": {
       "o2": "passed"
-     }
+     },
+     "undecided": []
     },
     "run_input_edit": [
      [
@@ -25107,7 +25771,8 @@
      ],
      "recorded_first": {
       "o2": "passed"
-     }
+     },
+     "undecided": [["o1", "error", "timed-out", "host"]]
     },
     "run_input_edit": [
      [
@@ -25287,7 +25952,8 @@
      ],
      "recorded_first": {
       "o1": "passed"
-     }
+     },
+     "undecided": []
     },
     "run_input_edit": [
      [
@@ -25603,7 +26269,8 @@
        "provider_reason": "no-such-tool"
       }
      ],
-     "written_kinds": ["unsupported"]
+     "written_kinds": ["unsupported", "undecided"],
+     "undecided": [["o2", "error", "no-reason-given", "host"]]
     }
    }
   },
@@ -25784,7 +26451,8 @@
        "name": "o2",
        "provider_reason": "teardown"
       }
-     ]
+     ],
+     "undecided": [["o2", "error", "teardown", "provider"]]
     }
    }
   },
@@ -25960,7 +26628,8 @@
        "name": "o1"
       }
      ],
-     "written_kinds": []
+     "written_kinds": ["undecided"],
+     "undecided": [["o2", "error", "no-reason-given", "host"]]
     }
    }
   },
@@ -26128,7 +26797,8 @@
        "provider_reason": "line one\nline two \u001b[31mred\u001b[0m ‮right to left \"quoted\" \\   𝒳"
       }
      ],
-     "written_kinds": ["evidence"]
+     "written_kinds": ["evidence", "undecided"],
+     "undecided": [["o2", "error", "no-reason-given", "host"]]
     }
    }
   },
@@ -26486,7 +27156,8 @@
        "name": "o2",
        "provider_reason": "the tool broke"
       }
-     ]
+     ],
+     "undecided": [["o2", "error", "no-reason-given", "host"]]
     }
    }
   },
@@ -26668,9 +27339,636 @@
       {
        "binding": "checks",
        "ended": "unavailable",
-       "name": "o2"
+       "name": "o2",
+       "reason": "executor-unavailable"
       }
+     ],
+     "undecided": [["o2", "unavailable", "executor-unavailable", "host"]]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "a new reason is added to the ledger",
+    "executor": {
+     "modes": [
+      "cancelled-end",
+      "limit-exceeded-end",
+      "limit-exceeded-end"
      ]
+    },
+    "why": "Decision 0080: a run that was cancelled or that reached a limit says so. The second run ends otherwise than the first, so it adds an entry for each check.",
+    "expect": {
+     "recorded": {},
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "error": 2
+     },
+     "batches": 1,
+     "written_kinds": [
+      "undecided",
+      "undecided"
+     ],
+     "undecided": [
+      [
+       "o1",
+       "error",
+       "cancelled",
+       "host"
+      ],
+      [
+       "o2",
+       "error",
+       "cancelled",
+       "host"
+      ]
+     ],
+     "undecided_again": [
+      [
+       "o1",
+       "error",
+       "limit-exceeded",
+       "host"
+      ],
+      [
+       "o2",
+       "error",
+       "limit-exceeded",
+       "host"
+      ]
+     ],
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "error",
+       "name": "o1",
+       "reason": "cancelled"
+      },
+      {
+       "binding": "checks",
+       "ended": "error",
+       "name": "o2",
+       "reason": "cancelled"
+      }
+     ],
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "unknown",
+        "reason": "error",
+        "undecided": {
+         "reason": "cancelled",
+         "by": "host"
+        },
+        "non_vacuous": "none-planted"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "an end the protocol does not have is a report that does not match",
+    "executor": {
+     "mode": "unknown-end"
+    },
+    "why": "Decision 0080: the host's reasons are a closed list. An executor's own word for an end is not one of them.",
+    "expect": {
+     "recorded": {},
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "error": 2
+     },
+     "batches": 1,
+     "undecided": [
+      [
+       "o1",
+       "error",
+       "run-report-mismatch",
+       "host"
+      ],
+      [
+       "o2",
+       "error",
+       "run-report-mismatch",
+       "host"
+      ]
+     ],
+     "written_kinds": ["undecided", "undecided"]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "verdict": "error",
+     "reason": "timed-out"
+    }
+   },
+   "case": {
+    "name": "the same reason from the other side is a new one",
+    "executor": {
+     "modes": [
+      "timed-out-end"
+     ]
+    },
+    "why": "Decision 0080: the entry says who stated the reason. First the executor's report ends both checks at their time limit; in the second run the provider answers with the same word, and that is another statement.",
+    "expect": {
+     "recorded": {
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "error": 2
+     },
+     "batches": 1,
+     "recorded_first": {},
+     "undecided": [
+      [
+       "o1",
+       "error",
+       "timed-out",
+       "host"
+      ],
+      [
+       "o2",
+       "error",
+       "timed-out",
+       "host"
+      ]
+     ],
+     "undecided_again": [
+      [
+       "o1",
+       "error",
+       "timed-out",
+       "provider"
+      ]
+     ],
+     "written_kinds": ["undecided", "undecided"]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "another writer's, platform's or key's entry stands for nothing here",
+    "executor": {
+     "mode": "timed-out-end"
+    },
+    "why": "Decision 0080: a repeat is left out only if the last entry of this writer, for this obligation, platform and key, already says it. For o1 it does, whatever others wrote after it. For o2 all that is there was written by another writer, on another platform or for another key. Evidence that does not count changes nothing.",
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "undecided",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "writer": "w",
+         "outcome": "error",
+         "reason": "timed-out",
+         "by": "host"
+        }
+       },
+       {
+        "kind": "undecided",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "writer": "other",
+         "outcome": "error",
+         "reason": "cancelled",
+         "by": "host"
+        }
+       },
+       {
+        "kind": "undecided",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "macos/arm64",
+         "writer": "w",
+         "outcome": "error",
+         "reason": "cancelled",
+         "by": "host"
+        }
+       },
+       {
+        "kind": "undecided",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "writer": "w",
+         "outcome": "error",
+         "reason": "cancelled",
+         "by": "host"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "writer": "other",
+         "verdict": "passed"
+        }
+       },
+       {
+        "kind": "undecided",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "writer": "other",
+         "outcome": "error",
+         "reason": "timed-out",
+         "by": "host"
+        }
+       },
+       {
+        "kind": "undecided",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "macos/arm64",
+         "writer": "w",
+         "outcome": "error",
+         "reason": "timed-out",
+         "by": "host"
+        }
+       },
+       {
+        "kind": "undecided",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "writer": "w",
+         "outcome": "error",
+         "reason": "timed-out",
+         "by": "host"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "recorded": {
+      "o1": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "error": 2
+     },
+     "batches": 1,
+     "undecided_before": [
+      [
+       "o1",
+       "error",
+       "timed-out",
+       "host"
+      ]
+     ],
+     "undecided": [
+      [
+       "o2",
+       "error",
+       "timed-out",
+       "host"
+      ]
+     ],
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "unknown",
+        "reason": "error",
+        "undecided": {
+         "reason": "timed-out",
+         "by": "host"
+        },
+        "non_vacuous": "none-planted"
+       },
+       "o2": {
+        "status": "unknown",
+        "reason": "error",
+        "undecided": {
+         "reason": "timed-out",
+         "by": "host"
+        },
+        "non_vacuous": "none-planted"
+       }
+      }
+     },
+     "written_kinds": ["undecided", "undecided", "undecided", "undecided", "evidence", "undecided", "undecided", "undecided", "undecided"]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "case": {
+    "name": "of an unsupported and an undecided entry the later one decides",
+    "executor": {},
+    "why": "Decision 0080, which amends 0042: only a check whose last entry is unsupported is left out of a run. The last entry for o1 says that it was cut short, so it is tried again.",
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "unsupported",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "writer": "w",
+         "reason": "no-build-for-platform"
+        }
+       },
+       {
+        "kind": "undecided",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "writer": "w",
+         "outcome": "error",
+         "reason": "timed-out",
+         "by": "host"
+        }
+       },
+       {
+        "kind": "undecided",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "writer": "w",
+         "outcome": "error",
+         "reason": "timed-out",
+         "by": "host"
+        }
+       },
+       {
+        "kind": "unsupported",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "writer": "w",
+         "reason": "no-build-for-platform"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "recorded": {
+      "o1": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 1,
+      "passed": 1,
+      "known_unsupported": 1
+     },
+     "batches": 1,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "unknown",
+        "reason": "unsupported",
+        "unsupported_reason": "no-build-for-platform",
+        "non_vacuous": "none-planted"
+       }
+      }
+     },
+     "written_kinds": ["unsupported", "undecided", "undecided", "unsupported", "evidence"]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "reach": {
+      "finished": true,
+      "stated": {
+       "depth": 12,
+       "engine": "breadth-first"
+      }
+     }
+    },
+    "o2": {
+     "verdict": "failed",
+     "reach": {
+      "finished": false,
+      "stated": {
+       "states": 9007199254740991
+      }
+     }
+    }
+   },
+   "case": {
+    "name": "how far a check looked is kept and shown",
+    "why": "Decision 0080: what a provider states about its search stands in the evidence and in the report word for word. A failure found before the search was over stands.",
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "failed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "passed": 1,
+      "failed": 1
+     },
+     "batches": 1,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "non_vacuous": "none-planted",
+        "reach": {
+         "finished": true,
+         "stated": {
+          "depth": 12,
+          "engine": "breadth-first"
+         }
+        }
+       },
+       "o2": {
+        "status": "failed",
+        "non_vacuous": "none-planted",
+        "reach": {
+         "finished": false,
+         "stated": {
+          "states": 9007199254740991
+         }
+        }
+       }
+      }
+     },
+     "written_kinds": ["evidence", "evidence"]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "reach": {
+      "finished": false,
+      "stated": {
+       "depth": 12
+      }
+     }
+    },
+    "o2": {
+     "verdict": "error",
+     "reason": "too-many-states",
+     "reach": {
+      "finished": false,
+      "stated": {}
+     }
+    }
+   },
+   "case": {
+    "name": "a pass that did not finish is refused, and a provider can say why it has no answer",
+    "why": "Decision 0080: a pass needs a finished search. A provider whose tool stopped early answers with an error and a reason, and that reason is recorded as the provider's.",
+    "expect": {
+     "recorded": {},
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "refused": 1,
+      "error": 1
+     },
+     "batches": 1,
+     "undecided": [
+      [
+       "o1",
+       "error",
+       "unfinished-pass",
+       "host"
+      ],
+      [
+       "o2",
+       "error",
+       "too-many-states",
+       "provider"
+      ]
+     ],
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "error",
+       "name": "o2",
+       "provider_reason": "too-many-states"
+      },
+      {
+       "binding": "checks",
+       "ended": "refused",
+       "name": "o1",
+       "reason": "unfinished-pass"
+      }
+     ],
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "unknown",
+        "reason": "error",
+        "undecided": {
+         "reason": "unfinished-pass",
+         "by": "host"
+        },
+        "non_vacuous": "none-planted"
+       },
+       "o2": {
+        "status": "unknown",
+        "reason": "error",
+        "undecided": {
+         "reason": "too-many-states",
+         "by": "provider"
+        },
+        "non_vacuous": "none-planted"
+       }
+      }
+     },
+     "written_kinds": ["undecided", "undecided"]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "edit_input": "m/b.txt",
+     "strength_rank": "exhaustive"
+    }
+   },
+   "case": {
+    "name": "a refused check whose file changed leaves no entry",
+    "files_change_during_run": true,
+    "why": "Decision 0080: the key of a check whose inputs changed no longer names what was checked. The run still counts it as refused and says why.",
+    "expect": {
+     "recorded": {
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "checked": 2,
+      "refused": 1,
+      "passed": 1
+     },
+     "batches": 1,
+     "undecided": [],
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "refused",
+       "name": "o1",
+       "reason": "strength-above-ceiling"
+      }
+     ],
+     "written_kinds": ["evidence"]
     }
    }
   }

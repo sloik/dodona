@@ -14408,7 +14408,7 @@ class CheckHostJudgeTests(unittest.TestCase):
     def test_the_census_is_the_curated_one(self):
         cases = self.spec["cases"]
         pre = self.preflight()
-        self.assertEqual(len(cases), 145)
+        self.assertEqual(len(cases), 162)
         self.assertEqual(sorted(cases[i]["reason"] for i in pre), ["bad-input"] * 8 + ["unknown-file"] * 2)
         self.assertEqual(sum("win32" in c.get("not_on", []) for c in cases), 3)
         # The judge's own preflight is read from the curated case alone, and names exactly these ten.
@@ -14888,13 +14888,13 @@ class RunJudgeTests(unittest.TestCase):
         """The status command says nothing about these fields, so what a later run gave for them was read by nobody."""
         report, told = StatusJudgeTests.right, [{"binding": "b", "name": "o1", "ended": "error", "provider_reason": "tool-error"}]
         counts = {**dict.fromkeys(run_run_cases.COUNT_KEYS, 0), "obligations": 1, "checked": 1, "error": 1}
-        run = dict(report, counts=counts, not_answered=told)
+        run, case = dict(report, counts=counts, not_answered=told), dict(self.case, expect={**self.case["expect"], "undecided": []})
         wrong = {"no list": dict(report, counts=counts), "an empty list": dict(run, not_answered=[]), "a check too many": dict(run, not_answered=[*told, dict(told[0], name="o2")]),
                  "another check": dict(run, not_answered=[dict(told[0], name="o2")]), "another reason": dict(run, not_answered=[dict(told[0], provider_reason="lost")]),
                  "counts that do not add up": dict(run, counts=dict(counts, reused=1))}
         for what, second in {"the right answer": run, **wrong}.items():
             with self.subTest(second=what):
-                code, summary, _ = self.exercise([self.answered(payload) for payload in (run, report, second, run, report, run, {"results": [report["report"]]})])
+                code, summary, _ = self.exercise([self.answered(payload) for payload in (run, report, second, run, report, run, {"results": [report["report"]]})], [case])
                 self.assertEqual((code, summary["matched"], summary["unfinished"]), (0, 1, 0) if second is run else (1, 0, 0))
         for stage in run_run_cases.LATER_RUNS:
             self.assertEqual(run_run_cases.later_run_problems({stage: run}, {stage: run}), [])
@@ -14999,6 +14999,32 @@ class RunJudgeTests(unittest.TestCase):
                 self.assertIn("appended evidence 1", lines[0])
                 validator.is_valid.assert_called_once_with(body)
 
+    def test_an_undecided_entry_is_judged_by_its_own_definition(self):
+        import check_examples
+
+        body, asked = {"obligation": "one"}, []
+
+        def validator(filename, definition=""):
+            asked.append((filename, definition))
+            return mock.Mock(is_valid=lambda value: definition != "undecided")
+
+        replies = iter(self.report_answers())
+
+        def answer(command, *, input, **kwargs):
+            if command == ["kernel", "run"]:
+                request = json.loads(input)
+                path = pathlib.Path(request["root"]) / request["ledger"]
+                if not path.exists():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(run_status_cases.ledger_bytes([{"kind": "undecided", "body": body}]))
+            return next(replies)
+
+        with patch.object(check_examples, "protocol_validator", side_effect=validator):
+            code, summary, lines = self.exercise(answer, record_schema=True)
+        self.assertEqual((code, summary["rejected"]), (1, [self.case["name"]]), lines)
+        self.assertIn("an entry for an undecided check does not match", lines[0])
+        self.assertEqual(asked, [("project-evidence.schema.json", ""), ("project-evidence.schema.json", "undecided")])
+
     def test_unfinished_takes_precedence_but_keeps_completed_names(self):
         rejected = dict(self.case, expect={"refused": "bad-input"})
         unfinished = dict(rejected, name="unfinished case")
@@ -15074,11 +15100,40 @@ class TlcProviderTests(unittest.TestCase):
     """A planted defect of a reachability case is tied to that case, never taken for a design."""
 
     @staticmethod
-    def enumerate(cases: dict[str, str], expected: list[dict], others: dict[str, tuple[dict, list]] | None = None) -> dict:
+    def loaded():
         import importlib.util
         spec = importlib.util.spec_from_file_location("tlc_provider_under_test", ROOT / "providers/tlc/provider.py")
         provider = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(provider)
+        return provider
+
+    def test_a_result_says_how_far_the_search_went(self):
+        """Decision 0080: every result says whether the search finished, and the checker's last count of states. The
+        outputs are ones the checker printed, kept with the runs they belong to."""
+        provider = self.loaded()
+        design, broken = {"config": "d.cfg", "expect": "no-violation", "expect_exit": 0}, {"config": "m.cfg", "expect": "violation", "expect_exit": 12}
+        whole = {"states_generated": 315212, "distinct_states": 38704, "states_left_on_queue": 0}
+        part = {"states_generated": 230, "distinct_states": 120, "states_left_on_queue": 85, "ended_at": "violation"}
+        shown = "run-1-kernel/mutant_key_omits_tool.txt"
+        named = re.search(r"Invariant (\w+) is violated", (ROOT / "spec/runs" / shown).read_text(encoding="utf-8")).group(1)
+        for output, case, status, verdict, reach in (
+                ("run-1-kernel/design_flaky.txt", design, 0, "passed", {"finished": True, "stated": whole}),
+                (shown, dict(broken, of=named), 12, "passed", {"finished": True, "stated": part}),
+                (shown, design, 12, "failed", {"finished": False, "stated": part}),
+                (shown, dict(broken, of="Another"), 12, "failed", {"finished": False, "stated": part}),
+                ("run-1-kernel/design_flaky.txt", dict(broken, of="Another"), 0, "failed", {"finished": True, "stated": whole}),
+                ("run-3-intent/mutant_delivered_ignores_unknown.txt", dict(broken, of="DeliveredSound"), 12, "passed",
+                 {"finished": True, "stated": {"ended_at": "violation"}}),
+                ("run-1-kernel/design.txt", design, 0, "error", None),  # the checker was stopped before its search ended
+                ("run-1-kernel/design.txt", dict(broken, of="Another"), 0, "error", None)):
+            with self.subTest(output=output, case=case):
+                report = {"captured_output": {"path": str(ROOT / "spec/runs" / output)}, "exit_status": status}
+                final = provider.interpret({"config": {"case": case}}, report)["final"]
+                self.assertEqual((final["verdict"], final.get("reach")), (verdict, reach))
+
+    @staticmethod
+    def enumerate(cases: dict[str, str], expected: list[dict], others: dict[str, tuple[dict, list]] | None = None) -> dict:
+        provider = TlcProviderTests.loaded()
         with tempfile.TemporaryDirectory() as work, contextlib.chdir(work):
             files = []
             for model, (configs, listed) in {"m": (cases, expected), **(others or {})}.items():

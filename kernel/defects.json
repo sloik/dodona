@@ -1520,8 +1520,8 @@
       "name": "host final: shape not checked",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "            .is_none_or(|a| objects_with(Some(a), &[\"path\", \"identity\"]));",
-      "replace": "            .is_none_or(|a| matches!(a, Value::Array(_)));",
+      "find": "            .is_none_or(|a| objects_with(Some(a), &[\"path\", \"identity\"]))\n",
+      "replace": "            .is_none_or(|a| matches!(a, Value::Array(_)))\n",
       "witness": "host-check-judge: attachment-path-not-a-string (exited) [deec79b2df099c11]"
     },
     {
@@ -1634,8 +1634,8 @@
       "name": "host passes a run that did not exit to the provider",
       "model_case": null,
       "file": "src/host.rs",
-      "find": "if report.text(\"end\") != Some(\"exited\") {",
-      "replace": "if false {"
+      "find": "    if let Some(cut) = CUT_SHORT.into_iter().find(|cut| end == Some(cut)) {\n        return Some((\"error\", cut));\n    }\n    if end != Some(\"exited\") {\n        return Some((\"error\", \"run-report-mismatch\"));\n    }\n",
+      "replace": ""
     },
     {
       "name": "host does not compare the report's platform",
@@ -2469,16 +2469,16 @@
       "name": "unsupported follows a stale key",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "        && stated_key(body).as_deref() == key)\n        .then_some(reason)",
-      "replace": "        && stated_key(body).is_some())\n        .then_some(reason)",
+      "find": "&& stated_key(body).as_deref() == Some(key)",
+      "replace": "&& stated_key(body).is_some()",
       "witness": "status/unsupported_reason_belongs_to_the_current_key"
     },
     {
       "name": "run drops a valid unsupported reason",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "reason: f.text(\"reason\").filter(|reason| {\n                            verdict == \"unsupported\" && crate::status::valid_unsupported_reason(reason)\n                        }).map(str::to_owned),",
-      "replace": "reason: None,",
+      "find": "                        reason: f.text(\"reason\").filter(|reason| {\n                            verdict == \"unsupported\" && crate::status::is_reason(reason)\n                        }).map(str::to_owned),\n",
+      "replace": "                        reason: None,\n",
       "witness": "run-receipts-judge: an unsupported reason is written beside evidence"
     },
     {
@@ -2504,8 +2504,8 @@
       "name": "run treats an executor error as unsupported",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "Fate::Verdict(v) => {\n                        let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None, said: None };",
-      "replace": "Fate::Verdict(v) => {\n                        let e = if v == \"error\" {\n                            Ended::Verdict { verdict: \"unsupported\".to_owned(), strength: Value::Null, reason: Some(\"reported-as-unsupported\".to_owned()), said: None }\n                        } else {\n                            Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None, said: None }\n                        };",
+      "find": "                    Fate::Verdict(v, why) => {\n                        ended[o.plan] = Some((Ended::by_host(v, Some(why)), o.check.runs));",
+      "replace": "                    Fate::Verdict(v, why) => {\n                        let (v, why) = if v == \"error\" { (\"unsupported\", \"reported-as-unsupported\") } else { (v, why) };\n                        ended[o.plan] = Some((Ended::by_host(v, Some(why)), o.check.runs));",
       "witness": "run-receipts-judge: a single invocation recovers after missing-report",
       "model_witnesses": {
         "liveness/mutant_gives_up_on_error": "run-receipts-judge: a single invocation recovers after missing-report"
@@ -2589,8 +2589,8 @@
       "name": "a finished executor reply is given the requested platform",
       "model_case": null,
       "file": "src/project_status/resumable_executor.rs",
-      "find": "Ok(answer.get(\"report\").clone())",
-      "replace": "Ok(json::object(answer.get(\"report\").object().iter().map(|(key, value)| {\n                    let value = if key == \"platform\" { request.get(\"run\").get(\"platform\") } else { value };\n                    (key.as_str(), value.clone())\n                }).collect()))",
+      "find": "Ok(Fate::Report(answer.get(\"report\").clone()))",
+      "replace": "Ok(Fate::Report(json::object(answer.get(\"report\").object().iter().map(|(key, value)| {\n                    let value = if key == \"platform\" { request.get(\"run\").get(\"platform\") } else { value };\n                    (key.as_str(), value.clone())\n                }).collect())))",
       "witness": "native-executor-recovery-judge: a saved executor report from another platform gives no evidence",
       "model_witnesses": {
         "executor-boundary/mutant_accept_mismatch": "native-executor-recovery-judge: a saved executor report from another platform gives no evidence",
@@ -2601,8 +2601,8 @@
       "name": "a finished executor reply is given the requested tool identities",
       "model_case": null,
       "file": "src/project_status/resumable_executor.rs",
-      "find": "Ok(answer.get(\"report\").clone())",
-      "replace": "Ok(json::object(answer.get(\"report\").object().iter().map(|(key, value)| {\n                    let value = if key == \"tools_ran\" { request.get(\"run\").get(\"tools\") } else { value };\n                    (key.as_str(), value.clone())\n                }).collect()))",
+      "find": "Ok(Fate::Report(answer.get(\"report\").clone()))",
+      "replace": "Ok(Fate::Report(json::object(answer.get(\"report\").object().iter().map(|(key, value)| {\n                    let value = if key == \"tools_ran\" { request.get(\"run\").get(\"tools\") } else { value };\n                    (key.as_str(), value.clone())\n                }).collect())))",
       "witness": "native-executor-recovery-judge: a saved executor report with a different tool digest gives no evidence",
       "model_witnesses": {
         "executor-boundary/mutant_rewrite_tool": "native-executor-recovery-judge: a saved executor report with a different tool digest gives no evidence",
@@ -3134,7 +3134,7 @@
       "model_case": null,
       "file": "src/project_status/resumable_executor.rs",
       "find": "        if handle.is_none() {\n            let submit =",
-      "replace": "        if prepared && handle.is_none() { return Ok(outcome(\"unavailable\")); }\n        if handle.is_none() {\n            let submit =",
+      "replace": "        if prepared && handle.is_none() { return Ok(unreachable()); }\n        if handle.is_none() {\n            let submit =",
       "witness": "native-executor-recovery-judge: dropped acknowledgment reuses the same submission key",
       "model_witnesses": {
         "executor-boundary/mutant_forget_submission": "native-executor-recovery-judge: dropped acknowledgment reuses the same submission key"
@@ -3911,7 +3911,7 @@
       "witness": "run-receipts-judge: a provider's word teardown is not the host's",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                        reason: f.text(\"reason\").filter(|reason| {\n                            verdict == \"unsupported\" && crate::status::valid_unsupported_reason(reason)\n                        }).map(str::to_owned),\n",
+      "find": "                        reason: f.text(\"reason\").filter(|reason| {\n                            verdict == \"unsupported\" && crate::status::is_reason(reason)\n                        }).map(str::to_owned),\n",
       "replace": "                        reason: f.text(\"reason\").map(str::to_owned),\n"
     },
     {
@@ -3935,8 +3935,8 @@
       "witness": "run-receipts-judge: a check its provider ends before any run says why",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                Err((plan, Ended::Verdict { verdict, strength, reason, said }, check.runs))\n",
-      "replace": "                Err((plan, Ended::Verdict { verdict, strength, reason, said: said.filter(|_| check.runs > 0) }, check.runs))\n"
+      "find": "=> Ended::Verdict { verdict, strength, reach, reason, said },\n",
+      "replace": "=> Ended::Verdict { verdict, strength, reach, reason, said: said.filter(|_| check.runs > 0) },\n"
     },
     {
       "name": "run: a retried check keeps the words of its first ending",
@@ -3951,8 +3951,8 @@
       "witness": "run-receipts-judge: an unsupported reason for changed inputs is withheld",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            let Some(c) = checkable.filter(|c| inputs_still_match(c, identity_of)) else {\n                f.ended = Ended::Verdict { verdict: \"error\".to_owned(), strength: Value::Null, reason: None, said: None };\n",
-      "replace": "            let Some(c) = checkable.filter(|c| inputs_still_match(c, identity_of)) else {\n                f.ended = Ended::Verdict { verdict: \"error\".to_owned(), strength: Value::Null, reason: None, said: reason.clone() };\n"
+      "find": "                // A check without an answer keeps the outcome it had.\n                if kind != \"undecided\" {\n                    f.ended = Ended::by_host(\"error\", None);\n                }\n",
+      "replace": "                // A check without an answer keeps the outcome it had.\n                if kind != \"undecided\" {\n                    let words = match &f.ended {\n                        Ended::Verdict { said, .. } => said.clone(),\n                        Ended::Refused(_) => None,\n                    };\n                    f.ended = Ended::by_host(\"error\", None);\n                    if let Ended::Verdict { said, .. } = &mut f.ended {\n                        *said = words;\n                    }\n                }\n"
     },
     {
       "name": "status: a schedule covers no criterion that nothing checks",
@@ -4105,6 +4105,726 @@
       "file": "src/status.rs",
       "find": "first.or(as_of).unwrap_or(0)",
       "replace": "first.filter(|_| delivered.is_some()).or(as_of).unwrap_or(0)"
+    },
+    {
+      "name": "a lost submission is recorded as a report that does not match",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "Ok(Fate::Verdict(\"error\", \"lost\"))",
+      "replace": "Ok(Fate::Verdict(\"error\", \"run-report-mismatch\"))",
+      "witness": "native-executor-recovery-judge: saved handles survive outage and confirmed loss"
+    },
+    {
+      "name": "a run still going is recorded as an executor that is not available",
+      "model_case": null,
+      "file": "src/project_status/resumable_executor.rs",
+      "find": "Ok(Fate::Verdict(\"unavailable\", \"still-running\"))",
+      "replace": "Ok(unreachable())",
+      "witness": "native-executor-recovery-judge: a continued check resumes both original submissions"
+    },
+    {
+      "name": "status: an undecided check counts as passed",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let status = evidence::status(counting.iter().filter_map(|b| text(b, \"verdict\")));",
+      "replace": "let undecided = key.as_deref().and_then(|key| latest_explanation(ledger.iter().map(|(kind, body)| (kind.as_str(), body)), name, key, own)).is_some_and(|(kind, _)| kind == \"undecided\");\n            let status = match evidence::status(counting.iter().filter_map(|b| text(b, \"verdict\"))) { \"unknown\" if undecided => \"passed\", other => other };"
+    },
+    {
+      "name": "status: an undecided check is called never run",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "                    Some((_, body)) => {\n                        let why = vec![(\"reason\", body.get(\"reason\").clone()), (\"by\", body.get(\"by\").clone())];\n                        f.push((\"reason\", body.get(\"outcome\").clone()));\n                        f.push((\"undecided\", json::object(why)));\n                    }\n",
+      "replace": "                    Some(_) => f.push((\"reason\", json::string(\"never-run\"))),\n"
+    },
+    {
+      "name": "status: an undecided check does not say who gave the reason",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "                    Some((_, body)) => {\n                        let why = vec![(\"reason\", body.get(\"reason\").clone()), (\"by\", body.get(\"by\").clone())];\n                        f.push((\"reason\", body.get(\"outcome\").clone()));\n                        f.push((\"undecided\", json::object(why)));\n                    }\n",
+      "replace": "                    Some((_, body)) => {\n                        let why = vec![(\"reason\", body.get(\"reason\").clone())];\n                        f.push((\"reason\", body.get(\"outcome\").clone()));\n                        f.push((\"undecided\", json::object(why)));\n                    }\n"
+    },
+    {
+      "name": "status: an unavailable check is called an error",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "                    Some((_, body)) => {\n                        let why = vec![(\"reason\", body.get(\"reason\").clone()), (\"by\", body.get(\"by\").clone())];\n                        f.push((\"reason\", body.get(\"outcome\").clone()));\n                        f.push((\"undecided\", json::object(why)));\n                    }\n",
+      "replace": "                    Some((_, body)) => {\n                        let why = vec![(\"reason\", body.get(\"reason\").clone()), (\"by\", body.get(\"by\").clone())];\n                        f.push((\"reason\", json::string(\"error\")));\n                        f.push((\"undecided\", json::object(why)));\n                    }\n"
+    },
+    {
+      "name": "status: an undecided entry of another writer says why",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "&& text(body, \"writer\") == text(own, \"writer\")",
+      "replace": "&& (*kind == \"undecided\" || text(body, \"writer\") == text(own, \"writer\"))"
+    },
+    {
+      "name": "status: an undecided entry from another platform says why",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "            && text(body, \"platform\") == text(own, \"platform\")\n            && stated_key",
+      "replace": "            && (*kind == \"undecided\" || text(body, \"platform\") == text(own, \"platform\"))\n            && stated_key"
+    },
+    {
+      "name": "status: an undecided entry of another obligation says why",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "&& text(body, \"obligation\") == Some(name)\n            && text(body, \"writer\").is_some()",
+      "replace": "&& (*kind == \"undecided\" || text(body, \"obligation\") == Some(name))\n            && text(body, \"writer\").is_some()"
+    },
+    {
+      "name": "status: an undecided entry outlives a change of inputs",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "&& stated_key(body).as_deref() == Some(key)",
+      "replace": "&& (*kind == \"undecided\" && stated_key(body).is_some() || stated_key(body).as_deref() == Some(key))"
+    },
+    {
+      "name": "status: an undecided entry under a key that is not its own says why",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "&& stated_key(body).as_deref() == Some(key)",
+      "replace": "&& (*kind == \"undecided\" && text(body, \"core_key\") == Some(key) || stated_key(body).as_deref() == Some(key))"
+    },
+    {
+      "name": "status: an undecided entry with a field more says why",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "fields == 8 && says(\"outcome\", [\"error\", \"unavailable\"]) && says(\"by\", [\"host\", \"provider\"])",
+      "replace": "says(\"outcome\", [\"error\", \"unavailable\"]) && says(\"by\", [\"host\", \"provider\"])"
+    },
+    {
+      "name": "status: an undecided entry with an outcome of its own says why",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "fields == 8 && says(\"outcome\", [\"error\", \"unavailable\"]) && says(\"by\", [\"host\", \"provider\"])",
+      "replace": "fields == 8 && says(\"by\", [\"host\", \"provider\"])"
+    },
+    {
+      "name": "status: an undecided entry explained by nobody known says why",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "fields == 8 && says(\"outcome\", [\"error\", \"unavailable\"]) && says(\"by\", [\"host\", \"provider\"])",
+      "replace": "fields == 8 && says(\"outcome\", [\"error\", \"unavailable\"])"
+    },
+    {
+      "name": "status: a sentence stands as the reason of an undecided check",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "text(body, \"reason\").is_some_and(is_reason)",
+      "replace": "text(body, \"reason\").is_some_and(|reason| kind == \"undecided\" || is_reason(reason))"
+    },
+    {
+      "name": "status: the first entry says why a check has no answer",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "entries.rev().find(|(kind, body)| {",
+      "replace": "entries.collect::<Vec<_>>().into_iter().find(|(kind, body)| {"
+    },
+    {
+      "name": "status: an unsupported entry outweighs a later undecided one",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "match key.as_deref().and_then(|key| latest_explanation(entries, name, key, own)) {",
+      "replace": "let first = ledger.iter().map(|(kind, body)| (kind.as_str(), body)).filter(|(kind, _)| *kind == \"unsupported\");\n                match key.as_deref().and_then(|key| latest_explanation(first, name, key, own).or_else(|| latest_explanation(entries, name, key, own))) {"
+    },
+    {
+      "name": "status: an undecided entry outweighs a later unsupported one",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "match key.as_deref().and_then(|key| latest_explanation(entries, name, key, own)) {",
+      "replace": "let first = ledger.iter().map(|(kind, body)| (kind.as_str(), body)).filter(|(kind, _)| *kind == \"undecided\");\n                match key.as_deref().and_then(|key| latest_explanation(first, name, key, own).or_else(|| latest_explanation(entries, name, key, own))) {"
+    },
+    {
+      "name": "status: an undecided entry hides evidence that counts",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let status = evidence::status(counting.iter().filter_map(|b| text(b, \"verdict\")));",
+      "replace": "let undecided = key.as_deref().and_then(|key| latest_explanation(ledger.iter().map(|(kind, body)| (kind.as_str(), body)), name, key, own)).is_some_and(|(kind, _)| kind == \"undecided\");\n            let counting = if undecided { Vec::new() } else { counting };\n            let status = evidence::status(counting.iter().filter_map(|b| text(b, \"verdict\")));"
+    },
+    {
+      "name": "status: a check that ends undecided after evidence withdraws it",
+      "witness": "status/an_undecided_check_says_why_and_earns_nothing",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let status = evidence::status(counting.iter().filter_map(|b| text(b, \"verdict\")));",
+      "replace": "let counting = if ledger.last().is_some_and(|(kind, _)| kind == \"undecided\") { Vec::new() } else { counting };\n            let status = evidence::status(counting.iter().filter_map(|b| text(b, \"verdict\")));"
+    },
+    {
+      "name": "status: evidence that does not count hides why a check has no answer",
+      "witness": "status/an_undecided_reason_stands_when_later_evidence_does_not_count",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "match key.as_deref().and_then(|key| latest_explanation(entries, name, key, own)) {",
+      "replace": "match key.as_deref().filter(|_| ledger.last().is_none_or(|(kind, _)| kind != \"evidence\")).and_then(|key| latest_explanation(entries, name, key, own)) {"
+    },
+    {
+      "name": "status: a result does not show how far it looked",
+      "witness": "status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(&counting)));\n",
+      "replace": "            } else if status != \"conflict\" {\n                stated_reach(&counting);\n"
+    },
+    {
+      "name": "status: a failure does not show how far it looked",
+      "witness": "status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(&counting)));\n",
+      "replace": "            } else if status == \"passed\" {\n                f.push((\"reach\", stated_reach(&counting)));\n"
+    },
+    {
+      "name": "status: records that disagree show how far one of them looked",
+      "witness": "status-judge: two ledgers are read in order",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "            } else if status != \"conflict\" {\n                f.push((\"reach\", stated_reach(&counting)));\n",
+      "replace": "            } else {\n                f.push((\"reach\", stated_reach(&counting)));\n"
+    },
+    {
+      "name": "status: a result that does not say how far it looked is shown as finished",
+      "witness": "status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "reach.cloned().unwrap_or_else(|| json::string(\"not-stated\"))",
+      "replace": "reach.cloned().unwrap_or_else(|| json::object(vec![(\"finished\", Value::Bool(true)), (\"stated\", json::object(vec![]))]))"
+    },
+    {
+      "name": "status: how far a weaker record looked is shown",
+      "witness": "status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let shown = counting.iter().max_by_key(|b| stated_level(b));",
+      "replace": "let shown = counting.last();"
+    },
+    {
+      "name": "status: the first record of a level says how far the result looked",
+      "witness": "status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let shown = counting.iter().max_by_key(|b| stated_level(b));",
+      "replace": "let shown = counting.iter().rev().max_by_key(|b| stated_level(b));"
+    },
+    {
+      "name": "status: a result borrows how far a weaker record looked",
+      "witness": "status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let shown = counting.iter().max_by_key(|b| stated_level(b));",
+      "replace": "let level = counting.iter().map(|b| stated_level(b)).max();\n    let shown = counting.iter().rev().find(|b| Some(stated_level(b)) == level && b.opt(\"reach\").is_some())\n        .or_else(|| counting.iter().rev().find(|b| b.opt(\"reach\").is_some_and(is_reach)));"
+    },
+    {
+      "name": "status: a result borrows how far an earlier record looked",
+      "witness": "status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let shown = counting.iter().max_by_key(|b| stated_level(b));",
+      "replace": "let level = counting.iter().map(|b| stated_level(b)).max();\n    let shown = counting.iter().rev().find(|b| Some(stated_level(b)) == level && b.opt(\"reach\").is_some_and(is_reach));"
+    },
+    {
+      "name": "status: a malformed reach is shown",
+      "witness": "status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": ".filter(|reach| is_reach(reach))",
+      "replace": ""
+    },
+    {
+      "name": "status: only whether the search finished is shown",
+      "witness": "status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "reach.cloned().unwrap_or_else(|| json::string(\"not-stated\"))",
+      "replace": "reach.map(|reach| json::object(vec![(\"finished\", reach.get(\"finished\").clone()), (\"stated\", json::object(vec![]))])).unwrap_or_else(|| json::string(\"not-stated\"))"
+    },
+    {
+      "name": "status: a name in a reach is lost",
+      "witness": "status/a_result_shows_how_far_it_looked",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "reach.cloned().unwrap_or_else(|| json::string(\"not-stated\"))",
+      "replace": "let mut reach = reach.cloned();\n    if let Some(Value::Object(stated)) = reach.as_mut().and_then(|reach| reach.opt_mut(\"stated\")) {\n        stated.retain(|(name, _)| !name.starts_with('_'));\n    }\n    reach.unwrap_or_else(|| json::string(\"not-stated\"))"
+    },
+    {
+      "name": "status: a pass whose search did not finish counts",
+      "witness": "status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "\n        && !is_unfinished_pass(body)",
+      "replace": ""
+    },
+    {
+      "name": "status: a pass that does not say it finished counts",
+      "witness": "status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "    text(body, \"verdict\") == Some(\"passed\")\n        && body.opt(\"reach\").is_some_and(|reach| !matches!(reach.opt(\"finished\"), Some(Value::Bool(true))))\n",
+      "replace": "    text(body, \"verdict\") == Some(\"passed\")\n        && body.opt(\"reach\").is_some_and(|reach| matches!(reach.opt(\"finished\"), Some(Value::Bool(false))))\n"
+    },
+    {
+      "name": "status: a pass with the number 1 for finished counts",
+      "witness": "status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "    text(body, \"verdict\") == Some(\"passed\")\n        && body.opt(\"reach\").is_some_and(|reach| !matches!(reach.opt(\"finished\"), Some(Value::Bool(true))))\n",
+      "replace": "    text(body, \"verdict\") == Some(\"passed\")\n        && body.opt(\"reach\").is_some_and(|reach| !matches!(reach.opt(\"finished\"), Some(Value::Bool(true) | Value::Number(1))))\n"
+    },
+    {
+      "name": "status: a pass with a null reach counts",
+      "witness": "status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "    text(body, \"verdict\") == Some(\"passed\")\n        && body.opt(\"reach\").is_some_and(|reach| !matches!(reach.opt(\"finished\"), Some(Value::Bool(true))))\n",
+      "replace": "    text(body, \"verdict\") == Some(\"passed\")\n        && body.opt(\"reach\").filter(|reach| !matches!(reach, Value::Null)).is_some_and(|reach| !matches!(reach.opt(\"finished\"), Some(Value::Bool(true))))\n"
+    },
+    {
+      "name": "status: a failure found before the search was over does not count",
+      "witness": "status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "    text(body, \"verdict\") == Some(\"passed\")\n        && body.opt(\"reach\").is_some_and(|reach| !matches!(reach.opt(\"finished\"), Some(Value::Bool(true))))\n",
+      "replace": "    body.opt(\"reach\").is_some_and(|reach| !matches!(reach.opt(\"finished\"), Some(Value::Bool(true))))\n"
+    },
+    {
+      "name": "status: an unfinished pass is counted as rejected",
+      "witness": "status/an_unfinished_pass_does_not_count",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "let rejected = evidence().filter(|(_, b)| stated_key(b).is_none()).count();",
+      "replace": "let rejected = evidence().filter(|(_, b)| stated_key(b).is_none()).count()\n            + ledger.iter().filter(|(k, b)| k == \"evidence\" && is_unfinished_pass(b)).count();"
+    },
+    {
+      "name": "reach: a field more is accepted",
+      "witness": "host-check-judge: reach-with-another-field (exited) [39b42c9b68c989dd]",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))",
+      "replace": "matches!(value, Value::Object(fields) if fields.len() >= 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))"
+    },
+    {
+      "name": "reach: whether the search finished may be left out",
+      "witness": "host-check-judge: reach-without-finished (exited) [49cb918b9c2675a6]",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))",
+      "replace": "matches!(value.opt(\"finished\"), None | Some(Value::Bool(_)))"
+    },
+    {
+      "name": "reach: what is stated may be left out",
+      "witness": "host-check-judge: reach-without-stated (exited) [0a6c77d69803de5b]",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))\n        && matches!(value.opt(\"stated\"), Some(Value::Object(stated))\n            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_))))",
+      "replace": "matches!(value.opt(\"finished\"), Some(Value::Bool(_)))\n        && value.opt(\"stated\").is_none_or(|stated| matches!(stated, Value::Object(stated)\n            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_)))))"
+    },
+    {
+      "name": "reach: a number says whether the search finished",
+      "witness": "host-check-judge: reach-finished-is-a-number (exited) [3cf971c53975ea28]",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))",
+      "replace": "matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_) | Value::Number(0 | 1)))"
+    },
+    {
+      "name": "reach: what is stated may be a list",
+      "witness": "host-check-judge: reach-stated-is-a-list (exited) [42f078969d287c6a]",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "matches!(value.opt(\"stated\"), Some(Value::Object(stated))\n            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_))))",
+      "replace": "(matches!(value.opt(\"stated\"), Some(Value::Object(stated))\n            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_))))\n            || matches!(value.opt(\"stated\"), Some(Value::Array(_))))"
+    },
+    {
+      "name": "reach: a stated value may be a list",
+      "witness": "host-check-judge: reach-states-a-list (exited) [041498efeeddc3e0]",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "matches!(value.opt(\"stated\"), Some(Value::Object(stated))\n            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_))))",
+      "replace": "matches!(value.opt(\"stated\"), Some(Value::Object(stated))\n            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_) | Value::Array(_))))"
+    },
+    {
+      "name": "reach: a stated value may be true or false",
+      "witness": "host-check-judge: reach-states-a-boolean (exited) [bb652461d0b97bf8]",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "matches!(value.opt(\"stated\"), Some(Value::Object(stated))\n            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_))))",
+      "replace": "matches!(value.opt(\"stated\"), Some(Value::Object(stated))\n            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_) | Value::Bool(_))))"
+    },
+    {
+      "name": "reach: a text stands for a reach",
+      "witness": "host-check-judge: reach-not-an-object (exited) [58b5e4804bb9e76e]",
+      "model_case": null,
+      "file": "src/status.rs",
+      "find": "matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))",
+      "replace": "matches!(value, Value::String(_)) || matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))"
+    },
+    {
+      "name": "final: a pass that did not finish is accepted",
+      "witness": "host-check-judge: unfinished-pass (exited) [d685497c461a58af]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "if verdict == \"passed\" && !finished {",
+      "replace": "if verdict == \"passed\" && !finished && runs == 0 {"
+    },
+    {
+      "name": "final: a failure that did not finish is refused",
+      "witness": "host-check-judge: unfinished-failure (exited) [5b9b34fe659e28de]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "if verdict == \"passed\" && !finished {",
+      "replace": "if !finished {"
+    },
+    {
+      "name": "final: an error that did not finish is refused",
+      "witness": "host-check-judge: unfinished-error (exited) [41301c5b8e466170]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n",
+      "replace": "        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n    if f.text(\"verdict\") == Some(\"error\") && f.opt(\"reach\").is_some_and(|r| !matches!(r.opt(\"finished\"), Some(Value::Bool(true)))) {\n        return Err(\"unfinished-pass\");\n    }\n"
+    },
+    {
+      "name": "final: an unfinished search is looked at before the strength",
+      "witness": "host-check-judge: unfinished-pass-of-another-class (exited) [aea9282c42d6bb32]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n",
+      "replace": "        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n    if f.text(\"verdict\") == Some(\"passed\") && f.opt(\"reach\").is_some_and(|r| !matches!(r.opt(\"finished\"), Some(Value::Bool(true)))) {\n        return Err(\"unfinished-pass\");\n    }\n"
+    },
+    {
+      "name": "final: the shape of a reach is not checked",
+      "witness": "host-check-judge: malformed-reach-on-an-error (exited) [7f515a4ac5bb341d]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n",
+      "replace": "        ;\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n"
+    },
+    {
+      "name": "final: the shape of a reach is checked only in a pass",
+      "witness": "host-check-judge: malformed-reach-on-an-error (exited) [7f515a4ac5bb341d]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n",
+      "replace": "        && (f.text(\"verdict\") != Some(\"passed\") || f.opt(\"reach\").is_none_or(crate::status::is_reach));\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n"
+    },
+    {
+      "name": "final: a reach of null is read as none",
+      "witness": "host-check-judge: reach-null (exited) [ce5b432987c879b0]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "    let shaped = matches!(f, Value::Object(_))\n",
+      "replace": "    let mut kept = f.clone();\n    if let Value::Object(fields) = &mut kept {\n        fields.retain(|(key, v)| key != \"reach\" || !matches!(v, Value::Null));\n    }\n    let f = &kept;\n    let shaped = matches!(f, Value::Object(_))\n"
+    },
+    {
+      "name": "final: the path of an attachment is looked at before the shape of a reach",
+      "witness": "host-check-judge: two-faults-reach-and-attachment (exited) [d6c77d14f7655569]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "        && f.opt(\"reach\").is_none_or(crate::status::is_reach);\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n    let attachments: &[Value] = f.opt(\"attachments\").map_or(&[], Value::array);\n    let path_of = |a: &Value| a.text(\"path\").unwrap_or_default().to_owned();\n    if !attachments\n        .iter()\n        .all(|a| passes(&path_of(a)) && attachment(root, &path_of(a)).is_some())\n    {\n        return Err(\"bad-path\");\n    }\n",
+      "replace": "        ;\n    if !shaped {\n        return Err(\"bad-final\");\n    }\n    let attachments: &[Value] = f.opt(\"attachments\").map_or(&[], Value::array);\n    let path_of = |a: &Value| a.text(\"path\").unwrap_or_default().to_owned();\n    if !attachments\n        .iter()\n        .all(|a| passes(&path_of(a)) && attachment(root, &path_of(a)).is_some())\n    {\n        return Err(\"bad-path\");\n    }\n    if !f.opt(\"reach\").is_none_or(crate::status::is_reach) {\n        return Err(\"bad-final\");\n    }\n"
+    },
+    {
+      "name": "run: a run stopped at its time limit is called a report that does not match",
+      "witness": "run-receipts-judge: a run the executor says timed out is an error",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "const CUT_SHORT: [&str; 3] = [\"timed-out\", \"cancelled\", \"limit-exceeded\"];",
+      "replace": "const CUT_SHORT: [&str; 2] = [\"cancelled\", \"limit-exceeded\"];"
+    },
+    {
+      "name": "run: a cancelled run is called a report that does not match",
+      "witness": "run-receipts-judge: a new reason is added to the ledger",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "const CUT_SHORT: [&str; 3] = [\"timed-out\", \"cancelled\", \"limit-exceeded\"];",
+      "replace": "const CUT_SHORT: [&str; 2] = [\"timed-out\", \"limit-exceeded\"];"
+    },
+    {
+      "name": "run: a run that reached a limit is called a report that does not match",
+      "witness": "run-receipts-judge: a new reason is added to the ledger",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "const CUT_SHORT: [&str; 3] = [\"timed-out\", \"cancelled\", \"limit-exceeded\"];",
+      "replace": "const CUT_SHORT: [&str; 2] = [\"timed-out\", \"cancelled\"];"
+    },
+    {
+      "name": "run: an executor's own word for an end is given as the host's reason",
+      "witness": "run-receipts-judge: an end the protocol does not have is a report that does not match",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "    if end != Some(\"exited\") {\n        return Some((\"error\", \"run-report-mismatch\"));\n    }\n",
+      "replace": "    if end != Some(\"exited\") {\n        return Some((\"error\", end.unwrap_or(\"no-end\").to_owned().leak()));\n    }\n"
+    },
+    {
+      "name": "run: tools that do not match are called an output that does not match",
+      "witness": "run-receipts-judge: a report whose tools are not the run's is an error",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "        || tool_pairs(report.opt(\"tools_ran\")) != tool_pairs(run.opt(\"tools\"))\n    {\n        return Some((\"error\", \"run-report-mismatch\"));\n",
+      "replace": "        || tool_pairs(report.opt(\"tools_ran\")) != tool_pairs(run.opt(\"tools\"))\n    {\n        return Some((\"error\", \"run-output-mismatch\"));\n"
+    },
+    {
+      "name": "run: a check that its run ended does not say why",
+      "witness": "run-receipts-judge: a run the executor says timed out is an error",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "words.or(reason.as_deref().map(|reason| (\"reason\", reason)))",
+      "replace": "words.or(reason.as_deref().filter(|_| verdict == \"refused\").map(|reason| (\"reason\", reason)))"
+    },
+    {
+      "name": "run: the reason a check was cut short is lost",
+      "witness": "run-receipts-judge: a run the executor says timed out is an error",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "reader.as_deref_mut()) {\n                    ended[o.plan] = Some((Ended::by_host(v, Some(why)), o.check.runs));",
+      "replace": "reader.as_deref_mut()) {\n                    ended[o.plan] = Some((Ended::by_host(v, Some(why).filter(|_| false)), o.check.runs));"
+    },
+    {
+      "name": "run: a run that could not be started does not say why",
+      "witness": "run-receipts-judge: runs the executor says are unavailable",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "reader.as_deref_mut()) {\n                    ended[o.plan] = Some((Ended::by_host(v, Some(why)), o.check.runs));",
+      "replace": "reader.as_deref_mut()) {\n                    ended[o.plan] = Some((Ended::by_host(v, Some(why).filter(|_| v != \"unavailable\")), o.check.runs));"
+    },
+    {
+      "name": "run: an executor that gives no answer does not say why",
+      "witness": "run-receipts-judge: an unavailable configured executor does not fall back",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                    Fate::Verdict(v, why) => {\n                        ended[o.plan] = Some((Ended::by_host(v, Some(why)), o.check.runs));",
+      "replace": "                    Fate::Verdict(v, why) => {\n                        ended[o.plan] = Some((Ended::by_host(v, Some(why).filter(|_| v != \"unavailable\")), o.check.runs));"
+    },
+    {
+      "name": "run: a missing report is called an answer that does not match",
+      "witness": "run-receipts-judge: a run without a report is an error for its check",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "None => Fate::Verdict(\"error\", \"run-missing\"),",
+      "replace": "None => Fate::Verdict(\"error\", \"batch-report-mismatch\"),"
+    },
+    {
+      "name": "run: a check without an answer leaves no entry",
+      "witness": "run-receipts-judge: a run the executor says timed out is an error",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "(\"by\", json::string(by))]))",
+      "replace": "(\"by\", json::string(by))])).filter(|_| false)"
+    },
+    {
+      "name": "run: a refused check leaves no entry",
+      "witness": "run-receipts-judge: a pass that did not finish is refused, and a provider can say why it has no answer",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Ended::Refused(\"check-not-offered\") => None,\n            Ended::Refused(reason) => undecided(\"error\", reason, \"host\"),\n",
+      "replace": "            Ended::Refused(_) => None,\n"
+    },
+    {
+      "name": "run: a provider's reason is recorded as the host's",
+      "witness": "run-receipts-judge: a provider's word teardown is not the host's",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "(outcome, None, Some(word)) if crate::status::is_reason(word) => undecided(outcome, word, \"provider\"),",
+      "replace": "(outcome, None, Some(word)) if crate::status::is_reason(word) => undecided(outcome, word, \"host\"),"
+    },
+    {
+      "name": "run: the host's reason is recorded as the provider's",
+      "witness": "run-receipts-judge: a run the executor says timed out is an error",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "(outcome, Some(reason), _) => undecided(outcome, reason, \"host\"),",
+      "replace": "(outcome, Some(reason), _) => undecided(outcome, reason, \"provider\"),"
+    },
+    {
+      "name": "run: an unavailable check is recorded as an error",
+      "witness": "run-receipts-judge: an unavailable configured executor does not fall back",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "(outcome, Some(reason), _) => undecided(outcome, reason, \"host\"),",
+      "replace": "(outcome, Some(reason), _) => undecided(outcome.replace(\"unavailable\", \"error\").as_str(), reason, \"host\"),"
+    },
+    {
+      "name": "run: a refused check is recorded under an outcome of its own",
+      "witness": "run-receipts-judge: a pass that did not finish is refused, and a provider can say why it has no answer",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Ended::Refused(\"check-not-offered\") => None,\n            Ended::Refused(reason) => undecided(\"error\", reason, \"host\"),\n",
+      "replace": "            Ended::Refused(\"check-not-offered\") => None,\n            Ended::Refused(reason) => undecided(\"refused\", reason, \"host\"),\n"
+    },
+    {
+      "name": "run: a sentence is recorded as the reason of an undecided check",
+      "witness": "run-receipts-judge: a provider's reason is passed on as it is",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "(outcome, None, Some(word)) if crate::status::is_reason(word) => undecided(outcome, word, \"provider\"),",
+      "replace": "(outcome, None, Some(word)) => undecided(outcome, word, \"provider\"),"
+    },
+    {
+      "name": "run: a provider that gives no reason leaves no entry",
+      "witness": "run-receipts-judge: checks without a verdict are listed by how each ended",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "(outcome, None, _) => undecided(outcome, \"no-reason-given\", \"host\"),",
+      "replace": "(_, None, _) => None,"
+    },
+    {
+      "name": "run: a check whose file changed leaves an undecided entry",
+      "witness": "run-receipts-judge: a refused check whose file changed leaves no entry",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "checkable.filter(|c| inputs_still_match(c, identity_of))",
+      "replace": "checkable.filter(|c| kind == \"undecided\" || inputs_still_match(c, identity_of))"
+    },
+    {
+      "name": "run: a refused check whose file changed is counted as an error",
+      "witness": "run-receipts-judge: a refused check whose file changed leaves no entry",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                // A check without an answer keeps the outcome it had.\n                if kind != \"undecided\" {\n                    f.ended = Ended::by_host(\"error\", None);\n                }\n",
+      "replace": "                f.ended = Ended::by_host(\"error\", None);\n"
+    },
+    {
+      "name": "run: how far a check looked is not recorded",
+      "witness": "run-receipts-judge: how far a check looked is kept and shown",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "fields.extend(reach.clone().map(|reach| (\"reach\", reach)));",
+      "replace": "fields.extend(reach.clone().filter(|_| false).map(|reach| (\"reach\", reach)));"
+    },
+    {
+      "name": "run: how far a failed check looked is not recorded",
+      "witness": "run-receipts-judge: how far a check looked is kept and shown",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "fields.extend(reach.clone().map(|reach| (\"reach\", reach)));",
+      "replace": "fields.extend(reach.clone().filter(|_| verdict == \"passed\").map(|reach| (\"reach\", reach)));"
+    },
+    {
+      "name": "run: a check that does not say how far it looked is recorded as finished",
+      "witness": "run-receipts-judge: a failed verdict is recorded",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "fields.extend(reach.clone().map(|reach| (\"reach\", reach)));",
+      "replace": "let finished = json::object(vec![(\"finished\", Value::Bool(true)), (\"stated\", json::object(vec![]))]);\n                    fields.extend(reach.clone().or(Some(finished)).map(|reach| (\"reach\", reach)));"
+    },
+    {
+      "name": "run: a check that ended in an error is left out of the next run",
+      "witness": "run-receipts-judge: of an unsupported and an undecided entry the later one decides",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "Some(\"unknown\") if item.and_then(|item| item.text(\"reason\")) == Some(\"unsupported\") => {",
+      "replace": "Some(\"unknown\") if matches!(item.and_then(|item| item.text(\"reason\")), Some(\"unsupported\" | \"error\")) => {"
+    },
+    {
+      "name": "run: a check that was unavailable is left out of the next run",
+      "witness": "run-receipts-judge: an unavailable configured executor does not fall back",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "Some(\"unknown\") if item.and_then(|item| item.text(\"reason\")) == Some(\"unsupported\") => {",
+      "replace": "Some(\"unknown\") if matches!(item.and_then(|item| item.text(\"reason\")), Some(\"unsupported\" | \"unavailable\")) => {"
+    },
+    {
+      "name": "ledger: an undecided entry that says nothing new is added",
+      "witness": "run-receipts-judge: a report whose tools are not the run's is an error",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "if kind == \"undecided\" && already_said(contents, body) {",
+      "replace": "if false && kind == \"undecided\" && already_said(contents, body) {"
+    },
+    {
+      "name": "status: between two ledgers the reason in the first one listed counts",
+      "witness": "status-judge: between two ledgers the reason in the one listed later counts",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "        out.entries.extend(\n            read.entries\n                .into_iter()\n                .filter(|e| matches!(e.text(\"kind\"), Some(\"act\" | \"delivery\")) == is_owner),\n        );\n",
+      "replace": "        let mut first: Vec<_> = read.entries.into_iter().filter(|e| matches!(e.text(\"kind\"), Some(\"act\" | \"delivery\")) == is_owner).collect();\n        first.append(&mut out.entries);\n        out.entries = first;\n"
+    },
+    {
+      "name": "ledger: a new reason for the same check is not added",
+      "witness": "run-receipts-judge: a new reason is added to the ledger",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "[\"outcome\", \"reason\", \"by\"]",
+      "replace": "[\"outcome\", \"by\"]"
+    },
+    {
+      "name": "ledger: the same reason from the other side is not added",
+      "witness": "run-receipts-judge: the same reason from the other side is a new one",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "[\"outcome\", \"reason\", \"by\"]",
+      "replace": "[\"outcome\", \"reason\"]"
+    },
+    {
+      "name": "ledger: another writer's entry is taken for the last word on a check",
+      "witness": "run-receipts-judge: another writer's, platform's or key's entry stands for nothing here",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "crate::status::latest_explanation(entries, name, key, body)",
+      "replace": "entries.rev().find(|(kind, said)| [\"unsupported\", \"undecided\"].contains(kind) && !key.is_empty() && said.text(\"obligation\") == Some(name))"
+    },
+    {
+      "name": "ledger: only the last line is looked at for a repeat",
+      "witness": "run-receipts-judge: another writer's, platform's or key's entry stands for nothing here",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "crate::status::latest_explanation(entries, name, key, body)",
+      "replace": "entries.last().filter(|_| !name.is_empty() && !key.is_empty())"
+    },
+    {
+      "name": "check: a result does not show how far it looked",
+      "witness": "host-check-judge: states-its-reach (exited) [a692643708d7bb35]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "fields.extend(reach.map(|reach| (\"reach\", reach)));",
+      "replace": "fields.extend(reach.filter(|_| false).map(|reach| (\"reach\", reach)));"
+    },
+    {
+      "name": "check: a failure does not show how far it looked",
+      "witness": "host-check-judge: unfinished-failure (exited) [5b9b34fe659e28de]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "let reach = matches!(verdict.as_str(), \"passed\" | \"failed\")",
+      "replace": "let reach = matches!(verdict.as_str(), \"passed\")"
+    },
+    {
+      "name": "check: how far a check without a result looked is shown",
+      "witness": "host-check-judge: unfinished-error (exited) [41301c5b8e466170]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": "let reach = matches!(verdict.as_str(), \"passed\" | \"failed\")",
+      "replace": "let reach = (f.opt(\"reach\").is_some() || matches!(verdict.as_str(), \"passed\" | \"failed\"))"
+    },
+    {
+      "name": "check: a result that does not say how far it looked is shown as finished",
+      "witness": "host-check-judge: well-behaved (exited) [a05c3820fa457e37]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": ".then(|| f.opt(\"reach\").cloned().unwrap_or_else(|| json::string(\"not-stated\")));",
+      "replace": ".then(|| f.opt(\"reach\").cloned().unwrap_or_else(|| json::object(vec![(\"finished\", Value::Bool(true)), (\"stated\", json::object(vec![]))])));"
+    },
+    {
+      "name": "check: only whether the search finished is shown",
+      "witness": "host-check-judge: states-its-reach (exited) [a692643708d7bb35]",
+      "model_case": null,
+      "file": "src/host.rs",
+      "find": ".then(|| f.opt(\"reach\").cloned().unwrap_or_else(|| json::string(\"not-stated\")));",
+      "replace": ".then(|| f.opt(\"reach\").map(|reach| json::object(vec![(\"finished\", reach.get(\"finished\").clone()), (\"stated\", json::object(vec![]))])).unwrap_or_else(|| json::string(\"not-stated\")));"
     }
   ],
   "unit_defects": [
@@ -4174,15 +4894,15 @@
     {
       "name": "teardown: a check keeps its verdict after its provider could not be confirmed gone",
       "file": "src/host.rs",
-      "find": "        Outcome::Verdict(_) if provider.is_err() || reader.is_err() => Outcome::Teardown,",
-      "replace": "        Outcome::Verdict(_) if reader.is_err() => Outcome::Teardown,",
+      "find": "        Outcome::Verdict(..) if provider.is_err() || reader.is_err() => Outcome::Teardown,",
+      "replace": "        Outcome::Verdict(..) if reader.is_err() => Outcome::Teardown,",
       "unit_witness": "host::tests::a_verdict_is_teardown_when_the_provider_is_not_confirmed_gone"
     },
     {
       "name": "teardown: a check keeps its verdict after its output reader could not be confirmed gone",
       "file": "src/host.rs",
-      "find": "        Outcome::Verdict(_) if provider.is_err() || reader.is_err() => Outcome::Teardown,",
-      "replace": "        Outcome::Verdict(_) if provider.is_err() => Outcome::Teardown,",
+      "find": "        Outcome::Verdict(..) if provider.is_err() || reader.is_err() => Outcome::Teardown,",
+      "replace": "        Outcome::Verdict(..) if provider.is_err() => Outcome::Teardown,",
       "unit_witness": "host::tests::a_verdict_is_teardown_when_the_output_reader_is_not_confirmed_gone"
     },
     {
@@ -4251,15 +4971,15 @@
     {
       "name": "teardown: a batch not confirmed gone gives its checks an error that is not teardown",
       "file": "src/project_status.rs",
-      "find": "            Batch::Teardown => return keys.iter().map(|_| Fate::Teardown).collect(),",
-      "replace": "            Batch::Teardown => return all(\"error\"),",
+      "find": "            Batch::Teardown => return all(\"error\", \"teardown\"),\n",
+      "replace": "            Batch::Teardown => return all(\"error\", \"batch-timed-out\"),\n",
       "unit_witness": "project_status::run_input::check_tests::a_batch_executor_not_confirmed_gone_gives_its_checks_error_with_the_reason_teardown"
     },
     {
       "name": "teardown: a check ended by teardown is given no teardown reason",
       "file": "src/project_status.rs",
-      "find": "                            reason: Some(\"teardown\".to_owned()),",
-      "replace": "                            reason: None,",
+      "find": "                    Fate::Verdict(v, why) => {\n                        ended[o.plan] = Some((Ended::by_host(v, Some(why)), o.check.runs));",
+      "replace": "                    Fate::Verdict(v, why) => {\n                        ended[o.plan] = Some((Ended::by_host(v, Some(why).filter(|_| why != \"teardown\")), o.check.runs));",
       "unit_witness": "project_status::run_input::check_tests::a_batch_executor_not_confirmed_gone_gives_its_checks_error_with_the_reason_teardown"
     },
     {
@@ -4345,6 +5065,55 @@
       "find": "        let _ = fs::remove_file(&probe);\n",
       "replace": "",
       "unit_witness": "ledger::tests::a_lock_that_is_refused_and_unseen_is_held_when_the_folder_takes_another_file"
+    },
+    {
+      "name": "run: a batch that is not answered in time is called an answer that does not match",
+      "file": "src/project_status.rs",
+      "find": "            Batch::TimedOut => return all(\"error\", \"batch-timed-out\"),\n",
+      "replace": "            Batch::TimedOut => return all(\"error\", \"batch-report-mismatch\"),\n",
+      "unit_witness": "project_status::run_input::check_tests::a_batch_is_judged_whole_and_then_run_by_run"
+    },
+    {
+      "name": "run: a check that never started leaves an undecided entry",
+      "file": "src/project_status.rs",
+      "find": "            Ended::Refused(\"check-not-offered\") => None,\n            Ended::Refused(reason) => undecided(\"error\", reason, \"host\"),\n",
+      "replace": "            Ended::Refused(reason) => undecided(\"error\", reason, \"host\"),\n",
+      "unit_witness": "project_status::run_input::record_tests::why_a_check_has_no_answer_is_recorded_unless_it_never_started_or_may_still_run"
+    },
+    {
+      "name": "run: a check whose executor may still run leaves an undecided entry",
+      "file": "src/project_status.rs",
+      "find": "            Ended::Verdict { .. } if ended_by_teardown(e) => None,\n",
+      "replace": "",
+      "unit_witness": "project_status::run_input::record_tests::why_a_check_has_no_answer_is_recorded_unless_it_never_started_or_may_still_run"
+    },
+    {
+      "name": "ledger: an undecided entry is a repeat although an unsupported one came between",
+      "file": "src/ledger.rs",
+      "find": "let entries = contents.entries.iter().filter_map(|entry| Some((entry.text(\"kind\")?, entry.opt(\"body\")?)));",
+      "replace": "let entries = contents.entries.iter().filter_map(|entry| Some((entry.text(\"kind\")?, entry.opt(\"body\")?))).filter(|(kind, _)| *kind == \"undecided\");",
+      "unit_witness": "ledger::tests::an_undecided_entry_is_left_out_only_if_the_last_word_on_its_check_says_the_same"
+    },
+    {
+      "name": "ledger: the same reason with another outcome is a repeat",
+      "file": "src/ledger.rs",
+      "find": "[\"outcome\", \"reason\", \"by\"]",
+      "replace": "[\"reason\", \"by\"]",
+      "unit_witness": "ledger::tests::an_undecided_entry_is_left_out_only_if_the_last_word_on_its_check_says_the_same"
+    },
+    {
+      "name": "run: a run may list its ledger before another one",
+      "file": "src/project_status.rs",
+      "find": "if ledgers.iter().position(|listed| *listed == ledger) != Some(ledgers.len() - 1) {",
+      "replace": "if false {",
+      "unit_witness": "project_status::run_input::tests::the_ledger_must_be_listed"
+    },
+    {
+      "name": "run: a run's ledger may stand earlier in the list too",
+      "file": "src/project_status.rs",
+      "find": "ledgers.iter().position(|listed| *listed == ledger)",
+      "replace": "ledgers.iter().rposition(|listed| *listed == ledger)",
+      "unit_witness": "project_status::run_input::tests::the_ledger_must_be_listed"
     }
   ]
 }

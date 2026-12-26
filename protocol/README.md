@@ -123,6 +123,10 @@ An optional directory may be absent. A missing required directory, changed tree,
 
 What a kernel records, it appends to one file. The format, what counts as an entry cut short and what counts as damage, and how two kernels take turns, are in [ledger.md](ledger.md). The conformance kit holds the exact bytes.
 
+## How far a check looked
+
+A final `passed` or `failed` can carry `reach` ([decision 0080](../decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md)): `finished`, which is `true` if the tool looked at everything it was asked to, and `stated`, a map from names the provider chooses to whole numbers or strings, such as `depth`, `states`, `cases` or `seed`. A `passed` with `finished: false` is refused with `unfinished-pass`. A `failed` can be unfinished, because a counterexample stands however much was left to search. A kernel reads `finished` and nothing else. It keeps `reach` in the evidence and shows it in the report word for word. A result without it is shown as `not-stated`, never as finished.
+
 ## Rules for every message
 
 - Paths are relative, use `/`, and pass the normative path check.
@@ -131,7 +135,7 @@ What a kernel records, it appends to one file. The format, what counts as an ent
 - Numbers are integers. No floating point takes part in any identity.
 - No wall-clock time takes part in any identity.
 
-The run command saves a current provider's valid unsupported reason in the project ledger. An unknown obligation can report that scheduling reason for the exact current key. Later runs skip a current note and count the skip as `known_unsupported`. Evidence reuse and newly attempted checks have their own counts. [The ledger](ledger.md) defines the record and [the project status schema](project-status.schema.json) defines the report fields.
+The run command saves a current provider's valid unsupported reason in the project ledger. An unknown obligation can report that scheduling reason for the exact current key. Later runs skip a current note and count the skip as `known_unsupported`. For a check that was started and gave no answer, the run command saves an `undecided` entry with the reason and who stated it. The report shows both, and the next run tries the check again ([decision 0080](../decisions/0080-a-check-that-ended-without-an-answer-leaves-a-record-that-says-why.md)). Evidence reuse and newly attempted checks have their own counts. [The ledger](ledger.md) defines the record and [the project status schema](project-status.schema.json) defines the report fields.
 
 [Decision 0043](../decisions/0043-recover-submissions-by-key-and-handle.md) describes how the kernel can recover a `run.submit` request before and after the executor supplies its handle. A missing reply leaves acceptance uncertain. The batch host can record its preparations when `submission_executor` identifies the configured executor. The native run command opts into the resumable transport with `executor_transport: "session"` and requires a `ledger_writer` command for [recoverable appends](ledger.md#proposed-recoverable-writer-exchange). The opening manifest must name the configured `submission_executor` as `x-run-submit-store` before sending any submission or poll. Each planned round polls once. The executor returns the original handle on a repeated key with the same run description. It returns `submission-conflict` if that key names different bytes. A poll returns `{state: "lost", handle}` when the executor has recorded terminal loss of that exact handle. An `unknown-handle` error, an unavailable executor or a dropped response leaves the prior submission unresolved.
 

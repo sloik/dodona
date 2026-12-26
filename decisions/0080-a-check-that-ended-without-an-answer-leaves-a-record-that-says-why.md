@@ -50,10 +50,10 @@ A run appends one ledger entry of kind `undecided` for each check that it starte
 | `reason` | A stable token, of the same form as in an `unsupported` entry |
 | `by` | `host` or `provider`: who stated the reason |
 
-- **The host states what it saw.** The reason is how the run ended (`timed-out`, `cancelled`, `limit-exceeded`), `executor-unavailable`, or the name of the rule that refused the check. A refused check has the outcome `error`.
+- **The host states what it saw.** The reason is how the run ended (`timed-out`, `cancelled`, `limit-exceeded`, and `lost` for a submitted run, [decision 0043](0043-recover-submissions-by-key-and-handle.md)), `still-running` for a submitted run that hasn't ended, `executor-unavailable`, what is wrong with an executor's answer that can't be used (such as `run-missing`), or the name of the rule that refused the check. The [kit's contract](../conformance/README.md#why-a-check-gave-no-answer) lists them all. The outcome is `unavailable` for `still-running` and `executor-unavailable`, and `error` for every other reason, so also for a refused check.
 - **The provider states a limit of its tool,** as the `reason` of a final `error`. A final `error` with no valid reason is recorded with the reason `no-reason-given`, by `host`.
 - **One entry for each check and run,** for the last attempt of that run. Retries within a run ([decision 0041](0041-bounded-rechecks-use-the-same-executor.md)) don't add more.
-- **A repeat adds nothing.** If the latest entry of this writer for the same obligation, platform and key already states the same outcome, reason and `by`, no entry is appended. So the ledger doesn't grow with a check that fails the same way each night. It says that the check is undecided and why, not how often it was tried.
+- **A repeat adds nothing.** If the latest entry in the ledger that the run writes to, for the same obligation, writer, platform and key, already states the same outcome, reason and `by`, no entry is appended. So the ledger doesn't grow with a check that fails the same way each night. It says that the check is undecided and why, not how often it was tried.
 - **What isn't recorded:** a check whose inputs changed while it ran, because its key no longer names what was checked; a check whose executor could not be confirmed gone ([decision 0051](0051-a-host-reports-a-teardown-it-cannot-confirm.md)), which the run refuses by name; and a run that is refused as a whole, because then nothing in it can be relied on.
 - The entries are written in the same append as the evidence, in the order of the checks.
 
@@ -61,6 +61,7 @@ A run appends one ledger entry of kind `undecided` for each check that it starte
 
 - **An obligation with no evidence that counts stays `unknown`.** Its `reason` is the outcome of the latest matching record, and the report adds `undecided` with the `reason` and `by`. A match needs this writer, this platform and the current key, as in 0042.
 - **The latest of the two kinds wins.** Where `unsupported` and `undecided` entries both match, the later one gives the reason. This amends 0042, which chose among `unsupported` entries only.
+- **Among several ledgers, the one listed last is the latest.** An entry holds no time, so a kernel can't tell which of two ledgers was written later. So a run must list its own ledger last, and once; any other list is refused as `bad-input`. Otherwise an older ledger could explain away what the run has just seen, and the run's report would contradict its own counts.
 - **Evidence comes first.** A `passed` or `failed` that counts is reported as if no undecided entry existed.
 - **The next run tries the check again.** Only `unsupported` lets a run skip a check.
 - **It earns no level, meets no criterion and fails none.** It changes no status of an intent or a project.

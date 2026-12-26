@@ -2,7 +2,7 @@
 // One check taken from a provider to a verdict (conformance/README.md, "Host checks").
 //
 // In:  {"root", "provider": [argv], "obligation", "inputs", "tools", "platform", "executor": [argv], "deadline_ms"}
-// Out: {"outcome": "verdict", "verdict": V} or {"outcome": "refused", "reason": R}; a
+// Out: {"outcome": "verdict", "verdict": V}, with "reach" beside a passed or a failed one, or {"outcome": "refused", "reason": R}; a
 // verdict reached before a teardown that could not be confirmed (processes.js) is given as
 // {"outcome": "verdict", "verdict": "error", "reason": "teardown"}, never as itself.
 //
@@ -21,6 +21,7 @@ const { caselessKey } = require('./unicode');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
 const rules = require('./host-rules');
 const { ECHO } = require('./session');
+const { VERDICTS } = require('./vocabulary');
 
 const PROTOCOL = '0.2';
 const MAX_LINE_BYTES = 1048576;
@@ -39,6 +40,14 @@ function refused(reason) {
 
 function verdict(value) {
   return { outcome: 'verdict', verdict: value };
+}
+
+// A provider's own verdict. A result shows how far the check looked, word for word, or
+// that its provider doesn't say (decision 0080).
+function decided(final) {
+  const answer = verdict(final.verdict);
+  if (VERDICTS.includes(final.verdict)) answer.reach = final.reach === undefined ? 'not-stated' : final.reach;
+  return answer;
 }
 
 // What a check answers in place of its verdict when a process it started could not be
@@ -239,15 +248,21 @@ function validCapturedOutput(root, report) {
     && fileIdentity(root, capture.path, Infinity) === capture.identity;
 }
 
-// How a report ends the check, or null if the run exited as it was described and the
-// provider is to be told. `report` is null when the executor gave none that can be read.
+// The ends of a run that was cut short, in the protocol's words, each of them the host's reason.
+const CUT_SHORT = ['timed-out', 'cancelled', 'limit-exceeded'];
+
+// How a report ends the check, as `{verdict, reason}` with the host's reason (decision 0080),
+// or null if the run exited as it was described and the provider is to be told. `report` is
+// null when the executor gave none that can be read.
 async function reportEnding(report, run, reader = null, root = '.') {
-  if (!isObject(report)) return verdict('error');
-  if (report.end === 'unavailable') return verdict('unavailable');
-  if (report.end !== 'exited') return verdict('error');
-  if (identityOf(report.platform === undefined ? null : report.platform) !== identityOf(run.platform)) return verdict('error');
-  if (!sameTools(report.tools_ran, run.tools)) return verdict('error');
-  if (!await validOutputDirectories(run, report, reader) || !validCapturedOutput(root, report)) return verdict('error');
+  const error = (reason) => ({ verdict: 'error', reason });
+  if (!isObject(report)) return error('run-report-mismatch');
+  if (report.end === 'unavailable') return { verdict: 'unavailable', reason: 'executor-unavailable' };
+  if (CUT_SHORT.includes(report.end)) return error(report.end);
+  if (report.end !== 'exited') return error('run-report-mismatch');
+  if (identityOf(report.platform === undefined ? null : report.platform) !== identityOf(run.platform)) return error('run-report-mismatch');
+  if (!sameTools(report.tools_ran, run.tools)) return error('run-report-mismatch');
+  if (!await validOutputDirectories(run, report, reader) || !validCapturedOutput(root, report)) return error('run-output-mismatch');
   return null;
 }
 
@@ -374,7 +389,7 @@ async function converse(wire, request, reader) {
     if (shape !== null) return refused(shape);
     if ('final' in body) {
       const problem = rules.finalProblem(body.final, check);
-      return problem === null ? verdict(body.final.verdict) : refused(problem);
+      return problem === null ? decided(body.final) : refused(problem);
     }
     const problem = rules.runProblem(body.next, check);
     if (problem !== null) return refused(problem);
@@ -384,7 +399,7 @@ async function converse(wire, request, reader) {
     // An executor not confirmed gone ends the check here, the provider not asked.
     if (!processes.confirmed(ended)) return teardown();
     const ending = await reportEnding(report, body.next, reader, request.root);
-    if (ending !== null) return ending;
+    if (ending !== null) return verdict(ending.verdict);
     sent += 1;
     const resultSent = await send({ type: 'request', id: String(sent), deadline_ms: deadline, capability: 'obligation.check',
       body: { op: 'run.result', check: startId, run: number, report } });

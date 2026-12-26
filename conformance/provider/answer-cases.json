@@ -64,6 +64,17 @@
       "exit": 1
     },
     {
+      "mode": "does-not-say-how-far-it-looked",
+      "why": "Every verdict is right, and no result says how far it looked (decision 0080). A kernel still counts it.",
+      "breaks": [
+        [
+          "reach",
+          "not-stated"
+        ]
+      ],
+      "exit": 1
+    },
+    {
       "mode": "misses-its-planted-defect",
       "why": "Its check is not shown able to fail.",
       "breaks": [
@@ -109,7 +120,7 @@
     },
     {
       "mode": "describes-a-run-no-host-accepts",
-      "why": "Both kernels refuse the run it describes, so there is no verdict. A refusal is never the `error` a fixture expects.",
+      "why": "Both kernels refuse the run it describes, so there is no verdict, and no result that could say how far it looked. A refusal is never the `error` a fixture expects.",
       "breaks": [
         [
           "verdicts",
@@ -124,6 +135,9 @@
           "refused"
         ]
       ],
+      "not_run": [
+        "reach"
+      ],
       "exit": 1
     },
     {
@@ -137,6 +151,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -153,6 +168,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -169,6 +185,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -185,6 +202,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -201,6 +219,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -217,6 +236,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -233,6 +253,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -249,6 +270,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -265,6 +287,7 @@
       ],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -282,6 +305,7 @@
       "not_run": [
         "enumerated",
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -295,6 +319,7 @@
         "fixture",
         "enumerated",
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -312,6 +337,7 @@
       "not_run": [
         "enumerated",
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -368,6 +394,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "follows-change"
       ],
       "exit": 2,
@@ -376,11 +403,36 @@
       "disagree": true
     },
     {
+      "mode": "right",
+      "name": "one kernel shows no reach",
+      "why": "A kernel that leaves out how far a result looked. The provider said it, so nothing is found against it.",
+      "second": "shows-no-reach",
+      "breaks": [],
+      "not_run": [
+        "reach"
+      ],
+      "disagree": true,
+      "exit": 2
+    },
+    {
+      "mode": "right",
+      "name": "the kernels show another reach",
+      "why": "Two kernels that pass one provider's word on differently. That is found against them.",
+      "second": "shows-another-reach",
+      "breaks": [],
+      "not_run": [
+        "reach"
+      ],
+      "disagree": true,
+      "exit": 2
+    },
+    {
       "mode": "always-passes",
       "why": "A provider that is wrong is not told so on the word of one kernel.",
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -395,6 +447,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -408,6 +461,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -422,6 +476,7 @@
       "not_run": [
         "enumerated",
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -436,6 +491,7 @@
       "not_run": [
         "enumerated",
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -449,6 +505,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -462,6 +519,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -475,6 +533,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -488,6 +547,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -501,6 +561,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -514,6 +575,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -527,6 +589,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -540,6 +603,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
@@ -553,6 +617,7 @@
       "breaks": [],
       "not_run": [
         "verdicts",
+        "reach",
         "unanswered",
         "follows-change"
       ],
