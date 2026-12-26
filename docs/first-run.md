@@ -41,7 +41,7 @@ out/site.json names the providers dodona.intent.markdown, dodona.node-test, the 
 it leaves out node-packages: there is no folder node_modules in the project
 ```
 
-The first command puts the package that checks `policy.toml` into this project's `out/` folder and nowhere else. The second writes the **site file**. It says where Node is, and on which line of your repository the policy stands that yours is compared with. `greet` loads no package from npm, so nothing is missing there ([a project that does](#your-own-project)). Do it again after you update Node. If it refuses your Node, unpack a build from nodejs.org anywhere and end the command with `--tool node=PATH`, where PATH leads to the file `bin/node` in it (on Windows `node.exe`). `out/` is about this machine, so it is not committed.
+The first command puts the package that checks `policy.toml` into this project's `out/` folder and nowhere else. The second writes the **site file**. It says where Node is, and on which line of your repository the policy stands that yours is compared with: `main`, unless you end the command with `--line NAME`. `greet` loads no package from npm, so nothing is missing there ([a project that does](#your-own-project)). Do it again after you update Node. If it refuses your Node, unpack a build from nodejs.org anywhere and end the command with `--tool node=PATH`, where PATH leads to the file `bin/node` in it (on Windows `node.exe`). `out/` is about this machine, so it is not committed.
 
 ## 3. Commit, and ask
 
@@ -54,12 +54,12 @@ project unknown
   doubt: a ledger the site names does not exist
 intent 0001 draft, not shown: criterion 1
   evidence: none, separation: self (confirm-baseline), 0 of 2 acts apart or better
-  no confirmation counts for this intent as it is now: sha256:49ae15f5d6844d31bc2886d998b791a3b46c0d0705d2c24ea44027af6d73d0ee
-check tests/greet.test.js::greets by name unknown (never-run)
+  no confirmation counts for this intent and its checks as they are now: sha256:49ae15f5d6844d31bc2886d998b791a3b46c0d0705d2c24ea44027af6d73d0ee
+check tests/greet.test.js::greets by name unknown (never-run: no result yet for these exact files)
 policy the same as on refs/heads/main
 ```
 
-`unknown` is not a failure. Nothing has run, so nothing is shown, and the ledger that keeps results, `out/dodona.ledger`, is made by the first run. `status` never runs anything. It judges the files as they are on disk, committed or not. Only the policy is compared with a commit.
+`unknown` is not a failure. Nothing has run, so nothing is shown, and the ledger that keeps results, `out/dodona.ledger`, is made by the first run. `status` never runs anything. It judges the files as they are on disk, committed or not. Only the policy is compared with a commit, and in a repository that has an `origin` with `origin`'s ([your own project](#your-own-project)).
 
 ## 4. Run the test
 
@@ -68,7 +68,7 @@ $ python3 ../dodona/tools/use.py run
 project unknown
 intent 0001 draft
   evidence: sampled, separation: self (confirm-baseline), 0 of 2 acts apart or better
-  no confirmation counts for this intent as it is now: sha256:49ae15f5d6844d31bc2886d998b791a3b46c0d0705d2c24ea44027af6d73d0ee
+  no confirmation counts for this intent and its checks as they are now: sha256:49ae15f5d6844d31bc2886d998b791a3b46c0d0705d2c24ea44027af6d73d0ee
 check tests/greet.test.js::greets by name passed
 ran 1 of 1 checks: 1 passed
 policy the same as on refs/heads/main
@@ -78,7 +78,7 @@ The test passed, and the project still doesn't. A passing test shows something a
 
 ## 5. Agree to the goal
 
-Somebody other than the builder reads the intent and decides whether its criteria are the right ones. That can be another agent. They write down what they agreed to, as `confirm.json`:
+Somebody other than the builder reads the intent and decides whether its criteria are the right ones. That can be another agent. Nobody checks yet that it is somebody else. If you play both parts, to try this out or because you work alone, the project can pass all the same, so say that you did. They write down what they agreed to, as `confirm.json`:
 
 ```json confirm.json
 {"ledger": "owner.ledger", "wait_ms": 5000, "kind": "act", "body": {
@@ -127,19 +127,19 @@ $ python3 ../dodona/tools/use.py status
 project unknown
 intent 0001 open, not shown: criterion 1
   evidence: none, separation: self (match-check), 0 of 2 acts apart or better
-check tests/greet.test.js::greets by name unknown (never-run)
+check tests/greet.test.js::greets by name unknown (never-run: no result yet for these exact files)
 policy the same as on refs/heads/main
 $ python3 ../dodona/tools/use.py run
 project failed
 intent 0001 open, not shown: criterion 1
   evidence: none, separation: self (match-check), 0 of 2 acts apart or better
 check tests/greet.test.js::greets by name failed
+  what it printed is in out/pinned-runs/r1-…/captured.txt
 ran 1 of 1 checks: 1 failed
-  what each run printed is in out/pinned-runs/
 policy the same as on refs/heads/main
 ```
 
-The old result was for other bytes, so it stopped counting the moment the file changed, before any test ran. Each run has a folder in `out/pinned-runs/`, and `captured.txt` in it holds what the test printed.
+The old result was for other bytes, so it stopped counting the moment the file changed, before any test ran. Below a failed check, the report names the file with what its run printed. The folder's name is made from the exact files and tools of the run, so yours is another one, and this page shows it as `r1-…`.
 
 The old result isn't lost:
 
@@ -197,7 +197,7 @@ A visitor who gives a name hears it when they leave.
 <!-- end of criteria -->
 ```
 
-Each test file is one check, however many tests and cases it holds. The report gives it one line, and `captured.txt` says which of them failed.
+Each test file is one check, however many tests and cases it holds. The report gives it one line, and what the run printed says which of them failed.
 
 The criteria that count are the ones between the two `---` lines. In `checks`, a name takes letters, digits, `_`, `/`, `.` and `-`. `*` stands for any text and `?` for one character, also for what a name can't hold there, such as the `::` and the spaces in the report. The two comments must be there word for word, although they name a script of dodona's own: `--write` puts a table between them that shows people the same criteria.
 
@@ -225,7 +225,7 @@ intent 0001 fulfilled
   evidence: sampled, separation: self (match-check), 0 of 2 acts apart or better
 intent 0002 draft
   evidence: sampled, separation: self (confirm-baseline), 0 of 2 acts apart or better
-  no confirmation counts for this intent as it is now: sha256:8552be762204c07d6505531c39aa0c84aa1dad1c0d5842289728a04bb4c8c88b
+  no confirmation counts for this intent and its checks as they are now: sha256:8552be762204c07d6505531c39aa0c84aa1dad1c0d5842289728a04bb4c8c88b
 check tests/bye.test.js::says goodbye by name passed
 check tests/greet.test.js::greets by name passed
 ran 2 of 2 checks: 2 passed
@@ -268,8 +268,8 @@ policy the same as on refs/heads/main
 | Word | What it says |
 |---|---|
 | check `passed`, `failed` | What the test gave for exactly these files, this tool and this provider |
-| check `unknown` | There is no such result. `never-run` also follows a run that ended in an error; the line `ran …` counts those |
-| intent `draft` | Nobody has agreed to it as it is now, or what they wrote doesn't count (step 5) |
+| check `unknown` | There is no such result. In brackets is why: nothing has run on these exact files yet (`never-run`), or their last run gave no answer (`error`, `unavailable` or `unsupported`) |
+| intent `draft` | Nobody has agreed to it and its checks as they are now, or what they wrote doesn't count (step 5) |
 | intent `open` | Agreed, and at least one criterion that must hold isn't shown |
 | intent `fulfilled` | Agreed, and every criterion that must hold is shown. A softer one that isn't is named after `not shown` |
 | `evidence: sampled` | What the weakest criterion rests on. A test tries examples, so it samples. `none` is less, and a proof is more |
@@ -286,12 +286,12 @@ Other words come up in other projects. [MODEL.md](../MODEL.md) has them all.
 
 ## Your own project
 
-Do step 1 under another name, put your own files in place of `src/` and `tests/`, write your goals into `intents/` as step 7 does, `--write` included, and go on from step 2. If your project exists already, copy `dodona.toml` and `policy.toml` into it, add the lines of `.gitattributes` and `.gitignore`, copy the two providers into its `providers/`, and write its goals the same way. In `dodona.toml`, change the name and what each binding matches.
+Do step 1 under another name, put your own files in place of `src/` and `tests/`, write your goals into `intents/` as step 7 does, `--write` included, and go on from step 2. If your project exists already, copy `dodona.toml` and `policy.toml` into it, add the lines of `.gitattributes` and `.gitignore` to yours or copy the two files if you have none, copy the two providers into its `providers/`, and write its goals the same way. `test_provider.py` can stay out: it only tests dodona's provider. In `dodona.toml`, change the name and what each binding matches.
 
-- **The policy's line.** Your `policy.toml` is compared with the one committed on `main`. If the repository has an `origin`, that is `origin`'s `main` as you last fetched it. So commit the policy there before you ask, and push it if there is an `origin`; until then the project stays `unknown`. A clone that holds only one branch, as many build services make it, has to fetch `main` too, and the report gives the command. If your line has another name, say it in two places: `reference = "master"` at the top of `policy.toml`, and `--line master` at the end of the command that writes the site file. The policy alone can't choose what it is compared with. If the two are `not the same` and git sees no change, an editor has written Windows line ends: delete `policy.toml` and get it back with `git checkout policy.toml`.
+- **The policy's line.** Your `policy.toml` is compared with the one committed on `main`. If the repository has an `origin`, that is `origin`'s `main` as you last fetched it. So commit the policy there before you ask, and push it if there is an `origin`; until then the project stays `unknown`. To try dodona without pushing anything, work in a clone of your project and take its `origin` away there, with `git remote remove origin`. A clone that holds only one branch, as many build services make it, has to fetch `main` too, and the report gives the command. If your line has another name, say it in two places: `reference = "master"` at the top of `policy.toml`, and `--line master` at the end of the command that writes the site file. The policy alone can't choose what it is compared with. If the two are `not the same` and git sees no change, an editor has written Windows line ends: delete `policy.toml` and get it back with `git checkout policy.toml`.
 - **Tests.** Each test file is one check, and its verdict is what `node --test` says about the file. A test file ends in `.js`, `.mjs` or `.cjs`, and it's named like `add.test.js` or loads `node:test`. If just one line in it starts a test, as `test('a name', …)`, the check is called `FILE::a name`, and otherwise `FILE`. So a criterion can name a file with several tests, but not one test in it. A skipped test counts for nothing. A file in which no test ran gets no answer, and the report says `no-test-ran`. One that ends in `.ts` or `.jsx` is refused by name. **The report says nothing about a test file that no binding matches**, such as `tests/x.test.mjs` where `match` holds `tests/*.js`. So look for each of your test files in the report. If a criterion `asks for` a name that no check has, compare its `checks` with the names in the report.
-- **What a test loads.** Each test runs in a folder that holds only the files its binding matches and a link to `node_modules`, for two minutes at most. They run one after another, and dodona waits up to a day for all of them. So `match` must name everything the test loads, `package.json` included. `src/*.js` leaves out the files in deeper folders, and `src/**/*.js` takes them too.
-- **Installed packages.** The tests find what npm, pnpm or Yarn put into the project's own `node_modules`. So install first, and then write the site file. If you do it the other way round, `status` tells you to write it again. What's installed belongs to every result: once a file in there is added, removed or changed, all tests have to run again. That goes for a test that writes there, too, and then no test of that run has a result. So let your tools keep their caches elsewhere. The command leaves the folder out, and says so, if a link in it leads out of it, as those of npm's workspaces do. A test that ends as `package-not-found` asked for a package that isn't there or was left out. Node's own words, with its name, are in `out/pinned-runs/`. Tests that load no package run all the same. No binding may match a file in `node_modules`.
+- **What a test loads.** Each test runs in a folder that holds only the files its binding matches and a link to `node_modules`, for two minutes at most. They run one after another, and dodona waits up to a day for all of them. So `match` must name everything the test loads, `package.json` included, and also what git ignores, such as files that a build step has written. If a test fails here and passes with `node --test`, it has most likely asked for a file that `match` doesn't name, and what it printed says for which. `src/*.js` leaves out the files in deeper folders, and `src/**/*.js` takes them too.
+- **Installed packages.** The tests find what npm, pnpm or Yarn put into the project's own `node_modules`. So install first, and then write the site file. If you do it the other way round, `status` tells you to write it again. What's installed belongs to every result: once a file in there is added, removed or changed, all tests have to run again. That goes for a test that writes there, too, and then no test of that run has a result. So let your tools keep their caches elsewhere. The command leaves the folder out, and says so, if a link in it leads out of it, as those of npm's workspaces do. A test that ends as `package-not-found` asked for a package that isn't there or was left out. What the run printed holds Node's own words, with the package's name. Tests that load no package run all the same. No binding may match a file in `node_modules`.
 - **Parts.** When a file changes, all tests of its binding have to run again. To keep two parts apart, give each a binding. No file may be in both, so each part needs a folder of its own, with its own `package.json`.
 - **Another test tool.** It needs a provider of its own: [writing a provider](writing-a-provider.md), and how to [use it on a project](writing-a-provider.md#using-it-on-a-project).
 

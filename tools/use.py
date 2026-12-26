@@ -25,12 +25,16 @@ work as the policy on that line asks (decision 0074), and only the approval says
 
 It exits with 0 if the project is passed, 1 if it is failed, and 2 otherwise, a refusal included. So does `ask` when the
 answer says how a project stands. `site`, and `ask` with any other answer, exit with 0 if it was done and 2 if not.
+
+Where a check failed, the report names the file with what its run printed. After a `run` it does so for the checks without an
+answer too, as long as the executor is the one that `site` names.
 """
 from __future__ import annotations
 
 import argparse
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -41,6 +45,9 @@ import tomllib
 import traceback
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+if __name__ == "__main__":  # Python would leave compiled files in dodona's folder and in the providers', and so would each one started here
+    sys.dont_write_bytecode = True
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "conformance" / "provider")]
 import canonical  # noqa: E402
 import host  # noqa: E402
@@ -52,7 +59,7 @@ from provider_answers import Unseen, measured  # noqa: E402
 from run_provider_kit import observed_identity as identity, this_platform  # noqa: E402
 
 SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
-RUNS = "out/pinned-runs/"  # where the executor keeps it
+RUNS, PRINTED = "out/pinned-runs/", "captured.txt"  # where the executor keeps a folder for each run, and in it what the run printed
 ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
 SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
 WHY = {  # what the host's code for a refused provider means, where a provider that works elsewhere can run into it on Windows
@@ -61,6 +68,7 @@ WHY = {  # what the host's code for a refused provider means, where a provider t
     "bad-manifest": "The first line it wrote is no manifest that the protocol knows, or gives the echo back changed. On Windows, Python can read "
                     "sys.stdin in another encoding, which changes it, so read sys.stdin.buffer",
 }
+IN_WORDS = {"never-run": "never-run: no result yet for these exact files"}  # a check may have run often, on other bytes
 A_DAY = 86_400_000  # ms, the longest a kernel can be asked to wait for one batch (decision 0038)
 # A policy that differs and has neither of these doubts was let in by an approval (decision 0055 rules 1 and 2).
 HELD_BACK = {"the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"}
@@ -126,7 +134,8 @@ def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     if path.is_file() and program.stat().st_size < SMALL:
         if named is None:
             raise Refused(f"{program} is a small file that loads the rest of {name} from elsewhere, so nobody would notice when that changes. "
-                          f"Name a build that is one file, or a folder that holds all of it, with --tool {name}=PATH")
+                          f"Name a build that is one file, or a folder that holds all of it, with --tool {name}=PATH"
+                          + (". For Node that is the program itself, bin/node or node.exe, in a download from nodejs.org" if name == "node" else ""))
         print(f"{program} is a small file. If it loads the rest of {name} from elsewhere, nobody will notice when that changes", file=sys.stderr)
     if path.is_dir():
         try:
@@ -302,9 +311,24 @@ def why(check: dict) -> str:
     return says("The host" if reason == "no-reason-given" else "Its provider", reason)
 
 
-def short(answer: dict, where: str, notes: list[str]) -> list[str]:
+def kept(project: pathlib.Path) -> dict[str, int]:
+    """The folder of each run whose output is still there, and when it was written."""
+    return {path.parent.name: path.stat().st_mtime_ns for path in project.glob(f"{RUNS}r*-*/{PRINTED}")}
+
+
+def runs_of(result: dict) -> list[str]:
+    """The folders of the runs that a result rests on, by the names conformance/provider/pinned_executor.py gives them."""
+    return [f"r{run['number']}-{run['key'].removeprefix('sha256:')[:16]}" for run in result.get("runs", [])]
+
+
+def output(folders: list[str]) -> str:
+    return " and ".join(f"{RUNS}{folder}/{PRINTED}" for folder in folders)
+
+
+def short(answer: dict, where: str, notes: list[str], there: dict[str, int], before: dict[str, int]) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
-    each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation)."""
+    each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation).
+    `there` holds the runs whose output is kept, and `before` those that were there when this began."""
     report, clean = answer["report"], status.printable_label
     lines = [f"project {answer['project_status']}"] + [f"  doubt: {doubt}" for doubt in answer["project_doubts"]]
     lines += [f"policy.toml states {clean(field)}, and no rule applies it" for field in answer["policy_not_applied"]]
@@ -317,12 +341,19 @@ def short(answer: dict, where: str, notes: list[str]) -> list[str]:
         lines.append(f"  evidence: {intent['shown']['level']}, separation: {apart['weakest']} ({apart['act']}), {apart['apart_or_better']} of {apart['of']} acts apart or better"
                      + (f", exceptions: {asked['counted']} that count and {asked['below_floor']} below the floor" if asked["counted"] or asked["below_floor"] else ""))
         if intent["status"] == "draft":
-            lines.append(f"  no confirmation counts for this intent as it is now: {intent['baseline']}")
+            lines.append(f"  no confirmation counts for this intent and its checks as they are now: {intent['baseline']}")
         lines += [f"  criterion {clean(each)} is linked to no check: none has a name it asks for"
                   for each, criterion in sorted(answer["judged"]["intents"][name]["criteria"].items())
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
-    lines += [f"check {clean(name)} {item['status']}" + (f" ({item['reason']})" if "reason" in item else "") + why(item) for name, item in sorted(report["obligations"].items())]
+    results = [step["do"]["append"]["body"] for step in answer["judged"].get("steps", []) if step["do"].get("append", {}).get("kind") == "evidence"]
+    for name, item in sorted(report["obligations"].items()):
+        lines.append(f"check {clean(name)} {item['status']}" + (f" ({IN_WORDS.get(item['reason'], item['reason'])})" if "reason" in item else "") + why(item))
+        if item["status"] == "failed" and (now := answer["judged"].get("obligations", {}).get(name)):
+            key = canonical.identity(now["preimage"])  # an older failure, of other bytes, printed something else
+            last = next((each for each in reversed(results) if each["core_key"] == key and each["verdict"] == "failed"), {})
+            if folders := [folder for folder in runs_of(last) if folder in there]:
+                lines.append(f"  what it printed is in {output(folders)}")
     for name in answer["not_checkable"]:
         refusals = [row for row in answer["not_checkable_why"] if row["name"] == name]
         several = len({row["binding"] for row in refusals}) > 1
@@ -333,8 +364,10 @@ def short(answer: dict, where: str, notes: list[str]) -> list[str]:
         ended = ", ".join(f"{counts[how]} {kept.get(how, how)}" for how in ("passed", "failed", "error", "unavailable", "unsupported", "refused", *kept) if counts[how])
         lines.append(f"ran {counts['checked']} of {counts['obligations']} checks" + (f": {ended}" if ended else ""))
         lines += [f"  {clean(row['name'])} ended as {row['ended']}" + says("Its provider", row.get("provider_reason")) + says("The host", row.get("reason")) for row in answer["not_answered"]]
-        if counts["checked"] != counts["passed"]:
-            lines.append(f"  what each run printed is in {RUNS}")
+        # A check without an answer has no result to name its runs: they are the ones of this time that no result names.
+        named = {folder for each in results for folder in runs_of(each)}
+        if folders := sorted((folder for folder, at in there.items() if before.get(folder) != at and folder not in named), key=lambda folder: (there[folder], folder)):
+            lines.append(f"  what {'it' if len(answer['not_answered']) == 1 else 'they'} printed is in {output(folders)}")
     return [*lines, *notes, compared(answer, where)]
 
 
@@ -373,6 +406,7 @@ def main() -> int:
             print(json.dumps(answer))
             return ended(answer)
         asked, where = request(project, site)
+        before = kept(project)
         if args.verb == "run":  # the executor does a batch one run after another, and a kernel would wait only for the longest of them
             asked |= {"ledger": "out/dodona.ledger", "executor": site["executor"], "batch_wait_floor_ms": A_DAY}
         answer = ask(site, args.verb, json.dumps(asked).encode("utf-8"), project)
@@ -382,7 +416,7 @@ def main() -> int:
             print(json.dumps(answer))
             print("\n".join([*arrived(project, site), compared(answer, where)]), file=sys.stderr)
         else:
-            print("\n".join(short(answer, where, arrived(project, site))))
+            print("\n".join(short(answer, where, arrived(project, site), kept(project), before)))
         return ended(answer)
     except (Refused, host.Refused, policy_input.NotValid, ValueError, OSError, subprocess.SubprocessError) as err:
         print(f"refused: {one_line(str(err))}", file=sys.stderr)
