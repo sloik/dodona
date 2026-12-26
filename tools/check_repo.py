@@ -16778,7 +16778,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             return failed | {"judged": failed["judged"] | {"steps": [*failed["judged"]["steps"], *rows]}}
 
         # A later row counts only for its own check, platform and files, and from a writer that counts. Then it is the one to name.
-        for what, row in {"another platform": {"platform": "elsewhere"}, "another writer": {"writer": "somebody"}, "another check": {"obligation": "u"},
+        for what, row in {"another platform": {"platform": "elsewhere"}, "another writer": {"writer": "somebody"},
+                          "another check": {"obligation": "u", "preimage": before, "core_key": self.use.canonical.identity(before)}, "a check that is gone": {"obligation": "gone"},
                           "a key that is not its own": {"preimage": before}, "a pass": {"verdict": "passed"}}.items():
             with self.subTest(what=what):
                 self.assertEqual(told("status", later(result(now, "failed", "c", **row))), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
@@ -16790,7 +16791,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         whole = result(now, "failed", "c")["do"]["append"]["body"]
         for body in ({}, None, [], 7, "x", whole | {"runs": [{}]}, whole | {"runs": None}, whole | {"runs": 7}, whole | {"runs": [None]}, whole | {"runs": [{**whole["runs"][0], "key": 7}]}, whole | {"runs": [{**whole["runs"][0], "key": "c" * 64}]},
                      whole | {"runs": [{**whole["runs"][0], "number": "1"}]}, whole | {"runs": [{"number": 1, "key": whole["runs"][0]["key"]}]}, whole | {"writer": ["local"]},
-                     whole | {"core_key": None}, whole | {"preimage": None}, {name: held for name, held in whole.items() if name != "preimage"}):
+                     whole | {"core_key": None}, whole | {"preimage": None}, whole | {"obligation": ["t"]}, *({name: held for name, held in whole.items() if name != left} for left in whole)):
             with self.subTest(body=body):
                 junk = later({"do": {"append": {"kind": "evidence", "body": body}}})
                 self.assertEqual(told("status", junk), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
@@ -16818,10 +16819,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             self.assertEqual(list(self.use.kept(self.project)), [captured.parent.name])
 
         # A check without an answer has no result to name its run, so what this run wrote and no result names is told.
-        # Nor does a row that counts for nothing take a run off that list: another writer's, or one that is no result to the kernel.
+        # Nor does a row that counts for nothing take a run off that list: another writer's, one that is no result to the kernel or
+        # that it rejects, or a result of other files.
         lost = [{"binding": "b", "name": name, "ended": "error"} for name in ("v", "w")]
         stopped = {"verdict": "passed", "reach": {"finished": False}}
-        for ended, words, row in ((lost, "they", {"writer": "somebody"}), *((lost[:1], "it", row) for row in ({"verdict": "error"}, {"verdict": None}, stopped, stopped | {"reach": None}, {"obligation": None}))):
+        others = [{"preimage": preimage, "core_key": self.use.canonical.identity(preimage)} for preimage in (now | {"platform": "here"}, before)]
+        for ended, words, row in ((lost, "they", {"writer": "somebody"}), *((lost[:1], "it", row) for row in ({"verdict": "error"}, {"verdict": None}, stopped, stopped | {"reach": None}, {"obligation": None}, *others))):
             shutil.rmtree(runs / ("r1-" + "f" * 16), ignore_errors=True)
             keep("e", "9")  # one that is run again, and one that an earlier run left
             (self.project / "kernel.py").write_text(self.KERNEL + "import os\nfor at, mark in enumerate('afe', 1):\n    folder = pathlib.Path('out/pinned-runs/r1-' + mark * 16)\n"

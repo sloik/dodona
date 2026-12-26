@@ -407,14 +407,14 @@ def short(answer: dict, where: str, notes: list[str], project: pathlib.Path, bef
     rested_on = {check for intent in answer["judged"]["intents"].values() for criterion in intent["criteria"].values() for check in criterion["checked_by"]}
     vacuous = {"none-planted": "it does not count: no mistake is planted for it, and policy.toml asks for one",
                "not-shown": "it does not count: a check with a mistake planted for it has not passed"}
-    results = results_of(answer["judged"])
+    keys = {name: canonical.identity(item["preimage"]) for name, item in answer["judged"].get("obligations", {}).items()}
+    results = [each for each in results_of(answer["judged"]) if each["core_key"] == keys.get(each["obligation"])]  # of the files as they are now
     for name, item in sorted(report["obligations"].items()):
         lines.append(f"check {clean(name)} {item['status']}" + (f" ({IN_WORDS.get(item['reason'], item['reason'])})" if "reason" in item else "") + why(item))
         if asks and name in rested_on and item["status"] == "passed" and item.get("non_vacuous") in vacuous:
             lines.append(f"  {vacuous[item['non_vacuous']]}")
-        if item["status"] == "failed" and (now := answer["judged"].get("obligations", {}).get(name)):
-            key = canonical.identity(now["preimage"])  # an older failure, of other bytes, printed something else
-            failures = (each for each in reversed(results) if each.get("obligation") == name and each["core_key"] == key and each.get("verdict") == "failed")
+        if item["status"] == "failed":
+            failures = (each for each in reversed(results) if each["obligation"] == name and each["verdict"] == "failed")
             if folders := next(filter(None, (printed(project, each) for each in failures)), []):
                 lines.append(f"  what it printed is in {output(folders)}")
     for name in answer["not_checkable"]:
