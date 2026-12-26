@@ -16,6 +16,7 @@ You are that agent. Nobody expects a particular result. A provider that does not
 4. **A list of tools you may not choose,** because dodona's authors have used or tried them.
 5. **An empty folder** for your work, and the issue where your report goes.
 6. **The name of the session that starts you,** and what it has had to do with dodona. Your report repeats both.
+7. **Your own session's name,** the one the ledger would hold if you record what the trial showed. Your report states it, so that anyone can match the two.
 
 ## What you may read
 
@@ -42,7 +43,7 @@ Never make the kit pass by writing down an expected verdict that you know is wro
 Post it in full where you were told, whether or not the provider passed:
 
 - the condition above, word for word, and whether you think it was met;
-- the model you ran on, and the session that started you;
+- the model you ran on, your own session's name, and the session that started you;
 - the commit of the documents, and the commit of this brief;
 - the tool: its name, version, where it came from, and why it is a fair choice;
 - the commit or the digests of your finished provider and fixture;
