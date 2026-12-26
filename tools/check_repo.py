@@ -8323,7 +8323,7 @@ OWN_PROVIDER_PLANTS = {
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
-        "    if path.is_dir():\n        try:\n", "    if path.is_dir() and stated is None:\n        try:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you")
+        "    if path.is_dir() and (reason := ", "    if path.is_dir() and stated is None and (reason := ", "test_a_tool_that_cannot_say_its_version_has_it_from_you")
 
 
 # What brings installed packages to a test (decision 0088), in the command and in the Node provider: the text that does it, what a
@@ -8341,6 +8341,7 @@ PACKAGE_PLANTS = {
         "it forgets a folder that was of no use": ("for name, tool in found.items() if not isinstance(tool, dict)}}",
                                                    "for name, tool in found.items() if not isinstance(tool, dict) and not (project / wanted[name]).exists()}}",
                                                    "test_installed_packages_are_a_tool_where_the_project_has_them", "(['node'], False) != (['node'], True)"),
+        "it takes a folder that cannot be measured": ("return listed(path, place) or {", "return {", "test_installed_packages_are_a_tool_where_the_project_has_them", "True is not false"),
         "it takes any path for a place in a project": ('if pathcheck.check(place.encode("utf-8", "surrogatepass")) is not None:', "if False:",
                                                        "test_a_tool_that_stands_nowhere_in_a_project_is_refused", "'../node_modules' was taken"),
         "it takes one of two places": ("if wanted.setdefault(tool, place) != place:", "if wanted.setdefault(tool, place) is NotImplemented:",
@@ -8368,7 +8369,8 @@ PACKAGE_PLANTS = {
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     PACKAGE_PLANTS["tools/use.py"]["it takes a folder with a link that leads out"] = (
-        "return listed(path, place) or {", "return {", "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules/part leads out of it' not found in")
+        "return fault(tooltree.listing(path), place)", 'return fault([each for each in tooltree.listing(path) if each["kind"] != "link"], place)',
+        "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules/part leads out of it' not found in")
 if CLOSES:
     PACKAGE_PLANTS["providers/node-test/provider.py"]["a copy that stays keeps the other"] = (
         "      status = 2;\n    }\n", "      status = 2;\n      break;\n    }\n", "test_one_copy_that_cannot_be_cleared_away_keeps_no_other", "(False, 2) != (False, 1)")
