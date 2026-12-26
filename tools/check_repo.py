@@ -16708,6 +16708,19 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             ended, told = self.said("site")
         self.assertEqual((ended, len(told.splitlines())), (0, 1))
 
+    def test_a_passed_check_that_does_not_count_says_why(self):
+        asks, silent = {"required": ["0001"], "non_vacuity": True}, {"required": ["0001"]}
+        none, some = ("  it does not count: no mistake is planted for it, and policy.toml asks for one", "  it does not count: not every mistake planted for it was noticed")
+        for policy, status, shown, wanted in ((asks, "passed", "none-planted", [none]), (asks, "passed", "not-shown", [some]), (asks, "passed", "shown", []),
+                                              (asks, "failed", "not-shown", []), (asks, "unknown", "none-planted", []), (silent, "passed", "not-shown", []),
+                                              ({**silent, "non_vacuity": False}, "passed", "none-planted", [])):
+            with self.subTest(policy=policy, status=status, shown=shown):
+                answer = {**self.ANSWER, "judged": {**self.ANSWER["judged"], "policy": policy},
+                          "report": {**self.ANSWER["report"], "obligations": {"t": {"status": status, "non_vacuous": shown}}}}
+                lines = self.said("status", answer=answer)[1].splitlines()
+                self.assertEqual(lines[lines.index(f"check t {status}") + 1:-1], wanted)
+                self.assertEqual([line for line in lines if "does not count" in line], wanted)  # said once, and of this check
+
     def test_the_report_names_what_is_missing(self):
         nothing = {"gate": "hard", "checked_by": []}
         judged = {"kind": "status", "policy": {"required": ["0001", "0002"]}, "intents": {"0001": {"criteria": {"1": nothing, "2": nothing, "3": {**nothing, "gate": "deferred"}}}}}

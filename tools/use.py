@@ -346,9 +346,14 @@ def short(answer: dict, where: str, notes: list[str], there: dict[str, int], bef
                   for each, criterion in sorted(answer["judged"]["intents"][name]["criteria"].items())
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
+    asks = answer["judged"]["policy"].get("non_vacuity") is True
+    vacuous = {"none-planted": "it does not count: no mistake is planted for it, and policy.toml asks for one",
+               "not-shown": "it does not count: not every mistake planted for it was noticed"}
     results = [step["do"]["append"]["body"] for step in answer["judged"].get("steps", []) if step["do"].get("append", {}).get("kind") == "evidence"]
     for name, item in sorted(report["obligations"].items()):
         lines.append(f"check {clean(name)} {item['status']}" + (f" ({IN_WORDS.get(item['reason'], item['reason'])})" if "reason" in item else "") + why(item))
+        if asks and item["status"] == "passed" and item.get("non_vacuous") in vacuous:
+            lines.append(f"  {vacuous[item['non_vacuous']]}")
         if item["status"] == "failed" and (now := answer["judged"].get("obligations", {}).get(name)):
             key = canonical.identity(now["preimage"])  # an older failure, of other bytes, printed something else
             last = next((each for each in reversed(results) if each["core_key"] == key and each["verdict"] == "failed"), {})

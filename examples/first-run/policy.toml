@@ -4,3 +4,7 @@ policy = "0.2"
 
 [required]
 intents = ["0001"]
+
+# A test that cannot fail shows nothing: each one must notice a mistake planted for it.
+[minimum]
+non_vacuity = true
