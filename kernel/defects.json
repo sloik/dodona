@@ -2865,6 +2865,14 @@
       "witness": "run-receipts-judge: run records a distinct slot on each invocation until its sample is complete"
     },
     {
+      "name": "run: a pending sample is asked for although its provider cannot do the check",
+      "witness": "run-receipts-judge: a pending sample is left out while its provider has said nothing but that it cannot",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "if plan.samples.contains_key(&name) && item.and_then(|item| item.text(\"reason\")) != Some(\"unsupported\") {",
+      "replace": "if plan.samples.contains_key(&name) {"
+    },
+    {
       "name": "run: a sample is submitted without its assignment key",
       "model_case": null,
       "file": "src/project_status.rs",

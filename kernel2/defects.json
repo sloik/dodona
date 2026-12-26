@@ -3170,6 +3170,14 @@
       "witness": "run_run_cases: run records a distinct slot on each invocation until its sample is complete"
     },
     {
+      "name": "run: a pending sample is asked for although its provider cannot do the check",
+      "witness": "run_run_cases: a pending sample is left out while its provider has said nothing but that it cannot",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (samples.has(name) && own(entry, 'reason') !== 'unsupported')",
+      "replace": "if (samples.has(name))"
+    },
+    {
       "name": "run: a sample is submitted without its assignment key",
       "model_case": null,
       "file": "project-run.js",

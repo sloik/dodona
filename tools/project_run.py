@@ -491,17 +491,16 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
     names = sorted(judged["obligations"], key=lambda n: (ps.sort_key(ps.ENUMERATED[n]["binding"]["name"]), ps.sort_key(n)))
     has_samples = any("varying" in criterion for intent in judged["intents"].values() for criterion in intent["criteria"].values())
     samples = planned_samples(scenario_report(kernel, judged)) if kernel and has_samples else {}
-    # Step 10: evidence takes precedence over a scheduling note.
+    # Step 10: a result that counts goes before a scheduling note, so only a check without one is left out for its note.
     plan = []
     reused = known_unsupported = 0
     for name in names:
         preimage = judged["obligations"][name]["preimage"]
-        if name in samples and not unsupported_for(entries, name, preimage, writer, platform):
-            plan.append(name)
-        elif counts_for(entries, name, preimage, writer, platform):
-            reused += 1
-        elif unsupported_for(entries, name, preimage, writer, platform):
+        current = counts_for(entries, name, preimage, writer, platform)
+        if not current and unsupported_for(entries, name, preimage, writer, platform):
             known_unsupported += 1
+        elif current and name not in samples:
+            reused += 1
         else:
             plan.append(name)
     counts = {"obligations": len(names), "reused": reused, "known_unsupported": known_unsupported,

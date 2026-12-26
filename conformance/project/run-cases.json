@@ -27971,6 +27971,159 @@
      "written_kinds": ["evidence"]
     }
    }
+  },
+  {
+   "from": "run keeps a varying hard gate open after partial samples",
+   "case": {
+    "name": "a pending sample is checked although its provider has since said it cannot",
+    "why": "Issue 499. o1 has a result that counts and a sample that is still missing, and the last word of its provider is that it cannot do the check. Only a check whose status is unknown is left out for that. So the sample is asked for on each run, and a run that does not get it says why.",
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w"
+        }
+       },
+       {
+        "kind": "unsupported",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "reason": "no-such-engine",
+         "writer": "w"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 1,
+      "known_unsupported": 0,
+      "checked": 1,
+      "passed": 1
+     },
+     "status": {
+      "obligations": {
+       "o1": "passed",
+       "o2": "passed"
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "retry_checked": 1,
+     "retry_project_status": "unknown",
+     "sample_slots": [
+      1,
+      2
+     ],
+     "written_kinds": [
+      "evidence",
+      "evidence",
+      "unsupported",
+      "sample-assignment",
+      "evidence",
+      "sample-result"
+     ]
+    }
+   }
+  },
+  {
+   "from": "run keeps a varying hard gate open after partial samples",
+   "case": {
+    "name": "a pending sample is left out while its provider has said nothing but that it cannot",
+    "why": "Issue 499. o1 has no result, so its status is unknown, with the reason its provider gave. No run asks for it again under the same key, and no slot is booked for it.",
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w"
+        }
+       },
+       {
+        "kind": "unsupported",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "reason": "no-such-engine",
+         "writer": "w"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "batches": 0,
+     "recorded": {
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 1,
+      "known_unsupported": 1,
+      "checked": 0
+     },
+     "status": {
+      "obligations": {
+       "o1": "unknown",
+       "o2": "passed"
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "retry_checked": 0,
+     "retry_project_status": "unknown",
+     "written_kinds": [
+      "evidence",
+      "unsupported"
+     ]
+    }
+   }
   }
  ]
 }
