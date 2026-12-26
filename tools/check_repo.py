@@ -8368,7 +8368,7 @@ PACKAGE_PLANTS = {
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     PACKAGE_PLANTS["tools/use.py"]["it takes a folder with a link that leads out"] = (
-        "if (reason := fault(items)) is None:", "if True:", "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules/part leads out of it' not found in")
+        "return listed(path, place) or {", "return {", "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules/part leads out of it' not found in")
 if CLOSES:
     PACKAGE_PLANTS["providers/node-test/provider.py"]["a copy that stays keeps the other"] = (
         "      status = 2;\n    }\n", "      status = 2;\n      break;\n    }\n", "test_one_copy_that_cannot_be_cleared_away_keeps_no_other", "(False, 2) != (False, 1)")
@@ -16966,6 +16966,31 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             installed.symlink_to(self.top / "shared")  # as in a second working copy that shares them
             self.assertEqual(site()[0], [node, placed | {"path": str(self.top / "shared")}])
 
+    def test_what_keeps_a_folder_from_being_a_tool_is_named(self):
+        """pnpm names folders with up to 120 characters. A newcomer was told `bad-path`, beside a file far below such a folder (issue 490)."""
+        long, deep, wide = "n" * 101, "/".join(["d" * 50] * 4), "\u017c" * 51  # the last has 51 characters and 102 bytes
+        for paths, why in {("a/index.js", f"b/{long}/c/index.js"): f"here/b/{long} has a name of more than 100 bytes",
+                           ("a/index.js", f"{wide}/index.js"): f"here/{wide} has a name of more than 100 bytes",
+                           ("a/index.js", f"b/{long * 2}"): f"here/b/{long * 2} has a name of more than 100 bytes",  # by itself longer than a path may be
+                           (f"{deep}/index.js", f"n/{long}/{deep}/index.js"): f"here/n/{long} has a name of more than 100 bytes",  # what makes most paths too long
+                           ("a/index.js", f"{deep}/index.js"): f"here/{deep}/index.js has a path of more than 200 bytes",
+                           ("a/index.js", "b/c:d"): "here/b/c:d is not a name that every platform can store (forbidden-character)",
+                           ("t/2/2621A", "t/2/2621a"): "here/t/2/2621A and here/t/2/2621a are one name where upper and lower case don't count",
+                           (): "here has no file"}.items():
+            with self.subTest(why=why):
+                self.assertEqual(self.use.fault([{"path": path, "kind": "file", "identity": "sha256:" + "a" * 64} for path in paths], "here"), why)
+        self.assertEqual(self.use.fault([{"path": "a/pipe", "kind": "other"}], "here"), "here/a/pipe is neither a file nor a link")
+        self.assertIsNone(self.use.fault([{"path": "a/index.js", "kind": "file", "identity": "sha256:" + "a" * 64}], "here"))
+        with patch.object(self.use.tooltree, "listing", side_effect=self.use.tooltree.Unusable("unreadable")):
+            self.assertEqual(self.use.listed(self.project, "here"), "a part of here cannot be read")
+
+        far = self.project / "node_modules/.pnpm" / long / "node_modules/adder"
+        far.mkdir(parents=True)
+        (far / "index.js").write_text("module.exports = 1;\n", encoding="utf-8")
+        self.assertEqual(self.use.stands_here(self.project, "node-packages", "node_modules"), f"node_modules/.pnpm/{long} has a name of more than 100 bytes")
+        with self.assertRaisesRegex(self.use.Refused, f"cannot be measured whole: .*{long} has a name of more than 100 bytes$"):
+            self.use.tool_here("ruler", str(self.project / "node_modules"), "1.0")
+
     def test_a_test_that_loads_an_installed_package_comes_to_its_verdict(self):
         # Through the command, a kernel and the executor. Before decision 0088 no such test had an answer.
         for name in ("intents", "node-test"):
@@ -17046,7 +17071,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                 self.assertEqual("a small file" in aside.getvalue(), wanted)
         if sys.platform != "win32":  # a link there needs a right that not every account has
             (small.parent / "saw").symlink_to(self.project)
-            with self.assertRaisesRegex(self.use.Refused, "link-leaves-the-tree"):
+            with self.assertRaisesRegex(self.use.Refused, "cannot be measured whole: the link .*saw leads out of it$"):
                 self.use.tool_here("ruler", str(self.top / "tool"))
         self.assertEqual(self.use.tool_here("python", sys.executable), {"name": "python", "version": ".".join(map(str, sys.version_info[:3])),
                                                                         "path": str(pathlib.Path(sys.executable).resolve())})
@@ -17070,7 +17095,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             self.use.tool_here("ruler", str(self.top / "nowhere"), "1.0")
         if sys.platform != "win32":  # a link there needs a right that not every account has
             (runner / "saw").symlink_to(self.project)
-            with self.assertRaisesRegex(self.use.Refused, "link-leaves-the-tree"):
+            with self.assertRaisesRegex(self.use.Refused, "cannot be measured whole: the link .*saw leads out of it$"):
                 self.use.tool_here("ruler", str(runner), "1.0")
 
     # On Windows a carriage return comes before each line feed of a printed text, and what is read as text is read in the

@@ -118,6 +118,45 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
     return here
 
 
+def fault(items: list[dict], place: str) -> str | None:
+    """What keeps the files at `place` from being measured as one tool, or None. tools/tooltree.py says only which rule is broken,
+    so the part to change is looked up here: for a name that is too long that is a folder, and not the many files below it."""
+    def refused(some: list[dict]) -> str | None:
+        try:
+            tooltree.digest(some)
+        except tooltree.Unusable as err:
+            return str(err)
+        return None
+
+    def broken(path: str) -> str | None:
+        return pathcheck.check(path.encode("utf-8", "surrogatepass"))
+
+    reason, paths = refused(items), sorted(item["path"] for item in items)
+    if reason == "empty":
+        return f"{place} has no file"
+    if reason == "bad-path":
+        parts = [path.split("/")[:end] for path in paths for end in range(1, path.count("/") + 2)]
+        at, rule = next((("/".join(part), rule) for part in parts if (rule := broken(part[-1]))), (next(filter(broken, paths)), None))
+        if rule in (None, "too-long", "segment-too-long"):
+            return f"{place}/{at} has a {'name of more than 100' if rule else 'path of more than 200'} bytes"
+        return f"{place}/{at} is not a name that every platform can store ({rule})"
+    if reason == "colliding-paths":
+        one, other = pathcheck.collisions(paths)[0]
+        return f"{place}/{one} and {place}/{other} are one name where upper and lower case don't count"
+    if reason is None:
+        return None
+    at = next(path for path in paths if refused([item for item in items if item["path"] == path]))
+    return f"the link {place}/{at} leads out of it" if reason == "link-leaves-the-tree" else f"{place}/{at} is neither a file nor a link"
+
+
+def listed(path: pathlib.Path, place: str) -> str | None:
+    """Why the folder can't be a tool, or None."""
+    try:
+        return fault(tooltree.listing(path), place)
+    except tooltree.Unusable:  # a listing has one reason for it
+        return f"a part of {place} cannot be read"
+
+
 def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     """Where a tool is, and the version it says it has, or the one you state for a tool that can't say it."""
     found, state_it = named or shutil.which(name), f"If that is the right one, say it with --tool-version {name}=VERSION"
@@ -138,11 +177,8 @@ def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
                           f"Name a build that is one file, or a folder that holds all of it, with --tool {name}=PATH"
                           + (". For Node that is the program itself, bin/node or node.exe, in a download from nodejs.org" if name == "node" else ""))
         print(f"{program} is a small file. If it loads the rest of {name} from elsewhere, nobody will notice when that changes", file=sys.stderr)
-    if path.is_dir():
-        try:
-            tooltree.digest(tooltree.listing(path))
-        except tooltree.Unusable as err:
-            raise Refused(f"the folder {path} does not hold all of {name}, or cannot be read whole: {err}") from err
+    if path.is_dir() and (reason := listed(path, str(path))):
+        raise Refused(f"the folder {path} cannot be measured whole: {reason}")
     if stated is not None:
         return {"name": name, "version": stated, "path": str(path)}
     try:
@@ -163,24 +199,7 @@ def stands_here(project: pathlib.Path, name: str, place: str) -> dict | str:
     path = (project / place).resolve()
     if not path.is_dir():
         return f"there is no folder {place} in the project"
-
-    def fault(items: list[dict]) -> str | None:
-        try:
-            tooltree.digest(items)
-        except tooltree.Unusable as err:
-            return str(err)
-        return None
-
-    try:
-        items = tooltree.listing(path)
-    except tooltree.Unusable as err:
-        return f"{place} cannot be measured whole: {err}"
-    if not items:
-        return f"{place} has no file"
-    if (reason := fault(items)) is None:
-        return {"name": name, "version": "0", "path": str(path)}
-    at = next((f"{place}/{path}" for path in sorted(item["path"] for item in items if fault([item]) == reason)), place)
-    return f"the link {at} leads out of it" if reason == "link-leaves-the-tree" else f"{at} cannot be measured: {reason}"
+    return listed(path, place) or {"name": name, "version": "0", "path": str(path)}
 
 
 def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, str], line: str) -> None:
