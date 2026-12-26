@@ -29,7 +29,9 @@ without --merged, a change that holds other branches of origin not merged yet,
 or that git finds several common ancestors for, is also judged as main will see
 it once the others are in; a file
 new to the map must be bound by a rule the change brings, and an exemption or
-known drift the change adds fails it. `pins-only` says whether a change
+known drift the change adds fails it. A change that accepts a decision record,
+or alters the text of one that is accepted, fails unless its Acceptance
+section names a commit that holds this very text. `pins-only` says whether a change
 touches nothing but workflow lines pinning actions and runner images.
 With --pr-body, the description of a pull request must also say what was
 verified and what was not. Without --head, the working tree is judged,
@@ -1054,6 +1056,41 @@ def judge_change(changed: list[tuple[str, str]], docs_changed: set[str], message
     return problems, notes
 
 
+RECORD = re.compile(r"decisions/\d{4}-[\w-]+\.md")
+AMENDED_NOTE = re.compile(r"^\[Amended by \d{4}\]\([^)\n]*\)[^\n]*$", re.M)
+ACCEPTANCE = re.compile(r"^## Acceptance$.*?(?=^## |\Z)", re.M | re.S)
+
+
+def text_and_acceptance(record: str) -> tuple[str, str]:
+    """The text of a decision record that an acceptance rests on, and its Acceptance section, which says who read it and at which
+    commit. Its header is in neither, and nor is a note that another record amends it: both change while the decision stays the same.
+    A section below the acceptance is text like any other, because an amendment that stands there changes the decision."""
+    body = re.sub(r"\A---\n.*?\n---\n", "", record.replace("\r\n", "\n"), count=1, flags=re.S)
+    accepted = ACCEPTANCE.search(body)
+    text = body if accepted is None else body[:accepted.start()] + body[accepted.end():]
+    return " ".join(AMENDED_NOTE.sub("", text).split()), accepted[0] if accepted else ""
+
+
+def unread_record(path: str, before: str | None, now: str | None, at) -> str | None:
+    """What is wrong with a change that accepts a record, or alters one that main has accepted. A review counts for the version it
+    read (decision 0054), so the Acceptance section must name a commit that holds the very text the record has now. `before` is the
+    record on main as it is, not where the change branched off: it may have been accepted since. `at` gives a file at a commit, or
+    None if there is no such file or no such commit: a number in that section need not be a commit at all."""
+    accepted = front_matter(before or "").get("status") == "accepted"
+    if not accepted and front_matter(now or "").get("status") != "accepted":
+        return None
+    text, acceptance = text_and_acceptance(now or "")
+    if accepted and text == text_and_acceptance(before or "")[0]:
+        return None
+    for commit in sorted(set(re.findall(r"\b[0-9a-f]{7,40}\b", acceptance))):
+        held = at(commit, path)
+        if held is not None and text_and_acceptance(held)[0] == text:
+            return None
+    does = "this change accepts the record" if not accepted else \
+        "main has accepted this record and this change " + ("removes it" if now is None else "alters its text")
+    return f"{path}: {does}, but no commit that its Acceptance section names holds this text"
+
+
 def git(root: pathlib.Path, *args: str, ok_codes=(0,), env: dict | None = None) -> bytes:
     try:
         done = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=root, capture_output=True, env=env)
@@ -1381,6 +1418,8 @@ def diff(root: pathlib.Path, base: str, head: str | None, pr_body: str | None,
         if approval and front_matter(at(base, approval) or "").get("status") != "accepted":
             approval = None
     problems, notes = judge_change(changed, docs_changed, messages, base_map, head_map, decisions, head_files, main_map, approval)
+    unread = [unread_record(path, at(base, path), at(head, path), at) for _, path in changed if RECORD.fullmatch(path)]
+    problems += [each for each in unread if each]
     if pr_body is not None:
         problems += report_problems(pr_body)
     return problems, notes
@@ -1771,6 +1810,41 @@ def _git_case(problems: list[str]) -> None:
                 said = (ran.stdout + ran.stderr).decode("utf-8", "replace")
                 if ran.returncode != status or wanted not in said or (f"as main will see it: {why}" in said) != bool(why):
                     problems.append(f"self-test: a change {name} isn't judged as main will see it: exit {ran.returncode}, {said.strip()!r}")
+
+            # A record that main has accepted keeps the text that was read, or names the commit where the new one was read (issue 509).
+            def record(name: str, start: str, status: str, text: str, read_at: str = "", note: str = "", below: str = "") -> str:
+                end = f"\n## Acceptance\n\nAccepted as written at `{read_at}`.\n" if status == "accepted" else ""
+                return commit(name, start, {"decisions/0001-a.md":
+                    f'---\nid: "0001"\nstatus: {status}\n---\n\n# 0001\n\n{note}## Decision\n\n{text}\n{end}{below}'})
+
+            one = record("one", start, "proposed", "One rule.")
+            two = record("two", one, "proposed", "Two rules.")
+            taken = record("taken", one, "accepted", "One rule.", one)
+            run("checkout", "-q", "-B", "gone", taken)
+            run("rm", "-q", "decisions/0001-a.md")
+            run("commit", "-q", "-m", "gone")
+            gone = git(root, "rev-parse", "HEAD", env=env).decode().strip()
+            amended = "[Amended by 0002](0002-b.md), once that record is accepted: the rule is another one.\n\n"
+            more = "\n## Amendment\n\nA third rule.\n"
+            three = record("three", one, "proposed", "One rule.", below=more)
+            for name, onto, head, wrong in (
+                    ("that accepts a record as it was read", one, taken, ""),
+                    ("that accepts a record in a text nobody read", one, record("other-text", one, "accepted", "Two rules.", one), "this change accepts the record"),
+                    ("that accepts a record and names no commit", one, record("no-commit", one, "accepted", "One rule.", "some commit"), "this change accepts the record"),
+                    ("that accepts a record and names the commit only in a note", one, record("in-a-note", one, "accepted", "One rule.", "some commit", amended.replace("once that record is accepted", f"at `{one}`")), "this change accepts the record"),
+                    ("that accepts a record and names what is no commit here", one, record("unknown", one, "accepted", "One rule.", f"{'f' * 40}, comment 8090266169"), "this change accepts the record"),
+                    ("that alters an accepted record", taken, record("altered", taken, "accepted", "Two rules.", one), "this change alters its text"),
+                    ("that alters an accepted record and names where that was read", taken, record("read-again", taken, "accepted", "Two rules.", two), ""),
+                    ("that adds a section below the acceptance", taken, record("added", taken, "accepted", "One rule.", one, below=more), "this change alters its text"),
+                    ("that adds one there and names where that was read", taken, record("added-read", taken, "accepted", "One rule.", three, below=more), ""),
+                    ("that altered a record before main accepted it", taken, two, "this change alters its text"),
+                    ("that removes an accepted record", taken, gone, "this change removes it"),
+                    ("that notes on an accepted record that another one amends it", taken, record("noted", taken, "accepted", "One rule.", one, amended), ""),
+                    ("that wraps a line of an accepted record", taken, record("wrapped", taken, "accepted", "One\nrule.", one), ""),
+                    ("that alters a proposed record", one, two, "")):
+                found = [each for each in judge(root, onto, head, None)[0] if each.startswith("decisions/0001-a.md: ")]
+                if bool(found) != bool(wrong) or any(wrong not in each for each in found):
+                    problems.append(f"self-test: a change {name} is judged wrongly: {found}")
     except CannotRun as err:
         problems.append(f"self-test: the end-to-end case could not run: {err}")
 
@@ -2018,6 +2092,10 @@ def finding_advice(line: str, mode: str, *, unfinished: bool = False) -> str:
                 "This change renames an internal test helper and leaves the documented command and its behavior unchanged.")
     if "no rule in" in line and MAP_FILE in line:
         return f"Bind the file to the documents that describe it in {MAP_FILE}, then request independent review of the binding."
+    if "that its Acceptance section names holds this text" in line:
+        return ("Have this version of the record reviewed, and name the commit that was read in its Acceptance section (decision 0054). "
+                "It must be a commit that GitHub still has in a branch. A note that another record amends this one needs no review: "
+                "give it a line of its own that starts with [Amended by NNNN](the record).")
     if "pull request description" in line:
         return "Add or complete the Verified and Not verified sections in the PR description, then rerun the preflight with that body."
     return "Correct the file or documentation named in this finding and rerun the same check."
