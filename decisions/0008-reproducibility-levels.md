@@ -24,6 +24,8 @@ The guarantee has three levels, chosen per obligation or build target: `verdict`
 
 Records with the same core key and different platforms are compared at the chosen level. Disagreement is a failed reproducibility obligation. If only one platform has run, reproducibility is `unknown`. A provider's claim of platform independence never removes the platform from a record; it only lets a record from one platform stand in for another once the claim has been checked on two. *Made precise by [decision 0032](0032-a-stand-in-is-verified-for-its-own-key-and-any-disagreement-withdraws-it.md): checked on two means the same core key agreeing on at least two platforms, with no platform disagreeing about that key.*
 
+[Proposed amendment 0078](0078-compare-native-builds-without-sharing-credit.md) would also compare results across different digests of one locked tool, without changing reuse or the rule for standing in.
+
 ## Consequences
 
 - Adding a platform adds lock entries and never changes existing ones.
