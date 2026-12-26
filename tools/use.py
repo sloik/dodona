@@ -54,6 +54,12 @@ SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
 RUNS = "out/pinned-runs/"  # where the executor keeps it
 ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
 SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
+WHY = {  # what the host's code for a refused provider means, where a provider that works elsewhere can run into it on Windows
+    "framing": "A line it wrote ends with a carriage return or starts with a byte-order mark. On Windows, Python's print adds the carriage "
+               "return, so write bytes",
+    "bad-manifest": "The first line it wrote is no manifest that the protocol knows, or gives the echo back changed. On Windows, Python can read "
+                    "sys.stdin in another encoding, which changes it, so read sys.stdin.buffer",
+}
 A_DAY = 86_400_000  # ms, the longest a kernel can be asked to wait for one batch (decision 0038)
 # A policy that differs and has neither of these doubts was let in by an approval (decision 0055 rules 1 and 2).
 HELD_BACK = {"the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"}
@@ -93,9 +99,7 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
         try:
             session = host.Session(command, project, [])
         except host.Refused as err:
-            why = (". A line it wrote ends with a carriage return or starts with a byte-order mark. On Windows, Python's print adds the "
-                   "carriage return, so write bytes") if str(err) == "framing" else ""
-            raise Refused(f"{command[1]} does not answer as a provider does: {err}{why}") from err
+            raise Refused(f"{command[1]} does not answer as a provider does: {err}{'. ' + WHY[str(err)] if str(err) in WHY else ''}") from err
         session.close()
         name = session.manifest["name"]
         if name in here:

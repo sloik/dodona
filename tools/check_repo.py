@@ -8051,7 +8051,8 @@ OWN_PROVIDER_PLANTS = {
     "it loses the version on the way": ("stated.get(name)", "None", "test_a_provider_with_a_runner_comes_to_its_verdicts"),
     "it passes over the version of a tool nobody uses": ("sorted({*named, *stated} - set(wanted))", "sorted(set(named) - set(wanted))",
                                                          "test_the_site_file_names_this_machine_and_nothing_that_is_not_used"),
-    "it refuses a line's end and doesn't say so": ('if str(err) == "framing"', "if False", "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
+    "it refuses a line's end and doesn't say so": ('    "framing": "A line', '    "other": "A line', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
+    "it refuses a changed echo and doesn't say so": ('    "bad-manifest": "The', '    "other": "The', "test_a_provider_whose_lines_the_protocol_refuses_is_told_why"),
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
@@ -8062,8 +8063,9 @@ def gap_a_provider_with_a_runner_can_be_used() -> None:
     """Issue 274: the provider guide tells an author to bring a script in a folder, the runner, as a tool of its own, and
     `tools/use.py site` took only a tool that names its version itself. So no provider laid out like that could be used on a
     project, nor any for a program without --version. The tests take such a provider to its verdicts and read the command
-    the guide shows. They run it with the line ends that Windows gives printed text, which the protocol refuses: written with
-    `print`, it failed there and nowhere else. Each planted copy of the command must fail the test named beside it."""
+    the guide shows. They run it with the line ends and the encoding that text has on Windows, and the protocol refuses both:
+    an example that used `print`, and then one that read sys.stdin, failed there and nowhere else. Each planted copy of the
+    command must fail the test named beside it."""
     import types
 
     source = (ROOT / "tools/use.py").read_text(encoding="utf-8")
@@ -15967,12 +15969,13 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.assertRaisesRegex(self.use.Refused, "link-leaves-the-tree"):
                 self.use.tool_here("ruler", str(runner), "1.0")
 
-    # On Windows a carriage return comes before each line feed of a printed text. With this first line it does on every system.
-    TEXT_AS_ON_WINDOWS = "import sys; sys.stdout.reconfigure(newline='\\r\\n')\n"
+    # On Windows a carriage return comes before each line feed of a printed text, and what is read as text is read in the
+    # system's own encoding. With this first line both are so on every system.
+    TEXT_AS_ON_WINDOWS = "import sys; sys.stdin.reconfigure(encoding='cp1252'); sys.stdout.reconfigure(newline='\\r\\n')\n"
     # A provider for the guide's `ruler`, laid out as the guide says: its program and its runner in one folder of providers/.
     RULER = """import json, pathlib, sys
 
-for line in sys.stdin:
+for line in sys.stdin.buffer:
     asked = json.loads(line)
     body = asked.get("body", {})
     if asked["type"] == "shutdown":
@@ -15995,14 +15998,17 @@ for line in sys.stdin:
         body = {"final": {"verdict": {"fits": "passed", "too long": "failed"}.get(said, "error"), "strength": {"class": "ruler", "rank": "sampled"}}}
     if asked["type"] != "hello":
         told = {"type": "result", "id": asked["id"], "capability": asked["capability"], "body": body}
-    sys.stdout.buffer.write(json.dumps(told).encode("utf-8") + b"\\n")
-    sys.stdout.buffer.flush()
+    line = json.dumps(told).encode("utf-8")
+    sys.stdout.buffer.write(line + b"\\n"); sys.stdout.buffer.flush()
 """
 
     def test_a_provider_with_a_runner_comes_to_its_verdicts(self):
         runner = self.project / "providers/ruler/runner"
         runner.mkdir(parents=True)
         (runner.parent / "provider.py").write_text(self.TEXT_AS_ON_WINDOWS + self.RULER, encoding="utf-8")
+        shown = re.findall(r"`((?:for line in sys\.stdin|sys\.stdout\.buffer\.write)[^`]*)`", (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8"))
+        self.assertEqual(len(shown), 2)  # how the guide reads a message and how it sends one: the example does both in just that way
+        self.assertLessEqual(set(shown), {line.strip() for line in self.RULER.splitlines()})
         (runner / "run.py").write_text("import sys\nprint('fits' if len(open(sys.argv[1]).read()) < 10 else 'too long')\n", encoding="utf-8")
         for name, text in {"narrow.txt": "short\n", "wide.txt": "a line that is too long\n", "dodona.toml":
                            '[project]\nname = "lines"\nconfig = "0.2"\neol = "lf"\nbom = "forbidden"\n\n[[binding]]\nname = "widths"\nprovider = "trial.ruler"\n'
@@ -16016,10 +16022,12 @@ for line in sys.stdin:
 
     def test_a_provider_whose_lines_the_protocol_refuses_is_told_why(self):
         (self.project / "providers/ruler").mkdir(parents=True)
-        (self.project / "providers/ruler/provider.py").write_text(self.TEXT_AS_ON_WINDOWS + "print('{}')\n", encoding="utf-8")
-        ended, told = self.said("site")
-        self.assertEqual(ended, 2)
-        self.assertIn("carriage return", told)
+        for why, lines in {"carriage return": "print('{}')\n", "sys.stdin.buffer": self.RULER.replace("sys.stdin.buffer", "sys.stdin")}.items():
+            with self.subTest(why):
+                (self.project / "providers/ruler/provider.py").write_text(self.TEXT_AS_ON_WINDOWS + lines, encoding="utf-8")
+                ended, told = self.said("site")
+                self.assertEqual(ended, 2)
+                self.assertIn(why, told)
 
     def test_the_command_the_provider_guide_shows_is_taken(self):
         guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
