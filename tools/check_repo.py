@@ -4106,6 +4106,22 @@ def gap_check_case_witnesses_name_a_printed_case() -> None:
     problems.extend(check_case_witness_problems(defects, cases["cases"] if isinstance(cases, dict) else cases))
 
 
+def gap_absent_floor_has_intent_and_tree_witnesses() -> None:
+    """Issue 237: the shared default can be right while the tree alone ignores it."""
+    defects = json.loads((ROOT / "kernel" / "defects.json").read_text(encoding="utf-8"))["defects"]
+    for kind in ("intent", "tree"):
+        witness = f"{kind}/a_policy_without_a_floor_has_a_floor_of_one"
+        source = f"src/{kind}.rs"
+        if not any(item["file"] == source and item.get("witness") == witness for item in defects):
+            problems.append(f"kernel: a defect in {source} must name {witness}")
+        case = json.loads((ROOT / "conformance" / "kernel" / f"{witness}.json").read_text(encoding="utf-8"))
+        steps = case["steps"]
+        if ("min_hard_gates" in case["policy"] or len(steps) < 2 or "confirm" not in steps[0]["do"]
+                or steps[1]["do"].get("check", {}).get("status") != "passed"
+                or any(step["expect"].get("status") != "unguarded" for step in steps[:2])):
+            problems.append(f"{witness} must omit the floor and stay unguarded on confirmation and after a pass")
+
+
 def gap_ledger_guards_have_named_witnesses() -> None:
     """A reviewed append must be refused if the ledger head or its tail changed."""
     name = "ledger: a conditional append ignores the reviewed head"
@@ -11415,6 +11431,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_path_check_matches_its_vectors, gap_path_vector_judge_is_strict,
               gap_repository_paths_are_portable, gap_lock_platform_pins_are_unique, gap_canonical_vectors_are_consistent,
               gap_every_modelled_case_has_a_scenario, gap_model_defects_have_native_witnesses, gap_tree_depth_plants_are_registered,
+              gap_absent_floor_has_intent_and_tree_witnesses,
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
               gap_own_policy_fits_the_schema, gap_evidence_strength_follows_kind, gap_no_generated_files_are_tracked,
