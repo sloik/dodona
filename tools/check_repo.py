@@ -4876,6 +4876,23 @@ def gap_model_defects_have_native_witnesses() -> None:
                 problems.append(f"{directory}: {case} needs a planted defect with a named conformance scenario")
 
 
+def uncovered_model_cases(defects: list[dict], covered: set[str]) -> list[str]:
+    """What is wrong with the first kernel's planted defects whose model case no scenario says it covers."""
+    return [f"kernel/defects.json: {defect['name']}: no scenario covers its model case {defect['model_case']}, so its runner never counts it as caught"
+            for defect in defects if defect.get("model_case") and defect["model_case"] not in covered]
+
+
+def gap_a_planted_model_case_is_covered_by_a_scenario() -> None:
+    """A planted defect gave `(project status)` as its model case, which no scenario covers. `tools/kit_adequacy.py` can
+    only call such a defect mislabelled, and that showed after an hour of planting (#520)."""
+    covered = {case for path in (ROOT / "conformance/kernel").glob("*/*.json")
+               for case in json.loads(path.read_text(encoding="utf-8")).get("covers", [])}
+    problems.extend(uncovered_model_cases(json.loads((ROOT / "kernel/defects.json").read_text(encoding="utf-8"))["defects"], covered))
+    for case, wanted in (("(project status)", 1), (None, 0), (max(covered, default=None), 0)):
+        if len(uncovered_model_cases([{"name": "planted", "model_case": case}], covered)) != wanted:
+            problems.append(f"the check of the planted defects' model cases judges {case} wrongly")
+
+
 def gap_tree_depth_plants_are_registered() -> None:
     """A model can catch the lost grandchild while a kernel's own plants never try it."""
     model = json.loads((ROOT / "spec/tree-depth/expected.json").read_text(encoding="utf-8"))
@@ -12121,6 +12138,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_path_check_matches_its_vectors, gap_path_vector_judge_is_strict,
               gap_repository_paths_are_portable, gap_lock_platform_pins_are_unique, gap_canonical_vectors_are_consistent,
               gap_every_modelled_case_has_a_scenario, gap_model_defects_have_native_witnesses, gap_tree_depth_plants_are_registered,
+              gap_a_planted_model_case_is_covered_by_a_scenario,
               gap_absent_floor_has_intent_and_tree_witnesses,
               gap_planner_keeps_artifact_and_depth_cases, gap_kit_judge_is_strict,
               gap_kit_judge_reads_the_selected_artifact,
