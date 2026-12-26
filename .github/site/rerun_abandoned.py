@@ -58,7 +58,12 @@ SUMMARIES = {
         },
     },
     "metrics-self-test.yml": {},
-    "first-run.yml": {},
+    "first-run.yml": {
+        "first run": {
+            "gate": "Require the page to have been followed on Linux and Windows",
+            "needs": ["Classify changes (first-run)", "first-run ("],
+        },
+    },
 }
 
 PASSED = ("success", "skipped")
