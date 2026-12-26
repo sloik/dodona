@@ -2637,6 +2637,9 @@ def gap_eslint_uses_locked_install() -> None:
         ]
         if [step["run"] for step in run_steps] != commands or any("if" in step for step in run_steps):
             problems.append("JavaScript lint must install and use ESLint from the committed dependency lock")
+    config = (ROOT / "eslint.config.mjs").read_text(encoding="utf-8")
+    if any(config.count(part) != 1 for part in ("{ files: ['kernel2/defects.json'], processor: planted }", "rules: { 'no-undef': 'error', 'no-const-assign': 'error' }")):
+        problems.append("ESLint must look at every planted copy of the second kernel for names that are gone")
 
     tooling = ROOT / ".github/eslint"
     try:

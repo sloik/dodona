@@ -7,7 +7,7 @@ Linters that read the code without running it, one for each language and format 
 | `lint (Python and workflows)` | ruff 0.17.6 | [ruff.toml](../ruff.toml) | every Python file |
 | `lint (Python and workflows)` | actionlint 1.7.12, built with Go 1.27.5 and run with the runner image's shellcheck | [.github/actionlint.yaml](../.github/actionlint.yaml) | `.github/workflows/` |
 | `lint (Python and workflows)` | zizmor 1.32.0 | [.github/zizmor.yml](../.github/zizmor.yml) | `.github/workflows/` |
-| `lint (JavaScript)` | ESLint 10.17.0 | [eslint.config.mjs](../eslint.config.mjs) | `kernel2/` |
+| `lint (JavaScript)` | ESLint 10.17.0 | [eslint.config.mjs](../eslint.config.mjs) | `kernel2/`, and each of its files with one planted defect in it |
 | `lint (Rust, macos)`, `(linux)`, `(windows)` | Clippy from Rust 1.100.0 | default lints with warnings treated as errors | `kernel/` |
 | `lint` | none | every job above succeeded | the results of the jobs above |
 
@@ -36,7 +36,7 @@ cargo +1.100.0 clippy --locked --all-targets --manifest-path kernel/Cargo.toml -
 
 A rule is turned off only for the exact place it excuses, with its reason beside it: a `# noqa` comment on the line for ruff, a line and column in `.github/zizmor.yml` for zizmor. The retained `fnmatch` import in `tools/metrics.py` carries the F401 waiver on its own line. ESLint checks no-redeclare throughout the second kernel. A zizmor exception named by position stops matching once lines above it move, and the job then fails until the position is updated. Every rule left off is listed under "Left for later" in decision 0037 until it is turned on.
 
-The ESLint configuration reads `.js`, `.mjs` and `.cjs` files under `kernel2/`.
+The ESLint configuration reads `.js`, `.mjs` and `.cjs` files under `kernel2/`. It also reads `kernel2/defects.json`, makes each planted copy of the second kernel in memory, and refuses one that doesn't parse, uses a name that doesn't exist or assigns to a constant (`no-undef`, `no-const-assign`). A planted defect has to give a wrong answer that a judge notices. Such a copy only stops, and the planted-defect runner would say so hours later. Three copies that are broken on purpose are looked at first, and if one isn't found, the lint fails.
 
 The Linux repository job also validates both kernels' native status replies and newly appended evidence. The semantic conformance checks run on Linux, macOS and Windows. [Project status schema](../protocol/project-status.schema.json) · [Project evidence schema](../protocol/project-evidence.schema.json).
 
