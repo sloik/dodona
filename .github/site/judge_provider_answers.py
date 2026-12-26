@@ -24,14 +24,13 @@ sys.path.insert(0, str(KIT))
 import provider_fixture  # noqa: E402
 
 PROVIDER = ROOT / "providers" / "node-test" / "provider.py"
-UNRUN = 'return {"final": {"verdict": "error", "reason": "not-this-test", "summary": summary}}'
+UNRUN = 'return final("error", "not-this-test")'
 WRONG = (  # what the copy does, the text changed, what it becomes, and the rules it must break with their reasons
-    ("a test that fails is called passed", '== "not ok" and status == 1:\n        return decided("failed")',
-     '== "not ok" and status == 1:\n        return decided("passed")', [["verdicts", "another-verdict"], ["follows-change", "not-restored"]]),
-    ("a planted defect that survives is called caught", 'return decided("failed")  # the defect survived', 'return decided("passed")',
-     [["verdicts", "another-verdict"]]),
-    ("a result does not say how far it looked", '"strength": STRENGTH, "reach": reach,', '"strength": STRENGTH,', [["reach", "not-stated"]]),
-    ("a test that did not run is called failed", UNRUN, 'return decided("failed")', [["unanswered", "another-verdict"]]),
+    ("a test that fails is called passed", 'if not planted:\n            return final("failed")', 'if not planted:\n            return final("passed")',
+     [["verdicts", "another-verdict"], ["follows-change", "not-restored"]]),
+    ("a planted defect that survives is called caught", 'final("failed" if planted else "passed")', 'final("passed")', [["verdicts", "another-verdict"]]),
+    ("a result does not say how far it looked", '"strength": STRENGTH, "reach": reach}', '"strength": STRENGTH}', [["reach", "not-stated"]]),
+    ("a test that did not run is called failed", UNRUN, 'return final("failed")', [["unanswered", "another-verdict"]]),
     ("it stops when a test did not run", UNRUN, "raise SystemExit(1)", [["unanswered", "refused"]]),
 )
 
