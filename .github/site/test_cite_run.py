@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import copy
 import datetime
+import itertools
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -22,12 +24,14 @@ from kit_adequacy import reconcile_shards, select_shard, select_unit_shard
 
 MACHINE = {"ImageOS": "test", "ImageVersion": "1", "cargo": "c", "node": "n", "python": "p", "rustc": "r"}
 START, END = "2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z"
+NUMBER = itertools.count(1)
 SCRIPT = ".github/site/script.py"
 
 
 def git(root: pathlib.Path, *words: str) -> str:
+    """All commits are made in one second, as on a fast machine. So two that are the same in all else are one commit on every machine."""
     return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *words],
-                          cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+                          cwd=root, check=True, capture_output=True, text=True, env=os.environ | {"GIT_AUTHOR_DATE": START, "GIT_COMMITTER_DATE": START}).stdout.strip()
 
 
 def closing(kernel: str, manifest: dict, index: int, **changed) -> dict:
@@ -133,7 +137,7 @@ class CiteRunTests(unittest.TestCase):
     def commit(self, name: str, text: str) -> str:
         (self.root / name).write_text(text, encoding="utf-8")
         git(self.root, "add", "-A")
-        git(self.root, "commit", "-q", "-m", text)
+        git(self.root, "commit", "-q", "-m", f"{next(NUMBER)}: {text}")
         return git(self.root, "rev-parse", "HEAD")
 
     def record(self, commit: str, machine: dict = MACHINE) -> dict:
