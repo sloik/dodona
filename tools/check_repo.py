@@ -17185,12 +17185,18 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
         told = ran()
         self.assertLessEqual({f"  {name} ended as error. Its provider says: package-not-found" for name in checks}, set(told))
-        (self.project / "node_modules/hello").mkdir(parents=True)
-        (self.project / "node_modules/hello/index.js").write_text("exports.hello = (name) => `Hello, ${name}!`;\n", encoding="utf-8")
+        # Its code stands where pnpm puts it, in a folder whose name is longer than a project's own may be (decision 0090).
+        # pnpm makes a link to that folder. Here a file leads there, because a link needs a right on Windows.
+        inner = ".pnpm/hello@1.0.0" + "_a-package-beside-it@1.0.0" * 4 + "/node_modules/hello/index.js"
+        self.assertGreater(len(inner.split("/")[1]), 100)
+        for name in ("hello/index.js", inner):
+            (self.project / "node_modules" / name).parent.mkdir(parents=True)
+        (self.project / "node_modules" / inner).write_text("exports.hello = (name) => `Hello, ${name}!`;\n", encoding="utf-8")
+        (self.project / "node_modules/hello/index.js").write_text(f"module.exports = require('../{inner}');\n", encoding="utf-8")
         (self.project / "node_modules/hello/package.json").write_text('{"name": "hello", "version": "1.0.0"}\n', encoding="utf-8")
         told = ran()
         self.assertLessEqual({f"check {name} passed" for name in checks} | {"ran 2 of 2 checks: 2 passed"}, set(told), told)
-        (self.project / "node_modules/hello/index.js").write_text("exports.hello = (name) => 'Hello, ' + name + '!';\n", encoding="utf-8")
+        (self.project / "node_modules" / inner).write_text("exports.hello = (name) => 'Hello, ' + name + '!';\n", encoding="utf-8")
         told = self.said("status")[1].splitlines()
         self.assertEqual([line for line in told if line.startswith("check ") and line.endswith(" passed")], [], told)  # another package, so another check
         self.assertIn("ran 2 of 2 checks: 2 passed", ran())
