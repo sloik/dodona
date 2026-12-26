@@ -8227,6 +8227,38 @@ def gap_an_observation_names_the_reports_it_rests_on() -> None:
             problems.append(f"confirm.py: the planted defect did not take effect: {plant}")
 
 
+# The brief a deferred criterion's trial is run from (decision 0066, consequence 3).
+TRIAL_BRIEFS = {("0001", "4"): "outside-trial-brief.md", ("0001", "5"): "outside-trial-brief.md", ("0003", "3"): "provider-trial-brief.md"}
+
+
+def trial_brief_problems(briefs: dict[str, str], conditions: dict[tuple[str, str], str]) -> list[str]:
+    """The deferred criteria whose trial is run from no brief, or from one that does not quote the condition word for word."""
+    def plain(text: str) -> str:
+        return " ".join(text.split())
+
+    return [f"records/{TRIAL_BRIEFS.get(key, '')}: no brief there quotes the condition of {'/'.join(key)} word for word"
+            for key, condition in sorted(conditions.items()) if f'"{plain(condition)}"' not in plain(briefs.get(TRIAL_BRIEFS.get(key, ""), ""))]
+
+
+def gap_a_trial_brief_quotes_its_condition() -> None:
+    """Whoever runs a trial works from a brief, and the report must quote the criterion's condition (decision 0066). If the two
+    say different things, a trial can be run for something the criterion does not ask, and be found out only when it is over."""
+    conditions = {(path.name[:4], criterion["id"]): criterion["condition"] for path in (ROOT / "intents").glob("[0-9]*.md")
+                  for criterion in json.loads(re.search(r"^criteria: (.*)$", path.read_text(encoding="utf-8"), re.M)[1])
+                  if criterion.get("gate") == "deferred"}
+    briefs = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / "records").glob("*-trial-brief.md")}
+    found = trial_brief_problems(briefs, conditions)
+    problems.extend(found)
+    if found:
+        return
+    for key, condition in conditions.items():
+        first, _, rest = condition.partition(" ")
+        if not trial_brief_problems(briefs, {**conditions, key: f"{first} other {rest}"}):
+            problems.append(f"the check of the trial briefs does not notice another condition for {'/'.join(key)}")
+    if not trial_brief_problems(briefs, {**conditions, ("0009", "9"): next(iter(conditions.values()))}):
+        problems.append("the check of the trial briefs does not notice a deferred criterion without a brief")
+
+
 MATCH_ACT_PLANTS = {
     "a pairing that does not resolve": ("    if unresolved:", "    if False:"),
     "a pairing listed twice": ("    if twice:", "    if False:"),
@@ -11748,6 +11780,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
                gap_varying_receipts_follow_current_assignments,
                gap_varying_dispatch_retains_assignments,
                gap_sampling_policy_floors_are_exercised, gap_dated_deferred_baselines_are_exercised, gap_deferred_deadlines_are_exercised, gap_owner_delivery_binding_has_a_named_witness, gap_dated_observations_have_named_witnesses, gap_authored_schedules_have_named_witnesses, gap_owner_delivery_uses_the_reviewed_ledger_head, gap_reviewers_delivery_refusals_can_fail, gap_pinned_executor_refusals_can_fail, gap_an_observation_names_the_reports_it_rests_on,
+               gap_a_trial_brief_quotes_its_condition,
                gap_recoverable_ledger_writer_is_exercised, gap_directory_reader_fixture_uses_lf, gap_provider_run_result_line_limit,
               gap_enumeration_transcript_keeps_inputs,
               gap_a_provider_with_a_runner_can_be_used, gap_a_refused_check_name_says_what_to_write,

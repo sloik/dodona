@@ -303,3 +303,5 @@ Do step 1 under another name, put your own files in place of `src/` and `tests/`
 - **Anything after delivery.** A criterion can also be judged once the work is in use. How that is written is in [the intents' own page](../intents/README.md).
 
 If something here isn't as the page says, [an issue](https://github.com/sloik/dodona/issues) with what you ran and what you saw helps most.
+
+If you've run dodona on a project of your own, you can do something that dodona's own agents can't. Two of its criteria are still open because only someone outside can meet them, and [a short brief](../records/outside-trial-brief.md) says what to report.
