@@ -9,6 +9,22 @@ permissions:
   contents: read
   pull-requests: read
 jobs:
+  # tools/check_repo.py and the preview go by a list of their own, which this compares with GitHub's (issue 496). It doesn't ask
+  # whether main is protected, as the preview does: a skipped job is green, and lost protection is what it has to report.
+  required-checks:
+    if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main'
+    name: GitHub requires the checks this repository guards
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare GitHub's list with the one here
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/site/required_checks.py
+
   preview:
     if: github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main' && github.ref_protected
     name: Preview the selected Renovate checks
@@ -19,11 +35,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # tools/check_repo.py and the preview go by a list of their own, which this compares with GitHub's (issue 496).
-      - name: GitHub requires the checks this repository guards
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -I .github/site/required_checks.py
       - name: Read protected qualification evidence
         env:
           GH_TOKEN: ${{ github.token }}

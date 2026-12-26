@@ -103,7 +103,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0063](0063-the-match-check-cap-applies-below-the-policy-floor-not-at-self.md) | The match-check cap applies below the policy floor, not at self whatever the floor | proposed, owner direction |
 | [0064](0064-qualifying-verification-technologies.md) | Qualify a verification technology for a particular claim and role | proposed |
 | [0065](0065-select-pull-request-checks-by-input.md) | Select pull request checks by the inputs that changed | accepted |
-| [0066](0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md) | In a project its agents own, the session that ran a deferred criterion's trial records its observation | proposed |
+| [0066](0066-in-a-project-its-agents-own-the-trial-session-records-a-deferred-gates-observation.md) | In a project its agents own, the session that ran a deferred criterion's trial records its observation | accepted |
 | [0067](0067-a-planted-defect-run-may-cite-a-completed-run-over-the-same-inputs.md) | A planted-defect run may cite a completed run over the same inputs | accepted |
 | [0068](0068-a-draft-pull-request-runs-no-heavy-checks.md) | A draft pull request runs no heavy checks, and its summaries fail | accepted |
 | [0069](0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md) | A confirming review is not repeated until it gives the wanted answer | accepted |
@@ -112,7 +112,7 @@ Every record ends with **What would show this wrong**: an observable outcome tha
 | [0072](0072-a-provider-conformance-kit-judges-the-session-the-wire-and-a-declared-fixture.md) | A provider conformance kit judges the session, the wire, and a fixture the provider's author declares | accepted |
 | [0073](0073-the-checks-reviewers-judgment-is-recorded-as-match-check-acts.md) | The checks reviewer's judgment is recorded as match-check acts | accepted |
 | [0074](0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md) | A change of policy is approved under the policy it changes | proposed |
-| [0075](0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md) | A schedule covers a deferred criterion that nothing checks | proposed |
+| [0075](0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md) | A schedule covers a deferred criterion that nothing checks | accepted |
 | [0076](0076-an-empty-identity-earns-no-separation.md) | An empty identity or session earns no separation | accepted |
 | [0077](0077-a-floor-nobody-stated-is-one-that-agents-can-reach.md) | A floor nobody stated is one that agents can reach | proposed |
 | [0078](0078-compare-native-builds-without-sharing-credit.md) | Compare native builds of one locked tool without sharing credit | proposed |
