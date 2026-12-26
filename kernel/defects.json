@@ -3894,8 +3894,8 @@
       "name": "run: a provider's own error loses its reason when a file changed",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                _ => continue,\n            };\n            let checkable = checks.iter().find(|c| c.binding == f.binding && c.name == f.name);\n",
-      "replace": "                _ => {\n                    let checked = checks.iter().find(|c| c.binding == f.binding && c.name == f.name);\n                    if checked.is_some_and(|c| !inputs_still_match(c, identity_of)) {\n                        f.ended = Ended::Verdict { verdict: \"error\".to_owned(), strength: Value::Null, reason: None, said: None };\n                    }\n                    continue;\n                }\n            };\n            let checkable = checks.iter().find(|c| c.binding == f.binding && c.name == f.name);\n",
+      "find": "                if kind != \"undecided\" {\n",
+      "replace": "                if kind != \"undecided\" || matches!(&f.ended, Ended::Verdict { said: Some(_), .. }) {\n",
       "witness": "run-receipts-judge: a provider's own error keeps its reason though a file changed"
     },
     {
@@ -4751,8 +4751,32 @@
       "witness": "run-receipts-judge: a report whose tools are not the run's is an error",
       "model_case": null,
       "file": "src/ledger.rs",
-      "find": "if kind == \"undecided\" && already_said(contents, body) {",
-      "replace": "if false && kind == \"undecided\" && already_said(contents, body) {"
+      "find": "if (kind == \"undecided\" || kind == \"unsupported\") && already_said(contents, kind, body) {",
+      "replace": "if kind == \"unsupported\" && already_said(contents, kind, body) {"
+    },
+    {
+      "name": "run: an unsupported answer without a reason leaves no entry",
+      "witness": "run-receipts-judge: an unsupported verdict without a reason code is recorded as one without a reason",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                    let reason = reason.as_deref().unwrap_or(\"no-reason-given\");\n                    Some((\"unsupported\", vec![(\"reason\", json::string(reason))]))\n",
+      "replace": "                    reason.as_ref().map(|reason| (\"unsupported\", vec![(\"reason\", json::string(reason))]))\n"
+    },
+    {
+      "name": "ledger: an unsupported entry that says nothing new is added",
+      "witness": "run-receipts-judge: a provider that says once more that it cannot leaves no second entry",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "if (kind == \"undecided\" || kind == \"unsupported\") && already_said(contents, kind, body) {",
+      "replace": "if kind == \"undecided\" && already_said(contents, kind, body) {"
+    },
+    {
+      "name": "ledger: another reason from the same side is a repeat",
+      "witness": "run-receipts-judge: a provider that cannot for another reason leaves a new entry",
+      "model_case": null,
+      "file": "src/ledger.rs",
+      "find": "[\"outcome\", \"reason\", \"by\"]",
+      "replace": "[\"outcome\", \"by\"]"
     },
     {
       "name": "status: between two ledgers the reason in the first one listed counts",
@@ -5100,14 +5124,14 @@
       "file": "src/ledger.rs",
       "find": "let entries = contents.entries.iter().filter_map(|entry| Some((entry.text(\"kind\")?, entry.opt(\"body\")?)));",
       "replace": "let entries = contents.entries.iter().filter_map(|entry| Some((entry.text(\"kind\")?, entry.opt(\"body\")?))).filter(|(kind, _)| *kind == \"undecided\");",
-      "unit_witness": "ledger::tests::an_undecided_entry_is_left_out_only_if_the_last_word_on_its_check_says_the_same"
+      "unit_witness": "ledger::tests::why_a_check_has_no_answer_is_written_only_if_the_last_word_on_it_says_otherwise"
     },
     {
       "name": "ledger: the same reason with another outcome is a repeat",
       "file": "src/ledger.rs",
       "find": "[\"outcome\", \"reason\", \"by\"]",
       "replace": "[\"reason\", \"by\"]",
-      "unit_witness": "ledger::tests::an_undecided_entry_is_left_out_only_if_the_last_word_on_its_check_says_the_same"
+      "unit_witness": "ledger::tests::why_a_check_has_no_answer_is_written_only_if_the_last_word_on_it_says_otherwise"
     },
     {
       "name": "run: a run may list its ledger before another one",

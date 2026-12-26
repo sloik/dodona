@@ -170,7 +170,7 @@ Had the check needed another run, you would have answered `next` again with a se
 {"type":"shutdown"}
 ```
 
-**When you cannot decide a check,** answer `final` with the verdict `unsupported` and a `reason` if your tool cannot express or check this obligation, or with the verdict `error` and a `reason` if it did not reach an answer, for example because the tool said "unknown". Neither needs a run behind it. Both leave the other checks of the run alone. Both reasons are kept in the ledger for that exact key if they have the form of [a reason code](#reason-and-rejected-codes), and later reports show them. After `unsupported` the next run leaves the check out. After `error` it tries the check again. The run's report passes your `reason` on, in `not_answered` under `provider_reason`.
+**When you cannot decide a check,** answer `final` with the verdict `unsupported` and a `reason` if your tool cannot express or check this obligation, or with the verdict `error` and a `reason` if it did not reach an answer, for example because the tool said "unknown". Neither needs a run behind it. Both leave the other checks of the run alone. Both reasons are kept in the ledger for that exact key if they have the form of [a reason code](#reason-and-rejected-codes), and later reports show them. Without such a reason the ledger and the reports say `no-reason-given`. After `unsupported` the next run leaves the check out. After `error` it tries the check again. The run's report passes your `reason` on, in `not_answered` under `provider_reason`.
 
 **An `error` message is not a verdict.** It says that you could not handle the request at all, and it carries the request's `id`. Whatever its code, a host takes it as a broken session (`provider-error`): the check ends `refused`, with no verdict, and a project run or status command is refused whole. The code and `detail` are for the log.
 
@@ -429,7 +429,7 @@ host does not interpret a provider's reason beyond carrying it: an
 `unsupported` reason is recorded as the scheduling reason for that exact
 key, and an `error` reason as the reason why the check has no answer. So the
 same situation must keep the same reason: a record is matched by its key, and
-a new word for an old failure looks like news in the ledger. An `error` whose
+a new word for an old failure looks like news in the ledger. An answer whose
 reason is missing or is not such a word is recorded as `no-reason-given`. Error-message `code` values are different: that list is closed
 in the schema (`invalid-request`, `unsupported`, `unavailable`,
 `submission-conflict`, `unknown-handle`, `internal`).

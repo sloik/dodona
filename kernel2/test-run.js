@@ -1302,6 +1302,7 @@ test('planted: an answer taken before the command\'s output has closed', async (
 const sha = (text) => `sha256:${crypto.createHash('sha256').update(text).digest('hex')}`;
 const PRE_A1 = { obligation: 'sha256:o1', kind: 'check', inputs: { n: 1 } };
 const PRE_A2 = { obligation: 'sha256:o2', kind: 'check', inputs: { n: 2 } };
+const PRE_A3 = { obligation: 'sha256:o3', kind: 'check', inputs: { n: 3 } };
 
 // A root with m/a.txt and m/b.txt, a kept session keyed on their bytes, and the run's input.
 function recordingProject(body) {
@@ -1312,10 +1313,11 @@ function recordingProject(body) {
     fs.writeFileSync(path.join(root, 'm', 'a.txt'), 'a\n');
     fs.writeFileSync(path.join(root, 'm', 'b.txt'), 'b\n');
     const session = keptSession('alpha', [], {
+      obligations: [obligation('a1', 'm/a.txt'), obligation('a2', 'm/b.txt'), obligation('a3', 'm/b.txt')],
       request: { binding: 'alpha', definitions: [], files: [{ path: 'm/a.txt', identity: sha('a\n') }, { path: 'm/b.txt', identity: sha('b\n') }] },
     });
     const asked = { root, ledger: 'l/run.ledger', owner_ledger: 'records/owner.ledger', site: { writer: 'w', platform: PLATFORM } };
-    const snapshot = { judged: { obligations: { a1: { preimage: PRE_A1 }, a2: { preimage: PRE_A2 } } } };
+    const snapshot = { judged: { obligations: { a1: { preimage: PRE_A1 }, a2: { preimage: PRE_A2 }, a3: { preimage: PRE_A3 } } } };
     return body({ root, session, asked, snapshot, ledger: path.join(root, 'l', 'run.ledger') });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -1362,7 +1364,9 @@ const evidence = (name, preimage, verdict, strength, level) => ({
   obligation: name, preimage, core_key: identityOf(preimage), platform: 'linux/x86_64', verdict, writer: 'w', strength, level, runs: [RECORDED_RUN],
 });
 
-test('recording: each passed or failed verdict an evidence entry, in order, in one append; nothing else written', () => {
+const unsupported = (name, preimage, reason) => ({ obligation: name, preimage, core_key: identityOf(preimage), platform: 'linux/x86_64', writer: 'w', reason });
+
+test('recording: each verdict one entry, in order, in one append; nothing for a check that never started', () => {
   recordingProject(({ session, asked, snapshot, ledger }) => {
     assert.deepEqual(recordVerdicts(asked, [session], snapshot, ENDS), ['passed', 'failed', 'unsupported', 'refused']);
     const read = ledgerFile.read({ ledger });
@@ -1370,11 +1374,12 @@ test('recording: each passed or failed verdict an evidence entry, in order, in o
     assert.deepEqual(read.entries.map((entry) => [entry.kind, entry.body]), [
       ['evidence', evidence('a1', PRE_A1, 'passed', { class: 'c', rank: 'bounded' }, 'bounded')],
       ['evidence', evidence('a2', PRE_A2, 'failed', { class: 'c', rank: 'documented' }, 'asserted')],
+      ['unsupported', unsupported('a3', PRE_A3, 'no-reason-given')],
     ]);
     assert.equal(fs.existsSync(`${ledger}.lock`), false, 'the lock released');
   });
   recordingProject(({ root, session, asked, snapshot }) => {
-    assert.deepEqual(recordVerdicts(asked, [session], snapshot, ENDS.slice(2)), ['unsupported', 'refused']);
+    assert.deepEqual(recordVerdicts(asked, [session], snapshot, ENDS.slice(3)), ['refused']);
     assert.equal(fs.existsSync(path.join(root, 'l')), false, 'nothing kept: no folder made, no file, no lock');
   });
 });
@@ -1403,14 +1408,17 @@ test('recording: why a check has no answer and who says so; nothing for one that
   assert.deepEqual(left('error', { said: 'check-not-offered' }), ['error', says('error', 'check-not-offered', 'provider')]);
   assert.deepEqual(left('error', { reason: 'teardown' }), ['error', []]);
   assert.deepEqual(left('refused', { reason: 'check-not-offered' }), ['refused', []]);
-  assert.deepEqual(left('unsupported', { said: 'No.' }), ['unsupported', []]);
+  // `reason` is there for an unsupported verdict only if the provider's words are a stable token.
+  assert.deepEqual(left('unsupported', { said: 'no-build', reason: 'no-build' }), ['unsupported', [['unsupported', unsupported('a1', PRE_A1, 'no-build')]]]);
+  assert.deepEqual(left('unsupported', { said: 'No.' }), ['unsupported', [['unsupported', unsupported('a1', PRE_A1, 'no-reason-given')]]]);
   // The key of a check whose file changed no longer names what was checked. How it ended stands as it was counted.
   const change = (root) => fs.writeFileSync(path.join(root, 'm', 'a.txt'), 'changed\n');
   assert.deepEqual(left('refused', { reason: 'bad-final' }, change), ['refused', []]);
   assert.deepEqual(left('unavailable', { reason: 'executor-unavailable' }, change), ['unavailable', []]);
+  assert.deepEqual(left('unsupported', { said: 'No.' }, change), ['error', []]);
 });
 
-test('ledger: an undecided entry is left out only if the last word on its check says the same', () => {
+test('ledger: why a check has no answer is written only if the last word on it says otherwise', () => {
   const left = (...entries) => recordingProject(({ ledger }) => {
     for (const entry of entries) assert.equal(ledgerFile.appendAll(ledger, [entry], 1000).refused, undefined);
     return ledgerFile.read({ ledger }).entries.length;
@@ -1418,12 +1426,15 @@ test('ledger: an undecided entry is left out only if the last word on its check 
   const whole = { ...PRE_A1, inputs: { targets: ['sha256:1'] }, provider: { name: 'p', version: '1', protocol: '0.2' } };
   const said = (outcome, reason, by) => ({ kind: 'undecided', body: undecided('a1', whole, outcome, reason, by) });
   const late = said('error', 'timed-out', 'host');
-  const { outcome, by, ...rest } = late.body;
+  const cannot = (reason) => ({ kind: 'unsupported', body: unsupported('a1', whole, reason) });
   assert.equal(left(late, late), 1);
   assert.equal(left(late, said('unavailable', 'timed-out', 'host')), 2, 'another outcome');
   assert.equal(left(late, said('error', 'cancelled', 'host')), 2, 'another reason');
   assert.equal(left(late, said('error', 'timed-out', 'provider')), 2, 'said by another');
-  assert.equal(left(late, { kind: 'unsupported', body: rest }, late), 3, 'an unsupported entry came between');
+  assert.equal(left(late, cannot('timed-out'), late), 3, 'an unsupported entry came between');
+  assert.equal(left(cannot('no-build'), cannot('no-build')), 1);
+  assert.equal(left(cannot('no-build'), cannot('no-tool')), 2, 'unsupported for another reason');
+  assert.equal(left(cannot('timed-out'), late, cannot('timed-out')), 3, 'an undecided entry came between');
   assert.equal(left(late, { kind: 'evidence', body: { obligation: 'a1' } }, late), 2, 'evidence says nothing about why');
 });
 

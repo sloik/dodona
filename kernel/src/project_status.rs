@@ -4014,10 +4014,9 @@ mod run_input {
 
     /// What the ledger says of a check that ended without a verdict, as the
     /// entry's kind and its own fields: `unsupported` (decision 0042),
-    /// `undecided` (decision 0080), or nothing, for a provider that supports no
-    /// such check and gives no reason, a check that never started, and one whose
-    /// executor could not be confirmed gone. A provider's words are its reason
-    /// only if they are a stable word.
+    /// `undecided` (decision 0080), or nothing, for a check that never started,
+    /// and one whose executor could not be confirmed gone. A provider's words
+    /// are its reason only if they are a stable word.
     fn explanation(e: &Ended) -> Option<(&'static str, Vec<(&'static str, Value)>)> {
         let undecided = |outcome: &str, reason: &str, by: &str| {
             Some(("undecided", vec![("outcome", json::string(outcome)), ("reason", json::string(reason)), ("by", json::string(by))]))
@@ -4027,7 +4026,10 @@ mod run_input {
             Ended::Refused(reason) => undecided("error", reason, "host"),
             Ended::Verdict { .. } if ended_by_teardown(e) => None,
             Ended::Verdict { verdict, reason, said, .. } => match (verdict.as_str(), reason, said) {
-                ("unsupported", reason, _) => reason.as_ref().map(|r| ("unsupported", vec![("reason", json::string(r))])),
+                ("unsupported", reason, _) => {
+                    let reason = reason.as_deref().unwrap_or("no-reason-given");
+                    Some(("unsupported", vec![("reason", json::string(reason))]))
+                }
                 (outcome, Some(reason), _) => undecided(outcome, reason, "host"),
                 (outcome, None, Some(word)) if crate::status::is_reason(word) => undecided(outcome, word, "provider"),
                 (outcome, None, _) => undecided(outcome, "no-reason-given", "host"),
@@ -4621,8 +4623,12 @@ mod run_input {
                 let (mut finished, checks) = (vec![ended("o1", e)], [checkable("o1", &[("a.txt", A)])]);
                 let bodies = records(&mut finished, &checks, "linux/x86_64", "w", &mut files(&[("a.txt", Some(now))]));
                 let whose = |body: &Value| ["obligation", "platform", "writer"].map(|f| body.text(f).unwrap().to_owned());
-                assert!(bodies.iter().all(|(_, body)| whose(body) == ["o1", "linux/x86_64", "w"] && body.object().len() == 8));
-                let says = bodies.iter().map(|(kind, body)| [kind, body.get("outcome").str(), body.get("reason").str(), body.get("by").str()].join(" "));
+                let fields = |kind: &str| if kind == "unsupported" { 6 } else { 8 };
+                assert!(bodies.iter().all(|(kind, body)| whose(body) == ["o1", "linux/x86_64", "w"] && body.object().len() == fields(kind)));
+                let says = bodies.iter().map(|(kind, body)| {
+                    let words = ["outcome", "reason", "by"].iter().filter_map(|field| body.text(field));
+                    std::iter::once(*kind).chain(words).collect::<Vec<_>>().join(" ")
+                });
                 (verdict_of(&finished[0]).to_owned(), says.collect::<Vec<_>>())
             };
             for (e, ends, says) in [
@@ -4637,7 +4643,8 @@ mod run_input {
                 (said("error", Some("check-not-offered")), "error", "undecided error check-not-offered provider"),
                 (Ended::by_host("error", Some("teardown")), "error", ""),
                 (Ended::Refused("check-not-offered"), "check-not-offered", ""),
-                (said("unsupported", Some("No.")), "unsupported", ""),
+                (said("unsupported", Some("no-build")), "unsupported", "unsupported no-build"),
+                (said("unsupported", Some("No.")), "unsupported", "unsupported no-reason-given"),
             ] {
                 let says: Vec<String> = [says].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect();
                 assert_eq!(left(e, A), (ends.to_owned(), says));
@@ -4645,8 +4652,9 @@ mod run_input {
             // The key of a check whose file changed no longer names what was checked. How it ended stands as it was counted.
             assert_eq!(left(Ended::Refused("bad-final"), B), ("bad-final".to_owned(), vec![]));
             assert_eq!(left(Ended::by_host("unavailable", Some("executor-unavailable")), B), ("unavailable".to_owned(), vec![]));
+            assert_eq!(left(said("unsupported", Some("No.")), B), ("error".to_owned(), vec![]));
         }
-        /// Every check of the scripted run, ended every way a check can end that leaves no entry, or evidence.
+        /// Every check of the scripted run: two verdicts, two endings that leave no entry, and two unsupported ones without a reason.
         fn run() -> (Vec<Finished>, Vec<Checkable>) {
             let finished = vec![
                 ended("o1", verdict("passed", v(r#"{"class":"model","rank":"bounded","note":"n"}"#))),
@@ -4692,7 +4700,7 @@ mod run_input {
             let (mut finished, checks) = run();
             let mut now = files(&[("a.txt", Some(A)), ("b.txt", Some(B))]);
             let bodies = records(&mut finished, &checks, "linux/x86_64", "w", &mut now);
-            assert_eq!(bodies.len(), 2);
+            assert_eq!(bodies.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(), ["evidence", "evidence", "unsupported", "unsupported"]);
             let (first, second) = (&bodies[0].1, &bodies[1].1);
             assert_eq!(first.text("obligation"), Some("o1"));
             assert_eq!(second.text("obligation"), Some("o2"));
@@ -4752,7 +4760,7 @@ mod run_input {
             };
             let read = read_back(&root.join("l/run.ledger"));
             let entries = read.get("entries").array();
-            assert_eq!(entries.len(), 2);
+            assert_eq!(entries.len(), 4);
             assert!(matches!(read.get("torn"), Value::Bool(false)));
             for (entry, (kind, body)) in entries.iter().zip(&bodies) {
                 assert_eq!(entry.text("kind"), Some(*kind));

@@ -230,6 +230,15 @@ def says(who: str, *words: str | None) -> str:
     return f". {who} says: {': '.join(given)}" if given else ""
 
 
+def why(check: dict) -> str:
+    """Why a check has no answer, from the ledger. An entry for an unsupported check doesn't say whose reason it holds, and
+    only a host writes that there was none (decision 0080)."""
+    if undecided := check.get("undecided"):
+        return says("The host" if undecided["by"] == "host" else "Its provider", undecided["reason"])
+    reason = check.get("unsupported_reason")
+    return says("The host" if reason == "no-reason-given" else "Its provider", reason)
+
+
 def short(answer: dict, where: str) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
     each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation)."""
@@ -250,9 +259,12 @@ def short(answer: dict, where: str) -> list[str]:
                   for each, criterion in sorted(answer["judged"]["intents"][name]["criteria"].items())
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
-    lines += [f"check {clean(name)} {item['status']}" + (f" ({item['reason']})" if "reason" in item else "") for name, item in sorted(report["obligations"].items())]
-    lines += [f"no check can be made of {clean(name)}" + says("Its provider", row.get("code"), row.get("detail"))
-              for name in answer["not_checkable"] for row in [row for row in answer["not_checkable_why"] if row["name"] == name] or [{}]]
+    lines += [f"check {clean(name)} {item['status']}" + (f" ({item['reason']})" if "reason" in item else "") + why(item) for name, item in sorted(report["obligations"].items())]
+    for name in answer["not_checkable"]:
+        refusals = [row for row in answer["not_checkable_why"] if row["name"] == name]
+        several = len({row["binding"] for row in refusals}) > 1
+        lines += [f"no check can be made of {clean(name)}" + (f" in binding {clean(row['binding'])}" if several else "") + says("Its provider", row.get("code"), row.get("detail"))
+                  for row in refusals or [{}]]
     if counts := answer.get("counts"):
         kept = {"reused": "had a result already", "known_unsupported": "known to be unsupported"}
         ended = ", ".join(f"{counts[how]} {kept.get(how, how)}" for how in ("passed", "failed", "error", "unavailable", "unsupported", "refused", *kept) if counts[how])

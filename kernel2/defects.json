@@ -4385,8 +4385,8 @@
       "name": "run: a provider's own error loses its reason when a file changed",
       "model_case": null,
       "file": "project-run.js",
-      "find": "    const unsupported = end.outcome === 'unsupported' && end.reason !== undefined;\n",
-      "replace": "    const unsupported = end.outcome === 'unsupported' && end.reason !== undefined;\n    if (end.outcome === 'error' && !stillTheSame(root, startBody(sessions.find((each) => each.binding.name === end.binding), end.name).inputs)) delete end.said;\n",
+      "find": "      outcomes.push(why?.kind === 'undecided' ? end.outcome : 'error');\n",
+      "replace": "      outcomes.push(why?.kind === 'undecided' ? end.outcome : 'error');\n      if (end.outcome === 'error') delete end.said;\n",
       "witness": "run_run_cases: a provider's own error keeps its reason though a file changed"
     },
     {
@@ -5074,8 +5074,32 @@
       "witness": "run_run_cases: a report whose tools are not the run's is an error",
       "model_case": null,
       "file": "ledger-file.js",
-      "find": "    if (kind === 'undecided' && alreadySaid(before, body)) continue;\n",
-      "replace": ""
+      "find": "    if ((kind === 'undecided' || kind === 'unsupported') && alreadySaid(before, kind, body)) continue;\n",
+      "replace": "    if (kind === 'unsupported' && alreadySaid(before, kind, body)) continue;\n"
+    },
+    {
+      "name": "run: an unsupported answer without a reason leaves no entry",
+      "witness": "run_run_cases: an unsupported verdict without a reason code is recorded as one without a reason",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (end.outcome === 'unsupported') return { kind: 'unsupported', says: { reason: end.reason ?? 'no-reason-given' } };",
+      "replace": "if (end.outcome === 'unsupported') return end.reason === undefined ? null : { kind: 'unsupported', says: { reason: end.reason } };"
+    },
+    {
+      "name": "ledger: an unsupported entry that says nothing new is added",
+      "witness": "run_run_cases: a provider that says once more that it cannot leaves no second entry",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "    if ((kind === 'undecided' || kind === 'unsupported') && alreadySaid(before, kind, body)) continue;\n",
+      "replace": "    if (kind === 'undecided' && alreadySaid(before, kind, body)) continue;\n"
+    },
+    {
+      "name": "ledger: another reason from the same side is a repeat",
+      "witness": "run_run_cases: a provider that cannot for another reason leaves a new entry",
+      "model_case": null,
+      "file": "ledger-file.js",
+      "find": "['outcome', 'reason', 'by'].every(",
+      "replace": "['outcome', 'by'].every("
     },
     {
       "name": "status: between two ledgers the reason in the first one listed counts",
@@ -5290,14 +5314,14 @@
       "file": "ledger-file.js",
       "find": "const last = latestExplanation(before.entries, body.obligation, body.preimage, body);",
       "replace": "const last = latestExplanation(before.entries.filter((entry) => entry.kind === 'undecided'), body.obligation, body.preimage, body);",
-      "unit_witness": "test-run.js: ledger: an undecided entry is left out only if the last word on its check says the same"
+      "unit_witness": "test-run.js: ledger: why a check has no answer is written only if the last word on it says otherwise"
     },
     {
       "name": "ledger: the same reason with another outcome is a repeat",
       "file": "ledger-file.js",
       "find": "['outcome', 'reason', 'by'].every(",
       "replace": "['reason', 'by'].every(",
-      "unit_witness": "test-run.js: ledger: an undecided entry is left out only if the last word on its check says the same"
+      "unit_witness": "test-run.js: ledger: why a check has no answer is written only if the last word on it says otherwise"
     },
     {
       "name": "run: a run may list its ledger before another one",

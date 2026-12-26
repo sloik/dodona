@@ -3274,7 +3274,7 @@ def gap_run_refuses_ambiguous_write_paths() -> None:
     variants = ({"ledger": "l/owner.ledger.", "ledgers": ["l/owner.ledger."]},
                 {"ledger": "l /run.ledger", "ledgers": ["l /run.ledger"]},
                 {"owner_ledger": "l/run.ledger."}, {"transcript": "l/run.ledger "},
-                {"ledgers": ["l/run.ledger", "trace.json."]}, {"project": "trace.json "})
+                {"ledgers": ["trace.json.", "l/run.ledger"]}, {"project": "trace.json "})
     project_run.check_run_input(control)
     for changed in variants:
         try:
@@ -16080,7 +16080,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
     def test_the_report_says_why_and_whose_words_they_are(self):
         answer = copy.deepcopy(self.ANSWER) | {
-            "project_status": "unknown", "not_checkable": ["two.js", "x"], "not_checkable_why": [{"binding": "b", "name": "two.js", "code": "multiple-tests", "detail": "it holds 2"}, {"binding": "b", "name": "x"}],
+            "project_status": "unknown", "not_checkable": ["both.js", "two.js", "x"], "not_checkable_why": [
+                {"binding": "b", "name": "both.js", "code": "not-mine"}, {"binding": "b", "name": "two.js", "code": "multiple-tests", "detail": "it holds 2"}, {"binding": "b", "name": "x"}, {"binding": "c", "name": "both.js"}],
             "not_matched": [{"intent": "0001", "criterion": "1", "pattern": "gone.js*"}, {"intent": "0002", "criterion": "1", "pattern": "late.js*"}], "counts": {**self.COUNTS, "obligations": 3, "checked": 3, "error": 2, "refused": 1},
             "not_answered": [{"binding": "b", "name": "a", "ended": "error", "provider_reason": "tool-error"}, {"binding": "b", "name": "b", "ended": "error"}, {"binding": "b", "name": "c", "ended": "refused", "reason": "too-many-runs"}]}
         for held in (answer["judged"]["intents"], answer["report"]["intents"]):
@@ -16089,12 +16090,21 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual([line for line in lines if line.startswith("intent ") or " asks for " in line],  # each with its own intent
                          ["intent 0001 fulfilled", "  criterion 1 asks for gone.js*, and no check has such a name",
                           "intent 0002 fulfilled", "  criterion 1 asks for late.js*, and no check has such a name"])
-        for told in (["no check can be made of two.js. Its provider says: multiple-tests: it holds 2", "no check can be made of x"],
+        for told in (["no check can be made of both.js in binding b. Its provider says: not-mine", "no check can be made of both.js in binding c",  # which provider, where there are two
+                      "no check can be made of two.js. Its provider says: multiple-tests: it holds 2", "no check can be made of x"],
                      ["ran 3 of 3 checks: 2 error, 1 refused", "  a ended as error. Its provider says: tool-error", "  b ended as error", "  c ended as refused. The host says: too-many-runs"]):
             at = lines.index(told[0])
             self.assertEqual(lines[at:at + len(told)], told)
         # A status has no run of its own to tell about.
         self.assertNotIn("ended as", self.said("status", answer=run_run_cases.status_part(answer))[1])
+        # Why a check has no answer stands in the ledger, so every report says it, with who said it (decision 0080).
+        answer["report"]["obligations"] = {
+            "a": {"status": "unknown", "reason": "unavailable", "undecided": {"reason": "still-running", "by": "host"}}, "b": {"status": "unknown", "reason": "error", "undecided": {"reason": "no-licence", "by": "provider"}},
+            "c": {"status": "unknown", "reason": "unsupported", "unsupported_reason": "no-build"}, "d": {"status": "unknown", "reason": "unsupported", "unsupported_reason": "no-reason-given"}}
+        for verb, asked in (("run", answer), ("status", run_run_cases.status_part(answer))):
+            self.assertEqual([line for line in self.said(verb, answer=asked)[1].splitlines() if line.startswith("check ")],
+                             ["check a unknown (unavailable). The host says: still-running", "check b unknown (error). Its provider says: no-licence",
+                              "check c unknown (unsupported). Its provider says: no-build", "check d unknown (unsupported). The host says: no-reason-given"])
 
     def test_each_refusal_says_what_to_do(self):
         def lacking(name: str) -> tuple[int, str]:

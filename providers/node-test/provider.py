@@ -27,7 +27,7 @@ import pathlib
 import re
 import sys
 
-NAME, VERSION, PROTOCOL = "dodona.node-test", "0.3.1", "0.2"
+NAME, VERSION, PROTOCOL = "dodona.node-test", "0.4.0", "0.2"
 STRENGTH = {"class": "test", "rank": "sampled"}
 WALL_MS = 120_000
 OUTPUT_BYTES = 8_388_608  # the run's `output_bytes`, and what the runner keeps of each clean-run stream
@@ -307,6 +307,7 @@ def describe_run(body: dict) -> dict:
 
 
 TOP_LEVEL = re.compile(r"(not ok|ok) [0-9]+ - (.*)")
+PLAN, COUNT = re.compile(r"1\.\.[0-9]+"), re.compile(r"# (tests|skipped) ([0-9]+)")
 # A field of a top-level result's diagnostic block: two spaces in, so never a subtest's or a multi-line value's.
 FIELD = re.compile(r"  ([A-Za-z][A-Za-z0-9_]*): (.*)")
 
@@ -342,11 +343,22 @@ def failure_kind(lines: list[str], at: int) -> str:
     return "own" if fields.get("failureType") == ["testCodeFailure"] else "other"
 
 
+def counted(lines: list[str]) -> dict:
+    """Node's own count of the tests and cases of a run, and of those it skipped. It stands below the last plan line of the
+    TAP text. What a test prints stands above that line, behind a #, and what it throws is indented."""
+    plans = [at for at, line in enumerate(lines) if PLAN.fullmatch(line)]
+    return {said.group(1): int(said.group(2)) for line in lines[plans[-1]:] if (said := COUNT.fullmatch(line))} if plans else {}
+
+
 def interpret(obligation: dict, report: dict) -> dict:
     """Require exactly one top-level TAP result naming the test and agreeing with the exit status.
 
     For a planted defect, `passed` means the defect was caught: the clean copy passed, and then the named test
-    failed in its own code."""
+    failed in its own code.
+
+    A result says how many tests and cases there were and how many of them Node skipped (decision 0080). A test that
+    fails ends where it throws, so its failure isn't a finished look at the file. The run of a planted defect has to
+    show one failure or none, and either way it has shown it."""
     text = pathlib.Path(report["captured_output"]["path"]).read_text(encoding="utf-8", errors="replace")
     status = report.get("exit_status")
     if type(status) is not int:
@@ -356,6 +368,11 @@ def interpret(obligation: dict, report: dict) -> dict:
     config = obligation["config"]
     name = config["test"]
     summary = {"exit_status": status, "top_level_results": len(tops)}
+
+    def decided(verdict: str) -> dict:
+        reach = {"finished": "defect" in config or verdict == "passed", "stated": counted(lines)}
+        return {"final": {"verdict": verdict, "strength": STRENGTH, "reach": reach, "summary": summary}}
+
     if "defect" in config and lines[:1] == [STALE] and status == 3:
         # The runner prints this before any test runs and exits 3; a test printing it would not exit 3.
         return {"final": {"verdict": "error", "reason": "stale-defect", "summary": summary}}
@@ -369,17 +386,17 @@ def interpret(obligation: dict, report: dict) -> dict:
     (at, top), = tops
     if "defect" in config:
         if top.group(1) == "ok" and status == 0:
-            return {"final": {"verdict": "failed", "strength": STRENGTH, "summary": summary}}  # the defect survived
+            return decided("failed")  # the defect survived
         if top.group(1) == "not ok" and status == 1:
             kind = failure_kind(lines, at)
             if kind == "own":
-                return {"final": {"verdict": "passed", "strength": STRENGTH, "summary": summary}}
+                return decided("passed")
             reason = "defect-broke-loading" if kind == "loading" else "not-the-tests-own-failure"
             return {"final": {"verdict": "error", "reason": reason, "summary": summary}}
     elif top.group(1) == "ok" and status == 0:
-        return {"final": {"verdict": "passed", "strength": STRENGTH, "summary": summary}}
+        return decided("passed")
     elif top.group(1) == "not ok" and status == 1:
-        return {"final": {"verdict": "failed", "strength": STRENGTH, "summary": summary}}
+        return decided("failed")
     return {"final": {"verdict": "error", "reason": "result-and-exit-disagree", "summary": summary}}
 
 

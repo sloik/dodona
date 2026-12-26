@@ -2538,8 +2538,8 @@
     }
    ],
    "owner_ledger": null,
-   "name": "an error is not recorded",
-   "why": "Only passed and failed are recorded; an error is counted.",
+   "name": "an error is no evidence, but the ledger says how the check ended",
+   "why": "Only passed and failed are evidence. An error is counted, and the ledger says that the check gave no answer (decision 0080).",
    "expect": {
     "not_answered": [
      {
@@ -8030,8 +8030,8 @@
     }
    ],
    "owner_ledger": null,
-   "name": "an unsupported verdict is not recorded",
-   "why": "Only passed and failed are recorded.",
+   "name": "an unsupported verdict without a reason code is recorded as one without a reason",
+   "why": "Decision 0080. The provider cannot check o1, and what it says about that is a sentence, not a reason code. Without an entry the next status would say that the check never ran. With one it says that no reason was given, and the next run leaves the check out, as after every unsupported verdict.",
    "expect": {
     "not_answered": [
      {
@@ -8044,6 +8044,7 @@
     "recorded": {
      "o2": "passed"
     },
+    "written_kinds": ["unsupported", "evidence"],
     "counts": {
      "obligations": 2,
      "not_checkable": 0,
@@ -8051,7 +8052,13 @@
      "checked": 2,
      "passed": 1,
      "unsupported": 1
-    }
+    },
+    "status": {
+     "obligations": {
+      "o1": {"status": "unknown", "reason": "unsupported", "unsupported_reason": "no-reason-given", "non_vacuous": "none-planted"}
+     }
+    },
+    "retry_checked": 0
    }
   },
   {
@@ -8222,7 +8229,7 @@
    ],
    "owner_ledger": null,
    "name": "a strength above the manifest's is refused",
-   "why": "A final stronger than the provider declared is refused, never recorded.",
+   "why": "A final stronger than the provider declared is refused. It is never evidence, and the ledger names the rule it broke (decision 0080).",
    "expect": {
     "not_answered": [
      {
@@ -25596,7 +25603,7 @@
    }
   },
   {
-   "from": "an unsupported verdict is not recorded",
+   "from": "an unsupported verdict without a reason code is recorded as one without a reason",
    "case": {
     "name": "an unsupported check stays terminal within a retrying invocation",
     "why": "A genuine unsupported result ends its check even when the caller provides a retry budget.",
@@ -25612,6 +25619,7 @@
       "passed": 1,
       "unsupported": 1
      },
+     "retry_checked": 0,
      "automatic_retry_inputs": []
     },
     "run_input_edit": [
@@ -26097,7 +26105,7 @@
    }
   },
   {
-   "from": "an error is not recorded",
+   "from": "an error is no evidence, but the ledger says how the check ended",
    "case": {
     "name": "checks without a verdict are listed by how each ended",
     "why": "Decision 0082. The entries are sorted by canonical text, where `ended` comes before `name`. The order of the plan is o1, o2.",
@@ -26275,7 +26283,7 @@
    }
   },
   {
-   "from": "an error is not recorded",
+   "from": "an error is no evidence, but the ledger says how the check ended",
    "case": {
     "name": "a provider's word teardown is not the host's",
     "why": "Decisions 0051 and 0082. Only the host can say that an ending was not confirmed. The same word from a provider is passed on as the provider's. It neither refuses the run nor stops the retry.",
@@ -26457,10 +26465,10 @@
    }
   },
   {
-   "from": "an error is not recorded",
+   "from": "an error is no evidence, but the ledger says how the check ended",
    "case": {
     "name": "a provider's reason that is no string is left out",
-    "why": "Decision 0082 rule 3. Nothing is made up for it: the entry says how the check ended.",
+    "why": "Decision 0082 rule 3. Nothing is made up for it: the list says how each check ended, and the ledger that no reason was given.",
     "providers": {
      "t.check": {
       "code": [
@@ -26628,13 +26636,14 @@
        "name": "o1"
       }
      ],
-     "written_kinds": ["undecided"],
+     "written_kinds": ["unsupported", "undecided"],
+     "retry_checked": 1,
      "undecided": [["o2", "error", "no-reason-given", "host"]]
     }
    }
   },
   {
-   "from": "an error is not recorded",
+   "from": "an error is no evidence, but the ledger says how the check ended",
    "case": {
     "name": "a provider's reason is passed on as it is",
     "why": "Decision 0082 rule 4. The kernel changes no character of a provider's words. Whoever prints them has to.",
@@ -26803,7 +26812,7 @@
    }
   },
   {
-   "from": "an error is not recorded",
+   "from": "an error is no evidence, but the ledger says how the check ended",
    "case": {
     "name": "a check its provider ends before any run says why",
     "why": "Decision 0082 rule 3. A provider can end a check as unsupported in its first answer, before anything has run.",
@@ -27162,7 +27171,7 @@
    }
   },
   {
-   "from": "an error is not recorded",
+   "from": "an error is no evidence, but the ledger says how the check ended",
    "case": {
     "name": "a reason from an earlier try is not kept",
     "why": "Decision 0082 rule 3. The provider ends the check in error, and says why. At the retry the executor does not answer, so nobody says why it ended this time.",
@@ -28055,6 +28064,209 @@
       "sample-assignment",
       "evidence",
       "sample-result"
+     ]
+    }
+   }
+  },
+  {
+   "from": "run keeps a varying hard gate open after partial samples",
+   "checks": {
+    "o1": {
+     "verdict": "unsupported",
+     "reason": "no-such-engine"
+    }
+   },
+   "case": {
+    "name": "a provider that says once more that it cannot leaves no second entry",
+    "why": "Decision 0080: a repeat adds nothing. o1 has a result that counts and waits for a sample, so its provider is asked on each run and says each time what the ledger already says. The ledger does not grow with that.",
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w"
+        }
+       },
+       {
+        "kind": "unsupported",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "reason": "no-such-engine",
+         "writer": "w"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 1,
+      "known_unsupported": 0,
+      "checked": 1,
+      "passed": 0,
+      "unsupported": 1
+     },
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "unsupported",
+       "name": "o1",
+       "provider_reason": "no-such-engine"
+      }
+     ],
+     "status": {
+      "obligations": {
+       "o1": "passed",
+       "o2": "passed"
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "retry_checked": 1,
+     "retry_project_status": "unknown",
+     "sample_slots": [
+      1,
+      1
+     ],
+     "sample_results": 0,
+     "written_kinds": [
+      "evidence",
+      "evidence",
+      "unsupported",
+      "sample-assignment"
+     ]
+    }
+   }
+  },
+  {
+   "from": "run keeps a varying hard gate open after partial samples",
+   "checks": {
+    "o1": {
+     "verdict": "unsupported",
+     "reason": "engine-not-licensed"
+    }
+   },
+   "case": {
+    "name": "a provider that cannot for another reason leaves a new entry",
+    "why": "The provider's last word on o1 has changed, so the ledger takes it. The second run has nothing new to say and adds nothing.",
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w"
+        }
+       },
+       {
+        "kind": "unsupported",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "reason": "no-such-engine",
+         "writer": "w"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 1,
+      "known_unsupported": 0,
+      "checked": 1,
+      "passed": 0,
+      "unsupported": 1
+     },
+     "not_answered": [
+      {
+       "binding": "checks",
+       "ended": "unsupported",
+       "name": "o1",
+       "provider_reason": "engine-not-licensed"
+      }
+     ],
+     "status": {
+      "obligations": {
+       "o1": "passed",
+       "o2": "passed"
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "retry_checked": 1,
+     "retry_project_status": "unknown",
+     "sample_slots": [
+      1,
+      1
+     ],
+     "sample_results": 0,
+     "written_kinds": [
+      "evidence",
+      "evidence",
+      "unsupported",
+      "sample-assignment",
+      "unsupported"
      ]
     }
    }

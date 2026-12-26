@@ -166,10 +166,10 @@ def unsupported_for(entries: list[dict], name: str, preimage: dict, writer: str,
     return last is not None and last["kind"] == "unsupported"
 
 
-def already_said(entries: list[dict], body: dict) -> bool:
+def already_said(entries: list[dict], kind: str, body: dict) -> bool:
     """Whether the last entry on this check says the same: a repeat would tell nothing new (decision 0080)."""
     last = latest_explanation(entries, body)
-    return last is not None and last["kind"] == "undecided" and all(last["body"][field] == body[field] for field in ("outcome", "reason", "by"))
+    return last is not None and last["kind"] == kind and all(last["body"].get(field) == body.get(field) for field in ("outcome", "reason", "by"))
 
 
 
@@ -240,7 +240,7 @@ def packed_records(data: bytes, records: list[tuple[str, dict]]) -> tuple[int, b
             if identity in retained:
                 continue
             retained.add(identity)
-        if kind == "undecided" and already_said(read["entries"], body):
+        if kind in EXPLAINS and already_said(read["entries"], kind, body):
             continue
         entry = {"previous": previous, "kind": kind, "body": body}
         raw = canonical.encode(entry).encode("utf-8")
@@ -567,8 +567,8 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
             name for name in started
             if finals[name].get("final", {}).get("verdict") in ("error", "unavailable")
         ]
-    # Step 13: record passed and failed verdicts, stable unsupported reasons, and why a check that was started has no
-    # answer (decision 0080), in plan order. Decision 0082 rule 3: each check that ends without a verdict is named, with
+    # Step 13: record passed and failed verdicts, that a provider supports no such check, and why a check that was started
+    # has no answer (decision 0080), in plan order. Decision 0082 rule 3: each check that ends without a verdict is named, with
     # the host's reason or with its provider's own words. The two stay apart, so nothing a provider says can be taken
     # for the host's.
     records, silent = [], []
@@ -579,7 +579,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
         ended = "refused" if "refused" in got else "unavailable" if got.get("unavailable") else final["verdict"]
         reason = got["refused"] if ended == "refused" else final.get("reason")
         by_provider = got.get("by_provider", False)
-        unsupported = ended == "unsupported" and stable_reason(reason)
+        unsupported = ended == "unsupported"
         evidence = ended in ("passed", "failed")
         undecided = ended in ("error", "unavailable", "refused") and got.get("refused") != "check-not-offered"
         # The key of a check whose inputs changed no longer names what was checked, so nothing is recorded under it.
@@ -597,7 +597,7 @@ def run_with_sessions(asked, reader: host.DirectoryReader | None, kernel: list[s
             identity = {"obligation": name, "preimage": preimage, "core_key": canonical.identity(preimage),
                         "platform": platform, "writer": writer}
             if unsupported:
-                records.append(("unsupported", dict(identity, reason=reason)))
+                records.append(("unsupported", dict(identity, reason=reason if stable_reason(reason) else "no-reason-given")))
             elif undecided:
                 stated = by_provider and stable_reason(reason)
                 records.append(("undecided", dict(identity, outcome="unavailable" if ended == "unavailable" else "error",

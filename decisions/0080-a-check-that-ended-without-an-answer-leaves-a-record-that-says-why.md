@@ -52,8 +52,9 @@ A run appends one ledger entry of kind `undecided` for each check that it starte
 
 - **The host states what it saw.** The reason is how the run ended (`timed-out`, `cancelled`, `limit-exceeded`, and `lost` for a submitted run, [decision 0043](0043-recover-submissions-by-key-and-handle.md)), `still-running` for a submitted run that hasn't ended, `executor-unavailable`, what is wrong with an executor's answer that can't be used (such as `run-missing`), or the name of the rule that refused the check. The [kit's contract](../conformance/README.md#why-a-check-gave-no-answer) lists them all. The outcome is `unavailable` for `still-running` and `executor-unavailable`, and `error` for every other reason, so also for a refused check.
 - **The provider states a limit of its tool,** as the `reason` of a final `error`. A final `error` with no valid reason is recorded with the reason `no-reason-given`, by `host`.
+- **An `unsupported` answer leaves its entry without a reason too.** 0042 wrote none when the provider's reason was missing or malformed. The next `status` then said `never-run` about a check that had run, and every run asked the provider again. Such an answer is now recorded with the reason `no-reason-given`, and later runs skip the check as they skip any other unsupported one. This amends 0042.
 - **One entry for each check and run,** for the last attempt of that run. Retries within a run ([decision 0041](0041-bounded-rechecks-use-the-same-executor.md)) don't add more.
-- **A repeat adds nothing.** If the latest entry in the ledger that the run writes to, for the same obligation, writer, platform and key, already states the same outcome, reason and `by`, no entry is appended. So the ledger doesn't grow with a check that fails the same way each night. It says that the check is undecided and why, not how often it was tried.
+- **A repeat adds nothing.** If the latest entry of the two kinds in the ledger that the run writes to, for the same obligation, writer, platform and key, already says the same, no entry is appended. The same means the same kind and reason, and for an undecided check also the same outcome and `by`. So the ledger doesn't grow with a check that fails the same way each night. It says that the check is undecided and why, not how often it was tried. Where two executors take turns and fail for different reasons, each run does add an entry, because the latest one has to say why now.
 - **What isn't recorded:** a check whose inputs changed while it ran, because its key no longer names what was checked; a check whose executor could not be confirmed gone ([decision 0051](0051-a-host-reports-a-teardown-it-cannot-confirm.md)), which the run refuses by name; and a run that is refused as a whole, because then nothing in it can be relied on.
 - The entries are written in the same append as the evidence, in the order of the checks.
 
@@ -112,7 +113,8 @@ The interim ends with the first protocol version after 0.2: there, a `passed` of
   - one that stops the next run from trying the check;
   - one that is preferred to evidence that counts;
   - a reason taken from another writer, another platform or an old key;
-  - a repeat that is appended, and a new reason that isn't;
+  - a repeat of either kind that is appended, and a new reason that isn't;
+  - an `unsupported` answer without a reason that leaves no entry;
   - a pass with `finished: false` that counts;
   - `reach` lost between the final and the report, and a missing one shown as finished.
 - The two shipped test and model providers state `reach`: whether the model checker's search was complete, with its count of states; and the number of tests that ran.

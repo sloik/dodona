@@ -75,7 +75,7 @@
         "passed",
         "failed"
       ],
-      "description": "Only reusable verdicts are written to the ledger. Other outcomes are reported and logged, not recorded as evidence."
+      "description": "Only reusable verdicts are recorded as evidence. Other outcomes are reported, and an entry of another kind says why the check has no answer."
     },
     "inputs": {
       "type": "object",

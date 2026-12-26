@@ -129,6 +129,18 @@ class Verdicts(unittest.TestCase):
         test = "test('outer', async (t) => { await t.test('inner', () => {}); });"
         self.assertEqual(self.verdict("outer", test)["verdict"], "passed")
 
+    def test_a_result_says_how_many_tests_ran(self):
+        # Decision 0080: Node's own count, cases included. A test can print or throw the same words, but only above it.
+        # A test that fails ends where it throws, so nobody knows what it would have looked at after that.
+        forged = "1..9\\n# tests 9\\n# skipped 9"
+        test = ("test('outer', async (t) => { console.log('" + forged + "'); await t.test('a', () => {}); "
+                "await t.test('b', { skip: true }, () => {}); %s });")
+        for end, verdict in (("", "passed"), ("throw new Error('x\\n" + forged + "');", "failed")):
+            with self.subTest(verdict=verdict):
+                final = self.verdict("outer", test % end)
+                self.assertEqual((final["verdict"], final["reach"]), (verdict, {"finished": verdict == "passed", "stated": {"tests": 3, "skipped": 1}}))
+        self.assertNotIn("reach", self.verdict("wanted", "test('other', () => {});"))
+
     def test_a_success_under_a_different_name_is_an_error(self):
         self.assertEqual(self.verdict("wanted", "test('other', () => {});")["verdict"], "error")
 
@@ -328,7 +340,18 @@ class DefectRuns(unittest.TestCase):
 
     def test_a_defect_the_test_catches_is_passed(self):
         self.assertEqual(self.run_defect(test="adds"), {
-            "verdict": "passed", "strength": provider.STRENGTH, "summary": {"exit_status": 1, "top_level_results": 1}})
+            "verdict": "passed", "strength": provider.STRENGTH, "reach": {"finished": True, "stated": {"tests": 1, "skipped": 0}},
+            "summary": {"exit_status": 1, "top_level_results": 1}})
+
+    def test_a_result_says_how_many_tests_ran_on_the_copy_with_the_defect(self):
+        # Decision 0080. The defect adds a case, so the count is not the one of the clean copy.
+        self.files["k/tests/add.test.js"] = self.TEST.replace("() => { assert.equal(add(1, 2), 3); }", (
+            "async (t) => { for (const n of add.cases) await t.test('case ' + n, { skip: n === 3 }, () => {}); assert.equal(add(1, 2), 3); }"))
+        self.files["k/lib/add.js"] = "module.exports = (a, b) => a + b;\nmodule.exports.cases = [1, 3];\n"
+        for change, verdict, tests in (({"find": "[1, 3]", "replace": "[1, 3, 4]"}, "failed", 4), ({"find": "a + b;", "replace": "a - b;"}, "passed", 3)):
+            with self.subTest(verdict=verdict):
+                final = self.run_defect(test="adds", **change)
+                self.assertEqual((final["verdict"], final["reach"]), (verdict, {"finished": True, "stated": {"tests": tests, "skipped": 1}}))
 
     def test_a_defect_the_test_misses_is_failed(self):
         self.assertEqual(self.run_defect(test="adds", find="// sum", replace="// total")["verdict"], "failed")
@@ -430,6 +453,7 @@ class DefectVerdicts(unittest.TestCase):
             printed = pathlib.Path(tmp) / "printed.txt"
             printed.write_text(text, encoding="utf-8")
             final = provider.interpret(self.OBLIGATION, {"captured_output": {"path": str(printed)}, "exit_status": status})["final"]
+        self.assertEqual(("strength" in final, "reach" in final), (final["verdict"] != "error",) * 2)
         return final["verdict"], final.get("reason")
 
     def test_caught_only_by_the_named_tests_own_failure(self):

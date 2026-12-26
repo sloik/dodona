@@ -609,11 +609,11 @@ function endedByTeardown(end) {
 }
 
 // What the ledger says of a check that ended without a verdict: `unsupported` (decision
-// 0042), `undecided` (decision 0080), or nothing (null): for a provider that supports no
-// such check and gives no reason, a check that never started, and one whose executor could
-// not be confirmed gone. A provider's words are its reason only if they are a stable token.
+// 0042), `undecided` (decision 0080), or nothing (null): for a check that never started,
+// and one whose executor could not be confirmed gone. A provider's words are its reason
+// only if they are a stable token.
 function explanationOf(end) {
-  if (end.outcome === 'unsupported') return end.reason === undefined ? null : { kind: 'unsupported', says: { reason: end.reason } };
+  if (end.outcome === 'unsupported') return { kind: 'unsupported', says: { reason: end.reason ?? 'no-reason-given' } };
   if (end.reason === 'check-not-offered' || endedByTeardown(end)) return null;
   const stated = end.reason === undefined && isReason(end.said);
   const reason = stated ? end.said : end.reason ?? 'no-reason-given';

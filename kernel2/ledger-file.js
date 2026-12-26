@@ -248,9 +248,9 @@ function appendHeld(path, entries, check, io) {
 
 // Whether the last entry that says why this check has no answer says the same, so that a
 // repeat would tell nothing new (decision 0080). The ledger read is the one that is held.
-function alreadySaid(before, body) {
+function alreadySaid(before, kind, body) {
   const last = latestExplanation(before.entries, body.obligation, body.preimage, body);
-  return last?.kind === 'undecided' && ['outcome', 'reason', 'by'].every((field) => last.body[field] === body[field]);
+  return last?.kind === kind && ['outcome', 'reason', 'by'].every((field) => last.body[field] === body[field]);
 }
 
 function pack(before, entries) {
@@ -265,7 +265,7 @@ function pack(before, entries) {
       if (retained.has(key)) continue;
       retained.add(key);
     }
-    if (kind === 'undecided' && alreadySaid(before, body)) continue;
+    if ((kind === 'undecided' || kind === 'unsupported') && alreadySaid(before, kind, body)) continue;
     const entry = ledger.encodeEntry({ previous, kind, body });
     lines.push(entry.line);
     identities.push(entry.identity);
