@@ -197,7 +197,7 @@ def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, s
     site = {"kernel": [node, str(ROOT / "kernel2" / "dodona-kernel2.js")],
             "executor": [sys.executable, str(ROOT / "conformance" / "provider" / "pinned_executor.py"), SITE.as_posix()],
             "tools": tools, "providers": {name: here[name] for name in needed}, "reference_line": line,
-            "absent": {name: place for name, place in wanted.items() if place is not None and not (project / place).is_dir()}}
+            "left_out": {name: wanted[name] for name, tool in found.items() if not isinstance(tool, dict)}}
     (project / SITE).parent.mkdir(exist_ok=True)
     (project / SITE).write_text(json.dumps(site, indent=1) + "\n", encoding="utf-8")
     print(one_line(f"{SITE.as_posix()} names the providers {', '.join(needed)}, the tools {', '.join(tool['name'] for tool in tools) or 'none'} and the reference line {line}"))
@@ -234,9 +234,9 @@ def reference(project: pathlib.Path, line: str) -> tuple[str, dict | None]:
 
 
 def arrived(project: pathlib.Path, site: dict) -> list[str]:
-    """What the project has now and lacked when the site file was written. No check gets it until that is written again."""
-    return [one_line(f"{place} is there now, and was not when {SITE.as_posix()} was written, so no check gets the tool {name}. Write it again with `use.py site`")
-            for name, place in sorted(site.get("absent", {}).items()) if (project / place).is_dir()]
+    """What the site file left out and could name now. No check gets it until that is written again."""
+    return [one_line(f"{place} can be used now, and could not when {SITE.as_posix()} was written, so no check gets the tool {name}. Write it again with `use.py site`")
+            for name, place in sorted(site.get("left_out", {}).items()) if isinstance(stands_here(project, name, place), dict)]
 
 
 def request(project: pathlib.Path, site: dict) -> tuple[dict, str]:

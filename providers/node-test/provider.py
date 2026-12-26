@@ -49,15 +49,17 @@ FIELDS = {"name", "test", "file", "find", "replace"}
 PACKAGES, INSTALLED = "node-packages", "node_modules"
 NAMEABLE = re.compile(r"[A-Za-z0-9._-]+")
 # How a run gets them. Node looks for a package only in a folder of this name above the file that asks, so a runner links it into the
-# folder the test runs in, and takes the link away again before anything is deleted there. A run can name only a file of a tool, so
-# the last argument is any file in that folder, and `packages_from` has the runner go up from it. That text stands before a runner
-# only if the check has the tool. On Windows the link is a junction, which needs no right.
+# folder the test runs in, and takes the link away again before anything is deleted there. A test may have put something of its own
+# in that place. That is no link, and it goes with the folder it is in. A run can name only a file of a tool, so the last argument
+# is any file in that folder, and `packages_from` has the runner go up from it. That text stands before a runner only if the check
+# has the tool. On Windows the link is a junction, which needs no right.
 LINKS = """
 const beside = (dir) => path.join(dir, '""" + INSTALLED + """');
 const link = (dir) => { if (typeof packages === 'string') fs.symlinkSync(packages, beside(dir), 'junction'); };
 const unlink = (dir) => {
   if (typeof packages !== 'string') return;
-  try { fs.unlinkSync(beside(dir)); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  const there = fs.lstatSync(beside(dir), {throwIfNoEntry: false});
+  if (there !== undefined && there.isSymbolicLink()) fs.unlinkSync(beside(dir));
 };
 """
 # The runner of a test with packages: the plain command, with the link beside it. It ends as that command ends, or with 2.
@@ -85,7 +87,8 @@ STALE, CLEAN_FAILED, UNKNOWN_TEST, RAN = SPEAKS + "stale", SPEAKS + "clean-copy-
 # into a second fresh folder, so that the defect run sees nothing the clean run wrote (#301), replace there the one
 # occurrence of `find` (bytes, taken literally) and run the file again. Then it prints RAN with what was reported of
 # that run, and exits with its status, or with 2 if it did not end by itself. In every case its own line comes
-# first, and after it what the last run printed, cut to TEXT_BYTES a stream. If it cannot finish, it exits 2.
+# first, and after it what the last run printed, cut to TEXT_BYTES a stream. If it cannot finish, it exits 2. So it does if one
+# of its folders cannot be cleared away, and it still clears the other.
 #
 # Both runs are made the same way, so that the replacement is all they differ in: each has a folder for temporary
 # files of its own, each keeps whole stack traces, each is stopped if it prints more than OUTPUT_BYTES. Node gives a
@@ -214,8 +217,15 @@ try {
   fs.writeSync(2, String(err) + nl);
   status = 2;
 } finally {
-  for (const dir of dirs) unlink(path.join(dir, 'work'));
-  for (const dir of dirs) fs.rmSync(dir, {recursive: true, force: true});
+  for (const dir of dirs) {
+    try {
+      unlink(path.join(dir, 'work'));
+      fs.rmSync(dir, {recursive: true, force: true});
+    } catch (err) {
+      fs.writeSync(2, String(err) + nl);
+      status = 2;
+    }
+  }
 }
 process.exitCode = status;
 """).split())
@@ -433,7 +443,7 @@ def describe_run(body: dict) -> dict:
     config = body["obligation"]["config"]
     ahead, packages = "", []
     if any(tool["name"] == PACKAGES for tool in body["tools"]):
-        if any(f["path"].startswith(INSTALLED + "/") for f in body["inputs"]):
+        if any(f["path"].split("/")[0].casefold() == INSTALLED for f in body["inputs"]):  # one folder where case doesn't count
             return cannot_check("installed-files-claimed")
         file = file_among(pathlib.Path(INSTALLED))
         if file is None:

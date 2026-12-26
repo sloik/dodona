@@ -43,13 +43,15 @@ Node's own guide says the same: [`NODE_PATH` is not part of resolving `import`](
 
 **2. A provider's manifest says that such a tool stands in the project.** Its entry in `tools` gets the field `in_project`, a path from the project's folder, here `node_modules`. `tools/use.py site` takes the tool from there and from nowhere else. It has no version of its own, so the site states `0`; its digest says what is in it.
 
-A project may have no such folder, an empty one, or one that can't be measured whole. The site then leaves the tool out and says why, and the checks run without it, as they do today. A folder that turns up later is named by `status` and `run` until the site is written again. In the same way, a fixture names the tool only if its project has it.
+A project may have no such folder, an empty one, or one that can't be measured whole. The site then leaves the tool out and says why, and the checks run without it, as they do today. Once the folder can be used, `status` and `run` say so until the site is written again. To find that out they measure the folder each time, as they do with every tool of the site. In the same way, a fixture names the tool only if its project has it.
 
-**3. The provider's own runner makes the link.** A run can name a tool only by a file in it. So the provider names the first file in the folder that a run may name, such as `.package-lock.json`, and the runner finds the folder from that. It links the folder into the run's as `node_modules`, starts `node --test` as before, takes the link away and passes on what was printed and the exit status. In a run that plants a mistake, both copies of the project get the link. On Windows the link is a junction, which needs no special rights.
+The kit puts the tool into its own copy of the fixture's project. So it refuses a manifest that names a place outside a project, a fixture with a file of its own at that place, above it or in it, and a fixture with two such tools of which one stands in the other.
 
-Two cases end as `unsupported` without a run: the binding matches files in `node_modules`, where the link would have to stand (`installed-files-claimed`), and the folder holds no file that a run may name (`no-nameable-package`).
+**3. The provider's own runner makes the link.** A run can name a tool only by a file in it. So the provider names the first file in the folder that a run may name, such as `.package-lock.json`, and the runner finds the folder from that. It links the folder into the run's as `node_modules`, starts `node --test` as before, takes the link away and passes on what was printed and the exit status. In a run that plants a mistake, both copies of the project get the link. If a test has put something of its own in the link's place, the runner leaves it there, and it goes with the run's folder. On Windows the link is a junction, which needs no special rights.
 
-**4. The kit's executor measures each tool of a batch twice, however many runs use it:** before the first run that lists it and after the last run of the batch. Until now it did so around every run. If a tool has changed, every run that listed it is `cancelled`, and each names up to five of the files that differ. This costs something:
+Two cases end as `unsupported` without a run: the binding matches `node_modules` itself or files in it, in upper or lower case, where the link would have to stand (`installed-files-claimed`), and the folder holds no file that a run may name (`no-nameable-package`).
+
+**4. The kit's executor measures each tool of a batch twice, however many runs use it:** before the first run that lists it and after the last run of the batch. Until now it did so around every run. If a tool has changed, every run that listed it is `cancelled`, however it had ended, and names up to five files that differ in each such tool. A run that had no result anyway still says why. This costs something:
 
 - A tool that one run changed can be started by the next. All of them are cancelled then, but they have run.
 - `use.py run` hands over all open checks as one batch. So one test that writes into the packages takes the results of all the others with it.
@@ -83,11 +85,12 @@ Each case was written first and seen to fail.
 
 1. **A test with an installed package comes to its verdict through the command, a kernel and the executor.** Without the package it ends as `package-not-found`. After an edit in an installed file its result counts no more.
 2. **`require` and `import`,** each in a test, in one that catches a planted mistake and in one that misses it, for the provider alone and for the kit's fixture through both kernels, on every platform.
-3. **The clean-up leaves the installed files alone:** the runner's, the executor's, and the executor's after it ended a run.
-4. **One changed tool takes back every result it gave, and no other.** Each tool is measured twice, however many runs use it.
-5. **The site** with the folder, without it, with an empty one, with a link that leads out, with one that turns up later, and where the folder is itself a link.
+3. **The clean-up leaves the installed files alone:** the runner's, the executor's, and the executor's after it ended a run. A test that put a folder or a file of its own in the link's place keeps its verdict.
+4. **One changed tool takes back every run that listed it, however that had ended, and no other.** Each tool is measured twice, however many runs use it.
+5. **The site** with the folder, without it, with an empty one, with a link that leads out, with one that can be used only later, and where the folder is itself a link.
+6. **The kit's copy of the project,** with each place that rule 2 refuses.
 
-`gap_installed_packages_reach_a_test` and `gap_pinned_executor_refusals_can_fail` plant a mistake for each of these rules and require the case beside it to fail.
+`gap_installed_packages_reach_a_test` and `gap_pinned_executor_refusals_can_fail` plant a mistake for each of the first five and require the case beside it to fail. The sixth is in the kit's own cases, which it runs with `--self-test`.
 
 What was tried by hand with the finished code on macOS (`self`): the same three packages, 611 to 615 files and links, installed by npm with and without a lock file, by pnpm and by Yarn 1. Each time a test and its planted mistake passed, and neither counted after one more line in an installed file.
 

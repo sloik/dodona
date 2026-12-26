@@ -35,6 +35,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import canonical  # noqa: E402
 import host  # noqa: E402
+import pathcheck  # noqa: E402
 import provider_fixture  # noqa: E402
 import provider_host  # noqa: E402
 import relay_executor  # noqa: E402
@@ -85,6 +86,11 @@ def site_has_its_shape(site) -> bool:
                 and len({tool["name"] for tool in tools}) == len(tools))
     except (KeyError, TypeError, AttributeError):
         return False
+
+
+def meet(one: str, other: str) -> bool:
+    """Whether two paths are one place or one lies in the other, also on a machine that does not tell upper case from lower."""
+    return all(mine == yours for mine, yours in zip(pathcheck.fold(one).split("/"), pathcheck.fold(other).split("/")))
 
 
 def absolute(command: list[str]) -> list[str]:
@@ -176,10 +182,15 @@ class Answers:
         needed = {name for name, place in stands.items() if place is None}
         if not needed <= set(fixture["tools"]) <= set(stands):
             raise Wrong("fixture", "tools", f"the manifest needs {sorted(needed)} and may use {sorted(set(stands) - needed)}, and the fixture names {sorted(fixture['tools'])}")
+        for name, place in stands.items():
+            if place is not None and pathcheck.check(place.encode("utf-8", "surrogatepass")) is not None:
+                raise Wrong("fixture", "tools", f"the manifest has the tool {name} stand at {place!r}, which is no place in a project")
         self.in_place = {name: stands[name] for name in fixture["tools"] if stands[name] is not None}
         for name, place in self.in_place.items():
-            if taken := [file for file in fixture["files"] if file.startswith(place + "/")]:
-                raise Wrong("fixture", "tools", f"the project has {taken[0]!r} of its own in the folder where the tool {name} stands")
+            if taken := [file for file in fixture["files"] if meet(file, place)]:
+                raise Wrong("fixture", "tools", f"the project has {taken[0]!r} of its own where the tool {name} stands")
+            if others := [other for other, there in self.in_place.items() if other != name and meet(there, place)]:
+                raise Wrong("fixture", "tools", f"the tools {name} and {others[0]} stand in one another, and the kit has each of them apart")
         for name in fixture["files"]:
             self.write(name, (beside / fixture["project"] / name).read_bytes())
 

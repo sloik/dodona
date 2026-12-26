@@ -14,6 +14,12 @@ import sys
 import planted_provider as base
 
 MODE = sys.argv[1] if len(sys.argv) > 1 else "right"
+IN_PROJECT = {  # the tools of these modes that stand in the project, and where
+    "can-use-a-tool-of-the-project": {"shelf": "shelf"},
+    "can-use-a-tool-deep-in-the-project": {"shelf": "shelf/deep"},
+    "looks-for-a-tool-outside-the-project": {"shelf": "../shelf"},
+    "can-use-one-tool-inside-another": {"shelf": "shelf", "book": "shelf/book"},
+}
 STAYED = pathlib.Path("stayed")  # what the mode `stays-changed` leaves behind, in the folder the kit made
 session_manifest = base.manifest
 
@@ -23,8 +29,7 @@ def manifest() -> dict:
     body.update(name="planted-verifier", tools=[{"name": "ruler", "constraint": ">=1"}])
     if MODE == "needs-a-tool-its-fixture-does-not-name":
         body["tools"].append({"name": "saw", "constraint": ">=1"})
-    if MODE == "can-use-a-tool-of-the-project":
-        body["tools"].append({"name": "shelf", "constraint": ">=0", "in_project": "shelf"})
+    body["tools"] += [{"name": name, "constraint": ">=0", "in_project": place} for name, place in IN_PROJECT.get(MODE, {}).items()]
     if MODE == "offers-no-check":
         body["capabilities"] = [{"capability": "decision.index"}]
     return body

@@ -11,8 +11,9 @@ standard input. It answers on one line `{"ended": true, "reports": [{"run_key", 
   still says what was measured, to show which one it was. Name the whole folder of a tool that is more than one file: what
   is not measured is not pinned.
 - A tool is measured once before the first run of the batch that lists it and once after the last run (decision 0088). If it
-  has changed by then, no run that listed it has a result, because nobody knows which run had which. One that was also put
-  back by then is not noticed. Nothing is answered before that.
+  has changed by then, no run that listed it has a result, because nobody knows which run had which. Each is `cancelled`,
+  however it had ended, and names what is different. One that was also put back by then is not noticed. Nothing is answered
+  before that.
 - The program and each `${tool:NAME}/PATH` is one exact file of a tool. A tool that is a single file holds only that one, so
   the last part of PATH must be its name; `.exe` may be left out. Nothing is searched for and no shell is used. A file that
   this platform cannot start by itself needs its runtime as the program.
@@ -317,17 +318,23 @@ def reported(item: dict, ran: list[dict], work: Callable[[pathlib.Path], tuple[i
 
 
 def answered(runs: list[dict], here: dict[str, pathlib.Path]) -> list[dict]:
-    """The report on each run of a batch, once all of them are over and their tools were found unchanged."""
+    """The report on each run of a batch, once all of them are over and their tools were measured again. A tool that has changed
+    takes back every run that listed it, however that one had ended."""
     tools, reports = Tools(here), []
     for item in runs:
         ran: list[dict] = []
         reports.append(reported(item, ran, functools.partial(perform, item["run"], tools, ran)))
-    for name, why in tools.changed().items():
-        def nothing(_kept: pathlib.Path, why: str = why):
-            raise NotRun("cancelled", why)
-        for place, report in enumerate(reports):
-            if report["end"] == "exited" and name in [tool["name"] for tool in report["tools_ran"]]:
-                reports[place] = reported(runs[place], report["tools_ran"], nothing)
+    changed = tools.changed()
+    for place, (item, report) in enumerate(zip(runs, reports)):
+        if why := "; ".join(changed[tool["name"]] for tool in item["run"]["tools"] if tool["name"] in changed):
+            before = b""
+            if report["end"] != "exited":  # why it had no result anyway is not lost
+                why += f". Before that was known, the run had ended as {report['end']}:"
+                before = pathlib.Path(report["captured_output"]["path"]).read_bytes()
+
+            def nothing(_kept: pathlib.Path, printed: bytes = f"pinned_executor: {why}\n".encode() + before):
+                raise NotRun("cancelled", "a tool was changed", printed)
+            reports[place] = reported(item, report["tools_ran"], nothing)
     return reports
 
 
