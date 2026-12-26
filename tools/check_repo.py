@@ -3374,8 +3374,9 @@ def check_planted_defect_anchors(directory: str) -> None:
             except (OSError, UnicodeError):
                 sources[file] = None
         source = sources[file]
-        if source is None or defect["find"] not in source:
-            problems.append(f"{directory}/defects.json: {defect['name']!r}: anchor absent from {directory}/{file}")
+        count = 0 if source is None else source.count(defect["find"])
+        if count != 1:
+            problems.append(f"{directory}/defects.json: {defect['name']!r}: its text to replace is in {directory}/{file} {count} times, not once")
         if source is not None and directory == "kernel" and file == "src/project_status.rs":
             snapshot = defect["replace"].partition("Ok(Intents {")[2].partition("}")[0]
             if snapshot:
@@ -13205,6 +13206,23 @@ class KitAdequacyTests(unittest.TestCase):
                 self.assertEqual(status, want)
                 summary = json.loads(output.getvalue().splitlines()[-1])
                 self.assertEqual((summary["caught"], summary["all_caught"]), (int(want == 0), want == 0))
+
+    def test_a_plant_goes_in_only_where_its_text_stands_exactly_once(self):
+        # At the first of two places the kit would judge another fault than the one the name says.
+        for text, planted in (("old", True), ("old old", False), ("new", False)):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                kernel = root / "kernel"
+                kernel.mkdir()
+                (kernel / "fixture.rs").write_text(text, encoding="utf-8")
+                defect = {"name": "one place", "file": "fixture.rs", "find": "old", "replace": "planted"}
+                (kernel / "defects.json").write_text(json.dumps({"defects": [defect]}), encoding="utf-8")
+                with patch.object(kit_adequacy, "ROOT", root), \
+                        patch.object(kit_adequacy, "passes_kit", side_effect=[(True, []), (False, ["plan/named"])]) as asked, \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    status = kit_adequacy.main()
+                self.assertEqual((status, asked.call_count), (0, 2) if planted else (1, 1))
+                self.assertEqual("STALE    one place" in output.getvalue(), not planted)
 
     def test_a_shared_plant_requires_every_declared_witness(self):
         for rejected, want in ((["evidence/a", "evidence/b"], 0), (["evidence/a"], 1)):

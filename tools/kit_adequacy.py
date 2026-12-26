@@ -237,6 +237,12 @@ def run_unit_witness(kernel_dir: pathlib.Path, witness: str) -> str:
     return "unfinished"
 
 
+def planted_text(original: str, defect: dict) -> str | None:
+    """The source with the defect in it, or None unless its text stands there exactly once: at the first of two
+    places the kit would judge another fault than the one the defect names."""
+    return original.replace(defect["find"], defect["replace"]) if original.count(defect["find"]) == 1 else None
+
+
 def unit_witness_name(defect: dict) -> str:
     witness = defect.get("unit_witness")
     if not isinstance(witness, str) or not witness.strip():
@@ -465,10 +471,11 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
         for defect in defects:
             source = copy / defect["file"]
             original = source.read_text(encoding="utf-8")
-            if defect["find"] not in original:
-                print(f"STALE    {defect['name']}: the text to replace is no longer in {defect['file']}")
+            planted = planted_text(original, defect)
+            if planted is None:
+                print(f"STALE    {defect['name']}: the text to replace is not in {defect['file']} exactly once")
                 continue
-            source.write_text(original.replace(defect["find"], defect["replace"], 1), encoding="utf-8")
+            source.write_text(planted, encoding="utf-8")
             ok, failing = passes_kit(copy, defect["file"])
             source.write_text(original, encoding="utf-8")
             case = defect.get("model_case")
@@ -496,10 +503,11 @@ def main(argv: list[str] | None = None, *, tmp=None, emit_summary=None) -> int:
         for defect in unit_defects:
             source = copy / defect["file"]
             original = source.read_text(encoding="utf-8")
-            if original.count(defect["find"]) != 1:
+            planted = planted_text(original, defect)
+            if planted is None:
                 print(f"STALE    {defect['name']}: the text to replace is not in {defect['file']} exactly once")
                 continue
-            source.write_text(original.replace(defect["find"], defect["replace"], 1), encoding="utf-8")
+            source.write_text(planted, encoding="utf-8")
             witness = unit_witness_name(defect)
             verdict = run_unit_witness(copy, witness)
             replay = run_unit_witness(copy, witness) if verdict == "rejected" else verdict

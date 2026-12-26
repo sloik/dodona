@@ -617,8 +617,8 @@
       "name": "floor capped apart",
       "model_case": null,
       "file": "src/intent.rs",
-      "find": "    let floor = rank(policy.get(\"exception_separation\").str());\n    let min",
-      "replace": "    let floor = rank(policy.get(\"exception_separation\").str()).min(2);\n    let min"
+      "find": "    let floor = rank(policy.get(\"exception_separation\").str());\n    let min = hard_gate_floor(policy)?;\n    let mut confirmed",
+      "replace": "    let floor = rank(policy.get(\"exception_separation\").str()).min(2);\n    let min = hard_gate_floor(policy)?;\n    let mut confirmed"
     },
     {
       "name": "unclaimed attestation earns cap",
@@ -703,8 +703,8 @@
       "name": "any platform counts",
       "model_case": null,
       "file": "src/status.rs",
-      "find": "&& text(body, \"platform\") == text(own, \"platform\")",
-      "replace": "&& true"
+      "find": "&& text(body, \"platform\") == text(own, \"platform\")\n        && writer.is_some_and",
+      "replace": "&& true\n        && writer.is_some_and"
     },
     {
       "name": "any actor confirms",
@@ -1903,8 +1903,8 @@
       "name": "strict reading: a fraction accepted",
       "model_case": null,
       "file": "src/jsonread.rs",
-      "find": "            integer = false;\n",
-      "replace": "            integer = true;\n"
+      "find": "        if self.take(b'.') {\n            integer = false;\n",
+      "replace": "        if self.take(b'.') {\n            integer = true;\n"
     },
     {
       "name": "status step 1: input followed by a carriage return and a line feed is read",
