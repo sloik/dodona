@@ -1225,7 +1225,7 @@ DRAFT_WORKFLOWS = {
                ("require-macos", "require-linux", "windows-check", "planted-defects-rust", "planted-defects-js")),
     "lint": (("python-and-workflows", "javascript", "rust"), ("lint-all",)),
     "metrics-self-test": (("self-test",), ()),
-    "first-run": (("first-run", "first-run-macos"), ()),
+    "first-run": (("first-run", "first-run-macos"), ("first-run-all",)),
 }
 
 
@@ -1307,7 +1307,7 @@ def gap_pull_request_scope() -> None:
                     "planted-defects-js-shards"), ("windows-check", "planted-defects-rust", "planted-defects-js")),
         ("lint", ("python-and-workflows", "javascript", "rust"), ("lint-all",)),
         ("metrics-self-test", ("self-test",), ()),
-        ("first-run", ("first-run", "first-run-macos"), ()),
+        ("first-run", ("first-run", "first-run-macos"), ("first-run-all",)),
     ):
         workflow = pinned_workflow_reader()().load((ROOT / f".github/workflows/{filename}.yml").read_text(encoding="utf-8"))
         jobs = workflow_jobs(workflow)
@@ -2234,10 +2234,11 @@ def github_action_controls() -> list[str]:
     return missing
 
 
-# Effective main-ruleset contexts. Keep this offline snapshot in sync with the ruleset.
+# The checks that main's ruleset requires. This runs offline, so .github/site/required_checks.py asks GitHub whether it still does.
 REQUIRED_CHECK_NAMES = frozenset({
     "checks (linux)", "checks (macos)", "checks (windows)",
     "planted defects (first kernel)", "planted defects (second kernel)", "lint",
+    "documents follow code (judged by main)", "metrics only go up (judged by main)",
 })
 
 
@@ -2630,6 +2631,91 @@ def gap_clippy_is_pinned_and_strict() -> None:
         problems.append("the Clippy guard did not distinguish a pinned strict run from its planted faults")
 
 
+REQUIRED_CHECKS_STEP = {"name": "GitHub requires the checks this repository guards", "env": {"GH_TOKEN": "${{ github.token }}"},
+                        "run": "python3 -I .github/site/required_checks.py"}
+
+
+def required_checks_step_problems(workflow: dict) -> list[str]:
+    """What would leave GitHub's list and this repository's uncompared, without anyone noticing."""
+    job, found = workflow_jobs(workflow).get("preview", {}), []
+    if not (workflow.get("on") or {}).get("schedule"):
+        found.append("nothing starts the comparison with GitHub's list on its own")
+    if {"continue-on-error", "defaults"} & {*job, *workflow} or (job.get("steps") or [])[1:2] != [REQUIRED_CHECKS_STEP]:
+        found.append("the comparison with GitHub's list must follow the checkout, in a step that can fail")
+    return found
+
+
+def gap_required_checks_are_the_ones_github_requires() -> None:
+    """GitHub required eight checks on main and the list here named six. It lacked the two judges that main itself runs, so a
+    change could have had either of them ignore its own failure, and this file would have passed (issue 496)."""
+    reader, folder = pinned_workflow_reader(), ROOT / ".github" / "workflows"
+    sys.path.insert(0, str(ROOT / ".github" / "site"))
+    try:
+        import renovate_shadow
+        import required_checks
+    except ImportError as err:
+        problems.append(f".github/site: nothing compares GitHub's list of required checks with the one here ({err})")
+        return
+    finally:
+        sys.path.remove(str(ROOT / ".github" / "site"))
+    if renovate_shadow.required_names() != REQUIRED_CHECK_NAMES:
+        problems.append(".github/site/renovate_shadow.py and tools/check_repo.py list different required checks: "
+                        f"{sorted(renovate_shadow.required_names() ^ REQUIRED_CHECK_NAMES)}")
+
+    # Each required check, and each of its steps, ignoring its own failure.
+    workflows = {f".github/workflows/{name}": workflow_jobs(reader().load(text)) for name, text in rerun_workflow_texts(folder).items()}
+    for name in sorted(REQUIRED_CHECK_NAMES):
+        for file, job_id in [(file, job_id) for file, jobs in workflows.items() for job_id, job in jobs.items() if job_can_report_check(job_id, job, name)]:
+            for step in (None, *range(len(workflows[file][job_id].get("steps") or []))):
+                planted = copy.deepcopy(workflows)
+                (planted[file][job_id] if step is None else planted[file][job_id]["steps"][step])["continue-on-error"] = True
+                if not required_check_problems(planted, {}, REQUIRED_CHECK_NAMES):
+                    problems.append(f"{file}: the guard does not notice {name!r} ignoring a failure of {'the job' if step is None else f'step {step + 1}'}")
+
+    # What GitHub answers, as it is and with something changed.
+    checks = [{"context": name, "integration_id": required_checks.ACTIONS} for name in sorted(REQUIRED_CHECK_NAMES)]
+    off = {"enabled": False, "required_status_checks": {"checks": [], "contexts": [], "enforcement_level": "off"}}
+    branch, others = {"protected": True, "protection": off}, [{"type": "deletion"}, {"type": "non_fast_forward"}]
+
+    def told(checks=checks, branch=branch, more=()) -> tuple[int, str]:
+        rules = [*others, {"type": "required_status_checks", "parameters": {"required_status_checks": checks}}, *more]
+        with patch.object(required_checks, "api", side_effect=[branch, rules]), contextlib.redirect_stdout(io.StringIO()) as out:
+            return required_checks.main(), out.getvalue()
+
+    if told()[0] != 0:
+        problems.append(f".github/site/required_checks.py: refuses the list as it is: {told()[1]}")
+    for what, given, says in (
+            ("a check that GitHub requires as well", {"checks": [*checks, {"context": "planted", "integration_id": required_checks.ACTIONS}]}, "'planted'"),
+            ("a check that GitHub no longer requires", {"checks": checks[1:]}, repr(checks[0]["context"])),
+            ("a check that any app may report", {"checks": [{"context": checks[0]["context"]}, *checks[1:]]}, "any app"),
+            ("a check of another app", {"checks": [{**checks[0], "integration_id": 42}, *checks[1:]]}, "app 42"),
+            ("no required checks", {"checks": []}, "by hand"),
+            ("an unprotected branch", {"branch": {**branch, "protected": False}}, "by hand"),
+            ("protection set in the older place too", {"branch": {**branch, "protection": {**off, "enabled": True}}}, "by hand"),
+            ("required workflows", {"more": [{"type": "workflows"}]}, "by hand"),
+            ("an answer that may go on", {"more": [{"type": "deletion"}] * 100}, "by hand")):
+        ended, said = told(**given)
+        if ended != 1 or says not in said:
+            problems.append(f".github/site/required_checks.py: does not refuse {what}: {ended}, {said.strip()!r}")
+
+    workflow = reader().load((folder / "renovate-shadow.yml").read_text(encoding="utf-8"))
+    problems.extend(f".github/workflows/renovate-shadow.yml: {problem}" for problem in required_checks_step_problems(workflow))
+    if required_checks_step_problems(workflow):
+        return
+    for what, change in {
+            "no schedule": lambda w: w["on"].pop("schedule"),
+            "the comparison left out": lambda w: w["jobs"]["preview"]["steps"].pop(1),
+            "a comparison that may be skipped": lambda w: w["jobs"]["preview"]["steps"][1].update({"if": "false"}),
+            "a comparison whose failure is ignored": lambda w: w["jobs"]["preview"]["steps"][1].update({"continue-on-error": True}),
+            "a job whose failure is ignored": lambda w: w["jobs"]["preview"].update({"continue-on-error": True}),
+            "a step before it": lambda w: w["jobs"]["preview"]["steps"].insert(1, {"run": "git checkout -q HEAD~1"}),
+            "a shell that starts nothing": lambda w: w.update(defaults={"run": {"shell": "true {0}"}})}.items():
+        planted = copy.deepcopy(workflow)
+        change(planted)
+        if not required_checks_step_problems(planted):
+            problems.append(f"the check of GitHub's required checks does not notice {what}")
+
+
 def gap_lint_aggregate_needs_every_job() -> None:
     """A lint job left out of the needs of `lint`, the one the ruleset requires, could fail and block nothing."""
     workflows = {path.name: path.read_text(encoding="utf-8") for path in repo_files(".github/workflows/*")
@@ -2889,6 +2975,9 @@ def rerun_judge_problems(judge) -> list[str]:
                     job("Windows qualification (project) (windows-2025, windows, project)"),
                     job("checks (windows)", "failure", failed_step="Require both Windows components to finish successfully")]
     metrics_jobs = [job("self-test (macos-26, python3)", **gone), job("self-test (ubuntu-26.04, python3)")]
+    first_run_jobs = [job("Classify changes (first-run)"), job("first-run (ubuntu-26.04, python3)"),
+                      job("first-run (windows-2025, python)", **gone), job("first-run-macos", "skipped", runner=None),
+                      job("first run", "failure", failed_step=FIRST_RUN_SUMMARY["steps"][-1]["name"])]
 
     def replaced(jobs, name, **changes):
         return [{**item, **changes} if item["name"] == name else item for item in jobs]
@@ -2902,6 +2991,8 @@ def rerun_judge_problems(judge) -> list[str]:
              ("an abandoned macOS check", run("checks.yml"), checks_jobs, newest),
              ("an abandoned lint leg and the lint summary it failed", run("lint.yml"), lint_jobs, newest),
              ("an abandoned Windows part and its summary", run("checks.yml", "pull_request"), windows_jobs, newest),
+             ("an abandoned part of the first-run page, beside the macOS part that a pull request skips",
+              run("first-run.yml", "pull_request"), first_run_jobs, newest),
              ("an abandoned self-test on the newest pull request run", run("metrics-self-test.yml", "pull_request"),
               metrics_jobs, newest))
     leave = (("a second attempt", run("checks.yml", attempt=2), [{**item, "run_attempt": 2} for item in checks_jobs], newest),
@@ -11283,6 +11374,21 @@ def gap_default_floors_are_the_same_everywhere() -> None:
                 problems.append(f"the default-floor check accepts {name} with a wrong default for confirm-baseline")
 
 
+FIRST_RUN_SUMMARY = {
+    "name": "first run",
+    "needs": ["scope", "first-run"],
+    "if": SUMMARY_ROUTE,
+    "runs-on": "ubuntu-26.04",
+    "timeout-minutes": 5,
+    "steps": [*REFUSAL_STEPS, {
+        "name": "Require the page to have been followed on Linux and Windows",
+        "shell": "bash",
+        "env": {"SCOPE": "${{ needs.scope.result }}", "LINUX_AND_WINDOWS": "${{ needs.first-run.result }}"},
+        "run": 'test "$SCOPE" = success\ntest "$LINUX_AND_WINDOWS" = success\n',
+    }],
+}
+
+
 def first_run_problems(workflow: dict, page: str) -> list[str]:
     """What would let docs/first-run.md go out of date without anyone noticing."""
     import check_docs
@@ -11301,6 +11407,8 @@ def first_run_problems(workflow: dict, page: str) -> list[str]:
             found.append(f"{name} must start Python once, in a step that can fail, and follow the committed page")
     if sorted(str(system).partition("-")[0] for system in systems) != ["macos", "ubuntu", "windows"]:
         found.append("the page must be followed on macOS, Linux and Windows")
+    if jobs.get("first-run-all") != FIRST_RUN_SUMMARY:
+        found.append("one job of a fixed name must fail unless the page was followed on Linux and Windows, or nobody can require it")
     try:
         console = [command for number, kind, lines in check_first_run.blocks(page) if kind == "console"
                    for _, command, _ in check_first_run.commands(number, lines)]
@@ -11317,7 +11425,9 @@ def gap_the_first_run_page_is_followed_on_every_system() -> None:
     who does just that (issue 482). A page that does is wrong as soon as one command on it prints something else."""
     workflow = pinned_workflow_reader()().load((ROOT / ".github/workflows/first-run.yml").read_text(encoding="utf-8"))
     page = (ROOT / "docs/first-run.md").read_text(encoding="utf-8")
-    problems.extend(f"docs/first-run.md: {problem}" for problem in first_run_problems(workflow, page))
+    if found := first_run_problems(workflow, page):
+        problems.extend(f"docs/first-run.md: {problem}" for problem in found)
+        return
     rows = workflow["jobs"]["first-run"]["strategy"]["matrix"]["include"]
     changes = {f"{row['os']} left out": lambda w, os=row["os"]: w["jobs"]["first-run"]["strategy"]["matrix"].update(
         include=[one for one in rows if one["os"] != os]) for row in rows}
@@ -11334,6 +11444,8 @@ def gap_the_first_run_page_is_followed_on_every_system() -> None:
         changes[f"another program for Python on {row['os']}"] = lambda w, at=at: w["jobs"]["first-run"]["strategy"]["matrix"]["include"][at].update(python="echo")
     changes["a step before it that changes what is checked"] = lambda w: w["jobs"]["first-run"]["steps"].insert(1, {"run": "git checkout -q HEAD~1"})
     changes["a shell that starts nothing"] = lambda w: w.update(defaults={"run": {"shell": "true {0}"}})
+    changes["no summary"] = lambda w: w["jobs"].pop("first-run-all")
+    changes["a summary that lets a failure through"] = lambda w: w["jobs"]["first-run-all"].update({"continue-on-error": True})
     changes["a shell of one job that starts nothing"] = lambda w: w["jobs"]["first-run-macos"].update(defaults={"run": {"shell": "true {0}"}})
     for name, change in changes.items():
         planted = copy.deepcopy(workflow)
@@ -11424,7 +11536,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
               gap_workflows_are_safe, gap_pull_request_scope, gap_draft_pull_requests_run_no_heavy_checks,
-              gap_lint_aggregate_needs_every_job, gap_abandoned_runs_are_rerun_once,
+              gap_lint_aggregate_needs_every_job, gap_required_checks_are_the_ones_github_requires, gap_abandoned_runs_are_rerun_once,
               gap_ruff_f401_stays_enabled,
               gap_eslint_no_redeclare_stays_enabled,
               gap_eslint_uses_locked_install, gap_clippy_is_pinned_and_strict, gap_owner_rule_review_is_exact,

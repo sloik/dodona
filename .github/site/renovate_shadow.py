@@ -12,10 +12,10 @@ from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from renovate_preview import PIN, PUBLISHER, RENOVATE, REPOSITORY, SHA, check_docs, preview  # noqa: E402
+from required_checks import ACTIONS, required_checks  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ACTIONS = 15368
 WORKFLOWS = {
     "checks.yml": (421438978, (
         "checks (macos)", "checks (linux)", "checks (windows)",
@@ -29,6 +29,11 @@ WORKFLOWS = {
         "self-test (windows-2025, python)",
     )),
 }
+NOT_REQUIRED = ("metrics-self-test.yml",)  # everything else in WORKFLOWS is required by main's ruleset
+
+
+def required_names():
+    return {name for file, (_, names) in WORKFLOWS.items() if file not in NOT_REQUIRED for name in names}
 
 
 def api(repository, path, **parameters):
@@ -107,26 +112,8 @@ def supported_required_checks(base):
         return False
 
     # Active rulesets and classic branch protection can apply independently.
-    classic = branch["protection"]
-    checks = classic["required_status_checks"]
-    if (classic.get("enabled") is not False or checks.get("enforcement_level") != "off"
-            or checks.get("contexts") != [] or checks.get("checks") != []):
-        return False
-
-    rules = api(REPOSITORY, "rules/branches/main", per_page=100)
-    if not isinstance(rules, list) or len(rules) >= 100:
-        return False
-    observed = set()
-    for rule in rules:
-        if rule["type"] == "workflows":
-            return False
-        if rule["type"] == "required_status_checks":
-            required = rule["parameters"]["required_status_checks"]
-            if not isinstance(required, list) or not required:
-                return False
-            observed.update((check["context"], check["integration_id"]) for check in required)
-    expected = {(name, ACTIONS) for file in ("checks.yml", "lint.yml") for name in WORKFLOWS[file][1]}
-    return observed == expected
+    required = required_checks(branch, api(REPOSITORY, "rules/branches/main", per_page=100))
+    return required == {(name, ACTIONS) for name in required_names()}
 
 
 def matches_pr(pr, base, head):

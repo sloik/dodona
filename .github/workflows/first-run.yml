@@ -33,6 +33,7 @@ jobs:
         run: python3 -I .github/site/ci_scope.py
 
   first-run:
+    name: first-run (${{ matrix.os }}, ${{ matrix.python }})
     needs: scope
     if: ${{ needs.scope.outputs.route != 'docs' && needs.scope.outputs.route != 'draft' }}
     strategy:
@@ -71,3 +72,31 @@ jobs:
           package-manager-cache: false
       - name: Do what the page says and compare what is printed
         run: python3 tools/check_first_run.py
+
+  # The one name that main's ruleset can require on a pull request, whatever the jobs above are called. It doesn't ask
+  # about macOS: that job never runs on a pull request, and on main it fails the run by itself.
+  first-run-all:
+    name: first run
+    needs: [scope, first-run]
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.route != 'docs') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Refuse a draft pull request
+        if: needs.scope.outputs.route == 'draft'
+        run: |
+          echo '::error::This pull request is a draft, so no heavy check ran. Mark it ready for review: that starts the run it needs. Do not re-run this one, it would fail again.'
+          exit 1
+      - name: Refuse a run that does not say whether it is a draft
+        if: needs.scope.result == 'success' && needs.scope.outputs.route != 'full'
+        run: |
+          echo '::error::The classifier did not say whether this pull request is a draft, so this check cannot pass.'
+          exit 1
+      - name: Require the page to have been followed on Linux and Windows
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          LINUX_AND_WINDOWS: ${{ needs.first-run.result }}
+        run: |
+          test "$SCOPE" = success
+          test "$LINUX_AND_WINDOWS" = success

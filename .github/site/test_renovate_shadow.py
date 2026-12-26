@@ -16,7 +16,8 @@ WORKFLOW = 426770049
 REQUIRED_CHECKS = [
     {"context": name, "integration_id": 15368}
     for name in ("checks (macos)", "checks (linux)", "checks (windows)",
-                 "planted defects (first kernel)", "planted defects (second kernel)", "lint")
+                 "planted defects (first kernel)", "planted defects (second kernel)", "lint",
+                 "documents follow code (judged by main)", "metrics only go up (judged by main)")
 ]
 BRANCH = {"protected": True, "commit": {"sha": BASE}, "protection": {
     "enabled": False, "required_status_checks": {"checks": [], "contexts": [], "enforcement_level": "off"}}}
@@ -93,10 +94,11 @@ class ShadowTests(unittest.TestCase):
         with patch.object(shadow, "api", side_effect=[branch, [rule, *other_rules]]):
             return shadow.supported_required_checks(BASE)
 
-    def test_live_rules_require_the_six_expected_actions_checks(self):
+    def test_live_rules_require_the_expected_actions_checks(self):
         self.assertTrue(self.required_checks())
         self.assertFalse(self.required_checks(REQUIRED_CHECKS[1:]))
         self.assertFalse(self.required_checks([dict(REQUIRED_CHECKS[0], integration_id=42), *REQUIRED_CHECKS[1:]]))
+        self.assertFalse(self.required_checks(REQUIRED_CHECKS[:6]))  # this script's list, before it had the two judges (issue 496)
 
     def test_live_rules_refuse_classic_protection_and_required_workflows(self):
         classic = dict(BRANCH, protection=dict(BRANCH["protection"], enabled=True))

@@ -19,6 +19,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # tools/check_repo.py and the preview go by a list of their own, which this compares with GitHub's (issue 496).
+      - name: GitHub requires the checks this repository guards
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/site/required_checks.py
       - name: Read protected qualification evidence
         env:
           GH_TOKEN: ${{ github.token }}
