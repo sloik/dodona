@@ -49,6 +49,7 @@ The check stops a merge only once `main`'s ruleset requires it. Until then it re
 | `decisions.<status>` | the `status:` line of each record | shown |
 | `gaps.not_in_kit` | the `- ` items under "Not yet in the kit" in `conformance/README.md`; any other line there is unreadable | shown |
 | `gaps.gap_checks` | every "Check" table in `docs/gap-checks.md`; each check must be an entry of `GAP_CHECKS` in `tools/check_repo.py` or, where that file exists, of `CHECKS` in `tools/check_docs.py`, read from their source | ratcheted, by check name |
+| `gaps.gap_controls` | `controls` in `tools/gap-controls.json`: one change of the repository for each gap check, which that check has to refuse ([decision 0091](../decisions/0091-every-gap-check-is-shown-able-to-fail-by-a-change-that-stands-outside-it.md)) | ratcheted, by the name of the check |
 | `gaps.tool_checks` | the "Tool" table in `docs/gap-checks.md` | ratcheted, by its first cell |
 
 The planted-defect lists are read for their names only. A kernel is judged by planting the defects (`tools/kit_adequacy.py`, `kernel2/plant.js`), not by this list.

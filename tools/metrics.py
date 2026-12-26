@@ -576,6 +576,9 @@ def measure(tree) -> list[dict]:
     ratchet("gaps.gap_checks", {"checks": _ids(names, rel)}, f"{rel} (the 'Check' tables, each in GAP_CHECKS of tools/check_repo.py or CHECKS of tools/check_docs.py)")
     ratchet("gaps.tool_checks", {"tools": _ids([c[0] for c in _table_rows(text, "| Tool |", rel)], rel)},
             f"{rel} (the 'Tool' table, identity: first cell)")
+    rel = "tools/gap-controls.json"
+    if tree.exists(rel):  # a commit from before decision 0091 has none
+        ratchet("gaps.gap_controls", {"checks": _named(_list(_json(tree, rel), "controls", rel), "check", rel)}, f"{rel} (the checks that have a control, by name)")
 
     names = [m["name"] for m in out]
     for name in names:
@@ -884,7 +887,7 @@ def workflow_problems(text: str) -> list[str]:
 EXPECTED_RATCHETED = {
     "kit.scenarios", "kit.vectors", "kit.tool_tree_vectors", "kit.ledger_listed_cases", "kit.host_check_cases",
     "kit.session_cases", "planted_defects.kernel", "planted_defects.kernel2", "claims.total", "claims.checked",
-    "decisions.total", "gaps.gap_checks", "gaps.tool_checks",
+    "decisions.total", "gaps.gap_checks", "gaps.gap_controls", "gaps.tool_checks",
 }
 
 # Faults planted in this file. The self-test of each faulty copy must fail.
@@ -1206,6 +1209,7 @@ def self_test(mutants: bool, first_failure: bool = False) -> int:
             ("conformance/provider/cases.json", "cases", "kit.session_cases"),
             ("kernel/defects.json", "defects", "planted_defects.kernel"),
             ("kernel2/defects.json", "defects", "planted_defects.kernel2"),
+            ("tools/gap-controls.json", "controls", "gaps.gap_controls"),
         ]
         for rel, key, metric in lists:
             judge(f"an item removed from '{key}' in {rel}", planted(lambda r, rel=rel, key=key: edit_json(r, rel, lambda d: d[key].pop(0))),

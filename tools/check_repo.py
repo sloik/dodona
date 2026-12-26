@@ -36,6 +36,7 @@ from unittest.mock import patch
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.append(str(ROOT / "conformance" / "provider"))  # the provider kit, beside its cases
+import check_gap_controls  # noqa: E402
 import check_models  # noqa: E402
 import check_states  # noqa: E402
 import kit_adequacy  # noqa: E402
@@ -6622,6 +6623,11 @@ def gap_every_gap_check_is_listed() -> None:
         problems.append("the check of listed gap checks refused a planted one that is listed")
 
 
+def gap_every_gap_check_has_a_control() -> None:
+    """A gap check was seen failing once, on the day it came. Emptied later, it went on passing, and the metrics still counted it (issue 214)."""
+    problems.extend(check_gap_controls.list_problems(ROOT, [check.__name__ for check in GAP_CHECKS]))
+
+
 def gap_native_status_lists_unshown_criteria() -> None:
     """A readout must account for the native evidence actually used by each effective criterion."""
     ordinary = {"gate": "hard", "checked_by": ["good"], "words": "Recorded test"}
@@ -12677,7 +12683,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_only_the_judge_names_a_runs_own_fields,
               gap_every_table_row_has_its_heads_cells,
               gap_a_record_says_when_it_is_built,
-              gap_the_short_report_says_why_a_project_is_not_passed]
+              gap_the_short_report_says_why_a_project_is_not_passed, gap_every_gap_check_has_a_control]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -18513,6 +18519,108 @@ class TraceConfirmationTests(unittest.TestCase):
         self.assertFalse(self.ledger.exists())
 
 
+class GapControlTests(unittest.TestCase):
+    """tools/check_gap_controls.py (decision 0091), in a small repository whose checks are written here."""
+
+    CHECKS = '''import pathlib, subprocess
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+problems = []
+
+
+def gap_word() -> None:
+    if "good" not in (ROOT / "notes.md").read_text(encoding="utf-8"):
+        problems.append("notes.md has lost its word")
+
+
+def gap_names() -> None:
+    listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    problems.extend(f"{name} may not be here" for name in listed if name.endswith(".bad"))
+
+
+GAP_CHECKS = [gap_word, gap_names]
+'''
+    WORD = check_gap_controls.Control("gap_word", "notes.md", "good", "goof", "has lost its word")
+    NEW = check_gap_controls.Control("gap_names", "more/one.bad", None, "x\n", "may not be here")
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.top = pathlib.Path(folder.name).resolve()
+        self.root = self.top / "repository"
+        for name, text in {"notes.md": "one good word\n", "tools/check_repo.py": self.CHECKS, ".gitignore": "*.bad\n"}.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text, encoding="utf-8", newline="\n")
+        self.keep([self.WORD, self.NEW])
+        for words in (("init", "-q", "-b", "main"), ("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "one")):
+            check_gap_controls.git(self.root, *words)
+
+    def keep(self, controls: list, without: dict | None = None) -> None:
+        entries = [{key: value for key, value in one._asdict().items() if not (key == "find" and value is None)} for one in controls]
+        text = json.dumps({"controls": entries, "without": [{"check": name, "reason": reason} for name, reason in (without or {}).items()]})
+        (self.root / check_gap_controls.LIST).write_text(text, encoding="utf-8")
+
+    def check_is(self, old: str, new: str) -> None:
+        self.assertEqual(self.CHECKS.count(old), 1)
+        (self.root / "tools/check_repo.py").write_text(self.CHECKS.replace(old, new), encoding="utf-8", newline="\n")
+
+    def faults(self) -> dict:
+        return check_gap_controls.tried(self.root, list(check_gap_controls.read(self.root)[0].values()), 1)
+
+    def test_a_check_that_reports_its_change_holds(self):
+        self.assertEqual(self.faults(), {})
+
+    def test_each_way_a_check_can_miss_its_change_is_told_apart(self):
+        body = '    if "good" not in'
+        for new, said in (("    return\n" + body, "it reports nothing about the change in notes.md"),
+                          (body.replace("good", "word"), "it reports nothing about the change in notes.md"),
+                          (body.replace('"good" not in', '"goof" in') + ' (1 / 0 and "") + ', "ZeroDivisionError"),
+                          ("    problems.append('always red')\n" + body, "does not pass in a copy that nothing was changed in: always red")):
+            with self.subTest(new=new):
+                self.check_is(body, new)
+                self.assertIn(said, self.faults().get("gap_word", "it holds"))
+        self.check_is("has lost its word", "is not as it was")
+        self.assertIn("does not say 'has lost its word'", self.faults().get("gap_word", "it holds"))
+
+    def test_a_check_that_dies_of_its_change_has_not_reported_it(self):
+        self.check_is('        problems.append("notes.md has lost its word")', '        raise SystemExit("notes.md has lost its word")')
+        self.assertIn("it died of the change in notes.md instead of reporting it: notes.md has lost its word", self.faults().get("gap_word", "it holds"))
+        self.check_is('        problems.append("notes.md has lost its word")', "        raise SystemExit(0)")
+        self.assertIn("it stopped without a word", self.faults().get("gap_word", "it holds"))
+
+    def test_the_copy_is_as_before_after_each_change(self):
+        self.check_is("    listed =", '    (ROOT / "left.txt").write_text("x")\n    listed =')  # a check that leaves something behind
+        place = check_gap_controls.copy(self.root, self.top / "copy")
+        for one in (self.WORD, self.NEW, self.WORD):
+            self.assertIsNone(check_gap_controls.fault(place, one))
+            self.assertEqual(check_gap_controls.git(place, "status", "--porcelain", "--ignored"), "")
+
+    def test_the_copy_holds_what_is_not_committed_yet(self):
+        (self.root / "notes.md").write_text("one goof word\n", encoding="utf-8")
+        self.assertIn("its text stands 0 times in notes.md", self.faults().get("gap_word", "it holds"))
+        (self.root / "notes.md").unlink()
+        self.assertIn("there is no file notes.md", self.faults().get("gap_word", "it holds"))
+
+    def test_the_list_names_each_check_once_with_a_control_that_fits_or_a_reason(self):
+        both, reason = ["gap_word", "gap_names"], "only a person can see what this one asks for"
+        self.assertEqual(check_gap_controls.list_problems(self.root, both), [])
+        self.assertEqual(check_gap_controls.list_problems(self.root, [*both, "gap_more"]), ["gap_more has no control in tools/gap-controls.json, and no reason stands there either"])
+        self.assertEqual(check_gap_controls.list_problems(self.root, both[:1]), ["tools/gap-controls.json names gap_names, which is no registered gap check"])
+        for controls, without, said in (([self.WORD], {"gap_names": reason}, None), ([self.WORD], {"gap_names": "not possible"}, "gives no reason why gap_names has no control"),
+                                        ([self.WORD, self.NEW], {"gap_word": reason}, "names gap_word twice"), ([self.WORD, self.NEW, self.NEW], {}, "names gap_names twice"),
+                                        ([self.WORD._replace(find="o"), self.NEW], {}, "its text stands 4 times in notes.md"), ([self.WORD._replace(replace="good"), self.NEW], {}, "it changes nothing"),
+                                        ([self.WORD._replace(says=" "), self.NEW], {}, "does not say what the check has to report"), ([self.WORD, self.NEW._replace(file="notes.md")], {}, "is there already"),
+                                        ([self.WORD._replace(says=7), self.NEW], {}, "holds something that is no control and no reason")):
+            with self.subTest(said=said, controls=controls):
+                self.keep(controls, without)
+                found = check_gap_controls.list_problems(self.root, both)
+                self.assertEqual(len(found), 0 if said is None else 1, found)
+                self.assertIn(said or "", "".join(found))
+        for text in ("", "[]", '{"controls": []}', '{"controls": [{}], "without": []}', '{"controls": [], "without": [], "more": 1}', '{"controls": [], "without": [], "without": []}'):
+            with self.subTest(text=text):
+                (self.root / check_gap_controls.LIST).write_text(text, encoding="utf-8")
+                self.assertRegex("".join(check_gap_controls.list_problems(self.root, [])), "cannot be read|holds something")
+
+
 class CheckStatesPlantedTests(unittest.TestCase):
     """The every-state comparison counts a planted defect as caught only when the defective copy
     disagrees with the model; a missed, stale or unfinished plant is never a catch (issue 235)."""
@@ -19344,6 +19452,7 @@ def main() -> int:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(UseTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CheckStatesPlantedTests))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TlcProviderTests))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(GapControlTests))
     # The process metrics' tests live with the site binding they measure (issue #320).
     import importlib.util
     metrics_tests = importlib.util.spec_from_file_location("dodona_test_process_metrics",
