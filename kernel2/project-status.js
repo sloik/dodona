@@ -222,7 +222,9 @@ function isDirectory(root) {
 function comparePolicy(policy, reference) {
   const identity = identityOf(policy);
   const comparison = reference === null ? 'unavailable' : (identity === reference ? 'same' : 'differs');
-  return { judged_identity: identity, reference_identity: reference, comparison };
+  // Decision 0084: what an approval of this change has to name. Both policies are in it, so it says which one is replaced.
+  const change = comparison === 'differs' ? { change_identity: identityOf({ policy: identity, replaces: reference }) } : {};
+  return { judged_identity: identity, reference_identity: reference, comparison, ...change };
 }
 
 // Step 1. Returns the code digest of each provider, by name.
@@ -1156,8 +1158,9 @@ function notCompared(asked, comparison) {
 }
 
 // Decision 0055 rule 2: the policy differs from its reference and the owner's ledger holds no agreed change-policy
-// act whose target is the judged identity, at or above the change-policy floor. The reference policy alone says what
-// that floor is and how the act is graded, and without one no act counts (decision 0074). Read only when rule 1 holds
+// act whose target is the identity of the change, at or above the change-policy floor. The reference policy alone says
+// what that floor is and how the act is graded, and without one no act counts (decision 0074). A later act that agrees
+// to another change, or refuses this one, ends the approval at any level (decision 0084). Read only when rule 1 holds
 // nothing back: one request gives at most one of the two.
 function changeUncounted(asked, comparison, entries) {
   if (comparison === null || comparison.comparison !== 'differs') return false;
@@ -1166,10 +1169,15 @@ function changeUncounted(asked, comparison, entries) {
   // A policy in this form names no attestor, so an act's facts are declared, and a floor that asks for better is not reached.
   if (Object.hasOwn(reference, 'change_policy_source') && reference.change_policy_source !== 'declared') return true;
   const floor = LEVELS.indexOf(floorFor(reference.floors, 'change-policy'));
-  return !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)
-    && entry.body.kind === 'change-policy' && entry.body.result === 'agreed'
-    && entry.body.target === comparison.judged_identity
-    && LEVELS.indexOf(levelOf(entry.body, reference)) >= floor);
+  let approved = false;
+  for (const { kind, body } of entries) {
+    if (kind !== 'act' || !isObject(body) || body.kind !== 'change-policy') continue;
+    const thisChange = body.target === comparison.change_identity;
+    // An act that agrees to this change once more takes nothing back.
+    if (body.result === 'agreed') approved = thisChange && (approved || LEVELS.indexOf(levelOf(body, reference)) >= floor);
+    else if (body.result === 'refused' && thisChange) approved = false;
+  }
+  return !approved;
 }
 
 // An act's level as the status rules grade it; a record that cannot be understood earns nothing.

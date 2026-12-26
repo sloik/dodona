@@ -40,11 +40,24 @@
           "properties": {
             "judged_identity": { "$ref": "common.schema.json#/$defs/identity" },
             "reference_identity": { "anyOf": [{ "$ref": "common.schema.json#/$defs/identity" }, { "type": "null" }] },
-            "comparison": { "enum": ["same", "differs", "unavailable"] }
+            "comparison": { "enum": ["same", "differs", "unavailable"] },
+            "change_identity": {
+              "$ref": "common.schema.json#/$defs/identity",
+              "description": "What an approval of this change names as its target (decision 0084): the canonical identity of an object with judged_identity under policy and reference_identity under replaces. Given exactly when the policies differ."
+            }
           },
-          "if": { "properties": { "comparison": { "const": "unavailable" } } },
-          "then": { "properties": { "reference_identity": { "type": "null" } } },
-          "else": { "properties": { "reference_identity": { "type": "string" } } }
+          "allOf": [
+            {
+              "if": { "properties": { "comparison": { "const": "unavailable" } } },
+              "then": { "properties": { "reference_identity": { "type": "null" } } },
+              "else": { "properties": { "reference_identity": { "type": "string" } } }
+            },
+            {
+              "if": { "properties": { "comparison": { "const": "differs" } } },
+              "then": { "required": ["change_identity"] },
+              "else": { "not": { "required": ["change_identity"] } }
+            }
+          ]
         },
         "ledger": {
           "type": "object",

@@ -140,7 +140,7 @@ Points at the policy. The policy itself, what must pass and how strongly, lives 
 | Key | Type | Meaning | Default |
 |---|---|---|---|
 | `path` | string | Relative path of the policy file | Not decided. With no policy file, project status is `nothing-required`, never a pass |
-| `reference` | string | The line of the project (`"main"` in the repository's file) whose policy is the reference policy. The kernel reports any difference between the policy in force and it, and an approval of the change has to reach the reference policy's `change-policy` floor ([decision 0074](../decisions/0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md)) | `main` ([decision 0014](../decisions/0014-policy-is-separate-from-configuration.md)) |
+| `reference` | string | The line of the project (`"main"` in the repository's file) whose policy is the reference policy. The kernel reports any difference between the policy in force and it, and an approval of the change has to reach the reference policy's `change-policy` floor ([decision 0074](../decisions/0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md)) and to name both policies ([decision 0084](../decisions/0084-an-approval-of-a-policy-names-the-one-it-replaces-and-a-later-word-ends-it.md)) | `main` ([decision 0014](../decisions/0014-policy-is-separate-from-configuration.md)) |
 | `exception_separation` | string | The least separation level at which an exception takes effect: one of `self`, `helper`, `apart`, `tested`, `cross-make`, `credentialed` | Not decided |
 
 One thing here is unsettled, and one is settled for the kernels:

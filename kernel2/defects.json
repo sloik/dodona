@@ -3962,24 +3962,24 @@
       "witness": "run_status_cases: a policy that differs from its reference with no change of policy is not passed",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "  return !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)",
-      "replace": "  return false && !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)"
+      "find": "  return !approved;\n",
+      "replace": "  return false;\n"
     },
     {
       "name": "status: no change of policy is read as one at self",
       "witness": "run_status_cases: a policy that differs from its reference needs an act even at a floor of self",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "  return !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)",
-      "replace": "  return floor > 0 && !entries.some((entry) => entry.kind === 'act' && isObject(entry.body)"
+      "find": "  let approved = false;\n",
+      "replace": "  let approved = floor === 0;\n"
     },
     {
       "name": "status: a change of policy counts below its floor",
       "witness": "run_status_cases: a change of policy below its floor does not count",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "    && LEVELS.indexOf(levelOf(entry.body, reference)) >= floor);",
-      "replace": "    && LEVELS.indexOf(levelOf(entry.body, reference)) >= 0);"
+      "find": "(approved || LEVELS.indexOf(levelOf(body, reference)) >= floor)",
+      "replace": "true"
     },
     {
       "name": "status: a change of policy is judged by the floor it sets itself",
@@ -4098,8 +4098,88 @@
       "witness": "run_status_cases: a change of policy for another policy does not count",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "    && entry.body.target === comparison.judged_identity\n",
-      "replace": "    && typeof entry.body.target === 'string'\n"
+      "find": "    const thisChange = body.target === comparison.change_identity;\n",
+      "replace": "    const thisChange = typeof body.target === 'string';\n"
+    },
+    {
+      "name": "status: a refusal of a change of policy approves it",
+      "witness": "run_status_cases: a refusal of the change of policy does not approve it",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    if (body.result === 'agreed') approved",
+      "replace": "    if (body.result !== undefined) approved"
+    },
+    {
+      "name": "status: an act that names only the policy approves it",
+      "witness": "run_status_cases: an act that names only the policy approves no change of policy",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const thisChange = body.target === comparison.change_identity;\n",
+      "replace": "    const thisChange = [comparison.change_identity, comparison.judged_identity].includes(body.target);\n"
+    },
+    {
+      "name": "status: the identity of a change of policy leaves out what it replaces",
+      "witness": "run_status_cases: an approval of a policy does not count against another reference",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "identityOf({ policy: identity, replaces: reference })",
+      "replace": "identityOf({ policy: identity })"
+    },
+    {
+      "name": "status: a change of policy is named where the policies are the same",
+      "witness": "run_status_cases: a reference policy that is the judged one asks for no change of policy",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "comparison === 'differs' ? { change_identity",
+      "replace": "comparison !== 'unavailable' ? { change_identity"
+    },
+    {
+      "name": "status: nothing after the approval of a change of policy is read",
+      "witness": "run_status_cases: the approved way back ends the approval of the policy it leaves",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "approved = thisChange && (approved || LEVELS.indexOf(levelOf(body, reference)) >= floor)",
+      "replace": "approved = approved || (thisChange && (approved || LEVELS.indexOf(levelOf(body, reference)) >= floor))"
+    },
+    {
+      "name": "status: a refusal after the approval of a change of policy is passed over",
+      "witness": "run_status_cases: a refusal after the approval of a change of policy ends it at any level",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    else if (body.result === 'refused' && thisChange) approved = false;\n",
+      "replace": ""
+    },
+    {
+      "name": "status: a refusal of another change of policy ends the approval",
+      "witness": "run_status_cases: a refusal of another change of policy ends no approval",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    else if (body.result === 'refused' && thisChange) approved = false;\n",
+      "replace": "    else if (body.result === 'refused') approved = false;\n"
+    },
+    {
+      "name": "status: a second approval of the same change of policy ends the first",
+      "witness": "run_status_cases: a second approval below the floor does not end the first",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "(approved || LEVELS.indexOf(levelOf(body, reference)) >= floor)",
+      "replace": "LEVELS.indexOf(levelOf(body, reference)) >= floor"
+    },
+    {
+      "name": "status: only an act that reaches the floor ends an approval",
+      "witness": "run_status_cases: a way back approved below the present floor ends the approval too",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    const thisChange = body.target === comparison.change_identity;\n",
+      "replace": "    const thisChange = body.target === comparison.change_identity;\n    if (LEVELS.indexOf(levelOf(body, reference)) < floor) continue;\n"
+    },
+    {
+      "name": "status: only the first act on a change of policy is read",
+      "witness": "run_status_cases: an approval that reaches the floor counts after one that does not",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "    else if (body.result === 'refused' && thisChange) approved = false;\n",
+      "replace": "    else if (body.result === 'refused' && thisChange) approved = false;\n    if (thisChange) break;\n"
     },
     {
       "name": "status: both reference doubts are raised at once",

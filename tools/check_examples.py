@@ -852,6 +852,23 @@ def native_status_problems(validator) -> list[str]:
         if intent_status.is_valid(missing):
             problems.append(f"native status schema accepts a headline missing {section}.{field}")
 
+    compared = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/output/properties/policy_comparison"})
+    here, there, change = ("sha256:" + digit * 64 for digit in "abc")
+    same = {"judged_identity": here, "reference_identity": here, "comparison": "same"}
+    changed = {"judged_identity": here, "reference_identity": there, "comparison": "differs"}
+    alone = {"judged_identity": here, "reference_identity": None, "comparison": "unavailable"}
+    for label, example, valid in (  # what an approval has to name is there exactly when the policies differ (decision 0084)
+        ("the same policy", same, True), ("another policy with its change", dict(changed, change_identity=change), True),
+        ("no reference policy", alone, True), ("another policy without its change", changed, False),
+        ("the same policy with a change", dict(same, change_identity=change), False),
+        ("no reference policy with a change", dict(alone, change_identity=change), False),
+        ("a change that is no identity", dict(changed, change_identity="another policy"), False),
+        ("another policy without a reference", dict(changed, reference_identity=None, change_identity=change), False),
+        ("no reference policy with its identity", dict(alone, reference_identity=there), False),
+    ):
+        if compared.is_valid(example) != valid:
+            problems.append(f"native status: {label} is {'refused' if valid else 'accepted'} by project-status.schema.json")
+
     output = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/output"})
     no_policy = dict(report)
     del no_policy["policy_source"]

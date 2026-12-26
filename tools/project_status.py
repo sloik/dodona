@@ -164,7 +164,9 @@ def compare_policy(asked: dict) -> dict | None:
         raise Stop("bad-input", "reference_policy_identity needs a SHA-256 identity or null")
     identity = canonical.identity(asked["policy"])
     comparison = "unavailable" if reference is None else "same" if identity == reference else "differs"
-    return {"judged_identity": identity, "reference_identity": reference, "comparison": comparison}
+    # Decision 0084: what an approval of this change has to name. It is made of both policies, so it says which one is replaced.
+    change = {"change_identity": canonical.identity({"policy": identity, "replaces": reference})} if comparison == "differs" else {}
+    return {"judged_identity": identity, "reference_identity": reference, "comparison": comparison, **change}
 
 
 def check_input(asked) -> dict | None:
@@ -806,8 +808,9 @@ def native_act_level(r) -> int:
 def policy_doubts(asked: dict, comparison: dict | None, entries: list) -> list[str]:
     """Decision 0055 rules 1 and 2, at most one of the two (issue 247). Rule 1: the policy was compared with the line
     it names, a real comparison. Rule 2: a policy that differs from that reference needs an agreed change-policy act in
-    the owner's ledger whose target is the judged identity, graded at or above the reference policy's change-policy
-    floor. A request that holds no reference policy does not say what that floor is, so no act counts (decision 0074)."""
+    the owner's ledger whose target is the identity of the change, graded at or above the reference policy's change-policy
+    floor. A request that holds no reference policy does not say what that floor is, so no act counts (decision 0074).
+    A later act that agrees to another change, or refuses this one, ends the approval at any level (decision 0084)."""
     named = asked["policy"].get("reference", DEFAULT_REFERENCE)
     if asked.get("reference_line") != named or comparison is None or comparison["comparison"] == "unavailable":
         return [REFERENCE_DOUBT]
@@ -817,12 +820,16 @@ def policy_doubts(asked: dict, comparison: dict | None, entries: list) -> list[s
     if "reference_policy" not in asked or asked["reference_policy"].get("change_policy_source", "declared") != "declared":
         return [CHANGE_POLICY_DOUBT]
     floor = LEVELS.index({**FLOOR_DEFAULTS, **asked["reference_policy"]["floors"]}["change-policy"])
-    counts = any(entry["kind"] == "act" and isinstance(entry["body"], dict)
-                 and entry["body"].get("kind") == "change-policy" and entry["body"].get("result") == "agreed"
-                 and entry["body"].get("target") == comparison["judged_identity"]
-                 and native_act_level(entry["body"]) >= floor
-                 for entry in entries)
-    return [] if counts else [CHANGE_POLICY_DOUBT]
+    approved = False
+    for act in (entry["body"] for entry in entries if entry["kind"] == "act"):
+        if not isinstance(act, dict) or act.get("kind") != "change-policy":
+            continue
+        this_change = act.get("target") == comparison["change_identity"]
+        if act.get("result") == "agreed":  # to this change once more takes nothing back
+            approved = this_change and (approved or native_act_level(act) >= floor)
+        elif act.get("result") == "refused" and this_change:
+            approved = False
+    return [] if approved else [CHANGE_POLICY_DOUBT]
 
 
 def set_policy_doubts(doubts: list[str], found: list[str]) -> None:

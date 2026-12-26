@@ -333,11 +333,17 @@ fn compare_policy(policy: &Value, reference: &Value) -> Step<Value> {
         }
         _ => return stop("bad-input", "reference_policy_identity needs a SHA-256 identity or null"),
     };
-    Ok(json::object(vec![
+    let mut told = vec![
         ("judged_identity", json::string(&identity)),
         ("reference_identity", reference.clone()),
         ("comparison", json::string(comparison)),
-    ]))
+    ];
+    if comparison == "differs" {
+        // Decision 0084: what an approval of this change has to name. Both policies are in it, so it says which one is replaced.
+        let change = json::object(vec![("policy", json::string(&identity)), ("replaces", reference.clone())]);
+        told.push(("change_identity", json::string(&canonical::identity(&change))));
+    }
+    Ok(json::object(told))
 }
 
 fn read_input(input: &[u8]) -> Step<Input> {
@@ -2749,8 +2755,9 @@ fn not_compared(input: &Input) -> bool {
 }
 
 /// Decision 0055 rule 2: the policy differs from its reference and the owner's ledger holds no agreed
-/// `change-policy` act whose target is the judged identity, at or above the `change-policy` floor. The reference
+/// `change-policy` act whose target is the identity of the change, at or above the `change-policy` floor. The reference
 /// policy alone says what that floor is and how the act is graded, and without one no act counts (decision 0074).
+/// A later act that agrees to another change, or refuses this one, ends the approval at any level (decision 0084).
 /// Read only when rule 1 holds nothing back: one request gives at most one of the two.
 fn change_uncounted(input: &Input, entries: &[Value]) -> bool {
     let Some(comparison) = input
@@ -2767,16 +2774,22 @@ fn change_uncounted(input: &Input, entries: &[Value]) -> bool {
     if reference.text("change_policy_source").is_some_and(|source| source != "declared") {
         return true;
     }
-    let target = comparison.text("judged_identity");
     let floor = crate::acts::floor(reference.opt("floors"), "change-policy");
-    !entries.iter().any(|entry| {
+    let mut approved = false;
+    for entry in entries.iter().filter(|entry| entry.text("kind") == Some("act")) {
         let body = entry.get("body");
-        entry.text("kind") == Some("act")
-            && body.text("kind") == Some("change-policy")
-            && body.text("result") == Some("agreed")
-            && body.text("target") == target
-            && crate::acts::grade(body, reference).level >= floor
-    })
+        if body.text("kind") != Some("change-policy") {
+            continue;
+        }
+        let this_change = body.text("target") == comparison.text("change_identity");
+        match body.text("result") {
+            // An act that agrees to this change once more takes nothing back.
+            Some("agreed") => approved = this_change && (approved || crate::acts::grade(body, reference).level >= floor),
+            Some("refused") if this_change => approved = false,
+            _ => {}
+        }
+    }
+    !approved
 }
 
 /// A deferred gate in the report whose clock has not started or cannot run, so that it can neither close nor

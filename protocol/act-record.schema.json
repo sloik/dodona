@@ -36,7 +36,7 @@
     },
     "target": {
       "$ref": "common.schema.json#/$defs/identity",
-      "description": "Identity of what was judged."
+      "description": "Identity of what was judged. For change-policy it is the change: the canonical identity of an object with the identity of the new policy under policy and that of the reference policy under replaces (decision 0084)."
     },
     "amendment": {
       "$ref": "project-amendment.schema.json",

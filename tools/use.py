@@ -63,7 +63,7 @@ WHY = {  # what the host's code for a refused provider means, where a provider t
 }
 A_DAY = 86_400_000  # ms, the longest a kernel can be asked to wait for one batch (decision 0038)
 # A policy that differs and has neither of these doubts was let in by an approval (decision 0055 rules 1 and 2).
-HELD_BACK = {"the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"}
+NOT_COMPARED, NOT_APPROVED = "the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"
 
 
 class Refused(Exception):
@@ -275,14 +275,17 @@ def ended(answer: dict) -> int:
 
 def compared(answer: dict, where: str) -> str:
     """The report's last line: which policy this one was compared with, and whether it is the same."""
-    where = one_line(where)
-    match answer.get("policy_comparison", {}).get("comparison"):
+    where, comparison = one_line(where), answer.get("policy_comparison", {})
+    match comparison.get("comparison"):
         case "same":
             return f"policy the same as on {where}"
         case "differs":
-            return f"policy not the same as on {where}" + ("" if HELD_BACK & set(answer["project_doubts"]) else
-                   ". An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
-                   "and nothing but the approval says that it was (decision 0074)")
+            differs, doubts = f"policy not the same as on {where}", set(answer["project_doubts"])
+            if NOT_APPROVED in doubts:
+                return f"{differs}. To let it count, an act of kind change-policy in the owner's ledger has to name {comparison['change_identity']}"
+            return differs if NOT_COMPARED in doubts else (
+                f"{differs}. An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
+                "and nothing but the approval says that it was (decision 0074)")
         case _:
             return f"policy compared with nothing: {where}"
 

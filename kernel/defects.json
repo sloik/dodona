@@ -3617,24 +3617,24 @@
       "witness": "status-judge: a policy that differs from its reference with no change of policy is not passed",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "    !entries.iter().any(|entry| {",
-      "replace": "    false && !entries.iter().any(|entry| {"
+      "find": "    !approved\n",
+      "replace": "    false && !approved\n"
     },
     {
       "name": "status: no change of policy is read as one at self",
       "witness": "status-judge: a policy that differs from its reference needs an act even at a floor of self",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "    !entries.iter().any(|entry| {",
-      "replace": "    floor > 0 && !entries.iter().any(|entry| {"
+      "find": "    let mut approved = false;\n",
+      "replace": "    let mut approved = floor == 0;\n"
     },
     {
       "name": "status: a change of policy counts below its floor",
       "witness": "status-judge: a change of policy below its floor does not count",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            && crate::acts::grade(body, reference).level >= floor\n",
-      "replace": "            && { let _ = (reference, floor); true }\n"
+      "find": "(approved || crate::acts::grade(body, reference).level >= floor)",
+      "replace": "{ let _ = (reference, floor); true }"
     },
     {
       "name": "status: a change of policy is judged by the floor it sets itself",
@@ -3745,8 +3745,88 @@
       "witness": "status-judge: a change of policy for another policy does not count",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            && body.text(\"target\") == target\n",
-      "replace": "            && { let _ = target; true }\n"
+      "find": "        let this_change = body.text(\"target\") == comparison.text(\"change_identity\");\n",
+      "replace": "        let this_change = { let _ = comparison; body.text(\"target\").is_some() };\n"
+    },
+    {
+      "name": "status: a refusal of a change of policy approves it",
+      "witness": "status-judge: a refusal of the change of policy does not approve it",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "            Some(\"agreed\") => approved",
+      "replace": "            Some(said) if [\"agreed\", \"refused\"].contains(&said) => approved"
+    },
+    {
+      "name": "status: an act that names only the policy approves it",
+      "witness": "status-judge: an act that names only the policy approves no change of policy",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "        let this_change = body.text(\"target\") == comparison.text(\"change_identity\");\n",
+      "replace": "        let this_change = [comparison.text(\"change_identity\"), comparison.text(\"judged_identity\")].contains(&body.text(\"target\"));\n"
+    },
+    {
+      "name": "status: the identity of a change of policy leaves out what it replaces",
+      "witness": "status-judge: an approval of a policy does not count against another reference",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "vec![(\"policy\", json::string(&identity)), (\"replaces\", reference.clone())]",
+      "replace": "vec![(\"policy\", json::string(&identity))]"
+    },
+    {
+      "name": "status: a change of policy is named where the policies are the same",
+      "witness": "status-judge: a reference policy that is the judged one asks for no change of policy",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "    if comparison == \"differs\" {\n",
+      "replace": "    if comparison != \"unavailable\" {\n"
+    },
+    {
+      "name": "status: nothing after the approval of a change of policy is read",
+      "witness": "status-judge: the approved way back ends the approval of the policy it leaves",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "approved = this_change && (approved || crate::acts::grade(body, reference).level >= floor)",
+      "replace": "approved = approved || (this_change && crate::acts::grade(body, reference).level >= floor)"
+    },
+    {
+      "name": "status: a refusal after the approval of a change of policy is passed over",
+      "witness": "status-judge: a refusal after the approval of a change of policy ends it at any level",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "            Some(\"refused\") if this_change => approved = false,\n",
+      "replace": ""
+    },
+    {
+      "name": "status: a refusal of another change of policy ends the approval",
+      "witness": "status-judge: a refusal of another change of policy ends no approval",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "            Some(\"refused\") if this_change => approved = false,\n",
+      "replace": "            Some(\"refused\") => approved = false,\n"
+    },
+    {
+      "name": "status: a second approval of the same change of policy ends the first",
+      "witness": "status-judge: a second approval below the floor does not end the first",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "(approved || crate::acts::grade(body, reference).level >= floor)",
+      "replace": "crate::acts::grade(body, reference).level >= floor"
+    },
+    {
+      "name": "status: only an act that reaches the floor ends an approval",
+      "witness": "status-judge: a way back approved below the present floor ends the approval too",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "        let this_change = body.text(\"target\") == comparison.text(\"change_identity\");\n",
+      "replace": "        let this_change = body.text(\"target\") == comparison.text(\"change_identity\");\n        if crate::acts::grade(body, reference).level < floor {\n            continue;\n        }\n"
+    },
+    {
+      "name": "status: only the first act on a change of policy is read",
+      "witness": "status-judge: an approval that reaches the floor counts after one that does not",
+      "model_case": "(project status)",
+      "file": "src/project_status.rs",
+      "find": "    }\n    !approved\n",
+      "replace": "        if this_change {\n            break;\n        }\n    }\n    !approved\n"
     },
     {
       "name": "status: both reference doubts are raised at once",

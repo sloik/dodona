@@ -16438,6 +16438,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         told = self.said("status", answer={**self.ANSWER, "policy_comparison": comparison, "project_doubts": doubts})[1]
         return told.splitlines()[-1], asked["reference_policy_identity"], self.use.canonical.identity(asked["policy"])
 
+    def held_back(self, where: str, there: str, here: str) -> str:
+        """The last line where the policy `here` would take the place of the one `there` and nobody approved it: what an approval
+        has to name, made of both identities (decision 0084)."""
+        change = self.use.canonical.identity({"policy": here, "replaces": there})
+        return f"policy not the same as on {where}. To let it count, an act of kind change-policy in the owner's ledger has to name {change}"
+
     def policy(self, find: str, put: str) -> None:
         path = self.project / "policy.toml"
         text = path.read_text(encoding="utf-8")
@@ -16460,19 +16466,19 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual(self.schema.call_count, 4)  # each of two requests: this policy and the one it is compared with
         self.policy('["0001"]', "[]")
         where, there, lower = self.compared()
-        self.assertEqual((where, there), ("policy not the same as on refs/heads/main", here))
+        self.assertEqual((where, there), (self.held_back("refs/heads/main", here, lower), here))
         self.assertNotEqual(lower, here)
         self.git("commit", "-q", "-a", "-m", "two")
         self.assertEqual(self.compared()[1], lower)  # whoever can change this clone's line can change the bar
         self.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
         self.assertEqual(self.compared()[0], "policy the same as on refs/heads/main")  # without an origin, a ref of that name was made here
         self.git("remote", "add", "origin", "somewhere")
-        self.assertEqual(self.compared(), ("policy not the same as on refs/remotes/origin/main", here, lower))
+        self.assertEqual(self.compared(), (self.held_back("refs/remotes/origin/main", here, lower), here, lower))
         self.policy('policy = "0.2"', 'reference = "easy"\npolicy = "0.2"')
         self.git("commit", "-q", "-a", "-m", "a lower bar that names a line of its own")
         self.git("branch", "easy")
         where, there, easy = self.compared()
-        self.assertEqual((where, there), ("policy not the same as on refs/remotes/origin/main", here))
+        self.assertEqual((where, there), ("policy not the same as on refs/remotes/origin/main", here))  # no approval helps here
         self.git("update-ref", "refs/remotes/origin/main", "before")  # origin's line counts even before it holds a policy
         self.assertEqual(self.compared(), ("policy compared with nothing: refs/remotes/origin/main holds no policy.toml", None, easy))
         self.git("remote", "remove", "origin")
@@ -16492,7 +16498,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             if gone:
                 path.unlink()
             self.git("checkout", "HEAD", "--", "inner/greet/policy.toml")
-            self.assertEqual(self.compared()[0], f"policy {'' if gone else 'not '}the same as on refs/heads/main")
+            where, there, here = self.compared()
+            self.assertEqual(where, "policy the same as on refs/heads/main" if gone else self.held_back("refs/heads/main", there, here))
 
     def test_the_reference_is_found_by_its_exact_name(self):
         # git takes a tag called refs/remotes/origin/main for origin's line where that is missing, and who can push a branch can often push a tag
@@ -16511,42 +16518,48 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.git("remote", "add", "origin", "somewhere")
         self.assertEqual(self.compared()[:2], (f"{nothing}refs/remotes/origin/main is not here. Get it with `git fetch origin +refs/heads/main:refs/remotes/origin/main`", None))
         self.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
-        self.assertEqual(self.compared()[0], "policy not the same as on refs/remotes/origin/main")  # the first one, not the tag's
+        where, there, here = self.compared()
+        self.assertEqual(where, self.held_back("refs/remotes/origin/main", there, here))  # the first one, not the tag's
 
     def test_a_changed_policy_that_was_let_in_is_told_and_no_other(self):
         # the policy on the line says how far apart its approval has to be, never the changed one (decision 0074)
         import project_status
 
-        held = "policy not the same as on refs/heads/main"
-        told = (f"{held}. An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
+        differs = "policy not the same as on refs/heads/main"
+        told = (f"{differs}. An approval in the owner's ledger lets it count. The policy there says how far apart from the work that has to be, "
                 "and nothing but the approval says that it was (decision 0074)")
-        self.assertEqual(self.use.HELD_BACK, {project_status.REFERENCE_DOUBT, project_status.CHANGE_POLICY_DOUBT})
+        self.assertEqual((self.use.NOT_COMPARED, self.use.NOT_APPROVED), (project_status.REFERENCE_DOUBT, project_status.CHANGE_POLICY_DOUBT))
         self.git("init", "-q", "-b", "main")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "one")
 
         def approved() -> dict:
-            one = {"id": "a", "session": "s"}
-            return {"kind": "change-policy", "result": "agreed", "target": self.compared()[2], "actor": one, "worker": one}
+            one, (_, there, here) = {"id": "a", "session": "s"}, self.compared()
+            return {"kind": "change-policy", "result": "agreed", "target": self.use.canonical.identity({"policy": here, "replaces": there}), "actor": one, "worker": one}
+
+        def held(*acts: dict) -> None:
+            line, there, here = self.compared(*acts)
+            self.assertEqual(line, self.held_back("refs/heads/main", there, here))
 
         def by_oneself() -> None:
             with (self.project / "policy.toml").open("a", encoding="utf-8", newline="\n") as file:
                 file.write('\n[separation.floor.change-policy]\nlevel = "self"\n')
 
         self.policy('["0001"]', "[]")
-        self.assertEqual(self.compared(approved())[0], held)
+        held(approved())
         by_oneself()
-        self.assertEqual(self.compared(approved())[0], held)  # a change can't lower the bar for its own approval
+        held(approved())  # a change can't lower the bar for its own approval
         self.git("checkout", "-q", "HEAD", "--", "inner/greet/policy.toml")
         by_oneself()
         self.git("commit", "-q", "-a", "-m", "the line lets one approve alone")
         self.policy('["0001"]', "[]")
-        self.assertEqual(self.compared()[0], held)
+        held()
         self.assertEqual(self.compared(approved())[0], told)
+        held(approved(), {**approved(), "result": "refused"})  # an approval can be taken back (decision 0084)
         self.policy('level = "self"', 'level = "apart"')
         self.assertEqual(self.compared(approved())[0], told)  # nor raise it: what was agreed before is what counts
         self.policy('policy = "0.2"', 'reference = "easy"\npolicy = "0.2"')  # a policy that names another line is not let in by anybody
-        self.assertEqual(self.compared(approved())[0], held)
+        self.assertEqual(self.compared(approved())[0], differs)
 
     def test_a_run_names_its_ledger_and_its_executor_and_a_status_does_not(self):
         for verb, more in (("status", set()), ("run", {"ledger", "executor", "batch_wait_floor_ms"})):
