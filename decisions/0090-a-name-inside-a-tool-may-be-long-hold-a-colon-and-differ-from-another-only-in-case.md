@@ -67,6 +67,8 @@ The tests come first and are seen to fail.
 3. **`tools/use.py`** no longer leaves such packages out, and its words for the other rules stay.
 4. **No kernel changes.** None of them computes this digest.
 
+What was tried by hand with the finished code (`self`): both pnpm projects from the table, installed without any setting on Linux. In each, a test that loads an installed package passed and its planted mistake was noticed. One more line in that package left both without a result, until the line was taken away again. The larger names were in use: in one project the package itself stood in a folder whose name has 120 bytes. The packages of the other project had the same digest on Linux and on macOS.
+
 ## What would show this wrong
 
 - Two different folders with the same digest.
