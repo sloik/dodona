@@ -32,12 +32,14 @@ answer too, as long as the executor is the one that `site` names.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import json
 import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -145,7 +147,7 @@ def fault(items: list[dict], place: str) -> str | None:
         return f"{place}/{one} and {place}/{other} are one name where upper and lower case don't count"
     if reason is None:
         return None
-    at = next(path for path in paths if refused([item for item in items if item["path"] == path]))
+    at = min(item["path"] for item in items if refused([item]) == reason)
     return f"the link {place}/{at} leads out of it" if reason == "link-leaves-the-tree" else f"{place}/{at} is neither a file nor a link"
 
 
@@ -333,16 +335,28 @@ def why(check: dict) -> str:
 
 def kept(project: pathlib.Path) -> dict[str, int]:
     """The folder of each run whose output is still there, and when it was written."""
-    return {path.parent.name: path.stat().st_mtime_ns for path in project.glob(f"{RUNS}r*-*/{PRINTED}") if path.is_file()}
+    found = {}
+    for path in project.glob(f"{RUNS}r*-*/{PRINTED}"):
+        with contextlib.suppress(OSError):  # it went away meanwhile
+            about = path.stat()
+            if stat.S_ISREG(about.st_mode):
+                found[path.parent.name] = about.st_mtime_ns
+    return found
 
 
 def results_of(judged: dict) -> list[dict]:
     """The results that the ledger holds for this platform, from a writer that counts, each under the key of what it says it judged.
     The kernel passes over every other row, and its report doesn't say which those are. So the same is compared here."""
     here, writers = judged["self"]["platform"], [judged["self"]["writer"], *judged["policy"].get("trusted_writers", [])]
+
+    def counts(row) -> bool:
+        if not isinstance(row, dict) or not isinstance(row.get("obligation"), str) or not isinstance(row.get("preimage"), dict):
+            return False
+        looked = row.get("reach", {"finished": True})  # a pass that says it stopped early is none
+        ended = row.get("verdict") == "failed" or row.get("verdict") == "passed" and isinstance(looked, dict) and looked.get("finished") is True
+        return ended and row.get("platform") == here and row.get("writer") in writers and row.get("core_key") == canonical.identity(row["preimage"])
     rows = [step["do"]["append"]["body"] for step in judged.get("steps", []) if step["do"].get("append", {}).get("kind") == "evidence"]
-    return [row for row in rows if isinstance(row, dict) and row.get("platform") == here and row.get("writer") in writers
-            and isinstance(row.get("preimage"), dict) and row.get("core_key") == canonical.identity(row["preimage"])]
+    return [row for row in rows if counts(row)]
 
 
 def runs_of(result: dict) -> dict[str, str | None]:
@@ -354,9 +368,13 @@ def runs_of(result: dict) -> dict[str, str | None]:
 
 
 def printed(project: pathlib.Path, result: dict) -> list[str]:
-    """The folders that still hold what this result's runs printed. A folder may have been written again, so its bytes are compared."""
+    """The folders that still hold what this result's runs printed. A folder may have been written again, so its bytes are compared.
+    A file that can't be read is left out: the report says the rest all the same."""
     def holds(file: pathlib.Path, digest: str | None) -> bool:
-        return file.is_file() and identity(file.read_bytes()) == digest
+        try:
+            return file.is_file() and identity(file.read_bytes()) == digest
+        except OSError:
+            return False
     return [folder for folder, digest in runs_of(result).items() if holds(project / RUNS / folder / PRINTED, digest)]
 
 

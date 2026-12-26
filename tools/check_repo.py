@@ -16805,18 +16805,31 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.assertEqual(told("status", failed), ["check t failed", "check u passed"])
         captured.rmdir()
         keep("a")
+        read = pathlib.Path.read_bytes
+        for err in (PermissionError, FileNotFoundError):  # it may not be read, or it goes away while it is looked for
+            def refuses(path: pathlib.Path, err=err) -> bytes:
+                if path.name == "captured.txt":
+                    raise err(path)
+                return read(path)
+            with self.subTest(err=err), patch.object(pathlib.Path, "read_bytes", refuses):
+                self.assertEqual(told("status", failed), ["check t failed", "check u passed"])
+                self.assertEqual(self.said("status", answer=failed)[0], 1)
+        with patch.object(pathlib.Path, "glob", return_value=[runs / "r1-gone/captured.txt", captured]):
+            self.assertEqual(list(self.use.kept(self.project)), [captured.parent.name])
 
         # A check without an answer has no result to name its run, so what this run wrote and no result names is told.
+        # Nor does a row that counts for nothing take a run off that list: another writer's, or one that is no result to the kernel.
         lost = [{"binding": "b", "name": name, "ended": "error"} for name in ("v", "w")]
-        for ended, words in ((lost, "they"), (lost[:1], "it")):
+        stopped = {"verdict": "passed", "reach": {"finished": False}}
+        for ended, words, row in ((lost, "they", {"writer": "somebody"}), *((lost[:1], "it", row) for row in ({"verdict": "error"}, {"verdict": None}, stopped, stopped | {"reach": None}, {"obligation": None}))):
             shutil.rmtree(runs / ("r1-" + "f" * 16), ignore_errors=True)
             keep("e", "9")  # one that is run again, and one that an earlier run left
             (self.project / "kernel.py").write_text(self.KERNEL + "import os\nfor at, mark in enumerate('afe', 1):\n    folder = pathlib.Path('out/pinned-runs/r1-' + mark * 16)\n"
                                                     "    folder.mkdir(exist_ok=True)\n    (folder / 'captured.txt').write_text('not ok ' + mark)\n    os.utime(folder / 'captured.txt', (at, at))\n"
                                                     "pathlib.Path('out/pinned-runs/r1-' + '7' * 16 + '/captured.txt').mkdir(parents=True, exist_ok=True)\n", encoding="utf-8")  # the last one is a folder, no file
-            answer = later(result(now, "failed", "f", writer="somebody")) | {  # a row that does not count takes no run away from the list
-                "not_answered": ended, "counts": {**self.COUNTS, "obligations": 4, "checked": 1 + len(ended), "failed": 1, "error": len(ended)}}
-            self.assertEqual(told("run", answer), ["check t failed", f"  what it printed is in {where('a')}", "check u passed", f"  what {words} printed is in {where('f', 'e')}"])  # in the order they ran
+            answer = later(result(now, "failed", "f", **row)) | {"not_answered": ended, "counts": {**self.COUNTS, "obligations": 4, "checked": 1 + len(ended), "failed": 1, "error": len(ended)}}
+            with self.subTest(row=row):  # in the order they ran
+                self.assertEqual(told("run", answer), ["check t failed", f"  what it printed is in {where('a')}", "check u passed", f"  what {words} printed is in {where('f', 'e')}"])
         self.assertEqual(told("status", run_run_cases.status_part(answer)), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
 
     def test_it_leaves_no_compiled_file_where_it_reads_or_starts_one(self):
@@ -16983,6 +16996,10 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             with self.subTest(why=why):
                 self.assertEqual(self.use.fault([{"path": path, "kind": "file", "identity": "sha256:" + "a" * 64} for path in paths], "here"), why)
         self.assertEqual(self.use.fault([{"path": "a/pipe", "kind": "other"}], "here"), "here/a/pipe is neither a file nor a link")
+        pipe, link = {"path": "a", "kind": "other"}, {"path": "z", "kind": "link", "target": "../x"}
+        for items, why in (([link, pipe], "the link here/z leads out of it"), ([pipe, link], "here/a is neither a file nor a link")):
+            with self.subTest(why=why):  # with two faults, the one that is told is told of the part that has it
+                self.assertEqual(self.use.fault(items, "here"), why)
         self.assertIsNone(self.use.fault([{"path": "a/index.js", "kind": "file", "identity": "sha256:" + "a" * 64}], "here"))
         with patch.object(self.use.tooltree, "listing", side_effect=self.use.tooltree.Unusable("unreadable")):
             self.assertEqual(self.use.listed(self.project, "here"), "a part of here cannot be read")

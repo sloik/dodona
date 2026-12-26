@@ -478,7 +478,7 @@ gets the same name:
 | `clean-copy-failed` | node-test final `reason` | The clean copy could not be made or run (from #298) |
 | `package-not-found` | node-test final `reason` | Node found no package of a name that the test or its code asks for. What Node printed names it |
 | `installed-files-claimed` | node-test final `reason` | The binding matches `node_modules` itself or files in it, in upper or lower case, where the link to the installed packages has to stand |
-| `no-nameable-package` | node-test final `reason` | The folder of installed packages holds no file that a run could name |
+| `no-nameable-package` | node-test final `reason` | The folder of installed packages holds neither a file at its top nor a package with a `package.json` that a run could name |
 
 ## Where to look for the exact shape
 
@@ -667,9 +667,9 @@ A tool counts only if it can be measured whole. Homebrew's Python and a virtual 
 **A test tool that the project installs,** such as Vitest, stands in `node_modules`, and a run starts in a folder of its own that has none. The shipped [Node test provider](../providers/node-test/provider.py) shows a way:
 
 1. Its manifest names two tools, `node` and one with `"in_project": "node_modules"`.
-2. A run can name a file of a tool and not its folder. So one argument is any file in there, as `${tool:node-packages}/PATH`. `file_among` picks one whose path an argument may hold.
+2. A run can name a file of a tool and not its folder. So one argument is any file in there, as `${tool:node-packages}/PATH`. `file_among` takes the first one that stands at the top of the folder or is the `package.json` of a package there, with a name that an argument may hold.
 3. Its runner goes up from that file to the folder, and makes a link to it that is called `node_modules` in the folder where the tests run. There they find each package, and a runner of yours would find `node_modules/vitest/vitest.mjs`. It takes the link away before anything is deleted there.
-4. For a planted mistake it copies the files into a new folder, makes the change there, and makes the same link.
+4. For a planted mistake it makes two copies of the files, one as they are and one with the change, and the same link in both.
 
 It hands its runner to `node --eval` as text, and that text may hold none of the characters that [an argument may not](#rules-for-checks-that-need-tools). A runner that is a tool of its own, like `ruler-runner` above, has no such limit.
 
