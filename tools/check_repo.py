@@ -16711,12 +16711,15 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
     def test_a_passed_check_that_does_not_count_says_why(self):
         asks, silent = {"required": ["0001"], "non_vacuity": True}, {"required": ["0001"]}
-        none, some = ("  it does not count: no mistake is planted for it, and policy.toml asks for one", "  it does not count: not every mistake planted for it was noticed")
-        for policy, status, shown, wanted in ((asks, "passed", "none-planted", [none]), (asks, "passed", "not-shown", [some]), (asks, "passed", "shown", []),
-                                              (asks, "failed", "not-shown", []), (asks, "unknown", "none-planted", []), (silent, "passed", "not-shown", []),
-                                              ({**silent, "non_vacuity": False}, "passed", "none-planted", [])):
-            with self.subTest(policy=policy, status=status, shown=shown):
-                answer = {**self.ANSWER, "judged": {**self.ANSWER["judged"], "policy": policy},
+        none, some = ("  it does not count: no mistake is planted for it, and policy.toml asks for one", "  it does not count: a check with a mistake planted for it has not passed")
+        # One that no criterion rests on has nothing to count for: seven such lines read as if they held up the pass (issue 490).
+        for policy, status, shown, checked_by, wanted in (
+                (asks, "passed", "none-planted", ["t"], [none]), (asks, "passed", "not-shown", ["s", "t"], [some]), (asks, "passed", "shown", ["t"], []),
+                (asks, "failed", "not-shown", ["t"], []), (asks, "unknown", "none-planted", ["t"], []), (silent, "passed", "not-shown", ["t"], []),
+                ({**silent, "non_vacuity": False}, "passed", "none-planted", ["t"], []), (asks, "passed", "none-planted", ["s"], []), (asks, "passed", "not-shown", [], [])):
+            with self.subTest(policy=policy, status=status, shown=shown, checked_by=checked_by):
+                intents = {"0001": {"criteria": {"1": {"gate": "hard", "checked_by": ["s"]}, "2": {"gate": "soft", "checked_by": checked_by}}}}
+                answer = {**self.ANSWER, "judged": {**self.ANSWER["judged"], "policy": policy, "intents": intents},
                           "report": {**self.ANSWER["report"], "obligations": {"t": {"status": status, "non_vacuous": shown}}}}
                 lines = self.said("status", answer=answer)[1].splitlines()
                 self.assertEqual(lines[lines.index(f"check t {status}") + 1:-1], wanted)
