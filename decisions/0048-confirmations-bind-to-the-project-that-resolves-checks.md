@@ -14,7 +14,7 @@ supersedes: []
 
 # 0048. Confirmations bind to the project that resolves the checks
 
-[Amended by 0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md), once that record is accepted: the report names every pattern that matches nothing, and a pattern without scopes gives a doubt too where another pattern of its criterion has a match.
+[Amended by 0082](0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md): the report names every pattern that matches nothing, and a pattern without scopes gives a doubt too where another pattern of its criterion has a match.
 
 ## Context
 

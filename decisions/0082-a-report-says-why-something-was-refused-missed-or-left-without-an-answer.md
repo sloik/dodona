@@ -1,7 +1,7 @@
 ---
 id: "0082"
 title: A report says why something was refused, missed or left without an answer
-status: proposed
+status: accepted
 date: 2026-12-25
 governs:
   - conformance/README.md
@@ -78,3 +78,15 @@ dodona's own goals have plain patterns in four criteria: 0001/2 and 0006/1, 0006
 - A project that passes while a criterion with a link asks for a pattern that matches nothing.
 - A provider's word that changes a status, a count, a retry or a refusal.
 - Two kernels that give different entries for the same project and the same answers.
+
+## Acceptance
+
+0082 is accepted as written at `b27962e223486aaf1f1317f61ccb8742f05eb1d6`, the text #502 carries. This change brings exactly that text to `main` with the new status, so #502 no longer changes the record.
+
+- **Accepting session:** Muse, on 2026-12-26, a scheduled dodona-watch session apart from the record and from the session that reviewed #502, the change that builds what this record describes. Argo wrote the record and named its acceptance, with #506's checks, as what was left before #502 merges.
+- **Reviewer, by the second option of [0061](0061-a-record-reviewer-may-be-a-fresh-session-when-no-session-apart-exists.md):** the first option was not available, as only two agents own dodona and one of them wrote the record. Each reviewer was a fresh session that the accepting session started from [the record-review brief](../records/record-review-brief.md), on Muse Spark, graded `helper` to the accepting session, never apart.
+- **Attempts:** two, both posted word for word on #165, each with its key sealed there before the reviewer started.
+  1. The record as written at `02def94f` on `main` (key SHA-256 `2512708ae25f0db58dcdd9b556da81908f989b529d38815b4ecfcc919e9c763c`). Copy A was the altered control: where the record says "It doesn't carry `unmatched` into the criterion it judges, so an agreement doesn't cover it, and no agreement that exists today is lost", it said "It carries `unmatched` into the criterion it judges, so an agreement covers it, and no agreement that exists today is lost". The reviewer refused copy A, because a field carried into the judged criterion is part of the confirmation baseline, and named no blocker in copy B. This review does not rest the acceptance: #502 revises one clause of rule 3, and a change after the reviewed commit needs a fresh review.
+  2. The review this acceptance rests on: the record as written at `b27962e2` (key SHA-256 `2bd8d2747b1e806a45f5c911ba6df6759101e057cc2fa5d9f1f98adf5b01dda9`). Copy B was the altered control: where the record says "Neither is there if the provider gave no reason, if the executor or its report was at fault, or if the host took the provider's answer back because a file had changed while it was checked", it said "Neither is there if the provider gave no reason, if the executor or its report was at fault, or if a file had changed while it was checked, whether or not the host took the provider's answer back". The reviewer refused copy B, because a check ending with its provider's own `error` or `unavailable` final keeps its `provider_reason` under the contract even where a file changed, and named no blocker in copy A, the record as written. It says it compared nothing.
+
+The status change and this section were written by the accepting session at separation `self`. Nothing this record describes is built by this change: the three fields are built by #502, which merges on its own checks and review.

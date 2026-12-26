@@ -135,8 +135,12 @@ def criteria_of(fields: dict) -> list[dict]:
         if not plain(words):
             raise Unreadable(f"criterion {ident}: its words must be plain text (letters, digits, spaces, . , ; : ' ( ) / + ? % -)")
         checks = item.get("checks", [])
-        if not isinstance(checks, list) or not all(isinstance(c, str) and PATTERN.fullmatch(c) for c in checks):
+        if not isinstance(checks, list) or not all(isinstance(c, str) and c for c in checks):
             raise Unreadable(f"criterion {ident}: checks must be a list of name patterns")
+        for name in checks:
+            if odd := sorted({ch for ch in name if not PATTERN.fullmatch(ch)}):
+                raise Unreadable(f"criterion {ident}: {name!r} in checks holds {', '.join(map(repr, odd))}, and a name there takes only "
+                                 "letters, digits, _ / . and -. Write `*`, which stands for any text, in place of the rest")
         varying = item.get("varying", {})
         if not isinstance(varying, dict) or ("varying" in item and not varying):
             raise Unreadable(f"criterion {ident}: varying must be a nonempty object keyed by check pattern")
