@@ -16442,7 +16442,8 @@ class UseTests(unittest.TestCase):
     """The helper for a project of one's own (tools/use.py, issue 482). The page is followed on every system by first-run.yml.
     Here is what the page never comes to: what is refused and with which advice, and what must not read as a pass."""
 
-    ANSWER = {"judged": {"kind": "status", "policy": {"required": ["0001"]}, "intents": {"0001": {"criteria": {"1": {"gate": "hard", "checked_by": ["t"]}}}}},
+    ANSWER = {"judged": {"kind": "status", "self": {"writer": "local", "platform": "here"}, "policy": {"required": ["0001"]},
+                         "intents": {"0001": {"criteria": {"1": {"gate": "hard", "checked_by": ["t"]}}}}},
               "report": {"intents": {"0001": {"status": "fulfilled", "baseline": "sha256:b", "shown": {"level": "sampled", "criterion": "1"},
                                               "separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 2},
                                               "exceptions": {"counted": 0, "below_floor": 0, "records": []}}}, "obligations": {"t": {"status": "passed"}}},
@@ -16723,7 +16724,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
     def test_the_report_names_what_is_missing(self):
         nothing = {"gate": "hard", "checked_by": []}
-        judged = {"kind": "status", "policy": {"required": ["0001", "0002"]}, "intents": {"0001": {"criteria": {"1": nothing, "2": nothing, "3": {**nothing, "gate": "deferred"}}}}}
+        judged = {**self.ANSWER["judged"], "policy": {"required": ["0001", "0002"]}, "intents": {"0001": {"criteria": {"1": nothing, "2": nothing, "3": {**nothing, "gate": "deferred"}}}}}
         draft = {**self.ANSWER["report"]["intents"]["0001"], "status": "draft"}
         counts = self.COUNTS
         _, told = self.said("run", answer={**self.ANSWER, "judged": judged, "project_status": "unknown", "project_doubts": ["a doubt"], "not_checkable": ["x"], "policy_not_applied": ["minimum.x"],
@@ -16746,11 +16747,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         def keep(*marks: str) -> None:
             for mark in marks:
                 (runs / f"r1-{mark * 16}").mkdir(parents=True, exist_ok=True)
-                (runs / f"r1-{mark * 16}/captured.txt").write_text("not ok 1", encoding="utf-8")
+                (runs / f"r1-{mark * 16}/captured.txt").write_bytes(b"not ok " + mark.encode())
 
-        def result(preimage: dict, verdict: str, mark: str) -> dict:
-            body = {"core_key": self.use.canonical.identity(preimage), "verdict": verdict, "runs": [{"number": 1, "key": "sha256:" + mark * 64}]}
-            return {"do": {"append": {"kind": "evidence", "body": body}}}
+        def result(preimage: dict, verdict: str, mark: str, /, **other) -> dict:
+            body = {"obligation": "t", "platform": "here", "writer": "local", "core_key": self.use.canonical.identity(preimage), "preimage": preimage, "verdict": verdict,
+                    "runs": [{"number": 1, "key": "sha256:" + mark * 64, "output": self.use.identity(b"not ok " + mark.encode())}]}
+            return {"do": {"append": {"kind": "evidence", "body": body | other}}}
 
         def where(*marks: str) -> str:
             return " and ".join(f"out/pinned-runs/r1-{mark * 16}/captured.txt" for mark in marks)
@@ -16768,14 +16770,49 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         for verb in ("run", "status"):  # neither the pass of the same files nor the failure of other bytes
             self.assertEqual(told(verb, failed), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
 
+        def later(*rows: dict) -> dict:
+            """The same answer, for a ledger in which these rows come after the others."""
+            return failed | {"judged": failed["judged"] | {"steps": [*failed["judged"]["steps"], *rows]}}
+
+        # A later row counts only for its own check, platform and files, and from a writer that counts. Then it is the one to name.
+        for what, row in {"another platform": {"platform": "elsewhere"}, "another writer": {"writer": "somebody"}, "another check": {"obligation": "u"},
+                          "a key that is not its own": {"preimage": before}, "a pass": {"verdict": "passed"}}.items():
+            with self.subTest(what=what):
+                self.assertEqual(told("status", later(result(now, "failed", "c", **row))), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
+        trusting = later(result(now, "failed", "c", writer="a colleague"))
+        trusting["judged"]["policy"] = {"required": ["0001"], "trusted_writers": ["a colleague"]}
+        self.assertEqual(told("status", trusting), ["check t failed", f"  what it printed is in {where('c')}", "check u passed"])
+        self.assertEqual(told("status", later(result(now, "failed", "8"))), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])  # what the later one printed is gone
+        # The kernel passes over a row that is no result, and so does the report. The project stays what the kernel says it is.
+        whole = result(now, "failed", "c")["do"]["append"]["body"]
+        for body in ({}, None, [], 7, "x", whole | {"runs": [{}]}, whole | {"runs": None}, whole | {"runs": 7}, whole | {"runs": [None]}, whole | {"runs": [{**whole["runs"][0], "key": 7}]}, whole | {"runs": [{**whole["runs"][0], "key": "c" * 64}]},
+                     whole | {"runs": [{**whole["runs"][0], "number": "1"}]}, whole | {"runs": [{"number": 1, "key": whole["runs"][0]["key"]}]}, whole | {"writer": ["local"]},
+                     whole | {"core_key": None}, whole | {"preimage": None}, {name: held for name, held in whole.items() if name != "preimage"}):
+            with self.subTest(body=body):
+                junk = later({"do": {"append": {"kind": "evidence", "body": body}}})
+                self.assertEqual(told("status", junk), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
+                self.assertEqual(self.said("status", answer=junk)[0], 1)
+
+        # A folder can be written again. What stands there is named only if the result says that it printed exactly this.
+        captured = runs / f"r1-{'a' * 16}/captured.txt"
+        captured.write_bytes(b"not ok b")
+        self.assertEqual(told("status", failed), ["check t failed", "check u passed"])
+        captured.unlink()
+        captured.mkdir()
+        self.assertEqual(told("status", failed), ["check t failed", "check u passed"])
+        captured.rmdir()
+        keep("a")
+
         # A check without an answer has no result to name its run, so what this run wrote and no result names is told.
         lost = [{"binding": "b", "name": name, "ended": "error"} for name in ("v", "w")]
         for ended, words in ((lost, "they"), (lost[:1], "it")):
             shutil.rmtree(runs / ("r1-" + "f" * 16), ignore_errors=True)
             keep("e", "9")  # one that is run again, and one that an earlier run left
             (self.project / "kernel.py").write_text(self.KERNEL + "import os\nfor at, mark in enumerate('afe', 1):\n    folder = pathlib.Path('out/pinned-runs/r1-' + mark * 16)\n"
-                                                    "    folder.mkdir(exist_ok=True)\n    (folder / 'captured.txt').write_text('not ok 2')\n    os.utime(folder / 'captured.txt', (at, at))\n", encoding="utf-8")
-            answer = failed | {"not_answered": ended, "counts": {**self.COUNTS, "obligations": 4, "checked": 1 + len(ended), "failed": 1, "error": len(ended)}}
+                                                    "    folder.mkdir(exist_ok=True)\n    (folder / 'captured.txt').write_text('not ok ' + mark)\n    os.utime(folder / 'captured.txt', (at, at))\n"
+                                                    "pathlib.Path('out/pinned-runs/r1-' + '7' * 16 + '/captured.txt').mkdir(parents=True, exist_ok=True)\n", encoding="utf-8")  # the last one is a folder, no file
+            answer = later(result(now, "failed", "f", writer="somebody")) | {  # a row that does not count takes no run away from the list
+                "not_answered": ended, "counts": {**self.COUNTS, "obligations": 4, "checked": 1 + len(ended), "failed": 1, "error": len(ended)}}
             self.assertEqual(told("run", answer), ["check t failed", f"  what it printed is in {where('a')}", "check u passed", f"  what {words} printed is in {where('f', 'e')}"])  # in the order they ran
         self.assertEqual(told("status", run_run_cases.status_part(answer)), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
 
