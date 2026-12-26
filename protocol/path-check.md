@@ -2,6 +2,8 @@
 
 Draft **0.1**. Every path dodona handles, in configuration, in the lock, in messages and in the index of a project, passes this check. A path is accepted on every platform or on none, so a project that works on one system cannot be broken by being checked out on another.
 
+One kind of name is judged more loosely: a name inside a tool, when the tool is only measured. [The digest of a tool tree](tool-tree-digest.md#the-names-in-a-tree) says which of the rules below hold for it.
+
 The check is a pure function of the path. It never looks at a file system.
 
 ## Checking one path

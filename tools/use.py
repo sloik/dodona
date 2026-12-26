@@ -121,34 +121,22 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
 
 
 def fault(items: list[dict], place: str) -> str | None:
-    """What keeps the files at `place` from being measured as one tool, or None. tools/tooltree.py says only which rule is broken,
-    so the part to change is looked up here: for a name that is too long that is a folder, and not the many files below it."""
-    def refused(some: list[dict]) -> str | None:
-        try:
-            tooltree.digest(some)
-        except tooltree.Unusable as err:
-            return str(err)
-        return None
-
+    """What keeps the files at `place` from being measured as one tool, or None. tools/tooltree.py decides and says at which file.
+    For a name it doesn't take, the part to change is named here: that can be a folder far above the file."""
     def broken(path: str) -> str | None:
-        return pathcheck.check(path.encode("utf-8", "surrogatepass"))
+        return pathcheck.check(path.encode("utf-8", "surrogatepass"), in_a_tool=True)
 
-    reason, paths = refused(items), sorted(item["path"] for item in items)
-    if reason == "empty":
-        return f"{place} has no file"
-    if reason == "bad-path":
-        parts = [path.split("/")[:end] for path in paths for end in range(1, path.count("/") + 2)]
-        at, rule = next((("/".join(part), rule) for part in parts if (rule := broken(part[-1]))), (next(filter(broken, paths)), None))
-        if rule in (None, "too-long", "segment-too-long"):
-            return f"{place}/{at} has a {'name of more than 100' if rule else 'path of more than 200'} bytes"
-        return f"{place}/{at} is not a name that every platform can store ({rule})"
-    if reason == "colliding-paths":
-        one, other = pathcheck.collisions(paths)[0]
-        return f"{place}/{one} and {place}/{other} are one name where upper and lower case don't count"
-    if reason is None:
-        return None
-    at = min(item["path"] for item in items if refused([item]) == reason)
-    return f"the link {place}/{at} leads out of it" if reason == "link-leaves-the-tree" else f"{place}/{at} is neither a file nor a link"
+    try:
+        tooltree.digest(items)
+    except tooltree.Unusable as err:
+        if err.at is None:
+            return f"{place} has no file"
+        above = [err.at[:end] for end, char in enumerate(err.at) if char == "/"]
+        named = next(filter(broken, above), err.at)
+        return {"bad-path": f"{place}/{named} is not a name that every platform can store ({broken(named)})",
+                "colliding-paths": f"{place}/{err.at} is there twice",
+                "link-leaves-the-tree": f"the link {place}/{err.at} leads out of it"}.get(str(err), f"{place}/{err.at} is neither a file nor a link")
+    return None
 
 
 def listed(path: pathlib.Path, place: str) -> str | None:

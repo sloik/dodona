@@ -8,12 +8,22 @@ A tree is described by a **listing**: one item for each file and each symbolic l
 
 | Field | Meaning |
 |---|---|
-| `path` | The path inside the tree, relative, with `/`, passing the [path check](path-check.md) |
+| `path` | The path inside the tree, relative, with `/`. [What it may hold](#the-names-in-a-tree) is said below |
 | `kind` | `file`, `program` (a file the owner may execute) or `link` (a symbolic link) |
 | `identity` | For `file` and `program`: `sha256:` and the hash of the bytes. Absent for a link |
 | `target` | For `link`: the link's text exactly as stored. Absent otherwise |
 
 The items are sorted by `path`, as the [canonical encoding](canonical-encoding.md) sorts keys.
+
+## The names in a tree
+
+A name in a tree passes the [path check](path-check.md), with three exceptions ([decision 0090](../decisions/0090-a-name-inside-a-tool-may-be-long-hold-a-colon-and-differ-from-another-only-in-case.md)):
+
+- It may be of any length: rules 3 and 6 don't hold.
+- It may hold a `:`. The rest of rule 7 holds.
+- Two paths that differ only in case are two paths.
+
+The path check is there for names that people and agents write and that every platform has to store. The names in a tool are written by its installer, for one platform. What a run or an answer names inside a tool passes the whole path check all the same. So a file with such a name counts in the digest, and no run can name it. A message can't carry a listing that holds one.
 
 ## The digest
 
@@ -23,8 +33,8 @@ The digest of the tree is `sha256:` and the hash of the canonical encoding of `{
 
 A tree is refused, and has no digest, if:
 
-- a path fails the path check, or two paths are the same after the comparison the path check uses for collisions;
-- a link's target is absolute, or leads outside the tree when followed from where the link is;
+- a path breaks a rule that holds here, or stands in the listing twice;
+- a link's target is absolute, or leads outside the tree from where the link is. That is read in both ways: from the text of the target alone, and followed step by step, where `..` after another link goes up from where that link leads;
 - it contains anything that is not a regular file or a symbolic link (a device, a socket, a named pipe);
 - it is empty.
 

@@ -834,24 +834,65 @@ def gap_vectors_distinguish_extensions_and_repeated_paths() -> None:
 
 
 def gap_tool_tree_digest_matches_its_vectors() -> None:
-    """How a tool tree's digest is computed was unwritten, so a lock could not have been checked by anyone else."""
+    """How a tool tree's digest is computed was unwritten, so a lock could not have been checked by anyone else. Then several ordinary
+    tools turned out to have no digest, because their names were judged as a project's own are, and a link that leads out of the tree
+    through another link had one (decision 0090). Here each rule is taken away once, and each that went is put back once."""
+    import pathcheck
     import tooltree
     vectors = json.loads((ROOT / "conformance" / "vectors" / "tool-tree.json").read_text(encoding="utf-8"))
-    for item in vectors["accept"]:
-        try:
-            got = tooltree.digest(item["items"])
-        except tooltree.Unusable as err:
-            got = f"refused: {err}"
-        if got != item["digest"]:
-            problems.append(f"tool-tree vectors: '{item['name']}' must have digest {item['digest']}, the reference gives {got}")
-    for item in vectors["reject"]:
-        try:
-            problems.append(f"tool-tree vectors: '{item['name']}' must be refused, the reference gives {tooltree.digest(item['items'])}")
-        except tooltree.Unusable as err:
-            if str(err) != item["reason"]:
-                problems.append(f"tool-tree vectors: '{item['name']}' must be refused as {item['reason']}, not {err}")
+    no_text = {"name": "a name that is no text, which JSON can't hold", "reason": "bad-path",
+               "items": [{"path": "lib/\udcff", "kind": "file", "identity": "sha256:" + "0" * 64}]}
+
+    def differences() -> list[str]:
+        found = []
+        for item in vectors["accept"]:
+            try:
+                got = tooltree.digest(item["items"])
+            except tooltree.Unusable as err:
+                got = f"refused: {err}"
+            if got != item["digest"]:
+                found.append(f"tool-tree vectors: '{item['name']}' must have digest {item['digest']}, the reference gives {got}")
+        for item in [*vectors["reject"], no_text]:
+            try:
+                got = tooltree.digest(item["items"])
+            except tooltree.Unusable as err:
+                got = str(err)
+            except UnicodeEncodeError:
+                got = "an error of its own"
+            if got != item["reason"]:
+                found.append(f"tool-tree vectors: '{item['name']}' must be refused as {item['reason']}, the reference gives {got}")
+        return found
+
+    problems.extend(differences())
     if len(vectors["accept"]) < 5 or len(vectors["reject"]) < 5:
         problems.append("tool-tree vectors: too few to mean anything")
+    if len({item["digest"] for item in vectors["accept"]}) != len(vectors["accept"]) - 1:
+        problems.append("tool-tree vectors: the first two have one digest, and every other tree has its own")
+    check, digest = pathcheck.check, tooltree.digest
+
+    def without(reason: str):
+        return lambda raw, **where: None if (found := check(raw, **where)) == reason else found
+
+    def again(reason: str):
+        return lambda raw, **where: reason if check(raw) == reason else check(raw, **where)
+
+    def folding(items: list[dict]) -> str:
+        if pathcheck.collisions([item["path"] for item in items]):
+            raise tooltree.Unusable("colliding-paths")
+        return digest(items)
+
+    changed = {f"the rule {reason} is gone": (pathcheck, "check", without(reason)) for reason in
+               ("not-utf8", "empty-segment", "dot-segment", "forbidden-character", "trailing-dot-or-space", "leading-space",
+                "reserved-name", "not-nfc", "unassigned-character")}
+    changed |= {f"the rule {reason} holds for a tool as for a project": (pathcheck, "check", again(reason))
+                for reason in ("too-long", "segment-too-long", "forbidden-character")}
+    changed |= {"names that differ only in case are one": (tooltree, "digest", folding),
+                "a link's own text is not judged": (tooltree, "outside", lambda path, target: False),
+                "a link is not followed through the others": (tooltree, "leads_out", lambda path, links: False)}
+    for what, (module, name, instead) in changed.items():
+        with mock.patch.object(module, name, instead):
+            if not differences():
+                problems.append(f"tool-tree vectors: none of them notices that {what}")
 
 
 def gap_tool_tree_refuses_an_incomplete_listing() -> None:
@@ -17099,15 +17140,14 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             self.assertEqual(site()[0], [node, placed | {"path": str(self.top / "shared")}])
 
     def test_what_keeps_a_folder_from_being_a_tool_is_named(self):
-        """pnpm names folders with up to 120 characters. A newcomer was told `bad-path`, beside a file far below such a folder (issue 490)."""
-        long, deep, wide = "n" * 101, "/".join(["d" * 50] * 4), "\u017c" * 51  # the last has 51 characters and 102 bytes
-        for paths, why in {("a/index.js", f"b/{long}/c/index.js"): f"here/b/{long} has a name of more than 100 bytes",
-                           ("a/index.js", f"{wide}/index.js"): f"here/{wide} has a name of more than 100 bytes",
-                           ("a/index.js", f"b/{long * 2}"): f"here/b/{long * 2} has a name of more than 100 bytes",  # by itself longer than a path may be
-                           (f"{deep}/index.js", f"n/{long}/{deep}/index.js"): f"here/n/{long} has a name of more than 100 bytes",  # what makes most paths too long
-                           ("a/index.js", f"{deep}/index.js"): f"here/{deep}/index.js has a path of more than 200 bytes",
-                           ("a/index.js", "b/c:d"): "here/b/c:d is not a name that every platform can store (forbidden-character)",
-                           ("t/2/2621A", "t/2/2621a"): "here/t/2/2621A and here/t/2/2621a are one name where upper and lower case don't count",
+        """A newcomer was told `bad-path`, beside a file far below the folder that had such a name (issue 490). pnpm names folders with up
+        to 120 characters, Perl's manual pages hold colons, and a terminal's description is called 2621A beside 2621a (decision 0090)."""
+        long = "n" * 120
+        for paths, why in {("a/index.js", f"b/{long}/c/{long}/index.js"): None, ("a/index.js", "b/File::Find.3pm"): None, ("t/2/2621A", "t/2/2621a"): None,
+                           ("a/index.js", "b/aux.d/c/index.js"): "here/b/aux.d is not a name that every platform can store (reserved-name)",
+                           ("a/index.js", "b/c/what?"): "here/b/c/what? is not a name that every platform can store (forbidden-character)",
+                           ("a/index.js", "b/c\u001b[1m/d"): "here/b/c\u001b[1m is not a name that every platform can store (forbidden-character)",
+                           ("a/index.js", "b/\udcff/d"): "here/b/\udcff is not a name that every platform can store (not-utf8)",
                            (): "here has no file"}.items():
             with self.subTest(why=why):
                 self.assertEqual(self.use.fault([{"path": path, "kind": "file", "identity": "sha256:" + "a" * 64} for path in paths], "here"), why)
@@ -17120,12 +17160,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         with patch.object(self.use.tooltree, "listing", side_effect=self.use.tooltree.Unusable("unreadable")):
             self.assertEqual(self.use.listed(self.project, "here"), "a part of here cannot be read")
 
-        far = self.project / "node_modules/.pnpm" / long / "node_modules/adder"
-        far.mkdir(parents=True)
-        (far / "index.js").write_text("module.exports = 1;\n", encoding="utf-8")
-        self.assertEqual(self.use.stands_here(self.project, "node-packages", "node_modules"), f"node_modules/.pnpm/{long} has a name of more than 100 bytes")
-        with self.assertRaisesRegex(self.use.Refused, f"cannot be measured whole: .*{long} has a name of more than 100 bytes$"):
-            self.use.tool_here("ruler", str(self.project / "node_modules"), "1.0")
+        with patch.object(self.use.tooltree, "listing", return_value=[{"path": "con/index.js", "kind": "file", "identity": "sha256:" + "a" * 64}]):
+            (self.project / "node_modules").mkdir()
+            why = "is not a name that every platform can store (reserved-name)"
+            self.assertEqual(self.use.stands_here(self.project, "node-packages", "node_modules"), f"node_modules/con {why}")
+            with self.assertRaisesRegex(self.use.Refused, f"cannot be measured whole: .*con {re.escape(why)}$"):
+                self.use.tool_here("ruler", str(self.project / "node_modules"), "1.0")
 
     def test_a_test_that_loads_an_installed_package_comes_to_its_verdict(self):
         # Through the command, a kernel and the executor. Before decision 0088 no such test had an answer.

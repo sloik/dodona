@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import collections
 import hashlib
 import json
 import os
@@ -17,8 +18,41 @@ import canonical  # noqa: E402
 import pathcheck  # noqa: E402
 
 
+FOLLOWED = 64  # links on one way: no system follows more, so a longer way, or a ring, leads nowhere
+
+
 class Unusable(Exception):
-    """The tree has no digest. The reason is a stable code."""
+    """The tree has no digest. The reason is a stable code, and `at` the path in the tree that it is about, if it is about one."""
+
+    def __init__(self, reason: str, at: str | None = None):
+        super().__init__(reason)
+        self.at = at
+
+
+def outside(path: str, target: str) -> bool:
+    """Whether the text of the link at `path` leads out of the tree, on any platform."""
+    landed = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
+    return target.startswith("/") or target[1:2] == ":" or "\\" in target or landed == ".." or landed.startswith("../")
+
+
+def leads_out(path: str, links: dict[str, str]) -> bool:
+    """Whether the link at `path` leads out of the tree when it is followed, through every other link on the way."""
+    at, ahead, followed = path.split("/")[:-1], links[path].split("/")[::-1], 1
+    while ahead:
+        part = ahead.pop()
+        if part == "..":
+            if not at:
+                return True
+            at.pop()
+        elif part not in ("", "."):
+            at.append(part)
+            if (onward := links.get("/".join(at))) is not None:
+                if followed == FOLLOWED:
+                    return False
+                followed += 1
+                at.pop()
+                ahead += onward.split("/")[::-1]
+    return False
 
 
 def digest(items: list[dict]) -> str:
@@ -27,20 +61,20 @@ def digest(items: list[dict]) -> str:
         raise Unusable("empty")
     paths = [item["path"] for item in items]
     for path in paths:
-        if pathcheck.check(path.encode("utf-8", errors="surrogatepass")) is not None:
-            raise Unusable("bad-path")
-    if len(set(paths)) != len(paths) or pathcheck.collisions(paths):  # the same path twice is the same after folding
-        raise Unusable("colliding-paths")
+        if pathcheck.check(path.encode("utf-8", errors="surrogatepass"), in_a_tool=True) is not None:
+            raise Unusable("bad-path", path)
+    for path, times in collections.Counter(paths).items():
+        if times > 1:
+            raise Unusable("colliding-paths", path)
     for item in items:
         if item["kind"] not in ("file", "program", "link"):
-            raise Unusable("not-a-file-or-link")
-        if item["kind"] == "link":
-            target = item["target"]
-            if target.startswith("/") or (len(target) > 1 and target[1] == ":") or "\\" in target:
-                raise Unusable("link-leaves-the-tree")
-            landed = posixpath.normpath(posixpath.join(posixpath.dirname(item["path"]), target))
-            if landed == ".." or landed.startswith("../"):
-                raise Unusable("link-leaves-the-tree")
+            raise Unusable("not-a-file-or-link", item["path"])
+        if item["kind"] == "link" and outside(item["path"], item["target"]):
+            raise Unusable("link-leaves-the-tree", item["path"])
+    links = {item["path"]: item["target"] for item in items if item["kind"] == "link"}
+    for path in links:
+        if leads_out(path, links):
+            raise Unusable("link-leaves-the-tree", path)
     order = {path: place for place, path in enumerate(canonical.sort_set(paths))}
     ordered = sorted(items, key=lambda item: order[item["path"]])
     return canonical.identity({"tree": 1, "items": ordered})
