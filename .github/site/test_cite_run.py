@@ -467,6 +467,15 @@ class CiteRunTests(unittest.TestCase):
         self.host.listed["pull_request"].clear()
         self.assertEqual(self.find(record=last)["cited"]["run_id"], 5)
 
+    def test_a_run_met_only_what_main_held_before_it_first_took_the_head_in(self):
+        self.shard_fails(4, self.planted()[0], None, "pull_request", branch="topic")
+        self.merge()
+        self.commit("kernel/added.txt", "other files, which that run never had")
+        self.on_branch("notes.md", "the branch goes on and is merged once more")
+        self.merge()
+        self.planted("more.md", "a pull request over the files that main has now", number=7, branch="next")
+        self.assertEqual(self.find(record=self.merge("next"))["cited"]["run_id"], 7)
+
     def test_what_main_and_the_head_have_alike_settles_the_question_without_a_merge(self):
         head, ran = self.planted()
         self.merge()
