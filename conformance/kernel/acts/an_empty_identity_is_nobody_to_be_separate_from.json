@@ -3,7 +3,7 @@
   "name": "an_empty_identity_is_nobody_to_be_separate_from",
   "claim": "C36",
   "covers": [],
-  "why": "An empty name names nobody, so an act where the actor's or the worker's id is empty is self, however the sessions differ and whoever signs it (decision 0076). With both named, the same records earn their level.",
+  "why": "An empty name names nobody, so an act where the actor's or the worker's id is empty grades self, however the sessions differ and whoever signs it, and its claim is still shown (decision 0076). With both named, the same records earn their level.",
   "policy": {
     "attestors": {
       "harness-1": "6b65792d666f722d7468652d6b69742d6f6e6c792d6e6f742d612d736563726574"
@@ -89,7 +89,7 @@
       },
       "expect": {
         "level": "self",
-        "claims": "self",
+        "claims": "helper",
         "source": "declared"
       }
     },
@@ -126,7 +126,7 @@
       },
       "expect": {
         "level": "self",
-        "claims": "self",
+        "claims": "helper",
         "source": "declared"
       }
     },
@@ -347,7 +347,7 @@
       },
       "expect": {
         "level": "self",
-        "claims": "self",
+        "claims": "cross-make",
         "source": "declared"
       }
     },
@@ -439,7 +439,7 @@
       },
       "expect": {
         "level": "self",
-        "claims": "self",
+        "claims": "cross-make",
         "source": "declared"
       }
     }

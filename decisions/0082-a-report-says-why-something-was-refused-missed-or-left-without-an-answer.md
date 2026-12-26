@@ -47,7 +47,7 @@ There is one new doubt, right after the two of 0048: `a check pattern matches no
 - `provider_reason` is the `reason` in the provider's own `final`, where the check ended with that `final` and the reason is a string.
 - `reason` is the host's, and only for `refused`: the name of the rule that the provider's answer broke, as "Host checks" gives it, or `check-not-offered` where the binding or its provider doesn't offer the check.
 
-Neither is there if the provider gave no reason, if the executor or its report was at fault, or if a file had changed while it was checked. The two are apart so that a provider can't put its words into the host's mouth. A provider's reason never changes what the host does. In particular, `teardown` stays the host's own.
+Neither is there if the provider gave no reason, if the executor or its report was at fault, or if the host took the provider's answer back because a file had changed while it was checked. The two are apart so that a provider can't put its words into the host's mouth. A provider's reason never changes what the host does. In particular, `teardown` stays the host's own.
 
 **4. These are words from outside.** A provider may put anything into `code`, `detail` and `provider_reason`. A kernel passes them on unchanged, as JSON strings, and reads nothing from them. Whatever prints them keeps each on one line and shows whose words they are.
 

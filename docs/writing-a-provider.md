@@ -416,10 +416,12 @@ are stable machine-readable values: lowercase words joined by hyphens.
 They are **not a closed list** to pick from. A provider coins the value
 that names its own situation, keeps it stable once shipped (a reader may
 match on it), and puts the human explanation in `detail` or `summary`,
-never only in the code. Both reach the reader: a report gives the `code` and
-the `detail` of each refused definition in `not_checkable_why`, and a run's
-report gives a final's `reason` in `not_answered` ([decision
+never only in the code. A report passes on the `code` and the `detail` of each
+refused definition, in `not_checkable_why`, and a run's report a final's
+`reason`, in `not_answered` ([decision
 0082](../decisions/0082-a-report-says-why-something-was-refused-missed-or-left-without-an-answer.md)).
+It leaves out the `summary` of a check that ended without a verdict, so choose
+a `reason` that tells the reader enough to go on.
 Reuse a value below when it means the same thing;
 coin a new one rather than stretching a value to a second meaning. The
 host does not interpret a provider's reason beyond carrying it: an

@@ -926,64 +926,72 @@
       "witness": "run_kit: acts/an_empty_identity_is_nobody_to_be_separate_from",
       "model_case": null,
       "file": "acts.js",
-      "find": "distinct: actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''\n      && actor.id",
-      "replace": "distinct: actor.id !== '' && actor.session !== '' && worker.session !== ''\n      && actor.id"
+      "find": "return actor.id === '' || worker.id === '' || actor.session === '' || worker.session === '';",
+      "replace": "return actor.id === '' || actor.session === '' || worker.session === '';"
     },
     {
       "name": "acts: an empty actor identity is separate from the worker",
       "witness": "run_kit: acts/an_empty_identity_is_nobody_to_be_separate_from",
       "model_case": null,
       "file": "acts.js",
-      "find": "distinct: actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''\n      && actor.id",
-      "replace": "distinct: worker.id !== '' && actor.session !== '' && worker.session !== ''\n      && actor.id"
+      "find": "return actor.id === '' || worker.id === '' || actor.session === '' || worker.session === '';",
+      "replace": "return worker.id === '' || actor.session === '' || worker.session === '';"
     },
     {
       "name": "acts: an empty worker session is a different session",
       "witness": "run_kit: acts/an_empty_session_is_no_sitting_to_compare",
       "model_case": null,
       "file": "acts.js",
-      "find": "distinct: actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''\n      && actor.id",
-      "replace": "distinct: actor.id !== '' && worker.id !== '' && actor.session !== ''\n      && actor.id"
+      "find": "return actor.id === '' || worker.id === '' || actor.session === '' || worker.session === '';",
+      "replace": "return actor.id === '' || worker.id === '' || actor.session === '';"
     },
     {
       "name": "acts: an empty actor session is a different session",
       "witness": "run_kit: acts/an_empty_session_is_no_sitting_to_compare",
       "model_case": null,
       "file": "acts.js",
-      "find": "distinct: actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''\n      && actor.id",
-      "replace": "distinct: actor.id !== '' && worker.id !== '' && worker.session !== ''\n      && actor.id"
+      "find": "return actor.id === '' || worker.id === '' || actor.session === '' || worker.session === '';",
+      "replace": "return actor.id === '' || worker.id === '' || worker.session === '';"
+    },
+    {
+      "name": "acts: an empty name takes the claim away too",
+      "witness": "run_kit: acts/an_empty_identity_is_nobody_to_be_separate_from",
+      "model_case": null,
+      "file": "acts.js",
+      "find": "return { claims, level: 'self', source: 'declared' };",
+      "replace": "return { claims: 'self', level: 'self', source: 'declared' };"
     },
     {
       "name": "status: a confirmation may name an empty worker",
       "witness": "run_kit: status/a_confirmation_that_names_no_worker_leaves_a_draft",
       "model_case": null,
       "file": "acts.js",
-      "find": "distinct: actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''\n      && actor.id",
-      "replace": "distinct: (record.kind === 'confirm-baseline' || (actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''))\n      && actor.id"
+      "find": "if (isNameless(record)) return",
+      "replace": "if (record.kind !== 'confirm-baseline' && isNameless(record)) return"
     },
     {
       "name": "status: an exception may leave a session empty",
       "witness": "run_kit: status/an_empty_session_grants_and_closes_nothing",
       "model_case": null,
       "file": "acts.js",
-      "find": "distinct: actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''\n      && actor.id",
-      "replace": "distinct: (record.kind === 'grant-amendment' || (actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''))\n      && actor.id"
+      "find": "if (isNameless(record)) return",
+      "replace": "if (record.kind !== 'grant-amendment' && isNameless(record)) return"
     },
     {
       "name": "status: an observation may leave a session empty",
       "witness": "run_kit: status/an_empty_session_grants_and_closes_nothing",
       "model_case": null,
       "file": "acts.js",
-      "find": "distinct: actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''\n      && actor.id",
-      "replace": "distinct: (record.kind === 'close-deferred' || (actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''))\n      && actor.id"
+      "find": "if (isNameless(record)) return",
+      "replace": "if (record.kind !== 'close-deferred' && isNameless(record)) return"
     },
     {
       "name": "status: a change of policy may name an empty worker",
       "witness": "run_status_cases: a change of policy that names an empty worker does not count",
       "model_case": null,
       "file": "acts.js",
-      "find": "distinct: actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''\n      && actor.id",
-      "replace": "distinct: (record.kind === 'change-policy' || (actor.id !== '' && worker.id !== '' && actor.session !== '' && worker.session !== ''))\n      && actor.id"
+      "find": "if (isNameless(record)) return",
+      "replace": "if (record.kind !== 'change-policy' && isNameless(record)) return"
     },
     {
       "name": "status: a confirmation that names no worker never counts",
@@ -4068,6 +4076,14 @@
       "file": "project-run.js",
       "find": "entry.provider_reason = end.said;",
       "replace": "entry.reason = end.said;"
+    },
+    {
+      "name": "run: a provider's own error loses its reason when a file changed",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "    const unsupported = end.outcome === 'unsupported' && end.reason !== undefined;\n",
+      "replace": "    const unsupported = end.outcome === 'unsupported' && end.reason !== undefined;\n    if (end.outcome === 'error' && !stillTheSame(root, startBody(sessions.find((each) => each.binding.name === end.binding), end.name).inputs)) delete end.said;\n",
+      "witness": "run_run_cases: a provider's own error keeps its reason though a file changed"
     },
     {
       "name": "run: a failed check is listed as without a verdict",

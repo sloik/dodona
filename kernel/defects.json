@@ -774,6 +774,14 @@
       "replace": "let nameless = [text(a, \"id\"), text(w, \"id\"), text(w, \"session\")].contains(&Some(\"\"));"
     },
     {
+      "name": "acts: an empty name takes the claim away too",
+      "witness": "acts/an_empty_identity_is_nobody_to_be_separate_from",
+      "model_case": null,
+      "file": "src/acts.rs",
+      "find": "return Grade { claims, level: 0 };",
+      "replace": "return Grade { claims: 0, level: 0 };"
+    },
+    {
       "name": "status: a confirmation may name an empty worker",
       "witness": "status/a_confirmation_that_names_no_worker_leaves_a_draft",
       "model_case": null,
@@ -3753,6 +3761,14 @@
       "file": "src/project_status.rs",
       "find": "said.as_deref().map(|words| (\"provider_reason\", words))",
       "replace": "said.as_deref().map(|words| (\"reason\", words))"
+    },
+    {
+      "name": "run: a provider's own error loses its reason when a file changed",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                _ => continue,\n            };\n            let checkable = checks.iter().find(|c| c.binding == f.binding && c.name == f.name);\n",
+      "replace": "                _ => {\n                    let checked = checks.iter().find(|c| c.binding == f.binding && c.name == f.name);\n                    if checked.is_some_and(|c| !inputs_still_match(c, identity_of)) {\n                        f.ended = Ended::Verdict { verdict: \"error\".to_owned(), strength: Value::Null, reason: None, said: None };\n                    }\n                    continue;\n                }\n            };\n            let checkable = checks.iter().find(|c| c.binding == f.binding && c.name == f.name);\n",
+      "witness": "run-receipts-judge: a provider's own error keeps its reason though a file changed"
     },
     {
       "name": "run: a failed check is listed as without a verdict",

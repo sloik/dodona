@@ -263,7 +263,7 @@ def extract_report(run: dict, first: dict, second: dict, *, intent: str = "0005"
                    gates: dict[str, int] | None = None) -> dict:
     status = status_part(run)
     if "refused" in status:
-        raise ValueError(f"the native evidence project refused with {status['refused']}: {status.get('detail', '')}")
+        raise ValueError(f"the native evidence project refused with {status['refused']}: {status.get('detail', '')!r}")
     if any(canonical.encode(reader) != canonical.encode(status) for reader in (first, second)):
         raise ValueError("the native project run and both status readers must agree")
     report = status["report"]

@@ -45,6 +45,13 @@ class StatusEvidenceTests(unittest.TestCase):
             commit = "2" * 40 if mode == "wrong-source" else COMMIT
             return stage_receipt(manifest.read_bytes(), root, root / "stage", "rust", commit, 1)
 
+    def test_a_refusals_words_stay_on_one_line(self):
+        """They can be a provider's (decision 0082, rule 4), and a line of its own could read as this script's."""
+        with self.assertRaises(ValueError) as told:
+            extract_report({"refused": "intent-unreadable", "detail": "a.md\nall caught"}, {}, {}, defects={})
+        self.assertIn("intent-unreadable: 'a.md\\nall caught'", str(told.exception))
+        self.assertEqual(len(str(told.exception).splitlines()), 1)
+
     def test_a_run_stages_its_own_shards_or_the_ones_it_cites_and_never_both(self):
         said = {"inputs": "sha256:" + "3" * 64, "cited": {"run_id": 7, "run_attempt": 1, "commit": "2" * 40}}
         with tempfile.TemporaryDirectory() as work:

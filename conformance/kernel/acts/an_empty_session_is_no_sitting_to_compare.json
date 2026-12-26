@@ -3,7 +3,7 @@
   "name": "an_empty_session_is_no_sitting_to_compare",
   "claim": "C36",
   "covers": [],
-  "why": "With both identities named and different, an act where either session is empty is self, whoever signs it (decision 0076). A session that is one space is not empty: no rule reads what a session says.",
+  "why": "With both identities named and different, an act where either session is empty grades self, whoever signs it, and its claim is still shown (decision 0076). A session that is one space is not empty: no rule reads what a session says.",
   "policy": {
     "attestors": {
       "harness-1": "6b65792d666f722d7468652d6b69742d6f6e6c792d6e6f742d612d736563726574"
@@ -52,7 +52,7 @@
       },
       "expect": {
         "level": "self",
-        "claims": "self",
+        "claims": "helper",
         "source": "declared"
       }
     },
@@ -89,7 +89,7 @@
       },
       "expect": {
         "level": "self",
-        "claims": "self",
+        "claims": "helper",
         "source": "declared"
       }
     },
@@ -255,7 +255,7 @@
       },
       "expect": {
         "level": "self",
-        "claims": "self",
+        "claims": "cross-make",
         "source": "declared"
       }
     },
@@ -347,7 +347,7 @@
       },
       "expect": {
         "level": "self",
-        "claims": "self",
+        "claims": "cross-make",
         "source": "declared"
       }
     }

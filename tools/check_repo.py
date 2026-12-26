@@ -4324,6 +4324,36 @@ def gap_only_the_judge_names_a_runs_own_fields() -> None:
             problems.append(f"the check of a run's own fields misreads {source!r}")
 
 
+def uneven_rows(page: str) -> list[int]:
+    """The lines of a page where a table's row has more or fewer cells than its head. A reader never sees a cell too many."""
+    def cells(line: str) -> int:
+        return len(re.split(r"(?<!\\)\|", line.strip().removeprefix("|").removesuffix("|")))
+    lines, wrong, head, fenced = page.split("\n"), [], None, False
+    for number, line in enumerate(lines, 1):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced, head = not fenced, None
+        elif fenced or not line.lstrip().startswith("|"):
+            head = None
+        elif head is None:
+            under = lines[number] if number < len(lines) else ""
+            head = cells(line) if re.fullmatch(r"[\s|:-]*-[\s|:-]*", under) else None
+        elif cells(line) != head:
+            wrong.append(number)
+    return wrong
+
+
+def gap_every_table_row_has_its_heads_cells() -> None:
+    """A row of docs/gap-checks.md had a third cell in a table of two, so the page showed what went wrong and not what the check asks for."""
+    for path in repo_files("**/*.md"):
+        for line in uneven_rows(path.read_text(encoding="utf-8")):
+            problems.append(f"{path.relative_to(ROOT).as_posix()}:{line}: this row has more or fewer cells than its table's head")
+    head = "| a | b |\n|---|:-:|\n"
+    for page, wrong in ((head + "| 1 | 2 |\n", []), (head + "| 1 | 2 | 3 |\n", [3]), (head + "| 1 |\n| 1 | 2 |\n", [3]), (head + "| 1 | x \\| y |\n", []),
+                        ("```\n" + head + "| 1 |\n```\n", []), ("| no table |\n| 1 | 2 |\n", []), (head + "\n" + head.replace(" b |", " b | c |").replace(":-:|", ":-:|-|") + "| 1 | 2 | 3 |\n", [])):
+        if uneven_rows(page) != wrong:
+            problems.append(f"the check of table rows misreads {page!r}: {uneven_rows(page)}")
+
+
 def gap_ledger_guards_have_named_witnesses() -> None:
     """A reviewed append must be refused if the ledger head or its tail changed."""
     name = "ledger: a conditional append ignores the reviewed head"
@@ -10607,7 +10637,7 @@ def gap_project_doubts_agree_everywhere() -> None:
         if found != listed:
             problems.append(f"project doubts: {name} holds {found}, the contract lists {listed}")
     # A doubt that decision 0082 put in the middle gave the ones after it other numbers.
-    for number in re.findall(r"\bdoubts? \d+", contract):
+    for number in re.findall(r"\b(?:doubts?|items?) \(?\d+(?: and \d+)?|\b\w+ of the `project_doubts`", contract):
         problems.append(f"conformance/README.md: `{number}` names a doubt by its number, which the next new doubt can shift; name it by its words")
 
 
@@ -11851,7 +11881,8 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_protocol_names_every_part_of_the_provider_kit,
               gap_the_first_run_page_is_followed_on_every_system,
               gap_named_witnesses_are_judged,
-              gap_only_the_judge_names_a_runs_own_fields]
+              gap_only_the_judge_names_a_runs_own_fields,
+              gap_every_table_row_has_its_heads_cells]
 
 
 class SessionJudgeTimingTests(unittest.TestCase):
@@ -15643,8 +15674,9 @@ class UseTests(unittest.TestCase):
               "report": {"intents": {"0001": {"status": "fulfilled", "baseline": "sha256:b", "shown": {"level": "sampled", "criterion": "1"},
                                               "separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 2},
                                               "exceptions": {"counted": 0, "below_floor": 0, "records": []}}}, "obligations": {"t": {"status": "passed"}}},
-              "project_status": "passed", "project_doubts": [], "policy_not_applied": [], "not_checkable": [], "policy_source": "policy.toml",
-              "policy_comparison": {"comparison": "same"}}
+              "project_status": "passed", "project_doubts": [], "policy_not_applied": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [],
+              "not_answered": [], "policy_source": "policy.toml", "policy_comparison": {"comparison": "same"}}
+    COUNTS = dict.fromkeys(("obligations", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "reused", "known_unsupported"), 0)
     KERNEL = """import pathlib, sys
 pathlib.Path("asked.json").write_bytes(sys.stdin.buffer.read())
 sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
@@ -15872,11 +15904,13 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         judged["intents"] = {bad: {"criteria": {bad: {"gate": "hard", "checked_by": []}}}}
         report["intents"] = {bad: {**report["intents"]["0001"], "status": "draft"}}
         report["obligations"] = {bad: {"status": "unknown", "reason": "never-run"}}
-        answer |= {"project_status": "unknown", "policy_not_applied": [bad], "not_checkable": [bad]}
-        told = self.said("status", answer=answer)[1]
+        answer |= {"project_status": "unknown", "policy_not_applied": [bad], "not_checkable": [bad], "counts": {**self.COUNTS, "obligations": 2, "checked": 2, "error": 1, "refused": 1},
+                   "not_checkable_why": [{"binding": bad, "name": bad, "code": bad, "detail": bad}], "not_matched": [{"intent": bad, "criterion": bad, "pattern": bad}],
+                   "not_answered": [{"binding": bad, "name": bad, "ended": "error", "provider_reason": bad}, {"binding": bad, "name": bad, "ended": "refused", "reason": "too-many-runs"}]}
+        told = self.said("run", answer=answer)[1]
         self.assertEqual([line for line in told.splitlines() if "\x9b" in line or line.startswith("project")], ["project unknown"])
         self.assertTrue(all(char.isprintable() or char == "\n" for char in told))
-        self.assertEqual(told.count("x\\nproject passed"), 7)
+        self.assertEqual(told.count("x\\nproject passed"), 14)
         self.site(kernel=[sys.executable, "kernel.py"], executor=[], tools=[], providers={}, reference_line=bad)
         self.assertEqual(self.said("status", answer={**self.ANSWER, "policy_comparison": {}})[1].splitlines()[-1], "policy compared with nothing: refs/heads/x\\nproject passed\\x1b[2K\\x9b2K\\u2028 is not here")
         for words, answer in ((("status", "--json"), answer), (("ask", "status", "policy.toml"), {"detail": bad})):
@@ -15895,7 +15929,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         nothing = {"gate": "hard", "checked_by": []}
         judged = {"kind": "status", "policy": {"required": ["0001", "0002"]}, "intents": {"0001": {"criteria": {"1": nothing, "2": nothing, "3": {**nothing, "gate": "deferred"}}}}}
         draft = {**self.ANSWER["report"]["intents"]["0001"], "status": "draft"}
-        counts = dict.fromkeys(("obligations", "checked", "passed", "failed", "error", "unavailable", "unsupported", "refused", "reused", "known_unsupported"), 0)
+        counts = self.COUNTS
         _, told = self.said("run", answer={**self.ANSWER, "judged": judged, "project_status": "unknown", "project_doubts": ["a doubt"], "not_checkable": ["x"], "policy_not_applied": ["minimum.x"],
                                            "report": {"intents": {"0001": draft}, "obligations": {"t": {"status": "unknown", "reason": "never-run"}}},
                                            "counts": {**counts, "obligations": 2, "checked": 1, "error": 1}})
@@ -15907,6 +15941,24 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         _, told = self.said("run", answer={**self.ANSWER, "counts": {**counts, "obligations": 3, "checked": 1, "passed": 1, "reused": 1, "known_unsupported": 1}})
         self.assertIn("ran 1 of 3 checks: 1 passed, 1 had a result already, 1 known to be unsupported", told.splitlines())
         self.assertNotIn("out/pinned-runs/", told)
+
+    def test_the_report_says_why_and_whose_words_they_are(self):
+        answer = copy.deepcopy(self.ANSWER) | {
+            "project_status": "unknown", "not_checkable": ["two.js", "x"], "not_checkable_why": [{"binding": "b", "name": "two.js", "code": "multiple-tests", "detail": "it holds 2"}, {"binding": "b", "name": "x"}],
+            "not_matched": [{"intent": "0001", "criterion": "1", "pattern": "gone.js*"}, {"intent": "0002", "criterion": "1", "pattern": "late.js*"}], "counts": {**self.COUNTS, "obligations": 3, "checked": 3, "error": 2, "refused": 1},
+            "not_answered": [{"binding": "b", "name": "a", "ended": "error", "provider_reason": "tool-error"}, {"binding": "b", "name": "b", "ended": "error"}, {"binding": "b", "name": "c", "ended": "refused", "reason": "too-many-runs"}]}
+        for held in (answer["judged"]["intents"], answer["report"]["intents"]):
+            held["0002"] = held["0001"]
+        lines = self.said("run", answer=answer)[1].splitlines()
+        self.assertEqual([line for line in lines if line.startswith("intent ") or " asks for " in line],  # each with its own intent
+                         ["intent 0001 fulfilled", "  criterion 1 asks for gone.js*, and no check has such a name",
+                          "intent 0002 fulfilled", "  criterion 1 asks for late.js*, and no check has such a name"])
+        for told in (["no check can be made of two.js. Its provider says: multiple-tests: it holds 2", "no check can be made of x"],
+                     ["ran 3 of 3 checks: 2 error, 1 refused", "  a ended as error. Its provider says: tool-error", "  b ended as error", "  c ended as refused. The host says: too-many-runs"]):
+            at = lines.index(told[0])
+            self.assertEqual(lines[at:at + len(told)], told)
+        # A status has no run of its own to tell about.
+        self.assertNotIn("ended as", self.said("status", answer=run_run_cases.status_part(answer))[1])
 
     def test_each_refusal_says_what_to_do(self):
         def lacking(name: str) -> tuple[int, str]:
