@@ -2927,7 +2927,7 @@
       "model_case": null,
       "file": "project-run.js",
       "find": "if (!stillTheSame(root, startBody(session, end.name).inputs))",
-      "replace": "if (!unsupported && !stillTheSame(root, startBody(session, end.name).inputs))",
+      "replace": "if (why?.kind !== 'unsupported' && !stillTheSame(root, startBody(session, end.name).inputs))",
       "witness": "run_run_cases: an unsupported reason for changed inputs is withheld"
     },
     {
@@ -4931,7 +4931,7 @@
       "model_case": null,
       "file": "host-rules.js",
       "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n",
-      "replace": ""
+      "replace": "  if (final.reach === null) delete final.reach;\n"
     },
     {
       "name": "final: the shape of a reach is checked only in a pass",
@@ -4961,25 +4961,25 @@
       "name": "reach: a field more is accepted",
       "witness": "run_check_cases: reach-with-another-field (exited) [39b42c9b68c989dd]",
       "model_case": null,
-      "file": "vocabulary.js",
-      "find": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));",
-      "replace": "Object.keys(value).length >= 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));"
+      "file": "host-rules.js",
+      "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n",
+      "replace": "  if ('reach' in final && !isReach({ finished: final.reach?.finished, stated: final.reach?.stated })) return 'bad-final';\n"
     },
     {
       "name": "reach: whether the search finished may be left out",
       "witness": "run_check_cases: reach-without-finished (exited) [49cb918b9c2675a6]",
       "model_case": null,
-      "file": "vocabulary.js",
-      "find": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));",
-      "replace": "[undefined, true, false].includes(value.finished) && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));"
+      "file": "host-rules.js",
+      "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n",
+      "replace": "  if ('reach' in final && !isReach({ finished: true, ...final.reach })) return 'bad-final';\n"
     },
     {
       "name": "reach: what is stated may be left out",
       "witness": "run_check_cases: reach-without-stated (exited) [0a6c77d69803de5b]",
       "model_case": null,
-      "file": "vocabulary.js",
-      "find": "Object.keys(value).length === 2 && typeof value.finished === 'boolean' && isMap(value.stated)\n    && Object.values(value.stated).every((stated) => isString(stated) || Number.isSafeInteger(stated));",
-      "replace": "typeof value.finished === 'boolean' && isMap(value.stated ?? {})\n    && Object.values(value.stated ?? {}).every((stated) => isString(stated) || Number.isSafeInteger(stated));"
+      "file": "host-rules.js",
+      "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n",
+      "replace": "  if ('reach' in final && !isReach({ stated: {}, ...final.reach })) return 'bad-final';\n"
     },
     {
       "name": "reach: a number says whether the search finished",
@@ -5017,9 +5017,9 @@
       "name": "reach: a text stands for a reach",
       "witness": "run_check_cases: reach-not-an-object (exited) [58b5e4804bb9e76e]",
       "model_case": null,
-      "file": "vocabulary.js",
-      "find": "return isMap(value) && Object",
-      "replace": "return isString(value) || isMap(value) && Object"
+      "file": "host-rules.js",
+      "find": "  if ('reach' in final && !isReach(final.reach)) return 'bad-final';\n",
+      "replace": "  if ('reach' in final && typeof final.reach !== 'string' && !isReach(final.reach)) return 'bad-final';\n"
     },
     {
       "name": "run: a run stopped at its time limit is called a report that does not match",

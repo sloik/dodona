@@ -4559,25 +4559,25 @@
       "name": "reach: a field more is accepted",
       "witness": "host-check-judge: reach-with-another-field (exited) [39b42c9b68c989dd]",
       "model_case": null,
-      "file": "src/status.rs",
-      "find": "matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))",
-      "replace": "matches!(value, Value::Object(fields) if fields.len() >= 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))"
+      "file": "src/host.rs",
+      "find": "f.opt(\"reach\").is_none_or(crate::status::is_reach)",
+      "replace": "f.opt(\"reach\").is_none_or(|r| {\n            let Value::Object(mut fields) = r.clone() else { return false };\n            fields.retain(|(name, _)| matches!(name.as_str(), \"finished\" | \"stated\"));\n            crate::status::is_reach(&Value::Object(fields))\n        })"
     },
     {
       "name": "reach: whether the search finished may be left out",
       "witness": "host-check-judge: reach-without-finished (exited) [49cb918b9c2675a6]",
       "model_case": null,
-      "file": "src/status.rs",
-      "find": "matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))",
-      "replace": "matches!(value.opt(\"finished\"), None | Some(Value::Bool(_)))"
+      "file": "src/host.rs",
+      "find": "f.opt(\"reach\").is_none_or(crate::status::is_reach)",
+      "replace": "f.opt(\"reach\").is_none_or(|r| {\n            let Value::Object(mut fields) = r.clone() else { return false };\n            if r.opt(\"finished\").is_none() { fields.push((\"finished\".into(), Value::Bool(true))); }\n            crate::status::is_reach(&Value::Object(fields))\n        })"
     },
     {
       "name": "reach: what is stated may be left out",
       "witness": "host-check-judge: reach-without-stated (exited) [0a6c77d69803de5b]",
       "model_case": null,
-      "file": "src/status.rs",
-      "find": "matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))\n        && matches!(value.opt(\"stated\"), Some(Value::Object(stated))\n            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_))))",
-      "replace": "matches!(value.opt(\"finished\"), Some(Value::Bool(_)))\n        && value.opt(\"stated\").is_none_or(|stated| matches!(stated, Value::Object(stated)\n            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_)))))"
+      "file": "src/host.rs",
+      "find": "f.opt(\"reach\").is_none_or(crate::status::is_reach)",
+      "replace": "f.opt(\"reach\").is_none_or(|r| {\n            let Value::Object(mut fields) = r.clone() else { return false };\n            if r.opt(\"stated\").is_none() { fields.push((\"stated\".into(), Value::Object(vec![]))); }\n            crate::status::is_reach(&Value::Object(fields))\n        })"
     },
     {
       "name": "reach: a number says whether the search finished",
@@ -4615,9 +4615,9 @@
       "name": "reach: a text stands for a reach",
       "witness": "host-check-judge: reach-not-an-object (exited) [58b5e4804bb9e76e]",
       "model_case": null,
-      "file": "src/status.rs",
-      "find": "matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))",
-      "replace": "matches!(value, Value::String(_)) || matches!(value, Value::Object(fields) if fields.len() == 2)\n        && matches!(value.opt(\"finished\"), Some(Value::Bool(_)))"
+      "file": "src/host.rs",
+      "find": "f.opt(\"reach\").is_none_or(crate::status::is_reach)",
+      "replace": "f.opt(\"reach\").is_none_or(|r| matches!(r, Value::String(_)) || crate::status::is_reach(r))"
     },
     {
       "name": "final: a pass that did not finish is accepted",
@@ -4918,7 +4918,7 @@
     {
       "name": "status: between two ledgers the reason in the first one listed counts",
       "witness": "status-judge: between two ledgers the reason in the one listed later counts",
-      "model_case": "(project status)",
+      "model_case": null,
       "file": "src/project_status.rs",
       "find": "        out.entries.extend(\n            read.entries\n                .into_iter()\n                .filter(|e| matches!(e.text(\"kind\"), Some(\"act\" | \"delivery\")) == is_owner),\n        );\n",
       "replace": "        let mut first: Vec<_> = read.entries.into_iter().filter(|e| matches!(e.text(\"kind\"), Some(\"act\" | \"delivery\")) == is_owner).collect();\n        first.append(&mut out.entries);\n        out.entries = first;\n"
@@ -5050,7 +5050,7 @@
       "name": "teardown: a check goes on after its executor could not be confirmed gone",
       "file": "src/host.rs",
       "find": "            Ok(Err(_)) => return Ok(Outcome::Teardown),",
-      "replace": "            Ok(Err(_)) => return Ok(Outcome::Verdict(\"passed\".to_owned())),",
+      "replace": "            Ok(Err(_)) => return Ok(Outcome::Verdict(\"passed\".to_owned(), None)),",
       "unit_witness": "host::tests::a_check_ends_at_once_when_its_executor_is_not_confirmed_gone"
     },
     {
