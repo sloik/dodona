@@ -1,0 +1,11 @@
+# How a commit message names the session that made the commit (decision 0079).
+# `line` is the label that starts the line, and `before` what stands between the label and the name.
+
+[[names]]
+line = "Claude-Session"
+before = "https://claude.ai/code/"
+
+# For an agent whose harness writes no line of its own: any one plain name, the same for the length of a sitting.
+[[names]]
+line = "Session"
+before = ""

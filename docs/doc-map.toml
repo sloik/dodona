@@ -41,9 +41,9 @@ why = "The site binding is described only under .github/ (AGENTS.md rule 9)."
 
 [[rule]]
 id = "status"
-code = ["tools/status.py", "tools/confirm.py", "tools/intents.py", "records/owner.ledger"]
+code = ["tools/status.py", "tools/confirm.py", "tools/intents.py", "tools/sessions.py", "records/owner.ledger", "records/sessions.toml"]
 docs = ["records/README.md", "intents/README.md"]
-why = "The owner's ledger that confirm.py writes, and how intents are read and their status reported, are described there."
+why = "The owner's ledger that confirm.py writes, how a commit names its session, and how intents are read and their status reported, are described there."
 
 [[rule]]
 id = "project-commands"

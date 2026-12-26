@@ -28,9 +28,11 @@ the map it brings cannot loosen the rule it is judged by; a file
 new to the map must be bound by a rule the change brings, and an exemption or
 known drift the change adds fails it. `pins-only` says whether a change
 touches nothing but workflow lines pinning actions and runner images.
-With --pr-body, the description of a pull request must also say what was
-verified and what was not. Without --head, the working tree is judged,
-including files not yet committed.
+Each commit of the change that changes a file must also name the session that
+made it, in a line that records/sessions.toml gives (decision 0079), as that
+file is in the base. With --pr-body, the description of a pull request must
+also say what was verified and what was not. Without --head, the working tree
+is judged, including files not yet committed.
 
 `self-test` plants, in a copy held in memory, a fault each check exists to
 catch, and requires the check to report it; it also judges a small throwaway
@@ -58,6 +60,7 @@ import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MAP_FILE = "docs/doc-map.toml"
+SESSION_LINES = "records/sessions.toml"  # which lines of a commit message name a session
 # The workflow runs this checker from protected main. No value from the PR grants a review.
 OWNER_RULE_REVIEWS = {
     (
@@ -72,7 +75,8 @@ MIN_REASON_CHARS, MIN_REASON_WORDS = 40, 6
 # The files that decide how a change is judged. A change to any of them, or to a [[rule]] of the map,
 # fails the change that makes it: nothing else stops a change from loosening what judges it, as the owner
 # opens the pull requests and a code-owner review therefore never applies.
-JUDGING_FILES = ("tools/check_docs.py", ".github/workflows/docs.yml", ".github/CODEOWNERS", ".github/yaml-reader.txt")
+JUDGING_FILES = ("tools/check_docs.py", "tools/sessions.py", SESSION_LINES, ".github/workflows/docs.yml", ".github/CODEOWNERS",
+                 ".github/yaml-reader.txt")
 # checks.yml and tools/check_repo.py run the repository-wide checks in CI as the change has them, so a change can
 # switch them off there. They are not judging files: docs.yml also runs the base's checker over the whole
 # repository as the change leaves it (`whole`), which nothing in the change can switch off.
@@ -1051,6 +1055,27 @@ def judge_change(changed: list[tuple[str, str]], docs_changed: set[str], message
     return problems, notes
 
 
+def session_problems(root: pathlib.Path, base: str, head: str, configuration: str | None, env: dict | None) -> list[str]:
+    """Decision 0079: a commit that changes a file names the session that made it, in a line that the base's configuration gives.
+    Without a configuration in the base, nothing is asked."""
+    if configuration is None:
+        return []
+    # Loaded here and not above: the metrics job starts this file for `jobs` with no other file beside it. And CI starts
+    # it with -I, which leaves its folder out.
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    try:
+        import sessions
+    finally:
+        sys.path.pop(0)
+    try:
+        starts = sessions.starts_of(configuration)
+        found = sessions.unnamed(root, base, head, starts, env)
+    except sessions.Unusable as err:
+        raise CannotRun(str(err)) from err
+    lines = " or ".join(f"`{start}NAME`" for start in starts)
+    return [f"commit {commit.ident} ({commit.title}) names no session: its message needs the line {lines}" for commit in found]
+
+
 def git(root: pathlib.Path, *args: str, ok_codes=(0,), env: dict | None = None) -> bytes:
     try:
         done = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=root, capture_output=True, env=env)
@@ -1378,6 +1403,7 @@ def diff(root: pathlib.Path, base: str, head: str | None, pr_body: str | None,
         if approval and front_matter(at(base, approval) or "").get("status") != "accepted":
             approval = None
     problems, notes = judge_change(changed, docs_changed, messages, base_map, head_map, decisions, head_files, main_map, approval)
+    problems += session_problems(root, base, head_rev, at(base, SESSION_LINES), env)
     if pr_body is not None:
         problems += report_problems(pr_body)
     return problems, notes
@@ -1540,6 +1566,10 @@ def _diff_cases(doc_map: dict) -> list[tuple[str, str | None, tuple]]:
           None, ["spec/runs/r/a.txt", "tools/host.py"])),
         ("the checker changed", "tools/check_docs.py: this change changes how changes are judged",
          ([("M", "tools/check_docs.py")], {"docs/gap-checks.md"}, [], doc_map, doc_map)),
+        ("the reader of who made a commit changed", "tools/sessions.py: this change changes how changes are judged",
+         ([("M", "tools/sessions.py")], {"records/README.md"}, [], doc_map, doc_map)),
+        ("the words that name a session taken away", "records/sessions.toml: this change changes how changes are judged",
+         ([("D", "records/sessions.toml")], {"records/README.md"}, [], doc_map, doc_map)),
         ("the workflow that runs the checker changed", ".github/workflows/docs.yml: this change changes how",
          ([("M", ".github/workflows/docs.yml")], {"docs/gap-checks.md"}, [], doc_map, doc_map)),
         ("a rule added", "adds or alters [[rule]]",
@@ -1677,6 +1707,43 @@ def _git_case(problems: list[str]) -> None:
             found, _ = judge(root, base, "HEAD", None)
             if not any("rule a:" in p for p in found):
                 problems.append(f"self-test: a change was judged by the map it brings, not by its base's: {found}")
+            # Decision 0079: a commit that changes a file names its session, from the moment main asks for it.
+            run("checkout", "-q", "-B", "asks", base)
+            write("records/sessions.toml", '[[names]]\nline = "Session"\nbefore = "at/"\n')
+            run("add", "-A")
+            run("commit", "-q", "-m", "main asks for sessions")
+            asks = git(root, "rev-parse", "HEAD", env=env).decode().strip()
+            for what, start, message, wanted in (
+                    ("that names no session", asks, "words", True),
+                    ("that names one", asks, "words\n\nSession: at/evening-7", False),
+                    ("that names one in the words of the change, not of main", asks, "words\n\nSitting: evening-7", True),
+                    ("older than the rule", base, "words", False)):
+                run("checkout", "-q", "-B", "named", start)
+                write("README.md", f"# Readme\n\nA commit {what}.\n")
+                if "words of the change" in what:
+                    write("records/sessions.toml", '[[names]]\nline = "Sitting"\nbefore = ""\n')
+                run("add", "-A")
+                run("commit", "-q", "-m", message)
+                made = git(root, "rev-parse", "HEAD", env=env).decode().strip()
+                later = ("merge", "-q", "--no-edit", asks) if start == base else ("commit", "-q", "--allow-empty", "-m", "nothing changed")
+                for more in ("", f"before a {later[0]} that changes nothing itself"):
+                    if more:
+                        run(*later)
+                    found, _ = judge(root, asks, "HEAD", None)
+                    told = [p for p in found if "names no session" in p]
+                    if len(told) != wanted or wanted and (made not in told[0] or "`Session: at/NAME`" not in told[0]
+                                                          or "commit --amend" not in finding_advice(told[0], "diff")):
+                        problems.append(f"self-test: a commit {what} {more} gave {told or 'no finding'}")
+            run("checkout", "-q", "-B", "unreadable", asks)
+            write("records/sessions.toml", "names = 1\n")
+            run("commit", "-q", "-am", "main can no longer say it\n\nSession: at/evening-8")
+            unreadable = git(root, "rev-parse", "HEAD", env=env).decode().strip()
+            try:
+                judge(root, unreadable, "HEAD", None)
+                problems.append("self-test: a change was judged although main's records/sessions.toml cannot be read")
+            except CannotRun as err:
+                if "records/sessions.toml" not in str(err):
+                    problems.append(f"self-test: an unreadable records/sessions.toml was refused without saying so: {err}")
             # Only lines pinning actions and runner images: what an automatic update changes.
             run("checkout", "-q", "-b", "pins", base)
             workflow = ".github/workflows/w.yml"
@@ -1939,6 +2006,9 @@ def finding_advice(line: str, mode: str, *, unfinished: bool = False) -> str:
                 "This change renames an internal test helper and leaves the documented command and its behavior unchanged.")
     if "no rule in" in line and MAP_FILE in line:
         return f"Bind the file to the documents that describe it in {MAP_FILE}, then request independent review of the binding."
+    if line.startswith("commit ") and "names no session" in line:
+        return ("Add that line to the commit's message with the name of the session that made the change: git commit --amend for the last "
+                "commit, git rebase for an earlier one. Without a name from your harness, use any one plain name for the whole sitting.")
     if "pull request description" in line:
         return "Add or complete the Verified and Not verified sections in the PR description, then rerun the preflight with that body."
     return "Correct the file or documentation named in this finding and rerun the same check."

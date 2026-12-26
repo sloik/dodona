@@ -1,12 +1,13 @@
 """The owner confirms an intent's criteria and gates. Stage-0 helper (decision 0028).
 
-    python tools/confirm.py --intent ID --native-request REQUEST [--as-of SECOND] --kernel CMD...
-    python tools/confirm.py --intent ID --trace DIR [--check-only] --kernel CMD...
-    python tools/confirm.py --intent ID [--policy-ref REF] [--ledger FILE] --kernel CMD...
+    python tools/confirm.py --intent ID --native-request REQUEST [--as-of SECOND] [--makers FILE] --kernel CMD...
+    python tools/confirm.py --intent ID --trace DIR [--check-only] [--makers FILE] --kernel CMD...
+    python tools/confirm.py --intent ID [--policy-ref REF] [--ledger FILE] [--makers FILE] --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --delivered-at SECOND --as-of SECOND --kernel CMD...
     python tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND
-        [--reports TRIAL_REPORT FIXTURE_REPORT] --kernel CMD...
-    python tools/confirm.py --intent ID --trace DIR --observation FILE --reports REPORT REPORT [--check-only] --kernel CMD...
+        [--reports TRIAL_REPORT FIXTURE_REPORT] [--makers FILE] --kernel CMD...
+    python tools/confirm.py --intent ID --trace DIR --observation FILE --reports REPORT REPORT [--check-only]
+        [--makers FILE] --kernel CMD...
 
 --policy-ref names the protected branch the policy is read from (origin/main
 unless given). --ledger is only for trying the command out: a confirmation
@@ -28,12 +29,30 @@ project's policy sets the floor for confirmations no higher than that. An
 agent must not run this for the owner; it refuses to run without a terminal,
 which stops accidents and nothing more.
 
+Whose work it judges (decision 0079): an entry names, as its worker's session,
+every session known to have done that work. For a confirmation that is the
+work on the intent's file, for a match-check act also the work on the files
+its check names, and for an observation the work on what its criterion judges.
+The names come from the commits. Which line of a commit names its session is
+set in records/sessions.toml. A commit without one is shown, and the command
+stops until --makers FILE says who made it:
+
+    {"COMMIT": "SESSION", "COMMIT": "unknown", "others": "unknown"}
+
+`others` answers for every commit the file does not name. A session that made
+a commit on any branch this copy of the repository holds cannot judge the work
+in it, so a reviewer who made one is refused, also if it is later than the
+trace. So is an entry about work that no known session did.
+How many makers are not known is shown before the entry is made and printed
+afterwards, for the table in records/README.md. The names are declared: a
+session that nobody named is not in the list, and nothing here notices.
+
 When an agent may run it (decision 0053, for a project its agents own): only
 as one of two confirming reviewers, with --trace, naming both reviewers'
 sessions and their posted reports:
 
     python tools/confirm.py --intent ID --trace DIR --reviewers PURPOSE_SESSION CHECKS_SESSION
-        --reports PURPOSE_REPORT CHECKS_REPORT [--attempts FILE] --kernel CMD...
+        --reports PURPOSE_REPORT CHECKS_REPORT [--attempts FILE] [--makers FILE] --kernel CMD...
 
 Then no terminal is needed, because what shows who confirmed is the two
 sessions in the entry and the two reports it links, not a person at a
@@ -66,7 +85,7 @@ It lists only the pairings the posted report says test their criterion. Add
 acts are written together or not at all. For an intent already confirmed:
 
     python tools/confirm.py --intent ID --trace DIR --matches FILE --checks-reviewer SESSION
-        --checks-report REPORT [--check-only] --kernel CMD...
+        --checks-report REPORT [--check-only] [--makers FILE] --kernel CMD...
 
 This tool cannot read the report: that the file says no more than the report
 does is for whoever reviews the change that commits the ledger.
@@ -82,7 +101,7 @@ In a project its agents own, the session that ran a deferred criterion's trial
 records the observation (decision 0066), with no terminal:
 
     python tools/confirm.py --intent ID --trace DIR --observation FILE --reports REPORT REPORT
-        [--check-only] --kernel CMD...
+        [--check-only] [--makers FILE] --kernel CMD...
 
 FILE holds the criterion, the session's name, and its report as the host it was
 posted to gives it back:
@@ -96,8 +115,8 @@ and FILE also holds when it was posted:
 
     "trial": {"link": "LINK", "posted_at": "2026-12-24T09:00:00Z"}
 
-It refuses a session that a commit up to the traced one names, a trial's report
-from before the delivery or after the trace's clock, and a report that does not
+It refuses a session that made a commit on any branch here, or that a message up
+to the traced commit names at all, a trial's report from before the delivery or after the trace's clock, and a report that does not
 quote the criterion's condition word for word. FILE is the session's own word:
 the tool does not ask the host for a report or its time, and knows a session
 only by the name it gives. So who really ran the trial, when its report was
@@ -122,6 +141,7 @@ import argparse
 import datetime
 import hashlib
 import io
+import itertools
 import os
 import subprocess
 import tarfile
@@ -138,6 +158,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import canonical  # noqa: E402
 import host  # noqa: E402
 import policy_input  # noqa: E402
+import sessions as known  # noqa: E402
 import status  # noqa: E402
 
 ROOT = host.ROOT
@@ -148,7 +169,6 @@ def confirmation_identity() -> tuple[str, str]:
     return "owner-" + secrets.token_hex(8), "terminal-" + secrets.token_hex(4)
 
 
-REVIEWER_SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 REVIEWER_ROLES = ("purpose", "checks")
 
 
@@ -158,7 +178,7 @@ def reviewer_problem(sessions: list[str] | None, reports: list[str] | None) -> s
         return None
     if sessions is None or reports is None:
         return "--reviewers and --reports go together: two sessions and the two reports they posted"
-    if any(not REVIEWER_SESSION.fullmatch(session) or session == "not-recorded" for session in sessions):
+    if not all(known.is_name(session) for session in sessions):
         return "each reviewer session must be one plain name"
     if sessions[0] == sessions[1]:
         return "the purpose and checks reviewers must be two sessions"
@@ -184,7 +204,7 @@ def matches_arguments_problem(args) -> str | None:
                 "or --checks-reviewer and --checks-report")
     if both:
         return None
-    if not REVIEWER_SESSION.fullmatch(alone[0]) or alone[0] == "not-recorded":
+    if not known.is_name(alone[0]):
         return "the checks reviewer's session must be one plain name"
     if not alone[1].startswith("https://") or any(ch.isspace() for ch in alone[1]):
         return "the checks report must be a link to where it was posted"
@@ -218,13 +238,14 @@ def reviewed_entry_problem(body: dict, sessions: list[str], reports: list[str]) 
     return None
 
 
-def record(intent_id: str, intent: dict, baseline: str, identity: tuple[str, str] | None = None) -> dict:
-    """The act record of a confirmation. Every fact in it is declared, none vouched for."""
+def record(intent_id: str, intent: dict, baseline: str, worked: str, identity: tuple[str, str] | None = None) -> dict:
+    """The act record of a confirmation. `worked` names the sessions that did the work it judges (decision 0079). Every
+    fact in it is declared, none vouched for."""
     ticket, session = identity if identity is not None else confirmation_identity()
     return {"ticket": ticket, "kind": "confirm-baseline", "target": baseline,
             "lineage": {"intent": intent_id, "kind": "confirm-baseline"}, "result": "agreed",
             "actor": {"id": intent["owner"], "session": session},
-            "worker": {"id": intent["worker"], "session": "not-recorded"}}
+            "worker": {"id": intent["worker"], "session": worked}}
 
 
 def observation_lines(criterion: dict, policy: dict) -> list[str]:
@@ -269,6 +290,69 @@ def two_reports_problem(reports: list[str]) -> str | None:
 OUTSIDE_REPORTS = {key: ("the session that records it", "someone outside, who ran the trial") for key in (("0001", "4"), ("0001", "5"))}
 
 
+# And what each of these criteria judges, as files and folders: the sessions that changed them did the work (decision 0079).
+OBSERVED_WORK = {("0003", "3"): ("protocol/", "docs/", "conformance/provider/"),
+                 **dict.fromkeys(OUTSIDE_REPORTS, ("kernel/", "kernel2/", "providers/", "protocol/", "docs/", "tools/use.py"))}
+
+
+# Decision 0079: an entry names every session known to have done the work it judges, and none of them judges it.
+
+def work_history(args, commit: str) -> known.History:
+    """The history up to a commit, with what the file for --makers says about the commits that name no session."""
+    makers = host.strict_load(args.makers.read_bytes()) if args.makers is not None else {}
+    if not isinstance(makers, dict):
+        raise DeliveryRefused("the file for --makers holds one object: for each commit the session that made it, or `unknown`")
+    return known.read(ROOT, commit, makers)
+
+
+def work_by(history: known.History, paths, judges) -> known.Work:
+    """Who did the work an entry judges, or why none of `judges` can judge it. A reviewer never changed the repository
+    (decision 0053), so a commit to any other file, or on another branch, rules a session out too."""
+    work = history.work(paths)
+    if own := [session for session in judges if session in history.makers()]:
+        raise DeliveryRefused(f"{own[0]} changed this repository, so it cannot judge the work in it (decisions 0053 and 0079)")
+    if not work.sessions:
+        raise DeliveryRefused("no session is known to have done this work, so an entry about it would earn nothing (decision 0076)")
+    return work
+
+
+def intent_path(intent_id: str, commit: str) -> str:
+    path = status.intent_file(intent_id)
+    if path is None:
+        raise DeliveryRefused(f"there is no intent {intent_id}")
+    if known.changed_since(ROOT, commit, path):
+        raise DeliveryRefused(f"{path} differs from the one committed, so no commit says who changed it: commit it first")
+    return path
+
+
+def intent_work(args, commit: str, judges) -> known.Work:
+    """Who did the work on an intent: whoever changed its file, up to this commit."""
+    return work_by(work_history(args, commit), [intent_path(args.intent, commit)], judges)
+
+
+def work_rows(intent_id: str, judged: list[tuple[dict, known.Work]]) -> list[str]:
+    """The rows for the table in records/README.md, for entries and the work each judges: one for each run of entries of one
+    kind with the same sessions and as many unknown makers."""
+    rows = []
+    for (_, _, unknown), run in itertools.groupby(judged, key=lambda each: (each[0]["body"]["kind"], each[1].sessions, len(each[1].unknown))):
+        tickets = [entry["body"]["ticket"] for entry, _ in run]
+        rows.append(f"| `{tickets[0]}`" + (f" to `{tickets[-1]}` ({len(tickets)})" if len(tickets) > 1 else "") + f" | {intent_id} | {unknown} |")
+    return rows
+
+
+def work_shown(works: list[known.Work]) -> list[dict]:
+    """What is shown of the work before an entry is made, once for entries that judge the same."""
+    return [{"sessions": list(work.sessions), "commits": len(work.commits), "of_unknown_makers": len(work.unknown)} for work in dict.fromkeys(works)]
+
+
+COMMITTED_BY_ANOTHER = ("An agent that works on this project commits the ledger, not a session that judged: a commit makes a session one of "
+                        "those who changed this repository, and it judges nothing here after that.")
+
+
+def print_work_rows(rows: list[str]) -> None:
+    print("For the table of whose work each entry judges, in records/README.md:", *rows, sep="\n")
+
+
 def posted_second(value) -> int:
     """The second a report was posted, as its host gives it."""
     if isinstance(value, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", value, re.ASCII):
@@ -295,7 +379,7 @@ def read_trial(path: pathlib.Path) -> dict:
         raise DeliveryRefused("with --trace, the observation holds a criterion, a session and a report, and the report its link, posted_at and text")
     if not isinstance(trial, dict) or set(trial) != {"link", "posted_at"} or not isinstance(trial["link"], str):
         raise DeliveryRefused("the trial of someone outside is given by the link and posted_at of their report, and nothing else")
-    if not REVIEWER_SESSION.fullmatch(said["session"]) or said["session"] == "not-recorded":
+    if not known.is_name(said["session"]):
         raise DeliveryRefused("the trial session must be one plain name")
     return said
 
@@ -507,12 +591,12 @@ def scope_sets(scopes) -> dict | None:
 
 
 def preview_confirmation(intent_id: str, kernel: list[str], request: dict,
-                         identity: tuple[str, str]) -> tuple[dict, dict]:
-    return judged_confirmation(intent_id, kernel, request, identity)[1:]
+                         identity: tuple[str, str], worked: str) -> tuple[dict, dict]:
+    return judged_confirmation(intent_id, kernel, request, identity, worked)[1:]
 
 
 def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
-                        identity: tuple[str, str]) -> tuple[dict, dict, dict]:
+                        identity: tuple[str, str], worked: str) -> tuple[dict, dict, dict]:
     """The kernel's own view of the project, with the confirmation it would take and what the reviewer is shown."""
     comparison = native_confirmation_policy(request)
     view = host.kernel(kernel, "status", request)
@@ -547,7 +631,7 @@ def judged_confirmation(intent_id: str, kernel: list[str], request: dict,
         for pattern in required:
             if not any(fnmatchcase(name, pattern) for name in checked_by):
                 raise DeliveryRefused(f"native status did not resolve criterion {item['id']} check {pattern!r}{where}")
-    entry = {"kind": "act", "body": record(intent_id, intent, report["baseline"], identity)}
+    entry = {"kind": "act", "body": record(intent_id, intent, report["baseline"], worked, identity)}
     details = {"owner": intent["owner"], "worker": intent["worker"], "policy": view["policy_source"],
                "criteria": criteria, "children": intent.get("children", []), "status": report["status"]}
     if scoped:
@@ -577,7 +661,7 @@ def attempt_shape_problem(item) -> str | None:
         return "each must hold exactly a role, a session, a report, how it ended and the criteria it judged"
     if item["role"] not in ATTEMPT_ROLES or item["ended"] not in ATTEMPT_ENDS:
         return f"a role is one of {', '.join(ATTEMPT_ROLES)}, and an attempt ended {', '.join(ATTEMPT_ENDS)}"
-    if not isinstance(item["session"], str) or not REVIEWER_SESSION.fullmatch(item["session"]):
+    if not known.is_name(item["session"]):
         return "each session must be one plain name"
     if not is_link(item["report"]) and not (item["report"] is None and item["ended"] == "unfinished"):
         return "each report must be a link; only an unfinished attempt may have none (null)"
@@ -682,12 +766,37 @@ def pairing_target(intent_id: str, criterion: str, obligation: str) -> str:
     return canonical.identity({"intent": intent_id, "criterion": criterion, "obligation": obligation})
 
 
-def match_act(intent_id: str, intent: dict, pairing: Pairing, session: str) -> dict:
+def match_act(intent_id: str, intent: dict, pairing: Pairing, session: str, worked: str) -> dict:
     return {"kind": "act", "body": {
         "ticket": "match-" + secrets.token_hex(8), "kind": "match-check", "target": pairing_target(intent_id, *pairing),
         "lineage": {"intent": intent_id, "criterion": pairing[0], "kind": "match-check"}, "result": "agreed",
         "actor": {"id": intent["owner"], "session": session, "started_by": intent["worker"]},
-        "worker": {"id": intent["worker"], "session": "not-recorded"}}}
+        "worker": {"id": intent["worker"], "session": worked}}}
+
+
+def checked_files(snapshot: dict, commit: str, listed: list[Pairing]) -> tuple[dict[Pairing, list[str]], int]:
+    """The commit's files that each listed check names, and how many of the files named a run made instead.
+
+    A status names a check's files by their content. A file that was staged with other content than the commit's is found
+    by its path, without the folder it was staged under."""
+    try:
+        obligations = host.strict_load(snapshot["status.json"])["judged"]["obligations"]
+        staged = host.strict_load(snapshot["inputs.json"])["files"]
+        contents = {pairing: {*inputs["specified_by"], *inputs["targets"]} for pairing in listed if pairing[1] in obligations
+                    for inputs in [obligations[pairing[1]]["preimage"]["inputs"]]}
+    except (KeyError, TypeError) as err:
+        raise DeliveryRefused(f"the published trace does not say which files its checks name: {err}") from err
+    if missing := [pairing for pairing in listed if pairing not in contents]:
+        raise DeliveryRefused(f"a pairing does not resolve in the project: {named(missing[0])}")
+    with tarfile.open(fileobj=io.BytesIO(git_archive(commit))) as source:
+        own = {member.name: "sha256:" + hashlib.sha256(source.extractfile(member).read()).hexdigest() for member in source if member.isfile()}
+    where: dict[str, set[str]] = {}
+    for path, identity in [*own.items(), *staged.items()]:
+        original = path if path in own or not path.startswith("out/") else path.split("/", 2)[-1]
+        if original in own:
+            where.setdefault(identity, set()).add(original)
+    files = {pairing: sorted(set().union(*(where.get(content, ()) for content in contents[pairing]))) for pairing in listed}
+    return files, len(set().union(*contents.values()) - set(where))
 
 
 def match_checks(steps: list) -> list[dict]:
@@ -712,7 +821,7 @@ def level_together(kernel: list[str], judged: dict, intent_id: str, pairings: li
              "steps": [{"do": {"append": {"kind": "act", "body": body}}} for body in match_checks(judged["steps"])
                        if body.get("target") in targets]}
     first = host.kernel(kernel, "scenario", asked)["results"][-1]["intents"][intent_id]
-    confirmed = with_reviewers(record(intent_id, intent, first["baseline"]), [], [])
+    confirmed = with_reviewers(record(intent_id, intent, first["baseline"], "any-other-session"), [], [])
     asked["steps"] = [*asked["steps"], {"do": {"append": {"kind": "act", "body": confirmed}}}]
     separation = host.kernel(kernel, "scenario", asked)["results"][-1]["intents"][intent_id]["separation"]
     if separation["of"] != len(pairings) + 1:
@@ -931,6 +1040,13 @@ def record_trace_confirmation_at_terminal(args) -> int:
     identity = reviewer_identity(reviewers) if reviewers else confirmation_identity()
     trace = args.trace.resolve(strict=True)
     before = trace_snapshot(trace)
+    # Decision 0079: who did the work comes before anything is asked of a kernel, and every commit is asked about at once.
+    head_commit = git_head()
+    history, judged_file = work_history(args, head_commit), intent_path(args.intent, head_commit)
+    files, by_a_run = checked_files(before, head_commit, listed) if listed is not None else ({}, 0)
+    history.work({judged_file, *itertools.chain(*files.values())})
+    done_by = work_by(history, [judged_file], reviewers or ())
+    works = {pairing: work_by(history, [judged_file, *files[pairing]], [reviewers[1] if reviewers else args.checks_reviewer]) for pairing in files}
     ledger = ROOT / "records" / "owner.ledger"
     if not ledger.parent.is_dir() or (ledger.exists() and (ledger.is_symlink() or not ledger.is_file())):
         raise DeliveryRefused("recording needs a regular owner ledger reached without links")
@@ -938,6 +1054,8 @@ def record_trace_confirmation_at_terminal(args) -> int:
     reviewed = ledger.read_bytes() if ledger.exists() else None
     with tempfile.TemporaryDirectory(prefix="dodona-trace-review-") as work:
         request, published, commit, interpreter = rebuild_trace(trace, pathlib.Path(work))
+        if commit != head_commit:
+            raise DeliveryRefused("this checkout moved off the traced commit during review")
         if interpreter:
             print(f"status will start the trace's providers under {sys.executable} (the trace ran them under {interpreter})",
                   flush=True)
@@ -952,7 +1070,7 @@ def record_trace_confirmation_at_terminal(args) -> int:
             mirror.write_bytes(ledger.read_bytes())
         elif mirror.exists():
             mirror.unlink()
-        view, entry, details = judged_confirmation(args.intent, args.kernel, request, identity)
+        view, entry, details = judged_confirmation(args.intent, args.kernel, request, identity, done_by.field())
     written = criteria_as_written(view["judged"]["intents"][args.intent])
     if attempts is not None and (problem := attempts_problem(attempts, written, reviewers, reports)) is not None:
         raise DeliveryRefused(problem)
@@ -971,12 +1089,14 @@ def record_trace_confirmation_at_terminal(args) -> int:
         if problem is not None:
             raise DeliveryRefused(problem)
     if listed is not None:
+        print(f"a run, and no commit, made {by_a_run} of the files that these checks name")
         return record_matches(args, trace, before, ledger, reviewed, commit, judged, levels, listed, session,
-                              [entry] if reviewers else [], details, attempts)
+                              [entry] if reviewers else [], details, attempts, done_by, works)
     replaced = {"as_traced": interpreter, "here": sys.executable} if interpreter else None
     shown = {"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace),
                                                     "provider_interpreter": replaced},
-             "scope": details, "pending_entry": entry, **reviews_and_attempts(args, attempts, written)}
+             "scope": details, "work_judged": work_shown([done_by]), "pending_entry": entry,
+             **reviews_and_attempts(args, attempts, written)}
     print(json.dumps(shown, indent=2, ensure_ascii=True))
     print_attempts_note(args, attempts, written)
     if args.check_only:
@@ -1000,19 +1120,25 @@ def record_trace_confirmation_at_terminal(args) -> int:
                                                          "if_previous": head, **entry})
     if "appended" not in answer:
         raise DeliveryRefused(f"the kernel refused to write the confirmation: {answer}")
-    print(f"Recorded {answer['appended']} in {ledger}. Review and commit the owner ledger.")
+    print(f"Recorded {answer['appended']} in {ledger}. {COMMITTED_BY_ANOTHER if reviewers else 'Review and commit the owner ledger.'}")
+    print_work_rows(work_rows(args.intent, [(entry, done_by)]))
     return 0
 
 
 def record_matches(args, trace: pathlib.Path, before: dict, ledger: pathlib.Path, reviewed: bytes | None, commit: str,
                    judged: dict, levels: dict[Pairing, str], listed: list[Pairing], session: str,
-                   confirmation: list[dict], details: dict, attempts: list[dict] | None) -> int:
+                   confirmation: list[dict], details: dict, attempts: list[dict] | None, done_by: known.Work,
+                   works: dict[Pairing, known.Work]) -> int:
     """Decision 0073: write the match-check acts of one reviewer's file, with the confirmation if it comes with one."""
     intent = judged["intents"][args.intent]
-    entries = [*confirmation, *[match_act(args.intent, intent, pairing, session) for pairing in listed]]
+    alike = list(dict.fromkeys(works[pairing] for pairing in listed))
+    listed = sorted(listed, key=lambda pairing: alike.index(works[pairing]))  # acts on the same work stand together
+    signed = [*[(entry, done_by) for entry in confirmation],
+              *[(match_act(args.intent, intent, pairing, session, works[pairing].field()), works[pairing]) for pairing in listed]]
+    entries = [entry for entry, _ in signed]
     reports = args.reports[1] if args.reviewers else args.checks_report
     shown = {"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace)}, "scope": details,
-             "checks_review": {"session": session, "report": reports}, "pending_entries": entries,
+             "checks_review": {"session": session, "report": reports}, "work_judged": work_shown([work for _, work in signed]), "pending_entries": entries,
              **reviews_and_attempts(args, attempts, criteria_as_written(intent))}
     print(json.dumps(shown, indent=2, ensure_ascii=True))
     print_attempts_note(args, attempts, criteria_as_written(intent))
@@ -1043,7 +1169,8 @@ def record_matches(args, trace: pathlib.Path, before: dict, ledger: pathlib.Path
             raise DeliveryRefused("this checkout moved off the traced commit during review")
 
     written = record_all(args.kernel, ledger, reviewed, entries, judge)
-    print(f"Recorded {len(written)} entries in {ledger}, the last {written[-1]}. Commit it in a change that links the report.")
+    print(f"Recorded {len(written)} entries in {ledger}, the last {written[-1]}. The change that commits it links the report. {COMMITTED_BY_ANOTHER}")
+    print_work_rows(work_rows(args.intent, signed))
     return 0
 
 
@@ -1167,6 +1294,8 @@ def record_trace_observation(args) -> int:
         raise DeliveryRefused(problem)
     needed = {**OBSERVATION_REPORTS, **OUTSIDE_REPORTS}[args.intent, criterion]
     rests_on = [{"of": whose, "report": link} for whose, link in zip(needed, args.reports)]
+    head_commit = git_head()
+    done_by = work_by(work_history(args, head_commit), OBSERVED_WORK[args.intent, criterion], [session])
     trace = args.trace.resolve(strict=True)
     before = trace_snapshot(trace)
     ledger = ROOT / "records" / "owner.ledger"
@@ -1175,6 +1304,8 @@ def record_trace_observation(args) -> int:
     head = canonical.identity(entries[-1])
     with tempfile.TemporaryDirectory(prefix="dodona-trace-observation-") as work:
         request, published, commit, interpreter = rebuild_trace(trace, pathlib.Path(work))
+        if commit != head_commit:
+            raise DeliveryRefused("this checkout moved off the traced commit during review")
         if not whole_second(request.get("as_of")):
             raise DeliveryRefused("the trace states no clock, so nothing shows that the report came before it")
         # The trace judged the commit's own owner ledger: reproduce that first, byte for byte.
@@ -1189,12 +1320,13 @@ def record_trace_observation(args) -> int:
         mirror.write_bytes(ledger.read_bytes())
         declaration = {"criterion": criterion, "observed_at": observed_second(report, trial),
                        "actor": {"id": session, "session": session, "started_by": facts["worker"]},
-                       "worker": {"id": facts["worker"], "session": "not-recorded"}}
+                       "worker": {"id": facts["worker"], "session": done_by.field()}}
         entry, details = preview_observation(args.intent, args.kernel, request, declaration, "observation-" + secrets.token_hex(8))
     replaced = {"as_traced": interpreter, "here": sys.executable} if interpreter else None
     print(json.dumps({"owner_ledger": str(ledger), "trace": {"commit": commit, "directory": str(trace), "as_of": request["as_of"],
                                                              "provider_interpreter": replaced},
-                      "scope": dict(details, reports=rests_on), "pending_entry": entry}, indent=2, ensure_ascii=True))
+                      "scope": dict(details, reports=rests_on), "work_judged": work_shown([done_by]), "pending_entry": entry},
+                     indent=2, ensure_ascii=True))
     if args.check_only:
         print("check only: the trace reproduces and the observation's preview is complete; nothing was recorded")
         return 0
@@ -1211,19 +1343,25 @@ def record_trace_observation(args) -> int:
     print(f"Recorded {answer['appended']} in {ledger}. The change that commits the ledger must link both reports:")
     for item in rests_on:
         print(f"- of {item['of']}: {item['report']}")
+    print(COMMITTED_BY_ANOTHER)
     is_trial = trial or report
     print(f"Whoever reviews that change opens {is_trial['link']}, compares the time it was posted with {is_trial['posted_at']}, "
           "and looks at what was edited in it since.")
+    print_work_rows(work_rows(args.intent, [(entry, done_by)]))
     return 0
 
 
 def record_confirmation_at_terminal(args) -> int:
-    identity = confirmation_identity()
+    identity, done_by = confirmation_identity(), intent_work(args, "HEAD", ())
 
     def preview(request):
-        return preview_confirmation(args.intent, args.kernel, request, identity)
+        entry, details = preview_confirmation(args.intent, args.kernel, request, identity, done_by.field())
+        return entry, dict(details, work_judged=work_shown([done_by]))
 
-    return record_owner_entry_at_terminal(args, args.intent, "confirmation", preview, allow_first=True)
+    ended = record_owner_entry_at_terminal(args, args.intent, "confirmation", preview, allow_first=True)
+    if ended == 0:
+        print_work_rows(work_rows(args.intent, [({"body": {"ticket": identity[0], "kind": "confirm-baseline"}}, done_by)]))
+    return ended
 
 
 def has_non_model_obligations() -> bool:
@@ -1255,6 +1393,8 @@ def record_observation_at_terminal(args) -> int:
         if (not isinstance(person, dict) or set(person) != {"id", "session"}
                 or not all(isinstance(part, str) and part.strip() for part in person.values())):
             raise DeliveryRefused(f"the observation must identify the {field} and their session")
+        if person["session"] in known.NO_SESSION:
+            raise DeliveryRefused(f"{person['session']!r} names no session: leave out an observation whose {field} is not known")
     if "transcript" in declaration:
         transcript = declaration["transcript"]
         if (not isinstance(transcript, str) or not transcript.startswith("sha256:") or len(transcript) != 71
@@ -1264,6 +1404,10 @@ def record_observation_at_terminal(args) -> int:
         raise DeliveryRefused(problem)
     rests_on = [] if args.reports is None else [
         {"of": whose, "report": report} for whose, report in zip(OBSERVATION_REPORTS[args.intent, declaration["criterion"]], args.reports)]
+    if (judged := OBSERVED_WORK.get((args.intent, declaration["criterion"]))) is not None:
+        done_by = work_by(work_history(args, "HEAD"), judged, [declaration["actor"]["session"]])
+        if declaration["worker"]["session"] != done_by.field():
+            raise DeliveryRefused(f"the worker's session must name every session known to have done this work: {done_by.field()}")
     ticket = "observation-" + secrets.token_hex(8)
     label = f"{args.intent}/{declaration['criterion']}"
 
@@ -1309,8 +1453,12 @@ def main() -> int:
     ap.add_argument("--checks-reviewer", metavar="SESSION",
                     help="decision 0073: the checks reviewer's session, when the intent is already confirmed")
     ap.add_argument("--checks-report", metavar="REPORT", help="decision 0073: the link to the report it posted")
+    ap.add_argument("--makers", type=pathlib.Path, metavar="FILE",
+                    help="decision 0079: who made the commits that name no session, each a session or `unknown`")
     ap.add_argument("--kernel", nargs=argparse.REMAINDER, required=True)
     args = ap.parse_args()
+    if args.makers is not None and (args.deliver or args.delivered_at is not None):
+        ap.error("--makers goes with an entry that judges work, and a delivery judges none")
     if (problem := matches_arguments_problem(args)) is not None:
         ap.error(problem)
     if args.attempts is not None and (args.reviewers is None or args.deliver):
@@ -1387,6 +1535,11 @@ def main() -> int:
         print(f"there is no intent {args.intent}")
         return 1
     intent = asked["intents"][args.intent]
+    try:
+        done_by = intent_work(args, "HEAD", ())
+    except (DeliveryRefused, OSError, ValueError, subprocess.SubprocessError) as err:
+        print(f"refused: {err}")
+        return 1
     if not asked["steps"]:
         # Nothing recorded yet: one step that names nothing, so the kernel reports the state as it is.
         asked["steps"] = [{"do": {"set_gate": {"intent": "", "criterion": "", "to": "hard"}}}]
@@ -1419,19 +1572,21 @@ def main() -> int:
             print(f"    intent {ident}: {x['own_hard']} hard of its own"
                   + (", the thinnest in the tree" if ident == where["thinnest"][mine["root"]] else "")
                   + (f"; below the floor of {x['floor']} on its own, met only over the tree" if x["floor_met_only_over_tree"] else ""))
+    print(f"The work on it was done by {', '.join(done_by.sessions)}. Commits: {len(done_by.commits)}, by unknown makers: {len(done_by.unknown)}.")
     print(f"Status now: {report['status']}. Baseline: {report['baseline']}")
     print("Confirming says these criteria and gates are what you meant. It does not say the work is done.")
     if input(f"Type {args.intent} to confirm, anything else to leave it: ").strip() != args.intent:
         print("nothing was recorded")
         return 1
     args.ledger.parent.mkdir(parents=True, exist_ok=True)
-    answer = host.kernel(args.kernel, "ledger-append", {"ledger": str(args.ledger), "kind": "act", "wait_ms": 5000,
-                                                         "body": record(args.intent, intent, report["baseline"])})
+    entry = {"kind": "act", "body": record(args.intent, intent, report["baseline"], done_by.field())}
+    answer = host.kernel(args.kernel, "ledger-append", {"ledger": str(args.ledger), "wait_ms": 5000, **entry})
     if "appended" not in answer:
         print("the kernel refused to write the entry:", answer)
         return 1
     where = args.ledger.relative_to(ROOT) if args.ledger.is_relative_to(ROOT) else args.ledger
     print(f"recorded in {where}. Only records/owner.ledger counts; commit it to make the confirmation count.")
+    print_work_rows(work_rows(args.intent, [(entry, done_by)]))
     return 0
 
 

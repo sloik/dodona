@@ -94,7 +94,7 @@ Somebody other than the builder reads the intent and decides whether its criteri
   "worker": {"id": "the builder", "session": "the session that built it"}}}
 ```
 
-`target` is the value from the report above. It stands for the intent as it is now, every word of its file, and for the checks its criteria are linked to. Once any of that changes, this agreement no longer counts. `actor` is the intent's owner and `worker` its builder, by the names the intent gives them, and `session` is any name by which that session can be found again. The intent stays `draft` if `actor` isn't its owner or `worker` isn't its builder, and also if the two share a name or a session. `ticket` is a name you choose, and `wait_ms` is how long to wait if something else is writing to the ledger.
+`target` is the value from the report above. It stands for the intent as it is now, every word of its file, and for the checks its criteria are linked to. Once any of that changes, this agreement no longer counts. `actor` is the intent's owner and `worker` its builder, by the names the intent gives them, and `session` is any name by which that session can be found again. If several sessions built it, name them all, joined by `+`. If you don't know who built it, leave that `session` empty: the kernel takes any word, even `unknown`, for a name, and an empty one makes the agreement worth no more than the builder's own. The intent stays `draft` if `actor` isn't its owner or `worker` isn't its builder, and also if the two share a name or a session. `ticket` is a name you choose, and `wait_ms` is how long to wait if something else is writing to the ledger.
 
 ```console
 $ python3 ../dodona/tools/use.py ask ledger-append confirm.json

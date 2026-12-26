@@ -80,13 +80,18 @@ def read_intents(bindings: dict[str, str] | None, folder: pathlib.Path | None = 
     return intents
 
 
+def intent_file(intent_id: str) -> str | None:
+    """The file of one intent, by the id in its front matter."""
+    for path in sorted((ROOT / "intents").glob("[0-9]*.md")):
+        if intents_tool.read(path)[0]["id"].strip('"') == intent_id:
+            return path.relative_to(ROOT).as_posix()
+    return None
+
+
 def written_criteria(intent_id: str) -> list[dict]:
     """The criteria of one intent as its front matter gives them, with every field."""
-    for path in sorted((ROOT / "intents").glob("[0-9]*.md")):
-        fields, items, _ = intents_tool.read(path)
-        if fields["id"].strip('"') == intent_id:
-            return items
-    return []
+    path = intent_file(intent_id)
+    return intents_tool.read(ROOT / path)[1] if path else []
 
 
 def policy_selection(ref: str) -> tuple[dict, str, dict]:

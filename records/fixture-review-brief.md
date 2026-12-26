@@ -37,7 +37,7 @@ If the kit says that your change cannot be used, correct the file, and say in th
 
 Post it in full where you were told:
 
-- the model you ran on, and the session that started you;
+- the model you ran on, the name of your own session as your harness knows it, and the session that started you;
 - the commit of this brief, and the commit or digests of the provider;
 - the tool and version you ran, and that it is the one the kit measured;
 - for each expected verdict: supported or not, with the evidence;

@@ -12,6 +12,42 @@ To confirm from the protected combined trace ([decision 0048](../decisions/0048-
 
 For a project its agents own ([decision 0053](../decisions/0053-an-agent-owned-project-confirms-through-a-reviewer-that-did-not-build-it.md)), the entry may instead be recorded by two confirming reviewers, without a terminal. Each reviewer is started with the fixed [brief](confirmation-brief.md) and judges the criteria against the person's goals in [`intents/goals.md`](../intents/goals.md): `python3 tools/confirm.py --intent ID --trace DIR --reviewers PURPOSE_SESSION CHECKS_SESSION --reports PURPOSE_REPORT CHECKS_REPORT --kernel CMD...`. Both reviewers must have posted their reports, each having refused its planted control, before this is run. The entry's actor stays the intent's owner; its `session` names both reviewers, `started_by` names the intent's worker, so a kernel grades it at most `helper`. The reports are not written into the entry, because both kernels refuse a field the act record does not define; the preview shows them, and the change that commits the entry links both. The tool refuses two equal sessions, a report that is not a link, and an entry that does not name exactly the reviewers given. It does not prompt, because the reviewers' agreement is their reports. Without a terminal and without both reviewers, nothing is recorded.
 
+## Whose work an entry judges
+
+An entry is worth `helper` only if whoever judged the work didn't do it. So it names, as its worker's session, every session known to have done that work ([decision 0079](../decisions/0079-an-act-names-the-sessions-known-to-have-done-the-work-or-none.md)): `workers:` and the names joined by `+`, in the order in which each first changed it. The work is:
+
+- for a confirmation, the intent's file, up to the commit that is traced;
+- for a `match-check` act, that and the files its check names;
+- for an observation, what its criterion judges: `protocol/`, `docs/` and `conformance/provider/` for 0003/3, and for 0001/4 and 0001/5 both kernels, `providers/`, `protocol/`, `docs/` and `tools/use.py`.
+
+The names come from the commits. [sessions.toml](sessions.toml) says which lines of a commit message name a session. When some of the commits that did the work name none, the command lists all of them and stops. Say who made each in a file and add `--makers FILE` before `--kernel`:
+
+```json
+{"0123456789abcdef0123456789abcdef01234567": "evening-7", "others": "unknown"}
+```
+
+`others` answers for every commit that the file doesn't name, and can only say `unknown`. The command refuses a file that answers for a commit which names its session itself, or for one that isn't in this history. It also refuses:
+
+- a reviewer or a trial session that made a commit on any branch your copy of the repository holds, before or after the traced one, because who worked on the project doesn't judge the work in it. Fetch first, so that your copy holds them;
+- work that no known session did, because an entry without a name earns nothing ([decision 0076](../decisions/0076-an-empty-identity-earns-no-separation.md)).
+
+The names are what the commits and that file say. The command can't tell whether one is true, or whether a session is missing. Some files that a check names were made by a run, not by a commit. The command says how many, and nobody is named for them.
+
+### Commits whose maker is not known
+
+An unknown maker could be one of the reviewers. So before an entry is made the command shows how many commits of the work have no known maker, and afterwards it prints a row for this table, also when there are none. The change that commits the ledger adds the row. An agent that works on this project makes that change, not a session that judged: a commit would make that session one of those who changed this repository, and it could judge nothing here after that. `tools/check_repo.py` refuses an entry without its row, a row without its entry, a text that is no list of sessions, and a reviewer among the workers.
+
+| Entries | Intent | Commits whose maker is not known |
+|---|---|---|
+| `owner-e0bc133f5f393be6` | 0003 | not recorded |
+| `owner-cee9dbde280e5a13` | 0004 | not recorded |
+| `owner-90ee0ed2c033f31f` | 0006 | not recorded |
+| `owner-a726853a6d324fc1` | 0002 | not recorded |
+| `owner-55c04eab28cd5360` | 0005 | not recorded |
+| `owner-c6110b63c7a0a877` | 0001 | not recorded |
+
+The six entries above were made before decision 0079. Their worker's session is the text `not-recorded`. A kernel takes it for a name that differs from the reviewers', and grades the entries `helper`. That grade rests on the reviewers' word alone: the brief asks each of them never to have worked on this repository, and nothing compared them with the history. The entries stay as they are until their intent is next confirmed, and no other entry may hold that text.
+
 ## When a confirming review is repeated
 
 A reviewer must not be chosen by its answer, so [decision 0069](../decisions/0069-a-confirming-review-is-not-repeated-until-it-gives-the-wanted-answer.md) says when another one may be started. It holds the full rules; this is what the starting agent does.
@@ -73,7 +109,7 @@ In a project its agents own ([decision 0062](../decisions/0062-the-confirming-re
 
 Native status can judge a dated `close-deferred` act in this owner ledger. The act's target includes the confirmed baseline, criterion, selected delivery and observation time. The kernel applies the current separation and fact-source policy. A declared observation is reported as asserted assurance.
 
-For a declared observation, run `python3 tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...`. The JSON declaration names `criterion`, `observed_at`, `actor` and `worker`. Both people have an `id` and a `session`. The command previews whether the kernel will accept this observation and asks the owner to type the intent and criterion before writing the act. A policy that requires checked evidence stays open on this declaration.
+For a declared observation, run `python3 tools/confirm.py --intent ID --native-request REQUEST --observation FILE --as-of SECOND --kernel CMD...`. The JSON declaration names `criterion`, `observed_at`, `actor` and `worker`. Both people have an `id` and a `session`. The worker's `session` is every session known to have done the work that the criterion judges, written as [an entry names them](#whose-work-an-entry-judges). For a criterion of this project that rests on a report the command works the list out and refuses any other. The command previews whether the kernel will accept this observation and asks the owner to type the intent and criterion before writing the act. A policy that requires checked evidence stays open on this declaration.
 
 The terminal previews the effective condition and limit when a retained owner grant revises a dated schedule. The recorded observation binds that grant and the original delivery. The preview and write still require the same owner ledger head.
 
@@ -102,7 +138,7 @@ So an outside report that was posted within the limit counts, even if it is reco
 
 `--check-only` previews the observation and records nothing. The command refuses:
 
-- a session that a commit up to the traced one names, because who worked on the project does not observe it;
+- a session that made a commit on any branch your copy holds, or that a message up to the traced commit names at all, because who worked on the project does not observe it;
 - a trial whose report is from before the delivery, or from after the trace's clock;
 - a report that does not quote the criterion's condition word for word;
 - a file that holds another report than the first one linked, or, for 0001/4 and 0001/5, doesn't say when the second one was posted;

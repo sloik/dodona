@@ -40,6 +40,7 @@ Open unfinished work as a draft, and mark it ready once it is complete and its l
 5. No shell scripts, absolute paths or platform-specific assumptions.
 6. Whoever does a piece of work does not approve exceptions to how it is judged.
 7. A change to code updates the documents that describe it ([docs/doc-map.toml](docs/doc-map.toml)), or a commit message says why none has to change. A pull request's description says what was verified and what was not. Both are checked ([how](docs/gap-checks.md#a-change-must-bring-its-documents)).
+8. Every commit that changes a file names the session that made it, with a line such as `Session: NAME` ([how](docs/gap-checks.md#a-commit-must-name-its-session)).
 
 ## Before opening a pull request
 
