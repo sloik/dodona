@@ -6321,6 +6321,7 @@ def node_defect_verdict(provider: types.ModuleType, find: str, replace: str, bou
 
     The runner's temporary folder is pointed at an empty folder of its own; whatever is in it afterwards is added
     to `left`, because a runner must remove every copy it makes (issue 301)."""
+    import host
     entry = {"name": "d", "test": "adds", "file": "k/lib/add.js", "find": find, "replace": replace}
     files = {**project, "k/tests/add.test.defects.json": json.dumps([entry])}
     with tempfile.TemporaryDirectory() as tmp:
@@ -6331,8 +6332,10 @@ def node_defect_verdict(provider: types.ModuleType, find: str, replace: str, bou
         here = pathlib.Path.cwd()
         try:
             os.chdir(root)
-            listed = provider.enumerate_obligations({"files": [{"path": p} for p in [*bound, "k/tests/add.test.defects.json"]]})
+            given = sorted([*bound, "k/tests/add.test.defects.json"])
+            listed = provider.enumerate_obligations({"files": [{"path": p} for p in given]})
             obligation, = [o for o in listed["obligations"] if "defect_of" in o]
+            host.fill_lists(obligation, given)  # as a host does before it asks for a run (decision 0086)
             inputs = [{"path": p, "identity": "sha256:" + "0" * 64} for p in obligation["inputs"]]
             run = provider.describe_run({"obligation": obligation, "inputs": inputs,
                                          "platform": {"os": "linux", "arch": "x86_64"},
@@ -8925,8 +8928,7 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
             "files": [{"path": "intents/0001-probe.md", "identity": ident}]}},
         "providers/node-test/provider.py": {"capability": "obligation.enumerate", "body": {
             "binding": "tests", "definitions": [],
-            "files": [{"path": "a.test.js", "identity": ident}] + [
-                {"path": f"lib/file-{n:02d}.js", "identity": ident} for n in range(40)]}},
+            "files": [{"path": f"a{n:02d}.test.js", "identity": ident} for n in range(12)]}},
         "providers/tlc/provider.py": {"capability": "obligation.enumerate", "body": {
             "binding": "models", "definitions": [],
             "files": [{"path": "model/expected.json", "identity": ident},
@@ -8999,7 +9001,8 @@ def gap_shipped_providers_keep_the_session_rules() -> None:
             '---\nid: "0001"\ntitle: Sample\nowner: owner\nworker: worker\ncriteria: '
             + json.dumps(criterion) + "\n---\n\n# Sample\n\n" + "word " * 400
             + "\n\n## Criteria\n\n" + table, encoding="utf-8")
-        (root / "a.test.js").write_text("test('t', () => {});\n", encoding="utf-8")
+        for n in range(12):
+            (root / f"a{n:02d}.test.js").write_text("test('t', () => {});\n", encoding="utf-8")
         (root / "model").mkdir()
         (root / "model" / "M.tla").write_text("---- MODULE M ----\n====\n",
                                              encoding="utf-8")
@@ -10532,6 +10535,40 @@ def gap_two_stars_are_not_read_as_one() -> None:
     # The control that the comparison can fail: the older reading takes other files.
     if all(one(pattern, rel.split("/")) == plain(pattern, rel.split("/")) for pattern in patterns for rel in files):
         problems.append("two stars control: the reading of two stars as one was not told apart from the definition")
+
+
+def gap_a_project_of_two_hundred_files_fits_in_one_answer() -> None:
+    """The shipped Node provider wrote the binding's whole list of files into every obligation, twice, so for 100 source files
+    with a test each its answer was longer than the longest line a host reads, and the project was refused (issue 514,
+    decision 0086). The answer must be read. With its lists written out it must still be too long, or this project is too
+    small to show anything."""
+    import host
+    provider, transcript = "providers/node-test/provider.py", []
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp).resolve()
+        for number in range(100):
+            for path, text in ((f"src/modules/module_{number:03}.js", "module.exports = 1;\n"),
+                               (f"tests/modules/module_{number:03}.test.js", "test('holds', () => {});\n")):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text, encoding="utf-8")
+        paths = sorted(host.regular_files(root))
+        body = {"binding": "tests", "definitions": [], "files": [host.file_ref(root / path, root) for path in paths]}
+        try:
+            session = host.Session([sys.executable, str(ROOT / provider)], root, transcript)
+            try:
+                obligations = session.ask("obligation.enumerate", body)["obligations"]
+            finally:
+                session.close()
+        except host.Refused as refusal:
+            said = [entry["message"].get("detail") for entry in transcript if entry["message"].get("type") == "error"]
+            problems.append(f"{provider}: its answer for 100 source files with a test each was refused: {refusal}, {said}")
+            return
+    if len(obligations) != 100:
+        problems.append(f"{provider}: 100 source files with a test each gave {len(obligations)} obligations")
+    for obligation in obligations:
+        host.fill_lists(obligation, paths)
+    if len(json.dumps(obligations, separators=(",", ":")).encode()) <= host.MAX_LINE:
+        problems.append("two hundred files control: with every list written out the answer still fits, so the project shows nothing")
 
 
 def gap_status_judge_ends_a_command_that_does_not_answer() -> None:
@@ -12256,6 +12293,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_model_seed_digest_is_bound_outside_its_artifact,
               gap_pattern_matching_does_not_backtrack_without_bound,
               gap_two_stars_are_not_read_as_one,
+              gap_a_project_of_two_hundred_files_fits_in_one_answer,
               gap_status_judge_ends_a_command_that_does_not_answer,
               gap_status_judge_sees_a_provider_left_running,
               gap_tracked_files_are_all_seen,

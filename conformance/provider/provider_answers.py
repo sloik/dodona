@@ -230,6 +230,7 @@ class Answers:
         for one in body["obligations"]:
             if one["name"] in found:
                 raise Wrong("enumerated", "repeated", f"it enumerates {one['name']!r} twice")
+            host.fill_lists(one, [file["path"] for file in files])  # what it leaves out, as a kernel fills it in (decision 0086)
             if (not set(one["inputs"]) <= set(identities) or one["inputs"] != canonical.sort_set(one["inputs"])
                     or not set(one["specified_by"] + one["targets"]) <= set(one["inputs"])):
                 raise Wrong("enumerated", "inputs", f"{one['name']!r} lists inputs that are not sorted, were not given, or leave out a file it is about")

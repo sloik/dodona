@@ -551,8 +551,19 @@ function byName(a, b) {
 
 function obligationHasShape(item) {
   return isObject(item) && isString(own(item, 'name')) && item.name !== '' && isString(own(item, 'kind'))
-    && isStrings(own(item, 'specified_by')) && isStrings(own(item, 'targets')) && isString(own(item, 'expect'))
-    && isObject(own(item, 'config')) && Object.hasOwn(item, 'inputs') && (!Object.hasOwn(item, 'defect_of') || isString(item.defect_of));
+    && isStrings(own(item, 'specified_by')) && (!Object.hasOwn(item, 'targets') || isStrings(item.targets)) && isString(own(item, 'expect'))
+    && isObject(own(item, 'config')) && (!Object.hasOwn(item, 'defect_of') || isString(item.defect_of));
+}
+
+// The two lists an obligation may leave out, as if its provider had written them (decision
+// 0086): without `inputs` its check may read every file the request listed, and without
+// `targets` it targets each of its inputs that `specified_by` does not name.
+function fillLists(item, every) {
+  if (!Object.hasOwn(item, 'inputs')) item.inputs = every;
+  if (!Object.hasOwn(item, 'targets')) {
+    const named = new Set(item.specified_by);
+    item.targets = isStrings(item.inputs) ? item.inputs.filter((rel) => !named.has(rel)) : []; // no list of paths is refused next
+  }
 }
 
 // `kept`, given only by the run command, is a list each session of a binding that lists
@@ -578,25 +589,32 @@ async function obligationsOf(root, site, digests, bindings, claims, kept = null,
       || !items.every(obligationHasShape)) {
       throw new Stop('bad-answer', `binding ${binding.name}: the answer does not have the shape the contract gives`);
     }
+    const every = files.map((file) => file.path);
+    for (const item of items) fillLists(item, every);
     for (const item of items) {
       if (!isStrings(item.inputs) || !isSortedSet(item.inputs) || !item.inputs.every((rel) => identities.has(rel))) throw new Stop('bad-inputs', item.name);
     }
     for (const item of items) {
-      if (![...item.specified_by, ...item.targets].every((rel) => item.inputs.includes(rel))) throw new Stop('unknown-file', item.name);
+      const inputs = new Set(item.inputs);
+      if (![...item.specified_by, ...item.targets].every((rel) => inputs.has(rel))) throw new Stop('unknown-file', item.name);
     }
     const version = `${manifest.version}+${digests.get(binding.provider)}+${site.runner}`;
     const uses = new Set(manifest.tools.map((tool) => tool.name));
+    // Decision 0086: a key holds one digest for each list of files, the identity of the sorted list.
+    const contentsOf = (paths) => identityOf(sortedSet(paths.map((rel) => identities.get(rel))));
+    const closureOf = (paths) => identityOf(sortedSet(paths.map((rel) => identityOf({ path: rel, identity: identities.get(rel) }))));
+    let everyClosure = null; // worked out once, for all the obligations that may read every file
     for (const item of items) {
       if (found.has(item.name)) throw new Stop('duplicate-obligation', item.name);
-      const given = item.inputs.map((rel) => ({ path: rel, identity: identities.get(rel) }));
+      if (item.inputs === every && everyClosure === null) everyClosure = closureOf(every);
       found.set(item.name, {
         preimage: {
           obligation: identityOf({ binding: binding.name, name: item.name }),
           kind: 'check',
           inputs: {
-            specified_by: sortedSet(given.filter((file) => item.specified_by.includes(file.path)).map((file) => file.identity)),
-            targets: sortedSet(given.filter((file) => item.targets.includes(file.path)).map((file) => file.identity)),
-            closure: sortedSet(given.map((file) => identityOf({ path: file.path, identity: file.identity }))),
+            specified_by: contentsOf(item.specified_by),
+            targets: contentsOf(item.targets),
+            closure: item.inputs === every ? everyClosure : closureOf(item.inputs),
             // Only the site's tools the provider's manifest names, in the site's order.
             tools: site.tools.filter((tool) => uses.has(tool.name)).map((tool) => ({ name: tool.name, digest: tool.digest })),
             config: identityOf(item.config),
@@ -1229,7 +1247,7 @@ async function projectStatus(bytes) {
 }
 
 module.exports = {
-  projectStatus, readInput, isRelative, isPattern, segmentMatches, pathMatches, readProject, coverageOf, Stop,
+  projectStatus, readInput, isRelative, isPattern, segmentMatches, pathMatches, readProject, fillLists, coverageOf, Stop,
   // Reused by the run command's checks of its own input (project-run.js).
   checkInput, isDirectory, fileId, stepsOf,
   // Reused by its plan: the same steps 2 to 10 and the same output.

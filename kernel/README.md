@@ -72,6 +72,8 @@ The native report uses the policy hard-gate floor at each root. Every child need
 
 It holds no status rules of its own. The scenario it judged is run through `status::run`, the code of the `scenario` command, and the report is its last result. Sessions use the check's reading (`wire.rs`, `host::manifest`); ledgers are read by `ledger-read`'s code, so a ledger is exactly as strict here as there. A provider that cannot be confined to a process tree of its own is `provider-not-started`. A claimed file whose name is outside UTF-8 is `unreadable-file`. The kernel compares ledger identity by device and file number on Unix, by volume and file number on Windows, and by resolved path on other systems. On Windows the kernel compares full 128-bit file numbers with both handles open. If either handle cannot supply an identity, it compares resolved paths.
 
+An obligation that leaves out `inputs` may read every file its binding claimed ([decision 0086](../decisions/0086-an-answer-may-leave-its-file-lists-out-and-a-key-holds-one-digest-for-each-list.md)). All such obligations of one answer share one list in memory (`Files`), and the digest of that list is worked out once, not once for each check.
+
 Project status can explain an unknown obligation using the latest `unsupported` or `undecided` record for its exact writer, platform and key. It shows how far a result looked as its provider stated it, or `not-stated`. A project with no ledger entries still has a final status report. If the scenario produces no final report, the kernel refuses with `status-unavailable` before using its coverage. The same guard applies when `run` judges the reread ledgers.
 
 ## A project's run

@@ -48,12 +48,12 @@ Obligations are **enumerated by providers**, not invented by the kernel, because
 | Field | Meaning |
 |---|---|
 | `name` | Stable locator within the binding. Survives edits to the content |
-| `specified_by`, `targets` | Definition or artifact names |
+| `specified_by`, `targets` | Definition or artifact names. Without `targets`, it targets each of its inputs that `specified_by` does not name |
 | `kind` | `check`, `build`, `conformance` or `reproducibility` |
 | `expect` | `holds` or `violated` |
 | `defect_of` | For a planted defect: the obligation whose check it must break |
 | `config` | Bounds, flags, seeds, worker counts and limits |
-| `inputs` | The files a check of it may read. The kernel gives the check these and no others |
+| `inputs` | The files a check of it may read. The kernel gives the check these and no others. Without them, it may read every file the kernel named in its question |
 
 **Planted defects are obligations.** An obligation with `expect: violated` passes when the checker finds the violation it names. Its `defect_of` field ties it to the obligation it guards. This is how dodona's own rule, that a check must be shown able to fail, becomes something the kernel tracks instead of a habit.
 

@@ -41,9 +41,14 @@ def core_keys() -> None:
                        "config": ident("bounds 3"), "expect": "holds"},
             "provider": {"name": "example.checker", "version": "1.0.0", "protocol": "0.2"}}
     accept = [("a plain check", base)]
+
+    def one_digest_each(p):
+        for name in ("specified_by", "targets", "closure"):
+            p["inputs"][name] = canonical.identity(p["inputs"][name])
     for name, change in [("the same with a different tool", lambda p: p["inputs"]["tools"].__setitem__(0, {"name": "checker", "digest": ident("checker 2")})),
                          ("the same expecting a violation", lambda p: p["inputs"].__setitem__("expect", "violated")),
                          ("the same from a newer provider", lambda p: p["provider"].__setitem__("version", "1.0.1")),
+                         ("the same with one digest for each of its lists", one_digest_each),
                          ("a conformance check with a mapping", lambda p: (p.__setitem__("kind", "conformance"), p["inputs"].__setitem__("mapping", [ident("map m")])))]:
         variant = copy.deepcopy(base)
         change(variant)
@@ -59,7 +64,7 @@ def core_keys() -> None:
     with_platform = copy.deepcopy(base)
     with_platform["inputs"]["platform"] = {"os": "linux", "arch": "x86_64"}
     put("conformance/vectors/core-key.json", {
-        "about": "The core key of an evidence record: the identity of exactly this object under the canonical encoding (protocol/evidence-record.schema.json, core_key_preimage). `accept` gives objects with their key. `reject` gives objects a kernel must refuse to key, with the reason: the arrays specified_by, targets, closure, declared and mapping are sets and must arrive sorted with no repeats, and the platform is not part of the core key.",
+        "about": "The core key of an evidence record: the identity of exactly this object under the canonical encoding (protocol/evidence-record.schema.json, core_key_preimage). `accept` gives objects with their key. `reject` gives objects a kernel must refuse to key, with the reason: the arrays specified_by, targets, closure, declared and mapping are sets and must arrive sorted with no repeats, and the platform is not part of the core key. A key made today holds one digest for each of specified_by, targets and closure, the identity of the sorted list (decision 0086); an entry from before holds the lists.",
         "accept": [{"name": n, "preimage": p, "core_key": canonical.identity(p)} for n, p in accept],
         "reject": [{"name": "a set that is not sorted", "preimage": unsorted, "reason": "unsorted-set"},
                    {"name": "a set with a repeated member", "preimage": repeated, "reason": "unsorted-set"},

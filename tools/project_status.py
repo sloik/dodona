@@ -303,8 +303,8 @@ def code_digest(root: pathlib.Path, paths: list[str]) -> str:
 
 def obligation_shape(item) -> bool:
     return isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"] != "" and isinstance(item.get("kind"), str) \
-        and strings(item.get("specified_by")) and strings(item.get("targets")) and isinstance(item.get("expect"), str) \
-        and isinstance(item.get("config"), dict) and "inputs" in item and isinstance(item.get("defect_of", ""), str)
+        and strings(item.get("specified_by")) and strings(item.get("targets", [])) and isinstance(item.get("expect"), str) \
+        and isinstance(item.get("config"), dict) and isinstance(item.get("defect_of", ""), str)
 
 
 def definitions_of(root: pathlib.Path, site: dict, bindings: list[dict], claims: dict) -> list[dict] | None:
@@ -384,6 +384,8 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
                 or not all(obligation_shape(item) for item in items):
             raise Stop("bad-answer", f"binding {binding['name']}: the answer does not have the shape the contract gives")
         for item in items:
+            host.fill_lists(item, [f["path"] for f in files])
+        for item in items:
             inputs = item["inputs"]
             if not strings(inputs) or inputs != sorted(set(inputs), key=sort_key) or not set(inputs) <= set(identity):
                 raise Stop("bad-inputs", item["name"])
@@ -394,13 +396,14 @@ def obligations_of(root: pathlib.Path, site: dict, bindings: list[dict], claims:
             if item["name"] in found:
                 raise Stop("duplicate-obligation", item["name"])
             given = [{"path": p, "identity": identity[p]} for p in item["inputs"]]
+            specified_by, targets = set(item["specified_by"]), set(item["targets"])
             uses = {t.get("name") for t in sess.manifest.get("tools", []) if isinstance(t, dict)}
             version = f"{sess.manifest['version']}+{site['providers'][binding['provider']]['digest']}+{site['runner']}"
             found[item["name"]] = {"preimage": {
                 "obligation": canonical.identity({"binding": binding["name"], "name": item["name"]}), "kind": "check",
-                "inputs": {"specified_by": canonical_sorted(f["identity"] for f in given if f["path"] in item["specified_by"]),
-                           "targets": canonical_sorted(f["identity"] for f in given if f["path"] in item["targets"]),
-                           "closure": canonical_sorted(canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in given),
+                "inputs": {"specified_by": host.set_digest(f["identity"] for f in given if f["path"] in specified_by),
+                           "targets": host.set_digest(f["identity"] for f in given if f["path"] in targets),
+                           "closure": host.set_digest(canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in given),
                            # Only the tools the provider's manifest says it uses: pinning another tool for another provider
                            # changes no key of this one.
                            "tools": [{"name": t["name"], "digest": t["digest"]} for t in site["tools"] if t["name"] in uses],

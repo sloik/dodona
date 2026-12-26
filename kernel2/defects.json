@@ -1135,6 +1135,14 @@
       "replace": "const SET_FIELDS = ['closure'];"
     },
     {
+      "name": "core key: one digest in place of a list is refused",
+      "witness": "run_key_vectors: the same with one digest for each of its lists",
+      "model_case": "(issue 514)",
+      "file": "identity.js",
+      "find": "      if (Array.isArray(list) && !isStrictlyIncreasing(list)) return { refused: 'unsorted-set' };\n",
+      "replace": "      if (typeof list === 'string' || (Array.isArray(list) && !isStrictlyIncreasing(list))) return { refused: 'unsorted-set' };\n"
+    },
+    {
       "name": "core key: a repeat in a set is accepted",
       "model_case": "(round 4)",
       "file": "identity.js",
@@ -2336,6 +2344,86 @@
       "replace": "if (!isStrings(item.inputs) || "
     },
     {
+      "name": "status step 5: an obligation without inputs is taken as one that reads nothing",
+      "witness": "run_status_cases: an obligation without inputs",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (!Object.hasOwn(item, 'inputs')) item.inputs = every;\n",
+      "replace": "  if (!Object.hasOwn(item, 'inputs')) item.inputs = [];\n"
+    },
+    {
+      "name": "status step 5: inputs given as null are read as left out",
+      "witness": "run_status_cases: inputs given as null",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (!Object.hasOwn(item, 'inputs')) item.inputs = every;\n",
+      "replace": "  if ((item.inputs ?? null) === null) item.inputs = every;\n"
+    },
+    {
+      "name": "status step 5: an empty list of inputs is read as left out",
+      "witness": "run_status_cases: an empty list of inputs is not left out",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (!Object.hasOwn(item, 'inputs')) item.inputs = every;\n",
+      "replace": "  if (!Object.hasOwn(item, 'inputs') || (Array.isArray(item.inputs) && item.inputs.length === 0)) item.inputs = every;\n"
+    },
+    {
+      "name": "status step 5: targets given as null are read as left out",
+      "witness": "run_status_cases: targets given as null",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "(!Object.hasOwn(item, 'targets') || isStrings(item.targets))",
+      "replace": "(!Object.hasOwn(item, 'targets') || isStrings(item.targets) || (item.targets === null && delete item.targets))"
+    },
+    {
+      "name": "status step 5: specified_by may be left out",
+      "witness": "run_status_cases: specified_by left out",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "isStrings(own(item, 'specified_by'))",
+      "replace": "(Object.hasOwn(item, 'specified_by') || Object.assign(item, { specified_by: [] })) && isStrings(own(item, 'specified_by'))"
+    },
+    {
+      "name": "status step 5: targets left out are read as none",
+      "witness": "run_status_cases: an obligation without targets",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "item.inputs.filter((rel) => !named.has(rel))",
+      "replace": "[]"
+    },
+    {
+      "name": "status step 5: targets left out hold what specified_by names too",
+      "witness": "run_status_cases: an obligation without targets",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "item.inputs.filter((rel) => !named.has(rel))",
+      "replace": "[...item.inputs]"
+    },
+    {
+      "name": "status step 6: a list's digest is taken before the list is sorted",
+      "witness": "run_status_cases: an obligation without targets, specified by all it reads",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "const contentsOf = (paths) => identityOf(sortedSet(paths.map((rel) => identities.get(rel))));",
+      "replace": "const contentsOf = (paths) => identityOf(paths.map((rel) => identities.get(rel)));"
+    },
+    {
+      "name": "status step 6: a list's digest counts files with the same bytes twice",
+      "witness": "run_status_cases: targets with the same bytes are one member of the list",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "const contentsOf = (paths) => identityOf(sortedSet(paths.map((rel) => identities.get(rel))));",
+      "replace": "const contentsOf = (paths) => identityOf(paths.map((rel) => identities.get(rel)).sort());"
+    },
+    {
+      "name": "status step 6: every obligation's closure is that of all files",
+      "witness": "run_run_cases: checks whose obligations leave lists out are started with the lists filled in",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "            closure: item.inputs === every ? everyClosure : closureOf(item.inputs),\n",
+      "replace": "            closure: closureOf(every),\n"
+    },
+    {
       "name": "status step 5: a specified_by file outside the inputs is accepted",
       "model_case": "(project status)",
       "file": "project-status.js",
@@ -2374,8 +2462,8 @@
       "name": "status step 6: the closure holds file identities without their paths",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "closure: sortedSet(given.map((file) => identityOf({ path: file.path, identity: file.identity }))),",
-      "replace": "closure: sortedSet(given.map((file) => file.identity)),"
+      "find": "sortedSet(paths.map((rel) => identityOf({ path: rel, identity: identities.get(rel) })))",
+      "replace": "sortedSet(paths.map((rel) => identities.get(rel)))"
     },
     {
       "name": "status step 6: the runner and the code digest swapped in the provider's version",

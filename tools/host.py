@@ -906,7 +906,8 @@ def list_project(session: Session, root: pathlib.Path) -> tuple[list[dict], list
     for wire_obligation in body["obligations"]:
         # Keep the recorded provider message intact when making the host's internal obligation.
         o = dict(wire_obligation, binding="kernel-models")
-        declared = o.pop("inputs", None)
+        fill_lists(o, paths)
+        declared = o.pop("inputs")
         if not isinstance(declared, list) or not all(isinstance(p, str) for p in declared) \
                 or declared != sorted(set(declared)) or not set(declared) <= set(paths):
             raise Refused("bad-inputs")
@@ -960,13 +961,29 @@ def tool_faults(pinned: dict, measured: dict, versions: dict) -> tuple[list, lis
     return unmeasured, mismatched
 
 
+def fill_lists(obligation: dict, files: list[str]) -> None:
+    """The two lists an obligation may leave out (decision 0086), as if its provider had written them: without `inputs` its
+    check may read every file the request listed, and without `targets` it targets each of its inputs that `specified_by`
+    does not name. Where `inputs` is no list of paths there is nothing to take the targets from, and it is refused next."""
+    inputs = obligation.setdefault("inputs", files)
+    if "targets" not in obligation:
+        named = set(obligation["specified_by"])
+        paths = isinstance(inputs, list) and all(isinstance(path, str) for path in inputs)
+        obligation["targets"] = [path for path in inputs if path not in named] if paths else []
+
+
+def set_digest(members) -> str:
+    """What a key holds for a list of files: the identity of the list, sorted and each member once (decision 0086)."""
+    return canonical.identity(canonical.sort_set(list(members)))
+
+
 def preimage(obligation: dict, inputs: list[dict], tools: list[dict], manifest: dict) -> dict:
     """The inputs a result depends on (conformance/vectors/core-key.json)."""
     return {"obligation": canonical.identity({"binding": obligation["binding"], "name": obligation["name"]}), "kind": "check",
-            "inputs": {"specified_by": canonical.sort_set([f["identity"] for f in inputs if f["path"] in obligation["specified_by"]]),
-                       "targets": canonical.sort_set([f["identity"] for f in inputs if f["path"] in obligation["targets"]]),
+            "inputs": {"specified_by": set_digest(f["identity"] for f in inputs if f["path"] in obligation["specified_by"]),
+                       "targets": set_digest(f["identity"] for f in inputs if f["path"] in obligation["targets"]),
                        # A file is its name and its content: renaming or swapping two files is a change.
-                       "closure": canonical.sort_set([canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in inputs]),
+                       "closure": set_digest(canonical.identity({"path": f["path"], "identity": f["identity"]}) for f in inputs),
                        "tools": [{"name": t["name"], "digest": t["digest"]} for t in tools], "config": canonical.identity(obligation["config"]), "expect": obligation["expect"]},
             # The version a provider states is its word; its code is what ran. Both are in the key.
             "provider": {"name": manifest["name"], "version": f"{manifest['version']}+{provider_code()}+{runner_code()}", "protocol": manifest["protocol"]}}

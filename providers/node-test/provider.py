@@ -344,9 +344,10 @@ def enumerate_obligations(body: dict) -> dict:
             rejected.append({"name": path, "code": "name-is-file",
                              "detail": "Node can report this file name when no test runs"})
             continue
-        obligations.append({"name": f"{path}::{name}", "kind": "check", "specified_by": [path],
-                            "targets": [file for file in files if file != path], "expect": "holds",
-                            "config": {"file": path, "test": name}, "inputs": files})
+        # Nothing here tells which files a test loads, so neither list is written: its check may read every file of the
+        # binding, and all of them but the test file are its targets (decision 0086).
+        obligations.append({"name": f"{path}::{name}", "kind": "check", "specified_by": [path], "expect": "holds",
+                            "config": {"file": path, "test": name}})
     # Planted defects, each beside its test's own obligation. Only a sidecar among the binding's files is read.
     tests = {o["config"]["file"]: o["config"]["test"] for o in obligations}
     planted: dict[str, list[dict]] = {}

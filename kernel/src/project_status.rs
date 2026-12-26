@@ -1357,8 +1357,8 @@ struct Checkable {
     name: String,
     /// The obligation as enumerated, with its `binding` and without `inputs`.
     obligation: Value,
-    /// F: each file the provider listed in `inputs`, with the identity it was keyed with.
-    inputs: Vec<(String, String)>,
+    /// F: each file its check may read, with the identity it was keyed with.
+    inputs: Files,
     /// The site's tools the manifest names, `{"name", "version", "digest"}`, in the site's order.
     tools: Value,
     /// The site's platform object exactly as given.
@@ -1383,7 +1383,7 @@ impl Checkable {
     fn given(&self, declared: &[String], ceiling: &host::Ceiling) -> host::Given {
         host::Given {
             obligation: self.obligation.clone(),
-            inputs: self.inputs.clone(),
+            inputs: self.inputs.to_vec(),
             tools: self
                 .tools
                 .array()
@@ -1398,15 +1398,16 @@ impl Checkable {
 }
 
 /// The obligation as a check is started with it: as enumerated, without
-/// `inputs`, with `binding`.
-fn as_checked(o: &Value, binding: &str) -> Value {
+/// `inputs`, with `binding`, and with its targets also where it left them out.
+fn as_checked(o: &Value, binding: &str, inputs: &[(String, String)]) -> Value {
     let mut members: Vec<(String, Value)> = o
         .object()
         .iter()
-        .filter(|(k, _)| k != "inputs" && k != "binding")
+        .filter(|(k, _)| k != "inputs" && k != "binding" && k != "targets")
         .cloned()
         .collect();
     members.push(("binding".to_owned(), json::string(binding)));
+    members.push(("targets".to_owned(), texts(&targets_of(o, inputs))));
     sorted_object(members)
 }
 
@@ -1423,12 +1424,42 @@ fn obligation_shaped(o: &Value) -> bool {
         && named(o, "name")
         && o.text("kind").is_some()
         && strings(o.opt("specified_by")).is_some()
-        && strings(o.opt("targets")).is_some()
+        && o.opt("targets").is_none_or(|t| strings(Some(t)).is_some())
         && o.text("expect").is_some()
         && is_object(o.opt("config"))
         && o.opt("defect_of")
             .is_none_or(|d| matches!(d, Value::String(_)))
-        && o.opt("inputs").is_some()
+}
+
+/// Files with their identities, sorted by path. Obligations that may read the
+/// same files share one list.
+type Files = std::sync::Arc<Vec<(String, String)>>;
+
+/// What an obligation targets: the files it names or, where it leaves `targets`
+/// out, each of its inputs that `specified_by` does not name (decision 0086).
+fn targets_of(o: &Value, inputs: &[(String, String)]) -> Vec<String> {
+    strings(o.opt("targets")).unwrap_or_else(|| {
+        let named = strings(o.opt("specified_by")).unwrap_or_default();
+        let paths = inputs.iter().map(|(p, _)| p.clone());
+        paths.filter(|p| !named.contains(p)).collect()
+    })
+}
+
+/// What a key holds for a list of files: the identity of the list, sorted and
+/// each member once (decision 0086).
+fn set_digest(members: Vec<String>) -> Value {
+    json::string(&canonical::identity(&texts(&sort_set(members))))
+}
+
+/// The digest of files by name and content: renaming or swapping two is a change.
+fn closure_of(files: &[(String, String)]) -> Value {
+    let one = |(p, i): &(String, String)| {
+        canonical::identity(&json::object(vec![
+            ("path", json::string(p)),
+            ("identity", json::string(i)),
+        ]))
+    };
+    set_digest(files.iter().map(one).collect())
 }
 
 /// Steps 5 and 6. With `keep` (the run command), the session of a binding
@@ -1488,21 +1519,34 @@ fn obligations(
         if !items.iter().all(obligation_shaped) {
             return bad("an obligation does not have the shape the contract gives");
         }
-        let identity_of = |p: &str| files.iter().find(|(f, _)| f == p).map(|(_, i)| i.clone());
+        let known: BTreeMap<&str, &str> = files
+            .iter()
+            .map(|(p, i)| (p.as_str(), i.as_str()))
+            .collect();
+        let with_identity = |p: String| known.get(p.as_str()).map(|i| (p.clone(), (*i).to_owned()));
+        // Without `inputs` its check may read every file the request listed (decision 0086).
+        let every: Files = Files::new(files.to_vec());
+        let mut read: Vec<Files> = Vec::with_capacity(items.len());
         for o in items {
-            let ok = strings(o.opt("inputs"))
-                .is_some_and(|i| sorted_once(&i) && i.iter().all(|p| identity_of(p).is_some()));
-            if !ok {
-                return stop("bad-inputs", o.get("name").str().to_owned());
+            let inputs = match o.opt("inputs") {
+                None => Some(every.clone()),
+                given => strings(given)
+                    .filter(|i| sorted_once(i))
+                    .and_then(|i| i.into_iter().map(with_identity).collect::<Option<_>>())
+                    .map(Files::new),
+            };
+            match inputs {
+                Some(inputs) => read.push(inputs),
+                None => return stop("bad-inputs", o.get("name").str().to_owned()),
             }
         }
-        for o in items {
-            let inputs = strings(o.opt("inputs")).unwrap_or_default();
+        for (o, inputs) in items.iter().zip(&read) {
             let named = strings(o.opt("specified_by"))
                 .unwrap_or_default()
                 .into_iter()
                 .chain(strings(o.opt("targets")).unwrap_or_default());
-            if !named.into_iter().all(|p| inputs.contains(&p)) {
+            let given = |p: String| inputs.binary_search_by(|(q, _)| order(q, &p)).is_ok();
+            if !named.into_iter().all(given) {
                 return stop("unknown-file", o.get("name").str().to_owned());
             }
         }
@@ -1538,40 +1582,21 @@ fn obligations(
             provider,
             input.runner
         );
-        for o in items {
+        // The files' contents alone, for `specified_by` and `targets`.
+        let contents = |paths: Vec<String>| {
+            set_digest(paths.iter().filter_map(|p| known.get(p.as_str())).map(|i| (*i).to_owned()).collect())
+        };
+        let mut every_closure = None; // worked out once, for all that may read every file
+        for (o, inputs) in items.iter().zip(&read) {
             let name = o.get("name").str();
             if out.found.iter().any(|(n, _)| n == name) {
                 return stop("duplicate-obligation", name.to_owned());
             }
-            let inputs: Vec<(String, String)> = strings(o.opt("inputs"))
-                .unwrap_or_default()
-                .into_iter()
-                .map(|p| {
-                    let i = identity_of(&p).unwrap_or_default();
-                    (p, i)
-                })
-                .collect();
-            let identities = |field: &str| {
-                let paths = strings(o.opt(field)).unwrap_or_default();
-                texts(&sort_set(
-                    inputs
-                        .iter()
-                        .filter(|(p, _)| paths.contains(p))
-                        .map(|(_, i)| i.clone())
-                        .collect(),
-                ))
+            let closure = if Files::ptr_eq(inputs, &every) {
+                every_closure.get_or_insert_with(|| closure_of(&every)).clone()
+            } else {
+                closure_of(inputs)
             };
-            let closure = sort_set(
-                inputs
-                    .iter()
-                    .map(|(p, i)| {
-                        canonical::identity(&json::object(vec![
-                            ("path", json::string(p)),
-                            ("identity", json::string(i)),
-                        ]))
-                    })
-                    .collect(),
-            );
             let preimage = json::object(vec![
                 (
                     "obligation",
@@ -1584,9 +1609,9 @@ fn obligations(
                 (
                     "inputs",
                     json::object(vec![
-                        ("specified_by", identities("specified_by")),
-                        ("targets", identities("targets")),
-                        ("closure", texts(&closure)),
+                        ("specified_by", contents(strings(o.opt("specified_by")).unwrap_or_default())),
+                        ("targets", contents(targets_of(o, inputs))),
+                        ("closure", closure),
                         ("tools", tools.clone()),
                         (
                             "config",
@@ -1608,7 +1633,7 @@ fn obligations(
                 out.checks.push(Checkable {
                     binding: binding.name.clone(),
                     name: name.to_owned(),
-                    obligation: as_checked(o, &binding.name),
+                    obligation: as_checked(o, &binding.name, inputs),
                     inputs: inputs.clone(),
                     tools: tools_given.clone(),
                     platform: input.platform_given.clone(),
@@ -4643,7 +4668,7 @@ mod run_input {
                 binding: "t".to_owned(),
                 name: name.to_owned(),
                 obligation: Value::Object(vec![]),
-                inputs: inputs.iter().map(|(p, i)| (p.to_string(), i.to_string())).collect(),
+                inputs: Files::new(inputs.iter().map(|(p, i)| (p.to_string(), i.to_string())).collect()),
                 tools: Value::Array(vec![]),
                 platform: Value::Object(vec![]),
                 preimage: v(&format!(r#"{{"obligation":"key-of-{name}","kind":"check"}}"#)),
@@ -5531,7 +5556,7 @@ mod run_input {
                 obligation: v(&format!(
                     r#"{{"binding":"{binding}","name":"{name}","kind":"k","specified_by":["a.txt"],"targets":[],"expect":"holds","config":{{}}}}"#
                 )),
-                inputs: vec![("a.txt".to_owned(), A.to_owned())],
+                inputs: Files::new(vec![("a.txt".to_owned(), A.to_owned())]),
                 tools: v(&format!(r#"[{{"name":"checker","version":"2.1","digest":"{C}"}}]"#)),
                 platform: platform(),
                 preimage: Value::Object(vec![]),
@@ -6743,7 +6768,7 @@ mod run_input {
 
         #[test]
         fn a_check_is_started_with_the_obligation_as_enumerated() {
-            let o = as_checked(&obligation(), "t.check");
+            let o = as_checked(&obligation(), "t.check", &[]);
             assert!(o.opt("inputs").is_none());
             assert_eq!(o.text("binding"), Some("t.check"));
             // Every other field as the provider gave it, `defect_of` and `config` included.
@@ -6759,7 +6784,21 @@ mod run_input {
             if let Value::Object(m) = &mut forged {
                 m.push(("binding".to_owned(), json::string("other")));
             }
-            assert_eq!(as_checked(&forged, "t.check").text("binding"), Some("t.check"));
+            assert_eq!(as_checked(&forged, "t.check", &[]).text("binding"), Some("t.check"));
+        }
+
+        #[test]
+        fn targets_that_were_left_out_are_the_inputs_that_specified_by_does_not_name() {
+            let mut short = obligation();
+            if let Value::Object(m) = &mut short {
+                m.retain(|(k, _)| k != "targets" && k != "inputs");
+            }
+            let files: Vec<(String, String)> = ["spec/a.cfg", "spec/a.tla", "spec/b.tla"]
+                .map(|p| (p.to_owned(), format!("sha256:{p}")))
+                .to_vec();
+            let o = as_checked(&short, "t.check", &files);
+            assert_eq!(json::encode(o.get("targets")), r#"["spec/a.cfg","spec/b.tla"]"#);
+            assert!(o.opt("inputs").is_none());
         }
 
         #[test]
@@ -6772,8 +6811,8 @@ mod run_input {
             let c = Checkable {
                 binding: "t.check".to_owned(),
                 name: "o1".to_owned(),
-                obligation: as_checked(&obligation(), "t.check"),
-                inputs: vec![("spec/a.tla".to_owned(), "sha256:aa".to_owned())],
+                obligation: as_checked(&obligation(), "t.check", &[]),
+                inputs: Files::new(vec![("spec/a.tla".to_owned(), "sha256:aa".to_owned())]),
                 tools: Value::Array(vec![tool]),
                 platform: json::object(vec![
                     ("os", json::string("linux")),
@@ -6794,7 +6833,7 @@ mod run_input {
             // The host rules see the same files and tools, keyed by digest.
             let ceiling = Some(("model".to_owned(), "bounded".to_owned()));
             let g = c.given(&["checker".to_owned()], &ceiling);
-            assert_eq!(g.inputs, c.inputs);
+            assert_eq!(g.inputs, *c.inputs);
             assert_eq!(g.tools, vec![("checker".to_owned(), "sha256:cc".to_owned())]);
             assert_eq!(g.named(), vec!["spec/a.tla".to_owned()]);
             assert_eq!(g.ceiling, ceiling);

@@ -247,6 +247,11 @@ def evidence_strength_problems(validator) -> list[str]:
         "origin": {"writer": "fixture"}, "runs": [{"exit_status": 0, "output": digest, "tools_ran": []}],
     }
     problems = []
+    lists = {name: digest for name in ("specified_by", "targets", "closure")}  # one digest for each list (decision 0086)
+    stated = dict(record, kind="check", strength={"class": "test", "rank": "sampled"})
+    for label, inputs, valid in (("one digest for each list", lists, True), ("a cut digest for its targets", {"targets": digest[:-1]}, False)):
+        if validator.is_valid(dict(stated, inputs=dict(stated["inputs"], **inputs))) != valid:
+            problems.append(f"evidence with {label}: {'refused' if valid else 'accepted'} by evidence-record.schema.json")
     for kind, needs_strength in (("check", True), ("conformance", True), ("build", False)):
         without_strength = dict(record, kind=kind)
         with_strength = dict(without_strength, strength={"class": "test", "rank": "sampled"})
@@ -745,6 +750,15 @@ def native_evidence_problems(validator, stage0) -> list[str]:
     for verdict in ("passed", "failed"):
         if not validator.is_valid(dict(body, verdict=verdict)):
             problems.append(f"native evidence {verdict}: rejected by project-evidence.schema.json")
+    lists = {name: digest for name in ("specified_by", "targets", "closure")}  # one digest for each list (decision 0086)
+    digests = dict(body, preimage=dict(body["preimage"], inputs=dict(body["preimage"]["inputs"], **lists)))
+    if not validator.is_valid(digests):
+        problems.append("native evidence with one digest for each list: rejected by project-evidence.schema.json")
+    for name in lists:
+        for label, wrong in (("a cut digest", digest[:-1]), ("null", None), ("a list that holds a number", [1])):
+            inputs = dict(digests["preimage"]["inputs"], **{name: wrong})
+            if validator.is_valid(dict(digests, preimage=dict(digests["preimage"], inputs=inputs))):
+                problems.append(f"native evidence whose {name} is {label}: accepted by project-evidence.schema.json")
     no_strength = dict(body)
     del no_strength["strength"]
     for label, invalid, rule, path in (

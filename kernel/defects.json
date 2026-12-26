@@ -1048,6 +1048,14 @@
       "replace": "for name in [\"closure\"] {"
     },
     {
+      "name": "core key: one digest in place of a list is refused",
+      "model_case": null,
+      "witness": "core-key-judge: the same with one digest for each of its lists",
+      "file": "src/canonical.rs",
+      "find": "        if let Some(Value::Array(a)) = inputs.and_then(|i| i.opt(name)) {\n",
+      "replace": "        if matches!(inputs.and_then(|i| i.opt(name)), Some(Value::String(_))) {\n            return Err(\"unsorted-set\");\n        }\n        if let Some(Value::Array(a)) = inputs.and_then(|i| i.opt(name)) {\n"
+    },
+    {
       "name": "core key: an unknown field in a preimage is accepted",
       "model_case": null,
       "file": "src/canonical.rs",
@@ -2117,15 +2125,15 @@
       "name": "status step 5: unsorted inputs are taken",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                .is_some_and(|i| sorted_once(&i) && i.iter().all(|p| identity_of(p).is_some()));\n",
-      "replace": "                .is_some_and(|i| i.iter().all(|p| identity_of(p).is_some()));\n"
+      "find": "                    .filter(|i| sorted_once(i))\n",
+      "replace": ""
     },
     {
       "name": "status step 5: a target outside the inputs is taken",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "            if !named.into_iter().all(|p| inputs.contains(&p)) {\n",
-      "replace": "            if !named.into_iter().all(|p| !p.is_empty()) {\n"
+      "find": "            if !named.into_iter().all(given) {\n",
+      "replace": "            if !named.into_iter().all(|p| given(p.clone()) || !p.is_empty()) {\n"
     },
     {
       "name": "status step 5: an obligation given twice is taken",
@@ -2139,8 +2147,89 @@
       "name": "status step 5: an obligation without inputs is taken",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        && o.opt(\"inputs\").is_some()\n",
-      "replace": ""
+      "find": "                None => Some(every.clone()),\n",
+      "replace": "                None => Some(Files::default()),\n",
+      "witness": "status-judge: an obligation without inputs"
+    },
+    {
+      "name": "status step 5: inputs given as null are read as left out",
+      "model_case": null,
+      "witness": "status-judge: inputs given as null",
+      "file": "src/project_status.rs",
+      "find": "                None => Some(every.clone()),\n",
+      "replace": "                None | Some(Value::Null) => Some(every.clone()),\n"
+    },
+    {
+      "name": "status step 5: an empty list of inputs is read as left out",
+      "model_case": null,
+      "witness": "status-judge: an empty list of inputs is not left out",
+      "file": "src/project_status.rs",
+      "find": "                None => Some(every.clone()),\n",
+      "replace": "                None => Some(every.clone()),\n                Some(Value::Array(a)) if a.is_empty() => Some(every.clone()),\n"
+    },
+    {
+      "name": "status step 5: targets given as null are read as left out",
+      "model_case": null,
+      "witness": "status-judge: targets given as null",
+      "file": "src/project_status.rs",
+      "find": ".is_none_or(|t| strings(Some(t)).is_some())",
+      "replace": ".is_none_or(|t| matches!(t, Value::Null) || strings(Some(t)).is_some())"
+    },
+    {
+      "name": "status step 5: specified_by may be left out",
+      "model_case": null,
+      "witness": "status-judge: specified_by left out",
+      "file": "src/project_status.rs",
+      "find": "        && strings(o.opt(\"specified_by\")).is_some()\n",
+      "replace": "        && o.opt(\"specified_by\").is_none_or(|s| strings(Some(s)).is_some())\n"
+    },
+    {
+      "name": "status step 5: targets left out are read as none",
+      "model_case": null,
+      "witness": "status-judge: an obligation without targets",
+      "file": "src/project_status.rs",
+      "find": "        paths.filter(|p| !named.contains(p)).collect()\n",
+      "replace": "        paths.filter(|p| !named.contains(p)).take(0).collect()\n"
+    },
+    {
+      "name": "status step 5: targets left out hold what specified_by names too",
+      "model_case": null,
+      "witness": "status-judge: an obligation without targets",
+      "file": "src/project_status.rs",
+      "find": "        paths.filter(|p| !named.contains(p)).collect()\n",
+      "replace": "        paths.filter(|p| named.is_empty() || !p.is_empty()).collect()\n"
+    },
+    {
+      "name": "status step 6: a list's digest is taken before the list is sorted",
+      "model_case": null,
+      "witness": "status-judge: an obligation without targets, specified by all it reads",
+      "file": "src/project_status.rs",
+      "find": "texts(&sort_set(members))",
+      "replace": "texts(&members)"
+    },
+    {
+      "name": "status step 6: a list's digest counts files with the same bytes twice",
+      "model_case": null,
+      "witness": "status-judge: targets with the same bytes are one member of the list",
+      "file": "src/project_status.rs",
+      "find": "fn set_digest(members: Vec<String>) -> Value {\n    json::string(&canonical::identity(&texts(&sort_set(members))))\n",
+      "replace": "fn set_digest(mut members: Vec<String>) -> Value {\n    members.sort();\n    json::string(&canonical::identity(&texts(&members)))\n"
+    },
+    {
+      "name": "status step 6: every obligation's closure is that of all files",
+      "model_case": null,
+      "witness": "run-receipts-judge: checks whose obligations leave lists out are started with the lists filled in",
+      "file": "src/project_status.rs",
+      "find": "            let closure = if Files::ptr_eq(inputs, &every) {\n",
+      "replace": "            let closure = if !inputs.is_empty() {\n"
+    },
+    {
+      "name": "run: a check is started without the targets its provider left out",
+      "model_case": null,
+      "witness": "run-receipts-judge: checks whose obligations leave lists out are started with the lists filled in",
+      "file": "src/project_status.rs",
+      "find": "    members.push((\"targets\".to_owned(), texts(&targets_of(o, inputs))));\n",
+      "replace": "    members.push((\"targets\".to_owned(), texts(&strings(o.opt(\"targets\")).unwrap_or_else(|| inputs.iter().take(0).map(|(p, _)| p.clone()).collect()))));\n"
     },
     {
       "name": "status step 5: rejected definitions are not named as not checkable",
@@ -2153,8 +2242,8 @@
       "name": "status step 6: the closure holds identities without their paths",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "                        canonical::identity(&json::object(vec![\n                            (\"path\", json::string(p)),\n",
-      "replace": "                        canonical::identity(&json::object(vec![\n                            (\"path\", json::string(\"\")),\n"
+      "find": "            (\"path\", json::string(p)),\n            (\"identity\", json::string(i)),\n        ]))\n    };\n    set_digest(",
+      "replace": "            (\"path\", json::string(&p[..0])),\n            (\"identity\", json::string(i)),\n        ]))\n    };\n    set_digest("
     },
     {
       "name": "status step 6: the runner is left out of the provider's version",

@@ -96,7 +96,13 @@
         "verdict": { "enum": ["passed", "failed"] }
       }
     },
-    "identities": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/identity" } },
+    "list_digest": {
+      "anyOf": [
+        { "$ref": "common.schema.json#/$defs/identity" },
+        { "type": "array", "items": { "$ref": "common.schema.json#/$defs/identity" } }
+      ],
+      "description": "One digest: the identity of a sorted list of identities that holds each member once (decision 0086). An entry from before that decision holds the list itself."
+    },
     "preimage": {
       "type": "object",
       "required": ["obligation", "kind", "inputs", "provider"],
@@ -109,9 +115,9 @@
           "required": ["specified_by", "targets", "closure", "config", "expect", "tools"],
           "additionalProperties": false,
           "properties": {
-            "specified_by": { "$ref": "#/$defs/identities" },
-            "targets": { "$ref": "#/$defs/identities" },
-            "closure": { "$ref": "#/$defs/identities" },
+            "specified_by": { "$ref": "#/$defs/list_digest" },
+            "targets": { "$ref": "#/$defs/list_digest" },
+            "closure": { "$ref": "#/$defs/list_digest" },
             "config": { "$ref": "common.schema.json#/$defs/identity" },
             "expect": { "type": "string" },
             "tools": {

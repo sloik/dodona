@@ -643,6 +643,13 @@
       "exit": 0
     },
     {
+      "mode": "leaves-its-lists-out",
+      "why": "The control for an obligation without `inputs` and `targets`: its check may read every file (decision 0086).",
+      "breaks": [],
+      "exit": 0,
+      "whole": true
+    },
+    {
       "mode": "right",
       "name": "a change its author did not declare",
       "why": "The control for such a change. The result must say that it was judged.",

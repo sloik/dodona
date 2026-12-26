@@ -151,18 +151,18 @@ def stage_output_trial(root: Path, commit: str) -> str:
 
 
 def require_output_trial(reference: dict, status: dict, source: bytes, commit: str, *,
-                         defects: dict[str, list[str]]) -> None:
+                         files: dict[str, str], defects: dict[str, list[str]]) -> None:
     """Intent 0001 criterion 3, a soft gate, counts the fresh output trial sample and nothing else."""
     if json.loads(source)["commit"] != commit:
         raise ValueError("the output trial manifest belongs to a different revision")
-    source_id = raw_identity(source)
+    files = {**files, TRIAL_SOURCE: raw_identity(source)}
     criteria = status["judged"]["intents"]["0001"]["criteria"]
     levels = status["report"]["intents"]["0001"]["criterion_levels"]
     for criterion, name in TRIAL_CHECKS.items():
         expected = reference["judged"]["obligations"].get(name, {})
         actual = status["judged"]["obligations"].get(name, {})
         if (not expected or actual.get("preimage") != expected.get("preimage")
-                or source_id not in preimage_targets(actual["preimage"], "output trial")
+                or not reads_exactly(actual["preimage"], "output trial", name, files)
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
                 or levels.get(criterion) != "sampled" or criteria[criterion]["gate"] != "soft"
                 or sorted(criteria[criterion]["checked_by"]) != linked(name, defects)):
@@ -179,12 +179,20 @@ def stage_provider_guide(root: Path, commit: str) -> str:
             f'capabilities = {json.dumps(CAPABILITIES)}\nmatch = {json.dumps(matches)}\n')
 
 
-def preimage_targets(preimage: object, evidence: str) -> list:
+def staged_inputs(root: Path, binding: str) -> dict[str, str]:
+    """The files one staged binding claims, by path, each with its identity."""
+    return {path: raw_identity((root / path).read_bytes()) for path in host.claimed(root, node_matches(root, binding))}
+
+
+def reads_exactly(preimage: object, evidence: str, check: str, files: dict[str, str]) -> bool:
+    """Whether a check of the Node provider has all of these files but its own test file as targets. A key holds one digest
+    for them (decision 0086), so a file with other bytes, one missing or one too many gives another digest."""
     inputs = preimage.get("inputs") if isinstance(preimage, dict) else None
     targets = inputs.get("targets") if isinstance(inputs, dict) else None
-    if not isinstance(targets, list):
+    if not isinstance(targets, str):
         raise ValueError(f"the combined trace has a {evidence} preimage without input targets")
-    return targets
+    test = check.split("::", 1)[0]
+    return test in files and targets == host.set_digest(identity for path, identity in files.items() if path != test)
 
 
 def require_reused_defects(reference: dict, status: dict, checks: dict[str, str], defects: dict[str, list[str]],
@@ -199,13 +207,13 @@ def require_reused_defects(reference: dict, status: dict, checks: dict[str, str]
 
 
 def require_provider_guide(reference: dict, status: dict, source: bytes, validation: bytes, commit: str, *,
-                           defects: dict[str, list[str]]) -> None:
+                           files: dict[str, str], defects: dict[str, list[str]]) -> None:
     if json.loads(source)["commit"] != commit:
         raise ValueError("the provider guide manifest belongs to a different revision")
     source_id = raw_identity(source)
     if json.loads(validation)["source"] != source_id:
         raise ValueError("the provider guide validation belongs to a different manifest")
-    targets = {source_id, raw_identity(validation)}
+    files = {**files, GUIDE_SOURCE: source_id, GUIDE_VALIDATION: raw_identity(validation)}
     intent = status["report"]["intents"]["0003"]
     judged = status["judged"]["intents"]["0003"]["criteria"]
     if (intent["score"] != {"met": 2, "of": 3}
@@ -215,7 +223,7 @@ def require_provider_guide(reference: dict, status: dict, source: bytes, validat
         expected = reference["judged"]["obligations"].get(name, {})
         actual = status["judged"]["obligations"].get(name, {})
         if (not expected or actual.get("preimage") != expected.get("preimage")
-                or not targets.issubset(preimage_targets(actual["preimage"], "provider guide"))
+                or not reads_exactly(actual["preimage"], "provider guide", name, files)
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
                 or sorted(judged[criterion]["checked_by"]) != linked(name, defects)):
             raise ValueError("the combined trace did not reuse the exact provider guide samples")
@@ -231,10 +239,10 @@ def stage_platform_vectors(root: Path, commit: str, artifacts: Path) -> str:
 
 
 def require_platform_vectors(reference: dict, status: dict, source: bytes, commit: str, *,
-                             defects: dict[str, list[str]]) -> None:
+                             files: dict[str, str], defects: dict[str, list[str]]) -> None:
     if json.loads(source)["commit"] != commit:
         raise ValueError("the platform vector manifest belongs to a different revision")
-    source_id = raw_identity(source)
+    files = {**files, VECTOR_SOURCE: raw_identity(source)}
     intent = status["report"]["intents"]["0004"]
     judged = status["judged"]["intents"]["0004"]["criteria"]
     if (intent["score"] != {"met": 3, "of": 3} or intent["gates"] != vector_status.GATES
@@ -243,7 +251,7 @@ def require_platform_vectors(reference: dict, status: dict, source: bytes, commi
     for criterion, name in VECTOR_CHECKS.items():
         expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
         actual = status["judged"]["obligations"].get(name, {}).get("preimage")
-        if (not expected or actual != expected or source_id not in preimage_targets(actual, "platform vector")
+        if (not expected or actual != expected or not reads_exactly(actual, "platform vector", name, files)
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
                 or sorted(judged[criterion]["checked_by"]) != linked(name, defects)):
             raise ValueError("the combined trace did not reuse the exact platform vector samples")
@@ -267,10 +275,10 @@ def require_same_citation(source: bytes, producers: dict) -> None:
 
 
 def require_mutation_evidence(reference: dict, status: dict, source: bytes, commit: str, *,
-                              defects: dict[str, list[str]]) -> None:
+                              files: dict[str, str], defects: dict[str, list[str]]) -> None:
     if json.loads(source)["commit"] != commit:
         raise ValueError("the mutation evidence manifest belongs to a different revision")
-    source_id = raw_identity(source)
+    files = {**files, MUTATION_SOURCE: raw_identity(source)}
     intent = status["report"]["intents"]["0005"]
     judged = status["judged"]["intents"]["0005"]["criteria"]
     if (intent["score"] != {"met": 3, "of": 3}
@@ -279,7 +287,7 @@ def require_mutation_evidence(reference: dict, status: dict, source: bytes, comm
     for criterion, name in MUTATION_CHECKS.items():
         expected = reference["judged"]["obligations"].get(name, {}).get("preimage")
         actual = status["judged"]["obligations"].get(name, {}).get("preimage")
-        if (not expected or actual != expected or source_id not in preimage_targets(actual, "mutation evidence")
+        if (not expected or actual != expected or not reads_exactly(actual, "mutation evidence", name, files)
                 or status["report"]["obligations"].get(name, {}).get("status") != "passed"
                 or sorted(judged[criterion]["checked_by"]) != linked(name, defects)):
             raise ValueError("the combined trace did not reuse the exact mutation evidence")
@@ -587,15 +595,17 @@ match = ["intents/[0-9]*.md"]
         require_claim_coverage(claim, first, defects=claim_defects)
         guide = host.strict_load((guide_receipt / "status.json").read_bytes(), limit=None)
         require_provider_guide(guide, first, (guide_receipt / "source.json").read_bytes(),
-                               (guide_receipt / "guide-validation.json").read_bytes(), commit, defects=guide_defects)
+                               (guide_receipt / "guide-validation.json").read_bytes(), commit,
+                               files=staged_inputs(root, "provider-guide"), defects=guide_defects)
         vectors = host.strict_load((vectors_receipt / "status.json").read_bytes(), limit=None)
         require_platform_vectors(vectors, first, (vectors_receipt / "source.json").read_bytes(), commit,
-                                 defects=vector_defects)
+                                 files=staged_inputs(root, "platform-vectors"), defects=vector_defects)
         mutation = host.strict_load((mutation_receipt / "status.json").read_bytes(), limit=None)
         require_mutation_evidence(mutation, first, (mutation_receipt / "source.json").read_bytes(), commit,
-                                  defects=mutation_defects)
+                                  files=staged_inputs(root, "mutation-evidence"), defects=mutation_defects)
         trial = host.strict_load((trial_receipt / "status.json").read_bytes(), limit=None)
-        require_output_trial(trial, first, (trial_receipt / "source.json").read_bytes(), commit, defects=trial_defects)
+        require_output_trial(trial, first, (trial_receipt / "source.json").read_bytes(), commit,
+                             files=staged_inputs(root, "output-trial"), defects=trial_defects)
         result = require_counted(root, first, defects=sample_defects)
         samples = host.strict_load((receipt / "samples/status.json").read_bytes(), limit=None)
         for name in (*CHECKS.values(), *(defect for names in sample_defects.values() for defect in names)):

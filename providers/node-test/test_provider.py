@@ -24,7 +24,8 @@ sys.path.insert(0, str(HERE))
 import provider  # noqa: E402
 
 sys.path.insert(0, str(HERE.parent.parent / "tools"))
-import host  # noqa: E402  the host's rule for what a run's arguments may hold
+import canonical  # noqa: E402
+import host  # noqa: E402  the host's rules for what an obligation leaves out and what a run's arguments may hold
 
 SAMPLE = r"""const test = require('node:test');
 const assert = require('node:assert');
@@ -37,6 +38,13 @@ test('it\'s quoted', () => {});
 test('outer', async (t) => { await t.test('inner', () => {}); });
 test('skipped', { skip: true }, () => {});
 """
+
+
+def filled(obligation: dict, files) -> dict:
+    """The obligation as a host takes it, with the lists its provider left out (decision 0086)."""
+    whole = dict(obligation)
+    host.fill_lists(whole, canonical.sort_set(list(files)))
+    return whole
 
 
 class Enumerate(unittest.TestCase):
@@ -74,7 +82,11 @@ class Enumerate(unittest.TestCase):
             finally:
                 os.chdir(here)
         self.assertEqual([o["name"] for o in got["obligations"]], ["k/lib.test.js::b", "k/test.js::a"])
-        self.assertEqual(got["obligations"][1]["inputs"], ["k/lib.js", "k/lib.test.js", "k/test.js", "k/\U00010000.js", "k/\ue000.js"])
+        for one in got["obligations"]:
+            self.assertEqual({"inputs", "targets"} & one.keys(), set())
+        whole = filled(got["obligations"][1], ["k/test.js", "k/lib.js", "k/lib.test.js", "k/\ue000.js", "k/\U00010000.js"])
+        self.assertEqual(whole["inputs"], ["k/lib.js", "k/lib.test.js", "k/test.js", "k/\U00010000.js", "k/\ue000.js"])
+        self.assertEqual(whole["targets"], ["k/lib.js", "k/lib.test.js", "k/\U00010000.js", "k/\ue000.js"])
 
 
     def test_multiple_top_level_declarations_refuse_the_file(self):
@@ -229,8 +241,8 @@ class PlantedDefects(unittest.TestCase):
         self.assertEqual(defect["expect"], "violated")
         self.assertEqual(defect["defect_of"], "k/add.test.js::adds")
         self.assertEqual(defect["config"], {"file": "k/add.test.js", "test": "adds", "defect": ENTRY})
-        self.assertIn("k/add.test.defects.json", defect["inputs"])
-        self.assertEqual(defect["inputs"], own["inputs"])
+        # Left out in both, so each may read every file of the binding, the sidecar too.
+        self.assertEqual({"inputs", "targets"} & (own.keys() | defect.keys()), set())
 
     def test_a_sidecar_is_never_a_test_file_and_a_plain_test_js_has_none(self):
         self.assertIsNone(provider.TEST_FILE.fullmatch("k/add.test.defects.json"))
@@ -287,7 +299,7 @@ class PlantedDefects(unittest.TestCase):
         got = enumerate_in({**TREE, "k/add.test.defects.json": "not json"}, listed=list(TREE))
         self.assertEqual(got["rejected"], [])
         self.assertEqual([o["name"] for o in got["obligations"]], ["k/add.test.js::adds"])
-        self.assertNotIn("k/add.test.defects.json", got["obligations"][0]["inputs"])
+        self.assertNotIn("inputs", got["obligations"][0])  # so its check may read what was listed, and the sidecar was not
 
     def test_a_find_that_does_not_occur_once_is_still_listed(self):
         for find in ("absent", "a"):
@@ -323,7 +335,7 @@ class DefectRuns(unittest.TestCase):
             os.chdir(self.root)
             listed = provider.enumerate_obligations({"files": [{"path": p} for p in files]})
             obligation, = [o for o in listed["obligations"] if "defect_of" in o]
-            inputs = [{"path": p, "identity": "sha256:" + "0" * 64} for p in obligation["inputs"]]
+            inputs = [{"path": p, "identity": "sha256:" + "0" * 64} for p in filled(obligation, files)["inputs"]]
             node = {"name": "node", "digest": "sha256:" + "1" * 64}
             platform = {"os": "linux", "arch": "x86_64"}
             run = provider.describe_run({"obligation": obligation, "inputs": inputs, "platform": platform,

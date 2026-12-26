@@ -4,8 +4,8 @@
 
 It judges part 3 of the provider kit (decision 0072), as `planted_provider.py` judges parts 1 and 2, whose session it
 uses. It checks that no line of a text file is longer than ten characters, and plants one defect for `narrow.txt`. In
-the modes `right` and `declares-a-file-it-may-lack` it must be accepted. Every other mode is wrong in one place or asks for
-what the planted site cannot do, and `answer-cases.json` says what the kit must report of it.
+the modes `right`, `declares-a-file-it-may-lack` and `leaves-its-lists-out` it must be accepted. Every other mode is wrong in
+one place or asks for what the planted site cannot do, and `answer-cases.json` says what the kit must report of it.
 """
 import pathlib
 import sys
@@ -49,6 +49,8 @@ def obligations(paths: list[str]) -> list[dict]:
         found[0] = {**found[0], "inputs": ["narrow.txt", "other.txt"]}
     if MODE == "checks-a-file-it-does-not-list":
         found[0] = {**found[0], "targets": ["wide.txt"]}
+    if MODE == "leaves-its-lists-out":
+        found = [{key: value for key, value in one.items() if key not in ("inputs", "targets")} for one in found]
     return found
 
 
@@ -100,7 +102,7 @@ def answer(request: dict, offered: list, started: dict) -> dict:
             return {"type": "error", "id": ident, "code": "internal"}
     elif body["op"] == "start":
         started[ident] = body["obligation"]
-        path = body["obligation"]["targets"][0]
+        path = body["obligation"]["specified_by"][0]
         if MODE == "gives-up-without-a-run" and pathlib.Path(path).read_text(encoding="utf-8").startswith("the tool gives up"):
             given = {"final": {"verdict": "error", "reason": "no-answer"}}
         elif not body["tools"]:

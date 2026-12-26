@@ -1493,6 +1493,24 @@ test('relative paths and match patterns of the status command', () => {
   }
 });
 
+test('the two lists of files an obligation may leave out', () => {
+  const { fillLists } = require('./project-status');
+  const every = ['a', 'b', 'c'];
+  const filled = (item) => {
+    fillLists(item, every);
+    return [item.inputs, item.targets];
+  };
+  assert.deepEqual(filled({ specified_by: ['b'] }), [every, ['a', 'c']]);
+  assert.deepEqual(filled({ specified_by: [] }), [every, every]);
+  assert.deepEqual(filled({ specified_by: ['a'], inputs: ['a', 'c'] }), [['a', 'c'], ['c']]);
+  assert.deepEqual(filled({ specified_by: ['a'], targets: ['b'] }), [every, ['b']]);
+  // What is given is not left out: an empty list stays empty, and null is refused by a later rule.
+  assert.deepEqual(filled({ specified_by: ['a'], inputs: [], targets: [] }), [[], []]);
+  assert.deepEqual(filled({ specified_by: ['a'], inputs: null }), [null, []]);
+  // Inputs that are left out are the request's own list, by which one closure serves all such checks.
+  assert.equal(filled({ specified_by: ['a'] })[0], every);
+});
+
 test('the project file is read in the subset of TOML the contract allows', () => {
   const { readProject, Stop } = require('./project-status');
   const read = (text) => {
