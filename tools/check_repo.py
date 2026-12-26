@@ -2694,17 +2694,29 @@ def gap_clippy_is_pinned_and_strict() -> None:
         problems.append("the Clippy guard did not distinguish a pinned strict run from its planted faults")
 
 
-REQUIRED_CHECKS_STEP = {"name": "GitHub requires the checks this repository guards", "env": {"GH_TOKEN": "${{ github.token }}"},
-                        "run": "python3 -I .github/site/required_checks.py"}
+REQUIRED_CHECKS_JOB = {
+    "name": "GitHub requires the checks this repository guards",
+    "if": "github.repository == 'sloik/dodona' && github.ref == 'refs/heads/main'",
+    "runs-on": "ubuntu-26.04",
+    "timeout-minutes": 5,
+    "steps": [
+        {"uses": "actions/checkout", "with": {"persist-credentials": False}},
+        {"name": "Compare GitHub's list with the one here", "env": {"GH_TOKEN": "${{ github.token }}"}, "run": "python3 -I .github/site/required_checks.py"},
+    ],
+}
 
 
-def required_checks_step_problems(workflow: dict) -> list[str]:
-    """What would leave GitHub's list and this repository's uncompared, without anyone noticing."""
-    job, found = workflow_jobs(workflow).get("preview", {}), []
-    if not (workflow.get("on") or {}).get("schedule"):
-        found.append("nothing starts the comparison with GitHub's list on its own")
-    if {"continue-on-error", "defaults"} & {*job, *workflow} or (job.get("steps") or [])[1:2] != [REQUIRED_CHECKS_STEP]:
-        found.append("the comparison with GitHub's list must follow the checkout, in a step that can fail")
+def required_checks_job_problems(workflow: dict) -> list[str]:
+    """What would leave GitHub's list and this repository's uncompared, without anyone noticing. The job's own condition must
+    not ask whether `main` is protected: a skipped job is green, and that is the loss it has to report."""
+    job, found = copy.deepcopy(workflow_jobs(workflow).get("required-checks", {})), []
+    for step in job.get("steps") or []:
+        if "uses" in step:
+            step["uses"] = str(step["uses"]).partition("@")[0]  # another check wants its version pinned
+    if (workflow.get("on") or {}).get("schedule") != [{"cron": "23 * * * *"}]:
+        found.append("the comparison with GitHub's list must have its hourly schedule")
+    if job != REQUIRED_CHECKS_JOB or set(workflow) != {"name", "on", "permissions", "jobs"}:
+        found.append("the job required-checks is not the one that tools/check_repo.py asks for")
     return found
 
 
@@ -2762,20 +2774,27 @@ def gap_required_checks_are_the_ones_github_requires() -> None:
             problems.append(f".github/site/required_checks.py: does not refuse {what}: {ended}, {said.strip()!r}")
 
     workflow = reader().load((folder / "renovate-shadow.yml").read_text(encoding="utf-8"))
-    problems.extend(f".github/workflows/renovate-shadow.yml: {problem}" for problem in required_checks_step_problems(workflow))
-    if required_checks_step_problems(workflow):
+    problems.extend(f".github/workflows/renovate-shadow.yml: {problem}" for problem in required_checks_job_problems(workflow))
+    if required_checks_job_problems(workflow):
         return
     for what, change in {
             "no schedule": lambda w: w["on"].pop("schedule"),
-            "the comparison left out": lambda w: w["jobs"]["preview"]["steps"].pop(1),
-            "a comparison that may be skipped": lambda w: w["jobs"]["preview"]["steps"][1].update({"if": "false"}),
-            "a comparison whose failure is ignored": lambda w: w["jobs"]["preview"]["steps"][1].update({"continue-on-error": True}),
-            "a job whose failure is ignored": lambda w: w["jobs"]["preview"].update({"continue-on-error": True}),
-            "a step before it": lambda w: w["jobs"]["preview"]["steps"].insert(1, {"run": "git checkout -q HEAD~1"}),
+            "a schedule that starts once a year": lambda w: w["on"].update(schedule=[{"cron": "23 4 1 1 *"}]),
+            "no such job": lambda w: w["jobs"].pop("required-checks"),
+            "a job that never starts": lambda w: w["jobs"]["required-checks"].update({"if": False}),
+            "a job that is skipped once main has no protection": lambda w: w["jobs"]["required-checks"].update({"if": f"{REQUIRED_CHECKS_JOB['if']} && github.ref_protected"}),
+            "a job that is skipped with another": lambda w: w["jobs"]["required-checks"].update(needs="preview"),
+            "a job whose failure is ignored": lambda w: w["jobs"]["required-checks"].update({"continue-on-error": True}),
+            "a run that the next one ends": lambda w: w.update(concurrency={"group": "preview", "cancel-in-progress": True}),
+            "the comparison left out": lambda w: w["jobs"]["required-checks"]["steps"].pop(1),
+            "a comparison that may be skipped": lambda w: w["jobs"]["required-checks"]["steps"][1].update({"if": "false"}),
+            "a comparison whose failure is ignored": lambda w: w["jobs"]["required-checks"]["steps"][1].update({"continue-on-error": True}),
+            "a step before it": lambda w: w["jobs"]["required-checks"]["steps"].insert(1, {"run": "git checkout -q HEAD~1"}),
+            "a checkout of something else": lambda w: w["jobs"]["required-checks"]["steps"][0]["with"].update(ref="planted"),
             "a shell that starts nothing": lambda w: w.update(defaults={"run": {"shell": "true {0}"}})}.items():
         planted = copy.deepcopy(workflow)
         change(planted)
-        if not required_checks_step_problems(planted):
+        if not required_checks_job_problems(planted):
             problems.append(f"the check of GitHub's required checks does not notice {what}")
 
 
