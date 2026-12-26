@@ -83,26 +83,26 @@ fn first_delivery<'a>(ledger: &'a Ledger, authority: Option<(usize, &(String, Va
     })
 }
 
-fn deferred_schedule(criterion: &Value, delivered: Option<i64>, as_of: Option<i64>,
+/// The state of a deferred criterion's schedule. Its due date has to be a second that can be written down exactly. Where no
+/// delivery has happened yet, that is tried from the earliest time one can still have, and no due date is reported (decision
+/// 0075). `first` is the first delivery on record, `delivered` the same unless it is dated after the report.
+fn deferred_schedule(criterion: &Value, first: Option<i64>, delivered: Option<i64>, as_of: Option<i64>,
                      maximum: Option<i64>) -> (&'static str, Value) {
     let days = criterion.opt("limit_days").and_then(whole_second).filter(|days| *days > 0);
-    let valid = criterion.text("condition").is_some() && days.is_some();
+    let valid = criterion.text("condition").is_some_and(|words| !words.is_empty()) && days.is_some();
     let blocked = days.zip(maximum).is_some_and(|(days, maximum)| days > maximum);
-    let due = if valid && !blocked {
-        delivered.zip(days).and_then(|(start, days)| days.checked_mul(86400)?.checked_add(start))
-            .filter(|second| *second <= MAX_EXACT_SECOND)
-    } else {
-        None
-    };
-    let state = match (valid, blocked, delivered, due, as_of) {
-        (false, _, _, _, _) => "invalid_schedule",
-        (_, true, _, _, _) => "policy_blocked",
-        (_, _, None, _, _) => "unrecorded",
-        (_, _, _, None, _) => "invalid_schedule",
-        (_, _, _, Some(_), None) => "clock_missing",
-        (_, _, _, Some(deadline), Some(now)) if now > deadline => "overdue",
+    let start = first.or(as_of).unwrap_or(0);
+    let last = days.and_then(|days| days.checked_mul(86400)?.checked_add(start)).filter(|second| *second <= MAX_EXACT_SECOND);
+    let state = match (valid, blocked, last, delivered, as_of) {
+        (false, ..) => "invalid_schedule",
+        (_, true, ..) => "policy_blocked",
+        (_, _, None, ..) => "invalid_schedule",
+        (_, _, _, None, _) => "unrecorded",
+        (_, _, _, _, None) => "clock_missing",
+        (_, _, Some(deadline), _, Some(now)) if now > deadline => "overdue",
         _ => "pending",
     };
+    let due = last.filter(|_| valid && !blocked && delivered.is_some());
     (state, json::object(vec![
         ("state", json::string(state)),
         ("delivered_at", delivered.map_or(Value::Null, Value::Number)),
@@ -186,13 +186,19 @@ fn needs_sample(criterion: &Value, obligation: &str) -> bool {
     }
 }
 /// Whether an evidence entry is a record at all. One that is not counts for
-/// nothing and is not counted as rejected either.
+/// nothing and is not counted as rejected either. A pass that states how far it
+/// looked without saying that it finished is none (decision 0080).
 fn is_record(body: &Value) -> bool {
     ["obligation", "platform", "writer", "core_key"]
         .iter()
         .all(|f| text(body, f).is_some())
         && matches!(body.opt("preimage"), Some(Value::Object(_)))
         && text(body, "verdict").is_some_and(|v| evidence::VERDICTS.contains(&v))
+        && !is_unfinished_pass(body)
+}
+fn is_unfinished_pass(body: &Value) -> bool {
+    text(body, "verdict") == Some("passed")
+        && body.opt("reach").is_some_and(|reach| !matches!(reach.opt("finished"), Some(Value::Bool(true))))
 }
 /// The key an evidence record stands under, or none if the record is rejected:
 /// it must state the core key of its own preimage.
@@ -215,27 +221,65 @@ fn trusted_writer(writer: &str, own: &Value, policy: &Value) -> bool {
     text(own, "writer") == Some(writer)
         || list(policy.opt("trusted_writers")).iter().any(|w| matches!(w, Value::String(s) if s == writer))
 }
-/// A scheduling reason starts with a lowercase ASCII letter and uses only lowercase letters, digits and hyphens.
-pub(crate) fn valid_unsupported_reason(reason: &str) -> bool {
+/// A stable word for why a check has no answer (protocol/ledger.md): it starts with a
+/// lowercase ASCII letter and uses only lowercase letters, digits and hyphens.
+pub(crate) fn is_reason(reason: &str) -> bool {
     reason.as_bytes().split_first().is_some_and(|(first, rest)| {
         first.is_ascii_lowercase()
             && rest.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
     })
 }
 
-/// A scheduling note from this writer and platform for the exact current preimage.
-fn unsupported_reason<'a>(body: &'a Value, name: &str, key: Option<&str>, own: &Value) -> Option<&'a str> {
-    let reason = text(body, "reason")?;
-    (matches!(body, Value::Object(fields) if fields.len() == 6)
-        && valid_unsupported_reason(reason)
-        && text(body, "obligation") == Some(name)
-        && text(body, "writer").is_some()
-        && text(body, "writer") == text(own, "writer")
-        && text(body, "platform").is_some()
-        && text(body, "platform") == text(own, "platform")
-        && key.is_some()
-        && stated_key(body).as_deref() == key)
-        .then_some(reason)
+/// How far a result says it looked (decision 0080): exactly whether the search was finished,
+/// and what the provider states about it, as names with whole numbers or strings.
+pub(crate) fn is_reach(value: &Value) -> bool {
+    matches!(value, Value::Object(fields) if fields.len() == 2)
+        && matches!(value.opt("finished"), Some(Value::Bool(_)))
+        && matches!(value.opt("stated"), Some(Value::Object(stated))
+            if stated.iter().all(|(_, v)| matches!(v, Value::Number(_) | Value::String(_))))
+}
+
+/// Whether an entry has the shape of one that explains a missing verdict: `unsupported`
+/// (decision 0042) has six fields, `undecided` (decision 0080) eight.
+fn explains(kind: &str, body: &Value) -> bool {
+    let says = |field, words: [&str; 2]| text(body, field).is_some_and(|word| words.contains(&word));
+    let fields = if let Value::Object(fields) = body { fields.len() } else { 0 };
+    text(body, "reason").is_some_and(is_reason)
+        && match kind {
+            "unsupported" => fields == 6,
+            "undecided" => {
+                fields == 8 && says("outcome", ["error", "unavailable"]) && says("by", ["host", "provider"])
+            }
+            _ => false,
+        }
+}
+
+/// The entry that says why `name` has no verdict, as its kind and body: the latest of either
+/// kind for its current key, by this writer on this platform.
+pub(crate) fn latest_explanation<'a>(
+    entries: impl DoubleEndedIterator<Item = (&'a str, &'a Value)>,
+    name: &str,
+    key: &str,
+    own: &Value,
+) -> Option<(&'a str, &'a Value)> {
+    entries.rev().find(|(kind, body)| {
+        explains(kind, body)
+            && text(body, "obligation") == Some(name)
+            && text(body, "writer").is_some()
+            && text(body, "writer") == text(own, "writer")
+            && text(body, "platform").is_some()
+            && text(body, "platform") == text(own, "platform")
+            && stated_key(body).as_deref() == Some(key)
+    })
+}
+
+/// How far the result looked that an obligation shows: the reach of the latest record that
+/// gives its level, word for word, or that none is stated (decision 0080).
+fn stated_reach(counting: &[&Value]) -> Value {
+    // Of several at the strongest level, `max_by_key` gives the last.
+    let shown = counting.iter().max_by_key(|b| stated_level(b));
+    let reach = shown.and_then(|b| b.opt("reach")).filter(|reach| is_reach(reach));
+    reach.cloned().unwrap_or_else(|| json::string("not-stated"))
 }
 /// A string inside an object inside the record, such as `actor.id`.
 fn sub<'a>(r: &'a Value, field: &str, name: &str) -> Option<&'a str> {
@@ -809,15 +853,21 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
             statuses.insert(name, (status, level));
             let mut f = vec![("status", json::string(status))];
             if status == "unknown" {
-                let reason = ledger.iter().rev()
-                    .filter(|(kind, _)| kind == "unsupported")
-                    .find_map(|(_, body)| unsupported_reason(body, name, key.as_deref(), own));
-                if let Some(reason) = reason {
-                    f.push(("reason", json::string("unsupported")));
-                    f.push(("unsupported_reason", json::string(reason)));
-                } else {
-                    f.push(("reason", json::string("never-run")));
+                let entries = ledger.iter().map(|(kind, body)| (kind.as_str(), body));
+                match key.as_deref().and_then(|key| latest_explanation(entries, name, key, own)) {
+                    Some(("unsupported", body)) => {
+                        f.push(("reason", json::string("unsupported")));
+                        f.push(("unsupported_reason", body.get("reason").clone()));
+                    }
+                    Some((_, body)) => {
+                        let why = vec![("reason", body.get("reason").clone()), ("by", body.get("by").clone())];
+                        f.push(("reason", body.get("outcome").clone()));
+                        f.push(("undecided", json::object(why)));
+                    }
+                    None => f.push(("reason", json::string("never-run"))),
                 }
+            } else if status != "conflict" {
+                f.push(("reach", stated_reach(&counting)));
             }
             obligations_out.push((name.clone(), json::object(f)));
         }
@@ -900,9 +950,11 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 // states no schedule has none to meet, and stays open (decision 0050 row 10).
                 let live_schedule = text(c, "gate") == Some("deferred");
                 let mut observed = false;
+                let mut can_be_met = false;
                 scheduled_known |= live_schedule || text(original, "gate") == Some("deferred");
                 if live_schedule {
-                    let (state, mut details) = deferred_schedule(c, delivery.map(|(_, _, at)| at), as_of, maximum);
+                    let (state, mut details) = deferred_schedule(c, selected.map(|(_, _, at)| at), delivery.map(|(_, _, at)| at), as_of, maximum);
+                    can_be_met = !matches!(state, "invalid_schedule" | "policy_blocked");
                     if let Some((_, (_, confirmed))) = confirmation {
                         let binding = json::object(vec![
                             ("confirmation", json::string(&canonical::identity(confirmed))),
@@ -1016,8 +1068,8 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 };
                 criteria.push(Criterion {
                     gate: gate.into(),
-                    // Its schedule covers a criterion that nothing checks; without one it is uncovered.
-                    checks: if live_schedule && (has_schedule(c) || !checked_by.is_empty()) {
+                    // A schedule that an observation can meet covers a criterion that nothing checks; without one it is uncovered (decision 0075).
+                    checks: if live_schedule && (can_be_met || !checked_by.is_empty()) {
                         vec![if observed { "passed" } else { "unknown" }.to_owned()]
                     } else {
                         checked_by.iter().map(|o| of(o).0.to_owned()).collect()
@@ -1309,6 +1361,41 @@ mod tests {
             }
             assert!(!is_record(&r), "{field} {wrong}");
         }
+        // A pass that states how far it looked must say that it finished; a failure stands whatever it says.
+        let looked = |verdict: &str, reach: &str| {
+            let mut r = whole(verdict);
+            if let Value::Object(f) = &mut r {
+                f.push(("reach".into(), value(reach)));
+            }
+            is_record(&r)
+        };
+        assert!(looked("passed", r#"{"finished":true,"stated":{}}"#));
+        for reach in [r#"{"finished":false,"stated":{}}"#, r#"{"finished":1}"#, "{}", "null"] {
+            assert!(!looked("passed", reach) && looked("failed", reach), "{reach}");
+        }
+    }
+    #[test]
+    fn reasons_and_reach() {
+        assert!(is_reason("no-build-2") && is_reason("a"));
+        for bad in ["", "No", "2nd", "-a", "a b", "a_b", "\u{e9}"] {
+            assert!(!is_reason(bad), "{bad}");
+        }
+        for good in [r#"{"finished":true,"stated":{}}"#, r#"{"stated":{"depth":40,"states":"all"},"finished":false}"#] {
+            assert!(is_reach(&value(good)), "{good}");
+        }
+        for bad in [
+            "{}",
+            "null",
+            "[]",
+            r#"{"finished":true}"#,
+            r#"{"finished":"yes","stated":{}}"#,
+            r#"{"finished":true,"stated":[]}"#,
+            r#"{"finished":true,"stated":{"a":true}}"#,
+            r#"{"finished":true,"stated":{"a":null}}"#,
+            r#"{"finished":true,"stated":{},"more":1}"#,
+        ] {
+            assert!(!is_reach(&value(bad)), "{bad}");
+        }
     }
     fn act(kind: &str, result: &str, target: &str, actor: &str, worker: &str) -> (String, Value) {
         (
@@ -1396,16 +1483,19 @@ mod tests {
     fn floors() {
         let policy = value(r#"{"floors":{"confirm-baseline":"apart"}}"#);
         assert_eq!(floor(&policy, "confirm-baseline"), 2);
-        // A kind policy leaves out has its own default, with or without `floors` (decision 0050, row 6).
+        assert_eq!(floor(&policy, "grant-amendment"), 1);
+        // A kind policy leaves out has its own default, with or without `floors` (decision 0077).
         for policy in [value("{}"), value(r#"{"floors":{}}"#)] {
             let read = |kind| floor(&policy, kind);
             assert_eq!(read("confirm-baseline"), 1);
             assert_eq!(read("close-deferred"), 1);
-            assert_eq!(read("grant-amendment"), 2);
-            assert_eq!(read("change-policy"), 2);
+            assert_eq!(read("grant-amendment"), 1);
+            assert_eq!(read("change-policy"), 1);
             assert_eq!(read("match-check"), 0);
         }
-        assert_eq!(floor(&policy, "grant-amendment"), 2);
+        // A floor that policy states is read as it stands.
+        let stated = value(r#"{"floors":{"grant-amendment":"apart","change-policy":"self"}}"#);
+        assert_eq!([floor(&stated, "grant-amendment"), floor(&stated, "change-policy")], [2, 0]);
     }
     #[test]
     fn exceptions_counted_and_not() {

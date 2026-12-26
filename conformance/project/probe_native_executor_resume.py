@@ -112,7 +112,11 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
         asked["submission_executor"] = read_store_identity(store)
         asked["ledger_writer"] = [writer]
 
-        def run(mode, outcome, expected, backend=store, *, count=2):
+        told = []  # every undecided record the ledger should hold, in order (decision 0080)
+
+        def run(mode, outcome, expected, backend=store, *, count=2, why=None):
+            """One run of the command. Each of the `count` checks it leaves without a verdict must add one record with
+            the host's reason `why`. The entries are returned without those records."""
             asked["executor"] = [sys.executable, str(executor_fixture), str(backend), mode, str(record), str(root / ledger)]
             before = len(record.read_bytes().splitlines()) if record.exists() else 0
             result = answer(command, json.dumps(asked).encode("utf-8"), mode, timeout=30)
@@ -136,7 +140,12 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
             require(entries is not None, f"{mode}: unreadable journal")
             marker = root / (ledger + ".lock")
             require((marker / "guard").is_file(), "the configured recoverable writer was not used")
-            return operations, entries
+            if why is not None:
+                told.extend([name, outcome, why, "host"] for name in ("o1", "o2")[:count])
+            said = [[entry["body"][key] for key in ("obligation", "outcome", "reason", "by")]
+                    for entry in entries if entry["kind"] == "undecided"]
+            require(said == told, f"{mode}: the ledger's records of checks without a verdict are {said}, not {told}")
+            return operations, [entry for entry in entries if entry["kind"] != "undecided"]
 
         if kind == "writer-ack":
             marker = aux / "withheld-ack.json"
@@ -162,7 +171,8 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
                     and message.get("body", {}).get("op") == "run.result"]
 
         if kind == "two-round":
-            sent, entries = run("finish-first", "unavailable", ["submit", "poll", "submit", "poll"], count=1)
+            sent, entries = run("finish-first", "unavailable", ["submit", "poll", "submit", "poll"], count=1,
+                                why="still-running")
             handles = [item["handle"] for item in sent if item["op"] == "poll"]
             keys = [item["key"] for item in sent if item["op"] == "submit"]
             require(len(set(handles)) == len(set(keys)) == 2, "the two runs did not have distinct submissions")
@@ -202,7 +212,7 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
             return
 
         if kind == "lost-ack":
-            sent, prior = run("drop-ack", "unavailable", ["submit"])
+            sent, prior = run("drop-ack", "unavailable", ["submit"], why="executor-unavailable")
             key = sent[0]["key"]
             require(len(prior) == 1 and prior[0]["kind"] == "submission"
                     and prior[0]["body"].get("phase") == "prepared" and prior[0]["body"].get("submission_key") == key,
@@ -225,7 +235,7 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
             require(sum(entry["kind"] == "evidence" for entry in entries) == 2, "recovery did not record two results")
             return
 
-        submitted, entries = run("normal", "unavailable", ["submit", "poll", "submit", "poll"])
+        submitted, entries = run("normal", "unavailable", ["submit", "poll", "submit", "poll"], why="still-running")
         kept = [entry["body"]["handle"] for entry in entries
                 if entry["kind"] == "submission" and entry["body"]["phase"] == "accepted"]
         require(kept == [item["handle"] for item in submitted if item["op"] == "poll"], "the journal omitted an acknowledged handle")
@@ -233,9 +243,9 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
         if kind.startswith("mismatched-report-"):
             initial_bytes = (root / ledger).read_bytes()
             require(not reports(), "the pending runs already reached the verifier")
-            rejected, afterward = run(kind, "error", ["poll", "poll"])
+            rejected, afterward = run(kind, "error", ["poll", "poll"], why="run-report-mismatch")
             require([item["handle"] for item in rejected] == kept, "the mismatched reports used other handles")
-            require(afterward == entries and (root / ledger).read_bytes() == initial_bytes,
+            require(afterward == entries and (root / ledger).read_bytes().startswith(initial_bytes),
                     "a mismatched report changed the submission journal")
             require(not reports(), "a mismatched report reached the verifier")
             accepted, finished = run("finish", "passed", ["poll", "poll"])
@@ -263,9 +273,9 @@ def probe(command: list[str], case: dict, site: dict, *, kind: str, writer: str,
         for shape in ("extra-field", "no-exit", "isolation", "capture"):
             malformed, afterward = run(f"malformed-report-{shape}", "unexpected", ["poll"])
             require(malformed[0]["handle"] == kept[0] and afterward == entries, "a malformed report changed the journal")
-        offline, afterward = run("unavailable", "unavailable", ["poll", "poll"])
+        offline, afterward = run("unavailable", "unavailable", ["poll", "poll"], why="executor-unavailable")
         require([item["handle"] for item in offline] == kept and afterward == entries, "outage changed the pending journal")
-        lost, entries = run("lose", "error", ["poll", "poll"])
+        lost, entries = run("lose", "error", ["poll", "poll"], why="lost")
         require([item["handle"] for item in lost] == kept, "restart did not poll the saved handles")
         require([entry["body"]["handle"] for entry in entries if entry["body"].get("phase") == "lost"] == kept,
                 "confirmed losses were not recorded for the saved handles")

@@ -649,12 +649,21 @@ def check_run_description(run: dict, manifest: dict, known_inputs: dict[str, str
         raise Refused("missing-input")  # a run must be given every file its obligation names
 
 
+def reach_has_its_shape(reach) -> bool:
+    """How far a result says it looked (decision 0080): whether the search was finished, and what the provider states
+    about it, as names with whole numbers or strings."""
+    return (isinstance(reach, dict) and set(reach) == {"finished", "stated"} and isinstance(reach["finished"], bool)
+            and isinstance(reach["stated"], dict) and all(type(value) in (int, str) for value in reach["stated"].values()))
+
+
 def check_final(final: dict, manifest: dict, capability: str, runs_done: int, root: pathlib.Path = ROOT) -> None:
     """The rules a final answer must keep."""
     if not isinstance(final, dict):
         raise Refused("bad-final")
     attachments = final.get("attachments", [])
     if not isinstance(attachments, list) or not all(isinstance(a, dict) and isinstance(a.get("path"), str) and isinstance(a.get("identity"), str) for a in attachments):
+        raise Refused("bad-final")
+    if "reach" in final and not reach_has_its_shape(final["reach"]):
         raise Refused("bad-final")
     # Each rule is checked over every attachment before the next rule.
     for item in attachments:
@@ -673,6 +682,18 @@ def check_final(final: dict, manifest: dict, capability: str, runs_done: int, ro
             raise Refused("strength-above-ceiling")
         if final["strength"].get("class") != declared_strength(manifest, capability).get("class"):
             raise Refused("strength-class-mismatch")  # a test is not a proof, whatever its rank
+        if final["verdict"] == "passed" and "reach" in final and not final["reach"]["finished"]:
+            raise Refused("unfinished-pass")  # a tool that stopped early has shown nothing about the rest
+
+
+# How a run can be cut short, in the protocol's words for an executor's report: each is the host's reason (decision 0080).
+CUT_SHORT = ("timed-out", "cancelled", "limit-exceeded")
+
+
+def verdict_of(driven: dict) -> str:
+    """The verdict of a check that was driven to its end. Only the executor's report makes one `unavailable`: the mark
+    stands outside the final, so no reason that a provider gives can set it."""
+    return "unavailable" if driven.get("unavailable") else driven["final"]["verdict"]
 
 
 def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: list[dict], platform: dict,
@@ -707,11 +728,12 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
         keys.append(run_key(check_key, runs + 1, body["next"]))
         report = yield (runs + 1, body["next"], keys[-1])
         runs += 1
-        if report.get("end") != "exited":
+        end = report.get("end")
+        if end != "exited":
             # Only the executor's report makes a check unavailable, so the mark is kept outside the final,
             # where nothing a provider says can set it.
-            return {"final": {"verdict": "error", "reason": "run-" + str(report.get("end"))}, "runs": runs, "run_keys": keys,
-                    "unavailable": report.get("end") == "unavailable"}
+            reason = "executor-unavailable" if end == "unavailable" else end if end in CUT_SHORT else "run-report-mismatch"
+            return {"final": {"verdict": "error", "reason": reason}, "runs": runs, "run_keys": keys, "unavailable": end == "unavailable"}
         # What the executor says ran must be what was asked for: another platform or another tool is an
         # error, never a result (protocol/messages.schema.json, run_report).
         # Compared as JSON text, so that names of any type sort without failing.
@@ -1224,7 +1246,7 @@ def conclude(args) -> int:
                                                        "body": {"obligation": name, "verdict": "error", "reason": "provider-" + str(err)}})
                 continue
             final = got["final"]
-            verdict = "unavailable" if final.get("reason") == "run-unavailable" else final["verdict"]
+            verdict = verdict_of(got)
             counts[verdict] += 1
             if verdict in ("passed", "failed"):
                 key = kernel(args.kernel, "key", made_with)["core_key"]
@@ -1320,8 +1342,10 @@ def check(args) -> int:
                 raise Refused("output-reader-not-ready") from err
         session = Session(asked["provider"], root, [], deadline_ms=asked.get("deadline_ms", 60000))
         driven = drive_check(session, asked["obligation"], asked["inputs"], asked["tools"], report_for, root, reader=reader)
-        verdict = "unavailable" if driven.get("unavailable") else driven["final"]["verdict"]
+        verdict = verdict_of(driven)
         answer = {"outcome": "verdict", "verdict": verdict}
+        if verdict in ("passed", "failed"):
+            answer["reach"] = driven["final"].get("reach", "not-stated")  # how far it looked, as its provider says (decision 0080)
     except Refused as err:
         answer = {"outcome": "refused", "reason": str(err)}
     finally:

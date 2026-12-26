@@ -109,15 +109,20 @@ def is_policy_identity(value) -> bool:
     return isinstance(value, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", value) is not None
 
 
+# The fields that say which fact source an observation and a change of policy have to have.
+SOURCES_ASKED = ("deferred_observation_source", "change_policy_source")
+
+
 def policy_problem(policy) -> str | None:
     """Why the policy, in the form the site hands over, cannot be read; or None. The site has read the full policy,
     checked it against policy.schema.json, filled in its defaults, and named every field no status rule applies."""
-    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", "deferred_observation_source", "authored_identity", "non_vacuity", "reference"} != POLICY_KEYS:
+    if not isinstance(policy, dict) or set(policy) - {"varying", "max_deferred_days", *SOURCES_ASKED, "authored_identity", "non_vacuity", "reference"} != POLICY_KEYS:
         return "the policy must be an object holding exactly required, min_hard_gates, floors and not_applied"
     if "max_deferred_days" in policy and (type(policy["max_deferred_days"]) is not int or not 1 <= policy["max_deferred_days"] <= 9_007_199_254_740_991):
         return "policy.max_deferred_days is not a positive whole number"
-    if policy.get("deferred_observation_source", "declared") not in ("declared", "attested", "checked"):
-        return "policy.deferred_observation_source is not declared, attested or checked"
+    for field in SOURCES_ASKED:
+        if policy.get(field, "declared") not in ("declared", "attested", "checked"):
+            return f"policy.{field} is not declared, attested or checked"
     if "authored_identity" in policy and not is_policy_identity(policy["authored_identity"]):
         return "policy.authored_identity is not a SHA-256 identity"
     if "varying" in policy:
@@ -146,6 +151,12 @@ def policy_problem(policy) -> str | None:
 def compare_policy(asked: dict) -> dict | None:
     if "reference_line" in asked and not isinstance(asked["reference_line"], str):
         raise Stop("bad-input", "reference_line is not a string")
+    if "reference_policy" in asked:  # decision 0074: the policy the request names, in the form the judged one has
+        problem = policy_problem(asked["reference_policy"])
+        if problem:
+            raise Stop("bad-input", f"the reference policy: {problem}")
+        if asked.get("reference_policy_identity") != canonical.identity(asked["reference_policy"]):
+            raise Stop("bad-input", "reference_policy is not the policy reference_policy_identity names")
     if "reference_policy_identity" not in asked:
         return None
     reference = asked["reference_policy_identity"]
@@ -792,13 +803,17 @@ def native_act_level(r) -> int:
 def policy_doubts(asked: dict, comparison: dict | None, entries: list) -> list[str]:
     """Decision 0055 rules 1 and 2, at most one of the two (issue 247). Rule 1: the policy was compared with the line
     it names, a real comparison. Rule 2: a policy that differs from that reference needs an agreed change-policy act in
-    the owner's ledger whose target is the judged identity, graded at or above the change-policy floor."""
+    the owner's ledger whose target is the judged identity, graded at or above the reference policy's change-policy
+    floor. A request that holds no reference policy does not say what that floor is, so no act counts (decision 0074)."""
     named = asked["policy"].get("reference", DEFAULT_REFERENCE)
     if asked.get("reference_line") != named or comparison is None or comparison["comparison"] == "unavailable":
         return [REFERENCE_DOUBT]
     if comparison["comparison"] != "differs":
         return []
-    floor = LEVELS.index({**FLOOR_DEFAULTS, **asked["policy"]["floors"]}["change-policy"])
+    # A policy in this form names no attestor, so an act's facts are declared, and a floor that asks for better is not reached.
+    if "reference_policy" not in asked or asked["reference_policy"].get("change_policy_source", "declared") != "declared":
+        return [CHANGE_POLICY_DOUBT]
+    floor = LEVELS.index({**FLOOR_DEFAULTS, **asked["reference_policy"]["floors"]}["change-policy"])
     counts = any(entry["kind"] == "act" and isinstance(entry["body"], dict)
                  and entry["body"].get("kind") == "change-policy" and entry["body"].get("result") == "agreed"
                  and entry["body"].get("target") == comparison["judged_identity"]

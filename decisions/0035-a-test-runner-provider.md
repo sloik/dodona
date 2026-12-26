@@ -12,6 +12,8 @@ amends: []
 
 # 0035. A stock Node test supplies one sampled obligation per dedicated evidence file
 
+[Amended by 0081](0081-a-node-tests-cases-count-as-its-own-and-a-test-file-without-a-test-is-refused.md), once that record is accepted: a test file in which the provider finds no test is refused by name.
+
 ## Context
 
 The model checker's provider was the first to produce project evidence ([issue 19](https://github.com/sloik/dodona/issues/19)). A Node test checks an observed example instead of every state within a model's bounds. Running one dedicated test file checks whether a differently shaped tool can use the same declaration, execution, ledger and verdict contract.

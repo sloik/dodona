@@ -195,10 +195,13 @@ def set_up(case: dict, site: dict, where: pathlib.Path, preimages: dict) -> tupl
              "policy_source": "policy: as the judge gives it", "ledgers": ledgers, "owner_ledger": "records/owner.ledger"}
     # Decision 0055 rule 1: the site names the line it read the reference policy from, beside that policy's
     # identity. By default the case's own policy is the reference, read from the line `main`, so the comparison is
-    # `same` and only a case built to test the reference sees its doubts; such a case edits or deletes either.
+    # `same` and only a case built to test the reference sees its doubts; such a case edits or deletes either, or
+    # states a `reference_policy`, which the request then holds beside its identity (decision 0074).
     asked["reference_line"] = "main"
+    if "reference_policy" in case:
+        asked["reference_policy"] = copy.deepcopy(case["reference_policy"])
     try:
-        asked["reference_policy_identity"] = canonical.identity(case["policy"])
+        asked["reference_policy_identity"] = canonical.identity(case.get("reference_policy", case["policy"]))
     except (TypeError, ValueError):
         pass  # a policy that is no JSON value a request can carry is refused before any comparison
     for path, value in case.get("input_edit", []):
@@ -601,11 +604,28 @@ def variants(spec: dict) -> list[dict]:
                 case["files"]["dodona.toml"] = "\n".join(lines[:i] + [new] + lines[i + 1:])
                 case["name"] = f"{base['name']} / project line {i + 1} {label}"
                 out.append(case)
+    # A reference policy, whole and by its fields, always under the identity it then has: its shape and floor decide.
+    base, = [c for c in spec["cases"] if c["name"] == REFERENCE_BASE]
+    policy = base["reference_policy"]
+    for path in leaf_paths(policy):
+        here = policy
+        for key in path:
+            here = here[key]
+        options = [(f"set to {json.dumps(v)}", changed(policy, path, v) if path else v) for v in wrong_values(here)]
+        if path:
+            options.append(("deleted", changed(policy, path, None, True)))
+        for label, reference in options:
+            case = copy.deepcopy(base)
+            case["reference_policy"] = reference
+            case["name"] = f"{base['name']} / reference policy {'.'.join(map(str, path)) or 'as a whole'} {label}"
+            out.append(case)
     return out
 
 
 VARIANT_BASES = ("an empty ledger has a report", "a project with two bindings, a tree and tools", "a confirmed intent with its check passed is fulfilled",
                  "policy no status rule applies keeps the project from passing", "two ledgers are read in order", "an intent tree")
+# The case whose reference policy is varied: the policy differs from it, and a change of policy counts.
+REFERENCE_BASE = "a change of policy at its floor lets a differing policy pass"
 
 
 def main() -> int:

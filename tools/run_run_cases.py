@@ -27,6 +27,7 @@ import argparse
 from collections import Counter
 import hashlib
 import concurrent.futures
+import copy
 import json
 import os
 import pathlib
@@ -142,6 +143,22 @@ def recorded(root: pathlib.Path, rel: str) -> dict:
     return verdicts
 
 
+def undecided_added(before: list | None, after: list | None, site: dict) -> list:
+    """What a run wrote for the checks that ended without an answer (decision 0080), in the ledger's order:
+    [obligation, outcome, reason, by]. An entry of another shape, key, writer or platform is shown whole, so that no
+    fixture expects it."""
+    fields = {"obligation", "core_key", "preimage", "platform", "writer", "outcome", "reason", "by"}
+    written = []
+    for entry in (after or [])[len(before or []):]:
+        if entry["kind"] != "undecided":
+            continue
+        body = entry["body"]
+        sound = (isinstance(body, dict) and set(body) == fields and canonical.identity(body["preimage"]) == body["core_key"]
+                 and body["writer"] == site["writer"] and body["platform"] == f"{site['platform']['os']}/{site['platform']['arch']}")
+        written.append([body[field] for field in ("obligation", "outcome", "reason", "by")] if sound else body)
+    return written
+
+
 def evidence_appended(before: list | None, after: list | None) -> list:
     if before is None and after is None:
         return []
@@ -197,11 +214,12 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
         stdin, status_input, root, aux = set_up(case, site, pathlib.Path(tmp), output_reader=output_reader)
         try:
             ledger_rel = json.loads(stdin)["ledger"]
-            prior = ledger_entries(root, ledger_rel) if capture_evidence else None
+            at_start = ledger_entries(root, ledger_rel)
+            prior = at_start if capture_evidence else None
             before = tree_digest(root)
             first = rsc.answer(command, stdin, role, timeout=TIMEOUT)
             expect = case["expect"]
-            first_entries = ledger_entries(root, ledger_rel) if capture_evidence or "written_kinds" in expect else None
+            first_entries = ledger_entries(root, ledger_rel)
             written_kinds = None if first_entries is None else [entry["kind"] for entry in first_entries]
             known_damage = "corrupt_ledger_bytes" in expect and first_entries is None
             if capture_evidence and not known_damage:
@@ -243,6 +261,7 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
                     before_restart = ledger_entries(root, ledger_rel)
                     starts_before_restart = check_starts(aux)
                 again = rsc.answer(command, same_input, f"{role}'s second run", timeout=TIMEOUT)
+                recovery["undecided_again"] = undecided_added(first_entries, ledger_entries(root, ledger_rel), site)
                 if retry is not None:
                     recovery["recorded_after_retry"] = recorded(root, ledger_rel)
                     recovery["recovered_evidence"] = evidence_appended(before_retry, ledger_entries(root, ledger_rel))
@@ -272,6 +291,7 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
                 "asked": rsc.requests(aux), **recovery,
                 "transcript": transcript, "provider_records": records_first, "changed_files": changed_files,
                 "first_recorded": first_recorded, "written_kinds": written_kinds,
+                "undecided": undecided_added(at_start, first_entries, site),
                 "after_first": after_first, "locks_left": locks_left,
                 "described": described_first,
                 "ledger_bytes": (root / ledger_rel).read_bytes() if (root / ledger_rel).exists() else b"",
@@ -280,6 +300,7 @@ def run_case(command: list[str], status: list[str], case: dict, site: dict, role
                 result["alternate_executor_batches"] = len(recorded_batches(aux / "executor-a.record.jsonl"))
             if capture_evidence:
                 result["appended_evidence"] = appended
+                result["appended_undecided"] = [entry["body"] for entry in (ledger_entries(root, ledger_rel) or [])[len(at_start or []):] if entry["kind"] == "undecided"]
             return result
         finally:
             for rel in list(case.get("unreadable", [])) + list(case.get("unreadable_mode", {})):
@@ -510,8 +531,9 @@ def sample_problems(got: dict, expect: dict) -> list[str]:
 
 
 def not_answered_problems(answers, counts: dict) -> list[str]:
-    """Decision 0082 rule 3, from the text alone: every check counted without a verdict is named once under that count, the
-    host's `reason` stands on every refused check and on no other, and a provider's words only where it could give them."""
+    """Decision 0082 rule 3 and decision 0080, from the text alone: every check counted without a verdict is named once
+    under that count, the host's `reason` stands on every check that was refused or not available and on no unsupported
+    one, never beside a provider's words, and those only where a provider could give them."""
     if not isinstance(answers, list) or not all(
             isinstance(item, dict) and {"binding", "name", "ended"} <= set(item) <= {"binding", "name", "ended", "reason", "provider_reason"}
             and all(isinstance(value, str) for value in item.values()) for item in answers):
@@ -521,10 +543,30 @@ def not_answered_problems(answers, counts: dict) -> list[str]:
         problems.append(f"not_answered does not name exactly the checks counted without a verdict: {answers}")
     if len({item["name"] for item in answers}) != len(answers):
         problems.append("not_answered names a check twice")
-    if any(("reason" in item) != (item["ended"] == "refused") for item in answers):
-        problems.append("a refused check gives the rule that refused it, and only a refused one does")
+    if any(item["ended"] in ("refused", "unavailable") and "reason" not in item or item["ended"] == "unsupported" and "reason" in item
+           or {"reason", "provider_reason"} <= set(item) for item in answers):
+        problems.append("the host gives its reason for a check that was refused or not available, never for an unsupported one or beside a provider's")
     if any("provider_reason" in item and item["ended"] not in ("error", "unsupported") for item in answers):
         problems.append("a provider's reason stands on a check its provider did not end")
+    return problems
+
+
+def undecided_problems(case: dict, got: dict, counts: dict, answers) -> list[str]:
+    """Decision 0080: what a check without an answer leaves in the ledger is what the fixture says, in both runs, and
+    `not_answered` gives the same reason as the entry. A fixture with such a check has to say it, or it judges nothing."""
+    expect, problems = case["expect"], []
+    if any(counts[ended] for ended in ("error", "unavailable", "refused")) and "undecided" not in expect:
+        return ["the fixture does not say what its checks without an answer leave in the ledger"]
+    for run, field in (("first", "undecided"), ("second", "undecided_again")):
+        if not same(got.get(field, []), expect.get(field, [])):
+            problems.append(f"entries for undecided checks of the {run} run: expected {expect.get(field, [])}, got {got.get(field, [])}")
+    known = {name: (reason, by) for name, _outcome, reason, by in expect.get("undecided_before", []) + expect.get("undecided", [])}
+    for item in answers if isinstance(answers, list) and not case.get("files_change_during_run") else []:
+        reason, by = known.get(item.get("name"), (None, None))
+        if "reason" in item and item["reason"] != "check-not-offered" and (item["reason"], "host") != (reason, by):
+            problems.append(f"not_answered gives a reason for {item['name']} that the ledger does not: {item['reason']}")
+        if by == "provider" and item.get("provider_reason") != reason:
+            problems.append(f"not_answered leaves out what the provider of {item['name']} said")
     return problems
 
 
@@ -563,6 +605,7 @@ def observations(case: dict, got: dict) -> list[str]:
     counts = first["counts"]
     if "counts" in expect and not same(counts, dict(counts, **expect["counts"])):
         problems.append(f"counts: expected {expect['counts']}, got {counts}")
+    problems += undecided_problems(case, got, counts, first.get("not_answered"))
     if "not_answered" in expect and not same(first.get("not_answered"), expect["not_answered"]):
         problems.append(f"not_answered: expected {expect['not_answered']}, got {first.get('not_answered')}")
     if "batches" in expect:
@@ -665,9 +708,9 @@ def reached_deadline_phase(result: dict, expected: dict) -> bool:
 
 
 def judge(case: dict, site: dict, command: list[str], status: list[str], kernel: list[str],
-          schema_validator=None, *, output_reader: pathlib.Path | None = None) -> list[str]:
+          record_schemas: dict | None = None, *, output_reader: pathlib.Path | None = None) -> list[str]:
     got = run_case(command, status, case, site, "run command",
-                   capture_evidence=schema_validator is not None, output_reader=output_reader)
+                   capture_evidence=record_schemas is not None, output_reader=output_reader)
     ref = run_case(REFERENCE + ["--kernel"] + kernel, REFERENCE_STATUS + ["--kernel"] + kernel, case, site, "reference run",
                    output_reader=output_reader)
     expect, problems = case["expect"], directory_frame_problems(case, got)
@@ -675,17 +718,19 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
     if wrong_reference:
         raise Unfinished("; ".join(wrong_reference))
     first = got["first"]
-    if schema_validator is not None:
+    if record_schemas is not None:
         evidence = got["appended_evidence"]
         counts = first.get("counts", {})
         if not evidence and isinstance(counts, dict) and (counts.get("passed", 0) or counts.get("failed", 0)):
             problems.append("the run reports verdicts but there is no appended evidence to validate")
         for stage, appended in (("appended", evidence), ("recovered", got.get("recovered_evidence", []))):
             for number, body in enumerate(appended, 1):
-                if not schema_validator.is_valid(body):
+                if not record_schemas["evidence"].is_valid(body):
                     problems.append(f"{stage} evidence {number} does not match protocol/project-evidence.schema.json")
                 elif "runs" not in body:
                     problems.append(f"{stage} evidence {number} has no run receipts")
+        if not all(record_schemas["undecided"].is_valid(body) for body in got["appended_undecided"]):
+            problems.append("an entry for an undecided check does not match protocol/project-evidence.schema.json")
     if "refused" in expect:
         if not rsc.refusal(ref["first"]) or ref["first"]["refused"] != expect["refused"] or ref["locks_left"]:
             raise Unfinished(f"the reference did not give the fixture's refusal {expect['refused']} and release its locks")
@@ -742,9 +787,18 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
     return problems
 
 
+def variant(original: dict, item: dict) -> dict:
+    """A case that differs from another in what `case` gives, and in how its provider answers the checks in `checks`."""
+    case = {**original, **item["case"]}
+    if "checks" in item:
+        case["providers"] = copy.deepcopy(original["providers"])
+        case["providers"]["t.check"]["answers"]["checks"] = item["checks"]
+    return case
+
+
 def project_cases(spec: dict, *, receipts_only: bool = False) -> list[dict]:
     originals = {case["name"]: case for case in spec["cases"]}
-    variants = [{**originals[item["from"]], **item["case"]} for item in spec.get("variants", [])]
+    variants = [variant(originals[item["from"]], item) for item in spec.get("variants", [])]
     candidates = spec["cases"] + variants
     names = [case["name"] for case in candidates]
     if any(not isinstance(name, str) or not name for name in names) or len(set(names)) != len(names):
@@ -765,7 +819,7 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--output-reader", type=pathlib.Path, help="the native directory output reader for cases that need it")
     ap.add_argument("--record-schema-check", action="store_true",
-                    help="validate evidence newly appended by the run command")
+                    help="validate the evidence and the undecided entries that the run command appended")
     ap.add_argument("command", nargs=argparse.REMAINDER)
     args = ap.parse_args()
     kernel, command = args.kernel, args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -774,7 +828,7 @@ def main() -> int:
 
     def one(case: dict) -> list[str] | Exception:
         try:
-            return judge(case, spec["site"], command, status, kernel, schema_validator=schema_validator, output_reader=args.output_reader)
+            return judge(case, spec["site"], command, status, kernel, record_schemas=record_schemas, output_reader=args.output_reader)
         except Exception as err:  # fixture and process failures need a result too
             return err
 
@@ -784,11 +838,12 @@ def main() -> int:
             status = [*command[:-1], "status"]
         if not kernel or not command or not status:
             raise ValueError("the run, status and independent kernel commands must be given")
-        schema_validator = None
+        record_schemas = None
         if args.record_schema_check:
             from check_examples import protocol_validator
 
-            schema_validator = protocol_validator("project-evidence.schema.json")
+            record_schemas = {"evidence": protocol_validator("project-evidence.schema.json"),
+                              "undecided": protocol_validator("project-evidence.schema.json", "undecided")}
         spec = json.loads(CASES.read_text(encoding="utf-8"))
         cases = project_cases(spec, receipts_only=args.run_receipts)
         names = [case["name"] for case in cases]

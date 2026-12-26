@@ -231,6 +231,14 @@
           ],
           "description": "Present exactly when status is unknown."
         },
+        "undecided": {
+          "$ref": "project-status.schema.json#/$defs/obligation/properties/undecided",
+          "description": "Why the last check of this obligation had no answer, and who said so (decision 0080). Only with the reason error or unavailable."
+        },
+        "reach": {
+          "$ref": "project-status.schema.json#/$defs/obligation/properties/reach",
+          "description": "How far the result looked (decision 0080). Only for a passed or failed obligation."
+        },
         "strength": {
           "$ref": "common.schema.json#/$defs/strength",
           "description": "The provider's class with the weakest rank among the records it rests on. Required once a check or a conformance obligation is decided. A build has none: building shows nothing about correctness (decision 0050, row 3)."
@@ -308,6 +316,43 @@
             "required": [
               "strength"
             ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "undecided"
+            ]
+          },
+          "then": {
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "reason": {
+                "enum": [
+                  "error",
+                  "unavailable"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "reach"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "passed",
+                  "failed"
+                ]
+              }
+            }
           }
         },
         {

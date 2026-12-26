@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import canonical  # noqa: E402
 import host  # noqa: E402
 import policy_input  # noqa: E402
+from project_status import policy_problem  # noqa: E402
 
 EXECUTOR = ".github/site/executor.json"
 LEDGER = "out/dodona.ledger"
@@ -69,17 +70,28 @@ def policy_from_artifact(commit: str, path: pathlib.Path) -> dict:
     return expected
 
 
-def reference_identity() -> str | None:
-    """The identity of the reference policy, read with its own `git show` from the reference commit, apart from the
-    judged policy, in the same reduced form the judged policy is handed over in; None when the commit cannot be
-    resolved or its policy cannot be read, which a kernel reports as `unavailable`. Never the judged policy's identity
-    in its place. When the reference commit is the judged commit, both reads are of one commit and `same` is true."""
+def reference_policy() -> dict | None:
+    """The reference policy, read with its own `git show` from the reference commit, apart from the judged policy, in
+    the same reduced form the judged policy is handed over in; None when the commit cannot be resolved or its policy
+    cannot be read. Never the judged policy in its place. When the reference commit is the judged commit, both reads
+    are of one commit and a kernel's `same` is true."""
     named = os.environ.get(REFERENCE_COMMIT) or REFERENCE
     try:
         commit = git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{named}^{{commit}}").decode("ascii").strip()
-        return canonical.identity(policy_input.from_bytes(git("show", f"{commit}:policy.toml"), check_schema=False))
+        policy = policy_input.from_bytes(git("show", f"{commit}:policy.toml"), check_schema=False)
     except (OSError, ValueError, LookupError, TypeError, AttributeError, subprocess.CalledProcessError, policy_input.NotValid):
-        return None  # a reference policy the status rules cannot read is no reference
+        return None
+    return policy if policy_problem(policy) is None else None  # one the status rules cannot read is no reference
+
+
+def reference_fields() -> dict:
+    """What a request says about its reference, from one read: the line, the policy and that policy's identity. An
+    approval of a changed policy is judged by the policy handed over here (decision 0074). When the line cannot be
+    read the identity is null, which a kernel reports as `unavailable`, and there is no policy to hand over."""
+    policy = reference_policy()
+    if policy is None:
+        return {"reference_line": REFERENCE_LINE, "reference_policy_identity": None}
+    return {"reference_line": REFERENCE_LINE, "reference_policy_identity": canonical.identity(policy), "reference_policy": policy}
 
 
 def site_settings() -> dict:
@@ -129,8 +141,7 @@ def request(policy: dict, *, run: bool, self_status: bool = False) -> dict:
         },
         "policy": policy["policy"],
         "policy_source": policy_source(policy),
-        "reference_line": REFERENCE_LINE,
-        "reference_policy_identity": reference_identity(),
+        **reference_fields(),
         "owner_ledger": "records/owner.ledger",
         "ledgers": [LEDGER],
     }

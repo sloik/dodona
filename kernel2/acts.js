@@ -29,12 +29,12 @@ const LEVEL_FACTS = {
 };
 const GRADED_LEVELS = ['helper', 'apart', 'tested', 'cross-make'];
 
-// The floor of each kind of act that policy gives none for (decision 0050, row 6; the levels are decision 0024's).
+// The floor of each kind of act that policy gives none for: levels that agents can reach (decision 0077).
 const DEFAULT_FLOORS = {
   'confirm-baseline': 'helper',
   'close-deferred': 'helper',
-  'grant-amendment': 'apart',
-  'change-policy': 'apart',
+  'grant-amendment': 'helper',
+  'change-policy': 'helper',
   'match-check': 'self',
 };
 

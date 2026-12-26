@@ -446,7 +446,8 @@ def evidence(name: str, pre: dict, verdict: str = "passed", writer: str = "kerne
 
 def baseline(intent: dict) -> str:
     return canonical.identity({"owner": intent["owner"], "words": intent.get("words", ""), "children": canonical.sort_set(intent.get("children", [])),
-                               "criteria": {c: {"words": v.get("words", ""), "gate": v["gate"], "checked_by": canonical.sort_set(v["checked_by"])}
+                               "criteria": {c: {"words": v.get("words", ""), "gate": v["gate"], "checked_by": canonical.sort_set(v["checked_by"]),
+                                                **{k: v[k] for k in ("condition", "limit_days") if k in v}}
                                             for c, v in intent["criteria"].items()}})
 
 
@@ -463,6 +464,72 @@ def confirm(intent_id: str, intent: dict, actor: str = None, **changes) -> dict:
     return record
 
 
+def schedules_that_cover(scenario, A: dict, policy: dict) -> None:
+    """Decision 0075: a deferred criterion that nothing checks is covered by a schedule an observation can meet, and by nothing less."""
+    words, day = "The release has run for a week without a report of lost data.", 86400
+
+    def with_c2(**c2) -> dict:
+        return {"owner": "owner-1", "worker": "worker-1", "children": [],
+                "criteria": {"c1": {"gate": "hard", "checked_by": ["ob-a"]}, "c2": {"checked_by": [], **c2}}}
+
+    def confirmed(name: str, intent: dict) -> dict:
+        return {"append": {"kind": "act", "body": confirm(name, intent)}}
+
+    def delivered(name: str, intent: dict, at: int) -> dict:
+        return {"append": {"kind": "delivery", "body": {"intent": name, "baseline": baseline(intent), "confirmation": canonical.identity(confirm(name, intent)), "delivered_at": at}}}
+
+    def report(status: str, state: str, **more) -> dict:
+        return {"status": status, "deferred_schedule": {"c2": {"state": state, **more}}}
+
+    dated = with_c2(gate="deferred", condition=words, limit_days=30)
+    scenario("a_schedule_covers_a_deferred_criterion_nothing_checks", "C30", "Decision 0075: a deferred criterion that states a condition and a limit is covered by that schedule although no obligation checks it. The intent is delivered once its hard gate passes, the criterion is not met and shows no level, and past the limit the intent is overdue.",
+             [(confirmed("i1", dated), {"intents": {"i1": {"status": "open"}}, "project": {"status": "unknown"}}),
+              (evidence("ob-a", A), {"intents": {"i1": {**report("delivered", "unrecorded", delivered_at=None, due_at=None), "gates": {"hard": 1, "soft": 0, "deferred": 1, "deferred_open": 1},
+                                                        "score": {"met": 1, "of": 2}, "criterion_levels": {"c2": "none"}}}, "project": {"status": "passed", "deferred_unresolved": True}}),
+              (delivered("i1", dated, 10 * day), {"intents": {"i1": {**report("overdue", "overdue", delivered_at=10 * day, due_at=40 * day), "score": {"met": 1, "of": 2}}}, "project": {"status": "unknown"}})],
+             intents={"i1": dated}, as_of=40 * day + 1)
+    hard, soft = with_c2(gate="hard", condition=words, limit_days=30), with_c2(gate="soft", condition=words, limit_days=30)
+    scenario("a_schedule_covers_no_hard_or_soft_criterion", "C30", "Decision 0075 is about deferred criteria only. A hard or a soft criterion that nothing checks leaves its intent uncovered, whatever condition and limit it states.",
+             [(confirmed("i1", hard), {"intents": {"i1": {"status": "uncovered"}}}), (confirmed("i2", soft), {"intents": {"i2": {"status": "uncovered"}}}),
+              (evidence("ob-a", A), {"intents": {"i1": {"status": "uncovered"}, "i2": {"status": "uncovered", "score": {"met": 1, "of": 2}}}, "project": {"status": "unknown"}})],
+             intents={"i1": hard, "i2": soft})
+    alone = {**dated, "criteria": {"c2": dated["criteria"]["c2"]}}
+    scenario("a_schedule_alone_guards_nothing", "C30", "A deferred criterion covered by its schedule is no hard gate: an intent with no other criterion is unguarded, and never delivered.",
+             [(confirmed("i1", alone), {"intents": {"i1": {**report("unguarded", "unrecorded"), "gates": {"hard": 0, "soft": 0, "deferred": 1, "deferred_open": 1}, "score": {"met": 0, "of": 1}}}, "project": {"status": "unknown"}})],
+             intents={"i1": alone})
+
+    # As many whole days as fit below the last second that can be written down exactly; they end 27391 seconds before it.
+    longest = 104249991374
+    shapes = [("a condition and no limit", {"condition": words}, "invalid_schedule"), ("an empty condition", {"condition": "", "limit_days": 30}, "invalid_schedule"),
+              ("a condition that is not a text", {"condition": [words], "limit_days": 30}, "invalid_schedule"), ("a limit and no condition", {"limit_days": 30}, "invalid_schedule"),
+              ("a limit of zero days", {"condition": words, "limit_days": 0}, "invalid_schedule"), ("a negative limit", {"condition": words, "limit_days": -30}, "invalid_schedule"),
+              ("a limit that is not a whole number", {"condition": words, "limit_days": "30"}, "invalid_schedule"),
+              ("a limit longer than policy allows", {"condition": words, "limit_days": 91}, "policy_blocked"),
+              ("one that is also too long for an exact due date", {"condition": words, "limit_days": longest + 1}, "policy_blocked")]
+    unmet = {f"i{n}": with_c2(gate="deferred", **shape) for n, (_, shape, _) in enumerate(shapes, 1)}
+    scenario("a_schedule_no_observation_can_meet_covers_nothing", "C30", "Decision 0075: a schedule that no observation can meet covers its criterion no more than a missing one does, so the intent stays uncovered. In order: " + "; ".join(what for what, _, _ in shapes) + ".",
+             [(confirmed(name, intent), {}) for name, intent in unmet.items()]
+             + [(evidence("ob-a", A), {"intents": {f"i{n}": report("uncovered", state) for n, (_, _, state) in enumerate(shapes, 1)}, "project": {"status": "unknown"}})],
+             intents=unmet, pol=dict(policy, max_deferred_days=90))
+    fits, over = with_c2(gate="deferred", condition=words, limit_days=longest), with_c2(gate="deferred", condition=words, limit_days=longest + 1)
+    scenario("a_limit_with_no_exact_due_date_covers_nothing_after_a_delivery", "C30", "Decision 0075: policy states no longest limit. Counted from the recorded delivery, this one ends after the last second that can be written down exactly, so no observation can meet it and the intent is uncovered.",
+             [(confirmed("i1", over), {}), (evidence("ob-a", A), {}), (delivered("i1", over, 1000), {"intents": {"i1": report("uncovered", "invalid_schedule", delivered_at=1000, due_at=None)}, "project": {"status": "unknown"}})],
+             intents={"i1": over}, as_of=2000)
+    last = with_c2(gate="deferred", condition=words, limit_days=longest - 1)
+    scenario("before_a_delivery_the_due_date_is_tried_from_the_time_of_the_report", "C30", "Decision 0075: before a delivery is on record, the earliest it can still have is the time of the report. Counted from there, the limit of the first intent ends on the last second that can be written down exactly, and covers. That of the second would fit only from second zero, and does not. The report shows no due date for either.",
+             [(confirmed("i1", last), {}), (confirmed("i2", fits), {}),
+              (evidence("ob-a", A), {"intents": {"i1": report("delivered", "unrecorded", delivered_at=None, due_at=None), "i2": report("uncovered", "invalid_schedule", delivered_at=None, due_at=None)}, "project": {"status": "passed"}})],
+             intents={"i1": last, "i2": fits}, as_of=27391 + day)
+    scenario("with_no_clock_the_due_date_is_tried_from_second_zero", "C30", "Decision 0075: a report with no clock tries the limit from second zero. The first intent's limit fits and covers. The second's is too long wherever it starts, and does not.",
+             [(confirmed("i1", fits), {}), (confirmed("i2", over), {}),
+              (evidence("ob-a", A), {"intents": {"i1": report("delivered", "unrecorded"), "i2": report("uncovered", "invalid_schedule")}, "project": {"status": "passed"}})],
+             intents={"i1": fits, "i2": over})
+    scenario("a_delivery_dated_after_the_report_is_where_the_limit_starts", "C30", "Decision 0075: the ledger holds a delivery dated after the report. It has not happened yet, so the report shows none, but the limit can start no earlier. It fits from the time of the report and not from that delivery, so it covers until the delivery is recorded and not after.",
+             [(confirmed("i1", fits), {}), (evidence("ob-a", A), {"intents": {"i1": report("delivered", "unrecorded")}, "project": {"status": "passed"}}),
+              (delivered("i1", fits, 27392), {"intents": {"i1": report("uncovered", "invalid_schedule", delivered_at=None, due_at=None)}, "project": {"status": "unknown"}})],
+             intents={"i1": fits}, as_of=1000)
+
+
 def status() -> None:
     A, B = preimage("code a"), preimage("code b")
     A2 = preimage("code a2")
@@ -472,11 +539,11 @@ def status() -> None:
               "floors": {"confirm-baseline": "helper", "match-check": "self"},
               "attestors": POLICY["attestors"], "makes": POLICY["makes"]}
 
-    def scenario(name, claim, why, steps, intents=None, pol=None, obligations=None, amendments=None):
+    def scenario(name, claim, why, steps, intents=None, pol=None, obligations=None, amendments=None, as_of=None):
         put(f"conformance/kernel/status/{name}.json", {
             "kind": "status", "name": name, "claim": claim, "covers": [], "why": why,
             **({"amendments": amendments} if amendments is not None else {}),
-            "self": {"writer": "kernel-a", "platform": "p1"}, "policy": pol or policy,
+            "self": {"writer": "kernel-a", "platform": "p1"}, **({"as_of": as_of} if as_of is not None else {}), "policy": pol or policy,
             "obligations": obligations or {"ob-a": {"preimage": A}, "ob-b": {"preimage": B}},
             "intents": intents or {"i1": intent},
             "steps": [{"do": d, "expect": e} for d, e in steps]})
@@ -573,6 +640,7 @@ def status() -> None:
              [({"append": {"kind": "act", "body": confirm("i1", loose)}}, {"intents": {"i1": {"status": "uncovered"}}, "project": {"status": "unknown"}}),
               (evidence("ob-a", A), {"intents": {"i1": {"status": "uncovered", "gates": {"deferred_open": 1}, "score": {"met": 1, "of": 2}}}, "project": {"status": "unknown"}})],
              intents={"i1": loose})
+    schedules_that_cover(scenario, A, policy)
     scenario("nothing_required_is_never_a_pass", "C32", "A project whose policy requires nothing is reported as requiring nothing, whatever has been delivered.",
              [(act_c, {"project": {"status": "nothing-required"}}),
               (evidence("ob-a", A), {"intents": {"i1": {"status": "delivered"}}, "project": {"status": "nothing-required"}})],

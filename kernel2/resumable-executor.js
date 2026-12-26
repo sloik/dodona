@@ -8,6 +8,8 @@ const processes = require('./processes');
 const { endSession, openHello, recordOn, Stop, MAX_LINE_BYTES, MAX_LOG_BYTES } = require('./project-status');
 
 const CAPABILITY = 'run.submit';
+// A run whose executor could not be reached or did not say how it stands.
+const UNREACHABLE = { verdict: 'unavailable', reason: 'executor-unavailable' };
 
 function preparationOf(executor, request, afterLost = null) {
   const binding = { executor, request_identity: identityOf(request) };
@@ -104,6 +106,9 @@ function finishedReport(value, handle) {
     && file(value.captured_output) && Array.isArray(value.outputs) && value.outputs.every(output);
 }
 
+// Each run of the batch, submitted if it was not yet and asked after once. Returns `{each}`: what
+// each came to, in the batch's order, as batchReports gives it: `{report}`, or the host's reason
+// why there is none (decision 0080).
 async function executeResumable(asked, batch, journal, record) {
   const child = processes.start(asked.executor, asked.root);
   if (child.pid === undefined) {
@@ -113,7 +118,7 @@ async function executeResumable(asked, batch, journal, record) {
   const wire = new Wire(child, { maxLine: MAX_LINE_BYTES, maxLog: MAX_LOG_BYTES, strict: true });
   if (record !== null) recordOn(wire, record);
   const deadline = asked.site.deadline_ms;
-  const reports = [];
+  const each = [];
   let nextId = 0;
   const ask = (body) => exchange(wire, deadline, String(++nextId), body);
   let ended;
@@ -139,28 +144,28 @@ async function executeResumable(asked, batch, journal, record) {
         }
       }
       const result = handle === null ? null : await ask({ op: 'poll', handle });
-      let report = { end: 'unavailable' };
+      let ending = UNREACHABLE;
       if (result !== null && result.state === 'lost' && result.handle === handle && Object.keys(result).length === 2) {
         await journal.append({ ...preparation, phase: 'lost', handle });
-        report = { end: 'lost' };
+        ending = { verdict: 'error', reason: 'lost' };
       } else if (result !== null && result.state === 'finished' && Object.keys(result).length === 2 && finishedReport(result.report, handle)) {
-        report = result.report;
-      } else if (result !== null && !(result.state === 'running' && Object.keys(result).length === 1)) {
+        ending = { report: result.report };
+      } else if (result !== null && result.state === 'running' && Object.keys(result).length === 1) {
+        ending = { verdict: 'unavailable', reason: 'still-running' };
+      } else if (result !== null) {
         throw new Stop('unexpected', 'executor poll did not answer for its handle');
       }
-      reports.push({ run_key: request.run_key, report });
+      each.push(ending);
     }
   } catch (error) {
     if (!(error instanceof Stop) || !['closed', 'deadline'].includes(error.reason)) throw error;
-    for (const request of batch.runs.slice(reports.length)) {
-      reports.push({ run_key: request.run_key, report: { end: 'unavailable' } });
-    }
+    while (each.length < batch.runs.length) each.push(UNREACHABLE);
   } finally {
     ended = await endSession(wire, child);
   }
   // An executor not confirmed gone gives every check of the batch `error` (decision 0051).
   if (!processes.confirmed(ended)) return { teardown: true };
-  return { answer: { ended: true, reports } };
+  return { each };
 }
 
 module.exports = { executeResumable, preparationOf };

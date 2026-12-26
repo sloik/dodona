@@ -140,7 +140,7 @@ Points at the policy. The policy itself, what must pass and how strongly, lives 
 | Key | Type | Meaning | Default |
 |---|---|---|---|
 | `path` | string | Relative path of the policy file | Not decided. With no policy file, project status is `nothing-required`, never a pass |
-| `reference` | string | The line of the project (`"main"` in the repository's file) whose policy is the reference policy. The kernel reports any difference between the policy in force and it | `main` ([decision 0014](../decisions/0014-policy-is-separate-from-configuration.md)) |
+| `reference` | string | The line of the project (`"main"` in the repository's file) whose policy is the reference policy. The kernel reports any difference between the policy in force and it, and an approval of the change has to reach the reference policy's `change-policy` floor ([decision 0074](../decisions/0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md)) | `main` ([decision 0014](../decisions/0014-policy-is-separate-from-configuration.md)) |
 | `exception_separation` | string | The least separation level at which an exception takes effect: one of `self`, `helper`, `apart`, `tested`, `cross-make`, `credentialed` | Not decided |
 
 One thing here is unsettled, and one is settled for the kernels:
@@ -149,6 +149,16 @@ One thing here is unsettled, and one is settled for the kernels:
 - `reference` appears in this file and as a field of the policy schema. [Decision 0055](../decisions/0055-every-policy-field-a-project-states-is-read-by-a-rule-that-can-fail.md) rule 1 settles what a kernel reads: the policy's `reference` (`main` when left out), compared with the line the site says it read the reference policy from. This file's key is read by no status rule; whether a site's binding takes its reference line from it is the site's business.
 
 How policy is protected from the agent it constrains is not decided. The format of the policy file, whether TOML with the keys of [policy.schema.json](../protocol/policy.schema.json) or JSON, is not decided; the file name `policy.toml` suggests the former.
+
+### When a newer dodona judges the same project differently
+
+A changed rule can move a project's status although nothing in the project changed. Each such change is listed here.
+
+| What changed | What it can move | How to keep it as it was |
+|---|---|---|
+| The two floors `grant-amendment` and `change-policy`, where the policy states none, are `helper`. They were `apart`, which no act can reach yet ([decision 0077](../decisions/0077-a-floor-nobody-stated-is-one-that-agents-can-reach.md)) | An exception, or an approval of a changed policy, that is on record at `helper` and had no effect starts to count. The status report lists every exception with its separation and whether it counts | State both floors at `apart` in the policy, with `level = "apart"` under `[separation.floor.grant-amendment]` and `[separation.floor.change-policy]` |
+| A deferred criterion that nothing checks is covered only by a schedule that an observation can meet. Any one of its fields was enough before ([decision 0075](../decisions/0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md)) | An intent with a deferred criterion that links no check, and states only a condition, only a limit, an empty condition or a limit longer than policy allows, was `delivered` and is `uncovered` | It can't be kept. State both a condition and a limit that policy allows, or link a check. Either changes the intent, so its owner confirms it again |
+| An approval of a changed policy has to reach the floor of the reference policy, and counts only when the status request hands that policy over as `reference_policy`. Before, the changed policy's own floor was read ([decision 0074](../decisions/0074-a-change-of-policy-is-approved-under-the-policy-it-changes.md)) | A project whose policy differs from its reference was `passed` and is `unknown` when the approval reached only the new policy's floor, or when the site doesn't send `reference_policy` | It can't be kept. Have the site send `reference_policy`, and approve the change at the reference's floor or put the new policy on the reference line |
 
 ## Things in the repository's file that are only comments
 

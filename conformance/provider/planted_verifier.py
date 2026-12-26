@@ -82,7 +82,8 @@ def verdict(obligation: dict, said: str) -> dict:
         sys.exit(1)
     if answer is None:
         return {"verdict": "error", "reason": "no-answer"}
-    return {"verdict": answer, "strength": {"class": "planted", "rank": "sampled"}}
+    result = {"verdict": answer, "strength": {"class": "planted", "rank": "sampled"}}
+    return result if MODE == "does-not-say-how-far-it-looked" else result | {"reach": {"finished": True, "stated": {"files": 1}}}
 
 
 def answer(request: dict, offered: list, started: dict) -> dict:

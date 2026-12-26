@@ -101,13 +101,15 @@ test('the control: a run input with and without a transcript is accepted', () =>
   });
 });
 
-test('ledger: one of ledgers, relative, and never the owner\'s by name', () => {
+test('ledger: the last of ledgers, relative, and never the owner\'s by name', () => {
   withProject((root) => {
     const owner = 'records/owner.ledger';
     for (const [change, why] of [
       [{ ledgers: 5 }, 'ledgers that are not a list'],
       [{ ledgers: ['l/run.ledger', 7] }, 'a ledger that is not a string'],
       [{ ledger: 'l/other.ledger' }, 'a ledger not listed among the ledgers'],
+      [{ ledgers: ['l/run.ledger', 'l/other.ledger'] }, "the run's ledger listed before another"],
+      [{ ledgers: ['l/run.ledger', 'l/other.ledger', 'l/run.ledger'] }, "the run's ledger listed first and last"],
       [{ ledger: undefined }, 'no ledger'],
       [{ ledger: '/l/run.ledger', ledgers: ['/l/run.ledger'] }, 'a ledger that is not relative'],
       [{ ledger: owner, ledgers: [owner] }, "the owner's ledger, not yet written"],
@@ -248,15 +250,15 @@ test('a segment ending in a dot or a space: always in the ledgers written and ex
     for (const [change, why] of [
       [{ transcript: 'l/t.json.' }, 'the transcript'],
       [{ transcript: 'l/t.json ' }, 'the transcript, a space'],
-      [{ ledgers: ['l/run.ledger', 'x/other.ledger.'] }, 'another ledger listed'],
-      [{ ledgers: ['l/run.ledger', 'x /other.ledger'] }, 'another ledger listed, a folder'],
+      [{ ledgers: ['x/other.ledger.', 'l/run.ledger'] }, 'another ledger listed'],
+      [{ ledgers: ['x /other.ledger', 'l/run.ledger'] }, 'another ledger listed, a folder'],
       [{ project: 'dodona.toml.' }, 'the project file'],
       [{ project: 'p /dodona.toml' }, 'the project file, a folder'],
     ]) {
       assert.equal(outcome(input(root, change)), 'bad-input', why);
     }
     // Without a transcript, the other ledgers listed and the project are not judged so.
-    assert.equal(without({ ledgers: ['l/run.ledger', 'x/other.ledger.'] }), 'ready');
+    assert.equal(without({ ledgers: ['x/other.ledger.', 'l/run.ledger'] }), 'ready');
     assert.equal(without({ project: 'dodona.toml.' }), 'ready');
     // A dot or a space elsewhere in a segment is fine.
     for (const ledger of ['l/.run.ledger', 'l/run..ledger', 'l/run ledger', 'l/ run.ledger']) {
@@ -1300,6 +1302,7 @@ test('planted: an answer taken before the command\'s output has closed', async (
 const sha = (text) => `sha256:${crypto.createHash('sha256').update(text).digest('hex')}`;
 const PRE_A1 = { obligation: 'sha256:o1', kind: 'check', inputs: { n: 1 } };
 const PRE_A2 = { obligation: 'sha256:o2', kind: 'check', inputs: { n: 2 } };
+const PRE_A3 = { obligation: 'sha256:o3', kind: 'check', inputs: { n: 3 } };
 
 // A root with m/a.txt and m/b.txt, a kept session keyed on their bytes, and the run's input.
 function recordingProject(body) {
@@ -1310,10 +1313,11 @@ function recordingProject(body) {
     fs.writeFileSync(path.join(root, 'm', 'a.txt'), 'a\n');
     fs.writeFileSync(path.join(root, 'm', 'b.txt'), 'b\n');
     const session = keptSession('alpha', [], {
+      obligations: [obligation('a1', 'm/a.txt'), obligation('a2', 'm/b.txt'), obligation('a3', 'm/b.txt')],
       request: { binding: 'alpha', definitions: [], files: [{ path: 'm/a.txt', identity: sha('a\n') }, { path: 'm/b.txt', identity: sha('b\n') }] },
     });
     const asked = { root, ledger: 'l/run.ledger', owner_ledger: 'records/owner.ledger', site: { writer: 'w', platform: PLATFORM } };
-    const snapshot = { judged: { obligations: { a1: { preimage: PRE_A1 }, a2: { preimage: PRE_A2 } } } };
+    const snapshot = { judged: { obligations: { a1: { preimage: PRE_A1 }, a2: { preimage: PRE_A2 }, a3: { preimage: PRE_A3 } } } };
     return body({ root, session, asked, snapshot, ledger: path.join(root, 'l', 'run.ledger') });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -1324,12 +1328,12 @@ const RECORDED_RUN = { number: 1, key: identityOf(RUN), report: identityOf(EXITE
 const ENDS = [
   { binding: 'alpha', name: 'a1', outcome: 'passed', strength: { class: 'c', rank: 'bounded' }, runs: [RECORDED_RUN] },
   { binding: 'alpha', name: 'a2', outcome: 'failed', strength: { class: 'c', rank: 'documented' }, runs: [RECORDED_RUN] },
-  { binding: 'alpha', name: 'a3', outcome: 'error' },
+  { binding: 'alpha', name: 'a3', outcome: 'unsupported' },
   { binding: 'zeta', name: 'z1', outcome: 'refused', reason: 'check-not-offered' },
 ];
 
-// Decision 0082 rule 3. The kit judges the same through whole runs; here each ending stands alone.
-test('not answered: the host\'s reason for a refusal, the provider\'s words for its own final, nothing for the rest', () => {
+// Decisions 0080 and 0082 rule 3. The kit judges the same through whole runs; here each ending stands alone.
+test('not answered: the host\'s reason for what it ended, the provider\'s words for its own final, nothing where neither gave one', () => {
   const end = (name, outcome, more = {}) => ({ binding: 'alpha', name, outcome, ...more });
   const ends = [
     end('a', 'passed', { strength: { class: 'c', rank: 'bounded' }, runs: [RECORDED_RUN] }),
@@ -1338,18 +1342,20 @@ test('not answered: the host\'s reason for a refusal, the provider\'s words for 
     end('d', 'error', { said: 'teardown' }),
     end('e', 'error'),
     end('f', 'unsupported', { reason: 'no-build', said: 'no-build' }),
-    end('g', 'unavailable'),
+    end('g', 'unavailable', { reason: 'executor-unavailable' }),
     end('h', 'failed', { strength: { class: 'c', rank: 'bounded' }, runs: [RECORDED_RUN] }),
+    end('i', 'error', { reason: 'timed-out' }),
   ];
   // A file of `f` and one of `h` had changed when they were read again: the host made both an error, and nobody gave words for that.
-  const outcomes = ['passed', 'unsupported', 'refused', 'error', 'error', 'error', 'unavailable', 'error'];
+  const outcomes = ['passed', 'unsupported', 'refused', 'error', 'error', 'error', 'unavailable', 'error', 'error'];
   assert.deepEqual(notAnswered(ends, outcomes), [
     { binding: 'alpha', ended: 'error', name: 'd', provider_reason: 'teardown' },
     { binding: 'alpha', ended: 'error', name: 'e' },
     { binding: 'alpha', ended: 'error', name: 'f' },
     { binding: 'alpha', ended: 'error', name: 'h' },
+    { binding: 'alpha', ended: 'error', name: 'i', reason: 'timed-out' },
     { binding: 'alpha', ended: 'refused', name: 'c', reason: 'bad-verdict' },
-    { binding: 'alpha', ended: 'unavailable', name: 'g' },
+    { binding: 'alpha', ended: 'unavailable', name: 'g', reason: 'executor-unavailable' },
     { binding: 'alpha', ended: 'unsupported', name: 'b', provider_reason: 'no-build' },
   ]);
 });
@@ -1358,21 +1364,91 @@ const evidence = (name, preimage, verdict, strength, level) => ({
   obligation: name, preimage, core_key: identityOf(preimage), platform: 'linux/x86_64', verdict, writer: 'w', strength, level, runs: [RECORDED_RUN],
 });
 
-test('recording: each passed or failed verdict an evidence entry, in order, in one append; nothing else written', () => {
+const unsupported = (name, preimage, reason) => ({ obligation: name, preimage, core_key: identityOf(preimage), platform: 'linux/x86_64', writer: 'w', reason });
+
+test('recording: each verdict one entry, in order, in one append; nothing for a check that never started', () => {
   recordingProject(({ session, asked, snapshot, ledger }) => {
-    assert.deepEqual(recordVerdicts(asked, [session], snapshot, ENDS), ['passed', 'failed', 'error', 'refused']);
+    assert.deepEqual(recordVerdicts(asked, [session], snapshot, ENDS), ['passed', 'failed', 'unsupported', 'refused']);
     const read = ledgerFile.read({ ledger });
     assert.equal(read.torn, false);
     assert.deepEqual(read.entries.map((entry) => [entry.kind, entry.body]), [
       ['evidence', evidence('a1', PRE_A1, 'passed', { class: 'c', rank: 'bounded' }, 'bounded')],
       ['evidence', evidence('a2', PRE_A2, 'failed', { class: 'c', rank: 'documented' }, 'asserted')],
+      ['unsupported', unsupported('a3', PRE_A3, 'no-reason-given')],
     ]);
     assert.equal(fs.existsSync(`${ledger}.lock`), false, 'the lock released');
   });
   recordingProject(({ root, session, asked, snapshot }) => {
-    assert.deepEqual(recordVerdicts(asked, [session], snapshot, ENDS.slice(2)), ['error', 'refused']);
+    assert.deepEqual(recordVerdicts(asked, [session], snapshot, ENDS.slice(3)), ['refused']);
     assert.equal(fs.existsSync(path.join(root, 'l')), false, 'nothing kept: no folder made, no file, no lock');
   });
+});
+
+const undecided = (name, preimage, outcome, reason, by) => ({
+  obligation: name, preimage, core_key: identityOf(preimage), platform: 'linux/x86_64', writer: 'w', outcome, reason, by,
+});
+
+// Decision 0080. Two of these endings no kit case brings about: a batch that is not answered in
+// time takes a minute, and an executor that cannot be confirmed gone needs a broken system.
+test('recording: why a check has no answer and who says so; nothing for one that never started or may still run', () => {
+  const left = (outcome, more, spoil = () => {}) => recordingProject(({ root, session, asked, snapshot, ledger }) => {
+    spoil(root);
+    const outcomes = recordVerdicts(asked, [session], snapshot, [{ binding: 'alpha', name: 'a1', outcome, ...more }]);
+    return [outcomes[0], fs.existsSync(ledger) ? ledgerFile.read({ ledger }).entries.map(({ kind, body }) => [kind, body]) : []];
+  });
+  const says = (outcome, reason, by) => [['undecided', undecided('a1', PRE_A1, outcome, reason, by)]];
+  assert.deepEqual(left('error', { reason: 'batch-timed-out' }), ['error', says('error', 'batch-timed-out', 'host')]);
+  assert.deepEqual(left('unavailable', { reason: 'executor-unavailable' }), ['unavailable', says('unavailable', 'executor-unavailable', 'host')]);
+  assert.deepEqual(left('refused', { reason: 'bad-final' }), ['refused', says('error', 'bad-final', 'host')]);
+  assert.deepEqual(left('error', { said: 'too-many-states' }), ['error', says('error', 'too-many-states', 'provider')]);
+  assert.deepEqual(left('error', { said: 'Too many states.' }), ['error', says('error', 'no-reason-given', 'host')]);
+  assert.deepEqual(left('error', {}), ['error', says('error', 'no-reason-given', 'host')]);
+  // The host's words from a provider are the provider's, and mean nothing of what they mean for the host.
+  assert.deepEqual(left('error', { said: 'teardown' }), ['error', says('error', 'teardown', 'provider')]);
+  assert.deepEqual(left('error', { said: 'check-not-offered' }), ['error', says('error', 'check-not-offered', 'provider')]);
+  assert.deepEqual(left('error', { reason: 'teardown' }), ['error', []]);
+  assert.deepEqual(left('refused', { reason: 'check-not-offered' }), ['refused', []]);
+  // `reason` is there for an unsupported verdict only if the provider's words are a stable token.
+  assert.deepEqual(left('unsupported', { said: 'no-build', reason: 'no-build' }), ['unsupported', [['unsupported', unsupported('a1', PRE_A1, 'no-build')]]]);
+  assert.deepEqual(left('unsupported', { said: 'No.' }), ['unsupported', [['unsupported', unsupported('a1', PRE_A1, 'no-reason-given')]]]);
+  // The key of a check whose file changed no longer names what was checked. How it ended stands as it was counted.
+  const change = (root) => fs.writeFileSync(path.join(root, 'm', 'a.txt'), 'changed\n');
+  assert.deepEqual(left('refused', { reason: 'bad-final' }, change), ['refused', []]);
+  assert.deepEqual(left('unavailable', { reason: 'executor-unavailable' }, change), ['unavailable', []]);
+  assert.deepEqual(left('unsupported', { said: 'No.' }, change), ['error', []]);
+});
+
+test('ledger: why a check has no answer is written only if the last word on it says otherwise', () => {
+  const left = (...entries) => recordingProject(({ ledger }) => {
+    for (const entry of entries) assert.equal(ledgerFile.appendAll(ledger, [entry], 1000).refused, undefined);
+    return ledgerFile.read({ ledger }).entries.length;
+  });
+  const whole = { ...PRE_A1, inputs: { targets: ['sha256:1'] }, provider: { name: 'p', version: '1', protocol: '0.2' } };
+  const said = (outcome, reason, by) => ({ kind: 'undecided', body: undecided('a1', whole, outcome, reason, by) });
+  const late = said('error', 'timed-out', 'host');
+  const cannot = (reason) => ({ kind: 'unsupported', body: unsupported('a1', whole, reason) });
+  assert.equal(left(late, late), 1);
+  assert.equal(left(late, said('unavailable', 'timed-out', 'host')), 2, 'another outcome');
+  assert.equal(left(late, said('error', 'cancelled', 'host')), 2, 'another reason');
+  assert.equal(left(late, said('error', 'timed-out', 'provider')), 2, 'said by another');
+  assert.equal(left(late, cannot('timed-out'), late), 3, 'an unsupported entry came between');
+  assert.equal(left(cannot('no-build'), cannot('no-build')), 1);
+  assert.equal(left(cannot('no-build'), cannot('no-tool')), 2, 'unsupported for another reason');
+  assert.equal(left(cannot('timed-out'), late, cannot('timed-out')), 3, 'an undecided entry came between');
+  assert.equal(left(late, { kind: 'evidence', body: { obligation: 'a1' } }, late), 2, 'evidence says nothing about why');
+});
+
+test('batches: the host says why a batch gave a check no report', async () => {
+  const ends = async (outcome) => {
+    const { sessions } = twoSessions([answering({ next: RUN }), answering({ final: FINAL })], [answering({ next: RUN_B }), answering({ final: FINAL })]);
+    return (await checkAll(sessions, PLAN_TWO, os.tmpdir(), scripted(outcome).execute)).map((end) => [end.outcome, end.reason]);
+  };
+  const both = (outcome, reason) => [[outcome, reason], [outcome, reason]];
+  assert.deepEqual(await ends(() => ({ timedOut: true })), both('error', 'batch-timed-out'));
+  assert.deepEqual(await ends(() => ({ overCap: true })), both('error', 'batch-report-mismatch'));
+  assert.deepEqual(await ends(() => ({ teardown: true })), both('error', 'teardown'));
+  assert.deepEqual(await ends(() => ({})), both('unavailable', 'executor-unavailable'));
+  assert.deepEqual(await ends(() => ({ answer: { ended: true, reports: [] } })), both('error', 'run-missing'));
 });
 
 test('recording: an input changed or gone since it was keyed makes its verdict an error, not recorded', () => {
@@ -1575,7 +1651,7 @@ test('planted: verdicts recorded without reading the inputs again', () => {
 });
 
 test('planted: a run reported twice taken as reported once', async () => {
-  const damaged = planted("    if (reports.has(item.run_key)) return all('error');\n", '');
+  const damaged = planted("    if (reports.has(item.run_key)) return all('error', 'batch-report-mismatch');\n", '');
   const answer = (runs) => ({ answer: { ended: true, reports: [...reportsFor(runs).answer.reports, reportsFor(runs).answer.reports[0]] } });
   const ends = async (module) => {
     const { sessions } = twoSessions([answering({ next: RUN }), answering({ final: FINAL })], [answering({ next: RUN_B }), answering({ final: FINAL })]);
@@ -1641,15 +1717,17 @@ test('run: checked, recorded and reported as the status command reports; a secon
   }
 });
 
-test('run: no verdict from the executor records nothing, and the counts still add up', async () => {
+test('run: no verdict from the executor is recorded as none, with the reason, and the counts still add up', async () => {
   const root = project();
   try {
     const { asked, log } = runFixture(root);
     const out = await runProject(asked, { execute: scripted(() => ({})).execute });
     assert.deepEqual(out.counts, { obligations: 2, reused: 0, checked: 2, ...COUNT_ZERO, unavailable: 2, not_checkable: 1 });
     countsAddUp(out.counts);
-    assert.deepEqual(out.not_answered, ['a1', 'a2'].map((name) => ({ binding: 'zeta', name, ended: 'unavailable' })));
-    assert.equal(fs.existsSync(path.join(root, 'l', 'run.ledger')), false);
+    assert.deepEqual(out.not_answered, ['a1', 'a2'].map((name) => ({ binding: 'zeta', name, ended: 'unavailable', reason: 'executor-unavailable' })));
+    const { entries } = ledgerFile.read({ ledger: path.join(root, 'l', 'run.ledger') });
+    assert.deepEqual(entries.map(({ kind, body }) => [kind, body.obligation, body.outcome, body.reason, body.by]),
+      ['a1', 'a2'].map((name) => ['undecided', name, 'unavailable', 'executor-unavailable', 'host']));
     everyProcessShutDown(log);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -1660,7 +1738,7 @@ test('run: a ledger that turns corrupt before the report refuses at step 14, and
   const root = project();
   try {
     const { asked, log } = runFixture(root);
-    asked.ledgers.push('l/other.ledger');
+    asked.ledgers.unshift('l/other.ledger');
     const { execute } = scripted((runs) => {
       fs.writeFileSync(path.join(root, 'l', 'other.ledger'), 'not a ledger\n');
       return reportsFor(runs);
@@ -1726,7 +1804,7 @@ test('transcript: a run refused before it reports writes none', async () => {
   try {
     const { asked } = runFixture(root);
     asked.transcript = 'transcript.json';
-    asked.ledgers.push('l/other.ledger');
+    asked.ledgers.unshift('l/other.ledger');
     const { execute } = scripted((runs) => {
       fs.writeFileSync(path.join(root, 'l', 'other.ledger'), 'not a ledger\n');
       return reportsFor(runs);

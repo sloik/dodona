@@ -15,12 +15,12 @@ pub const LEVELS: [&str; 6] = [
 pub fn rank(level: &str) -> Option<usize> {
     LEVELS.iter().position(|x| *x == level)
 }
-/// The floor of each kind of act that policy gives none for (decision 0050, row 6; the levels are decision 0024's).
+/// The floor of each kind of act that policy gives none for: levels that agents can reach (decision 0077).
 const DEFAULT_FLOORS: [(&str, &str); 5] = [
     ("confirm-baseline", "helper"),
     ("close-deferred", "helper"),
-    ("grant-amendment", "apart"),
-    ("change-policy", "apart"),
+    ("grant-amendment", "helper"),
+    ("change-policy", "helper"),
     ("match-check", "self"),
 ];
 /// The least separation at which an act of this kind counts, given the floors policy states.

@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 from local_executor import measure
-from model_request import REFERENCE_LINE, git, policy_at, reference_identity
+from model_request import git, policy_at, reference_fields
 from provider_receipts import ENGINES, PLATFORMS, SUITES, catalogue, source_line
 
 SITE = pathlib.Path(__file__).resolve().parent
@@ -188,9 +188,9 @@ def native_status_request(commit: str, root: pathlib.Path, writer: str) -> dict:
     return {
         "root": str(root), "project": "dodona.toml", "policy_source": f"{commit}:{policy['identity']}",
         "owner_ledger": "owner.ledger", "ledgers": ["checks.ledger"], "policy": policy["policy"],
-        # Decision 0055 rule 1: the line the reference policy is read from, and its identity read from that line,
-        # never from the judged policy; null when the line cannot be read here, which the kernels doubt.
-        "reference_line": REFERENCE_LINE, "reference_policy_identity": reference_identity(),
+        # Decisions 0055 rule 1 and 0074: the line the reference policy is read from, that policy and its identity,
+        # never the judged one's; a null identity when the line cannot be read here, which the kernels doubt.
+        **reference_fields(),
         "site": {"writer": writer, "runner": canonical.identity(runner_inputs), "platform": runtime.platform,
                  "tools": [tool], "deadline_ms": 20000,
                  "providers": {"dodona.node-test": {"command": [sys.executable, NODE], "code": [NODE]},

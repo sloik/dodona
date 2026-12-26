@@ -7,6 +7,7 @@
 const { checkPath } = require('./paths');
 const { caselessKey } = require('./unicode');
 const { identityOf } = require('./identity');
+const { isReach } = require('./vocabulary');
 
 // The one protocol version every host's `hello` offers (conformance/README.md,
 // "Session" and "Host checks"): a manifest must name it, or it is refused.
@@ -225,6 +226,7 @@ function rank(strength) {
 function finalProblem(final, check) {
   if (!isObject(final)) return 'bad-final';
   if ('attachments' in final && !isListOf(final.attachments, ['path', 'identity'])) return 'bad-final';
+  if ('reach' in final && !isReach(final.reach)) return 'bad-final';
   const attachments = list(final.attachments).map(objectOr);
   if (!attachments.every((attachment) => passesPathCheck(attachment.path))) return 'bad-path';
   if (!attachments.every((attachment) => check.isRegularFile(attachment.path))) return 'bad-path';
@@ -234,6 +236,8 @@ function finalProblem(final, check) {
   if (check.runs < 1) return 'verdict-without-run';
   if (rank(final.strength) < 0 || rank(final.strength) > rank(check.ceiling)) return 'strength-above-ceiling';
   if (objectOr(final.strength).class !== objectOr(check.ceiling).class) return 'strength-class-mismatch';
+  // A tool that stopped before it was done has shown nothing about the rest (decision 0080).
+  if (final.verdict === 'passed' && 'reach' in final && !final.reach.finished) return 'unfinished-pass';
   return null;
 }
 

@@ -122,6 +122,31 @@
         }
       }
     },
+    "reach": {
+      "type": "object",
+      "required": [
+        "finished",
+        "stated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "finished": {
+          "type": "boolean",
+          "description": "true if the tool looked at everything it was asked to, false if it stopped before that."
+        },
+        "stated": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "description": "How far it looked, as names the provider chooses with whole numbers or strings, such as depth, states, cases or seed."
+        }
+      },
+      "description": "How far a result looked (decision 0080). It is the provider's own word, as strength is. A kernel reads finished and nothing else, and passes the rest on word for word."
+    },
     "capability": {
       "enum": [
         "intent.index",

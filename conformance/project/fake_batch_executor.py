@@ -7,6 +7,7 @@ Reads `{"runs": [{"number", "run_key", "run"}]}` on standard input, appends what
 exited on the run's platform with the run's tools. SCRIPT.json's `mode` breaks that in one way: `not-ended`,
 `exit-1`, `missing-report`, `extra-report`, `repeated-report`, `unavailable`, `crlf`, `wrong-platform`, `exit-status-1`
 (every run exited with status 1), `exit-by-input` (a run reading m/c.txt exited with 1), `timed-out-end`,
+`cancelled-end`, `limit-exceeded-end`, `unknown-end` (an end the protocol does not have),
 `slow` (answers after six seconds), `wrong-arch` (the run's OS on another architecture), `fraction` (a report holding
 1.5), `ended-one` (`ended` is 1, not true), `repeated-key` (`ended` given twice), `no-line-feed`, `tools-ran-empty`, `tools-ran-null-name`, `tools-ran-other-digest`, `non-object-report`, `bom`, `trailing` (a second line after the answer), `at-size-cap` and `over-size-cap` (an answer whose first line, its line feed included, is exactly 16 MiB, 16,777,216 bytes, or one byte more, padded with a field `pad` made here, never committed). An `outputs_by_input` mapping supplies the report's output list by the first matching input path. It runs nothing.
 """
@@ -16,6 +17,10 @@ import json
 from pathlib import Path
 import time
 import sys
+
+
+ENDS = {"unavailable": "unavailable", "timed-out-end": "timed-out", "cancelled-end": "cancelled",
+        "limit-exceeded-end": "limit-exceeded", "unknown-end": "melted"}
 
 
 def scripted_reader(script: dict) -> int:
@@ -69,6 +74,9 @@ def main() -> int:
     if script.get("restart_probe") in ("before-acceptance", "after-acceptance"):
         return stop_before_reply(script["restart_probe"], asked, Path(sys.argv[1]).parent, Path(script["run_ledger"]))
     mode = script.get("mode", "")
+    if "modes" in script:  # a mode for each batch in turn, then none
+        with open(sys.argv[2], encoding="utf-8") as record:
+            mode = dict(enumerate(script["modes"], 1)).get(sum(1 for _ in record), "")
     if "works_for_batches" in script:  # the mode breaks only the batches after these
         with open(sys.argv[2], encoding="utf-8") as record:
             if sum(1 for _ in record) <= script["works_for_batches"]:
@@ -88,7 +96,7 @@ def main() -> int:
         scripted_outputs = script.get("outputs_by_input", {})
         outputs = next((scripted_outputs[name] for name in names if name in scripted_outputs), [])
         failing = mode == "exit-status-1" or (mode == "exit-by-input" and "m/c.txt" in names)
-        report = {"end": {"unavailable": "unavailable", "timed-out-end": "timed-out"}.get(mode, "exited"), "exit_status": 1 if failing else 0,
+        report = {"end": ENDS.get(mode, "exited"), "exit_status": 1 if failing else 0,
                   "platform": {"os": "other", "arch": "x"} if mode == "wrong-platform" else
                   dict(run["platform"], arch="other-arch") if mode == "wrong-arch" else run["platform"],
                   "tools_ran": [] if mode == "tools-ran-empty" else

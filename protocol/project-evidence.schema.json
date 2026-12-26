@@ -26,6 +26,7 @@
       }
     },
     "level": { "enum": ["asserted", "sampled", "bounded", "proven"] },
+    "reach": { "$ref": "common.schema.json#/$defs/reach" },
     "runs": {
       "type": "array",
       "minItems": 1,
@@ -44,7 +45,25 @@
       }
     }
   },
+  "if": { "required": ["reach"], "properties": { "verdict": { "const": "passed" } } },
+  "then": { "properties": { "reach": { "properties": { "finished": { "const": true } } } } },
   "$defs": {
+    "undecided": {
+      "type": "object",
+      "description": "Why a check that was started has no answer (decision 0080). It earns nothing, and the next run tries the check again.",
+      "required": ["obligation", "preimage", "core_key", "platform", "writer", "outcome", "reason", "by"],
+      "additionalProperties": false,
+      "properties": {
+        "obligation": { "type": "string" },
+        "preimage": { "$ref": "#/$defs/preimage" },
+        "core_key": { "$ref": "common.schema.json#/$defs/identity" },
+        "platform": { "type": "string" },
+        "writer": { "type": "string" },
+        "outcome": { "enum": ["error", "unavailable"] },
+        "reason": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])" },
+        "by": { "enum": ["host", "provider"], "description": "Who stated the reason." }
+      }
+    },
     "delivery": {
       "type": "object",
       "required": ["intent", "baseline", "confirmation", "delivered_at"],

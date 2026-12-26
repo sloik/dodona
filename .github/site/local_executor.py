@@ -7,7 +7,8 @@ A kernel starts this once per batch, in the project root, with `{"runs": [{"numb
 standard input, and it answers on one line `{"ended": true, "reports": [{"run_key", "report"}]}`. For each run:
 
 - A run whose program is a tool this site does not run here (the model checker, which runs on the shared queue)
-  ends `unavailable`, which is never recorded: another run of the kernel, with the queue's executor, takes it.
+  ends `unavailable`. The kernel records why the check has no answer and no result, so another run of the kernel, with
+  the queue's executor, takes it.
 - Its inputs are copied, and only they, into a fresh folder; a file whose identity is not the one the run names is
   not copied, and the run ends `cancelled`, which the kernel reads as an error.
 - The program runs in that folder, in the run's working directory, with the run's wall limit; what it printed is

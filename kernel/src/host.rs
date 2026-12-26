@@ -555,34 +555,42 @@ fn valid_captured_output(root: &Path, report: &Value) -> bool {
         .is_some_and(|digest| format!("sha256:{digest}") == identity)
 }
 
+/// The ends of a run that was cut short, in the protocol's words, each of them the host's reason.
+const CUT_SHORT: [&str; 3] = ["timed-out", "cancelled", "limit-exceeded"];
+
 /// The verdict that ends the check when an executor's report is not a run that
-/// exited as described; None when the provider is to be given the report.
+/// exited as described, with the host's reason for it (decision 0080); None when
+/// the provider is to be given the report.
 pub fn report_fault(
     root: &Path,
     run: &Value,
     report: Option<&Value>,
     reader: Option<&mut DirectoryReader>,
-) -> Option<&'static str> {
+) -> Option<(&'static str, &'static str)> {
     let report = match report {
         Some(r @ Value::Object(_)) => r,
-        _ => return Some("error"),
+        _ => return Some(("error", "run-report-mismatch")),
     };
-    if report.text("end") == Some("unavailable") {
-        return Some("unavailable");
+    let end = report.text("end");
+    if end == Some("unavailable") {
+        return Some(("unavailable", "executor-unavailable"));
     }
-    if report.text("end") != Some("exited") {
-        return Some("error");
+    if let Some(cut) = CUT_SHORT.into_iter().find(|cut| end == Some(cut)) {
+        return Some(("error", cut));
+    }
+    if end != Some("exited") {
+        return Some(("error", "run-report-mismatch"));
     }
     if !same(report.opt("platform"), run.opt("platform")) {
-        return Some("error");
+        return Some(("error", "run-report-mismatch"));
     }
     if tool_pairs(report.opt("tools_ran")).is_none()
         || tool_pairs(report.opt("tools_ran")) != tool_pairs(run.opt("tools"))
     {
-        return Some("error");
+        return Some(("error", "run-report-mismatch"));
     }
     if !valid_output_directories(run, report, reader) || !valid_captured_output(root, report) {
-        return Some("error");
+        return Some(("error", "run-output-mismatch"));
     }
     None
 }
@@ -651,7 +659,8 @@ pub fn final_verdict(
 ) -> Result<String, &'static str> {
     let shaped = matches!(f, Value::Object(_))
         && f.opt("attachments")
-            .is_none_or(|a| objects_with(Some(a), &["path", "identity"]));
+            .is_none_or(|a| objects_with(Some(a), &["path", "identity"]))
+        && f.opt("reach").is_none_or(crate::status::is_reach);
     if !shaped {
         return Err("bad-final");
     }
@@ -692,6 +701,11 @@ pub fn final_verdict(
         }
         if strength.and_then(|s| s.text("class")) != Some(class) {
             return Err("strength-class-mismatch");
+        }
+        // A tool that stopped before it was done has shown nothing about the rest (decision 0080).
+        let finished = f.opt("reach").is_none_or(|r| matches!(r.opt("finished"), Some(Value::Bool(true))));
+        if verdict == "passed" && !finished {
+            return Err("unfinished-pass");
         }
     }
     Ok(verdict.to_owned())
@@ -891,7 +905,9 @@ pub fn executor_wait(run: &Value) -> Duration {
 }
 
 enum Outcome {
-    Verdict(String),
+    /// The verdict. Beside a passed or a failed one stands how far the check looked, as its
+    /// provider says (decision 0080).
+    Verdict(String, Option<Value>),
     /// The verdict `error` with the reason `teardown`: a process the check
     /// started could not be confirmed gone (proc.rs), whatever it had reached.
     Teardown,
@@ -1014,7 +1030,10 @@ fn drive(
         let run = match body.and_then(shape) {
             Some(Shape::Next(run)) => run,
             Some(Shape::Final(f)) => {
-                return final_verdict(g, *runs, f, Path::new(&asked.root)).map(Outcome::Verdict)
+                let verdict = final_verdict(g, *runs, f, Path::new(&asked.root))?;
+                let reach = matches!(verdict.as_str(), "passed" | "failed")
+                    .then(|| f.opt("reach").cloned().unwrap_or_else(|| json::string("not-stated")));
+                return Ok(Outcome::Verdict(verdict, reach));
             }
             None => return Err("neither-or-both"),
         };
@@ -1043,8 +1062,8 @@ fn drive(
             Ok(Err(_)) => return Ok(Outcome::Teardown),
             Err(why) => return Ok(Outcome::Fatal(why)),
         };
-        if let Some(verdict) = report_fault(Path::new(&asked.root), run, report.as_ref(), reader.as_deref_mut()) {
-            return Ok(Outcome::Verdict(verdict.to_owned()));
+        if let Some((verdict, _)) = report_fault(Path::new(&asked.root), run, report.as_ref(), reader.as_deref_mut()) {
+            return Ok(Outcome::Verdict(verdict.to_owned(), None));
         }
         id += 1;
         let result = json::object(vec![
@@ -1082,11 +1101,11 @@ pub fn check(v: &Value) -> Result<Value, String> {
 fn answer_of(outcome: Outcome, runs: usize) -> Result<Value, String> {
     let runs = ("runs", Value::Number(runs as i64));
     Ok(match outcome {
-        Outcome::Verdict(v) => json::object(vec![
-            ("outcome", json::string("verdict")),
-            ("verdict", json::string(&v)),
-            runs,
-        ]),
+        Outcome::Verdict(v, reach) => {
+            let mut fields = vec![("outcome", json::string("verdict")), ("verdict", json::string(&v)), runs];
+            fields.extend(reach.map(|reach| ("reach", reach)));
+            json::object(fields)
+        }
         Outcome::Teardown => json::object(vec![
             ("outcome", json::string("verdict")),
             ("verdict", json::string("error")),
@@ -1149,7 +1168,7 @@ fn hosted(
     let provider = peer.ending();
     let reader = reader.as_mut().map_or(Ok(()), DirectoryReader::close);
     match outcome {
-        Outcome::Verdict(_) if provider.is_err() || reader.is_err() => Outcome::Teardown,
+        Outcome::Verdict(..) if provider.is_err() || reader.is_err() => Outcome::Teardown,
         outcome => outcome,
     }
 }
@@ -1422,28 +1441,29 @@ mod tests {
             report_fault(Path::new("."), &run, Some(&report("exited", p, &t)), None),
             None
         );
-        assert_eq!(report_fault(Path::new("."), &run, None, None), Some("error"));
-        assert_eq!(
-            report_fault(Path::new("."), &run, Some(&report("unavailable", p, &t)), None),
-            Some("unavailable")
-        );
-        assert_eq!(
-            report_fault(Path::new("."), &run, Some(&report("timed-out", p, &t)), None),
-            Some("error")
-        );
+        let mismatch = Some(("error", "run-report-mismatch"));
+        assert_eq!(report_fault(Path::new("."), &run, None, None), mismatch);
+        assert_eq!(report_fault(Path::new("."), &run, Some(&json::string("exited")), None), mismatch);
+        let fault = |end: &str| report_fault(Path::new("."), &run, Some(&report(end, p, &t)), None);
+        assert_eq!(fault("unavailable"), Some(("unavailable", "executor-unavailable")));
+        // The ends of a run cut short are the host's reason, in the protocol's words.
+        for end in ["timed-out", "cancelled", "limit-exceeded"] {
+            assert_eq!(fault(end), Some(("error", end)));
+        }
+        assert_eq!(fault("crashed"), mismatch);
         let other = r#"{"os":"macos","arch":"x86_64"}"#;
         assert_eq!(
             report_fault(Path::new("."), &run, Some(&report("exited", other, &t)), None),
-            Some("error")
+            mismatch
         );
         assert_eq!(
             report_fault(Path::new("."), &run, Some(&report("exited", p, "[]")), None),
-            Some("error")
+            mismatch
         );
         let digest = format!(r#"[{{"name":"checker","digest":"{A}"}}]"#);
         assert_eq!(
             report_fault(Path::new("."), &run, Some(&report("exited", p, &digest)), None),
-            Some("error")
+            mismatch
         );
     }
     #[test]
@@ -1506,6 +1526,15 @@ mod tests {
         );
         let no_class = r#"{"verdict":"passed","strength":{"rank":"bounded"}}"#;
         assert_eq!(f(no_class, 1), Err("strength-class-mismatch"));
+        // Decision 0080: a pass from a search that was not finished is refused, as the last rule; the shape comes first.
+        let reach = |verdict: &str, reach: &str| f(&format!(r#"{{"verdict":"{verdict}",{s},"reach":{reach}}}"#), 1);
+        assert_eq!(reach("passed", r#"{"finished":true,"stated":{"states":12}}"#).as_deref(), Ok("passed"));
+        assert_eq!(reach("passed", r#"{"finished":false,"stated":{}}"#), Err("unfinished-pass"));
+        assert_eq!(reach("failed", r#"{"finished":false,"stated":{}}"#).as_deref(), Ok("failed"));
+        assert_eq!(reach("error", r#"{"finished":false,"stated":{}}"#).as_deref(), Ok("error"));
+        assert_eq!(reach("maybe", r#"{"finished":true}"#), Err("bad-final"));
+        let unfinished = r#"{"verdict":"passed","strength":{"class":"proof","rank":"bounded"},"reach":{"finished":false,"stated":{}}}"#;
+        assert_eq!(f(unfinished, 1), Err("strength-class-mismatch"));
         let name = format!("dodona-kernel-test-{}.txt", std::process::id());
         std::fs::write(root.join(&name), b"kept\n").unwrap();
         let id = format!("sha256:{}", canonical::sha256(b"kept\n"));
@@ -1678,7 +1707,7 @@ mod tests {
     }
     fn named(o: &Outcome) -> String {
         match o {
-            Outcome::Verdict(v) => format!("verdict {v}"),
+            Outcome::Verdict(v, _) => format!("verdict {v}"),
             Outcome::Teardown => "teardown".into(),
             Outcome::Refused(r) => format!("refused {r}"),
             Outcome::Fatal(f) => format!("fatal {f}"),

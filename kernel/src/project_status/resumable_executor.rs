@@ -1,6 +1,6 @@
 //! A batch-shaped interface to a provider with durable submit and poll operations.
 
-use super::run_input::{submission_ledger, write_submissions, Batch, Executor, RunInput};
+use super::run_input::{submission_ledger, write_submissions, Batch, Executor, Fate, RunInput};
 use super::{canonical, json, stop, Ending, Session, Step, Stop, Value};
 use std::time::Duration;
 
@@ -91,8 +91,9 @@ fn exchange(session: &mut Session, body: Value) -> Step<Option<Value>> {
     }
 }
 
-fn outcome(end: &str) -> Value {
-    json::object(vec![("end", json::string(end))])
+/// A run whose executor could not be reached or did not say how it stands.
+fn unreachable() -> Fate {
+    Fate::Verdict("unavailable", "executor-unavailable")
 }
 
 fn fields(v: &Value, required: &[&str], optional: &[&str]) -> bool {
@@ -167,7 +168,9 @@ pub(super) struct Resumable<'a> {
 }
 
 impl Resumable<'_> {
-    fn dispatch(&self, session: &mut Session, request: &Value) -> Step<Value> {
+    /// One run, submitted if it was not yet and asked after once: its report, or the host's
+    /// reason why there is none (decision 0080).
+    fn dispatch(&self, session: &mut Session, request: &Value) -> Step<Fate> {
         let entries = submission_ledger(self.run)?.entries;
         let Recovery { preparation, prepared, mut handle } = recover(self.identity, request, &entries)?;
         if !prepared {
@@ -187,18 +190,18 @@ impl Resumable<'_> {
                 handle = Some(accepted.to_owned());
             }
         }
-        let Some(handle) = handle else { return Ok(outcome("unavailable")); };
+        let Some(handle) = handle else { return Ok(unreachable()); };
         let poll = json::object(vec![("op", json::string("poll")), ("handle", json::string(&handle))]);
-        let Some(answer) = exchange(session, poll)? else { return Ok(outcome("unavailable")); };
+        let Some(answer) = exchange(session, poll)? else { return Ok(unreachable()); };
         match answer.text("state") {
             Some("lost") if answer.text("handle") == Some(&handle) && answer.object().len() == 2 => {
                 write_submissions(self.run, vec![transition(&preparation, "lost", &handle)])?;
-                Ok(outcome("lost"))
+                Ok(Fate::Verdict("error", "lost"))
             }
             Some("finished") if answer.object().len() == 2 && answer.opt("report").is_some_and(|report| finished_report(report, &handle)) => {
-                Ok(answer.get("report").clone())
+                Ok(Fate::Report(answer.get("report").clone()))
             }
-            Some("running") if answer.object().len() == 1 => Ok(outcome("unavailable")),
+            Some("running") if answer.object().len() == 1 => Ok(Fate::Verdict("unavailable", "still-running")),
             _ => stop("unexpected", "executor poll did not answer for its handle"),
         }
     }
@@ -244,23 +247,23 @@ impl Resumable<'_> {
                 return stop("executor-mismatch", "the executor opened a different submission store");
             }
         }
-        let mut reports = Vec::new();
+        let mut each = Vec::new();
         for request in batch.get("runs").array() {
-            let report = if let Some(peer) = &mut session {
+            let fate = if let Some(peer) = &mut session {
                 match self.dispatch(peer, request) {
-                    Ok(report) => report,
+                    Ok(fate) => fate,
                     Err(error) if matches!(error.reason, "closed" | "deadline") => {
                         if let Some(mut broken) = session.take() {
                             ended = broken.close();
                         }
-                        outcome("unavailable")
+                        unreachable()
                     }
                     Err(error) => return Err(error),
                 }
             } else {
-                outcome("unavailable")
+                unreachable()
             };
-            reports.push(json::object(vec![("run_key", request.get("run_key").clone()), ("report", report)]));
+            each.push(fate);
         }
         if let Some(mut s) = session.take() {
             ended = s.close();
@@ -268,6 +271,6 @@ impl Resumable<'_> {
         if ended.is_err() {
             return Ok(Batch::Teardown);
         }
-        Ok(Batch::Answered(json::object(vec![("ended", Value::Bool(true)), ("reports", Value::Array(reports))])))
+        Ok(Batch::Each(each))
     }
 }

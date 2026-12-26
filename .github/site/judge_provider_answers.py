@@ -24,15 +24,14 @@ sys.path.insert(0, str(KIT))
 import provider_fixture  # noqa: E402
 
 PROVIDER = ROOT / "providers" / "node-test" / "provider.py"
-PASSED, FAILED = '"verdict": "passed", "strength": STRENGTH', '"verdict": "failed", "strength": STRENGTH'
+UNRUN = 'return final("error", "not-this-test")'
 WRONG = (  # what the copy does, the text changed, what it becomes, and the rules it must break with their reasons
-    ("a test that fails is called passed", '== "not ok" and status == 1:\n        return {"final": {' + FAILED,
-     '== "not ok" and status == 1:\n        return {"final": {' + PASSED, [["verdicts", "another-verdict"], ["follows-change", "not-restored"]]),
-    ("a planted defect that survives is called caught", FAILED + ', "summary": summary}}  # the defect survived',
-     PASSED + ', "summary": summary}}', [["verdicts", "another-verdict"]]),
-    ("a test that did not run is called failed", '"verdict": "error", "reason": "not-this-test"', FAILED, [["unanswered", "another-verdict"]]),
-    ("it stops when a test did not run", 'return {"final": {"verdict": "error", "reason": "not-this-test", "summary": summary}}', "raise SystemExit(1)",
-     [["unanswered", "refused"]]),
+    ("a test that fails is called passed", 'if not planted:\n            return final("failed")', 'if not planted:\n            return final("passed")',
+     [["verdicts", "another-verdict"], ["follows-change", "not-restored"]]),
+    ("a planted defect that survives is called caught", 'final("failed" if planted else "passed")', 'final("passed")', [["verdicts", "another-verdict"]]),
+    ("a result does not say how far it looked", '"strength": STRENGTH, "reach": reach}', '"strength": STRENGTH}', [["reach", "not-stated"]]),
+    ("a test that did not run is called failed", UNRUN, 'return final("failed")', [["unanswered", "another-verdict"]]),
+    ("it stops when a test did not run", UNRUN, "raise SystemExit(1)", [["unanswered", "refused"]]),
 )
 
 

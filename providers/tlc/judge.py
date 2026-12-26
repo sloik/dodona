@@ -7,6 +7,18 @@ from __future__ import annotations
 import re
 
 NO_ERROR = "Model checking completed. No error has been found."
+COUNT = re.compile(r"^([0-9][0-9,]*) states generated, ([0-9][0-9,]*) distinct states found, ([0-9][0-9,]*) states left on queue\.", re.M)
+
+
+def reach(seen: dict, output: str) -> dict:
+    """How far a finished run searched, for the `reach` of its result (decision 0080): the checker's last count of states,
+    where it printed one. A search that found the violation it was to show has done all it was asked to. One that stopped
+    at a violation nobody expected has not looked at the rest."""
+    violation = "violation" in seen["outcome"] and seen["outcome"] != "no-violation"
+    counts = COUNT.findall(output)
+    names = ("states_generated", "distinct_states", "states_left_on_queue")
+    stated = {name: int(count.replace(",", "")) for name, count in zip(names, counts[-1])} if counts else {}
+    return {"finished": seen["match"] or not violation, "stated": {**stated, **({"ended_at": "violation"} if violation else {})}}
 
 
 def judge(case: dict, exit_code: int | None, output: str) -> dict:
