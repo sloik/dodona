@@ -2300,7 +2300,7 @@ def github_action_controls() -> list[str]:
 # The checks that main's ruleset requires. This runs offline, so .github/site/required_checks.py asks GitHub whether it still does.
 REQUIRED_CHECK_NAMES = frozenset({
     "checks (linux)", "checks (macos)", "checks (windows)",
-    "planted defects (first kernel)", "planted defects (second kernel)", "lint",
+    "planted defects (first kernel)", "planted defects (second kernel)", "lint", "first run",
     "documents follow code (judged by main)", "metrics only go up (judged by main)",
 })
 
