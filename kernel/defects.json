@@ -2496,8 +2496,8 @@
       "name": "run treats an executor error as unsupported",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "Fate::Verdict(v) => {\n                        let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None };",
-      "replace": "Fate::Verdict(v) => {\n                        let e = if v == \"error\" {\n                            Ended::Verdict { verdict: \"unsupported\".to_owned(), strength: Value::Null, reason: Some(\"reported-as-unsupported\".to_owned()) }\n                        } else {\n                            Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None }\n                        };",
+      "find": "Fate::Verdict(v) => {\n                        let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None, said: None };",
+      "replace": "Fate::Verdict(v) => {\n                        let e = if v == \"error\" {\n                            Ended::Verdict { verdict: \"unsupported\".to_owned(), strength: Value::Null, reason: Some(\"reported-as-unsupported\".to_owned()), said: None }\n                        } else {\n                            Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None, said: None }\n                        };",
       "witness": "run-receipts-judge: a single invocation recovers after missing-report",
       "model_witnesses": {
         "liveness/mutant_gives_up_on_error": "run-receipts-judge: a single invocation recovers after missing-report"
@@ -3185,8 +3185,8 @@
       "witness": "status-judge: scoped: link patterns without scopes are refused",
       "model_case": null,
       "file": "src/project_status.rs",
-      "find": "        return !links.iter().any(|l| l.opt(\"patterns\").is_some());\n",
-      "replace": "        return true;\n"
+      "find": "        }) && !links.iter().any(|l| l.opt(\"patterns\").is_some());\n",
+      "replace": "        });\n"
     },
     {
       "name": "status: a standby link's sample plan is judged",
@@ -3561,6 +3561,262 @@
       "file": "src/tree.rs",
       "find": "status(confirmed, &root, &children, min)",
       "replace": "status(confirmed, &root, &children, if input.get(\"policy\").opt(\"min_hard_gates\").is_none() { 0 } else { min })"
+    },
+    {
+      "name": "status: why a definition was rejected is not given",
+      "witness": "status-judge: why a definition was rejected is given in its provider's words",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                [\"code\", \"detail\"]\n                    .into_iter()\n                    .filter_map(|key| r.text(key)",
+      "replace": "                [\"\"; 0]\n                    .into_iter()\n                    .filter_map(|key| r.text(key)"
+    },
+    {
+      "name": "status: a rejected definition without words is left out",
+      "witness": "status-judge: a rejected definition without words keeps its name",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        out.refused.extend(rejected.iter().map(|r| {\n",
+      "replace": "        out.refused.extend(rejected.iter().filter(|r| r.text(\"code\").is_some() || r.text(\"detail\").is_some()).map(|r| {\n"
+    },
+    {
+      "name": "status: a provider's words for a rejection are put on one line",
+      "witness": "status-judge: a rejected definition's words are passed on as they are",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "r.text(key).map(|words| (key, json::string(words)))",
+      "replace": "r.text(key).map(|words| (key, json::string(&words.split_whitespace().collect::<Vec<_>>().join(\" \"))))"
+    },
+    {
+      "name": "status: a name rejected twice keeps one reason",
+      "witness": "status-judge: a definition rejected for several reasons is listed with each of them once",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        (\"not_checkable_why\", canonical_set(&obligations.refused)),\n",
+      "replace": "        (\"not_checkable_why\", canonical_set(&obligations.refused.iter().enumerate()\n            .filter(|(n, w)| !obligations.refused[n + 1..].iter().any(|o| o.text(\"binding\") == w.text(\"binding\") && o.text(\"name\") == w.text(\"name\")))\n            .map(|(_, w)| w.clone()).collect::<Vec<_>>())),\n"
+    },
+    {
+      "name": "status: what was rejected is listed as it came",
+      "witness": "status-judge: a definition rejected for several reasons is listed with each of them once",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        (\"not_checkable_why\", canonical_set(&obligations.refused)),\n",
+      "replace": "        (\"not_checkable_why\", Value::Array(obligations.refused.clone())),\n"
+    },
+    {
+      "name": "status: which binding rejected a definition is not told",
+      "witness": "status-judge: two bindings that reject one name each say why",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            let mut why = vec![\n                (\"binding\", json::string(&binding.name)),\n",
+      "replace": "            let mut why = vec![\n                (\"binding\", json::string(&bindings[0].name)),\n"
+    },
+    {
+      "name": "status: a pattern that matches nothing raises no doubt",
+      "witness": "status-judge: a pattern that matches nothing is doubted where its criterion has a check",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        (intents.unmatched, \"a check pattern matches no obligation, though its criterion has a check\"),\n",
+      "replace": ""
+    },
+    {
+      "name": "status: a missing pattern is doubted where its criterion has no check",
+      "witness": "status-judge: a pattern that matches nothing raises no doubt where its criterion has no check",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "if !lost.is_empty() && !all_links.is_empty() {",
+      "replace": "if !lost.is_empty() {"
+    },
+    {
+      "name": "status: an empty list of unmatched patterns raises the doubt",
+      "witness": "status-judge: an empty list of unmatched patterns raises no doubt",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "if !lost.is_empty() && !all_links.is_empty() {",
+      "replace": "if c.opt(\"unmatched\").is_some() && !all_links.is_empty() {"
+    },
+    {
+      "name": "status: a missing pattern is doubted for another criterion's check",
+      "witness": "status-judge: one criterion's missing pattern raises no doubt for another that has a check",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "if !lost.is_empty() && !all_links.is_empty() {",
+      "replace": "if !lost.is_empty() && i.get(\"criteria\").array().iter().any(|other| !other.get(\"links\").array().is_empty()) {"
+    },
+    {
+      "name": "status: a soft criterion's missing pattern is not doubted",
+      "witness": "status-judge: a soft criterion's missing pattern is doubted too",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "if !lost.is_empty() && !all_links.is_empty() {",
+      "replace": "if !lost.is_empty() && !all_links.is_empty() && c.text(\"gate\") != Some(\"soft\") {"
+    },
+    {
+      "name": "status: the doubt for a missing pattern comes before a scope's",
+      "witness": "status-judge: the doubt for a missing pattern comes after a scope's and before the deferred clock's",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        (intents.unresolved_scope, \"a scoped check pattern matches no obligation in this project\"),\n        (intents.unmatched, \"a check pattern matches no obligation, though its criterion has a check\"),\n",
+      "replace": "        (intents.unmatched, \"a check pattern matches no obligation, though its criterion has a check\"),\n        (intents.unresolved_scope, \"a scoped check pattern matches no obligation in this project\"),\n"
+    },
+    {
+      "name": "status: the doubt for a missing pattern comes after the deferred clock's",
+      "witness": "status-judge: the doubt for a missing pattern comes after a scope's and before the deferred clock's",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        (intents.unmatched, \"a check pattern matches no obligation, though its criterion has a check\"),\n        (clock_unresolved(&report), \"a deferred gate's clock has not started or cannot run\"),\n",
+      "replace": "        (clock_unresolved(&report), \"a deferred gate's clock has not started or cannot run\"),\n        (intents.unmatched, \"a check pattern matches no obligation, though its criterion has a check\"),\n"
+    },
+    {
+      "name": "status: missing patterns are listed as they came",
+      "witness": "status-judge: missing patterns are listed by criterion, intent and pattern",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        (\"not_matched\", canonical_set(&intents.missing)),\n",
+      "replace": "        (\"not_matched\", Value::Array(intents.missing.clone())),\n"
+    },
+    {
+      "name": "status: a missing pattern of another project's scope is named",
+      "witness": "status-judge: scoped: only the judged project's missing patterns are named",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                    missing.borrow_mut().extend(lost.iter().map(|pattern| {\n",
+      "replace": "                    if let Some(Value::Object(members)) = scopes {\n                        lost = members.iter().flat_map(|(_, p)| strings(Some(p)).unwrap_or_default())\n                            .filter(|p| !all_links.iter().any(|l| strings(l.opt(\"patterns\")).unwrap_or_default().contains(p))).collect();\n                    }\n                    missing.borrow_mut().extend(lost.iter().map(|pattern| {\n"
+    },
+    {
+      "name": "status: unmatched patterns beside scopes are accepted",
+      "witness": "status-judge: scoped: unmatched patterns beside scopes are refused",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "    if c.opt(\"unmatched\").is_some() {\n        return false;\n    }\n",
+      "replace": ""
+    },
+    {
+      "name": "status: unmatched patterns given as text are accepted",
+      "witness": "status-judge: unmatched patterns given as text",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "strings(Some(u)).is_some_and(|p| once(&p) && p.iter().all(|x| !x.is_empty()))",
+      "replace": "list(Some(u)).is_none() || strings(Some(u)).is_some_and(|p| once(&p) && p.iter().all(|x| !x.is_empty()))"
+    },
+    {
+      "name": "status: unmatched patterns given as null count as none",
+      "witness": "status-judge: unmatched patterns given as null",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "strings(Some(u)).is_some_and(|p| once(&p) && p.iter().all(|x| !x.is_empty()))",
+      "replace": "matches!(u, Value::Null) || strings(Some(u)).is_some_and(|p| once(&p) && p.iter().all(|x| !x.is_empty()))"
+    },
+    {
+      "name": "status: an unmatched pattern may be empty",
+      "witness": "status-judge: an unmatched pattern that is empty",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "strings(Some(u)).is_some_and(|p| once(&p) && p.iter().all(|x| !x.is_empty()))",
+      "replace": "strings(Some(u)).is_some_and(|p| once(&p))"
+    },
+    {
+      "name": "status: an unmatched pattern may be a number",
+      "witness": "status-judge: an unmatched pattern that is a number",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "strings(Some(u)).is_some_and(|p| once(&p) && p.iter().all(|x| !x.is_empty()))",
+      "replace": "list(Some(u)).is_some_and(|p| { let p: Vec<String> = p.iter().filter(|x| matches!(x, Value::String(_))).map(|x| x.str().to_owned()).collect(); once(&p) && p.iter().all(|x| !x.is_empty()) })"
+    },
+    {
+      "name": "status: an unmatched pattern may be given twice",
+      "witness": "status-judge: an unmatched pattern given twice",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "strings(Some(u)).is_some_and(|p| once(&p) && p.iter().all(|x| !x.is_empty()))",
+      "replace": "strings(Some(u)).is_some_and(|p| p.iter().all(|x| !x.is_empty()))"
+    },
+    {
+      "name": "run: a check without a verdict is not named",
+      "witness": "run-receipts-judge: checks without a verdict are listed by how each ended",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        canonical_set(&entries)\n    }\n\n    /// Step 14's reading",
+      "replace": "        canonical_set(&entries[..0])\n    }\n\n    /// Step 14's reading"
+    },
+    {
+      "name": "run: checks without a verdict are listed in the order checked",
+      "witness": "run-receipts-judge: checks without a verdict are listed by how each ended",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        canonical_set(&entries)\n    }\n\n    /// Step 14's reading",
+      "replace": "        Value::Array(entries)\n    }\n\n    /// Step 14's reading"
+    },
+    {
+      "name": "run: a provider's words are given as the host's reason",
+      "witness": "run-receipts-judge: checks without a verdict are listed by how each ended",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "said.as_deref().map(|words| (\"provider_reason\", words))",
+      "replace": "said.as_deref().map(|words| (\"reason\", words))"
+    },
+    {
+      "name": "run: a failed check is listed as without a verdict",
+      "witness": "run-receipts-judge: a failed verdict is recorded",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "Ended::Verdict { verdict, .. } if verdict == \"passed\" || verdict == \"failed\" => return None,",
+      "replace": "Ended::Verdict { verdict, .. } if verdict == \"passed\" => return None,"
+    },
+    {
+      "name": "run: a refused check does not say which rule refused it",
+      "witness": "run-receipts-judge: a check asking for a ninth run is refused",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "Ended::Refused(reason) => (\"refused\", Some((\"reason\", *reason))),",
+      "replace": "Ended::Refused(_) => (\"refused\", None),"
+    },
+    {
+      "name": "run: a provider's word teardown refuses the run",
+      "witness": "run-receipts-judge: a provider's word teardown is not the host's",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                        reason: f.text(\"reason\").filter(|reason| {\n                            verdict == \"unsupported\" && crate::status::valid_unsupported_reason(reason)\n                        }).map(str::to_owned),\n",
+      "replace": "                        reason: f.text(\"reason\").map(str::to_owned),\n"
+    },
+    {
+      "name": "run: a provider's reason that is no string is passed on",
+      "witness": "run-receipts-judge: a provider's reason that is no string is left out",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "said: f.text(\"reason\").filter(|_| verdict != \"passed\" && verdict != \"failed\").map(str::to_owned),",
+      "replace": "said: f.opt(\"reason\").filter(|_| verdict != \"passed\" && verdict != \"failed\").map(|r| if let Value::String(s) = r { s.clone() } else { json::encode(r) }),"
+    },
+    {
+      "name": "run: a provider's words for no verdict are put on one line",
+      "witness": "run-receipts-judge: a provider's reason is passed on as it is",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "said: f.text(\"reason\").filter(|_| verdict != \"passed\" && verdict != \"failed\").map(str::to_owned),",
+      "replace": "said: f.text(\"reason\").filter(|_| verdict != \"passed\" && verdict != \"failed\").map(|r| r.split_whitespace().collect::<Vec<_>>().join(\" \")),"
+    },
+    {
+      "name": "run: a check its provider ends before any run keeps its words back",
+      "witness": "run-receipts-judge: a check its provider ends before any run says why",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                Err((plan, Ended::Verdict { verdict, strength, reason, said }, check.runs))\n",
+      "replace": "                Err((plan, Ended::Verdict { verdict, strength, reason, said: said.filter(|_| check.runs > 0) }, check.runs))\n"
+    },
+    {
+      "name": "run: a retried check keeps the words of its first ending",
+      "witness": "run-receipts-judge: a reason from an earlier try is not kept",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "                    finished[index] = replacement?;\n",
+      "replace": "                    let earlier = match &finished[index].ended {\n                        Ended::Verdict { said, .. } => said.clone(),\n                        Ended::Refused(_) => None,\n                    };\n                    finished[index] = replacement?;\n                    if let Ended::Verdict { said, .. } = &mut finished[index].ended {\n                        *said = said.take().or(earlier);\n                    }\n"
+    },
+    {
+      "name": "run: words outlive the outcome they were said about",
+      "witness": "run-receipts-judge: an unsupported reason for changed inputs is withheld",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            let Some(c) = checkable.filter(|c| inputs_still_match(c, identity_of)) else {\n                f.ended = Ended::Verdict { verdict: \"error\".to_owned(), strength: Value::Null, reason: None, said: None };\n",
+      "replace": "            let Some(c) = checkable.filter(|c| inputs_still_match(c, identity_of)) else {\n                f.ended = Ended::Verdict { verdict: \"error\".to_owned(), strength: Value::Null, reason: None, said: reason.clone() };\n"
     }
   ],
   "unit_defects": [

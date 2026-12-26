@@ -24,7 +24,7 @@
       "type": "object",
       "required": [
         "judged", "report", "coverage", "policy_source", "ledger", "not_served",
-        "not_checkable", "policy_not_applied", "project_doubts", "project_status"
+        "not_checkable", "not_checkable_why", "not_matched", "policy_not_applied", "project_doubts", "project_status"
       ],
       "additionalProperties": false,
       "properties": {
@@ -68,6 +68,37 @@
           }
         },
         "not_checkable": { "$ref": "#/$defs/names" },
+        "not_checkable_why": {
+          "type": "array",
+          "description": "Why each name in not_checkable was refused, in its provider's own words (decision 0082). No rule reads them.",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["binding", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "binding": { "type": "string" },
+              "name": { "type": "string" },
+              "code": { "type": "string" },
+              "detail": { "type": "string" }
+            }
+          }
+        },
+        "not_matched": {
+          "type": "array",
+          "description": "Every check pattern a criterion asks for and that matches no obligation of the project (decision 0082).",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["intent", "criterion", "pattern"],
+            "additionalProperties": false,
+            "properties": {
+              "intent": { "type": "string", "minLength": 1 },
+              "criterion": { "type": "string", "minLength": 1 },
+              "pattern": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
         "policy_not_applied": { "$ref": "#/$defs/names" },
         "project_doubts": { "$ref": "#/$defs/names" },
         "touch_collisions": {

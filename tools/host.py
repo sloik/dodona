@@ -679,8 +679,9 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
                 root: pathlib.Path = ROOT, *, reader: DirectoryReader | None = None):
     """Take one obligation through start, runs and final, one run at a time: a generator that yields
     `(number, description, run_key)` for each run it needs and is sent the executor's report for it, and returns
-    `{"final", "runs", "run_keys"}` (with `"unavailable": True` when the executor said so). Refused as the host
-    checks say. Several of these can be advanced side by side, so that their runs go to the executor together."""
+    `{"final", "runs", "run_keys"}` (with `"unavailable": True` when the executor said so, and `"by_provider": True` when
+    the final is the provider's own). Refused as the host checks say. Several of these can be advanced side by side, so
+    that their runs go to the executor together."""
     known = {f["path"]: f["identity"] for f in inputs}
     if not set(obligation.get("specified_by", []) + obligation.get("targets", [])) <= set(known):
         raise Refused("unknown-file")  # an obligation names a file the check was not given
@@ -696,7 +697,7 @@ def check_steps(session: Session, obligation: dict, inputs: list[dict], tools: l
             raise Refused("neither-or-both")
         if "final" in body:
             check_final(body["final"], session.manifest, "obligation.check", runs, root)
-            return {"final": body["final"], "runs": runs, "run_keys": keys}
+            return {"final": body["final"], "runs": runs, "run_keys": keys, "by_provider": True}
         if runs >= MAX_RUNS:
             raise Refused("too-many-runs")  # refused when the next run is asked for, before it starts
         if not description_has_its_shape(body["next"]):

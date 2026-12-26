@@ -1024,6 +1024,15 @@
           },
           "description": "Evidence links the owner declared not applicable. Honoured only in a confirmed baseline."
         },
+        "unmatched": {
+          "type": "array",
+          "description": "Only for a criterion without scopes: the authored check patterns that match none of the obligations given (decision 0082). A kernel matches no pattern itself. It names these in its report, and doubts a project where the criterion has a check all the same.",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "scopes": {
           "type": "object",
           "description": "The authored check patterns for each named project configuration, keyed by project name (decision 0048). A kernel credits only links whose patterns meet the scope of the project it judges.",
@@ -1073,9 +1082,9 @@
       },
       "allOf": [
         {
-          "$comment": "Decision 0048: a link carries patterns exactly when its criterion has scopes.",
+          "$comment": "Decision 0048: a link carries patterns exactly when its criterion has scopes. Decision 0082: only a criterion without scopes names its unmatched patterns.",
           "if": {"required": ["scopes"]},
-          "then": {"properties": {"links": {"items": {"required": ["patterns"]}}}},
+          "then": {"properties": {"links": {"items": {"required": ["patterns"]}}}, "not": {"required": ["unmatched"]}},
           "else": {"properties": {"links": {"items": {"not": {"required": ["patterns"]}}}}}
         }
       ]

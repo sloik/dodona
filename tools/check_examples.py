@@ -313,7 +313,8 @@ def executor_recovery_problems(messages) -> list[str]:
 
 
 def scoped_criterion_problems(criterion) -> list[str]:
-    """A link carries patterns exactly when its criterion has scopes (decision 0048), as the kernels refuse."""
+    """A link carries patterns exactly when its criterion has scopes (decision 0048), and only a criterion without
+    them names the patterns that matched nothing (decision 0082), as the kernels refuse."""
     link = {"binding": "checks", "obligation": "o1"}
     scoped = {"id": "1", "statement": "s", "gate": "hard", "links": [dict(link, patterns=["o*"])], "scopes": {"p": ["o*"]}}
     unscoped = {"id": "1", "statement": "s", "gate": "hard", "links": [link]}
@@ -322,6 +323,14 @@ def scoped_criterion_problems(criterion) -> list[str]:
         ("an unscoped criterion without patterns", unscoped, True),
         ("a scoped link without patterns", dict(scoped, links=[link]), False),
         ("link patterns without scopes", dict(unscoped, links=[dict(link, patterns=["o*"])]), False),
+        ("unmatched patterns", dict(unscoped, unmatched=["p*", "q"]), True),
+        ("no unmatched pattern", dict(unscoped, unmatched=[]), True),
+        ("unmatched patterns beside scopes", dict(scoped, unmatched=["p*"]), False),
+        ("no unmatched pattern beside scopes", dict(scoped, unmatched=[]), False),
+        ("an unmatched pattern given twice", dict(unscoped, unmatched=["p*", "p*"]), False),
+        ("an unmatched pattern that is empty", dict(unscoped, unmatched=[""]), False),
+        ("an unmatched pattern that is a number", dict(unscoped, unmatched=[1]), False),
+        ("unmatched patterns given as text", dict(unscoped, unmatched="p*"), False),
     )
     return [f"intent criterion schema: wrong result for {label}"
             for label, candidate, valid in cases if criterion.is_valid(candidate) != valid]
@@ -749,7 +758,7 @@ def native_status_problems(validator) -> list[str]:
         "report": {"obligations": {}, "intents": {}, "project": {"status": "nothing-required"}, "rejected": 0},
         "coverage": {"intents": {}, "thinnest": {}},
         "policy_source": "fixture policy", "ledger": {"entries": 0, "torn": False},
-        "not_served": [], "not_checkable": [], "policy_not_applied": [],
+        "not_served": [], "not_checkable": [], "not_checkable_why": [], "not_matched": [], "policy_not_applied": [],
         "project_doubts": [], "project_status": "nothing-required",
     }
     problems = []

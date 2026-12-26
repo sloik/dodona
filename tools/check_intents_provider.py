@@ -215,13 +215,47 @@ def check_scoped_markdown() -> list[str]:
     return problems
 
 
+def check_unmatched_markdown() -> list[str]:
+    """A criterion without scopes names each pattern that no obligation answers to, once and sorted (decision 0082).
+    One with scopes doesn't: the patterns on its links say it, and for each project apart."""
+    problems = []
+    row = {"id": "1", "words": "Units hold", "gate": "hard", "checks": ["z-gone*", "unit/*", "a-gone", "z-gone*"]}
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work)
+        path = root / "intents" / "0001-probe.md"
+        path.parent.mkdir()
+
+        def criterion(item, names):
+            path.write_text('---\nid: "0001"\ntitle: Unmatched\nowner: owner\nworker: worker\ncriteria: ' + json.dumps([item])
+                            + '\n---\n\n# Unmatched\n\n## Criteria\n\n' + intents.table([item]) + "\n", encoding="utf-8")
+            reader = host.Session([sys.executable, str(ROOT / "providers" / "intents" / "provider.py")], root, [])
+            try:
+                answer = reader.ask("intent.index", {"binding": "intents", "files": [host.file_ref(path, root)],
+                                                     "obligations": [{"binding": "checks", "name": n} for n in names]})
+            finally:
+                reader.close()
+            return answer["intents"][0]["criteria"][0] if answer["intents"] else {"refused": answer["rejected"]}
+
+        for label, item, names, wanted in (
+            ("two patterns nothing answers to", row, ["unit/a", "unit/b"], ["a-gone", "z-gone*"]),
+            ("no obligation at all", row, [], ["a-gone", "unit/*", "z-gone*"]),
+            ("an answer to every pattern", row, ["a-gone", "unit/a", "z-gone/1"], []),
+            ("no pattern", {k: v for k, v in row.items() if k != "checks"}, ["unit/a"], []),
+            ("scopes", dict(row, scopes={"one": ["unit/*", "a-gone"], "two": ["z-gone*"]}), ["unit/a"], None),
+        ):
+            got = criterion(item, names)
+            if "refused" in got or got.get("unmatched") != wanted:
+                problems.append(f"with {label} the Markdown provider answers unmatched {json.dumps(got.get('unmatched'))}, not {json.dumps(wanted)}")
+    return problems
+
+
 def main() -> int:
     seen, rejected, bindings = provider_view(ROOT)
     read = status.read_intents(bindings)
     for item in read.values():
         item["children"] = sorted(item["children"])
     linked = sum(1 for it in seen.values() for c in it["criteria"].values() if c["checked_by"])
-    problems = check_varying_markdown() + check_scoped_markdown()
+    problems = check_varying_markdown() + check_scoped_markdown() + check_unmatched_markdown()
     if rejected:
         problems.append(f"the provider rejected {json.dumps(rejected)}")
     if seen != read:

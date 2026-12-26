@@ -182,7 +182,7 @@ class SelfStatusCounting(unittest.TestCase):
             self.stage(root, status)
             with (patch.object(trace.self_status, "checked_seal", return_value={"obligations": ["m/a"]}),
                   patch.object(trace.self_status, "protocol_validator", return_value=valid)):
-                trace.self_status.require_counted(root, "current", dict(status, counts=counts), status)
+                trace.self_status.require_counted(root, "current", dict(status, counts=counts, not_answered=[]), status)
 
     def test_counts_the_check_and_its_caught_defect(self):
         _, _, status, counts = self.counted()

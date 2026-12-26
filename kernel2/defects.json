@@ -2281,8 +2281,8 @@
       "name": "status step 5: obligations a provider rejected are not listed",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "    unchecked = unchecked.concat(rejected.map((entry) => entry.name));\n",
-      "replace": ""
+      "find": "unchecked: sortedSet(refused.map((why) => why.name))",
+      "replace": "unchecked: []"
     },
     {
       "name": "status step 5: an obligation name given by an earlier binding is accepted",
@@ -3466,16 +3466,16 @@
       "witness": "run_status_cases: scoped: another project's match does not stand in for a missing selector",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "!links.some((link) => link.patterns.includes(pattern))",
-      "replace": "!links.some((link) => link.patterns.length > 0)"
+      "find": "!criterion.links.some((link) => link.patterns.includes(pattern))",
+      "replace": "!criterion.links.some((link) => link.patterns.length > 0)"
     },
     {
       "name": "status: link patterns on an unscoped criterion are accepted",
       "witness": "run_status_cases: scoped: link patterns without scopes are refused",
       "model_case": "(project status)",
       "file": "project-status.js",
-      "find": "    return !criterion.links.some((link) => isObject(link) && Object.hasOwn(link, 'patterns'));\n",
-      "replace": "    return true;\n"
+      "find": "\n      && !criterion.links.some((link) => isObject(link) && Object.hasOwn(link, 'patterns'));\n",
+      "replace": ";\n"
     },
     {
       "name": "status: a standby link's sample plan is judged",
@@ -3876,6 +3876,262 @@
       "file": "status.js",
       "find": "liveSchedule && (hasSchedule(criterion) || verdicts.length > 0) ?",
       "replace": "liveSchedule ?"
+    },
+    {
+      "name": "status: why a definition was rejected is not given",
+      "witness": "run_status_cases: why a definition was rejected is given in its provider's words",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "for (const key of ['code', 'detail'])",
+      "replace": "for (const key of [])"
+    },
+    {
+      "name": "status: a rejected definition without words is left out",
+      "witness": "run_status_cases: a rejected definition without words keeps its name",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      refused.push(why);\n",
+      "replace": "      if (why.code !== undefined || why.detail !== undefined) refused.push(why);\n"
+    },
+    {
+      "name": "status: a provider's words for a rejection are put on one line",
+      "witness": "run_status_cases: a rejected definition's words are passed on as they are",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "isString(own(entry, key))) why[key] = entry[key];",
+      "replace": "isString(own(entry, key))) why[key] = entry[key].split(/\\s+/).join(' ');"
+    },
+    {
+      "name": "status: a name rejected twice keeps one reason",
+      "witness": "run_status_cases: a definition rejected for several reasons is listed with each of them once",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "why: canonicalSet(refused) };",
+      "replace": "why: canonicalSet([...new Map(refused.map((why) => [`${why.binding} ${why.name}`, why])).values()]) };"
+    },
+    {
+      "name": "status: what was rejected is listed as it came",
+      "witness": "run_status_cases: a definition rejected for several reasons is listed with each of them once",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "why: canonicalSet(refused) };",
+      "replace": "why: refused };"
+    },
+    {
+      "name": "status: which binding rejected a definition is not told",
+      "witness": "run_status_cases: two bindings that reject one name each say why",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "const why = { binding: binding.name, name: entry.name };",
+      "replace": "const why = { binding: bindings[0].name, name: entry.name };"
+    },
+    {
+      "name": "status: a pattern that matches nothing raises no doubt",
+      "witness": "run_status_cases: a pattern that matches nothing is doubted where its criterion has a check",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (unmatched) doubts.push(DOUBTS.unmatched);\n",
+      "replace": ""
+    },
+    {
+      "name": "status: a missing pattern is doubted where its criterion has no check",
+      "witness": "run_status_cases: a pattern that matches nothing raises no doubt where its criterion has no check",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (lost.length > 0 && links.length > 0) unmatched = true;",
+      "replace": "if (lost.length > 0) unmatched = true;"
+    },
+    {
+      "name": "status: an empty list of unmatched patterns raises the doubt",
+      "witness": "run_status_cases: an empty list of unmatched patterns raises no doubt",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (lost.length > 0 && links.length > 0) unmatched = true;",
+      "replace": "if (Object.hasOwn(criterion, 'unmatched') && links.length > 0) unmatched = true;"
+    },
+    {
+      "name": "status: a missing pattern is doubted for another criterion's check",
+      "witness": "run_status_cases: one criterion's missing pattern raises no doubt for another that has a check",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (lost.length > 0 && links.length > 0) unmatched = true;",
+      "replace": "if (lost.length > 0 && it.criteria.some((other) => other.links.length > 0)) unmatched = true;"
+    },
+    {
+      "name": "status: a soft criterion's missing pattern is not doubted",
+      "witness": "run_status_cases: a soft criterion's missing pattern is doubted too",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "if (lost.length > 0 && links.length > 0) unmatched = true;",
+      "replace": "if (lost.length > 0 && links.length > 0 && criterion.gate !== 'soft') unmatched = true;"
+    },
+    {
+      "name": "status: the doubt for a missing pattern comes before a scope's",
+      "witness": "run_status_cases: the doubt for a missing pattern comes after a scope's and before the deferred clock's",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (unresolvedScope) doubts.push(DOUBTS.unresolvedScope);\n  if (unmatched) doubts.push(DOUBTS.unmatched);\n",
+      "replace": "  if (unmatched) doubts.push(DOUBTS.unmatched);\n  if (unresolvedScope) doubts.push(DOUBTS.unresolvedScope);\n"
+    },
+    {
+      "name": "status: the doubt for a missing pattern comes after the deferred clock's",
+      "witness": "run_status_cases: the doubt for a missing pattern comes after a scope's and before the deferred clock's",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (unmatched) doubts.push(DOUBTS.unmatched);\n  if (clockUnresolved(report)) doubts.push(DOUBTS.clock);\n",
+      "replace": "  if (clockUnresolved(report)) doubts.push(DOUBTS.clock);\n  if (unmatched) doubts.push(DOUBTS.unmatched);\n"
+    },
+    {
+      "name": "status: missing patterns are listed as they came",
+      "witness": "run_status_cases: missing patterns are listed by criterion, intent and pattern",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "missing: canonicalSet(missing) };",
+      "replace": "missing };"
+    },
+    {
+      "name": "status: a missing pattern of another project's scope is named",
+      "witness": "run_status_cases: scoped: only the judged project's missing patterns are named",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "      for (const pattern of lost) missing.push(",
+      "replace": "      if (scoped) lost = Object.values(criterion.scopes).flat().filter((pattern) => !criterion.links.some((link) => link.patterns.includes(pattern)));\n      for (const pattern of lost) missing.push("
+    },
+    {
+      "name": "status: unmatched patterns beside scopes are accepted",
+      "witness": "run_status_cases: scoped: unmatched patterns beside scopes are refused",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "  if (Object.hasOwn(criterion, 'unmatched')) return false;\n",
+      "replace": ""
+    },
+    {
+      "name": "status: unmatched patterns given as text are accepted",
+      "witness": "run_status_cases: unmatched patterns given as text",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "(!Object.hasOwn(criterion, 'unmatched') || patterns(criterion.unmatched))",
+      "replace": "(!Array.isArray(own(criterion, 'unmatched')) || patterns(criterion.unmatched))"
+    },
+    {
+      "name": "status: unmatched patterns given as null count as none",
+      "witness": "run_status_cases: unmatched patterns given as null",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "(!Object.hasOwn(criterion, 'unmatched') || patterns(criterion.unmatched))",
+      "replace": "((own(criterion, 'unmatched') ?? null) === null || patterns(criterion.unmatched))"
+    },
+    {
+      "name": "status: an unmatched pattern may be empty",
+      "witness": "run_status_cases: an unmatched pattern that is empty",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "(!Object.hasOwn(criterion, 'unmatched') || patterns(criterion.unmatched))",
+      "replace": "(!Object.hasOwn(criterion, 'unmatched') || (isStrings(criterion.unmatched) && new Set(criterion.unmatched).size === criterion.unmatched.length))"
+    },
+    {
+      "name": "status: an unmatched pattern may be a number",
+      "witness": "run_status_cases: an unmatched pattern that is a number",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "(!Object.hasOwn(criterion, 'unmatched') || patterns(criterion.unmatched))",
+      "replace": "(!Object.hasOwn(criterion, 'unmatched') || (Array.isArray(criterion.unmatched) && patterns(criterion.unmatched.filter(isString))))"
+    },
+    {
+      "name": "status: an unmatched pattern may be given twice",
+      "witness": "run_status_cases: an unmatched pattern given twice",
+      "model_case": "(project status)",
+      "file": "project-status.js",
+      "find": "(!Object.hasOwn(criterion, 'unmatched') || patterns(criterion.unmatched))",
+      "replace": "(!Object.hasOwn(criterion, 'unmatched') || (Array.isArray(criterion.unmatched) && patterns([...new Set(criterion.unmatched)])))"
+    },
+    {
+      "name": "run: a check without a verdict is not named",
+      "witness": "run_run_cases: checks without a verdict are listed by how each ended",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "  return canonicalSet(entries);\n",
+      "replace": "  return [];\n"
+    },
+    {
+      "name": "run: checks without a verdict are listed in the order checked",
+      "witness": "run_run_cases: checks without a verdict are listed by how each ended",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "  return canonicalSet(entries);\n",
+      "replace": "  return entries;\n"
+    },
+    {
+      "name": "run: a provider's words are given as the host's reason",
+      "witness": "run_run_cases: checks without a verdict are listed by how each ended",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "entry.provider_reason = end.said;",
+      "replace": "entry.reason = end.said;"
+    },
+    {
+      "name": "run: a failed check is listed as without a verdict",
+      "witness": "run_run_cases: a failed verdict is recorded",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "    if (ended === 'passed' || ended === 'failed') continue;\n",
+      "replace": "    if (ended === 'passed') continue;\n"
+    },
+    {
+      "name": "run: a refused check does not say which rule refused it",
+      "witness": "run_run_cases: a check asking for a ninth run is refused",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "    if (ended === 'refused') entry.reason = end.reason;\n    else if (",
+      "replace": "    if ("
+    },
+    {
+      "name": "run: a provider's word teardown refuses the run",
+      "witness": "run_run_cases: a provider's word teardown is not the host's",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "    if (verdict === 'unsupported' && validUnsupportedReason(reason)) result.reason = reason;\n",
+      "replace": "    if (isString(reason)) result.reason = reason;\n"
+    },
+    {
+      "name": "run: a provider's reason that is no string is passed on",
+      "witness": "run_run_cases: a provider's reason that is no string is left out",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "if (verdict !== 'passed' && verdict !== 'failed' && isString(reason)) result.said = reason;",
+      "replace": "if (verdict !== 'passed' && verdict !== 'failed' && reason !== undefined) result.said = canonicalSet([reason]).map(String)[0];"
+    },
+    {
+      "name": "run: a provider's words for no verdict are put on one line",
+      "witness": "run_run_cases: a provider's reason is passed on as it is",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "isString(reason)) result.said = reason;",
+      "replace": "isString(reason)) result.said = reason.split(/\\s+/).join(' ');"
+    },
+    {
+      "name": "run: a check its provider ends before any run keeps its words back",
+      "witness": "run_run_cases: a check its provider ends before any run says why",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "      if (step.said !== undefined) record.end.said = step.said;\n",
+      "replace": "      if (step.said !== undefined && record.receipts.length > 0) record.end.said = step.said;\n"
+    },
+    {
+      "name": "run: a retried check keeps the words of its first ending",
+      "witness": "run_run_cases: a reason from an earlier try is not kept",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "          ends[index] = replacement;\n",
+      "replace": "          ends[index] = { said: ends[index].said, ...replacement };\n"
+    },
+    {
+      "name": "run: words outlive the outcome they were said about",
+      "witness": "run_run_cases: an unsupported reason for changed inputs is withheld",
+      "model_case": null,
+      "file": "project-run.js",
+      "find": "else if (ended === end.outcome && end.said !== undefined)",
+      "replace": "else if (end.said !== undefined)"
     }
   ],
   "unit_defects": [

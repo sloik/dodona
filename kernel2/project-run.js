@@ -27,7 +27,7 @@ const { executeResumable, preparationOf } = require('./resumable-executor');
 const EXECUTOR_MARGIN_MS = 60000;
 const EXECUTOR_MOST_MS = 24 * 60 * 60 * 1000;
 const {
-  readInput, isRelative, checkInput, isDirectory, fileId, stepsOf, snapshotOf, endSession, teardownStop, reportOf, rereadOf, Stop,
+  readInput, isRelative, checkInput, isDirectory, fileId, stepsOf, snapshotOf, endSession, teardownStop, reportOf, rereadOf, canonicalSet, Stop,
 } = require('./project-status');
 
 // The statuses that are a current result: reused, nothing sent for them.
@@ -257,6 +257,23 @@ function countsOf(plan, outcomes) {
   return counts;
 }
 
+// `not_answered` (decision 0082 rule 3): each check of this run without a verdict, under the outcome `counts` has for
+// it. A refused check gives the rule that refused it, which is the host's to say. One that its provider's own final
+// ended gives that final's words, `said`, under a name of its own, so that nothing a provider says can stand as the
+// host's. An outcome the host changed after the final, because a file had changed, is not what the provider spoke of.
+function notAnswered(ends, outcomes) {
+  const entries = [];
+  for (const [at, end] of ends.entries()) {
+    const ended = outcomes[at];
+    if (ended === 'passed' || ended === 'failed') continue;
+    const entry = { binding: end.binding, name: end.name, ended };
+    if (ended === 'refused') entry.reason = end.reason;
+    else if (ended === end.outcome && end.said !== undefined) entry.provider_reason = end.said;
+    entries.push(entry);
+  }
+  return canonicalSet(entries);
+}
+
 // Steps 1 to 10. The providers are asked as the status command asks them, except that
 // the session of every binding that lists obligation.check stays open after its answer
 // (step 5 of the run), whether or not anything of it is planned: `sessions`, in the
@@ -314,7 +331,7 @@ async function afterClosing(error, sessions) {
 
 // Step 11: checks on the sessions kept at step 5. A step of a check is one of
 //   {outcome: 'next', number, run_key, run}       a run to be given to the executor
-//   {outcome: 'final', verdict, strength}          the final, as the provider gave it
+//   {outcome: 'final', verdict, strength, said}    the final, as the provider gave it; `said`, its words where it has a string
 //   {outcome: 'refused', reason}                   this check ends with no verdict
 // and a reason that says the session broke is thrown as a Stop: the whole run is refused.
 
@@ -372,6 +389,7 @@ async function exchange(check, body) {
     const { verdict, strength, reason } = reply.final;
     const result = { outcome: 'final', verdict, strength };
     if (verdict === 'unsupported' && validUnsupportedReason(reason)) result.reason = reason;
+    if (verdict !== 'passed' && verdict !== 'failed' && isString(reason)) result.said = reason;
     return result;
   }
   const problem = rules.runProblem(reply.next, check.rules);
@@ -532,6 +550,7 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
     if (step.outcome === 'final') {
       record.end = { outcome: step.verdict, strength: step.strength };
       if (step.reason !== undefined) record.end.reason = step.reason;
+      if (step.said !== undefined) record.end.said = step.said;
       if (step.verdict === 'passed' || step.verdict === 'failed') record.end.runs = record.receipts;
     } else if (step.outcome === 'refused') record.end = { outcome: 'refused', reason: step.reason };
   };
@@ -572,7 +591,7 @@ async function checkAll(sessions, plan, root, execute, floorMs = 0, reader = nul
 // A check that ended because its batch executor could not be confirmed gone (decision
 // 0051, step 12): a result of its own, which no automatic retry takes, since the processes
 // of that attempt may still be running against the same inputs. Only the host sets it: a
-// provider's `error` final carries no reason.
+// provider's words for an `error` are kept as `said`, never as the reason.
 function endedByTeardown(end) {
   return end !== null && end.outcome === 'error' && end.reason === 'teardown';
 }
@@ -791,11 +810,12 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
   }
   try {
     const { snapshot, plan, sessions } = await planStage(asked, record);
+    let ends;
     let outcomes;
     try {
       const assignments = await bookSamples(asked, sessions, plan, { waitMs, io, release });
       const checkRound = (checks, retry = false) => checkAll(sessions, { check: checks, assignments }, asked.root, run, asked.batch_wait_floor_ms, reader, retry);
-      const ends = await checkRound(plan.check);
+      ends = await checkRound(plan.check);
       let eligible = ends.map((_, index) => index);
       for (let round = 0; round < (asked.check_retries ?? 0); round += 1) {
         const retry = eligible.filter((index) => {
@@ -832,7 +852,7 @@ async function runProject(asked, { execute, plan: planStage = planRun, waitMs, i
       throw refusal;
     }
     const counts = countsOf(plan, outcomes);
-    const output = { ...reportOf(asked, rereadOf(asked, snapshot)), counts };
+    const output = { ...reportOf(asked, rereadOf(asked, snapshot)), counts, not_answered: notAnswered(ends, outcomes) };
     if (transcript !== null) writeTranscript(asked.root, asked.transcript, transcript);
     return output;
   } finally {
@@ -898,5 +918,5 @@ function preflightBytes(bytes) {
 
 module.exports = {
   preflight, preflightBytes, diskName, planOf, countsOf, planRun, closeSessions, afterClosing, startCheck, exchange, SESSION_BROKE,
-  checkAll, batchWait, executeBatch, recordVerdicts, runProject, projectRun,
+  checkAll, batchWait, executeBatch, recordVerdicts, notAnswered, runProject, projectRun,
 };

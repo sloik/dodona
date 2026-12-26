@@ -14,7 +14,7 @@ const path = require('node:path');
 
 const {
   preflight, preflightBytes, diskName, planOf, countsOf, planRun, closeSessions, afterClosing, startCheck, exchange, checkAll, batchWait,
-  executeBatch, recordVerdicts, runProject,
+  executeBatch, recordVerdicts, notAnswered, runProject,
 } = require('./project-run');
 const { runKey, shapeProblem, firstLineReader } = require('./check');
 const crypto = require('node:crypto');
@@ -1328,6 +1328,32 @@ const ENDS = [
   { binding: 'zeta', name: 'z1', outcome: 'refused', reason: 'check-not-offered' },
 ];
 
+// Decision 0082 rule 3. The kit judges the same through whole runs; here each ending stands alone.
+test('not answered: the host\'s reason for a refusal, the provider\'s words for its own final, nothing for the rest', () => {
+  const end = (name, outcome, more = {}) => ({ binding: 'alpha', name, outcome, ...more });
+  const ends = [
+    end('a', 'passed', { strength: { class: 'c', rank: 'bounded' }, runs: [RECORDED_RUN] }),
+    end('b', 'unsupported', { reason: 'no-build', said: 'no-build' }),
+    end('c', 'refused', { reason: 'bad-verdict' }),
+    end('d', 'error', { said: 'teardown' }),
+    end('e', 'error'),
+    end('f', 'unsupported', { reason: 'no-build', said: 'no-build' }),
+    end('g', 'unavailable'),
+    end('h', 'failed', { strength: { class: 'c', rank: 'bounded' }, runs: [RECORDED_RUN] }),
+  ];
+  // A file of `f` and one of `h` had changed when they were read again: the host made both an error, and nobody gave words for that.
+  const outcomes = ['passed', 'unsupported', 'refused', 'error', 'error', 'error', 'unavailable', 'error'];
+  assert.deepEqual(notAnswered(ends, outcomes), [
+    { binding: 'alpha', ended: 'error', name: 'd', provider_reason: 'teardown' },
+    { binding: 'alpha', ended: 'error', name: 'e' },
+    { binding: 'alpha', ended: 'error', name: 'f' },
+    { binding: 'alpha', ended: 'error', name: 'h' },
+    { binding: 'alpha', ended: 'refused', name: 'c', reason: 'bad-verdict' },
+    { binding: 'alpha', ended: 'unavailable', name: 'g' },
+    { binding: 'alpha', ended: 'unsupported', name: 'b', provider_reason: 'no-build' },
+  ]);
+});
+
 const evidence = (name, preimage, verdict, strength, level) => ({
   obligation: name, preimage, core_key: identityOf(preimage), platform: 'linux/x86_64', verdict, writer: 'w', strength, level, runs: [RECORDED_RUN],
 });
@@ -1595,8 +1621,9 @@ test('run: checked, recorded and reported as the status command reports; a secon
     assert.deepEqual([out.report.obligations.a1.status, out.report.obligations.a2.status], ['passed', 'failed']);
     assert.deepEqual(out.ledger, { entries: 2, torn: false });
     // Its report is what the status command reports straight after.
-    const { counts, ...reported } = out;
+    const { counts, not_answered: silent, ...reported } = out;
     countsAddUp(counts);
+    assert.deepEqual(silent, []);
     assert.deepEqual(reported, await projectStatus(Buffer.from(JSON.stringify(asked))));
     everyProcessShutDown(log);
     // Again: everything current is reused, nothing is sent to the executor, nothing more recorded.
@@ -1604,7 +1631,8 @@ test('run: checked, recorded and reported as the status command reports; a secon
     const again = await runProject(asked, { execute: second.execute });
     assert.equal(second.batches.length, 0);
     assert.deepEqual(again.counts, { obligations: 2, reused: 2, checked: 0, ...COUNT_ZERO, not_checkable: 1 });
-    const { counts: againCounts, ...reportedAgain } = again;
+    const { counts: againCounts, not_answered: silentAgain, ...reportedAgain } = again;
+    assert.deepEqual(silentAgain, []);
     countsAddUp(againCounts);
     assert.deepEqual(reportedAgain, reported);
     everyProcessShutDown(log);
@@ -1620,6 +1648,7 @@ test('run: no verdict from the executor records nothing, and the counts still ad
     const out = await runProject(asked, { execute: scripted(() => ({})).execute });
     assert.deepEqual(out.counts, { obligations: 2, reused: 0, checked: 2, ...COUNT_ZERO, unavailable: 2, not_checkable: 1 });
     countsAddUp(out.counts);
+    assert.deepEqual(out.not_answered, ['a1', 'a2'].map((name) => ({ binding: 'zeta', name, ended: 'unavailable' })));
     assert.equal(fs.existsSync(path.join(root, 'l', 'run.ledger')), false);
     everyProcessShutDown(log);
   } finally {
@@ -1813,10 +1842,11 @@ test('the run command checks, records and reports as status does, with counts', 
     asked.transcript = 'transcript.json';
     const out = command('run', Buffer.from(JSON.stringify(asked)), root);
     assert.deepEqual(Object.keys(out), ['judged', 'report', 'coverage', 'policy_source', 'ledger', 'not_served', 'not_checkable',
-      'policy_not_applied', 'project_doubts', 'project_status', 'counts']);
+      'not_checkable_why', 'not_matched', 'policy_not_applied', 'project_doubts', 'project_status', 'counts', 'not_answered']);
     assert.deepEqual(out.counts, { obligations: 2, reused: 0, checked: 2, ...COUNT_ZERO, passed: 1, failed: 1, not_checkable: 1 });
-    const { counts, ...reported } = out;
+    const { counts, not_answered: silent, ...reported } = out;
     countsAddUp(counts);
+    assert.deepEqual(silent, []);
     const status = command('status', Buffer.from(JSON.stringify(asked)), root);
     assert.deepEqual(reported, status);
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'transcript.json'), 'utf8')).length, 13);

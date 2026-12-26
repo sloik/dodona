@@ -146,7 +146,7 @@ class StatusEvidenceTests(unittest.TestCase):
     def test_report_counts_the_named_criteria(self):
         status, defects = planted_status()
         result = status["report"]["intents"]["0005"]
-        run = dict(status, counts={"passed": 6})
+        run = dict(status, counts={"passed": 6}, not_answered=[])
         self.assertEqual(extract_report(run, status, status, defects=defects), result)
         with self.assertRaisesRegex(ValueError, "must agree"):
             extract_report(run, status, {}, defects=defects)
@@ -178,11 +178,11 @@ class PlantedDefects(unittest.TestCase):
         status, defects = planted_status()
         change(status, defects)
         with self.assertRaisesRegex(ValueError, detail):
-            extract_report(dict(status, counts={}), status, status, defects=defects)
+            extract_report(dict(status, counts={}, not_answered=[]), status, status, defects=defects)
 
     def test_every_planted_defect_caught_counts_each_criterion_once(self):
         status, defects = planted_status()
-        self.assertEqual(extract_report(dict(status, counts={}), status, status, defects=defects),
+        self.assertEqual(extract_report(dict(status, counts={}, not_answered=[]), status, status, defects=defects),
                          {"score": {"met": 3, "of": 3}})
 
     def test_a_missing_planted_defect_refuses(self):

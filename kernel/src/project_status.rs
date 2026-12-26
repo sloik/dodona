@@ -1235,6 +1235,8 @@ struct Obligations {
     /// Every obligation as {"binding", "name"}, sorted by binding and then name.
     listed: Vec<(String, String)>,
     not_checkable: Vec<String>,
+    /// What each provider refused, with its own words for it (decision 0082 rule 1).
+    refused: Vec<Value>,
     /// For the run command only (empty for `status`): the session of each
     /// binding that lists `obligation.check`, kept open, sorted by binding.
     kept: Vec<Kept>,
@@ -1355,6 +1357,7 @@ fn obligations(
         found: Vec::new(),
         listed: Vec::new(),
         not_checkable: Vec::new(),
+        refused: Vec::new(),
         kept: Vec::new(),
         checks: Vec::new(),
     };
@@ -1535,6 +1538,19 @@ fn obligations(
         }
         out.not_checkable
             .extend(rejected.iter().map(|r| r.get("name").str().to_owned()));
+        // Decision 0082 rule 1: the provider's own words, unchanged. Nothing here reads them.
+        out.refused.extend(rejected.iter().map(|r| {
+            let mut why = vec![
+                ("binding", json::string(&binding.name)),
+                ("name", r.get("name").clone()),
+            ];
+            why.extend(
+                ["code", "detail"]
+                    .into_iter()
+                    .filter_map(|key| r.text(key).map(|words| (key, json::string(words)))),
+            );
+            json::object(why)
+        }));
         if let Some(session) = session {
             // `greet` has read the manifest with `host::manifest`, so it has this shape.
             let (declared, ceiling) = host::manifest(&json::object(vec![(
@@ -1594,12 +1610,19 @@ fn criterion_shaped(c: &Value) -> bool {
 }
 /// Decision 0048: a scoped criterion maps project names to distinct patterns, and each of its links names the
 /// authored patterns it matched, all from those scopes. A criterion without scopes carries no link patterns.
+/// Decision 0082: only it may name the authored patterns that matched nothing; for a scoped one the links say it already.
 fn scoped_links_shaped(c: &Value) -> bool {
     let links = list(c.opt("links")).unwrap_or(&[]);
-    let distinct = |items: &[String]| !items.is_empty() && (1..items.len()).all(|k| !items[..k].contains(&items[k]));
+    let once = |items: &[String]| (1..items.len()).all(|k| !items[..k].contains(&items[k]));
+    let distinct = |items: &[String]| !items.is_empty() && once(items);
     let Some(scopes) = c.opt("scopes") else {
-        return !links.iter().any(|l| l.opt("patterns").is_some());
+        return c.opt("unmatched").is_none_or(|u| {
+            strings(Some(u)).is_some_and(|p| once(&p) && p.iter().all(|x| !x.is_empty()))
+        }) && !links.iter().any(|l| l.opt("patterns").is_some());
     };
+    if c.opt("unmatched").is_some() {
+        return false;
+    }
     let Value::Object(members) = scopes else { return false };
     let mut declared: Vec<String> = Vec::new();
     for (name, patterns) in members.iter() {
@@ -1789,6 +1812,10 @@ struct Intents {
     /// A scoped criterion has no scope for this project, or a pattern of its scope matches nothing (decision 0048).
     unknown_scope: bool,
     unresolved_scope: bool,
+    /// Decision 0082 rule 2: an unscoped criterion with a check also has a pattern that matches nothing.
+    unmatched: bool,
+    /// Every pattern that matches no obligation of this project: {"intent", "criterion", "pattern"}.
+    missing: Vec<Value>,
     /// Authored deltas, in provider and reply order. Status judges their owner acts.
     amendments: Vec<Value>,
 }
@@ -1973,6 +2000,7 @@ fn intents(
         }
     }
     let (unknown_scope, unresolved_scope) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
+    let (unmatched, missing) = (std::cell::Cell::new(false), std::cell::RefCell::new(Vec::new()));
     let judged = answers
         .iter()
         .map(|i| {
@@ -1984,6 +2012,10 @@ fn intents(
                     // Decision 0048: only the judged project's scope earns credit, and every pattern in it must resolve.
                     let all_links = c.get("links").array();
                     let scopes = c.opt("scopes");
+                    let mut lost = strings(c.opt("unmatched")).unwrap_or_default();
+                    if !lost.is_empty() && !all_links.is_empty() {
+                        unmatched.set(true);
+                    }
                     let active: Option<Vec<String>> = scopes.and_then(|s| match (s, project_name) {
                         (Value::Object(members), Some(name)) => members.iter().find(|(k, _)| k == name).and_then(|(_, p)| strings(Some(p))),
                         _ => None,
@@ -1996,12 +2028,20 @@ fn intents(
                         }
                         (Some(_), Some(active)) => {
                             let matched = |l: &Value| strings(l.opt("patterns")).unwrap_or_default();
-                            if active.iter().any(|p| !all_links.iter().any(|l| matched(l).contains(p))) {
+                            lost = active.iter().filter(|p| !all_links.iter().any(|l| matched(l).contains(p))).cloned().collect();
+                            if !lost.is_empty() {
                                 unresolved_scope.set(true);
                             }
                             all_links.iter().filter(|l| matched(l).iter().any(|p| active.contains(p))).collect()
                         }
                     };
+                    missing.borrow_mut().extend(lost.iter().map(|pattern| {
+                        json::object(vec![
+                            ("intent", i.get("name").clone()),
+                            ("criterion", c.get("id").clone()),
+                            ("pattern", json::string(pattern)),
+                        ])
+                    }));
                     let checked_by = sort_set(
                         links
                             .iter()
@@ -2057,6 +2097,8 @@ fn intents(
         unread,
         unknown_scope: unknown_scope.get(),
         unresolved_scope: unresolved_scope.get(),
+        unmatched: unmatched.get(),
+        missing: missing.into_inner(),
         amendments: authored,
     })
 }
@@ -2659,6 +2701,7 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
         ),
         (intents.unknown_scope, "a scoped criterion declares no scope for this project"),
         (intents.unresolved_scope, "a scoped check pattern matches no obligation in this project"),
+        (intents.unmatched, "a check pattern matches no obligation, though its criterion has a check"),
         (clock_unresolved(&report), "a deferred gate's clock has not started or cannot run"),
         (
             matches!(report.get("project").opt("varying_unresolved"), Some(Value::Bool(true))),
@@ -2718,6 +2761,8 @@ fn output(input: &Input, snapshot: Snapshot) -> Value {
             ),
         ),
         ("not_checkable", texts(&obligations.not_checkable)),
+        ("not_checkable_why", canonical_set(&obligations.refused)),
+        ("not_matched", canonical_set(&intents.missing)),
         ("policy_not_applied", texts(&input.not_applied)),
         (
             "project_doubts",
@@ -2859,12 +2904,13 @@ mod run_cli_tests {
         assert!(!mark.exists());
         // Nothing to record: no ledger written.
         assert!(!root.join("l").exists());
+        assert!(answer.get("not_answered").array().is_empty());
         // The report is what `status` reports straight afterwards.
-        let mut without_counts = answer.clone();
-        if let Value::Object(f) = &mut without_counts {
-            f.retain(|(k, _)| k != "counts");
+        let mut of_the_run = answer.clone();
+        if let Value::Object(f) = &mut of_the_run {
+            f.retain(|(k, _)| k != "counts" && k != "not_answered");
         }
-        assert_eq!(json::encode(&without_counts), json::encode(&answer_of(&bytes(&status))));
+        assert_eq!(json::encode(&of_the_run), json::encode(&answer_of(&bytes(&status))));
         // The transcript is a new file holding every message: none here.
         assert_eq!(fs::read(root.join("t.json")).unwrap(), b"[]");
         let _ = fs::remove_dir_all(&root);
@@ -3285,7 +3331,9 @@ mod run_input {
         /// `strength` as the provider gave it (null when it gave none). For
         /// `passed` and `failed`, `host::final_verdict` has bounded it by the
         /// manifest's class and rank; step 13 records it with the verdict.
-        Verdict { verdict: String, strength: Value, reason: Option<String> },
+        /// `said` is the final's `reason` as the provider wrote it, where it
+        /// gives no verdict (decision 0082 rule 3).
+        Verdict { verdict: String, strength: Value, reason: Option<String>, said: Option<String> },
         /// The check ends with no verdict, and is counted as `refused`.
         Refused(&'static str),
     }
@@ -3298,9 +3346,9 @@ mod run_input {
                     Answer::Run { number: b, run_key: l, run: s },
                 ) => a == b && k == l && json::encode(r) == json::encode(s),
                 (
-                    Answer::Verdict { verdict: a, strength: s, reason: x },
-                    Answer::Verdict { verdict: b, strength: t, reason: y },
-                ) => a == b && x == y && json::encode(s) == json::encode(t),
+                    Answer::Verdict { verdict: a, strength: s, reason: x, said: v },
+                    Answer::Verdict { verdict: b, strength: t, reason: y, said: w },
+                ) => a == b && x == y && v == w && json::encode(s) == json::encode(t),
                 (Answer::Refused(a), Answer::Refused(b)) => a == b,
                 _ => false,
             }
@@ -3351,6 +3399,7 @@ mod run_input {
                         reason: f.text("reason").filter(|reason| {
                             verdict == "unsupported" && crate::status::valid_unsupported_reason(reason)
                         }).map(str::to_owned),
+                        said: f.text("reason").filter(|_| verdict != "passed" && verdict != "failed").map(str::to_owned),
                         verdict,
                         strength: f.opt("strength").cloned().unwrap_or(Value::Null),
                     },
@@ -3487,8 +3536,9 @@ mod run_input {
     #[derive(Debug)]
     pub(super) enum Ended {
         /// A verdict, from the provider's `final` or from the executor, with
-        /// the final's strength as the rules accepted it (null otherwise).
-        Verdict { verdict: String, strength: Value, reason: Option<String> },
+        /// the final's strength as the rules accepted it (null otherwise) and
+        /// the final's own words for giving no verdict.
+        Verdict { verdict: String, strength: Value, reason: Option<String>, said: Option<String> },
         /// No verdict: counted as `refused`.
         Refused(&'static str),
     }
@@ -3517,8 +3567,8 @@ mod run_input {
     fn settle(answer: Answer, plan: usize, lane: usize, check: Check) -> Result<Open, (usize, Ended, usize)> {
         match answer {
             Answer::Run { number, run_key, run } => Ok(Open { plan, lane, check, number, run_key, run }),
-            Answer::Verdict { verdict, strength, reason } => {
-                Err((plan, Ended::Verdict { verdict, strength, reason }, check.runs))
+            Answer::Verdict { verdict, strength, reason, said } => {
+                Err((plan, Ended::Verdict { verdict, strength, reason, said }, check.runs))
             }
             Answer::Refused(reason) => Err((plan, Ended::Refused(reason), check.runs)),
         }
@@ -3554,7 +3604,7 @@ mod run_input {
             let (l, c) = match (lane, checkable) {
                 (Some(l), Some(c)) if can_check(Some(lanes[l].offers_check)) => (l, c),
                 _ => {
-                    ended[i] = Some((Ended::Refused("not-offered"), 0));
+                    ended[i] = Some((Ended::Refused("check-not-offered"), 0));
                     continue;
                 }
             };
@@ -3603,7 +3653,7 @@ mod run_input {
             for (mut o, fate) in std::mem::take(&mut open).into_iter().zip(fates(&batch, &keys)) {
                 let report = match fate {
                     Fate::Verdict(v) => {
-                        let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None };
+                        let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None, said: None };
                         ended[o.plan] = Some((e, o.check.runs));
                         continue;
                     }
@@ -3612,6 +3662,7 @@ mod run_input {
                             verdict: "error".to_owned(),
                             strength: Value::Null,
                             reason: Some("teardown".to_owned()),
+                            said: None,
                         };
                         ended[o.plan] = Some((e, o.check.runs));
                         continue;
@@ -3620,7 +3671,7 @@ mod run_input {
                 };
                 // Read as the host checks read a report, before the provider sees it.
                 if let Some(v) = host::report_fault(root, &o.run, Some(&report), reader.as_deref_mut()) {
-                    let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None };
+                    let e = Ended::Verdict { verdict: v.to_owned(), strength: Value::Null, reason: None, said: None };
                     ended[o.plan] = Some((e, o.check.runs));
                     continue;
                 }
@@ -3938,14 +3989,14 @@ mod run_input {
     ) -> Vec<(&'static str, Value)> {
         let mut bodies = Vec::new();
         for f in finished.iter_mut() {
-            let Ended::Verdict { verdict, strength, reason } = &f.ended else {
+            let Ended::Verdict { verdict, strength, reason, .. } = &f.ended else {
                 continue;
             };
             let (kind, extra) = match (verdict.as_str(), reason) {
                 ("unsupported", Some(reason)) => ("unsupported", vec![("reason", json::string(reason))]),
                 ("passed" | "failed", _) => {
                     let Some(level) = level_of(strength) else {
-                        f.ended = Ended::Verdict { verdict: "error".to_owned(), strength: Value::Null, reason: None };
+                        f.ended = Ended::Verdict { verdict: "error".to_owned(), strength: Value::Null, reason: None, said: None };
                         continue;
                     };
                     ("evidence", vec![
@@ -3959,7 +4010,7 @@ mod run_input {
             };
             let checkable = checks.iter().find(|c| c.binding == f.binding && c.name == f.name);
             let Some(c) = checkable.filter(|c| inputs_still_match(c, identity_of)) else {
-                f.ended = Ended::Verdict { verdict: "error".to_owned(), strength: Value::Null, reason: None };
+                f.ended = Ended::Verdict { verdict: "error".to_owned(), strength: Value::Null, reason: None, said: None };
                 continue;
             };
             let mut fields = vec![
@@ -4053,8 +4104,8 @@ mod run_input {
     /// A check that ended because its batch executor could not be confirmed
     /// gone (step 12): a result of its own, which no automatic retry takes,
     /// since the processes of that attempt may still be running against the
-    /// same inputs. Only the host gives that reason: a provider's `error`
-    /// final carries none.
+    /// same inputs. Only the host gives that reason: a provider's words for an
+    /// `error` are kept as `said`.
     pub(super) fn ended_by_teardown(e: &Ended) -> bool {
         matches!(e, Ended::Verdict { verdict, reason: Some(reason), .. } if verdict == "error" && reason == "teardown")
     }
@@ -4310,6 +4361,35 @@ mod run_input {
         ])
     }
 
+    /// `not_answered` (decision 0082 rule 3): each check of this run without a
+    /// verdict, under the outcome `counts` has for it. A refused check gives the
+    /// rule that refused it, which is the host's to say. One that its provider's
+    /// own final ended gives that final's words under a name of their own, so
+    /// that nothing a provider says can stand as the host's. `records` drops
+    /// them where the host changed the outcome because a file had changed.
+    pub(super) fn not_answered(finished: &[Finished]) -> Value {
+        let entries: Vec<Value> = finished
+            .iter()
+            .filter_map(|f| {
+                let (ended, why) = match &f.ended {
+                    Ended::Refused(reason) => ("refused", Some(("reason", *reason))),
+                    Ended::Verdict { verdict, .. } if verdict == "passed" || verdict == "failed" => return None,
+                    Ended::Verdict { verdict, said, .. } => {
+                        (verdict.as_str(), said.as_deref().map(|words| ("provider_reason", words)))
+                    }
+                };
+                let mut fields = vec![
+                    ("binding", json::string(&f.binding)),
+                    ("name", json::string(&f.name)),
+                    ("ended", json::string(ended)),
+                ];
+                fields.extend(why.map(|(key, words)| (key, json::string(words))));
+                Some(json::object(fields))
+            })
+            .collect();
+        canonical_set(&entries)
+    }
+
     /// Step 14's reading: the ledgers read again as in step 8, and J judged
     /// again with their entries. Nothing is asked of a provider. A refusal here
     /// leaves what step 13 appended where it is.
@@ -4352,12 +4432,14 @@ mod run_input {
             finish(run, plan, &snapshot.obligations.checks, &mut lanes, executor, &mut now, reader)?
         };
         let counts = counts(plan, &finished);
+        let not_answered = not_answered(&finished);
         let snapshot = rejudge(&run.status, snapshot)?;
         // Every kept session was closed in `finish`, its `shutdown` noted,
         // before the transcript is written.
         let mut answer = output(&run.status, snapshot);
         if let Value::Object(fields) = &mut answer {
             fields.push(("counts".to_owned(), counts));
+            fields.push(("not_answered".to_owned(), not_answered));
         }
         if let (Some(rel), Some(recorder)) = (&run.transcript, &run.status.recorder) {
             let messages = recorder.borrow().clone();
@@ -4439,7 +4521,30 @@ mod run_input {
             Finished { binding: "t".to_owned(), name: name.to_owned(), runs: 1, receipts: vec![receipt], ended: e }
         }
         fn verdict(v: &str, strength: Value) -> Ended {
-            Ended::Verdict { verdict: v.to_owned(), strength, reason: None }
+            Ended::Verdict { verdict: v.to_owned(), strength, reason: None, said: None }
+        }
+        /// Decision 0082 rule 3. The kit judges the same through whole runs; here each ending stands alone.
+        #[test]
+        fn an_ending_without_a_verdict_says_who_gave_its_reason() {
+            let said = |v: &str, words: Option<&str>| Ended::Verdict {
+                verdict: v.to_owned(),
+                strength: Value::Null,
+                reason: None,
+                said: words.map(str::to_owned),
+            };
+            let finished = vec![
+                ended("o1", verdict("passed", Value::Null)),
+                ended("o2", said("unsupported", Some("no-build"))),
+                ended("o3", Ended::Refused("bad-verdict")),
+                ended("o4", said("error", Some("teardown"))),
+                ended("o5", said("unavailable", None)),
+                ended("o6", verdict("failed", Value::Null)),
+            ];
+            let expected = v(r#"[{"binding":"t","ended":"error","name":"o4","provider_reason":"teardown"},
+                {"binding":"t","ended":"refused","name":"o3","reason":"bad-verdict"},
+                {"binding":"t","ended":"unavailable","name":"o5"},
+                {"binding":"t","ended":"unsupported","name":"o2","provider_reason":"no-build"}]"#);
+            assert_eq!(json::encode(&not_answered(&finished)), json::encode(&expected));
         }
         /// Every check of the scripted run, ended every way a check can end.
         fn run() -> (Vec<Finished>, Vec<Checkable>) {
@@ -5341,7 +5446,7 @@ mod run_input {
             let strength = v(r#"{"class":"model","rank":"bounded"}"#);
             assert_eq!(
                 answer(&mut ch, &mut check, Path::new(".")),
-                Ok(Answer::Verdict { verdict: "passed".into(), strength, reason: None })
+                Ok(Answer::Verdict { verdict: "passed".into(), strength, reason: None, said: None })
             );
         }
 
@@ -5377,7 +5482,7 @@ mod run_input {
             let error = r#"{"final":{"verdict":"error"}}"#;
             assert_eq!(
                 after_one_run(error),
-                Ok(Answer::Verdict { verdict: "error".into(), strength: Value::Null, reason: None })
+                Ok(Answer::Verdict { verdict: "error".into(), strength: Value::Null, reason: None, said: None })
             );
         }
 
@@ -5659,8 +5764,8 @@ mod run_input {
                 let mut lanes = vec![off, lane("a", &mut a)];
                 schedule(&mut lanes, &plan, &checks, &mut ex, Path::new("."), Duration::ZERO, None).unwrap()
             };
-            assert_eq!(verdict(&done[0]), ("not-offered", None));
-            assert_eq!(verdict(&done[1]), ("not-offered", None));
+            assert_eq!(verdict(&done[0]), ("check-not-offered", None));
+            assert_eq!(verdict(&done[1]), ("check-not-offered", None));
             assert!(not_offered.sent.is_empty());
             assert_eq!(verdict(&done[2]), ("neither-or-both", None));
             assert_eq!(verdict(&done[3]), ("passed", Some("bounded")));
@@ -6123,6 +6228,7 @@ mod run_input {
                     found: vec![],
                     listed: vec![],
                     not_checkable: vec![],
+                    refused: vec![],
                     kept: vec![],
                     checks: vec![],
                 },
@@ -6132,6 +6238,8 @@ mod run_input {
                     unread: false,
                     unknown_scope: false,
                     unresolved_scope: false,
+                    unmatched: false,
+                    missing: vec![],
                     amendments: vec![],
                 },
                 touch_collisions: None,
