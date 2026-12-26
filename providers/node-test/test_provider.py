@@ -295,8 +295,11 @@ class Verdicts(unittest.TestCase):
         valid = "test('passes', () => {});"
         self.assertEqual(self.verdict("passes", valid, exit_status=False)["verdict"], "error")
 
-    def test_a_skipped_test_is_an_error(self):
-        self.assertEqual(self.verdict("skipped", "test('skipped', { skip: true }, () => {});")["verdict"], "error")
+    def test_a_check_named_after_a_test_that_did_not_run_says_so(self):
+        for text in ("test('wanted', { skip: true }, () => {});", "test('wanted', { todo: true }, () => {});", "if (false) {\ntest('wanted', () => {});\n}"):
+            with self.subTest(text=text):
+                final = self.verdict("wanted", text)
+                self.assertEqual((final["verdict"], final["reason"]), ("error", "not-this-test"))
 
     def test_a_line_ends_where_node_ended_it(self):
         # Node puts a # before every line a test prints, and breaks lines at \\n alone.

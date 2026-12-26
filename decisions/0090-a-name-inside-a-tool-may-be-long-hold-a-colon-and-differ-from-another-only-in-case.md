@@ -1,0 +1,77 @@
+---
+id: "0090"
+title: A name inside a tool may be long, hold a colon, and differ from another only in case
+status: proposed
+date: 2026-12-27
+governs:
+  - conformance/vectors/tool-tree.json
+  - protocol/path-check.md
+  - protocol/tool-tree-digest.md
+  - tools/pathcheck.py
+  - tools/tooltree.py
+  - tools/use.py
+supersedes: []
+amends:
+  - "0009"
+---
+
+# 0090. A name inside a tool may be long, hold a colon, and differ from another only in case
+
+## Context
+
+dodona measures a tool by a digest over its whole folder ([protocol/tool-tree-digest.md](../protocol/tool-tree-digest.md)). It refuses the folder if one name in it breaks the [path check](../protocol/path-check.md), which was made for a project's own files. So some ordinary tools have no digest, and a check that needs one of them has no answer ([issue 524](https://github.com/sloik/dodona/issues/524)).
+
+I counted which rules real tools break, in 193 folders and archives with about 515,000 files and links (`self`, 26 December 2026):
+
+| Rule | Who breaks it |
+|---|---|
+| 3: a path has at most 200 bytes | `node_modules` as pnpm fills it in two projects ([zustand](https://github.com/pmndrs/zustand), [ufo](https://github.com/unjs/ufo)), Apple's Command Line Tools and Xcode's developer folder, one of 151 packages from Homebrew |
+| 6: a part of it has at most 100 bytes | the same two `node_modules`, and the same package from Homebrew |
+| 7: no `:` | the manual pages in both of Apple's folders, 16,712 names, and those of a Linux system |
+| No two names differ only in case | Python 3.12.16 that stands alone, in both its Linux builds, with 25 pairs of terminal descriptions such as `2621A` and `2621a` |
+| Every other rule | none of them |
+
+Since [decision 0088](0088-installed-packages-are-a-tool-that-stands-in-the-projects-own-folder.md) a project's installed packages are such a tool. So this is about more than rare tools: in a larger project that installs with pnpm on Linux or macOS, no test that loads a package has an answer.
+
+The path check has two reasons. Every platform has to be able to store a project's files, and people and agents write their names. Neither holds inside a tool. Its installer writes the names, for one platform, and a lock pins one digest for each platform.
+
+## Decision
+
+**1. Three rules of the path check don't hold for a name inside a tool:** the two limits on length, the `:` in rule 7, and the comparison that ignores case. All the others do, and the same path twice is still refused.
+
+**2. Only the digest follows this.** What a run or an answer names has to pass the whole path check, as before: a program, a `${tool:NAME}/PATH`, an output, an attachment. So a file with such a name counts in the digest, and no run can name it. A message can't carry a listing that holds one either. No host sends a listing today.
+
+**3. A link that leads out of the tree stays refused, and now also if it does so through another link.** What is behind it isn't measured. Until now only the link's own text was read. But `..` after a link goes up from where that link leads. So a chain of links could leave the folder although each text on its own stays inside. Both readings count now, because not every platform follows a link in the same way.
+
+**4. No digest changes.** A listing that has one keeps it, unless it holds a chain as in rule 3. I compared both rules on 173 of the folders above, with one stand-in for the bytes of every file. 160 have the same digest as before, 3 have their first one, and 10 have none either way, because a link leads out.
+
+## What this does not settle
+
+- **Packages in npm's workspaces.** Their links lead out of `node_modules`, so the folder stays refused.
+- **A name that breaks one of the other rules.** Such a tool gets no digest, and `tools/use.py` says which name it is. None of the 193 has one. If one turns up, that is a reason to look at that rule.
+- **A chain that names a link in another case,** on a disk that ignores case. It is read as if there were no link.
+
+## Alternatives considered
+
+- **Drop the path check for tools altogether.** That accepts more than any of these tools needs, and it can't be taken back without breaking somebody's project.
+- **Other limits on length.** Each file system has its own, so a tool that is installed is within them. A number here would only be one more thing to get wrong.
+- **Leave such files out of the digest.** Then two different folders could have the same one.
+- **Ask for shorter names.** pnpm has a setting for it, and that is what we have advised until now. Apple's tools have none, and everybody would first have to find out.
+
+## Consequences
+
+The tests come first and are seen to fail.
+
+1. **The vectors** hold a refused listing for each rule that stays and an accepted one for each that goes. The second kernel's own encoder worked out the new digests. The repository check takes away each rule once and puts back each old one, and a vector has to notice it.
+2. **One vector changes sides:** "two names that differ only in case" was refused and is accepted. So the metrics check shows it once as taken away.
+3. **`tools/use.py`** no longer leaves such packages out, and its words for the other rules stay.
+4. **No kernel changes.** None of them computes this digest.
+
+What was tried by hand with the finished code (`self`): both pnpm projects from the table, installed without any setting on Linux. In each, a test that loads an installed package passed and its planted mistake was noticed. One more line in that package left both without a result, until the line was taken away again. The larger names were in use: in one project the package itself stood in a folder whose name has 120 bytes. The packages of the other project had the same digest on Linux and on macOS.
+
+## What would show this wrong
+
+- Two different folders with the same digest.
+- A tool that had a digest before and has another now.
+- A tool with a digest although a link in it leads to a file outside.
+- A run that starts or passes a file whose name breaks the path check.

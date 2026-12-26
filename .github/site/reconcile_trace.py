@@ -138,12 +138,17 @@ def validate_cited(record: dict, sha: str) -> dict:
     """The record of a cited run, held to the checks of a producer. A push to main ran the commit it was started for, and a pull
     request's run a merge of its head with main (decision 0089)."""
     head, ran, event = record.get("head_sha"), record.get("commit"), record.get("event")
+    attempt, inputs = record.get("run_attempt"), record.get("inputs")
+    if type(attempt) is not int or attempt < 1:
+        raise ReconciliationError(f"the cited run must name its attempt, not {attempt!r}")
+    if not isinstance(inputs, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", inputs):
+        raise ReconciliationError("the citation has no digest of its inputs")
     if not all(FULL_SHA.fullmatch(str(each)) and each != sha for each in (head, ran)):
         raise ReconciliationError("the cited run must name the earlier commit it ran, and the head it was started for")
     if event not in (EVENT_PUSH, EVENT_PULL_REQUEST) or (ran == head) != (event == EVENT_PUSH):
         raise ReconciliationError(f"a cited run started by {event!r} for {head} did not run {ran}")
     return {**validate_producer(record, workflow=WORKFLOW_CHECKS, sha=head, started_by=event),
-            "commit": ran, "run_attempt": record.get("run_attempt"), "inputs": record.get("inputs")}
+            "commit": ran, "run_attempt": attempt, "inputs": inputs}
 
 
 def bind_cited(citation: dict, run: dict, sha: str) -> dict:
@@ -152,15 +157,13 @@ def bind_cited(citation: dict, run: dict, sha: str) -> dict:
         raise ReconciliationError("a citation needs its record and the facts of the run it cites")
     if citation.get("commit") != sha:
         raise ReconciliationError(f"the citation is for revision {citation.get('commit')!r}, not {sha!r}")
-    cited, inputs = citation["cited"], citation.get("inputs")
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(inputs)):
-        raise ReconciliationError("the citation has no digest of its inputs")
+    cited = citation["cited"]
     if (run.get("id"), run.get("run_attempt"), run.get("head_sha")) != (cited.get("run_id"), cited.get("run_attempt"), cited.get("head")):
         raise ReconciliationError("the facts are of another run, attempt or head than the one cited")
     if run.get("path") != CHECKS_PATH or (run.get("head_branch") == "main") != (run.get("event") == EVENT_PUSH):
         raise ReconciliationError("the cited run is neither the checks workflow on main nor that of a pull request")
     record = {name: run.get(name) for name in ("event", "head_sha", "status", "conclusion", "run_attempt")}
-    return validate_cited({**record, "run_id": run["id"], "workflow": WORKFLOW_CHECKS, "commit": cited.get("commit"), "inputs": inputs}, sha)
+    return validate_cited({**record, "run_id": run["id"], "workflow": WORKFLOW_CHECKS, "commit": cited.get("commit"), "inputs": citation.get("inputs")}, sha)
 
 
 def bind_producers(*, model: dict, repository: dict, sha: str, artifacts: list[dict],

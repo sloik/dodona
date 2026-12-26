@@ -32,12 +32,14 @@ answer too, as long as the executor is the one that `site` names.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import json
 import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -60,6 +62,7 @@ from run_provider_kit import observed_identity as identity, this_platform  # noq
 
 SITE, VALIDATOR = pathlib.Path("out/site.json"), pathlib.Path("out/python")
 RUNS, PRINTED = "out/pinned-runs/", "captured.txt"  # where the executor keeps a folder for each run, and in it what the run printed
+KEY = re.compile(r"sha256:[0-9a-f]{64}")
 ASKED_FOR = {"obligation.enumerate", "intent.index"}  # the capabilities a kernel's status asks a provider for
 SMALL = 1 << 20  # bytes; a program below this is almost always only the start of one
 WHY = {  # what the host's code for a refused provider means, where a provider that works elsewhere can run into it on Windows
@@ -68,7 +71,7 @@ WHY = {  # what the host's code for a refused provider means, where a provider t
     "bad-manifest": "The first line it wrote is no manifest that the protocol knows, or gives the echo back changed. On Windows, Python can read "
                     "sys.stdin in another encoding, which changes it, so read sys.stdin.buffer",
 }
-IN_WORDS = {"never-run": "never-run: no result yet for these exact files"}  # a check may have run often, on other bytes
+IN_WORDS = {"never-run": "never-run: no result yet for these exact files, tools and provider"}  # it may have run often, with others
 A_DAY = 86_400_000  # ms, the longest a kernel can be asked to wait for one batch (decision 0038)
 # A policy that differs and has neither of these doubts was let in by an approval (decision 0055 rules 1 and 2).
 NOT_COMPARED, NOT_APPROVED = "the policy was not compared with the reference it names", "the policy differs from its reference and no change of policy counts"
@@ -117,6 +120,33 @@ def providers_here(project: pathlib.Path) -> dict[str, dict]:
     return here
 
 
+def fault(items: list[dict], place: str) -> str | None:
+    """What keeps the files at `place` from being measured as one tool, or None. tools/tooltree.py decides and says at which file.
+    For a name it doesn't take, the part to change is named here: that can be a folder far above the file."""
+    def broken(path: str) -> str | None:
+        return pathcheck.check(path.encode("utf-8", "surrogatepass"), in_a_tool=True)
+
+    try:
+        tooltree.digest(items)
+    except tooltree.Unusable as err:
+        if err.at is None:
+            return f"{place} has no file"
+        above = [err.at[:end] for end, char in enumerate(err.at) if char == "/"]
+        named = next(filter(broken, above), err.at)
+        return {"bad-path": f"{place}/{named} is not a name that every platform can store ({broken(named)})",
+                "colliding-paths": f"{place}/{err.at} is there twice",
+                "link-leaves-the-tree": f"the link {place}/{err.at} leads out of it"}.get(str(err), f"{place}/{err.at} is neither a file nor a link")
+    return None
+
+
+def listed(path: pathlib.Path, place: str) -> str | None:
+    """Why the folder can't be a tool, or None."""
+    try:
+        return fault(tooltree.listing(path), place)
+    except tooltree.Unusable:  # a listing has one reason for it
+        return f"a part of {place} cannot be read"
+
+
 def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
     """Where a tool is, and the version it says it has, or the one you state for a tool that can't say it."""
     found, state_it = named or shutil.which(name), f"If that is the right one, say it with --tool-version {name}=VERSION"
@@ -137,11 +167,8 @@ def tool_here(name: str, named: str | None, stated: str | None = None) -> dict:
                           f"Name a build that is one file, or a folder that holds all of it, with --tool {name}=PATH"
                           + (". For Node that is the program itself, bin/node or node.exe, in a download from nodejs.org" if name == "node" else ""))
         print(f"{program} is a small file. If it loads the rest of {name} from elsewhere, nobody will notice when that changes", file=sys.stderr)
-    if path.is_dir():
-        try:
-            tooltree.digest(tooltree.listing(path))
-        except tooltree.Unusable as err:
-            raise Refused(f"the folder {path} does not hold all of {name}, or cannot be read whole: {err}") from err
+    if path.is_dir() and (reason := listed(path, str(path))):
+        raise Refused(f"the folder {path} cannot be measured whole: {reason}")
     if stated is not None:
         return {"name": name, "version": stated, "path": str(path)}
     try:
@@ -162,24 +189,7 @@ def stands_here(project: pathlib.Path, name: str, place: str) -> dict | str:
     path = (project / place).resolve()
     if not path.is_dir():
         return f"there is no folder {place} in the project"
-
-    def fault(items: list[dict]) -> str | None:
-        try:
-            tooltree.digest(items)
-        except tooltree.Unusable as err:
-            return str(err)
-        return None
-
-    try:
-        items = tooltree.listing(path)
-    except tooltree.Unusable as err:
-        return f"{place} cannot be measured whole: {err}"
-    if not items:
-        return f"{place} has no file"
-    if (reason := fault(items)) is None:
-        return {"name": name, "version": "0", "path": str(path)}
-    at = next((f"{place}/{path}" for path in sorted(item["path"] for item in items if fault([item]) == reason)), place)
-    return f"the link {at} leads out of it" if reason == "link-leaves-the-tree" else f"{at} cannot be measured: {reason}"
+    return listed(path, place) or {"name": name, "version": "0", "path": str(path)}
 
 
 def write_site(project: pathlib.Path, named: dict[str, str], stated: dict[str, str], line: str) -> None:
@@ -316,22 +326,57 @@ def why(check: dict) -> str:
 
 def kept(project: pathlib.Path) -> dict[str, int]:
     """The folder of each run whose output is still there, and when it was written."""
-    return {path.parent.name: path.stat().st_mtime_ns for path in project.glob(f"{RUNS}r*-*/{PRINTED}")}
+    found = {}
+    for path in project.glob(f"{RUNS}r*-*/{PRINTED}"):
+        with contextlib.suppress(OSError):  # it went away meanwhile
+            about = path.stat()
+            if stat.S_ISREG(about.st_mode):
+                found[path.parent.name] = about.st_mtime_ns
+    return found
 
 
-def runs_of(result: dict) -> list[str]:
-    """The folders of the runs that a result rests on, by the names conformance/provider/pinned_executor.py gives them."""
-    return [f"r{run['number']}-{run['key'].removeprefix('sha256:')[:16]}" for run in result.get("runs", [])]
+def results_of(judged: dict) -> list[dict]:
+    """The results that the ledger holds for this platform, from a writer that counts, each under the key of what it says it judged.
+    The kernel passes over every other row, and its report doesn't say which those are. So the same is compared here."""
+    here, writers = judged["self"]["platform"], [judged["self"]["writer"], *judged["policy"].get("trusted_writers", [])]
+
+    def counts(row) -> bool:
+        if not isinstance(row, dict) or not isinstance(row.get("obligation"), str) or not isinstance(row.get("preimage"), dict):
+            return False
+        looked = row.get("reach", {"finished": True})  # a pass that says it stopped early is none
+        ended = row.get("verdict") == "failed" or row.get("verdict") == "passed" and isinstance(looked, dict) and looked.get("finished") is True
+        return ended and row.get("platform") == here and row.get("writer") in writers and row.get("core_key") == canonical.identity(row["preimage"])
+    rows = [step["do"]["append"]["body"] for step in judged.get("steps", []) if step["do"].get("append", {}).get("kind") == "evidence"]
+    return [row for row in rows if counts(row)]
+
+
+def runs_of(result: dict) -> dict[str, str | None]:
+    """The folder of each run that a result rests on, by the name conformance/provider/pinned_executor.py gives it, and the
+    digest of what that run printed."""
+    runs = result.get("runs")
+    return {f"r{run['number']}-{run['key'].removeprefix('sha256:')[:16]}": run.get("output") for run in (runs if isinstance(runs, list) else [])
+            if isinstance(run, dict) and type(run.get("number")) is int and isinstance(run.get("key"), str) and KEY.fullmatch(run["key"])}
+
+
+def printed(project: pathlib.Path, result: dict) -> list[str]:
+    """The folders that still hold what this result's runs printed. A folder may have been written again, so its bytes are compared.
+    A file that can't be read is left out: the report says the rest all the same."""
+    def holds(file: pathlib.Path, digest: str | None) -> bool:
+        try:
+            return file.is_file() and identity(file.read_bytes()) == digest
+        except OSError:
+            return False
+    return [folder for folder, digest in runs_of(result).items() if holds(project / RUNS / folder / PRINTED, digest)]
 
 
 def output(folders: list[str]) -> str:
     return " and ".join(f"{RUNS}{folder}/{PRINTED}" for folder in folders)
 
 
-def short(answer: dict, where: str, notes: list[str], there: dict[str, int], before: dict[str, int]) -> list[str]:
+def short(answer: dict, where: str, notes: list[str], project: pathlib.Path, before: dict[str, int]) -> list[str]:
     """The report as an agent reads it first: every status, for whatever is not passed the reason, and what the model asks of
     each intent's headline: how strong the evidence is and how far apart the work and its judging were (MODEL.md, Separation).
-    `there` holds the runs whose output is kept, and `before` those that were there when this began."""
+    `before` holds the runs whose output was there when this began."""
     report, clean = answer["report"], status.printable_label
     lines = [f"project {answer['project_status']}"] + [f"  doubt: {doubt}" for doubt in answer["project_doubts"]]
     lines += [f"policy.toml states {clean(field)}, and no rule applies it" for field in answer["policy_not_applied"]]
@@ -350,17 +395,18 @@ def short(answer: dict, where: str, notes: list[str], there: dict[str, int], bef
                   if criterion["gate"] != "deferred" and not criterion["checked_by"]]
         lines += [f"  criterion {clean(row['criterion'])} asks for {clean(row['pattern'])}, and no check has such a name" for row in answer["not_matched"] if row["intent"] == name]
     asks = answer["judged"]["policy"].get("non_vacuity") is True
+    rested_on = {check for intent in answer["judged"]["intents"].values() for criterion in intent["criteria"].values() for check in criterion["checked_by"]}
     vacuous = {"none-planted": "it does not count: no mistake is planted for it, and policy.toml asks for one",
-               "not-shown": "it does not count: not every mistake planted for it was noticed"}
-    results = [step["do"]["append"]["body"] for step in answer["judged"].get("steps", []) if step["do"].get("append", {}).get("kind") == "evidence"]
+               "not-shown": "it does not count: a check with a mistake planted for it has not passed"}
+    keys = {name: canonical.identity(item["preimage"]) for name, item in answer["judged"].get("obligations", {}).items()}
+    results = [each for each in results_of(answer["judged"]) if each["core_key"] == keys.get(each["obligation"])]  # of the files as they are now
     for name, item in sorted(report["obligations"].items()):
         lines.append(f"check {clean(name)} {item['status']}" + (f" ({IN_WORDS.get(item['reason'], item['reason'])})" if "reason" in item else "") + why(item))
-        if asks and item["status"] == "passed" and item.get("non_vacuous") in vacuous:
+        if asks and name in rested_on and item["status"] == "passed" and item.get("non_vacuous") in vacuous:
             lines.append(f"  {vacuous[item['non_vacuous']]}")
-        if item["status"] == "failed" and (now := answer["judged"].get("obligations", {}).get(name)):
-            key = canonical.identity(now["preimage"])  # an older failure, of other bytes, printed something else
-            last = next((each for each in reversed(results) if each["core_key"] == key and each["verdict"] == "failed"), {})
-            if folders := [folder for folder in runs_of(last) if folder in there]:
+        if item["status"] == "failed":
+            failures = (each for each in reversed(results) if each["obligation"] == name and each["verdict"] == "failed")
+            if folders := next(filter(None, (printed(project, each) for each in failures)), []):
                 lines.append(f"  what it printed is in {output(folders)}")
     for name in answer["not_checkable"]:
         refusals = [row for row in answer["not_checkable_why"] if row["name"] == name]
@@ -368,12 +414,12 @@ def short(answer: dict, where: str, notes: list[str], there: dict[str, int], bef
         lines += [f"no check can be made of {clean(name)}" + (f" in binding {clean(row['binding'])}" if several else "") + says("Its provider", row.get("code"), row.get("detail"))
                   for row in refusals or [{}]]
     if counts := answer.get("counts"):
-        kept = {"reused": "had a result already", "known_unsupported": "known to be unsupported"}
-        ended = ", ".join(f"{counts[how]} {kept.get(how, how)}" for how in ("passed", "failed", "error", "unavailable", "unsupported", "refused", *kept) if counts[how])
+        not_run = {"reused": "had a result already", "known_unsupported": "known to be unsupported"}
+        ended = ", ".join(f"{counts[how]} {not_run.get(how, how)}" for how in ("passed", "failed", "error", "unavailable", "unsupported", "refused", *not_run) if counts[how])
         lines.append(f"ran {counts['checked']} of {counts['obligations']} checks" + (f": {ended}" if ended else ""))
         lines += [f"  {clean(row['name'])} ended as {row['ended']}" + says("Its provider", row.get("provider_reason")) + says("The host", row.get("reason")) for row in answer["not_answered"]]
         # A check without an answer has no result to name its runs: they are the ones of this time that no result names.
-        named = {folder for each in results for folder in runs_of(each)}
+        there, named = kept(project), {folder for each in results for folder in runs_of(each)}
         if folders := sorted((folder for folder, at in there.items() if before.get(folder) != at and folder not in named), key=lambda folder: (there[folder], folder)):
             lines.append(f"  what {'it' if len(answer['not_answered']) == 1 else 'they'} printed is in {output(folders)}")
     return [*lines, *notes, compared(answer, where)]
@@ -424,7 +470,7 @@ def main() -> int:
             print(json.dumps(answer))
             print("\n".join([*arrived(project, site), compared(answer, where)]), file=sys.stderr)
         else:
-            print("\n".join(short(answer, where, arrived(project, site), kept(project), before)))
+            print("\n".join(short(answer, where, arrived(project, site), project, before)))
         return ended(answer)
     except (Refused, host.Refused, policy_input.NotValid, ValueError, OSError, subprocess.SubprocessError) as err:
         print(f"refused: {one_line(str(err))}", file=sys.stderr)

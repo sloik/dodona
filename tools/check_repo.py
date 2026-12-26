@@ -916,24 +916,65 @@ def gap_vectors_distinguish_extensions_and_repeated_paths() -> None:
 
 
 def gap_tool_tree_digest_matches_its_vectors() -> None:
-    """How a tool tree's digest is computed was unwritten, so a lock could not have been checked by anyone else."""
+    """How a tool tree's digest is computed was unwritten, so a lock could not have been checked by anyone else. Then several ordinary
+    tools turned out to have no digest, because their names were judged as a project's own are, and a link that leads out of the tree
+    through another link had one (decision 0090). Here each rule is taken away once, and each that went is put back once."""
+    import pathcheck
     import tooltree
     vectors = json.loads((ROOT / "conformance" / "vectors" / "tool-tree.json").read_text(encoding="utf-8"))
-    for item in vectors["accept"]:
-        try:
-            got = tooltree.digest(item["items"])
-        except tooltree.Unusable as err:
-            got = f"refused: {err}"
-        if got != item["digest"]:
-            problems.append(f"tool-tree vectors: '{item['name']}' must have digest {item['digest']}, the reference gives {got}")
-    for item in vectors["reject"]:
-        try:
-            problems.append(f"tool-tree vectors: '{item['name']}' must be refused, the reference gives {tooltree.digest(item['items'])}")
-        except tooltree.Unusable as err:
-            if str(err) != item["reason"]:
-                problems.append(f"tool-tree vectors: '{item['name']}' must be refused as {item['reason']}, not {err}")
+    no_text = {"name": "a name that is no text, which JSON can't hold", "reason": "bad-path",
+               "items": [{"path": "lib/\udcff", "kind": "file", "identity": "sha256:" + "0" * 64}]}
+
+    def differences() -> list[str]:
+        found = []
+        for item in vectors["accept"]:
+            try:
+                got = tooltree.digest(item["items"])
+            except tooltree.Unusable as err:
+                got = f"refused: {err}"
+            if got != item["digest"]:
+                found.append(f"tool-tree vectors: '{item['name']}' must have digest {item['digest']}, the reference gives {got}")
+        for item in [*vectors["reject"], no_text]:
+            try:
+                got = tooltree.digest(item["items"])
+            except tooltree.Unusable as err:
+                got = str(err)
+            except UnicodeEncodeError:
+                got = "an error of its own"
+            if got != item["reason"]:
+                found.append(f"tool-tree vectors: '{item['name']}' must be refused as {item['reason']}, the reference gives {got}")
+        return found
+
+    problems.extend(differences())
     if len(vectors["accept"]) < 5 or len(vectors["reject"]) < 5:
         problems.append("tool-tree vectors: too few to mean anything")
+    if len({item["digest"] for item in vectors["accept"]}) != len(vectors["accept"]) - 1:
+        problems.append("tool-tree vectors: the first two have one digest, and every other tree has its own")
+    check, digest = pathcheck.check, tooltree.digest
+
+    def without(reason: str):
+        return lambda raw, **where: None if (found := check(raw, **where)) == reason else found
+
+    def again(reason: str):
+        return lambda raw, **where: reason if check(raw) == reason else check(raw, **where)
+
+    def folding(items: list[dict]) -> str:
+        if pathcheck.collisions([item["path"] for item in items]):
+            raise tooltree.Unusable("colliding-paths")
+        return digest(items)
+
+    changed = {f"the rule {reason} is gone": (pathcheck, "check", without(reason)) for reason in
+               ("not-utf8", "empty-segment", "dot-segment", "forbidden-character", "trailing-dot-or-space", "leading-space",
+                "reserved-name", "not-nfc", "unassigned-character")}
+    changed |= {f"the rule {reason} holds for a tool as for a project": (pathcheck, "check", again(reason))
+                for reason in ("too-long", "segment-too-long", "forbidden-character")}
+    changed |= {"names that differ only in case are one": (tooltree, "digest", folding),
+                "a link's own text is not judged": (tooltree, "outside", lambda path, target: False),
+                "a link is not followed through the others": (tooltree, "leads_out", lambda path, links: False)}
+    for what, (module, name, instead) in changed.items():
+        with mock.patch.object(module, name, instead):
+            if not differences():
+                problems.append(f"tool-tree vectors: none of them notices that {what}")
 
 
 def gap_tool_tree_refuses_an_incomplete_listing() -> None:
@@ -8433,7 +8474,7 @@ OWN_PROVIDER_PLANTS = {
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     OWN_PROVIDER_PLANTS["it does not measure a folder whose version was stated"] = (
-        "    if path.is_dir():\n        try:\n", "    if path.is_dir() and stated is None:\n        try:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you")
+        "    if path.is_dir() and (reason := ", "    if path.is_dir() and stated is None and (reason := ", "test_a_tool_that_cannot_say_its_version_has_it_from_you")
 
 
 # What brings installed packages to a test (decision 0088), in the command and in the Node provider: the text that does it, what a
@@ -8451,6 +8492,7 @@ PACKAGE_PLANTS = {
         "it forgets a folder that was of no use": ("for name, tool in found.items() if not isinstance(tool, dict)}}",
                                                    "for name, tool in found.items() if not isinstance(tool, dict) and not (project / wanted[name]).exists()}}",
                                                    "test_installed_packages_are_a_tool_where_the_project_has_them", "(['node'], False) != (['node'], True)"),
+        "it takes a folder that cannot be measured": ("return listed(path, place) or {", "return {", "test_installed_packages_are_a_tool_where_the_project_has_them", "True is not false"),
         "it takes any path for a place in a project": ('if pathcheck.check(place.encode("utf-8", "surrogatepass")) is not None:', "if False:",
                                                        "test_a_tool_that_stands_nowhere_in_a_project_is_refused", "'../node_modules' was taken"),
         "it takes one of two places": ("if wanted.setdefault(tool, place) != place:", "if wanted.setdefault(tool, place) is NotImplemented:",
@@ -8478,7 +8520,8 @@ PACKAGE_PLANTS = {
 }
 if sys.platform != "win32":  # where a link needs a right that not every account has
     PACKAGE_PLANTS["tools/use.py"]["it takes a folder with a link that leads out"] = (
-        "if (reason := fault(items)) is None:", "if True:", "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules/part leads out of it' not found in")
+        "return fault(tooltree.listing(path), place)", 'return fault([each for each in tooltree.listing(path) if each["kind"] != "link"], place)',
+        "test_installed_packages_are_a_tool_where_the_project_has_them", "node_modules/part leads out of it' not found in")
 if CLOSES:
     PACKAGE_PLANTS["providers/node-test/provider.py"]["a copy that stays keeps the other"] = (
         "      status = 2;\n    }\n", "      status = 2;\n      break;\n    }\n", "test_one_copy_that_cannot_be_cleared_away_keeps_no_other", "(False, 2) != (False, 1)")
@@ -11017,8 +11060,8 @@ def gap_reference_tools_miss_nothing_they_are_given() -> None:
     row = next((line for line in guide.split("\n") if line.startswith("| `not-js` |")), "")
     if missing := [other for other in others if f"`{other}`" not in row]:
         problems.append(f"docs/writing-a-provider.md: the row of `not-js` leaves out {', '.join(missing)}, which the Node test provider refuses")
-    if "A file in which no test ran gets no answer, and the report says `no-test-ran`." not in page:
-        problems.append("docs/first-run.md: does not say how the report names a test file in which no test ran")
+    if "if no test ran in its file, which the report calls `no-test-ran`, or if the test it is called after didn't run, which it calls `not-this-test`." not in page:
+        problems.append("docs/first-run.md: does not say how the report names a check in which no test ran, or not the one it is called after")
     problems.extend(node_failure_problems(node_test))
     import intents  # noqa: F401  puts the intents provider's reader on the path
     import intents_md
@@ -16756,7 +16799,8 @@ class UseTests(unittest.TestCase):
     """The helper for a project of one's own (tools/use.py, issue 482). The page is followed on every system by first-run.yml.
     Here is what the page never comes to: what is refused and with which advice, and what must not read as a pass."""
 
-    ANSWER = {"judged": {"kind": "status", "policy": {"required": ["0001"]}, "intents": {"0001": {"criteria": {"1": {"gate": "hard", "checked_by": ["t"]}}}}},
+    ANSWER = {"judged": {"kind": "status", "self": {"writer": "local", "platform": "here"}, "policy": {"required": ["0001"]},
+                         "intents": {"0001": {"criteria": {"1": {"gate": "hard", "checked_by": ["t"]}}}}},
               "report": {"intents": {"0001": {"status": "fulfilled", "baseline": "sha256:b", "shown": {"level": "sampled", "weakest_criterion": "1"},
                                               "separation": {"weakest": "self", "act": "match-check", "apart_or_better": 0, "of": 2},
                                               "exceptions": {"counted": 0, "below_floor": 0, "records": []}}}, "obligations": {"t": {"status": "passed"}}},
@@ -17037,12 +17081,15 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
     def test_a_passed_check_that_does_not_count_says_why(self):
         asks, silent = {"required": ["0001"], "non_vacuity": True}, {"required": ["0001"]}
-        none, some = ("  it does not count: no mistake is planted for it, and policy.toml asks for one", "  it does not count: not every mistake planted for it was noticed")
-        for policy, status, shown, wanted in ((asks, "passed", "none-planted", [none]), (asks, "passed", "not-shown", [some]), (asks, "passed", "shown", []),
-                                              (asks, "failed", "not-shown", []), (asks, "unknown", "none-planted", []), (silent, "passed", "not-shown", []),
-                                              ({**silent, "non_vacuity": False}, "passed", "none-planted", [])):
-            with self.subTest(policy=policy, status=status, shown=shown):
-                answer = {**self.ANSWER, "judged": {**self.ANSWER["judged"], "policy": policy},
+        none, some = ("  it does not count: no mistake is planted for it, and policy.toml asks for one", "  it does not count: a check with a mistake planted for it has not passed")
+        # One that no criterion rests on has nothing to count for: seven such lines read as if they held up the pass (issue 490).
+        for policy, status, shown, checked_by, wanted in (
+                (asks, "passed", "none-planted", ["t"], [none]), (asks, "passed", "not-shown", ["s", "t"], [some]), (asks, "passed", "shown", ["t"], []),
+                (asks, "failed", "not-shown", ["t"], []), (asks, "unknown", "none-planted", ["t"], []), (silent, "passed", "not-shown", ["t"], []),
+                ({**silent, "non_vacuity": False}, "passed", "none-planted", ["t"], []), (asks, "passed", "none-planted", ["s"], []), (asks, "passed", "not-shown", [], [])):
+            with self.subTest(policy=policy, status=status, shown=shown, checked_by=checked_by):
+                intents = {"0001": {"criteria": {"1": {"gate": "hard", "checked_by": ["s"]}, "2": {"gate": "soft", "checked_by": checked_by}}}}
+                answer = {**self.ANSWER, "judged": {**self.ANSWER["judged"], "policy": policy, "intents": intents},
                           "report": {**self.ANSWER["report"], "obligations": {"t": {"status": status, "non_vacuous": shown}}}}
                 lines = self.said("status", answer=answer)[1].splitlines()
                 self.assertEqual(lines[lines.index(f"check t {status}") + 1:-1], wanted)
@@ -17050,13 +17097,13 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
     def test_the_report_names_what_is_missing(self):
         nothing = {"gate": "hard", "checked_by": []}
-        judged = {"kind": "status", "policy": {"required": ["0001", "0002"]}, "intents": {"0001": {"criteria": {"1": nothing, "2": nothing, "3": {**nothing, "gate": "deferred"}}}}}
+        judged = {**self.ANSWER["judged"], "policy": {"required": ["0001", "0002"]}, "intents": {"0001": {"criteria": {"1": nothing, "2": nothing, "3": {**nothing, "gate": "deferred"}}}}}
         draft = {**self.ANSWER["report"]["intents"]["0001"], "status": "draft"}
         counts = self.COUNTS
         _, told = self.said("run", answer={**self.ANSWER, "judged": judged, "project_status": "unknown", "project_doubts": ["a doubt"], "not_checkable": ["x"], "policy_not_applied": ["minimum.x"],
                                            "report": {"intents": {"0001": draft}, "obligations": {"t": {"status": "unknown", "reason": "never-run"}}},
                                            "counts": {**counts, "obligations": 2, "checked": 1, "error": 1}})
-        for line in ("  doubt: a doubt", "intent 0002 is required, and no intent has that id", "intent 0001 draft, not shown: criteria 1, 2, 3", "check t unknown (never-run: no result yet for these exact files)",
+        for line in ("  doubt: a doubt", "intent 0002 is required, and no intent has that id", "intent 0001 draft, not shown: criteria 1, 2, 3", "check t unknown (never-run: no result yet for these exact files, tools and provider)",
                      "policy.toml states minimum.x, and no rule applies it", "  no confirmation counts for this intent and its checks as they are now: sha256:b", "  criterion 1 is linked to no check: none has a name it asks for",
                      "no check can be made of x", "ran 1 of 2 checks: 1 error"):
             self.assertIn(line, told.splitlines())
@@ -17073,11 +17120,12 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         def keep(*marks: str) -> None:
             for mark in marks:
                 (runs / f"r1-{mark * 16}").mkdir(parents=True, exist_ok=True)
-                (runs / f"r1-{mark * 16}/captured.txt").write_text("not ok 1", encoding="utf-8")
+                (runs / f"r1-{mark * 16}/captured.txt").write_bytes(b"not ok " + mark.encode())
 
-        def result(preimage: dict, verdict: str, mark: str) -> dict:
-            body = {"core_key": self.use.canonical.identity(preimage), "verdict": verdict, "runs": [{"number": 1, "key": "sha256:" + mark * 64}]}
-            return {"do": {"append": {"kind": "evidence", "body": body}}}
+        def result(preimage: dict, verdict: str, mark: str, /, **other) -> dict:
+            body = {"obligation": "t", "platform": "here", "writer": "local", "core_key": self.use.canonical.identity(preimage), "preimage": preimage, "verdict": verdict,
+                    "runs": [{"number": 1, "key": "sha256:" + mark * 64, "output": self.use.identity(b"not ok " + mark.encode())}]}
+            return {"do": {"append": {"kind": "evidence", "body": body | other}}}
 
         def where(*marks: str) -> str:
             return " and ".join(f"out/pinned-runs/r1-{mark * 16}/captured.txt" for mark in marks)
@@ -17095,15 +17143,66 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         for verb in ("run", "status"):  # neither the pass of the same files nor the failure of other bytes
             self.assertEqual(told(verb, failed), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
 
+        def later(*rows: dict) -> dict:
+            """The same answer, for a ledger in which these rows come after the others."""
+            return failed | {"judged": failed["judged"] | {"steps": [*failed["judged"]["steps"], *rows]}}
+
+        # A later row counts only for its own check, platform and files, and from a writer that counts. Then it is the one to name.
+        for what, row in {"another platform": {"platform": "elsewhere"}, "another writer": {"writer": "somebody"},
+                          "another check": {"obligation": "u", "preimage": before, "core_key": self.use.canonical.identity(before)}, "a check that is gone": {"obligation": "gone"},
+                          "a key that is not its own": {"preimage": before}, "a pass": {"verdict": "passed"}}.items():
+            with self.subTest(what=what):
+                self.assertEqual(told("status", later(result(now, "failed", "c", **row))), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
+        trusting = later(result(now, "failed", "c", writer="a colleague"))
+        trusting["judged"]["policy"] = {"required": ["0001"], "trusted_writers": ["a colleague"]}
+        self.assertEqual(told("status", trusting), ["check t failed", f"  what it printed is in {where('c')}", "check u passed"])
+        self.assertEqual(told("status", later(result(now, "failed", "8"))), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])  # what the later one printed is gone
+        # The kernel passes over a row that is no result, and so does the report. The project stays what the kernel says it is.
+        whole = result(now, "failed", "c")["do"]["append"]["body"]
+        for body in ({}, None, [], 7, "x", whole | {"runs": [{}]}, whole | {"runs": None}, whole | {"runs": 7}, whole | {"runs": [None]}, whole | {"runs": [{**whole["runs"][0], "key": 7}]}, whole | {"runs": [{**whole["runs"][0], "key": "c" * 64}]},
+                     whole | {"runs": [{**whole["runs"][0], "number": "1"}]}, whole | {"runs": [{"number": 1, "key": whole["runs"][0]["key"]}]}, whole | {"writer": ["local"]},
+                     whole | {"core_key": None}, whole | {"preimage": None}, whole | {"obligation": ["t"]}, *({name: held for name, held in whole.items() if name != left} for left in whole)):
+            with self.subTest(body=body):
+                junk = later({"do": {"append": {"kind": "evidence", "body": body}}})
+                self.assertEqual(told("status", junk), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
+                self.assertEqual(self.said("status", answer=junk)[0], 1)
+
+        # A folder can be written again. What stands there is named only if the result says that it printed exactly this.
+        captured = runs / f"r1-{'a' * 16}/captured.txt"
+        captured.write_bytes(b"not ok b")
+        self.assertEqual(told("status", failed), ["check t failed", "check u passed"])
+        captured.unlink()
+        captured.mkdir()
+        self.assertEqual(told("status", failed), ["check t failed", "check u passed"])
+        captured.rmdir()
+        keep("a")
+        read = pathlib.Path.read_bytes
+        for err in (PermissionError, FileNotFoundError):  # it may not be read, or it goes away while it is looked for
+            def refuses(path: pathlib.Path, err=err) -> bytes:
+                if path.name == "captured.txt":
+                    raise err(path)
+                return read(path)
+            with self.subTest(err=err), patch.object(pathlib.Path, "read_bytes", refuses):
+                self.assertEqual(told("status", failed), ["check t failed", "check u passed"])
+                self.assertEqual(self.said("status", answer=failed)[0], 1)
+        with patch.object(pathlib.Path, "glob", return_value=[runs / "r1-gone/captured.txt", captured]):
+            self.assertEqual(list(self.use.kept(self.project)), [captured.parent.name])
+
         # A check without an answer has no result to name its run, so what this run wrote and no result names is told.
+        # Nor does a row that counts for nothing take a run off that list: another writer's, one that is no result to the kernel or
+        # that it rejects, or a result of other files.
         lost = [{"binding": "b", "name": name, "ended": "error"} for name in ("v", "w")]
-        for ended, words in ((lost, "they"), (lost[:1], "it")):
+        stopped = {"verdict": "passed", "reach": {"finished": False}}
+        others = [{"preimage": preimage, "core_key": self.use.canonical.identity(preimage)} for preimage in (now | {"platform": "here"}, before)]
+        for ended, words, row in ((lost, "they", {"writer": "somebody"}), *((lost[:1], "it", row) for row in ({"verdict": "error"}, {"verdict": None}, stopped, stopped | {"reach": None}, {"obligation": None}, *others))):
             shutil.rmtree(runs / ("r1-" + "f" * 16), ignore_errors=True)
             keep("e", "9")  # one that is run again, and one that an earlier run left
             (self.project / "kernel.py").write_text(self.KERNEL + "import os\nfor at, mark in enumerate('afe', 1):\n    folder = pathlib.Path('out/pinned-runs/r1-' + mark * 16)\n"
-                                                    "    folder.mkdir(exist_ok=True)\n    (folder / 'captured.txt').write_text('not ok 2')\n    os.utime(folder / 'captured.txt', (at, at))\n", encoding="utf-8")
-            answer = failed | {"not_answered": ended, "counts": {**self.COUNTS, "obligations": 4, "checked": 1 + len(ended), "failed": 1, "error": len(ended)}}
-            self.assertEqual(told("run", answer), ["check t failed", f"  what it printed is in {where('a')}", "check u passed", f"  what {words} printed is in {where('f', 'e')}"])  # in the order they ran
+                                                    "    folder.mkdir(exist_ok=True)\n    (folder / 'captured.txt').write_text('not ok ' + mark)\n    os.utime(folder / 'captured.txt', (at, at))\n"
+                                                    "pathlib.Path('out/pinned-runs/r1-' + '7' * 16 + '/captured.txt').mkdir(parents=True, exist_ok=True)\n", encoding="utf-8")  # the last one is a folder, no file
+            answer = later(result(now, "failed", "f", **row)) | {"not_answered": ended, "counts": {**self.COUNTS, "obligations": 4, "checked": 1 + len(ended), "failed": 1, "error": len(ended)}}
+            with self.subTest(row=row):  # in the order they ran
+                self.assertEqual(told("run", answer), ["check t failed", f"  what it printed is in {where('a')}", "check u passed", f"  what {words} printed is in {where('f', 'e')}"])
         self.assertEqual(told("status", run_run_cases.status_part(answer)), ["check t failed", f"  what it printed is in {where('a')}", "check u passed"])
 
     def test_it_leaves_no_compiled_file_where_it_reads_or_starts_one(self):
@@ -17256,6 +17355,34 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             installed.symlink_to(self.top / "shared")  # as in a second working copy that shares them
             self.assertEqual(site()[0], [node, placed | {"path": str(self.top / "shared")}])
 
+    def test_what_keeps_a_folder_from_being_a_tool_is_named(self):
+        """A newcomer was told `bad-path`, beside a file far below the folder that had such a name (issue 490). pnpm names folders with up
+        to 120 characters, Perl's manual pages hold colons, and a terminal's description is called 2621A beside 2621a (decision 0090)."""
+        long = "n" * 120
+        for paths, why in {("a/index.js", f"b/{long}/c/{long}/index.js"): None, ("a/index.js", "b/File::Find.3pm"): None, ("t/2/2621A", "t/2/2621a"): None,
+                           ("a/index.js", "b/aux.d/c/index.js"): "here/b/aux.d is not a name that every platform can store (reserved-name)",
+                           ("a/index.js", "b/c/what?"): "here/b/c/what? is not a name that every platform can store (forbidden-character)",
+                           ("a/index.js", "b/c\u001b[1m/d"): "here/b/c\u001b[1m is not a name that every platform can store (forbidden-character)",
+                           ("a/index.js", "b/\udcff/d"): "here/b/\udcff is not a name that every platform can store (not-utf8)",
+                           (): "here has no file"}.items():
+            with self.subTest(why=why):
+                self.assertEqual(self.use.fault([{"path": path, "kind": "file", "identity": "sha256:" + "a" * 64} for path in paths], "here"), why)
+        self.assertEqual(self.use.fault([{"path": "a/pipe", "kind": "other"}], "here"), "here/a/pipe is neither a file nor a link")
+        pipe, link = {"path": "a", "kind": "other"}, {"path": "z", "kind": "link", "target": "../x"}
+        for items, why in (([link, pipe], "the link here/z leads out of it"), ([pipe, link], "here/a is neither a file nor a link")):
+            with self.subTest(why=why):  # with two faults, the one that is told is told of the part that has it
+                self.assertEqual(self.use.fault(items, "here"), why)
+        self.assertIsNone(self.use.fault([{"path": "a/index.js", "kind": "file", "identity": "sha256:" + "a" * 64}], "here"))
+        with patch.object(self.use.tooltree, "listing", side_effect=self.use.tooltree.Unusable("unreadable")):
+            self.assertEqual(self.use.listed(self.project, "here"), "a part of here cannot be read")
+
+        with patch.object(self.use.tooltree, "listing", return_value=[{"path": "con/index.js", "kind": "file", "identity": "sha256:" + "a" * 64}]):
+            (self.project / "node_modules").mkdir()
+            why = "is not a name that every platform can store (reserved-name)"
+            self.assertEqual(self.use.stands_here(self.project, "node-packages", "node_modules"), f"node_modules/con {why}")
+            with self.assertRaisesRegex(self.use.Refused, f"cannot be measured whole: .*con {re.escape(why)}$"):
+                self.use.tool_here("ruler", str(self.project / "node_modules"), "1.0")
+
     def test_a_test_that_loads_an_installed_package_comes_to_its_verdict(self):
         # Through the command, a kernel and the executor. Before decision 0088 no such test had an answer.
         for name in ("intents", "node-test"):
@@ -17274,12 +17401,18 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
 
         told = ran()
         self.assertLessEqual({f"  {name} ended as error. Its provider says: package-not-found" for name in checks}, set(told))
-        (self.project / "node_modules/hello").mkdir(parents=True)
-        (self.project / "node_modules/hello/index.js").write_text("exports.hello = (name) => `Hello, ${name}!`;\n", encoding="utf-8")
+        # Its code stands where pnpm puts it, in a folder whose name is longer than a project's own may be (decision 0090).
+        # pnpm makes a link to that folder. Here a file leads there, because a link needs a right on Windows.
+        inner = ".pnpm/hello@1.0.0" + "_a-package-beside-it@1.0.0" * 4 + "/node_modules/hello/index.js"
+        self.assertGreater(len(inner.split("/")[1]), 100)
+        for name in ("hello/index.js", inner):
+            (self.project / "node_modules" / name).parent.mkdir(parents=True)
+        (self.project / "node_modules" / inner).write_text("exports.hello = (name) => `Hello, ${name}!`;\n", encoding="utf-8")
+        (self.project / "node_modules/hello/index.js").write_text(f"module.exports = require('../{inner}');\n", encoding="utf-8")
         (self.project / "node_modules/hello/package.json").write_text('{"name": "hello", "version": "1.0.0"}\n', encoding="utf-8")
         told = ran()
         self.assertLessEqual({f"check {name} passed" for name in checks} | {"ran 2 of 2 checks: 2 passed"}, set(told), told)
-        (self.project / "node_modules/hello/index.js").write_text("exports.hello = (name) => 'Hello, ' + name + '!';\n", encoding="utf-8")
+        (self.project / "node_modules" / inner).write_text("exports.hello = (name) => 'Hello, ' + name + '!';\n", encoding="utf-8")
         told = self.said("status")[1].splitlines()
         self.assertEqual([line for line in told if line.startswith("check ") and line.endswith(" passed")], [], told)  # another package, so another check
         self.assertIn("ran 2 of 2 checks: 2 passed", ran())
@@ -17336,7 +17469,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
                 self.assertEqual("a small file" in aside.getvalue(), wanted)
         if sys.platform != "win32":  # a link there needs a right that not every account has
             (small.parent / "saw").symlink_to(self.project)
-            with self.assertRaisesRegex(self.use.Refused, "link-leaves-the-tree"):
+            with self.assertRaisesRegex(self.use.Refused, "cannot be measured whole: the link .*saw leads out of it$"):
                 self.use.tool_here("ruler", str(self.top / "tool"))
         self.assertEqual(self.use.tool_here("python", sys.executable), {"name": "python", "version": ".".join(map(str, sys.version_info[:3])),
                                                                         "path": str(pathlib.Path(sys.executable).resolve())})
@@ -17360,7 +17493,7 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
             self.use.tool_here("ruler", str(self.top / "nowhere"), "1.0")
         if sys.platform != "win32":  # a link there needs a right that not every account has
             (runner / "saw").symlink_to(self.project)
-            with self.assertRaisesRegex(self.use.Refused, "link-leaves-the-tree"):
+            with self.assertRaisesRegex(self.use.Refused, "cannot be measured whole: the link .*saw leads out of it$"):
                 self.use.tool_here("ruler", str(runner), "1.0")
 
     # On Windows a carriage return comes before each line feed of a printed text, and what is read as text is read in the

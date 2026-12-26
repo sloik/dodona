@@ -5,8 +5,12 @@
 from __future__ import annotations
 
 import copy
+import datetime
+import itertools
 import json
+import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,12 +24,14 @@ from kit_adequacy import reconcile_shards, select_shard, select_unit_shard
 
 MACHINE = {"ImageOS": "test", "ImageVersion": "1", "cargo": "c", "node": "n", "python": "p", "rustc": "r"}
 START, END = "2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z"
+NUMBER = itertools.count(1)
 SCRIPT = ".github/site/script.py"
 
 
 def git(root: pathlib.Path, *words: str) -> str:
+    """All commits are made in one second, as on a fast machine. So two that are the same in all else are one commit on every machine."""
     return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *words],
-                          cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+                          cwd=root, check=True, capture_output=True, text=True, env=os.environ | {"GIT_AUTHOR_DATE": START, "GIT_COMMITTER_DATE": START}).stdout.strip()
 
 
 def closing(kernel: str, manifest: dict, index: int, **changed) -> dict:
@@ -64,8 +70,8 @@ class Host(cite_run.History):
                 "steps": [{"name": "Copy the declared inputs", "conclusion": "success"},
                           {"name": "Plant the defects assigned to this shard", "conclusion": planting or conclusion}]}
 
-    def runs(self, event, branch="main"):
-        return [run for run in self.listed[event] if branch == "main" or run["head_branch"] == branch]
+    def runs(self, event):
+        return self.listed[event]
 
     def merged(self, commit):
         return self.merges.get(commit, [])
@@ -131,7 +137,7 @@ class CiteRunTests(unittest.TestCase):
     def commit(self, name: str, text: str) -> str:
         (self.root / name).write_text(text, encoding="utf-8")
         git(self.root, "add", "-A")
-        git(self.root, "commit", "-q", "-m", text)
+        git(self.root, "commit", "-q", "-m", f"{next(NUMBER)}: {text}")
         return git(self.root, "rev-parse", "HEAD")
 
     def record(self, commit: str, machine: dict = MACHINE) -> dict:
@@ -194,20 +200,20 @@ class CiteRunTests(unittest.TestCase):
         tree = git(self.root, "merge-tree", "--write-tree", "main", head)
         return git(self.root, "commit-tree", tree, "-p", "main", "-p", head, "-m", "a test merge")
 
-    def planted(self, name: str = "kernel/added.txt", text: str = "a change to a listed file", number: int = 3) -> tuple[str, str]:
-        """A pull request from the branch `topic`, and its run, which planted its own defects: the head, and the test merge it ran."""
-        head = self.on_branch(name, text)
+    def planted(self, name: str = "kernel/added.txt", text: str = "a change to a listed file", number: int = 3, branch: str = "topic") -> tuple[str, str]:
+        """A pull request from `branch`, and its run, which planted its own defects: the head, and the test merge it ran."""
+        head = self.on_branch(name, text, branch)
         ran = self.trial_merge(head)
-        self.host.pulls["topic"] = [{"base": "main", "moved": False, "created_at": "2026-12-01T00:00:00Z"}]
-        self.host.add(number, head, "pull_request", branch="topic")
+        self.host.pulls[branch] = [{"base": "main", "moved": False, "created_at": "2026-12-01T00:00:00Z"}]
+        self.host.add(number, head, "pull_request", branch=branch)
         self.keep(number, ran)
         return head, ran
 
-    def merge(self) -> dict:
-        """The commit that merges `topic` into main, as the record a run of it starts from."""
-        git(self.root, "merge", "-q", "--no-ff", "-m", "merge topic", "topic")
+    def merge(self, branch: str = "topic") -> dict:
+        """The commit that merges `branch` into main, as the record a run of it starts from."""
+        git(self.root, "merge", "-q", "--no-ff", "-m", f"merge {branch}", branch)
         commit = git(self.root, "rev-parse", "HEAD")
-        self.host.merges[commit] = ["topic"]
+        self.host.merges[commit] = [branch]
         return self.record(commit)
 
     # Which run
@@ -260,7 +266,7 @@ class CiteRunTests(unittest.TestCase):
         """What counts them would find its shards beside the cited ones, and refuse a run with which nothing is wrong (issue 481)."""
         self.host.kept[99, "provider-evidence-linux"] = {}
         self.assertEqual(self.find()["cited"]["run_id"], 2)
-        for name in ("plant-rust-0", "plant-javascript-7"):
+        for name in ("plant-rust-0", "plant-javascript-7", "shard-outcome-javascript-3-1"):  # the last is all that a failed shard leaves
             with self.subTest(name=name), unittest.mock.patch.dict(self.host.kept, {(99, name): {}}):
                 self.refused("an earlier attempt of this run planted the defects itself")
 
@@ -391,14 +397,96 @@ class CiteRunTests(unittest.TestCase):
 
     def test_a_miss_in_any_run_of_the_pull_request_over_these_files_counts(self):
         head, ran = self.planted()
+        still_open = self.on_branch("kernel/added.txt", "a change to a listed file", "open")
+        self.misses(4, head, ran)
+        merged = self.merge()
+        self.refused("was missed, over the same inputs", record=merged)
         miss = self.output("MISSED   a defect: accepted")
-        self.shard_fails(4, head, miss, "pull_request", branch="topic", ran=ran)
-        self.refused("was missed, over the same inputs", record=self.merge())
-        for what, change in (("another machine", {"machine": MACHINE | {"node": "other"}}), ("a run of a pull request that is still open", {"branch": "open"})):
+        for what, change in (("another machine", {"commit": head, "machine": MACHINE | {"node": "other"}}), ("a pull request that is still open", {"commit": still_open, "branch": "open"})):
             with self.subTest(what=what):
                 self.host.listed["pull_request"].pop()
-                self.shard_fails(4, head, miss, "pull_request", **({"branch": "topic", "ran": ran} | change))
-                self.assertEqual(self.find(record=self.record(git(self.root, "rev-parse", "HEAD")))["cited"]["run_id"], 3)
+                self.shard_fails(4, output=miss, event="pull_request", **({"branch": "topic", "ran": ran} | change))
+                self.assertEqual(self.find(record=merged)["cited"]["run_id"], 3)
+
+    def misses(self, number: int, head: str, ran: str, branch: str = "topic") -> None:
+        """A run of a pull request in which a planted defect was missed."""
+        self.shard_fails(number, head, self.output("MISSED   a defect: accepted"), "pull_request", branch=branch, ran=ran)
+
+    def ends_well(self, number: int) -> None:
+        """The same run again, and now all its shards succeed."""
+        next(run for run in self.host.listed["pull_request"] if run["id"] == number).update(conclusion="success", run_attempt=2)
+        self.host.held[number] += [self.host.job(name, "success", attempt=2, started="2026-12-01T12:00:00Z") for name in SHARD_JOBS]
+
+    def brought_back(self) -> dict:
+        """main goes on to other files, and another pull request brings the first ones back: the last commit, as its run records it."""
+        self.commit("kernel/added.txt", "other files for a while")
+        self.planted(number=7, branch="again")
+        return self.merge("again")
+
+    def test_a_miss_counts_though_main_held_other_files_in_between(self):
+        def another_head(head, ran):
+            self.misses(4, head, ran)
+            self.on_branch("kernel/added.txt", "what the pull request then brought")
+
+        def silent_elsewhere(head, ran):
+            head = self.on_branch("kernel/added.txt", "what the pull request then brought")
+            self.shard_fails(4, head, None, "pull_request", branch="topic")
+
+        def from_a_fork(head, ran):
+            self.misses(4, head, ran)
+            next(run for run in self.host.listed["pull_request"] if run["id"] == 4)["head_repository"] = {"full_name": "somebody/else"}
+        for what, before, why in (("no miss", lambda head, ran: None, None),
+                                  ("a miss", lambda head, ran: self.misses(4, head, ran), "run 4, attempt 1 reported"),
+                                  ("a miss in the pull request of a fork, which is never cited", from_a_fork, "run 4, attempt 1 reported"),
+                                  ("a miss, and then all caught", lambda head, ran: (self.misses(4, head, ran), self.ends_well(4)), "run 4, attempt 1 reported"),
+                                  ("a miss at an earlier head than the merged one", another_head, "run 4, attempt 1 reported"),
+                                  ("a failure that says nothing, over other files", silent_elsewhere, None),
+                                  ("a run that ended well at once is not asked for its jobs", lambda head, ran: (self.host.add(4, head, "pull_request", branch="topic"), self.host.held.pop(4)), None)):
+            with self.subTest(what=what), tempfile.TemporaryDirectory() as work:
+                self.begin(pathlib.Path(work).resolve())
+                before(*self.planted())
+                self.merge()
+                last = self.brought_back()
+                if why:
+                    self.refused(why, record=last)
+                else:
+                    self.assertEqual(self.find(record=last)["cited"]["run_id"], 7)
+
+    def test_a_miss_counts_over_files_that_only_the_merge_had(self):
+        def text(first: str, last: str) -> str:
+            return "\n".join([first, *map(str, range(20)), last])
+        self.commit("kernel/long.txt", text("old", "old"))
+        head = self.on_branch("kernel/long.txt", text("old", "new"))
+        self.commit("kernel/long.txt", text("new", "old"))
+        self.misses(4, head, self.trial_merge(head))
+        merged = self.merge()["commit"]
+        self.host.add(5, merged)  # main's own run over the same files caught them all
+        self.keep(5, merged)
+        last = self.record(self.commit("notes.md", "prose"))
+        self.refused("run 4, attempt 1 reported", record=last)
+        self.host.listed["pull_request"].clear()
+        self.assertEqual(self.find(record=last)["cited"]["run_id"], 5)
+
+    def test_a_run_met_only_what_main_held_before_it_first_took_the_head_in(self):
+        self.shard_fails(4, self.planted()[0], None, "pull_request", branch="topic")
+        self.merge()
+        self.commit("kernel/added.txt", "other files, which that run never had")
+        self.on_branch("notes.md", "the branch goes on and is merged once more")
+        self.merge()
+        self.planted("more.md", "a pull request over the files that main has now", number=7, branch="next")
+        self.assertEqual(self.find(record=self.merge("next"))["cited"]["run_id"], 7)
+
+    def test_what_main_and_the_head_have_alike_settles_the_question_without_a_merge(self):
+        head, ran = self.planted()
+        self.merge()
+        self.commit("kernel/added.txt", "other files for a while")
+        other = self.on_branch("notes.md", "a pull request that touches no listed file", "between")
+        self.misses(4, other, self.trial_merge(other), "between")
+        self.merge("between")
+        self.planted(number=7, branch="again")
+        last, merged = self.merge("again"), self.host._merged
+        with unittest.mock.patch.object(self.host, "_merged", lambda base, head: self.fail("this merge says nothing new") if head == other else merged(base, head)):
+            self.assertEqual(self.find(record=last)["cited"]["run_id"], 7)
 
     # What it ran
 
@@ -479,7 +567,7 @@ class CiteRunTests(unittest.TestCase):
 
     def test_a_miss_in_a_pull_requests_run_does_not_count(self):
         self.shard_fails(10, self.now, self.output("MISSED   a defect: accepted"), "pull_request")
-        self.host.listed["push"].append(self.host.listed.pop("pull_request")[0])
+        self.host.listed["push"].append(self.host.listed["pull_request"].pop())
         self.assertEqual(self.find()["cited"]["run_id"], 2)
 
     # The citation, read again
@@ -611,6 +699,34 @@ class GitHubTests(unittest.TestCase):
                 {"total_count": 101, "artifacts": kept[100 * (int(path.rpartition("=")[2]) - 1):][:100]}).encode("utf-8")
                 if path.startswith("actions/runs/7/artifacts?") else self.fail(path)):
             self.assertEqual(cite_run.GitHub().names(7), [each["name"] for each in kept])
+
+    def test_more_runs_than_the_host_lists_for_one_question_are_asked_for_in_parts(self):
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+        def listing(made: list[dict]):
+            asked = []
+            def answer(path: str) -> bytes:
+                which, first, last, page = re.fullmatch(r"actions/workflows/checks\.yml/runs\?(\S+)&created=(\S+)\.\.(\S+)&per_page=100&page=(\d+)", path).groups()
+                asked.append(which)
+                there = [run for run in made if first <= run["created_at"] <= last]
+                return json.dumps({"total_count": len(there), "workflow_runs": there[:1000][100 * (int(page) - 1):][:100]}).encode("utf-8")
+            return asked, unittest.mock.patch.object(cite_run, "github_api", answer)
+
+        def made(number: int, hours: float) -> dict:
+            return {"id": number, "created_at": (now - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        kept = [made(number, number / 2) for number in range(2, 2502)]  # two in an hour, back to 52 days ago
+        asked, answers = listing([*kept, made(9999, 24 * cite_run.KEPT_DAYS + 1)])
+        with answers:
+            host = cite_run.GitHub()
+            self.assertCountEqual([run["id"] for run in host.runs("pull_request")], [run["id"] for run in kept])
+            self.assertEqual(set(asked), {"event=pull_request"})  # on whatever branch
+            before = len(asked)
+            self.assertEqual((len(host.runs("pull_request")), len(asked)), (2500, before))  # asked for once
+        asked, answers = listing(kept[:5])
+        with answers:
+            self.assertEqual((len(cite_run.GitHub().runs("push")), asked), (5, ["event=push&branch=main"]))
+        _, answers = listing([made(number, 5) for number in range(1001)])  # all in one second
+        with answers, self.assertRaisesRegex(NotCited, "lists 1000"):
+            cite_run.GitHub().runs("push")
 
     def test_only_a_merged_pull_request_of_this_repository_into_main_names_its_branch(self):
         merged = {"merge_commit_sha": "a" * 40, "merged_at": "2026-12-01T10:00:00Z", "base": {"ref": "main"},

@@ -3853,6 +3853,22 @@
       "replace": "        if this_change {\n            break;\n        }\n    }\n    !approved\n"
     },
     {
+      "name": "status: an approval that names no change of policy is passed over",
+      "witness": "status-judge: an approval that names no change of policy ends the one before it",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "        match body.text(\"result\") {\n            // An act that agrees to this change once more takes nothing back.\n",
+      "replace": "        if body.text(\"target\").is_none() {\n            continue;\n        }\n        match body.text(\"result\") {\n            // An act that agrees to this change once more takes nothing back.\n"
+    },
+    {
+      "name": "status: a refusal that names no change of policy ends the approval",
+      "witness": "status-judge: a refusal that names no change of policy ends no approval",
+      "model_case": null,
+      "file": "src/project_status.rs",
+      "find": "            Some(\"refused\") if this_change => approved = false,\n",
+      "replace": "            Some(\"refused\") if this_change || body.text(\"target\").is_none() => approved = false,\n"
+    },
+    {
       "name": "status: both reference doubts are raised at once",
       "witness": "status-judge: a policy that names another line and differs raises only the reference doubt",
       "model_case": null,

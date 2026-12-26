@@ -39,6 +39,7 @@ With the default of [decision 0077](0077-a-floor-nobody-stated-is-one-that-agent
 - **Only the approval has to reach the floor.** What comes after it ends it at any level.
 - **An act that agrees to the same change again ends nothing,** whatever its level.
 - **A refusal of another change says nothing about this one.**
+- **An act has to name its change.** The owner's ledger can hold a line that doesn't. If it agrees, nobody can tell to what, so it counts as agreeing to another change. If it refuses, it takes nothing back.
 
 An act that names only the policy, as acts did before this record, approves nothing. In most projects no such act is still needed, because it was only read until its policy became the reference. Where a change is still waiting, it needs a new approval.
 

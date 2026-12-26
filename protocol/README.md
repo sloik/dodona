@@ -107,7 +107,7 @@ Validating a message against its schema is a first filter. The kernel also holds
 
 ## Tool trees
 
-A tool is pinned as a whole tree. How the digest of a tree is computed, and which trees have none, is in [tool-tree-digest.md](tool-tree-digest.md), with vectors. A check request may carry the listing of a tool tree. The stage-0 host's tool descriptors currently carry the digest alone.
+A tool is pinned as a whole tree. How the digest of a tree is computed, and which trees have none, is in [tool-tree-digest.md](tool-tree-digest.md), with vectors. A check request may carry the listing of a tool tree, if every name in it passes the path check. The stage-0 host's tool descriptors currently carry the digest alone.
 
 A draft lock entry lists one pin for each exact platform it covers. The offline fixtures check the full platform object, including whether `libc` or `emulated_on` is present. The platform schema requires `emulated_on` to differ from `arch`. [Draft lock schema](lock.schema.json).
 

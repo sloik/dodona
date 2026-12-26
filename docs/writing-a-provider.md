@@ -478,7 +478,7 @@ gets the same name:
 | `clean-copy-failed` | node-test final `reason` | The clean copy could not be made or run (from #298) |
 | `package-not-found` | node-test final `reason` | Node found no package of a name that the test or its code asks for. What Node printed names it |
 | `installed-files-claimed` | node-test final `reason` | The binding matches `node_modules` itself or files in it, in upper or lower case, where the link to the installed packages has to stand |
-| `no-nameable-package` | node-test final `reason` | The folder of installed packages holds no file that a run could name |
+| `no-nameable-package` | node-test final `reason` | The folder of installed packages holds neither a file at its top nor a package with a `package.json` that a run could name |
 
 ## Where to look for the exact shape
 
@@ -654,7 +654,7 @@ The exit status is 0 when every rule held and 1 when one was broken. A complete 
 
 **Where it goes.** Copy the provider's folder into the project's `providers/` and leave the fixture out. Its program has to be called `provider.py`, because the command starts that name, with Python. A provider in another language can't be used with it yet. Every file in the folder counts as the provider's code, the runner included.
 
-**What it reads.** In the project's `dodona.toml`, `provider` is the name your manifest gives, and `match` names the files ([configuration](configuration.md)).
+**What it reads.** In the project's `dodona.toml`, `provider` is the name your manifest gives, and `match` names the files ([configuration](configuration.md)). Leave out of `match` what you don't want checked. A file that your provider rejects is a doubt, and with a doubt no project is `passed`.
 
 **Where its tools are.** The command takes each tool from the PATH, or from where you say it is, and asks it for its version with `--version`. A tool that can't answer needs its version from you: a runner, a `.jar`, or a program without `--version`, as Go's is. The paths your provider names start where you point: if it starts `bin/python3`, name the folder that holds `bin`. A compiled runner is named by its binary. Build that outside `providers/`, for example into `out/`, and again after every change to its source. Nothing compares the two, so without a new build the old one runs. A tool that [stands in the project](#what-the-manifest-fields-do-today) is taken from there and has no version. If it isn't there or can't be measured whole, the site file leaves it out, and the command says why.
 
@@ -662,7 +662,16 @@ The exit status is 0 when every rule held and 1 when one was broken. A complete 
 $ python3 ../dodona/tools/use.py site --tool python=/opt/python --tool ruler=/opt/ruler --tool ruler-runner=providers/ruler/runner --tool-version ruler-runner=1.0
 ```
 
-A tool counts only if it can be measured whole. Homebrew's Python and a virtual environment load the rest of themselves from other folders. A build that stands alone does not, such as the folder that `uv python install` makes.
+A tool counts only if it can be measured whole. Homebrew's Python and a virtual environment load the rest of themselves from other folders. A build that stands alone does not, such as the folder that `uv python install` makes. On Linux that folder holds names that differ only in upper and lower case, and a tool's folder may not ([issue 524](https://github.com/sloik/dodona/issues/524)). So name a copy of it without `share/terminfo` there.
+
+**A test tool that the project installs,** such as Vitest, stands in `node_modules`, and a run starts in a folder of its own that has none. The shipped [Node test provider](../providers/node-test/provider.py) shows a way:
+
+1. Its manifest names two tools, `node` and one with `"in_project": "node_modules"`.
+2. A run can name a file of a tool and not its folder. So one argument is any file in there, as `${tool:node-packages}/PATH`. `file_among` takes the first one that stands at the top of the folder or is the `package.json` of a package there, with a name that an argument may hold.
+3. Its runner goes up from that file to the folder, and makes a link to it that is called `node_modules` in the folder where the tests run. There they find each package, and a runner of yours would find `node_modules/vitest/vitest.mjs`. It takes the link away before anything is deleted there.
+4. For a planted mistake it makes two copies of the files, one as they are and one with the change, and the same link in both.
+
+It hands its runner to `node --eval` as text, and that text may hold none of the characters that [an argument may not](#rules-for-checks-that-need-tools). A runner that is a tool of its own, like `ruler-runner` above, has no such limit.
 
 Go on with [step 3 of the page](first-run.md#3-commit-and-ask).
 
