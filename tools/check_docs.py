@@ -1710,6 +1710,11 @@ def _git_case(problems: list[str]) -> None:
                     found, _ = judge(root, named, head, f"{word} #7.\n\n## Verified\n\nself-test ran.\n\n## Not verified\n\nnothing else here.\n")
                     if [place for p in found if p.startswith("issue 7: ") for place in re.findall(r"docs/\w+\.md:\d+", p)] != want or len(found) != len(want):
                         problems.append(f"self-test: a description with '{word} #7' gave {found}, and the place still naming it is {want or 'none'}")
+            write("docs/b.md", "# B\n\nIt does now ([issue 7](https://example.invalid/issues/7)).\n")
+            found, _ = judge(root, named, None, "Closes #7.\n\n## Verified\n\nself-test ran.\n\n## Not verified\n\nnothing else here.\n")
+            if found:
+                problems.append(f"self-test: a page whose sentence the change corrects was named all the same: {found}")
+            run("checkout", "-q", "--", "docs/b.md")
             try:
                 judge(root, "0" * 40, "HEAD", None)
                 problems.append("self-test: a base of zeros was judged instead of refused")
