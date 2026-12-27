@@ -411,6 +411,8 @@ def run_receipt_problems(got: dict, counts: dict) -> list[str]:
             receipt = {"number": number, "key": keys[0], "report": canonical.identity(report)}
             if "captured_output" in report:
                 receipt["output"] = report["captured_output"]["identity"]
+            if type(report.get("exit_status")) is int:
+                receipt["exit_status"] = report["exit_status"]
             observed[name].append(receipt)
     if {name: len(runs) for name, runs in observed.items()} != counts:
         return [f"expected these forwarded run counts: {counts}"]

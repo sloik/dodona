@@ -305,13 +305,17 @@
             "stated": { "type": "boolean" }
           }
         },
+        "isolation": {
+          "$ref": "common.schema.json#/$defs/isolation",
+          "description": "How far the runs were kept apart, by their executors' own word (decision 0094): the strongest among the results that count, each of which has the weakest word of its runs."
+        },
         "non_vacuous": { "enum": ["shown", "not-shown", "none-planted"] }
       },
       "allOf": [
         {
           "if": { "properties": { "status": { "const": "unknown" } } },
-          "then": { "required": ["reason"], "not": { "required": ["trusted_base"] } },
-          "else": { "required": ["trusted_base"], "not": { "required": ["reason"] } }
+          "then": { "required": ["reason"], "not": { "anyOf": [{ "required": ["trusted_base"] }, { "required": ["isolation"] }] } },
+          "else": { "required": ["trusted_base", "isolation"], "not": { "required": ["reason"] } }
         },
         {
           "if": { "required": ["reason"], "properties": { "reason": { "const": "unsupported" } } },

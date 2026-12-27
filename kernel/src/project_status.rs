@@ -234,6 +234,7 @@ struct Input {
     max_deferred_days: Option<i64>,
     deferred_observation_source: Option<Value>,
     non_vacuity: Option<Value>,
+    min_isolation: Option<Value>,
     floors: Value,
     not_applied: Vec<String>,
 }
@@ -275,8 +276,9 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     let approving = p.opt("change_policy_source");
     let authored = p.opt("authored_identity");
     let non_vacuity = p.opt("non_vacuity");
+    let isolation = p.opt("min_isolation");
     let reference = p.opt("reference");
-    let optional = [sampling, maximum, observing, approving, authored, non_vacuity, reference].into_iter().flatten().count();
+    let optional = [sampling, maximum, observing, approving, authored, non_vacuity, isolation, reference].into_iter().flatten().count();
     if fields.len() != expected.len() + optional || !expected.iter().all(|k| p.opt(k).is_some()) {
         return Some(
             "the policy must hold exactly required, min_hard_gates, floors and not_applied",
@@ -297,6 +299,9 @@ fn policy_problem(p: &Value) -> Option<&'static str> {
     }
     if non_vacuity.is_some_and(|value| !matches!(value, Value::Bool(_))) {
         return Some("policy.non_vacuity is not true or false");
+    }
+    if isolation.is_some_and(|value| !matches!(value, Value::String(word) if status::ISOLATION.contains(&word.as_str()))) {
+        return Some("policy.min_isolation is not none, best-effort or enforced");
     }
     if reference.is_some_and(|value| !matches!(value, Value::String(_))) {
         return Some("policy.reference is not a string");
@@ -512,6 +517,7 @@ fn read_input(input: &[u8]) -> Step<Input> {
         max_deferred_days: policy.opt("max_deferred_days").and_then(status::whole_second),
         deferred_observation_source: policy.opt("deferred_observation_source").cloned(),
         non_vacuity: policy.opt("non_vacuity").cloned(),
+        min_isolation: policy.opt("min_isolation").cloned(),
         floors: policy.get("floors").clone(),
         not_applied: strings(policy.opt("not_applied")).unwrap_or_default(),
     })
@@ -2713,6 +2719,7 @@ fn snapshot(input: &Input, keep: bool) -> Step<Snapshot> {
     policy_fields.extend(input.deferred_observation_source.iter().cloned()
         .map(|value| ("deferred_observation_source", value)));
     policy_fields.extend(input.non_vacuity.iter().cloned().map(|value| ("non_vacuity", value)));
+    policy_fields.extend(input.min_isolation.iter().cloned().map(|value| ("min_isolation", value)));
     let policy = json::object(policy_fields);
     // Step 10.
     let steps = steps_of(&read.entries);
@@ -3370,7 +3377,8 @@ mod run_input {
 
     /// What step 10 plans and what the counts of step 14 will be made from.
     pub(super) struct Plan {
-        /// Listed checks without a current verdict or unsupported reason.
+        /// Listed checks without a current verdict or unsupported reason, and those that passed below the
+        /// policy's isolation minimum (decision 0094 rule 6).
         pub(super) to_check: Vec<(String, String)>,
         /// Listed obligations whose current verdict can be reused.
         pub(super) reused: Vec<(String, String)>,
@@ -3410,8 +3418,9 @@ mod run_input {
     }
 
     /// Step 10 uses the statuses and reasons already judged by the status rules.
-    /// Both lists are sorted by binding and then name.
-    pub(super) fn plan(listed: &[(String, String)], not_checkable: &[String], report: &Value) -> Plan {
+    /// Both lists are sorted by binding and then name. `minimum` is the rank of the
+    /// policy's isolation minimum: a pass below it is no current verdict.
+    pub(super) fn plan(listed: &[(String, String)], not_checkable: &[String], report: &Value, minimum: usize) -> Plan {
         let mut sorted = listed.to_vec();
         sorted.sort_by(|a, b| order(&a.0, &b.0).then_with(|| order(&a.1, &b.1)));
         let mut plan = Plan {
@@ -3428,7 +3437,9 @@ mod run_input {
                 plan.to_check.push((binding, name));
                 continue;
             }
+            let isolated = crate::status::isolation_rank(item.and_then(|item| item.opt("isolation")));
             match item.and_then(|item| item.text("status")) {
+                Some("passed") if isolated < minimum => plan.to_check.push((binding, name)),
                 Some("passed" | "failed" | "conflict") => plan.reused.push((binding, name)),
                 Some("unknown") if item.and_then(|item| item.text("reason")) == Some("unsupported") => {
                     plan.known_unsupported += 1;
@@ -3461,6 +3472,7 @@ mod run_input {
             &snapshot.obligations.listed,
             &snapshot.obligations.not_checkable,
             &snapshot.report,
+            crate::status::isolation_rank(input.status.min_isolation.as_ref()),
         );
         Ok((input, snapshot, plan, reader))
     }
@@ -3799,6 +3811,9 @@ mod run_input {
         /// How many runs were handed to the executor.
         pub(super) runs: usize,
         pub(super) receipts: Vec<Value>,
+        /// The rank of the weakest word that a report of its runs gives about their isolation:
+        /// a check is kept apart only as far as that (decision 0094 rule 3).
+        pub(super) isolation: usize,
         pub(super) ended: Ended,
     }
 
@@ -3849,6 +3864,7 @@ mod run_input {
         let session_broke = |reason| Stop { reason, detail: "a session broke during the checks".to_owned() };
         let mut ended: Vec<Option<(Ended, usize)>> = to_check.iter().map(|_| None).collect();
         let mut receipts = vec![Vec::new(); to_check.len()];
+        let mut isolated = vec![Vec::new(); to_check.len()];
         let mut open: Vec<Open> = Vec::new();
         for (i, (binding, name)) in to_check.iter().enumerate() {
             let lane = lanes.iter().position(|l| &l.binding == binding);
@@ -3920,7 +3936,11 @@ mod run_input {
                 if let Some(identity) = report.opt("captured_output").and_then(|output| output.text("identity")) {
                     fields.push(("output", json::string(identity)));
                 }
+                if let Some(status @ Value::Number(_)) = report.opt("exit_status") {
+                    fields.push(("exit_status", status.clone()));
+                }
                 let receipt = json::object(fields);
+                isolated[o.plan].push(crate::status::isolation_rank(report.opt("isolation")));
                 let channel = &mut *lanes[o.lane].channel;
                 pass_back(channel, &mut o.check, o.number, report).map_err(session_broke)?;
                 receipts[o.plan].push(receipt);
@@ -3932,9 +3952,10 @@ mod run_input {
         Ok(to_check
             .iter()
             .zip(ended)
-            .zip(receipts)
-            .map(|(((binding, name), e), receipts)| {
-                e.map(|(ended, runs)| Finished { binding: binding.clone(), name: name.clone(), runs, receipts, ended })
+            .zip(receipts.into_iter().zip(isolated))
+            .map(|(((binding, name), e), (receipts, isolated))| {
+                let isolation = isolated.into_iter().min().unwrap_or(0);
+                e.map(|(ended, runs)| Finished { binding: binding.clone(), name: name.clone(), runs, receipts, isolation, ended })
             })
             .collect())
     }
@@ -4262,6 +4283,7 @@ mod run_input {
                         ("level", json::string(level)),
                     ];
                     fields.extend(stated.iter().cloned());
+                    fields.push(("isolation", json::string(crate::status::ISOLATION[f.isolation])));
                     fields.push(("runs", Value::Array(f.receipts.clone())));
                     ("evidence", fields)
                 }
@@ -4494,10 +4516,12 @@ mod run_input {
         Ok(assignments)
     }
 
-    fn sample_result(body: &Value, assignments: &BTreeMap<String, String>) -> Option<Value> {
+    /// The result of a sample that this evidence is, if it was booked as one. What a sample is taken for includes
+    /// the policy's isolation minimum, so a result below it is none (decision 0094 rule 7).
+    fn sample_result(body: &Value, assignments: &BTreeMap<String, String>, minimum: usize) -> Option<Value> {
         let assignment = assignments.get(body.text("obligation")?)?;
         let runs = body.opt("runs")?;
-        if runs.array().is_empty() {
+        if runs.array().is_empty() || crate::status::isolation_rank(body.opt("isolation")) < minimum {
             return None;
         }
         let receipt = canonical::identity(&json::object(vec![
@@ -4563,8 +4587,9 @@ mod run_input {
             return stop("teardown", detail);
         }
         let mut bodies = Vec::new();
+        let minimum = crate::status::isolation_rank(input.min_isolation.as_ref());
         for (kind, body) in records(&mut finished, checks, &input.platform, &input.writer, identity_of) {
-            let sample = (kind == "evidence").then(|| sample_result(&body, &assignments)).flatten();
+            let sample = (kind == "evidence").then(|| sample_result(&body, &assignments, minimum)).flatten();
             bodies.push((kind, body));
             if let Some(sample) = sample {
                 bodies.push(("sample-result", sample));
@@ -4785,7 +4810,7 @@ mod run_input {
                 ("key", json::string(A)),
                 ("report", json::string(B)),
             ]);
-            Finished { binding: "t".to_owned(), name: name.to_owned(), runs: 1, receipts: vec![receipt], ended: e }
+            Finished { binding: "t".to_owned(), name: name.to_owned(), runs: 1, receipts: vec![receipt], isolation: 1, ended: e }
         }
         fn verdict(v: &str, strength: Value) -> Ended {
             Ended::Verdict { verdict: v.to_owned(), strength, stated: vec![], reason: None, said: None }
@@ -6629,7 +6654,7 @@ mod run_input {
         #[test]
         fn nothing_listed_plans_nothing() {
             // As in the cases where the executor is sent nothing.
-            let p = plan(&[], &[], &report(&[]));
+            let p = plan(&[], &[], &report(&[]), 0);
             assert!(p.to_check.is_empty() && p.reused.is_empty());
             assert_eq!((p.obligations, p.not_checkable), (0, 0));
         }
@@ -6651,7 +6676,7 @@ mod run_input {
                 ("o4", "unknown"),
                 ("o9", "unknown"),
             ]);
-            let p = plan(&listed, &["o5".to_owned()], &r);
+            let p = plan(&listed, &["o5".to_owned()], &r, 0);
             assert_eq!(p.reused, vec![pair("t.check", "o1"), pair("t.check", "o2"), pair("t.check", "o3")]);
             // Sorted by binding, then name; o5, absent from the report, is no current result.
             assert_eq!(p.to_check, vec![pair("b", "o9"), pair("t.check", "o4"), pair("t.check", "o5")]);
@@ -6666,7 +6691,7 @@ mod run_input {
             // `failed`. Each misplaces an obligation the test above places.
             let r = report(&[("o1", "passed"), ("o2", "failed"), ("o3", "conflict"), ("o4", "unknown")]);
             let listed = [pair("t", "o1"), pair("t", "o2"), pair("t", "o3"), pair("t", "o4")];
-            let right = plan(&listed, &[], &r).to_check;
+            let right = plan(&listed, &[], &r, 0).to_check;
             let only_passed: Vec<_> = listed
                 .iter()
                 .filter(|(_, n)| r.get("obligations").get(n).text("status") != Some("passed"))
@@ -6732,7 +6757,7 @@ mod run_input {
             ]);
             let report = status::run(&judged).unwrap().pop().unwrap();
             assert_eq!(report.get("obligations").get("o1").text("status"), Some("unknown"));
-            let p = plan(&[pair("t", "o2"), pair("t", "o1")], &[], &report);
+            let p = plan(&[pair("t", "o2"), pair("t", "o1")], &[], &report, 0);
             assert_eq!(p.to_check, vec![pair("t", "o1"), pair("t", "o2")]);
             assert!(p.reused.is_empty());
         }
@@ -6832,7 +6857,7 @@ mod run_input {
             assert_eq!(status_of("o1").as_deref(), Some("unknown"));
             // o2 is listed and rejected; o7 is rejected only.
             let not_checkable = ["o2".to_owned(), "o7".to_owned()];
-            let p = plan(&[pair("t", "o2"), pair("t", "o1")], &not_checkable, &report);
+            let p = plan(&[pair("t", "o2"), pair("t", "o1")], &not_checkable, &report, 0);
             assert_eq!(p.reused, vec![pair("t", "o2")]);
             assert_eq!(p.to_check, vec![pair("t", "o1")]);
             assert!(!p.to_check.iter().chain(&p.reused).any(|(_, n)| n == "o7"));
@@ -6841,7 +6866,7 @@ mod run_input {
             let empty = status::run(&scenario(vec![("o2", Value::Object(vec![]))], vec![])).unwrap()
                 .pop()
                 .unwrap();
-            let p = plan(&[pair("t", "o2")], &not_checkable, &empty);
+            let p = plan(&[pair("t", "o2")], &not_checkable, &empty, 0);
             assert_eq!(p.to_check, vec![pair("t", "o2")]);
         }
     }

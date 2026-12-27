@@ -252,7 +252,7 @@
         },
         "isolation": {
           "$ref": "common.schema.json#/$defs/isolation",
-          "description": "The weakest among the runs."
+          "description": "How far the runs were kept apart, by their executors' own word (decision 0094): the strongest among the records this status rests on, each of which has the weakest word of its runs."
         },
         "trusted_base": {
           "$ref": "project-status.schema.json#/$defs/obligation/properties/trusted_base",

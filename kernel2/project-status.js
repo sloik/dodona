@@ -25,6 +25,7 @@ const ledgerFormat = require('./ledger');
 const processes = require('./processes');
 const { Wire, isObject, MAX_DEPTH } = require('./wire');
 const { validDeclaration, validPolicy } = require('./varying');
+const { ISOLATION } = require('./vocabulary');
 const hostRules = require('./host-rules');
 const { ECHO } = require('./session');
 const { runScenario } = require('./scenario');
@@ -168,7 +169,7 @@ const SOURCES_ASKED = ['deferred_observation_source', 'change_policy_source'];
 
 // Step 1, the policy as the site hands it over: why it cannot be read, or null.
 function policyProblem(policy) {
-  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', ...SOURCES_ASKED, 'authored_identity', 'non_vacuity', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
+  if (!isObject(policy) || Object.keys(policy).filter((key) => !['varying', 'max_deferred_days', ...SOURCES_ASKED, 'authored_identity', 'non_vacuity', 'min_isolation', 'reference'].includes(key)).sort().join(',') !== POLICY_FIELDS.join(',')) {
     return 'the policy must be an object holding exactly required, min_hard_gates, floors and not_applied';
   }
   if (Object.hasOwn(policy, 'max_deferred_days') && (!Number.isSafeInteger(policy.max_deferred_days) || policy.max_deferred_days < 1)) {
@@ -184,6 +185,7 @@ function policyProblem(policy) {
   }
   if (Object.hasOwn(policy, 'varying') && !validPolicy(policy.varying)) return 'policy.varying has invalid sampling floors';
   if (Object.hasOwn(policy, 'non_vacuity') && typeof policy.non_vacuity !== 'boolean') return 'policy.non_vacuity is not true or false';
+  if (Object.hasOwn(policy, 'min_isolation') && !ISOLATION.includes(policy.min_isolation)) return 'policy.min_isolation is not none, best-effort or enforced';
   if (Object.hasOwn(policy, 'reference') && !isString(policy.reference)) return 'policy.reference is not a string';
   if (!isStrings(policy.required)) return 'policy.required is not a list of strings';
   if (!Number.isSafeInteger(policy.min_hard_gates) || policy.min_hard_gates < 0) return 'policy.min_hard_gates is not a whole number of at least 0';
@@ -1124,6 +1126,7 @@ async function snapshotOf(asked, digests, kept = null, record = null) {
     ...(Object.hasOwn(asked.policy, 'deferred_observation_source')
       ? { deferred_observation_source: asked.policy.deferred_observation_source } : {}),
     ...(Object.hasOwn(asked.policy, 'non_vacuity') ? { non_vacuity: asked.policy.non_vacuity } : {}),
+    ...(Object.hasOwn(asked.policy, 'min_isolation') ? { min_isolation: asked.policy.min_isolation } : {}),
   };
   // Step 10.
   const judged = {

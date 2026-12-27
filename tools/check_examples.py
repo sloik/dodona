@@ -707,13 +707,14 @@ def main() -> int:
 
 
 def reach_problems(validator, body: dict) -> list[str]:
-    """What a run keeps of how far a check looked, of a check without an answer (decision 0080) and of what a result
-    takes for granted (decision 0093)."""
+    """What a run keeps of how far a check looked, of a check without an answer (decision 0080), of what a result
+    takes for granted (decision 0093), of how its runs were isolated (decision 0094) and of how each of them ended."""
     far = {"finished": True, "stated": {"depth": 12, "engine": "breadth-first"}}
     short = dict(far, finished=False)
     said = {field: body[field] for field in ("obligation", "preimage", "core_key", "platform", "writer")}
     said |= {"outcome": "error", "reason": "timed-out", "by": "host"}
     undecided = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/undecided"})
+    run = {"number": 1, "key": body["core_key"], "report": body["core_key"]}
     problems = []
     for label, judge, example, valid in (
         ("a pass that finished", validator, dict(body, reach=far), True),
@@ -727,6 +728,11 @@ def reach_problems(validator, body: dict) -> list[str]:
         ("a pass that takes one text for granted", validator, dict(body, trusted_base="an axiom"), False),
         ("a pass that takes an empty text for granted", validator, dict(body, trusted_base=[""]), False),
         ("a pass that takes a number for granted", validator, dict(body, trusted_base=["an axiom", 1]), False),
+        ("a failure whose runs were kept apart as well as possible", validator, dict(body, verdict="failed", isolation="best-effort"), True),
+        ("a pass with another word for its isolation", validator, dict(body, isolation="strict"), False),
+        ("a run without its exit status", validator, dict(body, runs=[run]), True),
+        ("a run with its exit status", validator, dict(body, runs=[dict(run, exit_status=1)]), True),
+        ("a run whose exit status is a text", validator, dict(body, runs=[dict(run, exit_status="1")]), False),
         ("an undecided check", undecided, said, True),
         ("an undecided check the provider explains", undecided, dict(said, reason="too-many-states", by="provider"), True),
         ("an undecided check with a verdict", undecided, dict(said, verdict="passed"), False),
@@ -833,22 +839,29 @@ def native_status_problems(validator) -> list[str]:
     shown = validator.evolve(schema={"$ref": validator.schema["$id"] + "#/$defs/obligation"})
     why = {"status": "unknown", "reason": "error", "undecided": {"reason": "timed-out", "by": "host"}}
     none = {"items": [], "stated": False}
+    kept = {"trusted_base": none, "isolation": "none"}
+    passed, conflict = dict(kept, status="passed", reach="not-stated"), dict(kept, status="conflict")
     for label, example, valid in (
         ("an undecided check", why, True), ("an unavailable check", dict(why, reason="unavailable"), True),
         ("an undecided check that does not say why", {"status": "unknown", "reason": "error"}, False),
         ("a check never run with a reason", dict(why, reason="never-run"), False),
-        ("a pass that does not say how far it looked", {"status": "passed", "trusted_base": none}, False),
-        ("a pass that says it does not know", {"status": "passed", "reach": "not-stated", "trusted_base": none}, True),
-        ("a failure with its reach", {"status": "failed", "reach": {"finished": False, "stated": {"cases": 17}}, "trusted_base": none}, True),
-        ("a pass with another word for its reach", {"status": "passed", "reach": "finished", "trusted_base": none}, False),
-        ("a conflict with a reach", {"status": "conflict", "reach": "not-stated", "trusted_base": none}, False),
-        ("a pass that does not say what it takes for granted", {"status": "passed", "reach": "not-stated"}, False),
-        ("a conflict that takes something for granted", {"status": "conflict", "trusted_base": {"items": ["an axiom"], "stated": True}}, True),
-        ("a conflict that does not say what it takes for granted", {"status": "conflict"}, False),
-        ("a conflict that takes an empty text for granted", {"status": "conflict", "trusted_base": {"items": [""], "stated": True}}, False),
-        ("a conflict that takes one text for granted twice", {"status": "conflict", "trusted_base": {"items": ["a", "a"], "stated": True}}, False),
-        ("a conflict whose results may lack a list", {"status": "conflict", "trusted_base": {"items": []}}, False),
+        ("a pass that does not say how far it looked", dict(kept, status="passed"), False),
+        ("a pass that says it does not know", passed, True),
+        ("a failure with its reach", dict(passed, status="failed", reach={"finished": False, "stated": {"cases": 17}}), True),
+        ("a pass with another word for its reach", dict(passed, reach="finished"), False),
+        ("a conflict with a reach", dict(conflict, reach="not-stated"), False),
+        ("a pass that does not say what it takes for granted", {"status": "passed", "reach": "not-stated", "isolation": "none"}, False),
+        ("a conflict that takes something for granted", dict(conflict, trusted_base={"items": ["an axiom"], "stated": True}), True),
+        ("a conflict that does not say what it takes for granted", {"status": "conflict", "isolation": "none"}, False),
+        ("a conflict that takes an empty text for granted", dict(conflict, trusted_base={"items": [""], "stated": True}), False),
+        ("a conflict that takes one text for granted twice", dict(conflict, trusted_base={"items": ["a", "a"], "stated": True}), False),
+        ("a conflict whose results may lack a list", dict(conflict, trusted_base={"items": []}), False),
         ("an undecided check that takes nothing for granted", dict(why, trusted_base=none), False),
+        ("a pass whose runs were kept apart", dict(passed, isolation="enforced"), True),
+        ("a pass with another word for its isolation", dict(passed, isolation="strict"), False),
+        ("a pass that does not say how its runs were isolated", {"status": "passed", "reach": "not-stated", "trusted_base": none}, False),
+        ("a conflict that does not say how its runs were isolated", {"status": "conflict", "trusted_base": none}, False),
+        ("an undecided check that says how its runs were isolated", dict(why, isolation="none"), False),
     ):
         if shown.is_valid(example) != valid:
             problems.append(f"native status: {label} is {'refused' if valid else 'accepted'} by project-status.schema.json")

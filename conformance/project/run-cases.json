@@ -29087,6 +29087,7 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "isolation": "best-effort",
         "non_vacuous": "none-planted",
         "trusted_base": {"items": [], "stated": false},
         "reach": "not-stated"
@@ -29146,6 +29147,7 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "isolation": "best-effort",
         "non_vacuous": "none-planted",
         "trusted_base": {"items": [], "stated": false},
         "reach": {
@@ -29158,6 +29160,7 @@
        },
        "o2": {
         "status": "failed",
+        "isolation": "best-effort",
         "non_vacuous": "none-planted",
         "trusted_base": {"items": [], "stated": false},
         "reach": {
@@ -29209,6 +29212,7 @@
       "obligations": {
        "o1": {
         "status": "passed",
+        "isolation": "best-effort",
         "trusted_base": {
          "items": [
           "the clock is right",
@@ -29221,6 +29225,7 @@
        },
        "o2": {
         "status": "failed",
+        "isolation": "best-effort",
         "trusted_base": {
          "items": [],
          "stated": true
@@ -29232,6 +29237,830 @@
      },
      "written_kinds": [
       "evidence",
+      "evidence"
+     ]
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "runs": 3
+    },
+    "o2": {
+     "by_exit": true
+    }
+   },
+   "case": {
+    "name": "how a check's runs were isolated is kept and shown",
+    "why": "Decision 0094, rule 3: a check is kept apart only as far as the weakest of its runs, which is neither the first nor the last here. A failure keeps its word too. Row 7 of decision 0050: each run's receipt keeps its exit status, here three times 0 and then 1.",
+    "executor": {
+     "mode": "exit-by-input",
+     "words_by_input": {
+      "m/b.txt": [
+       "enforced",
+       "none",
+       "best-effort"
+      ],
+      "m/c.txt": [
+       "enforced"
+      ]
+     }
+    },
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "failed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "known_unsupported": 0,
+      "checked": 2,
+      "passed": 1,
+      "failed": 1
+     },
+     "batches": 3,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "isolation": "none",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "failed",
+        "isolation": "enforced",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      }
+     },
+     "written_kinds": [
+      "evidence",
+      "evidence"
+     ],
+     "run_receipts": {
+      "o1": 3,
+      "o2": 1
+     }
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "by_exit": true
+    },
+    "o2": {
+     "by_exit": true
+    }
+   },
+   "case": {
+    "name": "an exit status that is no number is not kept",
+    "why": "Row 7 of decision 0050: a receipt keeps the exit status that a report gives as a whole number. The provider, which compares it with 0, sees the report as it is.",
+    "executor": {
+     "mode": "exit-status-text"
+    },
+    "expect": {
+     "recorded": {
+      "o1": "failed",
+      "o2": "failed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "known_unsupported": 0,
+      "checked": 2,
+      "failed": 2
+     },
+     "batches": 1,
+     "run_receipts": {
+      "o1": 1,
+      "o2": 1
+     }
+    }
+   }
+  },
+  {
+   "from": "both obligations checked and recorded",
+   "checks": {
+    "o1": {
+     "runs": 2
+    }
+   },
+   "case": {
+    "name": "a report without a word, or with another one, promises nothing",
+    "why": "Decision 0094, rule 2: one report of o1 has no isolation, and the one of o2 has a word that the protocol doesn't know. Both count as none, and none is what the evidence says.",
+    "executor": {
+     "words_by_input": {
+      "m/b.txt": [
+       null,
+       "enforced"
+      ],
+      "m/c.txt": [
+       "strict"
+      ]
+     }
+    },
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "known_unsupported": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "batches": 2,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "isolation": "none",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "none",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "from": "a confirmed intent whose checks pass makes the project pass",
+   "case": {
+    "name": "a pass below the isolation minimum is checked again and then counts",
+    "why": "Decision 0094, rule 6: o1 has a pass that says none, and o2 one at the minimum. Only o1 is checked. Its new result reaches the minimum, so the project is passed and the next run checks nothing.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_isolation": "best-effort"
+    },
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "isolation": "none"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "isolation": "best-effort"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 1,
+      "known_unsupported": 0,
+      "checked": 1,
+      "passed": 1
+     },
+     "batches": 1,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "fulfilled"
+      },
+      "project": "passed"
+     },
+     "project_status": "passed",
+     "written_kinds": [
+      "evidence",
+      "evidence",
+      "evidence"
+     ]
+    }
+   }
+  },
+  {
+   "from": "a confirmed intent whose checks pass makes the project pass",
+   "case": {
+    "name": "a pass that stays below the isolation minimum is tried once in each run",
+    "why": "Decision 0094, rule 6: the executor says none for o1. That is no error, so the retries of this run leave it alone. The project stays unknown, and the next run tries o1 again and leaves o2 alone.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_isolation": "best-effort"
+    },
+    "run_input_edit": [
+     [
+      [
+       "check_retries"
+      ],
+      2
+     ]
+    ],
+    "executor": {
+     "words_by_input": {
+      "m/b.txt": [
+       "none"
+      ]
+     }
+    },
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "known_unsupported": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "batches": 1,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "isolation": "none",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "retry_checked": 1,
+     "retry_project_status": "unknown",
+     "written_kinds": [
+      "evidence",
+      "evidence"
+     ]
+    }
+   }
+  },
+  {
+   "from": "a confirmed intent whose checks pass makes the project pass",
+   "case": {
+    "name": "a failure below the isolation minimum is not checked again",
+    "why": "Decision 0094, rule 5: a failure counts whatever its level, so o1 needs no other result. For o2 the pass that reaches the minimum decides, not the weaker one after it.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_isolation": "best-effort"
+    },
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "failed",
+         "writer": "w",
+         "isolation": "none"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "isolation": "best-effort"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "isolation": "none"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "recorded": {
+      "o1": "failed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 2,
+      "known_unsupported": 0,
+      "checked": 0
+     },
+     "batches": 0,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "failed",
+        "isolation": "none",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "failed"
+     },
+     "project_status": "failed"
+    }
+   }
+  },
+  {
+   "from": "a confirmed intent whose checks pass makes the project pass",
+   "case": {
+    "name": "an isolation minimum of none checks nothing again",
+    "why": "Decision 0094, rule 5: none asks for nothing, so results without a word are enough.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_isolation": "none"
+    },
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 2,
+      "known_unsupported": 0,
+      "checked": 0
+     },
+     "batches": 0,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "isolation": "none",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "none",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "fulfilled"
+      },
+      "project": "passed"
+     },
+     "project_status": "passed"
+    }
+   }
+  },
+  {
+   "from": "a confirmed intent whose checks pass makes the project pass",
+   "case": {
+    "name": "a pass below the isolation minimum is checked again although its provider has since said it cannot",
+    "why": "Decision 0094, rule 6, and issue 499: only a check whose status is unknown is left out for its provider's last word. A run that doesn't get a better result says why.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_isolation": "best-effort"
+    },
+    "ledgers": [
+     {
+      "path": "l/run.ledger",
+      "entries": [
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "isolation": "none"
+        }
+       },
+       {
+        "kind": "evidence",
+        "body": {
+         "obligation": "o2",
+         "preimage": "$preimage:o2",
+         "core_key": "$key:o2",
+         "platform": "linux/x86_64",
+         "verdict": "passed",
+         "writer": "w",
+         "isolation": "best-effort"
+        }
+       },
+       {
+        "kind": "unsupported",
+        "body": {
+         "obligation": "o1",
+         "preimage": "$preimage:o1",
+         "core_key": "$key:o1",
+         "platform": "linux/x86_64",
+         "reason": "no-such-engine",
+         "writer": "w"
+        }
+       }
+      ]
+     }
+    ],
+    "expect": {
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 1,
+      "known_unsupported": 0,
+      "checked": 1,
+      "passed": 1
+     },
+     "batches": 1,
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "fulfilled"
+      },
+      "project": "passed"
+     },
+     "project_status": "passed"
+    }
+   }
+  },
+  {
+   "from": "run keeps a varying hard gate open after partial samples",
+   "case": {
+    "name": "a result below the isolation minimum is none of a sample's",
+    "why": "Decision 0094, rule 7: the executor says none for o1, so its result fills no slot, and the next run takes the same slot again. The ordinary result is kept with its word.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_isolation": "best-effort"
+    },
+    "executor": {
+     "observe_ledger": "l/run.ledger",
+     "words_by_input": {
+      "m/b.txt": [
+       "none"
+      ]
+     }
+    },
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "known_unsupported": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "isolation": "none",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "retry_checked": 1,
+     "retry_project_status": "unknown",
+     "sample_slots": [
+      1,
+      1
+     ],
+     "sample_results": 0,
+     "written_kinds": [
+      "sample-assignment",
+      "evidence",
+      "evidence"
+     ]
+    }
+   }
+  },
+  {
+   "from": "run keeps a varying hard gate open after partial samples",
+   "case": {
+    "name": "a result at the isolation minimum is one of a sample's",
+    "why": "Decision 0094, rule 7: best-effort was asked for and given, so each run fills the next slot.",
+    "policy": {
+     "required": [
+      "i1"
+     ],
+     "min_hard_gates": 1,
+     "floors": {
+      "grant-amendment": "apart",
+      "change-policy": "apart",
+      "close-deferred": "helper"
+     },
+     "not_applied": [],
+     "min_isolation": "best-effort"
+    },
+    "expect": {
+     "batches": 1,
+     "recorded": {
+      "o1": "passed",
+      "o2": "passed"
+     },
+     "counts": {
+      "obligations": 2,
+      "not_checkable": 0,
+      "reused": 0,
+      "known_unsupported": 0,
+      "checked": 2,
+      "passed": 2
+     },
+     "status": {
+      "obligations": {
+       "o1": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       },
+       "o2": {
+        "status": "passed",
+        "isolation": "best-effort",
+        "trusted_base": {
+         "items": [],
+         "stated": false
+        },
+        "non_vacuous": "none-planted",
+        "reach": "not-stated"
+       }
+      },
+      "intents": {
+       "i1": "open"
+      },
+      "project": "unknown"
+     },
+     "project_status": "unknown",
+     "retry_checked": 1,
+     "retry_project_status": "unknown",
+     "sample_slots": [
+      1,
+      2
+     ],
+     "written_kinds": [
+      "sample-assignment",
+      "evidence",
+      "sample-result",
       "evidence"
      ]
     }

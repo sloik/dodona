@@ -6,10 +6,13 @@ Reads `{"runs": [{"number", "run_key", "run"}]}` on standard input, appends what
 (one line per batch), and answers `{"ended": true, "reports": [{"run_key", "report"}]}`, each report saying the run
 exited on the run's platform with the run's tools. SCRIPT.json's `mode` breaks that in one way: `not-ended`,
 `exit-1`, `missing-report`, `extra-report`, `repeated-report`, `unavailable`, `crlf`, `wrong-platform`, `exit-status-1`
-(every run exited with status 1), `exit-by-input` (a run reading m/c.txt exited with 1), `timed-out-end`,
+(every run exited with status 1), `exit-by-input` (a run reading m/c.txt exited with 1), `exit-status-text` (the
+exit status of every run is the text "3"), `timed-out-end`,
 `cancelled-end`, `limit-exceeded-end`, `unknown-end` (an end the protocol does not have),
 `slow` (answers after six seconds), `wrong-arch` (the run's OS on another architecture), `fraction` (a report holding
-1.5), `ended-one` (`ended` is 1, not true), `repeated-key` (`ended` given twice), `no-line-feed`, `tools-ran-empty`, `tools-ran-null-name`, `tools-ran-other-digest`, `non-object-report`, `bom`, `trailing` (a second line after the answer), `at-size-cap` and `over-size-cap` (an answer whose first line, its line feed included, is exactly 16 MiB, 16,777,216 bytes, or one byte more, padded with a field `pad` made here, never committed). An `outputs_by_input` mapping supplies the report's output list by the first matching input path. It runs nothing.
+1.5), `ended-one` (`ended` is 1, not true), `repeated-key` (`ended` given twice), `no-line-feed`, `tools-ran-empty`, `tools-ran-null-name`, `tools-ran-other-digest`, `non-object-report`, `bom`, `trailing` (a second line after the answer), `at-size-cap` and `over-size-cap` (an answer whose first line, its line feed included, is exactly 16 MiB, 16,777,216 bytes, or one byte more, padded with a field `pad` made here, never committed). An `outputs_by_input` mapping supplies the report's output list by the first matching input path. A `words_by_input` mapping gives, in the same way, what the
+reports of a check's runs say as their `isolation`, by the number of the run; null leaves the field out, and a run without a word says
+best-effort. It runs nothing.
 """
 from __future__ import annotations
 
@@ -95,13 +98,17 @@ def main() -> int:
         names = [i["path"] for i in run.get("inputs", [])]
         scripted_outputs = script.get("outputs_by_input", {})
         outputs = next((scripted_outputs[name] for name in names if name in scripted_outputs), [])
+        words = next((script["words_by_input"][name] for name in names if name in script.get("words_by_input", {})), [])
+        word = words[item["number"] - 1] if item["number"] <= len(words) else "best-effort"
         failing = mode == "exit-status-1" or (mode == "exit-by-input" and "m/c.txt" in names)
-        report = {"end": ENDS.get(mode, "exited"), "exit_status": 1 if failing else 0,
+        report = {"end": ENDS.get(mode, "exited"), "exit_status": "3" if mode == "exit-status-text" else 1 if failing else 0,
                   "platform": {"os": "other", "arch": "x"} if mode == "wrong-platform" else
                   dict(run["platform"], arch="other-arch") if mode == "wrong-arch" else run["platform"],
                   "tools_ran": [] if mode == "tools-ran-empty" else
                   [dict(t, name=None) for t in run["tools"]] + run["tools"] if mode == "tools-ran-null-name" else
-                  [dict(t, digest="sha256:" + "e" * 64) for t in run["tools"]] if mode == "tools-ran-other-digest" else run["tools"], "isolation": "best-effort", "outputs": outputs}
+                  [dict(t, digest="sha256:" + "e" * 64) for t in run["tools"]] if mode == "tools-ran-other-digest" else run["tools"], "outputs": outputs}
+        if word is not None:
+            report["isolation"] = word
         if "captured_output" in script:
             report["captured_output"] = script["captured_output"]
         reports.append({"run_key": item["run_key"], "report": report})

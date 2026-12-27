@@ -246,6 +246,15 @@ pub(crate) fn takes_for_granted(value: &Value) -> bool {
         if texts.iter().all(|text| matches!(text, Value::String(t) if !t.is_empty())))
 }
 
+/// What an executor says about how far it kept a run apart (decision 0094), the weakest word first.
+pub(crate) const ISOLATION: [&str; 3] = ["none", "best-effort", "enforced"];
+
+/// Where a word stands among them. A missing or unknown one promises nothing.
+pub(crate) fn isolation_rank(word: Option<&Value>) -> usize {
+    let is = |known: &&str| matches!(word, Some(Value::String(word)) if word == known);
+    ISOLATION.iter().position(is).unwrap_or(0)
+}
+
 /// Whether an entry has the shape of one that explains a missing verdict: `unsupported`
 /// (decision 0042) has six fields, `undecided` (decision 0080) eight.
 fn explains(kind: &str, body: &Value) -> bool {
@@ -825,6 +834,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
     let as_of = v.opt("as_of").and_then(whole_second);
     let match_floor = floor(policy, "match-check");
     let non_vacuity_minimum = matches!(policy.opt("non_vacuity"), Some(Value::Bool(true)));
+    let isolation_minimum = isolation_rank(policy.opt("min_isolation"));
     let floor = floor(policy, "confirm-baseline");
     let maximum = policy.opt("max_deferred_days").and_then(whole_second).filter(|days| *days > 0);
     let sampling_floor = policy.opt("varying").map_or(Some((1, 0)), varying::policy);
@@ -865,6 +875,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
         };
         let rejected = evidence().filter(|(_, b)| stated_key(b).is_none()).count();
         let mut statuses: BTreeMap<&str, (&'static str, usize)> = BTreeMap::new();
+        let mut isolated: BTreeMap<&str, usize> = BTreeMap::new();
         let mut obligations_out = Vec::new();
         for (name, o) in obligations.object() {
             let key = o.opt("preimage").and_then(|p| canonical::core_key(p).ok());
@@ -895,6 +906,10 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
             }
             if status != "unknown" {
                 f.push(("trusted_base", granted(&counting)));
+                // Decision 0094 rule 4: the strongest word among the results that count.
+                let strongest = counting.iter().map(|b| isolation_rank(b.opt("isolation"))).max().unwrap_or(0);
+                isolated.insert(name, strongest);
+                f.push(("isolation", json::string(ISOLATION[strongest])));
             }
             obligations_out.push((name.clone(), json::object(f)));
         }
@@ -902,22 +917,24 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
         // planted defect, from the obligations whose defect_of names it. A planted defect
         // obligation carries no non_vacuous: it is the showing, and is not asked for
         // defects of its own.
+        // Decision 0094 rule 5: nor does the pass of one that is below the isolation minimum show anything.
+        let isolated_enough = |name: &str| isolated.get(name).is_some_and(|level| *level >= isolation_minimum);
         let mut non_vacuous: BTreeMap<&str, &'static str> = BTreeMap::new();
         for (name, o) in obligations.object() {
             if text(o, "defect_of").is_some() {
                 continue;
             }
-            let defects: Vec<&str> = obligations
+            let defects: Vec<(&str, &str)> = obligations
                 .object()
                 .iter()
                 .filter(|(_, other)| text(other, "defect_of") == Some(name.as_str()))
-                .filter_map(|(other, _)| statuses.get(other.as_str()).map(|(status, _)| *status))
+                .filter_map(|(other, _)| statuses.get(other.as_str()).map(|(status, _)| (other.as_str(), *status)))
                 .collect();
             non_vacuous.insert(
                 name,
                 if defects.is_empty() {
                     "none-planted"
-                } else if defects.iter().all(|status| *status == "passed") {
+                } else if defects.iter().all(|(other, status)| *status == "passed" && isolated_enough(other)) {
                     "shown"
                 } else {
                     "not-shown"
@@ -929,12 +946,13 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                 fields.push(("non_vacuous".to_owned(), json::string(value)));
             }
         }
-        // With the minimum on, a passed obligation counts for a criterion only when it is
-        // shown; a planted defect obligation is not held back.
-        let held_back = |o: &Value, status: &str| {
-            non_vacuity_minimum
-                && status == "passed"
-                && non_vacuous.get(o.str()).is_some_and(|value| *value != "shown")
+        // With the non-vacuity minimum on, a passed obligation counts for a criterion only
+        // when it is shown; a planted defect obligation is not held back. Nor does a pass
+        // below the isolation minimum count. A sample holds only results that reached it
+        // (decision 0094 rule 7), so there the check's own results decide nothing.
+        let held_back = |o: &Value, status: &str, sampled: bool| {
+            let vacuous = || non_vacuous.get(o.str()).is_some_and(|value| *value != "shown");
+            status == "passed" && ((non_vacuity_minimum && vacuous()) || (!sampled && !isolated_enough(o.str())))
         };
         let mut details = Vec::new();
         let mut totals = BTreeMap::new();
@@ -1040,7 +1058,7 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                             }
                             let key = canonical::core_key(obligations.opt(obligation)?.opt("preimage")?).ok()?;
                             let effective = criterion_view(c, None);
-                            Some(canonical::identity(&json::object(vec![
+                            let mut binding = vec![
                                 ("intent", json::string(name)),
                                 ("baseline", json::string(&base)),
                                 ("criterion", json::string(cn)),
@@ -1050,7 +1068,12 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                                 ("platform", json::string(text(own, "platform")?)),
                                 ("confirmation", json::string(&canonical::identity(confirmed))),
                                 ("grant", grant.map_or(Value::Null, |idx| json::string(&canonical::identity(&ledger[idx].1)))),
-                            ])))
+                            ];
+                            // Decision 0094 rule 7: with a minimum, a result from before it is one of another sample.
+                            if isolation_minimum > 0 {
+                                binding.push(("min_isolation", json::string(ISOLATION[isolation_minimum])));
+                            }
+                            Some(canonical::identity(&json::object(binding)))
                         });
                         let mut sample = varying::project_sample(target, declaration, &ledger[start..],
                             |writer| !writer.is_empty() && trusted_writer(writer, own, policy));
@@ -1084,10 +1107,10 @@ fn reports(v: &Value, last_only: bool) -> Result<Vec<Value>, String> {
                         return ("unknown", 0);
                     }
                     let (status, level) = found(o);
-                    // Held back by the non-vacuity minimum, it counts as not passed for
-                    // the criterion and shows no level for it; its own status and
-                    // non_vacuous in the report say which of the two it is.
-                    if held_back(o, status) {
+                    // Held back by a minimum, it counts as not passed for the criterion
+                    // and shows no level for it; its own status, non_vacuous and isolation
+                    // in the report say which it is.
+                    if held_back(o, status, samples.contains_key(o.str())) {
                         ("unknown", 0)
                     } else {
                         (status, level)
