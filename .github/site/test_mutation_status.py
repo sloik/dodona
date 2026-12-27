@@ -203,13 +203,36 @@ class CitedEvidenceTests(unittest.TestCase):
         for name in (*self.read, RECEIPT_TEST, self_grant_status.TEST):
             write(root / name, (mutation_status.ROOT / name).read_bytes())
 
-    def fails(self, root: pathlib.Path, commit: str, citation: dict | None) -> int:
-        """How many of the two refuse the evidence of `commit` with this citation."""
+    def claim(self, root: pathlib.Path, commit: str, citation: dict | None) -> None:
+        """What a run of `commit` says about the staged evidence."""
         write(root / mutation_status.SOURCE, json.dumps({"commit": commit, "shards": mutation_status.SHARDS, "citation": citation}).encode("utf-8"))
         source = json.dumps({"commit": commit, "citation": citation, "inputs": {name: mutation_status.identity((root / name).read_bytes()) for name in self.read}}).encode("utf-8")
         write(root / self_grant_status.SOURCE, source)
         write(root / self_grant_status.OBSERVATION, json.dumps({"source": mutation_status.identity(source), "matched": self.matched}).encode("utf-8"))
-        return sum(subprocess.run(["node", "--test", str(root / name)], cwd=root, capture_output=True, check=False).returncode != 0 for name in (RECEIPT_TEST, self_grant_status.TEST))
+
+    def refuses(self, root: pathlib.Path, name: str) -> bool:
+        """Whether one of the two objects to what is staged, and by an assertion of its own. A crash says nothing about the evidence."""
+        done = subprocess.run(["node", "--test", "--test-reporter=tap", str(root / name)], cwd=root, capture_output=True, encoding="utf-8", check=False)
+        self.assertEqual(done.returncode != 0, "ERR_ASSERTION" in done.stdout, done.stdout[-1500:])
+        return done.returncode != 0
+
+    def test_each_planted_defect_of_the_two_is_caught_in_own_and_in_cited_evidence(self):
+        here, there = COMMIT, "2" * 40
+        cited = {"inputs": self.INPUTS, "run_id": 7, "run_attempt": 1, "commit": there, "head": "4" * 40}
+        with tempfile.TemporaryDirectory() as work:
+            own, earlier = pathlib.Path(work).resolve() / "own", pathlib.Path(work).resolve() / "earlier"
+            self.stage(own, here)
+            self.stage(earlier, there)
+            for what, root, citation in (("its own shards", own, None), ("a run of an earlier commit", earlier, cited), ("another run of the same commit", own, cited | {"commit": here})):
+                self.claim(root, here, citation)
+                for name in (RECEIPT_TEST, self_grant_status.TEST):
+                    for defect in json.loads((mutation_status.ROOT / mutation_status.sidecar_of(name)).read_text(encoding="utf-8")):
+                        with self.subTest(what=what, test=name, defect=defect["name"]):
+                            sound = (root / defect["file"]).read_bytes()
+                            self.assertEqual(sound.count(defect["find"].encode("utf-8")), 1)
+                            write(root / defect["file"], sound.replace(defect["find"].encode("utf-8"), defect["replace"].encode("utf-8")))
+                            self.assertTrue(self.refuses(root, name))
+                            write(root / defect["file"], sound)
 
     def test_the_evidence_is_a_runs_own_or_cited_from_another_run_even_of_the_same_commit(self):
         here, there = COMMIT, "2" * 40
@@ -224,7 +247,13 @@ class CitedEvidenceTests(unittest.TestCase):
                                                ("a citation of another commit than the shards ran", earlier, cited | {"commit": "5" * 40}, 2),
                                                ("a citation over other inputs", earlier, cited | {"inputs": "sha256:" + "6" * 64}, 2)):
                 with self.subTest(what=what):
-                    self.assertEqual(self.fails(root, here, citation), fail)
+                    self.claim(root, here, citation)
+                    self.assertEqual(sum(self.refuses(root, name) for name in (RECEIPT_TEST, self_grant_status.TEST)), fail)
+            for kernel in ("rust", "javascript"):  # receipts that name this commit, over logs that name another
+                receipt = earlier / "evidence" / kernel / "receipt.json"
+                write(receipt, receipt.read_bytes().replace(there.encode("ascii"), here.encode("ascii")))
+            self.claim(earlier, here, None)
+            self.assertTrue(self.refuses(earlier, RECEIPT_TEST))
 
 
 def linked(check: str, defects: dict) -> list[str]:

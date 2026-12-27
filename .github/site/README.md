@@ -219,7 +219,7 @@ In every other case the shards run, and the job says why in its summary. If the 
 
 **In the trace.** The reconciler asks GitHub again for the cited run and for a miss that was on record when the citing run looked, and asks git again about a pull request's run. It then binds the cited run beside the two producers, under `cited`. A trace whose shards were cited from any other run is refused.
 
-**When GitHub doesn't answer.** It gives up on a question that takes it about ten seconds, and an answer can break off. Then the lookup and the trace ask twice more. What GitHub refuses isn't asked again, and a list that changes while it is read isn't used.
+**When GitHub doesn't answer.** It gives up on a question that takes it about ten seconds, and an answer can break off. Then the lookup and the trace ask twice more. What GitHub refuses isn't asked again. A list that changes while it is read, such as the jobs of a run that is still going, is read again, twice at most, and never used as it is.
 
 **Known limits.**
 

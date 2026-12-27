@@ -54,7 +54,7 @@ From what the shards themselves recorded between 24 December 2026, 23:30 UTC and
 
 **4. A miss in a pull request's run counts now,** if the run can have had these files. 0067 left it out only because such a run could never be cited. The lookup asks about the runs at every commit that a pull request has brought into `main`, and about the citing one's own, for as long as GitHub keeps what they found. So a miss counts at an earlier commit of the branch as well, if `main` has held other files in between, and if the pull request came from a fork.
 
-**5. A citation names two commits:** `commit`, which the receipts name, and `head`, which GitHub names. For a push they are the same. The trace asks for everything above once more before it counts a cited run, and it binds the run with its event and both commits.
+**5. A citation names two commits:** `commit`, which the receipts name, and `head`, which GitHub names. For a push they are the same. The commit that ran may also be the very one that cites: as long as `main` doesn't move, GitHub runs a head on the same merge again. So the two checks that read the receipts for intents 0005 and 0006 no longer ask for another commit. They still hold the receipts, the logs and the citation to one commit and one digest. The trace asks for everything above once more before it counts a cited run, and it binds the run with its event and both commits.
 
 **6. The lookup and the trace may read pull requests** (`pull-requests: read`). They still write nothing.
 
@@ -86,7 +86,7 @@ The tests come first and are seen to fail.
 1. **`cite_run.py` and `shard_tree.py`:** the walk, the question to git, the misses, and the folder that the shard's script runs from. Each rule above has a test, those about git in a real repository, and each is taken out once to see that a test objects.
 2. **`reconcile_trace.py` and `intent_trace_status.py`:** a cited run may be a push to `main` or a pull request's run, with both commits. Anything else is refused as before.
 3. **`tools/check_repo.py`:** only the lookup may read other runs and their pull requests, and it may write nothing. The trace's permissions are held to the same. A lookup that cites nothing has to leave its note, even when it runs out of time. The shard's first step is run among files that would take over the script if it ran in the checkout.
-4. **The two checks that read the shards' receipts for intents 0005 and 0006:** they accept a cited run of the same commit, which happens when a pull request's head runs twice. A test tries both on cited receipts, which nothing had done before the first real citation.
+4. **The two checks that read the receipts:** each loses the one line that asked for another commit. A test tries both, and every defect planted in their evidence, on a run's own receipts and on cited ones. Until now nothing had tried them on a citation.
 5. **The [site guide](../.github/site/README.md) and [docs/gap-checks.md](../docs/gap-checks.md)** say what may be cited.
 
 This change touches listed files under `.github/`, so by rule 2 it is planted again on `main` when it is merged. The merges after it are the first that can save anything.

@@ -811,6 +811,24 @@ class CiteRunTests(unittest.TestCase):
         with self.assertRaisesRegex(NotCited, "no completed lookup"):
             cite_run.recheck(self.folder, self.now, 3, self.host, self.root)
 
+    def test_the_jobs_of_a_run_that_did_not_succeed_are_not_asked_for(self):
+        """They can't make it a candidate, there are many such runs, and one that is still going gets more jobs all the time."""
+        for change in ({"conclusion": "failure"}, {"conclusion": "cancelled"}, {"status": "in_progress", "conclusion": None}):
+            self.host.listed["push"][1] |= {"status": "completed"} | change
+            with self.subTest(change=change), unittest.mock.patch.object(self.host, "jobs", wraps=self.host.jobs) as asked:
+                self.assertEqual(cite_run.candidate("push", self.now, self.host, [])["id"], 1)
+                self.assertEqual([call.args[0] for call in asked.call_args_list], [1])
+
+    def test_a_name_that_is_no_text_hides_no_miss(self):
+        """git takes any bytes for a name. A file that nobody listed changes nothing, whatever its name is."""
+        here = subprocess.run(["git", "ls-tree", "-z", "main"], cwd=self.root, check=True, capture_output=True).stdout
+        odd = f"100644 blob {git(self.root, 'rev-parse', 'main:notes.md')}\t".encode("ascii") + b"\xff.md\0"
+        tree = subprocess.run(["git", "mktree", "-z"], cwd=self.root, check=True, capture_output=True, input=here + odd).stdout.decode("ascii").strip()
+        head = git(self.root, "commit-tree", tree, "-p", "main", "-m", "a name that is no text")
+        git(self.root, "branch", "topic", git(self.root, "commit-tree", "main^{tree}", "-p", head, "-m", "without it again"))
+        self.shard_fails(5, head, self.output("MISSED   rust 0"), "pull_request", branch="topic", ran=self.trial_merge(head))
+        self.refused("run 5, attempt 1 reported a planted defect that was missed", record=self.merge())
+
     # What git is asked, on its own
 
     def test_taken_names_what_came_from_a_branch_and_the_commit_that_merged_it(self):
@@ -903,6 +921,25 @@ class GitHubTests(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(NotCited, "incomplete"):
                         cite_run.GitHub().names(7)
+
+    def test_a_listing_that_changed_while_it_was_read_is_read_again(self):
+        """A run that is still going gets more jobs all the time, and its last page then says another total than its first."""
+        jobs = [{"id": number, "name": str(number)} for number in range(40)]
+        for changes, readings, whole in ((0, 1, True), (1, 2, True), (2, 3, True), (3, 3, False)):
+            first = []
+
+            def answer(path: str, first: list = first, changes: int = changes) -> bytes:
+                size, page = map(int, re.fullmatch(r"actions/runs/7/jobs\?filter=all&per_page=(\d+)&page=(\d+)", path).groups())
+                first += [page] if page == 1 else []
+                total = 39 if page == 1 and len(first) <= changes else 40
+                return json.dumps({"total_count": total, "jobs": jobs[size * (page - 1):][:size]}).encode("utf-8")
+            with self.subTest(changes=changes), unittest.mock.patch.object(cite_run, "github_api", answer):
+                if whole:
+                    self.assertEqual(cite_run.GitHub().jobs(7), jobs)
+                else:
+                    with self.assertRaisesRegex(NotCited, "incomplete"):
+                        cite_run.GitHub().jobs(7)
+                self.assertEqual(len(first), readings)
 
     def test_jobs_are_asked_for_in_small_pages(self):
         """A page of a hundred jobs takes the host about as long as it allows itself, and then it gives no answer."""

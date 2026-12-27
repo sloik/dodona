@@ -58,7 +58,7 @@ def tracked(root: pathlib.Path, commit: str = "HEAD") -> dict[str, tuple[str, st
     for entry in git(root, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0")[:-1]:
         head, path = entry.split(b"\t", 1)
         mode, _, name = head.decode("ascii").split(" ")
-        found[path.decode("utf-8")] = (mode, name)
+        found[path.decode("utf-8", "surrogateescape")] = (mode, name)  # git takes any bytes for a name, and most files aren't listed
     return found
 
 

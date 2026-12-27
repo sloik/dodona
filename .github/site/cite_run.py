@@ -78,10 +78,11 @@ def on_main(run: dict, *events: str) -> bool:
     return is_ours(run, *events) and run.get("head_branch") == "main"
 
 
-def planted_itself(run: dict, jobs: list[dict]) -> bool:
+def planted_itself(run: dict, host) -> bool:
     """Whether a run succeeded with its own shards. A run that cites another skipped them, so citations never chain."""
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         return False
+    jobs = host.jobs(run["id"], run["run_attempt"])
     names = [job["name"] for job in jobs]
     ended = {job["name"]: job["conclusion"] for job in jobs}
     return len(set(names)) == len(names) and all(ended.get(name) == "success" for name in (*SHARD_JOBS, *SUMMARIES))
@@ -131,10 +132,10 @@ def candidate(event: str, commit: str, host, pulled: list[tuple[str, dict]]) -> 
     passed = []
     for here in same_files(commit, host):
         for run in pushed.get(here, []):
-            if planted_itself(run, host.jobs(run["id"], run["run_attempt"])):
+            if planted_itself(run, host):
                 return run
         for merged, run in pulled:
-            if merged == here and planted_itself(run, host.jobs(run["id"], run["run_attempt"])):
+            if merged == here and planted_itself(run, host):
                 why = doubt(here, run, commit, host)
                 if why is None:
                     return run
@@ -270,7 +271,7 @@ def recheck(folder: pathlib.Path, commit: str, citing: int, host, root: pathlib.
     else:
         # The host gives an attempt its own time. What it ran was fixed when the run began, and `pulled` holds that.
         shown = any(each["id"] == run["id"] and is_ours(run, "pull_request") and doubt(here, each, commit, host) is None for here, each in pulled)
-    if not shown or not planted_itself(run, host.jobs(run["id"], run["run_attempt"])):
+    if not shown or not planted_itself(run, host):
         raise NotCited("the cited run is not a successful one that planted its own defects on main, or over files that git shows")
     looked = [job for job in host.jobs(citing) if job["name"] == LOOKUP and job["conclusion"] == "success"]
     if not looked:
@@ -360,6 +361,15 @@ class GitHub(History):
         self._opened: dict[str, list[dict]] = {}
 
     def _all(self, path: str, key: str) -> list[dict]:
+        """A whole listing. What is added or taken away while it is read moves the items across the pages, and then the totals differ, or do
+        not fit. So it is read again, twice at most: a run that is still going gets more jobs."""
+        for _ in range(3):
+            found, totals = self._listing(path, key)
+            if totals == {len(found)} and len({each["id"] for each in found}) == len(found):
+                return found
+        raise NotCited(f"the host's list of {key} is incomplete, or changes each time it is read")
+
+    def _listing(self, path: str, key: str) -> tuple[list[dict], set[int]]:
         found, totals = [], set()
         for page in range(1, 100):
             said = json.loads(github_api(f"{path}{'&' if '?' in path else '?'}per_page={JOBS if key == 'jobs' else 100}&page={page}"))
@@ -369,10 +379,7 @@ class GitHub(History):
             totals.add(said["total_count"])
             if len(found) >= said["total_count"] or not said[key]:
                 break
-        # Whatever is taken away while this reads moves the next item onto a page already read. The total tells.
-        if totals != {len(found)} or len({each["id"] for each in found}) != len(found):
-            raise NotCited(f"the host's list of {key} is incomplete, or changed while it was read")
-        return found
+        return found, totals
 
     def _pages(self, path: str) -> list[dict]:
         """A listing that says no total: it is complete when a page is not full."""
