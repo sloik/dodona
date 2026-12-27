@@ -13020,6 +13020,12 @@ def gap_the_first_run_page_explains_every_word_of_a_report() -> None:
     schema = json.loads((ROOT / "protocol/project-status.schema.json").read_text(encoding="utf-8"))
     problems.extend(f"docs/first-run.md: its table of words does not explain {word}" for word in unexplained_words(page, schema))
     table = page.partition("\n## What the words mean\n")
+    # A deferred criterion can be covered and even closed without a check (decision 0075).
+    rows = table[2].partition("\n## ")[0].splitlines()
+    for word, phrase in (("uncovered", "A deferred criterion needs no check if an observation can meet its schedule"),
+                         ("fulfilled", "Each deferred criterion has been closed by an observation")):
+        if not any(line.startswith(f"| intent `{word}` | ") and phrase in line for line in rows):
+            problems.append(f"docs/first-run.md: the row for {word} leaves out what a deferred criterion needs (decision 0075)")
     without = ["project passed", "intent uncovered", "intent overdue", "check conflict", "reason never-run"]
     for lost in without:
         who, word = lost.split()
@@ -17584,7 +17590,8 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         def named(kind: str) -> str:
             return f"policy.toml asks more of an act of kind {kind} {most}. So none counts until [separation.floor.{kind}] asks for no more than that"
 
-        for asks in (*(f'level = "{level}"' for level in project_status.LEVELS), 'level = "self"\nsource = "attested"', 'level = "helper"\nsource = "declared"'):
+        for asks in (*(f'level = "{level}"' for level in project_status.LEVELS), 'level = "self"\nsource = "attested"',
+                     'level = "self"\nsource = "checked"', 'level = "helper"\nsource = "declared"'):
             with self.subTest(asks=asks):
                 floors(f"\n[separation.floor.change-policy]\n{asks}\n")
                 self.git("add", "-A")
@@ -17610,6 +17617,18 @@ sys.stdout.buffer.write(pathlib.Path("answer.json").read_bytes())
         self.policy('["0001"]', "[]")
         line, there, here = self.compared()
         self.assertEqual(line, self.held_back("refs/heads/main", there, here))  # those two say nothing about an approval
+
+    def test_only_two_kinds_of_act_are_held_to_a_source(self):
+        import policy_input
+
+        schema = json.loads((ROOT / "protocol/policy.schema.json").read_text(encoding="utf-8"))
+        floor = schema["properties"]["separation"]["properties"]["floor"]
+        for source in ("declared", "attested", "checked"):
+            with self.subTest(source=source):
+                rules = dict.fromkeys(floor["properties"], {"level": "helper", "source": source})
+                policy = policy_input.reduce({"policy": policy_input.VERSION, "separation": {"floor": rules}})
+                self.assertEqual(self.use.out_of_reach(policy), [] if source == "declared" else ["change-policy", "close-deferred"])
+        self.assertIn("Only close-deferred and change-policy use the source. Neither can reach attested or checked today", floor["description"])
 
     def test_a_run_names_its_ledger_and_its_executor_and_a_status_does_not(self):
         for verb, more in (("status", set()), ("run", {"ledger", "executor", "batch_wait_floor_ms"})):
@@ -18225,6 +18244,12 @@ for line in sys.stdin.buffer:
 
     def test_the_command_the_provider_guide_shows_is_taken(self):
         guide = (ROOT / "docs/writing-a-provider.md").read_text(encoding="utf-8")
+        # The second tool in the compiler example is a folder with no program to say its version.
+        with self.assertRaises(self.use.Refused) as refused:
+            self.use.tool_here("macos-platform", str(self.top))
+        advice = "--tool-version macos-platform=VERSION"
+        self.assertIn(advice, str(refused.exception))
+        self.assertIn(f"`{advice}`", guide.partition("**A compiler**")[2].partition("\n### ")[0])
         shown = [line for line in guide.splitlines() if line.startswith("$ ") and "tools/use.py site" in line]
         self.assertEqual(len(shown), 1)
         used = {"python", "ruler", "ruler-runner"}  # the tools of the guide's run with a runner

@@ -121,7 +121,8 @@ class ShardTreeTests(unittest.TestCase):
 
     def command(self, *words) -> subprocess.CompletedProcess:
         """The script as the summaries start it: outside the checkout, on a machine that doesn't say what it is."""
-        machine = {name: value for name, value in os.environ.items() if name not in shard_tree.IMAGE}
+        silent = {name.upper() for name in shard_tree.IMAGE}  # Windows tells no case in these names, and Python gives them in capitals there
+        machine = {name: value for name, value in os.environ.items() if name.upper() not in silent}
         return subprocess.run([sys.executable, shard_tree.__file__, *map(str, words), "--checkout", str(self.root)], cwd=self.work, env=machine,
                               capture_output=True, text=True, check=False)
 

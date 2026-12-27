@@ -444,6 +444,10 @@ The command prints the original finding, a next step and a reproduction command.
 
 `UseTests` in `tools/check_repo.py` covers `tools/use.py`, the command for a project of one's own. Its report used to say only that the output of each run is in `out/pinned-runs/`, one folder for each of what may be hundreds of runs, so two sessions that tried dodona searched them all for the check that had failed ([issue 490](https://github.com/sloik/dodona/issues/490)). It names the file now, and the tests ask for the right one. A failure of other bytes, a pass of the same files, a run of an earlier time and a file that is gone must not be named. If the last failure's file is gone, the report names an earlier one's and says that it is one. After a run, the checks without an answer have theirs named too, but never a folder whose name isn't one that the executor gives.
 
+In [the first-run table](first-run.md#what-the-words-mean), the rows for `uncovered` and `fulfilled` must explain how a deferred criterion is covered and closed without a check ([decision 0075](../decisions/0075-a-schedule-covers-a-deferred-criterion-nothing-checks.md)).
+
+The floor tests try every level and each of the three fact sources. They compare the kinds of act that a source can hold back with the policy schema's explanation. The provider guide's compiler example must give the same `--tool-version` option that `site` asks for when the SDK folder has no program to report its version.
+
 Two more things it kept to itself, and the tests ask for both:
 
 - **A floor that no act reaches** ([issue 458](https://github.com/sloik/dodona/issues/458)). A policy may ask for more than any act can show today. The report then said that no confirmation counts, or advised an approval that couldn't count either. It has to name each such floor, and only those. Which they are is the reference judge's word, tried at every level.
