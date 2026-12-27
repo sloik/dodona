@@ -52,6 +52,12 @@ docs = ["conformance/README.md", "decisions/0034-a-kernel-runs-a-project-and-rep
 why = "The kit and decision give the status and run commands' inputs, policy preparation and reports."
 
 [[rule]]
+id = "version-constraints"
+code = ["tools/versions.py"]
+docs = ["docs/configuration.md"]
+why = "The configuration page gives the grammar of a constraint and says which versions it accepts."
+
+[[rule]]
 id = "intents-provider"
 code = ["providers/intents/*.py", "tools/check_intents_provider.py"]
 docs = ["intents/README.md", "protocol/README.md"]
