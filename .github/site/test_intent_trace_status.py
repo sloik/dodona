@@ -243,7 +243,7 @@ class ProviderGuideReceipt(unittest.TestCase):
         report = {"judged": {"obligations": obligations, "intents": {"0003": {"criteria": {
             criterion: {"checked_by": [name]} for criterion, name in expected.items()}}}},
             "report": {"obligations": {name: {"status": "passed"} for name in expected.values()},
-                       "intents": {"0003": {"score": {"met": 2, "of": 3},
+                       "intents": {"0003": {"score": {"met": 2, "of": 3}, "deferred_schedule": {"3": {"state": "unrecorded"}},
                                             "criterion_levels": {"1": "sampled", "2": "sampled", "3": "none"}}}}}
         defects = plant(report, expected, "0003")
         trace.require_provider_guide(report, report, source, validation, commit, defects=defects)
@@ -275,13 +275,44 @@ class ProviderGuideReceipt(unittest.TestCase):
         report = {"judged": {"obligations": obligations, "intents": {"0003": {"criteria": {
             criterion: {"checked_by": [name]} for criterion, name in expected.items()}}}},
             "report": {"obligations": {name: {"status": "passed"} for name in expected.values()},
-                       "intents": {"0003": {"score": {"met": 2, "of": 3},
+                       "intents": {"0003": {"score": {"met": 2, "of": 3}, "deferred_schedule": {"3": {"state": "unrecorded"}},
                                             "criterion_levels": {"1": "sampled", "2": "sampled", "3": "none"}}}}}
         obligations[expected["1"]]["preimage"]["inputs"]["targets"] = [
             trace.raw_identity(data) for data in (source, validation)]
         defects = plant(report, expected, "0003")
         with self.assertRaisesRegex(ValueError, "provider guide preimage without input targets"):
             trace.require_provider_guide(report, report, source, validation, commit, defects=defects)
+
+    def test_the_deferred_criterion_counts_exactly_as_its_gate_allows(self):
+        def judged(third, state, met, **levels):
+            return trace.counts_exactly({"score": {"met": met, "of": 3}, "deferred_schedule": {"3": {"state": state}},
+                                         "criterion_levels": {"1": "sampled", "2": "sampled", "3": third, **levels}}, "0003")
+        for state in ("unrecorded", "pending", "overdue", "clock_missing", "policy_blocked", "invalid_schedule"):
+            self.assertTrue(judged("none", state, 2), state)
+            self.assertFalse(judged("asserted", state, 3), f"counted while its gate is {state}")
+        self.assertTrue(judged("asserted", "observed", 3))
+        self.assertFalse(judged("none", "observed", 2), "observed and not counted")
+        self.assertFalse(judged("sampled", "observed", 3), "no check closes a deferred criterion")
+        self.assertFalse(judged("asserted", "observed", 2), "a score that does not follow from the levels")
+        self.assertFalse(judged("asserted", "observed", 3, **{"2": "asserted"}), "a hard criterion below its level")
+        self.assertFalse(judged("asserted", "observed", 3, **{"4": "none"}), "a criterion that nobody expects")
+
+    def test_the_deferred_criteria_are_exactly_the_expected_ones(self):
+        def judged(name, levels, *deferred):
+            return trace.counts_exactly({"score": {"met": sum(level != "none" for level in levels.values()), "of": len(levels)},
+                                         "criterion_levels": levels, "deferred_schedule": dict.fromkeys(deferred, {"state": "observed"})}, name)
+        hard, three = {"1": "sampled", "2": "sampled"}, {"1": "sampled", "2": "sampled", "3": "sampled"}
+        self.assertTrue(judged("0003", {**hard, "3": "asserted"}, "3"))
+        self.assertTrue(judged("0004", three))
+        for what, name, levels, deferred in (
+                ("the deferred criterion under another number", "0003", {**hard, "4": "asserted"}, ("4",)),
+                ("no deferred criterion", "0003", hard, ()),
+                ("a second deferred criterion", "0003", {**hard, "3": "asserted", "4": "asserted"}, ("3", "4")),
+                ("a hard criterion that became a deferred one", "0003", {"1": "sampled", "2": "asserted", "3": "asserted"}, ("2", "3")),
+                ("a gate on a hard criterion", "0003", {**hard, "3": "asserted"}, ("2", "3")),
+                ("a deferred criterion without its gate", "0003", {**hard, "3": "asserted"}, ()),
+                ("a deferred criterion where nobody expects one", "0004", {**three, "4": "asserted"}, ("4",))):
+            self.assertFalse(judged(name, levels, *deferred), what)
 
 
 class OutputTrialReceipt(unittest.TestCase):
