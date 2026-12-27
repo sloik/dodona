@@ -12990,7 +12990,8 @@ def gap_every_expectation_of_a_case_is_compared() -> None:
     for name, readers in CASE_READERS.items():
         read = {node.value for reader in readers for node in ast.walk(ast.parse((ROOT / reader).read_text(encoding="utf-8")))
                 if isinstance(node, ast.Constant) and isinstance(node.value, str)}
-        fields = {field for case in json.loads((ROOT / name).read_text(encoding="utf-8"))["cases"] for field in case} - {"why"}
+        data = json.loads((ROOT / name).read_text(encoding="utf-8"))
+        fields = {field for case in [*data["cases"], *(item["case"] for item in data.get("variants", []))] for field in case} - {"why"}
         problems.extend(f"{name}: no judge reads the field {field!r} of its cases" for field in sorted(fields - read))
     # Two expectations need a provider that is late, and unit tests show both. Another only turns a rule on.
     elsewhere = {("refusal", "deadline_phase"), ("refusal", "provider_messages"), ("report", "no_sample_dispatch")}
@@ -16348,6 +16349,15 @@ class RunJudgeTests(unittest.TestCase):
             code = run_run_cases.main()
         lines = output.getvalue().splitlines()
         return code, json.loads(lines[-1]), lines[:-1]
+
+    def test_a_variant_changes_what_it_names_and_nothing_else(self):
+        original = {"name": "base", "providers": {"t.check": {"answers": {"checks": {"o1": {}}, "manifest": {"name": "t.check", "trusted_base": []}}}}}
+        before = copy.deepcopy(original)
+        answers = run_run_cases.variant(original, {"from": "base", "manifest": {"trusted_base": ["a"]}, "case": {"name": "other"}})["providers"]["t.check"]["answers"]
+        self.assertEqual(answers, {"checks": {"o1": {}}, "manifest": {"name": "t.check", "trusted_base": ["a"]}})
+        self.assertEqual(original, before)
+        with self.assertRaisesRegex(ValueError, "the variant 'other' holds what nothing reads: manifests"):
+            run_run_cases.variant(original, {"from": "base", "manifests": {}, "case": {"name": "other"}})
 
     def test_recovery_requires_the_original_missing_run_and_a_current_receipt(self):
         retry = {"inputs": [["m/a.txt"]], "recorded": {"o1": "passed", "o2": "passed"}}

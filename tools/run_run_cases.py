@@ -809,11 +809,16 @@ def judge(case: dict, site: dict, command: list[str], status: list[str], kernel:
 
 
 def variant(original: dict, item: dict) -> dict:
-    """A case that differs from another in what `case` gives, and in how its provider answers the checks in `checks`."""
+    """A case that differs from another in what `case` gives, in how its provider answers the checks in `checks`, and in the fields
+    of that provider's manifest in `manifest`."""
+    if unknown := sorted(item.keys() - {"from", "case", "checks", "manifest"}):
+        raise ValueError(f"the variant {item['case']['name']!r} holds what nothing reads: {', '.join(unknown)}")
     case = {**original, **item["case"]}
-    if "checks" in item:
+    if item.keys() & {"checks", "manifest"}:
         case["providers"] = copy.deepcopy(original["providers"])
-        case["providers"]["t.check"]["answers"]["checks"] = item["checks"]
+        answers = case["providers"]["t.check"]["answers"]
+        answers["checks"] = item.get("checks", answers["checks"])
+        answers["manifest"] |= item.get("manifest", {})
     return case
 
 
