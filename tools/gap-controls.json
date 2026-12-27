@@ -299,7 +299,7 @@
    "file": ".github/site/test_intent_trace_status.py",
    "find": "test_requires_the_current_source_and_both_exact_samples",
    "replace": "test_requires_the_current_source_and_both_exact_sampleq",
-   "says": "combined intent trace: exercise the exact provider guide receipt, stale source and malformed preimage controls"
+   "says": "combined intent trace: exercise the exact provider guide receipt, its deferred criterion, stale source and malformed preimage controls"
   },
   {
    "check": "gap_counted_evidence_shares_node_pin",
