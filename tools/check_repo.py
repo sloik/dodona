@@ -8501,7 +8501,7 @@ def gap_pinned_executor_refusals_can_fail() -> None:
 # instead, and the test that must notice.
 OWN_PROVIDER_PLANTS = {
     "it asks a tool whose version was stated": ("    if stated is not None:\n", "    if False:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
-    "it takes a word for a version": ('    if stated is not None and not re.fullmatch(r"[0-9]+(\\.[0-9]+)*", stated):', "    if False:",
+    "it takes a word for a version": ("    if stated is not None and not re.fullmatch(VERSION, stated):", "    if False:",
                                       "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
     "it takes a tool that is not there": ("    if not path.exists():\n", "    if False:\n", "test_a_tool_that_cannot_say_its_version_has_it_from_you"),
     "it loses the version on the way": ("stated.get(name)", "None", "test_a_provider_with_a_runner_comes_to_its_verdicts"),
