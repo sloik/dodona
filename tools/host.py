@@ -175,8 +175,13 @@ class Session:
         self.transcript, self.deadline_s, self.next_id = transcript, deadline_s, 0
         self.writer: threading.Thread | None = None
         log = {"bytes": 0, "kept": b"", "truncated": False}
-        threading.Thread(target=provider_host.read_lines, args=(self.tree.proc.stdout, MAX_LINE, self.lines), daemon=True).start()
-        threading.Thread(target=provider_host.drain, args=(self.tree.proc.stderr, 65536, log), daemon=True).start()
+        proc = self.tree.proc
+        self.readers = (
+            (threading.Thread(target=provider_host.read_lines, args=(proc.stdout, MAX_LINE, self.lines), daemon=True), proc.stdout),
+            (threading.Thread(target=provider_host.drain, args=(proc.stderr, 65536, log), daemon=True), proc.stderr),
+        )
+        for reader, _ in self.readers:
+            reader.start()
         echo = "héllo ☃ \u0001\u001f end"
         try:
             self.send({"type": "hello", "protocol": ["0.2"], "limits": {"max_line_bytes": MAX_LINE, "deadline_ms": self.deadline_ms}, "echo": echo})
@@ -268,6 +273,10 @@ class Session:
         except (Refused, subprocess.TimeoutExpired):
             pass
         self.tree.end()
+        for reader, pipe in self.readers:
+            reader.join(timeout=1)
+            if not reader.is_alive():  # close can block on a buffered stream still being read
+                pipe.close()
         if self.writer is not None:
             self.writer.join(timeout=1)
             if self.writer.is_alive():

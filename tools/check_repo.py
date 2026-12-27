@@ -512,6 +512,88 @@ def gap_readme_counts() -> None:
         problems.append("spec/CLAIMS.md lists a claim id twice")
 
 
+def intents_as_resolved(project: str) -> dict[str, dict]:
+    """Each intent as a kernel resolves it for `project`, worked out from the files alone, with its baseline.
+
+    A model case is named by its folder and configuration. A test is named by the path in the criterion's pattern, its title
+    and its planted defects: the combined trace stages the file at that path."""
+    import canonical
+    import project_status
+    import status as status_tool
+    names = {f"{path.parent.name}/{case['config'].removesuffix('.cfg')}" for path in (ROOT / "spec").glob("*/expected.json")
+             for case in json.loads(path.read_text(encoding="utf-8"))["cases"]}
+    files = {path.name: path for folder in ("conformance/project", "kernel2") for path in (ROOT / folder).glob("*.test.*")}
+    written = {path.name[:4]: status_tool.intents_tool.read(path)[1] for path in (ROOT / "intents").glob("[0-9]*.md")}
+    for item in (item for items in written.values() for item in items):
+        for pattern in item["scopes"].get(project, []) if "scopes" in item else item.get("checks", []):
+            shown = pattern.removesuffix("*")
+            file = shown.rsplit("/", 1)[-1]
+            if file.endswith(".test.js") and file in files:
+                names.update(f"{shown}::{title}" for title in re.findall(r"^test\('([^'\\]+)'", files[file].read_text(encoding="utf-8"), re.M))
+                planted = json.loads(files[file.removesuffix("js") + "defects.json"].read_text(encoding="utf-8"))
+                names.update(f"{shown}::{entry['test']}::defect:{entry['name']}" for entry in planted)
+    intents = status_tool.read_intents(dict.fromkeys(names, ""))
+    for name, intent in intents.items():
+        for item in written[name]:
+            if "scopes" in item:
+                intent["criteria"][item["id"]].update(
+                    configuration=project, scopes={key: project_status.canonical_sorted(found) for key, found in item["scopes"].items()})
+        intent["baseline"] = canonical.identity({"owner": intent["owner"], "words": intent["words"], "criteria": intent["criteria"],
+                                                 "children": project_status.canonical_sorted(intent["children"])})
+    return intents
+
+
+def shown_status_problems(table: str, readme: str, intents: dict[str, dict], agreed: set[tuple[str, str]]) -> list[str]:
+    """What the table of intents and the README say of dodona's own status that the owner's recorded confirmations do not
+    allow. `agreed` holds the owner and the baseline of each confirmation."""
+    rows = dict(re.findall(r"^\| \[(\d{4})\]\([^)]*\) \|.*\| ([a-z]+) \|$", table, re.M))
+    if set(rows) != set(intents):
+        return ["intents/README.md: the table must give each intent's status today, in one word"]
+    found, met = [], {"fulfilled", "delivered"}
+    for name, intent in sorted(intents.items()):
+        confirmed = (intent["owner"], intent["baseline"]) in agreed
+        if not confirmed and rows[name] != "draft":
+            found.append(f"intents/README.md: {name} is not confirmed as it stands, so it is `draft`, not `{rows[name]}`: its words, "
+                         "its gates or the names of its checks have changed since. records/README.md says how it is confirmed again")
+        if confirmed and rows[name] == "draft":
+            found.append(f"intents/README.md: {name} is confirmed as it stands, so it is not `draft`")
+        if rows[name] in met and any(rows[child] not in met for child in intent["children"]):
+            found.append(f"intents/README.md: {name} is not `{rows[name]}` while a child of it is neither `fulfilled` nor `delivered`")
+    project = "passed" if set(rows.values()) <= met else "unknown"
+    if re.findall(r"project's own status is `([a-z]+)`", readme) != [project]:
+        found.append(f"README.md must say once that the project's own status is `{project}`, as the table in intents/README.md gives it")
+    return found
+
+
+def gap_dodonas_own_status_is_not_overstated() -> None:
+    """Two planted defects were added to the tests behind 0005/3 and 0006/2. A confirmation covers the names of a criterion's
+    checks, so both intents were `draft` from then on, and the README went on saying that every intent was confirmed."""
+    import ledger
+    intents = intents_as_resolved("dodona")
+    acts = [entry["body"] for entry in ledger.read(ROOT / "records/owner.ledger")["entries"] if entry["kind"] == "act"]
+    agreed = {(act["actor"]["id"], act["target"]) for act in acts if act["kind"] == "confirm-baseline" and act["result"] == "agreed"}
+    if not agreed & {(intent["owner"], intent["baseline"]) for intent in intents.values()}:
+        problems.append("no intent is confirmed as it stands: either none is, or this check works out a baseline another way than the kernels")
+    problems.extend(shown_status_problems((ROOT / "intents/README.md").read_text(encoding="utf-8"),
+                                          (ROOT / "README.md").read_text(encoding="utf-8"), intents, agreed))
+    two = {"0001": {"owner": "o", "baseline": "a", "children": ["0002"]}, "0002": {"owner": "o", "baseline": "b", "children": []}}
+    both, one = {("o", "a"), ("o", "b")}, {("o", "a")}
+    for what, statuses, said, given, wanted in (
+            ("two confirmed intents that are met", ("delivered", "fulfilled"), "passed", both, None),
+            ("a child that is `draft`, said openly", ("open", "draft"), "unknown", one, None),
+            ("a child that is no longer confirmed", ("delivered", "fulfilled"), "passed", one, "0002 is not confirmed as it stands"),
+            ("a confirmation by somebody else", ("open", "fulfilled"), "unknown", {("o", "a"), ("p", "b")}, "0002 is not confirmed as it stands"),
+            ("a confirmed intent called `draft`", ("open", "draft"), "unknown", both, "0002 is confirmed as it stands"),
+            ("a parent `delivered` above a `draft`", ("delivered", "draft"), "unknown", one, "while a child of it is"),
+            ("a project `passed` with a `draft` in it", ("open", "draft"), "passed", one, "own status is `unknown`"),
+            ("a project `unknown` with every intent met", ("delivered", "fulfilled"), "unknown", both, "own status is `passed`"),
+            ("a table without one of the intents", ("delivered",), "passed", both, "must give each intent's status")):
+        table = "".join(f"| [{name}]({name}.md) | words | | {status} |\n" for name, status in zip(two, statuses, strict=False))
+        found = shown_status_problems(table, f"Here the project's own status is `{said}`.", two, given)
+        if [text for text in found if wanted is None or wanted not in text] or (wanted is not None and not found):
+            problems.append(f"the check of dodona's own shown status judges {what} wrongly: {found}")
+
+
 def gap_documents_give_a_decisions_present_status() -> None:
     """Three documents went on calling decision 0072 proposed after it was accepted. Where a document links a
     decision and gives its status directly after the link, as `([decision](link), proposed)`, the status must be the
@@ -2489,6 +2571,7 @@ def gap_workflows_are_safe() -> None:
     text = docs.read_text(encoding="utf-8") if docs.exists() else ""
     for old, new in (("python3 -I tools/check_docs.py diff", "python3 tools/check_docs.py diff"),
                      ("fetch-depth: 0", "fetch-depth: 0\n          ref: ${{ github.event.pull_request.head.sha }}"),
+                     ("fetch-depth: 0", "fetch-depth: 50"),  # then it doesn't know the other branches that a change holds (issue 503)
                      ("contents: read", "contents: write"),
                      ("refs/pull/$PR_NUMBER/head:", "refs/pull/$PR_NUMBER/merge:"),
                      ("PR_HEAD: ${{ github.event.pull_request.head.sha }}", "PR_HEAD: ${{ github.event.pull_request.merge_commit_sha }}"),
@@ -3379,6 +3462,8 @@ def pull_request_target_problems(text: str, enabled: bool = False) -> list[str]:
         found.append("gives the token write access, or uses a secret, under pull_request_target")
     if any(re.search(r"\bpython3?(?! -I)\s", line) for line in text.split("\n") if not line.lstrip().startswith("#")):
         found.append("runs Python without -I under pull_request_target, so a file in the working directory could be imported")
+    if "check_docs.py diff" in text and not re.search(r"^\s+fetch-depth: 0\s*$", text, flags=re.M):
+        found.append("judges a change without the whole history, so the checker can't see which other branches the change holds")
     if re.search(r"refs/pull/[^\s'\"]*/merge|merge_commit_sha", text):
         found.append("uses the pull request's merge commit under pull_request_target, which holds its code")
     runs = run_blocks(text)
@@ -9850,6 +9935,7 @@ def gap_reference_provider_writer_finishes_at_shutdown() -> None:
     session.tree = types.SimpleNamespace(proc=types.SimpleNamespace(stdin=stdin), end=released.set)
     session.transcript, session.deadline_s = [], 0.02
     session.writer = None
+    session.readers = ()
     try:
         try:
             session.send({"type": "check"})
@@ -9865,6 +9951,52 @@ def gap_reference_provider_writer_finishes_at_shutdown() -> None:
         released.set()
         for writer in writing:
             writer.join(1)
+
+
+def gap_reference_provider_readers_finish_at_shutdown() -> None:
+    """Keep the session alive so that garbage collection cannot hide an open pipe (issue 526)."""
+    import host
+
+    fixture = ROOT / "conformance" / "provider" / "misbehaving_provider.py"
+    for mode in ("well-behaved", "late"):
+        session = host.Session([sys.executable, str(fixture), mode], ROOT, [])
+        proc = session.tree.proc
+        try:
+            if mode == "well-behaved":
+                if session.ask("decision.index", {"binding": "decisions", "files": []}) != {"decisions": []}:
+                    problems.append("the control provider did not answer the request")
+            else:
+                # Only the read has a short deadline. The greeting and the request have already gone through.
+                session.send(host.provider_host.probe(20))
+                with patch.object(session, "deadline_s", 0.02):
+                    try:
+                        session.receive()
+                    except host.Refused as err:
+                        if str(err) != "deadline":
+                            problems.append(f"the late provider gave {err} instead of a deadline")
+                    else:
+                        problems.append("the late provider answered before the deadline")
+        finally:
+            session.close()
+        if proc.poll() is None or (mode == "well-behaved" and proc.returncode != 0):
+            problems.append(f"the {mode} provider did not finish as expected")
+        for name in ("stdin", "stdout", "stderr"):
+            if not getattr(proc, name).closed:
+                problems.append(f"the reference host left {name} open after the {mode} provider ended")
+
+    # A descendant could still be holding one end open. Waiting for that reader must be bounded,
+    # and must not keep the other pipe from being closed.
+    session = host.Session.__new__(host.Session)
+    session.tree, session.send, session.writer = mock.Mock(), mock.Mock(), None
+    busy, done = mock.Mock(), mock.Mock()
+    busy.is_alive.return_value, done.is_alive.return_value = True, False
+    proc = session.tree.proc
+    session.readers = ((busy, proc.stdout), (done, proc.stderr))
+    session.close()
+    if not busy.join.called or busy.join.call_args.kwargs.get("timeout") is None:
+        problems.append("the reference host needs a bounded wait for the busy reader")
+    if proc.stdout.close.called or not proc.stderr.close.called:
+        problems.append("the reference host must close only the finished reader's pipe")
 
 
 def gap_executor_fixture_keeps_accepted_submissions() -> None:
@@ -12906,6 +13038,7 @@ def gap_dodonas_own_checks_get_their_tools() -> None:
 GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_properties,
               gap_readme_kit_counts_can_change_separately,
               gap_documents_give_a_decisions_present_status,
+              gap_dodonas_own_status_is_not_overstated,
               gap_metrics_gap_registration_fixture, gap_intent_claim_counts, gap_intent_claims_have_real_support,
               gap_every_property_has_a_defect, gap_decisions_are_well_formed,
               gap_vocabulary_is_the_same_everywhere, gap_nothing_private_or_unportable,
@@ -13001,6 +13134,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_markdown_unmatched_checks_are_named, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
               gap_js_project_status_renders_only_final_report,
               gap_reference_provider_writer_finishes_at_shutdown,
+              gap_reference_provider_readers_finish_at_shutdown,
               gap_status_statements_match_the_tree,
               gap_push_checks_are_not_cancelled,
               gap_model_judge_refuses_an_empty_run,

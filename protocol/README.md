@@ -19,6 +19,7 @@ A provider is a separate program ([decision 0003](../decisions/0003-providers-ar
 3. The kernel sends requests, each with an `id` and a deadline. The provider answers each with a result or an error carrying the same `id`. The kernel drives; the provider never initiates.
 4. The kernel sends `shutdown`, or closes the stream and terminates the provider's whole process tree.
    When a write times out, the Python reference host stops the provider tree and waits for the pending write before closing the input stream.
+   The reference host also waits for each reader to finish before closing its pipe, for both standard output and standard error.
 
 A message that fails validation, a missing required field, or a mismatched `id` ends the session, and so do an answer that arrives after its deadline and an `error` message in place of an answer; a check in flight in it is `refused`, with no verdict, and a project run is refused whole. A provider that cannot decide a check says so in a `final`. A recorded enumeration result retains each obligation's declared `inputs` as sent. The stage-0 host copies the obligation before separating those paths from its internal representation and supplying the matching file references to a check.
 
