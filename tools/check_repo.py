@@ -9562,6 +9562,7 @@ def gap_reference_provider_writer_finishes_at_shutdown() -> None:
     session.tree = types.SimpleNamespace(proc=types.SimpleNamespace(stdin=stdin), end=released.set)
     session.transcript, session.deadline_s = [], 0.02
     session.writer = None
+    session.readers = ()
     try:
         try:
             session.send({"type": "check"})
@@ -9577,6 +9578,52 @@ def gap_reference_provider_writer_finishes_at_shutdown() -> None:
         released.set()
         for writer in writing:
             writer.join(1)
+
+
+def gap_reference_provider_readers_finish_at_shutdown() -> None:
+    """Keep the session alive so that garbage collection cannot hide an open pipe (issue 526)."""
+    import host
+
+    fixture = ROOT / "conformance" / "provider" / "misbehaving_provider.py"
+    for mode in ("well-behaved", "late"):
+        session = host.Session([sys.executable, str(fixture), mode], ROOT, [])
+        proc = session.tree.proc
+        try:
+            if mode == "well-behaved":
+                if session.ask("decision.index", {"binding": "decisions", "files": []}) != {"decisions": []}:
+                    problems.append("the control provider did not answer the request")
+            else:
+                # Only the read has a short deadline. The greeting and the request have already gone through.
+                session.send(host.provider_host.probe(20))
+                with patch.object(session, "deadline_s", 0.02):
+                    try:
+                        session.receive()
+                    except host.Refused as err:
+                        if str(err) != "deadline":
+                            problems.append(f"the late provider gave {err} instead of a deadline")
+                    else:
+                        problems.append("the late provider answered before the deadline")
+        finally:
+            session.close()
+        if proc.poll() is None or (mode == "well-behaved" and proc.returncode != 0):
+            problems.append(f"the {mode} provider did not finish as expected")
+        for name in ("stdin", "stdout", "stderr"):
+            if not getattr(proc, name).closed:
+                problems.append(f"the reference host left {name} open after the {mode} provider ended")
+
+    # A descendant could still be holding one end open. Waiting for that reader must be bounded,
+    # and must not keep the other pipe from being closed.
+    session = host.Session.__new__(host.Session)
+    session.tree, session.send, session.writer = mock.Mock(), mock.Mock(), None
+    busy, done = mock.Mock(), mock.Mock()
+    busy.is_alive.return_value, done.is_alive.return_value = True, False
+    proc = session.tree.proc
+    session.readers = ((busy, proc.stdout), (done, proc.stderr))
+    session.close()
+    if not busy.join.called or busy.join.call_args.kwargs.get("timeout") is None:
+        problems.append("the reference host needs a bounded wait for the busy reader")
+    if proc.stdout.close.called or not proc.stderr.close.called:
+        problems.append("the reference host must close only the finished reader's pipe")
 
 
 def gap_executor_fixture_keeps_accepted_submissions() -> None:
@@ -12308,6 +12355,7 @@ GAP_CHECKS = [check_claims_match_runs, gap_readme_counts, gap_claims_name_real_p
               gap_markdown_varying_checks_are_exercised, gap_markdown_scoped_checks_are_exercised, gap_markdown_unmatched_checks_are_named, gap_project_intent_criteria_have_a_schema, gap_documents_follow_the_code, gap_gate_diagnostics_are_actionable,
               gap_js_project_status_renders_only_final_report,
               gap_reference_provider_writer_finishes_at_shutdown,
+              gap_reference_provider_readers_finish_at_shutdown,
               gap_status_statements_match_the_tree,
               gap_push_checks_are_not_cancelled,
               gap_model_judge_refuses_an_empty_run,
